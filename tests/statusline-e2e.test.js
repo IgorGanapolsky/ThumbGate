@@ -180,6 +180,35 @@ test('statusline e2e: THUMBGATE_STATUSLINE_SCOPE=project reflects ONLY the activ
   }
 });
 
+test('statusline e2e: project scope leaves out an untagged row and another project store', () => {
+  const home = makeTempHomeDir('tg-e2e-home-');
+  const projectRoot = makeTempHomeDir('tg-e2e-proj-');
+  try {
+    writeLog(path.join(home, '.thumbgate', 'projects', 'projA'), PROJ_A_ENTRIES);
+    // Two tagged thumbs plus one human-origin row that no prompt typed and nothing corroborates.
+    writeLog(path.join(projectRoot, '.thumbgate'), [
+      { id: 'tagged-up', signal: 'positive', timestamp: '2026-02-01T00:00:00Z', tags: ['user-prompt-thumbs'] },
+      { id: 'tagged-down', signal: 'negative', timestamp: '2026-02-02T00:00:00Z', tags: ['user-prompt-thumbs'] },
+      { id: 'untagged-up', signal: 'positive', timestamp: '2026-02-03T00:00:00Z' },
+    ]);
+
+    const result = runStatusline({
+      home,
+      projectDir: projectRoot,
+      extraEnv: { THUMBGATE_STATUSLINE_SCOPE: 'project' },
+    });
+    assert.equal(result.status, 0, `script must exit 0; stderr=${result.stderr}`);
+    const payload = JSON.parse(result.stdout);
+
+    assert.equal(payload.thumbs_up, '1', 'untagged row and projA thumbs must not count');
+    assert.equal(payload.thumbs_down, '1');
+    assert.equal(payload.total_feedback, '2');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(projectRoot, { recursive: true, force: true });
+  }
+});
+
 test('statusline e2e: exits 0 with sane zeros when there are zero stores', () => {
   const home = makeTempHomeDir('tg-e2e-home-');
   const projectRoot = makeTempHomeDir('tg-e2e-proj-');
