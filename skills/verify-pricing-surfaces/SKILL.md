@@ -109,12 +109,13 @@ Print a table:
 | thumbgate.ai/checkout/pro | ✅/❌ | 3/3 | ✅/❌ | — |
 | igorganapolsky.github.io/applyops | ✅/❌ | 3/3 | ✅/❌ | N |
 
-## Pricing truth (last verified 2026-05-26)
+## Pricing truth (re-checked against docs/COMMERCIAL_TRUTH.md and scripts/rate-limiter.js, 2026-11-28)
 
 ### ThumbGate (COMMERCIAL_TRUTH.md is canonical)
 - Free: $0 (CLI)
 - Pro: $19/mo or $149/yr
-- Team: $49/seat/mo (intake-led)
+- Team: 30-day pilot, request only (https://thumbgate.ai/pilot); no self-serve Team checkout and no per-seat price
+- Free: 2 captures a day, 10 in total, 3 active learned rules, 7-day Pro trial on new installs
 
 ### ApplyOps
 - Truth Snapshot: $49
