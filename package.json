@@ -906,6 +906,7 @@
     "test:team-sync": "node --test tests/team-sync.test.js",
     "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js",
     "test:check-congruence": "node --test tests/check-congruence.test.js",
+    "test:skill-pricing-claims": "node --test tests/skill-pricing-claims.test.js",
     "test:tool-registry": "node --test tests/tool-registry.test.js",
     "test:dfcx-gate": "node --test tests/dfcx-webhook-gate.test.js",
     "test:dfcx-gate-server": "node --test tests/dfcx-gate-server.test.js",
