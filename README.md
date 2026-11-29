@@ -226,6 +226,14 @@ It **hard-blocks detected secret leaks and two direct self-disable command class
 
 **Honest disclaimer:** ThumbGate does not update model weights. It intercepts tool calls at runtime. Local-first — no cloud required for the enforcement path.
 
+**Host-level limits (Claude Code):** enforcement holds only on paths where the hook runs.
+
+- `claude --safe-mode` starts without user/project hooks and `claude --bare` skips hook discovery entirely, so ThumbGate does not run on either path ([CLI reference](https://code.claude.com/docs/en/cli-reference); safe-mode also observed by an external harness on 2.1.332, while that harness's `--bare` run was inconclusive).
+- A hook that exits 1 is treated as an error and the call goes through; only exit code 2 or a JSON deny blocks. ThumbGate answers with JSON decisions, so its blocks do not depend on exit codes.
+- If you install another PreToolUse hook that returns `updatedInput`, the hook that finishes last wins, so a hook finishing after ThumbGate can rewrite a command ThumbGate allowed. A later deny still blocks. `npx thumbgate doctor` lists any other PreToolUse hooks it finds in user and project settings (managed, plugin and `--settings` hooks are not inspected) — but this is a warning only; it cannot prevent a rewrite, and the residual gap stays until the executor itself verifies the decision.
+
+(Exit-code, last-finisher and safe-mode behavior measured by an external harness on Claude Code 2.1.332, 3 runs per case, judged by what reached disk: the `claude-code-cli-hooks` examples in the `oxdeai/oxdeai` repository, 2026-11-28.)
+
 [![AI Agent without ThumbGate vs Agent guarded by ThumbGate](public/assets/diagrams/thumbgate-agent-meme.jpg)](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme_meme)
 
 ```
