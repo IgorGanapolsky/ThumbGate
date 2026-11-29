@@ -29,6 +29,7 @@ function makeSandbox() {
   process.env.HOME = home;
   process.env.PWD = work; // the module prefers PWD over process.cwd() when resolving the project
   process.chdir(work);
+  delete process.env.INIT_CWD; // npm sets it, and the project resolver would prefer it over PWD
   delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
   delete process.env.THUMBGATE_GOVERNANCE_MODE;
   delete process.env.THUMBGATE_RECEIPT_SEALED_AT;
