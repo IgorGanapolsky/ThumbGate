@@ -714,7 +714,9 @@ function recordReceipt(params = {}, options = {}) {
     // gate-level diff between the snapshots, and actor/surface recorded only when the caller
     // knows them. Direct edits to gate files and environment changes are 'unknown' because
     // ThumbGate does not mediate them; the fingerprint drift is still recorded.
-    if (receipt.policy && receipt.policy.policyHash) {
+    // A caller can supply its own policy object; only a plain SHA-256 hex fingerprint may reach a file path.
+    const SAFE_POLICY_HASH = /^[0-9a-f]{64}$/;
+    if (receipt.policy && typeof receipt.policy.policyHash === 'string' && SAFE_POLICY_HASH.test(receipt.policy.policyHash)) {
       try {
         const ledgerDir = path.dirname(receiptsPath);
         const policiesDir = path.join(ledgerDir, 'policies');
