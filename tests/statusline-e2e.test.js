@@ -148,7 +148,10 @@ test('statusline e2e: THUMBGATE_STATUSLINE_SCOPE=project reflects ONLY the activ
     // Same multi-store layout — but the project scope must ignore the global stores.
     writeLog(path.join(home, '.thumbgate', 'projects', 'projA'), PROJ_A_ENTRIES);
     writeLog(path.join(home, '.thumbgate', 'projects', 'projB'), PROJ_B_ENTRIES);
-    writeLog(path.join(projectRoot, '.thumbgate'), ACTIVE_PROJECT_ENTRIES);
+    // Since #5203 the project-scope count only includes a thumb a person typed in
+    // a prompt (tagged user-prompt-thumbs) or one the agent corroborates, so the
+    // active-store fixtures carry the tag the hook writes.
+    writeLog(path.join(projectRoot, '.thumbgate'), ACTIVE_PROJECT_ENTRIES.map((entry) => ({ ...entry, tags: ['user-prompt-thumbs'] })));
 
     const result = runStatusline({
       home,
