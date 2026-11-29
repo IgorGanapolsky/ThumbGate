@@ -44,6 +44,26 @@ test('isThumbgateCommand classifies by name, case-insensitive', () => {
   assert.equal(isThumbgateCommand('node other.js'), false);
 });
 
+test('isThumbgateCommand uses the entry point, not the product name in a path or argument', () => {
+  // This repository registers its own hook by a relative script path.
+  assert.equal(isThumbgateCommand('node scripts/hook-pre-tool-use.js'), true);
+  assert.equal(isThumbgateCommand('npx --yes --package thumbgate@latest thumbgate gate-check'), true);
+  assert.equal(isThumbgateCommand('thumbgate gate-check'), true);
+  // A foreign hook that lives under a directory named ThumbGate is still foreign.
+  assert.equal(isThumbgateCommand('node /workspace/ThumbGate/other-hook.js'), false);
+  assert.equal(isThumbgateCommand('pkill -f thumbgate'), false);
+});
+
+test('a repo that registers its own relative hook reports ThumbGate as wired and warns about nothing', () => {
+  const root = mkTmp();
+  writeJson(path.join(root, '.claude', 'settings.json'), {
+    hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'node scripts/hook-pre-tool-use.js' }] }] },
+  });
+  const report = coexistenceReport(root, { HOME: path.join(root, 'nohome') });
+  assert.equal(report.thumbgateWired, true);
+  assert.equal(report.foreignPreToolUseHooks.length, 0);
+});
+
 test('no settings files: not wired, no foreign warnings, honest notes stay', () => {
   const home = mkTmp();
   const project = mkTmp();
