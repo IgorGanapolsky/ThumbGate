@@ -917,7 +917,7 @@
     "test:verify-stop-ralph": "node --test tests/verify-stop-ralph.test.js",
     "test:receipt-chain": "node --test tests/receipt-chain.test.js",
     "test:noop-detect": "node --test tests/noop-detect.test.js",
-    "test:action-receipts": "node --test tests/action-receipts.test.js",
+    "test:action-receipts": "node --test tests/action-receipts.test.js tests/receipt-audit-fixes.test.js",
     "test:broker-execution-receipts": "node --test tests/broker-execution-receipts.test.js",
     "test:provider-attestation": "node --test tests/provider-attestation-conformance.test.js",
     "test:learn-hub": "node --test tests/learn-hub.test.js",
