@@ -112,10 +112,10 @@ Pro users ($19/mo or $149/yr) unlock:
 - **Synthetic DPO augmentation** — expand real feedback into larger training datasets
 - **Gate wiring support** — help enforcing your riskiest flows in the first week
 
-Team rollout ($49/seat/mo, 3-seat minimum after intake) adds the shared hosted lesson DB,
-org dashboard, approval boundaries, and proof-backed workflow hardening sprint.
+Teams: a 30-day pilot, request only, at https://thumbgate.ai/pilot. There is no self-serve Team checkout;
+shared hosting and org dashboards are not generally available.
 
-Upgrade: https://thumbgate-production.up.railway.app/go/pro?utm_source=skill
+Upgrade: https://thumbgate.ai/pricing?utm_source=skill
 
 ## Detailed Reference
 
