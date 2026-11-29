@@ -651,7 +651,8 @@
     "scripts/third-author-cli.js",
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
-    "public/admin.html"
+    "public/admin.html",
+    "scripts/hook-coexistence-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",
@@ -906,6 +907,7 @@
     "test:team-sync": "node --test tests/team-sync.test.js",
     "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js",
     "test:check-congruence": "node --test tests/check-congruence.test.js",
+    "test:skill-pricing-claims": "node --test tests/skill-pricing-claims.test.js",
     "test:tool-registry": "node --test tests/tool-registry.test.js",
     "test:dfcx-gate": "node --test tests/dfcx-webhook-gate.test.js",
     "test:dfcx-gate-server": "node --test tests/dfcx-gate-server.test.js",
@@ -917,7 +919,7 @@
     "test:verify-stop-ralph": "node --test tests/verify-stop-ralph.test.js",
     "test:receipt-chain": "node --test tests/receipt-chain.test.js",
     "test:noop-detect": "node --test tests/noop-detect.test.js",
-    "test:action-receipts": "node --test tests/action-receipts.test.js",
+    "test:action-receipts": "node --test tests/action-receipts.test.js tests/receipt-audit-fixes.test.js",
     "test:broker-execution-receipts": "node --test tests/broker-execution-receipts.test.js",
     "test:provider-attestation": "node --test tests/provider-attestation-conformance.test.js",
     "test:learn-hub": "node --test tests/learn-hub.test.js",
@@ -1103,7 +1105,7 @@
     "test:funnel-invariants": "node --test tests/funnel-invariants.test.js",
     "test:cli-telemetry": "node --test tests/cli-telemetry.test.js tests/telemetry-privacy.test.js",
     "test:pro-parity": "node --test tests/pro-parity.test.js",
-    "test:pricing-page-telemetry": "node --test tests/pricing-page-telemetry.test.js tests/stripe-checkout-abandonment-fix.test.js",
+    "test:pricing-page-telemetry": "node --test tests/pricing-page-telemetry.test.js tests/skill-pricing-claims.test.js tests/stripe-checkout-abandonment-fix.test.js",
     "test:skill-exporter": "node --test tests/skill-exporter.test.js",
     "test:model-tier-router": "node --test tests/model-tier-router.test.js tests/mellum-reasoning-mode.test.js",
     "test:computer-use-firewall": "node --test tests/computer-use-firewall.test.js",
@@ -1289,7 +1291,7 @@
     "test:dashboard-page-clickability": "playwright test tests/e2e/dashboard-page-clickability.spec.js",
     "test:agent-manager-page-clickability": "playwright test tests/e2e/agent-manager-page-clickability.spec.js",
     "test:pricing-page-clickability": "playwright test tests/e2e/pricing-page-clickability.spec.js",
-    "test:proof:truth": "node --test tests/knowledge-entropy.test.js tests/mcp-wiring-doctor.test.js tests/sequence-guard.test.js tests/slopsquat-guard.test.js tests/slopsquat-stress.test.js tests/truth-and-proof.test.js tests/wire-proof-gate.test.js tests/adaptive-reliability.test.js tests/coderabbit-patterns.test.js && npm run test:capability-wiring && npm run test:colbert-maxsim && npm run test:rerank-pipeline && npm run test:eval-quality && npm run test:llm-gateway && npm run test:request-envelope && npm run test:a-plus-evidence",
+    "test:proof:truth": "node --test tests/knowledge-entropy.test.js tests/mcp-wiring-doctor.test.js tests/hook-coexistence-doctor.test.js tests/sequence-guard.test.js tests/slopsquat-guard.test.js tests/slopsquat-stress.test.js tests/truth-and-proof.test.js tests/wire-proof-gate.test.js tests/adaptive-reliability.test.js tests/coderabbit-patterns.test.js && npm run test:capability-wiring && npm run test:colbert-maxsim && npm run test:rerank-pipeline && npm run test:eval-quality && npm run test:llm-gateway && npm run test:request-envelope && npm run test:a-plus-evidence",
     "build:grok-plugin": "node scripts/build-grok-plugin.js",
     "feedback:ingest": "node scripts/ingest-manual-feedback.js",
     "feedback:slow-loop": "node -e \"console.log(JSON.stringify(require('./scripts/slow-loop').runSlowLoop(), null, 2))\"",
@@ -1549,7 +1551,8 @@
     "scenarios": "node tests/scenarios/run.js",
     "test:scenarios": "node --test tests/scenarios.test.js",
     "test:checkout-active-price-id": "node --test tests/checkout-active-price-id.test.js",
-    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js"
+    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js",
+    "test:hook-coexistence-doctor": "node --test tests/hook-coexistence-doctor.test.js"
   },
   "keywords": [
     "mcp",
