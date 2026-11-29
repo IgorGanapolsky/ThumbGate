@@ -78,6 +78,12 @@ function isThumbgateCommand(command) {
   const isCli = (t) => /^thumbgate(@\S*)?$/i.test(t);
   if (isCli(base(tokens[0]))) return true;
   if (PACKAGE_RUNNERS.has(base(tokens[0]))) return tokens.slice(1).some(isCli);
+  // Commands the ThumbGate installer writes (scripts/hook-runtime.js, scripts/published-cli.js): the stable shim
+  // `<home>/.thumbgate/bin/thumbgate-hook`, a source checkout's `node <root>/bin/cli.js gate-check`, and the
+  // published-CLI fast path `[ -x <runtime>/.bin/thumbgate ] && exec ... || ... npm exec ... thumbgate`.
+  if (tokens.some((t) => base(t) === 'thumbgate-hook')) return true;
+  if (tokens.some((t) => base(t) === 'cli.js') && tokens.includes('gate-check')) return true;
+  if (tokens[0] === '[' && tokens.some((t) => /[\\/]/.test(t) && base(t) === 'thumbgate')) return true;
   return tokens.some((t) => THUMBGATE_HOOK_SCRIPTS.has(base(t)));
 }
 
