@@ -295,3 +295,30 @@ test('pinned checkpoint: a deleted default ledger cannot pass against a nonempty
   const plain = ar.verifyReceiptChain({});
   assert.ok(plain.ok && plain.total === 0, 'no ledger and no pin is still an empty valid ledger');
 });
+
+test('pinned checkpoint: dropping only the final sealed entry (tail truncation at the boundary) is caught', () => {
+  const sb = makeSandbox();
+  ar.generateEd25519Key();
+  const pub = fs.readFileSync(path.join(sb.home, '.thumbgate', 'receipt-signing-ed25519.pem'), 'utf8');
+  recordN(6);
+  const sealed = ar.createReceiptSeal({ sealedAt: '2026-11-29T00:01:00Z' });
+  assert.ok(sealed.ok && sealed.signed && sealed.seal.seq === 6);
+  let res = ar.verifyReceiptChain({ publicKey: pub, pinnedSeal: sealed.seal, requireSigned: true });
+  assert.ok(res.ok, `intact ledger verifies against its own seal: ${JSON.stringify(res.errors)}`);
+  const lines = fs.readFileSync(sb.ledger(), 'utf8').trim().split('\n');
+  res = ar.verifyReceiptChain({ file: writeTmp(sb, lines.slice(0, 5)), publicKey: pub, pinnedSeal: sealed.seal, requireSigned: true });
+  assert.ok(!res.ok && res.errors.some((e) => e.reason === 'pinned_head_not_in_chain'), JSON.stringify(res.errors));
+});
+
+test('pinned checkpoint: an existing but emptied ledger file cannot pass against a nonempty pinned seal', () => {
+  const sb = makeSandbox();
+  ar.generateEd25519Key();
+  const pub = fs.readFileSync(path.join(sb.home, '.thumbgate', 'receipt-signing-ed25519.pem'), 'utf8');
+  recordN(6);
+  const sealed = ar.createReceiptSeal({ sealedAt: '2026-11-29T00:01:00Z' });
+  assert.ok(sealed.ok && sealed.signed);
+  const emptied = path.join(sb.work, 'emptied.jsonl');
+  fs.writeFileSync(emptied, '');
+  const res = ar.verifyReceiptChain({ file: emptied, publicKey: pub, pinnedSeal: sealed.seal, requireSigned: true });
+  assert.ok(!res.ok && res.errors.some((e) => e.reason === 'pinned_head_not_in_chain'), JSON.stringify(res.errors));
+});
