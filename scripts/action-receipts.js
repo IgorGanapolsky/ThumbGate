@@ -592,7 +592,11 @@ function verifyReceiptChain(options = {}) {
     // No default ledger yet is an empty, valid ledger. A file the caller named that isn't there, or anything else
     // (a directory, no permission, an I/O error), means nothing was checked.
     const missing = error && error.code === 'ENOENT' && !options.file;
-    return { ok: missing, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, head: CHAIN_GENESIS, errors: missing ? [] : [{ line: 0, reason: error && error.code === 'ENOENT' ? 'missing' : `unreadable: ${error && error.code}` }] };
+    if (!missing) {
+      return { ok: false, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, head: CHAIN_GENESIS, errors: [{ line: 0, reason: error && error.code === 'ENOENT' ? 'missing' : `unreadable: ${error && error.code}` }] };
+    }
+    // Keep checking with an empty ledger, so a pinned checkpoint or a signing requirement still applies.
+    raw = '';
   }
   const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
   const errors = [];
