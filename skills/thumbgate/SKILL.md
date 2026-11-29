@@ -96,7 +96,7 @@ Source of truth: https://thumbgate.ai/pricing and the limits in `scripts/rate-li
 
 Teams: a 30-day pilot, request only, at <https://thumbgate.ai/pilot>. There is no self-serve Team checkout.
 
-Pro details and checkout: <https://thumbgate.ai/pricing>
+Pro details and checkout: <https://thumbgate.ai/pricing?utm_source=skill>
 
 ## Compatibility
 
