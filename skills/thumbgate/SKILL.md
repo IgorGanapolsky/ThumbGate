@@ -84,17 +84,19 @@ Bounded retrieval of relevant feedback history for the current task. The agent g
 
 ## Tiers
 
-| | Free | Pro | Team |
-|---|---|---|---|
-| Feedback capture | 3/day | Unlimited | Unlimited |
-| Lesson search | 5/day | Unlimited | Unlimited |
-| Active gates | 5 | Unlimited | Unlimited |
-| Dashboard | - | Yes | Yes |
-| DPO export | - | Yes | Yes |
-| Seats | 1 | 1 | Per-seat |
-| Price | $0 | $19/mo | $49/seat/mo |
+Source of truth: https://thumbgate.ai/pricing and the limits in `scripts/rate-limiter.js`.
 
-Start a 7-day free trial of Pro: <https://thumbgate-production.up.railway.app/go/pro?utm_source=skill>
+| | Free | Pro |
+|---|---|---|
+| Default deny gates (force-push, `git reset --hard`, secret leaks) | Yes | Yes |
+| Learned rules that stay active | 3 | All |
+| Thumbs recorded | 2 a day, 10 in total, after a 7-day Pro trial | Unlimited |
+| Recall, lesson search, exports | No | Yes |
+| Price | $0 | $19/mo or $149/yr (individual) |
+
+Teams: a 30-day pilot, request only, at <https://thumbgate.ai/pilot>. There is no self-serve Team checkout.
+
+Pro details and checkout: <https://thumbgate.ai/pricing?utm_source=skill>
 
 ## Compatibility
 
@@ -111,4 +113,4 @@ ThumbGate works with any MCP-compatible agent:
 
 - NPM: [thumbgate](https://www.npmjs.com/package/thumbgate)
 - Repository: [IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)
-- Dashboard: <https://thumbgate-production.up.railway.app/dashboard>
+- Dashboard: <https://thumbgate.ai/dashboard>
