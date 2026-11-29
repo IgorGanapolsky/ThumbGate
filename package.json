@@ -651,7 +651,8 @@
     "scripts/third-author-cli.js",
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
-    "public/admin.html"
+    "public/admin.html",
+    "scripts/hook-coexistence-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",
@@ -1549,7 +1550,8 @@
     "scenarios": "node tests/scenarios/run.js",
     "test:scenarios": "node --test tests/scenarios.test.js",
     "test:checkout-active-price-id": "node --test tests/checkout-active-price-id.test.js",
-    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js"
+    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js",
+    "test:hook-coexistence-doctor": "node --test tests/hook-coexistence-doctor.test.js"
   },
   "keywords": [
     "mcp",
