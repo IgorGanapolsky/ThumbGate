@@ -75,11 +75,14 @@ test('Claude Code Review workflow runs once on ready_for_review and skips trunk-
   assert.match(raw, /dependabot\[bot\]/);
 });
 
-test('.coderabbit.yaml disables CodeRabbit auto-review noise', () => {
+test('.coderabbit.yaml matches the ship-pipeline CodeRabbit setup (auto review on, no drafts, no summary)', () => {
   const raw = readText('.coderabbit.yaml');
 
-  assert.match(raw, /auto_review:\s*\n\s*enabled:\s*false/);
+  // Auto review was turned back on with the ship pipeline (#5172, 2026-11-24);
+  // the ship-gate merge job waits on open CodeRabbit threads. The earlier
+  // contract (auto review off, #4823) is stale. Draft PRs and summary noise stay off.
+  assert.match(raw, /auto_review:\s*\n\s*enabled:\s*true/);
   assert.match(raw, /drafts:\s*false/);
   assert.match(raw, /high_level_summary:\s*false/);
-  assert.match(raw, /auto_reply:\s*false/);
+  assert.match(raw, /auto_reply:\s*true/);
 });
