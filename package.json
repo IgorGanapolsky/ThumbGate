@@ -651,7 +651,8 @@
     "scripts/third-author-cli.js",
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
-    "public/admin.html"
+    "public/admin.html",
+    "scripts/hook-coexistence-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",
@@ -1290,7 +1291,7 @@
     "test:dashboard-page-clickability": "playwright test tests/e2e/dashboard-page-clickability.spec.js",
     "test:agent-manager-page-clickability": "playwright test tests/e2e/agent-manager-page-clickability.spec.js",
     "test:pricing-page-clickability": "playwright test tests/e2e/pricing-page-clickability.spec.js",
-    "test:proof:truth": "node --test tests/knowledge-entropy.test.js tests/mcp-wiring-doctor.test.js tests/sequence-guard.test.js tests/slopsquat-guard.test.js tests/slopsquat-stress.test.js tests/truth-and-proof.test.js tests/wire-proof-gate.test.js tests/adaptive-reliability.test.js tests/coderabbit-patterns.test.js && npm run test:capability-wiring && npm run test:colbert-maxsim && npm run test:rerank-pipeline && npm run test:eval-quality && npm run test:llm-gateway && npm run test:request-envelope && npm run test:a-plus-evidence",
+    "test:proof:truth": "node --test tests/knowledge-entropy.test.js tests/mcp-wiring-doctor.test.js tests/hook-coexistence-doctor.test.js tests/sequence-guard.test.js tests/slopsquat-guard.test.js tests/slopsquat-stress.test.js tests/truth-and-proof.test.js tests/wire-proof-gate.test.js tests/adaptive-reliability.test.js tests/coderabbit-patterns.test.js && npm run test:capability-wiring && npm run test:colbert-maxsim && npm run test:rerank-pipeline && npm run test:eval-quality && npm run test:llm-gateway && npm run test:request-envelope && npm run test:a-plus-evidence",
     "build:grok-plugin": "node scripts/build-grok-plugin.js",
     "feedback:ingest": "node scripts/ingest-manual-feedback.js",
     "feedback:slow-loop": "node -e \"console.log(JSON.stringify(require('./scripts/slow-loop').runSlowLoop(), null, 2))\"",
@@ -1550,7 +1551,8 @@
     "scenarios": "node tests/scenarios/run.js",
     "test:scenarios": "node --test tests/scenarios.test.js",
     "test:checkout-active-price-id": "node --test tests/checkout-active-price-id.test.js",
-    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js"
+    "test:seasonal-offer": "node --test tests/seasonal-offer.test.js",
+    "test:hook-coexistence-doctor": "node --test tests/hook-coexistence-doctor.test.js"
   },
   "keywords": [
     "mcp",

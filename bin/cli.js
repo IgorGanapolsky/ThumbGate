@@ -5039,11 +5039,18 @@ switch (COMMAND) {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       holds = require(path.join(PKG_ROOT, 'scripts', 'send-gate')).listHolds({ feedbackDir: resolveFeedbackDir({ cwd: CWD }) });
     } catch { /* holds are extra information; doctor still reports the rest */ }
+    let coexistence = null;
+    try {
+      coexistence = require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).coexistenceReport(CWD);
+    } catch { /* coexistence is advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       process.stdout.write(`\n${formatReport(wiring)}\n`);
+      if (coexistence) {
+        process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
+      }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
     }
     const ready = report.overallStatus === 'ready' && wiring.overall !== 'error';
