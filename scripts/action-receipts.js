@@ -319,17 +319,35 @@ function canonicalJson(value) {
 }
 
 /**
- * The rule set in force: the ThumbGate version plus a hash of every gate the engine would load
- * (defaults, learned gates, extra gates). Two receipts with the same policyHash were decided by the same rules.
- * Computed on every receipt, not cached: the gates differ per tenant and change when a rule is learned.
- * Null when the gates cannot be loaded.
+ * The policy in force: the ThumbGate version, the enforcement mode, and a hash of both plus every
+ * gate the engine would load. Two receipts with the same policyHash were decided by the same gates
+ * under the same enforcement mode. Computed on every receipt, not cached. Null when the gates
+ * cannot be loaded.
+ *
+ * Decision-input inventory (what the stamp does and does not cover):
+ * INCLUDED: the full loaded gate list (defaults, tier-limited auto-promoted gates, extra gates,
+ * profile and harness gates) and the resolved enforcement mode (live/sidecar/simulation/batch).
+ * Tier (free/pro), extra-gates paths, shared-tree and harness settings are covered through the
+ * loaded gates themselves: they only change decisions by changing which gates load.
+ * EXCLUDED: API keys and secrets (they never decide anything directly and do not belong in a
+ * stamp), config file paths (no decision effect beyond the loaded content), and the project
+ * identity of the proposed action (per-call context, recorded on the receipt, not a setting).
+ * If a future input changes decisions without changing the loaded gates or the mode, add it here.
  */
-function currentPolicyVersion() {
+function receiptGovernanceMode(env) {
+  if (env.THUMBGATE_STRICT_ENFORCEMENT === '1') return 'live';
+  const raw = String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase();
+  if (raw === 'simulation' || raw === 'batch' || raw === 'live') return raw;
+  return 'sidecar';
+}
+
+function currentPolicyVersion(env = process.env) {
   try {
     const { version } = require('../package.json');
     const config = require('./gates-engine').loadGatesConfig();
     const gates = Array.isArray(config && config.gates) ? config.gates : [];
-    return { thumbgateVersion: version, policyHash: sha256Hex(canonicalJson(gates)), gateCount: gates.length };
+    const enforcementMode = receiptGovernanceMode(env);
+    return { thumbgateVersion: version, policyHash: sha256Hex(canonicalJson({ gates, enforcementMode })), gateCount: gates.length, enforcementMode };
   } catch {
     return null;
   }
@@ -360,6 +378,18 @@ function readLastLine(filePath) {
     return null;
   } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ }
+  }
+}
+
+/** Last ledger line parsed as a chained entry, or null when unreadable or pre-chain. */
+function readLastEntry(filePath) {
+  const last = readLastLine(filePath);
+  if (!last) return null;
+  try {
+    const parsed = JSON.parse(last);
+    return parsed && parsed.entryHash ? parsed : null;
+  } catch {
+    return null;
   }
 }
 
@@ -448,6 +478,105 @@ function withLedgerLock(filePath, fn) {
   }
 }
 
+/** Last line of a JSONL file parsed, or null. */
+function readLastJson(filePath) {
+  const last = readLastLine(filePath);
+  if (!last) return null;
+  try { return JSON.parse(last); } catch { return null; }
+}
+
+function getSealsPath(receiptsPath) {
+  return path.join(path.dirname(receiptsPath), 'action-receipt-seals.jsonl');
+}
+
+/**
+ * Sign a dated statement over the current chain head, linked to the previous seal so a dropped
+ * or reordered seal shows. Seals are appended to a seals file next to the ledger and printed so
+ * the operator can keep a copy off the machine; a seal only helps against rewrite when a copy
+ * lives somewhere the machine cannot rewrite. When no key can sign, an unsigned seal is still
+ * written and the failure is reported (requested behavior): it records that sealing ran, and
+ * verification never accepts an unsigned seal as signed.
+ */
+function createReceiptSeal(options = {}) {
+  const receiptsPath = options.file || getReceiptsPath(options);
+  const sealsPath = getSealsPath(receiptsPath);
+  const head = chainHead(receiptsPath);
+  const prev = readLastJson(sealsPath);
+  // THUMBGATE_RECEIPT_SEALED_AT is a test hook for day-boundary checks, not for production use.
+  const sealedAt = options.sealedAt || process.env.THUMBGATE_RECEIPT_SEALED_AT || new Date().toISOString();
+  const payload = {
+    type: 'thumbgate-receipt-seal',
+    sealedAt,
+    seq: head.seq,
+    head: head.hash,
+    prevSealHash: prev && prev.sealHash ? prev.sealHash : CHAIN_GENESIS,
+  };
+  const sealHash = sha256Hex(canonicalJson(payload));
+  const signer = loadEd25519Signer();
+  let seal;
+  if (signer) {
+    seal = { ...payload, keyId: signer.keyId, sealHash, signature: crypto.sign(null, Buffer.from(sealHash, 'utf8'), signer.privateKey).toString('base64') };
+  } else {
+    seal = { ...payload, sealHash, unsigned: true, signature: null, reason: 'no_signing_key' };
+  }
+  try {
+    ensureDirFor(sealsPath);
+    fs.appendFileSync(sealsPath, `${JSON.stringify(seal)}\n`, 'utf8');
+  } catch (error) {
+    return { ok: false, reason: `seal_write_failed: ${error && error.code}`, file: receiptsPath };
+  }
+  return { ok: true, signed: Boolean(signer), seal, sealsPath };
+}
+
+/**
+ * Check a seals file: every seal must hash to its sealHash, link to the seal before it (a dropped,
+ * reordered or corrupted earlier seal shows), and carry a valid signature from the expected,
+ * independently held public key. After a legitimate key rotation the operator re-pins: older seals
+ * verify against the old key, newer against the new one, and the receipt ledger records the change.
+ */
+function verifySealsFile(options = {}) {
+  const sealsPath = options.file || null;
+  let raw = '';
+  try {
+    raw = fs.readFileSync(sealsPath, 'utf8');
+  } catch (error) {
+    return { ok: false, file: sealsPath, total: 0, errors: [{ seal: 0, reason: error && error.code === 'ENOENT' ? 'missing' : `unreadable: ${error && error.code}` }] };
+  }
+  let publicKey = null;
+  if (options.publicKey) {
+    try { publicKey = crypto.createPublicKey(options.publicKey); } catch { return { ok: false, file: sealsPath, total: 0, errors: [{ seal: 0, reason: 'bad_public_key' }] }; }
+  }
+  if (!publicKey) return { ok: false, file: sealsPath, total: 0, errors: [{ seal: 0, reason: 'public_key_required' }] };
+  const keyId = ed25519KeyId(publicKey);
+  const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
+  const errors = [];
+  let prevSealHash = CHAIN_GENESIS;
+  lines.forEach((line, index) => {
+    const sealNo = index + 1;
+    let seal = null;
+    try { seal = JSON.parse(line); } catch { seal = null; }
+    if (!seal || typeof seal !== 'object' || seal.type !== 'thumbgate-receipt-seal' || !Number.isInteger(seal.seq) || typeof seal.sealHash !== 'string') {
+      errors.push({ seal: sealNo, reason: seal === null ? 'malformed' : 'bad_seal' });
+      prevSealHash = sha256Hex(line);
+      return;
+    }
+    const { signature, sealHash, keyId: sealKeyId, ...payload } = seal;
+    const recomputed = sha256Hex(canonicalJson(payload));
+    if (recomputed !== sealHash) errors.push({ seal: sealNo, reason: 'seal_edited' });
+    if (seal.prevSealHash !== prevSealHash) errors.push({ seal: sealNo, reason: 'seal_chain_broken' });
+    if (seal.unsigned || !signature) errors.push({ seal: sealNo, reason: 'unsigned_seal' });
+    else if (sealKeyId !== keyId) errors.push({ seal: sealNo, reason: 'signed_by_other_key' });
+    else {
+      let okSig = false;
+      try { okSig = crypto.verify(null, Buffer.from(sealHash, 'utf8'), publicKey, Buffer.from(String(signature), 'base64')); } catch { okSig = false; }
+      if (!okSig) errors.push({ seal: sealNo, reason: 'bad_signature' });
+    }
+    // The next seal links to this seal as it actually is: an edited seal breaks the link forward.
+    prevSealHash = recomputed === sealHash ? sealHash : recomputed;
+  });
+  return { ok: errors.length === 0, file: sealsPath, total: lines.length, keyId, errors };
+}
+
 /**
  * Check the ledger. Each chained entry must hash to its entryHash (not edited) and point at the entry before it
  * (nothing deleted, inserted or reordered). Lines written before the chain existed are counted as legacy.
@@ -471,6 +600,7 @@ function verifyReceiptChain(options = {}) {
   let chained = 0;
   let legacy = 0;
   let signed = 0;
+  const chainedEntries = [];
   let publicKey = null;
   if (options.publicKey) {
     try { publicKey = crypto.createPublicKey(options.publicKey); } catch { return { ok: false, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, head: CHAIN_GENESIS, errors: [{ line: 0, reason: 'bad_public_key' }] }; }
@@ -507,8 +637,42 @@ function verifyReceiptChain(options = {}) {
         errors.push({ line: lineNo, reason: 'bad_signature' });
       }
     }
+    chainedEntries.push({ seq: entry.seq, entryHash: entry.entryHash });
     prev = { seq: Number.isInteger(entry.seq) ? entry.seq : prev.seq + 1, hash: entry.entryHash };
   });
+  // A pinned seal is an independently stored checkpoint: the sealed entry must still be in the chain.
+  if (options.pinnedSeal !== undefined && options.pinnedSeal !== null) {
+    const seal = options.pinnedSeal;
+    if (!publicKey) {
+      errors.push({ line: 0, reason: 'pinned_seal_needs_pubkey' });
+    } else {
+      const wellFormed = typeof seal === 'object'
+        && seal.type === 'thumbgate-receipt-seal'
+        && Number.isInteger(seal.seq)
+        && typeof seal.sealedAt === 'string'
+        && typeof seal.sealHash === 'string'
+        && typeof seal.prevSealHash === 'string'
+        && (seal.head === CHAIN_GENESIS || (typeof seal.head === 'string' && /^[0-9a-f]{64}$/.test(seal.head)));
+      if (!wellFormed) {
+        errors.push({ line: 0, reason: 'bad_seal' });
+      } else if (seal.unsigned || !seal.signature) {
+        errors.push({ line: 0, reason: 'unsigned_seal' });
+      } else {
+        const { signature, sealHash, keyId: sealKeyId, ...payload } = seal;
+        const expect = sha256Hex(canonicalJson(payload));
+        let sealOk = expect === sealHash && sealKeyId === keyId;
+        if (sealOk) {
+          try { sealOk = crypto.verify(null, Buffer.from(expect, 'utf8'), publicKey, Buffer.from(String(signature), 'base64')); } catch { sealOk = false; }
+        }
+        if (!sealOk) errors.push({ line: 0, reason: 'bad_seal' });
+        else {
+          const sealedPointPresent = chainedEntries.some((e) => e.seq === seal.seq && e.entryHash === seal.head)
+            || (seal.seq === 0 && seal.head === CHAIN_GENESIS && chained === 0);
+          if (!sealedPointPresent) errors.push({ line: 0, reason: 'pinned_head_not_in_chain' });
+        }
+      }
+    }
+  }
   return { ok: errors.length === 0, file: filePath, total: lines.length, chained, legacy, signed, signatureChecked: Boolean(publicKey), keyId, head: prev.hash, errors };
 }
 
@@ -524,9 +688,69 @@ function recordReceipt(params = {}, options = {}) {
   ensureDirFor(receiptsPath);
   return withLedgerLock(receiptsPath, () => {
     const head = chainHead(receiptsPath);
+    const prevEntry = readLastEntry(receiptsPath);
     const receipt = { ...base, seq: head.seq + 1, prevHash: head.hash };
     const signer = loadEd25519Signer();
     if (signer) receipt.ed25519KeyId = signer.keyId; // inside the hash, so the key id can't be swapped
+    // Watch the key, not just the chain: a changed or dropped signing key is recorded and announced.
+    const prevKeyId = prevEntry && prevEntry.ed25519KeyId ? prevEntry.ed25519KeyId : null;
+    if (prevKeyId && (!signer || signer.keyId !== prevKeyId)) {
+      receipt.signingKeyChanged = { from: prevKeyId, to: signer ? signer.keyId : null };
+      process.stderr.write(`ThumbGate receipts: signing key changed (was ${prevKeyId}${signer ? `, now ${signer.keyId}` : '; new receipts are unsigned'}). If you did not rotate the key, investigate this machine.\n`);
+    }
+    // Policy drift between receipts is recorded on the receipt; the actor is marked unknown unless known.
+    const prevPolicyHash = prevEntry && prevEntry.policy && prevEntry.policy.policyHash ? prevEntry.policy.policyHash : null;
+    if (prevPolicyHash && receipt.policy && receipt.policy.policyHash && receipt.policy.policyHash !== prevPolicyHash) {
+      receipt.policyChange = { from: prevPolicyHash, to: receipt.policy.policyHash, actor: 'unknown' };
+    }
+    // Settings-change history: the first sight of each policy fingerprint stores the full
+    // effective settings locally (0600; gate content is the operator's own local data, written
+    // only under the existing .thumbgate store and never transmitted; no keys, env values or
+    // secrets are included). Each change is appended with old and new fingerprints, the
+    // gate-level diff between the snapshots, and actor/surface recorded only when the caller
+    // knows them. Direct edits to gate files and environment changes are 'unknown' because
+    // ThumbGate does not mediate them; the fingerprint drift is still recorded.
+    if (receipt.policy && receipt.policy.policyHash) {
+      try {
+        const ledgerDir = path.dirname(receiptsPath);
+        const policiesDir = path.join(ledgerDir, 'policies');
+        const snapshotPath = path.join(policiesDir, `${receipt.policy.policyHash}.json`);
+        if (!fs.existsSync(snapshotPath)) {
+          let fullSettings = receipt.policy;
+          try {
+            const config = require('./gates-engine').loadGatesConfig();
+            fullSettings = { ...receipt.policy, gates: Array.isArray(config && config.gates) ? config.gates : [] };
+          } catch { /* snapshot then holds the compact stamp only */ }
+          fs.mkdirSync(policiesDir, { recursive: true, mode: 0o700 });
+          fs.writeFileSync(snapshotPath, `${JSON.stringify(fullSettings, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+        }
+        if (receipt.policyChange) {
+          receipt.policyChange.actor = typeof options.actor === 'string' && options.actor ? options.actor : 'unknown';
+          receipt.policyChange.surface = typeof options.surface === 'string' && options.surface ? options.surface : 'unknown';
+          const gateId = (g) => (g && (g.id || g.name || g.pattern)) || JSON.stringify(g);
+          const loadSnapshot = (hash) => {
+            try { return JSON.parse(fs.readFileSync(path.join(policiesDir, `${hash}.json`), 'utf8')) || {}; } catch { return {}; }
+          };
+          const prevSnap = loadSnapshot(receipt.policyChange.from);
+          const currSnap = loadSnapshot(receipt.policyChange.to);
+          const prevGates = Array.isArray(prevSnap.gates) ? prevSnap.gates : [];
+          const currGates = Array.isArray(currSnap.gates) ? currSnap.gates : [];
+          const prevById = new Map(prevGates.map((g) => [gateId(g), g]));
+          const currById = new Map(currGates.map((g) => [gateId(g), g]));
+          receipt.policyChange.addedGateIds = [...currById.keys()].filter((id) => !prevById.has(id));
+          receipt.policyChange.removedGateIds = [...prevById.keys()].filter((id) => !currById.has(id));
+          // Old and new values for gates whose content changed under the same id. Gate content is
+          // the operator's own local settings; the log stays local and 0600 like the snapshots.
+          receipt.policyChange.changedGates = [...currById.entries()]
+            .filter(([id, g]) => prevById.has(id) && canonicalJson(prevById.get(id)) !== canonicalJson(g))
+            .map(([id, g]) => ({ id, from: prevById.get(id), to: g }));
+          if (prevSnap.enforcementMode !== currSnap.enforcementMode) {
+            receipt.policyChange.enforcementMode = { from: prevSnap.enforcementMode || null, to: currSnap.enforcementMode || null };
+          }
+          fs.appendFileSync(path.join(ledgerDir, 'policy-changes.jsonl'), `${JSON.stringify({ at: receipt.recordedAt, ...receipt.policyChange })}\n`, { encoding: 'utf8', mode: 0o600 });
+        }
+      } catch { /* history is best-effort; the receipt itself already carries the change */ }
+    }
     receipt.entryHash = receiptEntryHash(receipt);
     if (signer) receipt.ed25519Signature = crypto.sign(null, Buffer.from(receipt.entryHash, 'utf8'), signer.privateKey).toString('base64');
     fs.appendFileSync(receiptsPath, `${JSON.stringify(receipt)}\n`, 'utf8');
@@ -1129,16 +1353,51 @@ function runReceiptsCli(argv = []) {
     }
     return 0;
   }
+  if (sub === 'seal') {
+    const result = createReceiptSeal({ ...(flag('--file') ? { file: flag('--file') } : {}) });
+    if (!result.ok) {
+      console.error(`Cannot seal ${result.file}: ${result.reason}`);
+      return 1;
+    }
+    console.log(JSON.stringify(result.seal, null, 2));
+    if (result.signed) console.error('Store this seal somewhere off this machine. Next to the ledger it proves nothing.');
+    else console.error('WARNING: no signing key, so this seal is UNSIGNED. It records that sealing ran but proves nothing; run `thumbgate receipts keygen` and seal again.');
+    return 0;
+  }
+  if (sub === 'seal-verify') {
+    const sealsFile = flag('--file');
+    if (!sealsFile) {
+      console.error('Usage: thumbgate receipts seal-verify --file <action-receipt-seals.jsonl> --pubkey <public.pem> [--json]');
+      return 2;
+    }
+    let sealKey = null;
+    if (flag('--pubkey')) {
+      try { sealKey = fs.readFileSync(flag('--pubkey'), 'utf8'); } catch (error) { console.error(`Cannot read ${flag('--pubkey')}: ${error.message}`); return 1; }
+    }
+    const sealsResult = verifySealsFile({ file: sealsFile, publicKey: sealKey });
+    if (json) console.log(JSON.stringify(sealsResult, null, 2));
+    else {
+      console.log(`${sealsResult.ok ? 'VALID' : 'INVALID'}: ${sealsResult.file}`);
+      console.log(`  ${sealsResult.total} seal(s); signatures checked against key ${sealsResult.keyId || 'none'}.`);
+      for (const e of sealsResult.errors.slice(0, 20)) console.log(`  seal ${e.seal}: ${e.reason}`);
+    }
+    return sealsResult.ok ? 0 : 1;
+  }
   if (sub !== 'verify') {
-    console.log('Usage: thumbgate receipts verify [--file <action-receipts.jsonl>] [--pubkey <public.pem>] [--require-signed] [--json]');
-    console.log('       thumbgate receipts keygen | pubkey');
+    console.log('Usage: thumbgate receipts verify [--file <action-receipts.jsonl>] [--pubkey <public.pem>] [--pinned-seal <seal.json>] [--require-signed] [--json]');
+    console.log('       thumbgate receipts seal-verify --file <action-receipt-seals.jsonl> --pubkey <public.pem> [--json]');
+    console.log('       thumbgate receipts keygen | pubkey | seal');
     return sub ? 2 : 0;
   }
   let publicKey = null;
   if (flag('--pubkey')) {
     try { publicKey = fs.readFileSync(flag('--pubkey'), 'utf8'); } catch (error) { console.error(`Cannot read ${flag('--pubkey')}: ${error.message}`); return 1; }
   }
-  const result = verifyReceiptChain({ ...(flag('--file') ? { file: flag('--file') } : {}), publicKey, requireSigned: rest.includes('--require-signed') });
+  let pinnedSeal = null;
+  if (flag('--pinned-seal')) {
+    try { pinnedSeal = JSON.parse(fs.readFileSync(flag('--pinned-seal'), 'utf8')); } catch (error) { console.error(`Cannot read ${flag('--pinned-seal')}: ${error.message}`); return 1; }
+  }
+  const result = verifyReceiptChain({ ...(flag('--file') ? { file: flag('--file') } : {}), publicKey, pinnedSeal, requireSigned: rest.includes('--require-signed') });
   if (json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
@@ -1147,6 +1406,7 @@ function runReceiptsCli(argv = []) {
     if (result.signatureChecked) console.log(`  Signatures checked against key ${result.keyId}.`);
     for (const e of result.errors.slice(0, 20)) console.log(`  line ${e.line}: ${e.reason}`);
     if (result.ok && result.chained) console.log('  Keep the head hash somewhere else: it shows later whether entries were cut off the end.');
+    if (pinnedSeal && result.ok && result.chained > pinnedSeal.seq) console.log(`  Entries after the sealed point (seq ${pinnedSeal.seq}) are chain-verified only; a cut after the seal stays invisible until the next independently stored seal.`);
   }
   return result.ok ? 0 : 1;
 }
@@ -1168,6 +1428,8 @@ module.exports = {
   signReceiptDigest,
   verifyReceiptSignature,
   verifyReceiptChain,
+  createReceiptSeal,
+  verifySealsFile,
   reclaimStaleLock,
   generateEd25519Key,
   loadEd25519Signer,
