@@ -149,3 +149,10 @@ test('format output states the safe-mode/bare and exit-1 host facts', () => {
   assert.match(text, /JSON decisions, not exit code 1/);
   assert.match(text, /managed-settings, plugin and --settings hooks are not inspected/);
 });
+test('isThumbgateCommand recognizes the commands the ThumbGate installer generates', () => {
+  assert.equal(isThumbgateCommand("node '/opt/ThumbGate/bin/cli.js' gate-check"), true);
+  assert.equal(isThumbgateCommand("'/home/u/.thumbgate/bin/thumbgate-hook' gate-check"), true);
+  assert.equal(isThumbgateCommand("[ -x '$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate' ] && exec '$HOME/.thumbgate/runtime/node_modules/.bin/thumbgate' 'gate-check' || mkdir -p x && exec npm exec thumbgate"), true);
+  assert.equal(isThumbgateCommand('node /workspace/ThumbGate/vendor/other/bin/cli.js lint'), false);
+  assert.equal(isThumbgateCommand('/usr/local/bin/other-hook gate-check'), false);
+});
