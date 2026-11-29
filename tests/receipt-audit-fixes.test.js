@@ -279,3 +279,19 @@ function writeTmp(sb, lines) {
   fs.writeFileSync(p, lines.join('\n') + '\n');
   return p;
 }
+
+test('pinned checkpoint: a deleted default ledger cannot pass against a nonempty pinned seal', () => {
+  const sb = makeSandbox();
+  ar.generateEd25519Key();
+  const pub = fs.readFileSync(path.join(sb.home, '.thumbgate', 'receipt-signing-ed25519.pem'), 'utf8');
+  recordN(3);
+  const sealed = ar.createReceiptSeal({ sealedAt: '2026-11-28T23:59:00Z' });
+  assert.ok(sealed.ok && sealed.signed);
+  fs.unlinkSync(sb.ledger());
+  const res = ar.verifyReceiptChain({ publicKey: pub, pinnedSeal: sealed.seal, requireSigned: true });
+  assert.ok(!res.ok, 'a missing ledger must not satisfy a nonempty pinned checkpoint');
+  assert.ok(res.errors.some((e) => e.reason === 'pinned_head_not_in_chain'), JSON.stringify(res.errors));
+  // With no pinned seal and no ledger yet, the default stays an empty, valid ledger.
+  const plain = ar.verifyReceiptChain({});
+  assert.ok(plain.ok && plain.total === 0, 'no ledger and no pin is still an empty valid ledger');
+});
