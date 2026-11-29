@@ -66,8 +66,19 @@ function preToolUseCommands(settings) {
   return commands;
 }
 
+// A command counts as ThumbGate only when its entry point is ThumbGate: the hook script by file name, or the
+// thumbgate CLI run directly or through a package runner. A path that merely contains the product name does not.
+const THUMBGATE_HOOK_SCRIPTS = new Set(['hook-pre-tool-use.js']);
+const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpm', 'pnpx', 'yarn', 'npm']);
+
 function isThumbgateCommand(command) {
-  return String(command).toLowerCase().includes('thumbgate');
+  const tokens = String(command).trim().split(/\s+/).filter(Boolean).map((t) => t.replace(/^['"]|['"]$/g, ''));
+  if (tokens.length === 0) return false;
+  const base = (t) => t.split(/[\\/]/).pop().toLowerCase();
+  const isCli = (t) => /^thumbgate(@\S*)?$/i.test(t);
+  if (isCli(base(tokens[0]))) return true;
+  if (PACKAGE_RUNNERS.has(base(tokens[0]))) return tokens.slice(1).some(isCli);
+  return tokens.some((t) => THUMBGATE_HOOK_SCRIPTS.has(base(t)));
 }
 
 function settingsFiles(projectRoot, env) {
