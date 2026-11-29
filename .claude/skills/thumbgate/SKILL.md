@@ -115,7 +115,7 @@ Pro users ($19/mo or $149/yr) unlock:
 Teams: a 30-day pilot, request only, at https://thumbgate.ai/pilot. There is no self-serve Team checkout;
 shared hosting and org dashboards are not generally available.
 
-Upgrade: https://thumbgate.ai/pricing
+Upgrade: https://thumbgate.ai/pricing?utm_source=skill
 
 ## Detailed Reference
 
