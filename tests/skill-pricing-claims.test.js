@@ -33,7 +33,7 @@ test('skills/thumbgate/SKILL.md tier table matches enforced free-tier limits', (
   const cap = FREE_TIER_LIMITS.capture_feedback;
   assert.match(
     text,
-    new RegExp(`${cap.daily} a day, ${cap.lifetime} in total`),
+    new RegExp(`(?<!\\d)${cap.daily} a day, ${cap.lifetime} in total(?!\\d)`),
     'free capture limit must match capture_feedback in rate-limiter.js',
   );
   assert.match(
@@ -41,7 +41,7 @@ test('skills/thumbgate/SKILL.md tier table matches enforced free-tier limits', (
     new RegExp(`\\|\\s*Learned rules that stay active\\s*\\|\\s*${FREE_TIER_MAX_GATES}\\s*\\|`),
     'free active-rule cap must match FREE_TIER_MAX_GATES',
   );
-  assert.match(text, new RegExp(`${TRIAL_DAYS}-day Pro trial`));
+  assert.match(text, new RegExp(`(?<!\\d)${TRIAL_DAYS}-day Pro trial`));
   assert.doesNotMatch(text, /\|\s*Team\s*\|/, 'no self-serve Team column');
   assert.doesNotMatch(text, /\b5\/day\b/, 'lesson search is Pro only, not 5/day');
 });
