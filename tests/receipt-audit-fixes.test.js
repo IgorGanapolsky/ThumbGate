@@ -322,3 +322,14 @@ test('pinned checkpoint: an existing but emptied ledger file cannot pass against
   const res = ar.verifyReceiptChain({ file: emptied, publicKey: pub, pinnedSeal: sealed.seal, requireSigned: true });
   assert.ok(!res.ok && res.errors.some((e) => e.reason === 'pinned_head_not_in_chain'), JSON.stringify(res.errors));
 });
+
+test('policy snapshots: a caller-supplied policyHash that is not a SHA-256 hex string never reaches a file path', () => {
+  const sb = makeSandbox();
+  const evil = '../../outside-marker';
+  ar.recordReceipt({ toolName: 'Bash', toolInput: 'cmd a', target: '/repo', decision: 'allow', idempotencyKey: 't-evil-' + Date.now(), policy: { policyHash: evil, thumbgateVersion: 'x' } });
+  const outside = path.join(path.dirname(path.dirname(sb.ledger())), 'outside-marker.json');
+  assert.ok(!fs.existsSync(outside), 'no file was written outside the policies directory');
+  const dir = path.join(path.dirname(sb.ledger()), 'policies');
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  assert.ok(files.every((f) => /^[0-9a-f]{64}\.json$/.test(f)), JSON.stringify(files));
+});
