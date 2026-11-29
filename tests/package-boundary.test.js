@@ -907,8 +907,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 1.54.0 CHANGELOG; the doctor hook-runtime check and global-install refresh add ~2 KB. Measured 11,241,683.
   // 11.25 -> 11.27 MB (2026-11-28, PR #5373): scripts/thumbs-up-auto-approve.js (~13 KB), opt-in auto-approvals
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
-  manifest.unpackedSize <= 11_270_000,
-  `npm package should stay <= 11.27 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.27 -> 11.28 MB (2026-11-29, #5377 and #5378 together): scripts/hook-coexistence-doctor.js
+  // (~7 KB) plus the receipt-audit fix in scripts/action-receipts.js (~15 KB). Each PR is under 11.27 MB alone
+  // (11,259,911 and 11,265,978); combined measured 11,275,596. The packed inventory diff against main shows only
+  // those runtime files plus small README, bin/cli.js, package.json and SKILL.md edits, no test or dev payload.
+  manifest.unpackedSize <= 11_280_000,
+  `npm package should stay <= 11.28 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
