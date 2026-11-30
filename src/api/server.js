@@ -5259,6 +5259,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
+    { path: '/host-matrix', changefreq: 'weekly', priority: '0.85' },
     { path: '/yt', changefreq: 'weekly', priority: '0.8' },
     { path: '/learn/background-agent-control-layer', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/ac-dc-runtime-enforcement', changefreq: 'weekly', priority: '0.85' },
