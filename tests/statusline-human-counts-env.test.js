@@ -38,6 +38,9 @@ function countsFor({ home, project }, extraEnv = {}) {
   delete env.THUMBGATE_FEEDBACK_DIR;
   delete env.THUMBGATE_PROJECT_DIR;
   delete env.CLAUDE_PROJECT_DIR;
+  // Under `npm run`, INIT_CWD names the checkout and outranks the child's cwd;
+  // pin the project so the fixture project is the one being counted.
+  env.THUMBGATE_PROJECT_DIR = project;
   Object.assign(env, extraEnv);
   return JSON.parse(execFileSync('node', [COUNTER], { cwd: project, env, encoding: 'utf8' }));
 }

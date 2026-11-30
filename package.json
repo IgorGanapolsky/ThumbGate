@@ -1065,6 +1065,7 @@
     "prove:evolution": "node scripts/prove-evolution.js",
     "prove:autoresearch": "node scripts/prove-autoresearch.js",
     "prove:claim-verification": "node scripts/prove-claim-verification.js",
+    "prove:project-dashboard-parity": "node scripts/prove-project-dashboard-parity.js",
     "prove:data-pipeline": "node scripts/prove-data-pipeline.js",
     "prove:cloudflare-sandbox": "node scripts/prove-cloudflare-sandbox.js",
     "prove:harnesses": "node scripts/prove-harnesses.js",
