@@ -913,6 +913,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // Measured 11,270,142.
   // 11.28 -> 11.29 MB (2026-11-30): the scan grew ~4 KB after review fixes (pre-filter, scope, line cap) and main
   // moved on. Measured 11,282,277.
+  // 11.27 -> 11.28 MB (2026-11-30): public/compare/stacktrace.html (~10 KB) plus a NeMo Guardrails FAQ on
+  // /compare. Measured 11,271,808.
+  // Both 2026-11-30 entries together (main's /compare page plus the streamed scan) measure 11,283,679, under 11.29 MB.
   manifest.unpackedSize <= 11_290_000,
   `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
