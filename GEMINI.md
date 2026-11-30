@@ -17,7 +17,7 @@ Key: Always dogfood the latest local changes before publishing.
   only draining PRs. Record unavailable local integrations and continue with
   deterministic `gh`, git, and repository checks, which remain authoritative.
 - Merge only review-complete PRs with terminal-green required checks, using
-  `npm run pr:manage` and Trunk. Never approve, dismiss, bypass, or weaken a
+  `npm run ship` (the `/ship` gate). Never approve, dismiss, bypass, or weaken a
   human-review or branch-protection requirement.
 - Classify orphan branches before cleanup and preserve unique commits before
   deleting a branch or worktree.
@@ -74,7 +74,7 @@ For every explicit PR-management and system-hygiene session:
 1. Read `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`; query local ThumbGate memory.
 2. Reconcile GitHub Issues and Actions, standalone Copilot CLI advice, Linear AI when authenticated, and `~/Documents/AI-Agent-Sync`. Deterministic git and GitHub evidence remain authoritative.
 3. Classify every open PR and every remote branch without an open PR. Never approve a PR or bypass branch protection.
-4. Submit only terminal-green, review-complete PRs through `npm run pr:manage` and Trunk.
+4. Land only terminal-green, review-complete PRs with `npm run ship`.
 5. Remove only verified-disposable branches, clean worktrees, dormant files, and logs, with before/after counts.
 6. Verify required CI on the exact resulting `main` SHA and run the standard clean-worktree verification suite.
 7. Record lessons in local memory and report whether memory helped or hindered.
