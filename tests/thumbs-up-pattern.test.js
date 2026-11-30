@@ -87,3 +87,18 @@ test('a "yes" that started the work is the approved turn, described by what it c
   assert.match(pattern.whatWorked, /Clean up the build folder \(confirmed: yes\)/);
   assert.match(pattern.whatWorked, /Deleted \.cache/);
 });
+
+test('an "ok" answered only with "Understood." is skipped for the work before it (CodeRabbit follow-up on #5413)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tup-'));
+  const file = path.join(dir, 's.jsonl');
+  fs.writeFileSync(file, [
+    { type: 'user', timestamp: '2026-11-30T18:00:00Z', message: { role: 'user', content: 'Add retries to the uploader' } },
+    { type: 'assistant', timestamp: '2026-11-30T18:00:05Z', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'up.js' } }, { type: 'text', text: 'Added retry with backoff to the uploader.' }] } },
+    { type: 'user', timestamp: '2026-11-30T18:01:00Z', message: { role: 'user', content: 'ok' } },
+    { type: 'assistant', timestamp: '2026-11-30T18:01:05Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Understood.' }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const pattern = patternFromTranscript(file);
+  assert.match(pattern.whatWorked, /Add retries to the uploader/);
+  assert.match(pattern.whatWorked, /retry with backoff/);
+  assert.doesNotMatch(pattern.whatWorked, /Understood/);
+});

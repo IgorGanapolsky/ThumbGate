@@ -315,7 +315,10 @@ function applyFix(projectRoot = process.cwd()) {
   let mode = 0o600;
   try { mode = fs.statSync(mcpPath).mode & 0o777; } catch { /* new file: owner-only */ }
   const tmp = `${mcpPath}.thumbgate-${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, { encoding: 'utf8', mode });
+  // A stale temp file keeps its own (maybe looser) mode on overwrite: remove it, then create it exclusively.
+  try { fs.unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const fd = fs.openSync(tmp, 'wx', mode);
+  try { fs.writeFileSync(fd, `${JSON.stringify(existing, null, 2)}\n`, 'utf8'); } finally { fs.closeSync(fd); }
   fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, mcpPath);
   return { wrote: mcpPath, config: existing };
