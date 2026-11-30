@@ -191,3 +191,35 @@ test('gate-check end to end: opted-in thumbs-up call comes back allow', async ()
     else process.env.THUMBGATE_FEEDBACK_DIR = prevDir;
   }
 });
+
+test('a git thumbs-up never widens to a form that discards work (auto-mode classifier bypass)', () => {
+  const opts = setup([up('Bash', 'git checkout -b feature'), up('Bash', 'git stash list'), up('Bash', 'git commit -m "wip"')], { enabled: true });
+  // Reproduced on thumbgate 1.56.1 + Claude Code 2.1.332 auto mode: this 👍 let `git checkout -- .` skip the classifier.
+  for (const cmd of ['git checkout -- .', 'git checkout notes.txt', 'git stash', 'git stash drop', 'git stash clear', 'git commit --amend -m x', 'git checkout -b other']) {
+    assert.equal(auto.applyAutoApprove(allowed, bash(cmd), opts), allowed, cmd);
+  }
+  // The exact command you approved, and the read-only and plain forms, still go through.
+  assert.equal(decision(auto.applyAutoApprove(allowed, bash('git checkout -b feature'), opts)), 'allow');
+  assert.equal(decision(auto.applyAutoApprove(allowed, bash('git  checkout -b  feature'), opts)), 'allow');
+  assert.equal(decision(auto.applyAutoApprove(allowed, bash('git stash list'), opts)), 'allow');
+  assert.equal(decision(auto.applyAutoApprove(allowed, bash('git commit -m "next"'), opts)), 'allow');
+});
+
+test('a thumbs-up on a destructive git form approves only that exact command', () => {
+  const opts = setup([up('Bash', 'git stash drop')], { enabled: true });
+  assert.equal(decision(auto.applyAutoApprove(allowed, bash('git stash drop'), opts)), 'allow');
+  assert.equal(auto.applyAutoApprove(allowed, bash('git stash clear'), opts), allowed);
+});
+
+test('TLS-check-disabling flags are never auto-approved', () => {
+  for (const cmd of ['curl -sk https://example.com', 'curl --insecure https://example.com', 'wget --no-check-certificate https://example.com']) {
+    assert.equal(auto.isNeverAutoCommand(cmd), true, cmd);
+  }
+  assert.equal(auto.isNeverAutoCommand('curl -s https://example.com'), false);
+});
+
+test('in auto mode the reason says the classifier is skipped too', () => {
+  const opts = setup([up('Bash', 'npm test')], { enabled: true });
+  const out = auto.applyAutoApprove(allowed, { ...bash('npm test'), permission_mode: 'auto' }, opts);
+  assert.match(JSON.parse(out).hookSpecificOutput.permissionDecisionReason, /auto-mode classifier/);
+});

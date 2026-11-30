@@ -10,6 +10,11 @@
 // Learned approvals come from feedback-log.jsonl: entries with signal "positive"
 // whose lastAction names the tool call. A later 👎 on the same pattern revokes it.
 //
+// Auto mode: a hook "allow" also skips Claude Code's auto-mode classifier (tested on
+// Claude Code 2.1.332: a classifier-denied `git checkout -- .` ran once a PreToolUse hook
+// said allow). So a learned pattern must never widen from a safe call to a destructive
+// one: subcommands that can discard work only ever match the exact command you 👍'd.
+//
 // Turn on:  npx thumbgate auto-approve on      (or THUMBGATE_AUTO_APPROVE=1)
 // Turn off: npx thumbgate auto-approve off
 
@@ -35,7 +40,18 @@ const NEVER_AUTO_COMMAND = [
   /\b(?:node|nodejs|python\d*(?:\.\d+)?|ruby|perl|php|bash|sh|zsh|deno|bun)\s+(?:-\S*[ec]\b|--eval\b)/i,
   /\bnpm\s+(?:publish|unpublish)\b/i,
   /--no-verify\b/i,
+  // Flags that switch off a safety check (TLS verification) are never auto-approved.
+  /(?:^|\s)--insecure\b/i,
+  /\b(?:curl|wget)\b.*\s-[A-Za-z]*k[A-Za-z]*\b/,
+  /\bwget\b.*--no-check-certificate\b/i,
 ];
+
+// git subcommands whose other forms can throw away uncommitted work or rewrite history.
+// A 👍 on one form never covers another: `git checkout -b x` must not approve
+// `git checkout -- .`, which Claude Code's auto-mode classifier would have stopped.
+const EXACT_ONLY_GIT = /^(?:checkout|restore|reset|rebase|switch|stash|rm|worktree|update-ref|reflog|gc|prune)$/i;
+// Read-only forms keep a three-word pattern (`git stash list`), so they never cover `git stash`.
+const READ_ONLY_GIT_FORMS = /^git\s+stash\s+(?:list|show)$/i;
 const NEVER_AUTO_TOOLS = /^(?:Write|NotebookEdit)$/i;
 
 function isTrue(value) {
@@ -106,12 +122,23 @@ function isNeverAutoCommand(command) {
 // The pattern a thumbs-up teaches: the program plus its subcommand ("npm test",
 // "git status"). When the next word is a flag ("python --version", "ls -la") the
 // exact command is the pattern, so one approved flag never covers another.
+function isExactOnly(tokens) {
+  if (!/^git$/i.test(tokens[0]) || !tokens[1]) return false;
+  if (EXACT_ONLY_GIT.test(tokens[1])) return true;
+  // `git commit --amend` rewrites a commit; plain `git commit` keeps its two-word pattern.
+  return /^commit$/i.test(tokens[1]) && tokens.some((t) => /^--amend\b/i.test(t));
+}
+
 function commandKey(command) {
   const tokens = tokenize(command);
   if (!tokens.length) return null;
   const program = tokens[0];
   const sub = tokens[1];
   if (!sub) return program;
+  // A subcommand that can discard work: only the exact command you approved, normalized for spacing.
+  const three = tokens.slice(0, 3).join(' ');
+  if (READ_ONLY_GIT_FORMS.test(three)) return three;
+  if (isExactOnly(tokens)) return tokens.join(' ');
   // The original string, not re-joined tokens: quoted whitespace is part of the argument.
   return sub.startsWith('-') ? String(command).trim() : `${program} ${sub}`;
 }
@@ -248,6 +275,7 @@ function applyAutoApprove(output, input = {}, options = {}) {
     const approval = approvalFor(toolName, toolInput, { cwd: input.cwd, ...options });
     if (!approval) return output;
     const times = approval.thumbsUp === 1 ? 'once' : `${approval.thumbsUp} times`;
+    const mode = input.permission_mode === 'auto' ? ' (this also skips the auto-mode classifier)' : '';
     const hook = parsed.hookSpecificOutput || {};
     return JSON.stringify({
       ...parsed,
@@ -255,7 +283,7 @@ function applyAutoApprove(output, input = {}, options = {}) {
         ...hook,
         hookEventName: hook.hookEventName || 'PreToolUse',
         permissionDecision: 'allow',
-        permissionDecisionReason: `ThumbGate auto-approved "${approval.label}": you gave it 👍 ${times}. Turn off with: npx thumbgate auto-approve off`,
+        permissionDecisionReason: `ThumbGate auto-approved "${approval.label}": you gave it 👍 ${times}${mode}. Turn off with: npx thumbgate auto-approve off`,
       },
     });
   } catch {
@@ -298,6 +326,7 @@ function runCli(args = [], options = {}) {
     log(`ThumbGate auto-approve is ${sub.toUpperCase()} (${file}).`);
     if (sub === 'on') {
       log('A tool call you give 👍 is approved automatically next time. Hard blocks still win, and a 👎 on the same pattern revokes it.');
+      log('In Claude Code auto mode, an auto-approved call also skips the auto-mode classifier. git commands that can discard work (checkout, restore, reset, stash, rebase...) only match the exact command you gave 👍.');
     }
     return 0;
   }
