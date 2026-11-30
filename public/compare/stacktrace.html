@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThumbGate vs Stacktrace — Learned Local Gates vs Fleet Steering for AI Agents</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="ThumbGate vs Stacktrace (YC F26). Both block unsafe AI coding agent tool calls before they run. Stacktrace is a fleet console plus gateway with org allow and block lists. ThumbGate is a local, open-source hook that learns rules from your thumbs-down.">
+<meta name="keywords" content="Stacktrace, Stacktrace AI, ThumbGate, AI agent guardrails, Claude Code hooks, pre-action checks, PreToolUse, agent steering">
+<meta property="og:title" content="ThumbGate vs Stacktrace — Learned Local Gates vs Fleet Steering">
+<meta property="og:description" content="Same pre-action idea, different shape: fleet console and gateway vs a local hook that learns from feedback. Claims sourced from each project's own pages.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/compare/stacktrace">
+<link rel="canonical" href="https://thumbgate.ai/compare/stacktrace">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "ThumbGate vs Stacktrace — Learned Local Gates vs Fleet Steering for AI Agents",
+  "description": "Side-by-side comparison of ThumbGate and Stacktrace, two tools that block unsafe AI coding agent tool calls before they run. Stacktrace claims are quoted from stacktrace.ai and its YC profile as read on 2026-11-30.",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" },
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "datePublished": "2026-11-30",
+  "dateModified": "2026-11-30",
+  "mainEntityOfPage": "https://thumbgate.ai/compare/stacktrace"
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is the difference between Stacktrace and ThumbGate?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Both block unsafe AI coding agent tool calls before they run. Stacktrace (YC Fall 2026) describes itself as real-time steering for AI agents: an endpoint sidecar that reads agent session logs and reports to a hosted fleet console, plus an inline gateway for MCP traffic, with org allow and block lists set to Off, Detect or Block per rule. ThumbGate is a local PreToolUse hook installed with npx thumbgate init; it turns thumbs-down feedback into prevention rules for the next session. Its CLI and hook layer are MIT licensed."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I use Stacktrace and ThumbGate together?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Most likely yes, since Claude Code runs every configured PreToolUse hook. We have not tested the two side by side, so try it on one machine first. A common split would be Stacktrace for org-wide visibility and policy across a fleet, and ThumbGate for rules learned from one developer's or team's own corrections."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Stacktrace free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Stacktrace's launch post says its Team plan is free with unlimited users. We did not find paid tier details on the pages we read; check stacktrace.ai/pricing. ThumbGate's CLI is free and MIT licensed; Pro is a paid add-on."
+      }
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+  .matrix { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.95rem; }
+  .matrix th, .matrix td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .matrix th { background: var(--bg-card); font-weight: 600; }
+  .matrix td:nth-child(2) { color: var(--muted); }
+  .matrix td:nth-child(3) { color: var(--text); }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/pricing">Pricing</a>
+  <a href="/case-studies">Case Studies</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/compare">Compare</a> / ThumbGate vs Stacktrace</div>
+  <h1>ThumbGate vs Stacktrace</h1>
+  <p style="color:var(--muted);">4 min read · Stacktrace claims quoted from <a href="https://stacktrace.ai/" rel="noopener">stacktrace.ai</a>, its <a href="https://stacktrace.ai/blog/launching-stacktrace/" rel="noopener">launch post</a> (November 5, 2026) and its <a href="https://www.ycombinator.com/companies/stacktrace" rel="noopener">YC profile</a>, read November 30, 2026.</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Both tools stop an AI coding agent's unsafe tool call before it runs. Stacktrace is built for a security or platform team watching a fleet: a sidecar on each machine, a hosted console, an inline gateway, and org allow and block lists. ThumbGate is built for the developer at the keyboard: a local hook that turns your thumbs-down into a rule the agent hits next time. If you need one console across many machines, look at Stacktrace. If you want your agent to stop repeating your team's specific mistakes, start with ThumbGate.</div>
+
+  <h2>What Stacktrace says it does</h2>
+  <p>In its own words, Stacktrace "steers AI agents in real time. It reads every tool call Claude Code, Codex, Cursor and Devin make, and blocks unsafe ones before they run." The launch post names credential exposure, infrastructure deletes and data loss as examples, and says it can "block an unsafe action before it executes, require approval or steer the agent." It also flags stalled sessions and token overuse, and inventories MCP servers, skills and plugins.</p>
+  <p>It runs in two places: a sidecar on the endpoint, CI runner or cloud session that reads each agent's own session log ("Transcripts stay there"), and a gateway in front of MCP servers, listed for LiteLLM, Envoy and Tetrate Agent Router. Policies are org "allow and block lists, compiled locally," each rule set to Off, Detect or Block.</p>
+
+  <h2>Side-by-side</h2>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead>
+      <tr><th style="width:26%;">Dimension</th><th style="width:37%;">Stacktrace</th><th style="width:37%;">ThumbGate</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Blocks before the call runs</td><td>Yes, "in agent hooks and at the gateway"</td><td>Yes, at the PreToolUse hook. The most dangerous classes hard-block by default; others warn unless strict mode is on</td></tr>
+      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, Devin; "controls depend on the agent and integration"</td><td>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents</td></tr>
+      <tr><td>Where rules come from</td><td>Org allow and block lists, set per rule to Off, Detect or Block</td><td>Thumbs-down feedback promoted into prevention rules, plus built-in gates and rules you write</td></tr>
+      <tr><td>Where it runs</td><td>Endpoint sidecar plus hosted fleet console (app.stacktrace.ai); optional inline MCP gateway</td><td>Local hook and CLI on your machine; hosted dashboard is optional</td></tr>
+      <tr><td>Data that leaves the machine</td><td>Launch post: raw prompts, responses and tool data stay in your environment; usage counts and package lookups go out</td><td>Gate checks run locally. The CLI sends anonymous usage pings, off with <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code></td></tr>
+      <tr><td>Open source</td><td>Not stated on the pages we read</td><td>CLI and hook layer are MIT licensed</td></tr>
+      <tr><td>Price</td><td>"Team is free, with unlimited users"; paid tiers not stated on the pages we read</td><td>Free CLI; Pro is paid</td></tr>
+      <tr><td>Install</td><td>Not described on the pages we read</td><td><code>npx thumbgate init</code></td></tr>
+      <tr><td>Company</td><td>Stacktrace AI, Inc., YC Fall 2026, San Francisco</td><td>Independent, built by Igor Ganapolsky</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Where Stacktrace fits better</h2>
+  <ul>
+    <li>You run a security or platform team and want one console for every agent session across many laptops and CI runners.</li>
+    <li>You need a gateway in front of MCP servers, or you already run LiteLLM, Envoy or Tetrate.</li>
+    <li>You want inventory of the MCP servers, skills and plugins your developers have installed.</li>
+  </ul>
+
+  <h2>Where ThumbGate fits better</h2>
+  <ul>
+    <li>Your agent keeps repeating a mistake specific to your codebase, and you want a thumbs-down to become a rule without writing one.</li>
+    <li>You want the enforcement path local, with no account or console needed, and an open-source hook you can read.</li>
+    <li>You use agents beyond the four Stacktrace names, such as Gemini CLI, Amp, Cline or OpenCode.</li>
+  </ul>
+
+  <h2>Can you run both?</h2>
+  <p>Claude Code runs every configured PreToolUse hook, so the two should not conflict. We have not tested them side by side yet, so try it on one machine first.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try ThumbGate in one command</h2>
+    <p>Free, local, MIT-licensed hook layer. Give a thumbs-down once and the agent hits a gate the next time it tries the same thing.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+
+  <div class="related">
+    <h3>Related comparisons</h3>
+    <a href="/compare/claude-code-hooks">ThumbGate vs claude-code-hooks →</a>
+    <a href="/compare/sigmashake">ThumbGate vs SigmaShake →</a>
+    <a href="/compare">All comparisons →</a>
+  </div>
+</div>
+
+  <div class="sticky-cta">
+    <span style="color:var(--muted)">Try it now:</span>
+    <code>npx thumbgate init</code>
+    <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+  </div>
+</body>
+</html>

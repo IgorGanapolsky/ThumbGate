@@ -51,6 +51,14 @@
     },
     {
       "@type": "Question",
+      "name": "How is ThumbGate different from NVIDIA NeMo Guardrails?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "NeMo Guardrails v0.25.0 release notes add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate also checks tool calls at the PreToolUse hook, and adds rules learned from thumbs-down feedback, installed with npx thumbgate init. The two can be compared on the same hook point; NeMo is a broader Python guardrails framework for LLM apps."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Does ThumbGate work with Claude Code?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -307,6 +315,7 @@
   <li><a href="/compare/cloudflare-writeguard">ThumbGate vs Cloudflare WriteGuard</a> — runtime tool-call gate pairs with a portal MCP gate</li>
   <li><a href="/compare/fallow">ThumbGate vs Fallow</a> — static analysis vs agent-action enforcement</li>
   <li><a href="/compare/heidi">ThumbGate vs HEIDI</a> — behavior enforcement vs supply-chain scanning</li>
+  <li><a href="/compare/stacktrace">ThumbGate vs Stacktrace</a> — local hook that learns from thumbs-down vs fleet console and gateway</li>
   <li><a href="/compare/rein">ThumbGate vs Rein</a> — coding-agent governance vs generic decorator governance</li>
   <li><a href="/compare/openmono">ThumbGate vs OpenMono</a> — learning firewall vs static local-agent sandbox</li>
   <li><a href="/compare/agoragentic">ThumbGate vs Agoragentic</a> — coding-agent PreToolUse gate vs agent OS + marketplace</li>
@@ -363,6 +372,11 @@
 <div class="card">
   <h3>What is a pre-action check?</h3>
   <p>A pre-action check is an enforcement layer that intercepts AI agent tool calls before they execute. Unlike prompt rules that agents can ignore, pre-action checks flag and log risky actions and hard-block the most dangerous classes by default (secret exfiltration, supply-chain installs, rm -rf-class deletes). Actions such as force-pushing to main, off-scope edits, or skipping tests warn by default and hard-block under strict enforcement mode.</p>
+</div>
+
+<div class="card">
+  <h3>How is ThumbGate different from NVIDIA NeMo Guardrails?</h3>
+  <p>The <a href="https://github.com/NVIDIA-NeMo/Guardrails/releases/tag/v0.25.0" rel="noopener">NeMo Guardrails v0.25.0 release notes</a> add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate checks at the same PreToolUse hook and adds rules learned from your thumbs-down, installed with <code>npx thumbgate init</code>. NeMo is a broader Python guardrails framework for LLM apps; ThumbGate is focused on coding agents.</p>
 </div>
 
 <div class="card">
