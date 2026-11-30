@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { ensureThumbgateIgnored } = require('../scripts/init-gitignore');
+const { ensureThumbgateIgnored } = require('../scripts/feedback-paths');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ignore-'));
 

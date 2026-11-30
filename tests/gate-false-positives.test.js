@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { computeBlockOverrides, buildEffectReport, formatEffectReport } = require('../scripts/gate-false-positives');
+const { computeBlockOverrides, buildEffectReport, formatEffectReport } = require('../scripts/lesson-effect');
 
 const t = (min) => new Date(Date.UTC(2026, 10, 30, 12, min)).toISOString();
 

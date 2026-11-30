@@ -1191,7 +1191,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // .gitignore
   try {
-    const ignored = require('../scripts/init-gitignore').ensureThumbgateIgnored(CWD);
+    const ignored = require('../scripts/feedback-paths').ensureThumbgateIgnored(CWD);
     if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
   } catch (_) { /* never fail init over .gitignore */ }
 
@@ -5715,7 +5715,7 @@ switch (COMMAND) {
     break;
   case 'effect': {
     // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
-    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'gate-false-positives'));
+    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     let lessonEffect = null;
     try { lessonEffect = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({}).lessonEffect; } catch (_) { /* fall back to retrieval counts only */ }
