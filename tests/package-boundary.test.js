@@ -908,12 +908,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 1.54.0 CHANGELOG; the doctor hook-runtime check and global-install refresh add ~2 KB. Measured 11,241,683.
   // 11.25 -> 11.27 MB (2026-11-28, PR #5373): scripts/thumbs-up-auto-approve.js (~13 KB), opt-in auto-approvals
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
-  // 11.27 -> 11.28 MB (2026-11-29, #5377 and #5378 together): scripts/hook-coexistence-doctor.js
-  // (~7 KB) plus the receipt-audit fix in scripts/action-receipts.js (~15 KB). Each PR is under 11.27 MB alone
-  // (11,259,911 and 11,265,978); combined measured 11,275,596. The packed inventory diff against main shows only
-  // those runtime files plus small README, bin/cli.js, package.json and SKILL.md edits, no test or dev payload.
-  // 11.28 -> 11.29 MB (2026-11-30, #5378 merged with #5391): the post-quantum ML-DSA receipt signing from
-  // #5391 now sits beside the receipt-audit fix in scripts/action-receipts.js. Measured 11,285,389.
+  // 11.27 -> 11.28 MB (2026-11-30): public/compare/stacktrace.html (~10 KB) plus a NeMo Guardrails FAQ on
+  // /compare. Measured 11,271,808.
+  // 11.28 -> 11.29 MB (2026-11-30, #5378): the receipt-audit fix in scripts/action-receipts.js (~15 KB:
+  // pinned seal, key-change and policy-history checks) beside #5391's ML-DSA signing and the /compare page.
+  // Measured 11,287,458.
   manifest.unpackedSize <= 11_290_000,
   `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
