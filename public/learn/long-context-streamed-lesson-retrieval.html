@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Google's MaxText context parallelism hits 14 million tokens because the wall is memory, not compute. ThumbGate borrowed the idea: opt-in streamed lesson retrieval keeps your oldest hard-won lessons reachable by streaming the log in 1 MB blocks instead of loading it all.">
+<meta name="keywords" content="long-context training, context parallelism, ring attention, MaxText, Google TPU, agent memory, lesson retrieval, AI coding agent guardrails, ThumbGate">
+<meta property="og:title" content="Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way">
+<meta property="og:description" content="An agent firewall that forgets its oldest lessons forgets the ones it learned the hard way. Streamed retrieval fixes that with bounded memory.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/long-context-streamed-lesson-retrieval">
+<link rel="canonical" href="https://thumbgate.ai/learn/long-context-streamed-lesson-retrieval">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way",
+  "description": "Google added four context-parallelism strategies to MaxText, with ring attention as the workhorse for very long sequences. ThumbGate applies the same streaming idea to its lesson memory with opt-in THUMBGATE_RETRIEVAL_SCAN.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-11-30",
+  "dateModified": "2026-11-30",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/long-context-streamed-lesson-retrieval"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Why would an agent guardrail forget old lessons?",
+      "acceptedAnswer": {"@type": "Answer", "text": "To keep each tool call fast and memory-bounded, ThumbGate's retrieval reads only the newest 5,000 lines or 4 MB of its memory log. On a large log, a lesson older than that window cannot be retrieved, however well it matches the action."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I turn on streamed lesson retrieval?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Set THUMBGATE_RETRIEVAL_SCAN=auto. ThumbGate then streams the whole log in 1 MB blocks only when it is bigger than the newest-slice window, and keeps a bounded pool of the best older matches. THUMBGATE_RETRIEVAL_SCAN=streamed always streams. The default, tail, is unchanged."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Streamed lesson retrieval</div>
+  <h1>Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Google added context parallelism to MaxText, its open-source JAX training framework, and reports training at up to 14 million tokens on Cloud TPUs. The trick is to stream keys and values between chips instead of holding the whole sequence on each one. ThumbGate had the same kind of wall in a smaller place: its lesson retrieval only looked at the newest slice of memory. With <code>THUMBGATE_RETRIEVAL_SCAN=auto</code>, ThumbGate now streams the whole memory log in blocks and keeps old, strongly matching lessons reachable. It reads 1 MB blocks and keeps only a bounded pool of matches next to the newest slice, never the whole log.</div>
+
+  <h2>What Google shipped</h2>
+  <p>These points come from InfoQ's report and Google's announcement, linked below.</p>
+  <ul>
+    <li><strong>Memory is the first wall.</strong> Attention grows quadratically with sequence length, and activations and KV caches grow linearly. Google's Nathan Beach put it this way: "attention memory -- not compute -- is usually the first wall you hit."</li>
+    <li><strong>Four strategies, picked by size.</strong> All-Gather, All-to-All (Ulysses), P2P (Ring Attention) and a USP hybrid. Per the report, All-Gather is the baseline "where the KV can fit", and Ring Attention is "the primary workhorse for very long-context training."</li>
+    <li><strong>Reported numbers.</strong> Up to 14M tokens on TPU 5p and TPU 7, and 70% model FLOPs utilization up to 4M tokens on TPU 5p for Llama 3.1 8B. These are Google's own figures; the report gives no batch sizes or run details.</li>
+  </ul>
+
+  <h2>The same wall, in an agent firewall</h2>
+  <p>ThumbGate turns thumbs-down feedback into lessons and checks them before your agent acts. To stay fast, retrieval read only the newest 5,000 lines or 4 MB of the memory log. That bounds memory, but on a long-lived project the oldest lessons fell outside the window. Those are often the expensive ones, like the force-push that wiped shared history.</p>
+
+  <h2>What ThumbGate does now</h2>
+  <ul>
+    <li><strong>Stream, don't store.</strong> With streaming on, ThumbGate reads the memory log in 1 MB blocks. Each lesson is scored as it passes, and only a bounded pool of the 200 best older matches is kept, much like a ring step keeps a running result instead of the whole sequence.</li>
+    <li><strong>Skip what can't match.</strong> Before a line is parsed, ThumbGate checks it for anything the scorer uses: the tool name, a word or path from the action, or a structured rule. A line with none of these can't score, so it is skipped. On a 39.5 MB log with 100,000 lessons, that took the streamed read from 847 ms to about 130 ms on our test machine.</li>
+    <li><strong>Pick the strategy by size.</strong> <code>auto</code> keeps the plain newest-slice read when the log fits, the way All-Gather is used when the data fits, and streams only past that point. <code>streamed</code> always streams.</li>
+    <li><strong>Adds results, never removes them.</strong> The streamed result is the newest slice plus the older matches. Any error falls back to the newest-slice read.</li>
+  </ul>
+
+  <h2>What it does not do</h2>
+  <ul>
+    <li>It is off by default. Set <code>THUMBGATE_RETRIEVAL_SCAN=auto</code> to try it.</li>
+    <li>It does not change how gates block. It only changes which lessons retrieval can see.</li>
+    <li>The older-match pool holds 200 lessons. If more than 200 old lessons match, only the 200 best come back. Lessons in the newest slice are never affected.</li>
+    <li>ThumbGate does not use TPUs, MaxText or attention kernels. We borrowed the idea, not the code.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>Set <code>THUMBGATE_RETRIEVAL_SCAN=auto</code> in your shell or agent environment.</li>
+    <li>Thumbs-down a mistake once. Months and thousands of lessons later, ThumbGate can still find it.</li>
+  </ol>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://www.infoq.com/news/2026/11/google-long-context-training/" target="_blank" rel="noopener">InfoQ: Google long-context training with MaxText context parallelism</a></li>
+    <li><a href="https://developers.googleblog.com/announcing-long-context-training-on-tpus-with-maxtext-context-parallelism/" target="_blank" rel="noopener">Google Developers Blog: long-context training on TPUs with MaxText</a></li>
+    <li><a href="https://github.com/AI-Hypercomputer/maxtext" target="_blank" rel="noopener">MaxText on GitHub</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/streamed-memory-scan.js" target="_blank" rel="noopener">ThumbGate: streamed-memory-scan source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Google.</p>
+
+  <div class="cta-box">
+    <h2>Never forget the lesson that hurt</h2>
+    <p>Pre-action gates built from your own thumbs-down, with bounded memory.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=long_context&amp;utm_medium=learn&amp;utm_campaign=streamed_retrieval">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">Pre-action checks explained</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/mellum-instruct-no-thinking-routing">Thinking vs instruct routing</a>
+    <a href="/learn/cost-aware-agent-gate-routing">Cost-aware agent gate routing</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Remember every hard lesson</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=long_context&amp;utm_medium=learn&amp;utm_campaign=streamed_retrieval">Setup guide</a>
+</div>
+
+</body>
+</html>

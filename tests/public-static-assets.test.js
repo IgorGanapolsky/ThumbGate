@@ -549,6 +549,18 @@ test('the Mellum reasoning-mode learn page is served, listed, cites sources, and
   assert.match(html, /not affiliated with or endorsed by JetBrains/);
 });
 
+test('the streamed lesson retrieval learn page is served, listed, cites sources, and names the real env var', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/long-context-streamed-lesson-retrieval<\/loc>/, 'sitemap must list the streamed retrieval learn page');
+  const res = await fetch(`${origin}/learn/long-context-streamed-lesson-retrieval`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /infoq\.com\/news\/2026\/11\/google-long-context-training/);
+  assert.match(html, /THUMBGATE_RETRIEVAL_SCAN=auto/);
+  assert.match(html, /It is off by default/);
+  assert.match(html, /not affiliated with or endorsed by Google/);
+});
+
 test('the Siren sandbox-escape learn page is served, in the sitemap, cites the primary source, and names only real gates', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
   assert.match(sitemap, /<loc>[^<]*\/learn\/siren-agent-sandbox-escape-gates<\/loc>/, 'sitemap must list the Siren learn page');

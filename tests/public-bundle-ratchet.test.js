@@ -314,7 +314,8 @@ const path = require('node:path');
 // 742 -> 750 (2026-11-28): scripts/rule-mutation.js (#5358), adapters/claude-agent-sdk/{index.js,index.d.ts,bridge.js,thumbgate_agent_sdk.py,README.md} (#5359), scripts/verify-stop.js and scripts/ralph-init.js (#5360); public-shell adapters and hooks, kept in lockstep with package-boundary.
 // 750 -> 751 (2026-11-28): scripts/hosted-feedback-sync.js, `thumbgate sync-hosted` (#5364), kept in lockstep with package-boundary.
 // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` hook-coexistence warning (#5377), kept in lockstep with package-boundary.
-const BASELINE_FILE_COUNT = 752;
+// 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (#5394), kept in lockstep with package-boundary.
+const BASELINE_FILE_COUNT = 753;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
