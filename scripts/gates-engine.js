@@ -3044,6 +3044,28 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
+// curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
+// the URL, and nothing fed in from a file or a substitution. Output may be piped to a reader (grep/head/jq/…).
+const HTTP_SEND_FLAG_RE = /(?:^|\s)(?:-d|--data(?:-[\w-]+)?|-F|--form(?:-string)?|-T|--upload-file|--json|-K|--config|--connect-to|--resolve|-x|--proxy|--post-(?:data|file)|--body-(?:data|file)|-u|--user|-e|--referer|-b|--cookie|-H|--header|--method)(?:[=\s]|$)/;
+const HTTP_READER_STAGE_RE = /^(?:grep|rg|head|tail|jq|wc|cut|sort|uniq|tr|cat|less|python3?\s+-m\s+json\.tool)\b/;
+function isPlainHttpRead(command) {
+  const text = String(command || '').trim();
+  if (!text || /\$|`|<|\n|;|&&|\|\|/.test(text)) return false; // a variable could carry a secret into the URL
+  const stages = text.split('|').map((stage) => stage.trim());
+  const [first, ...rest] = stages;
+  if (!/^(?:curl|wget)\s/.test(first) || !rest.every((stage) => HTTP_READER_STAGE_RE.test(stage))) return false;
+  if (HTTP_SEND_FLAG_RE.test(first) || /(?:^|\s)-[a-zA-Z]*X\s*['"]?(?!GET\b|HEAD\b)\S|--request[=\s]+['"]?(?!GET\b|HEAD\b)/.test(first)) return false;
+  if (/(?:^|\s)-[a-zA-Z]*[dFTKxubeH][a-zA-Z]*(?:\s|$)/.test(first.replace(/^curl\s/, ' ').replace(/https?:\/\/\S+/g, ''))) return false;
+  if (/https?:\/\/[^/\s"']*@/.test(first) || /@[\w./~-]/.test(first.replace(/https?:\/\/\S+/g, ''))) return false;
+  if (/^wget\s/.test(first) && /--post|--method|--body|--header|--user|--password/.test(first)) return false;
+  // Only a status check counts: a HEAD request, an http_code probe, or a health-style path with no query string.
+  // Any other GET can still carry data out in its URL, so it keeps warning.
+  const urls = first.match(/https?:\/\/[^\s"']+/g) || [];
+  if (urls.length === 0 || urls.some((u) => /[?#]/.test(u))) return false;
+  if (/(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|--head|--spider)(?:\s|$)|%\{(?:http_code|response_code)\}/.test(first)) return true;
+  return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
+}
+
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
   if (gate.id === 'outbound-email-send') {
@@ -3054,6 +3076,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
     if (isNotesOnlyWrite(written)) return { matched: false };
   }
+  // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
+  if (gate.id === 'deny-network-egress' && isPlainHttpRead(toolInput.command)) return { matched: false };
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
   const matchSurfaces = buildMatchSurfaces(toolName, toolInput);
   let matchText = matchSurfaces[0] || String(toolName || '');
@@ -6739,6 +6763,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  isPlainHttpRead,
   formatNegativeLessonContext,
   evaluateUnconditionalHardFloor,
   compileGatePattern,

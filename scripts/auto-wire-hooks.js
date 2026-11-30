@@ -565,7 +565,28 @@ function pruneLegacyHookEntries(hookArray, expectedCommand, legacyPattern) {
   return { hooks, removed };
 }
 
+// A ThumbGate status line whose script no longer exists (a deleted worktree, an old install) renders nothing, and
+// settings.local.json wins over settings.json. Repoint only that dead ThumbGate entry; any other status line stays.
+function statusLineScriptMissing(command) {
+  const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  const paths = String(command || '').split(/\s+/)
+    .map((token) => token.replace(/^['"]|['"]$/g, ''))
+    .filter((token) => /^(?:~\/|\$HOME\/|\/)/.test(token) && /\.(?:js|mjs|cjs|sh)$|\/thumbgate(?:-hook)?$/.test(token))
+    .map((token) => token.replace(/^(?:~|\$HOME)(?=\/)/, home));
+  return paths.length > 0 && paths.some((p) => !fs.existsSync(p));
+}
+
+function repairDeadStatusLine(settingsPath, desiredStatusLine, dryRun) {
+  const settings = loadJsonFile(settingsPath);
+  const command = settings && settings.statusLine && settings.statusLine.command;
+  if (!command || command === desiredStatusLine || !/thumbgate/i.test(command) || !statusLineScriptMissing(command)) return false;
+  settings.statusLine = { ...settings.statusLine, type: 'command', command: desiredStatusLine };
+  if (!dryRun) fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  return true;
+}
+
 function syncClaudeStatusLine(settingsPath, desiredStatusLine, dryRun) {
+  try { repairDeadStatusLine(path.join(path.dirname(settingsPath), 'settings.local.json'), desiredStatusLine, dryRun); } catch { /* best effort */ }
   const settings = loadJsonFile(settingsPath) || {};
   if (settings.statusLine && settings.statusLine.command === desiredStatusLine) {
     return false;
@@ -1076,6 +1097,8 @@ function parseFlags(argv) {
 // --- Exports ---
 
 module.exports = {
+  repairDeadStatusLine,
+  statusLineScriptMissing,
   CURSOR_LOOP_HOOKS,
   isThumbgateLoopHook,
   detectAgent,

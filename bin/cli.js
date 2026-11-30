@@ -5046,6 +5046,18 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
+      // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
+      try {
+        const { statusLineScriptMissing } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
+        const claudeDir = path.join(process.env.HOME || require('os').homedir(), '.claude');
+        for (const file of ['settings.local.json', 'settings.json']) {
+          let cmd = null;
+          try { cmd = (JSON.parse(fs.readFileSync(path.join(claudeDir, file), 'utf8')).statusLine || {}).command; } catch (_) { continue; }
+          if (cmd && /thumbgate/i.test(cmd) && statusLineScriptMissing(cmd)) {
+            process.stdout.write(`\nStatus line: ~/.claude/${file} runs a ThumbGate script that no longer exists (${cmd}). Run \`npx thumbgate init\` to repoint it.\n`);
+          }
+        }
+      } catch (_) { /* advisory */ }
     }
     const ready = report.overallStatus === 'ready' && wiring.overall !== 'error';
     // Quick-start funnel: init (cli_init) to a doctor that passes. Detached, because exit follows.
