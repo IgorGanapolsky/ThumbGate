@@ -64,3 +64,9 @@ test('configured registered domains include fallback plus Plausible site ids', (
   ]);
   assert.equal(normalizeDomain('https://thumbgate.ai/path?x=1'), PRIMARY_PLAUSIBLE_DOMAIN);
 });
+
+test('resolvePlausibleDataDomain maps www.thumbgate.ai to the apex site id', () => {
+  const env = {};
+  assert.equal(resolvePlausibleDataDomain({ host: 'www.thumbgate.ai', env }), PRIMARY_PLAUSIBLE_DOMAIN);
+  assert.equal(resolvePlausibleDataDomain({ host: 'www.example.com', env }), FALLBACK_REGISTERED_PLAUSIBLE_DOMAIN);
+});
