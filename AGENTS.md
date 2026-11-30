@@ -2,6 +2,13 @@
 
 > npm package: `thumbgate` | Brand: **ThumbGate**
 
+## Commands
+
+- `npm test`: full suite. Run the covering test file with `node --test tests/<name>.test.js` first.
+- `npm run ship`: land committed work (branch, ready PR, ship gate, auto-merge on green).
+- `npm run eval:holdout:check` and `npm run eval:baseline`: gate-decision evals.
+- `npm run rulesets:check` and `npm run branch-protection:check`: detect protection drift.
+
 ## Session PR Management and System Hygiene
 
 At session start, run `bin/agent-loop --health --json` (fail closed), then read
@@ -50,7 +57,7 @@ For session closure:
 
 1. Classify every open PR as ready or blocked, with terminal check and review evidence.
 2. Classify branches without open PRs as merge candidates, archived unique work, or stale cleanup.
-3. Submit only review-complete, terminal-green PRs through `npm run pr:manage` and Trunk.
+3. Land review-complete, terminal-green PRs with `npm run ship` (`.claude/commands/ship.md`); `ship-gate.yml` merges routine PRs on green.
 4. Remove only verified-disposable branches, worktrees, logs, and dormant files; report before/after counts.
 5. Verify required CI on the exact resulting `main` SHA and run the standard clean-worktree verification suite.
 6. Record lessons in local ThumbGate memory and report whether that memory helped or hindered the session.
@@ -105,7 +112,7 @@ This project uses a local-first **Reliability Gateway** operational loop.
 ## Spec-Driven Development (`/specs`) & Format Steals Index
 
 - **Unified Specifications (`/specs`):** All feature specifications follow the 6-block EARS standard in [`specs/README.md`](./specs/README.md) (`specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](./docs/adr/), OpenAPI contracts in [`openapi/`](./openapi/), and conformance suites in [`conformance/`](./conformance/).
-- **Board Loop (Issues + PRs):** Run `npx thumbgate board-loop --apply --json` to classify open PRs, update `BEHIND` green Dependabot branches, and submit terminal-green PRs to Trunk. Never approve a PR.
+- **Board Loop (Issues + PRs):** Run `npx thumbgate board-loop --apply --json` to classify open PRs, update `BEHIND` green Dependabot branches, and hand terminal-green PRs to the `/ship` gate. Never approve a PR.
 - **On-Demand Format Steals & Honesty Doctors:** Detailed CLI references for all 25+ architectural format steals live in [`docs/agents/README.md`](./docs/agents/README.md) and `.agents/skills/*/SKILL.md` so `AGENTS.md` stays strictly within the `<= 3,000`-word adherence ceiling.
 ## Canonical Product Scope
 
@@ -187,8 +194,8 @@ while working, release before exit.**
 - Start PR work by checking open PRs, review state, branch status, and CI.
 - Merge ready PRs autonomously once required checks are green and no actionable comments remain.
 - Pending CI checks and `REVIEW_REQUIRED` are blockers, not mergeable states; do not admin-merge around them.
-- `main` is Trunk-managed. Automation should submit `/trunk merge` and exit; do not long-poll helper workflow checks or wait inside the workflow for a final merge commit.
-- Never use raw `gh pr merge --auto`; use `npm run pr:manage` after all critical quality checks have terminal success.
+- Land work with `npm run ship` (default since 2026-11-24): it opens a ready PR that `ship-gate.yml` checks against `config/ship-policy.json` and squash-merges on green. Direct push to `main` stays allowed for hotfixes (see `CLAUDE.md`). Trunk and `npm run pr:manage` are legacy.
+- Never use raw `gh pr merge --auto`, `--admin` or `--no-verify`.
 - Enterprise Managed User restrictions can block GraphQL PR create/merge mutations. Local `gh` write flows must honor `GH_TOKEN` with `GH_PAT` fallback, and workflow write steps should prefer `${{ secrets.GH_PAT || github.token }}`.
 - Verify `main` CI on the exact merge commit before claiming the work is finished.
 - Delete disposable worktrees and stale merged local branches after merge.
@@ -285,17 +292,7 @@ Rules:
 - **Rule [auto-promoted-muecca6h-0]**: NEVER repeated problem context string
 ## CEO PR Session Persistence Contract
 
-For every explicit PR-management and system-hygiene session:
-
-1. Read `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`; query local ThumbGate memory.
-2. Reconcile GitHub Issues and Actions, standalone Copilot CLI advice, Linear AI when authenticated, and `~/Documents/AI-Agent-Sync`. Deterministic git and GitHub evidence remain authoritative.
-3. Classify every open PR and every remote branch without an open PR. Never approve a PR or bypass branch protection.
-4. Submit only terminal-green, review-complete PRs through `npm run pr:manage` and Trunk.
-5. Remove only verified-disposable branches, clean worktrees, dormant files, and logs, with before/after counts.
-6. Verify required CI on the exact resulting `main` SHA and run the standard clean-worktree verification suite.
-7. Record lessons in local memory and report whether memory helped or hindered.
-
-Use **“Done merging PRs. CI passing. System hygiene complete. Ready for next session.”** only when every condition above is verified. Otherwise report exact blockers and do not use that sentence.
+Follow the session-closure list in "Session PR Management and System Hygiene" above; it is the single source.
 
 ## Code search (Graphify-Labs)
 
