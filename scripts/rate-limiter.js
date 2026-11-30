@@ -245,7 +245,7 @@ function proWouldHaveBlockedSentence(mistake) {
 function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES) {
   const clean = scrubRepeatText(rule);
   if (!clean) return null;
-  return `ThumbGate learned a ${maxActive + 1}th rule (${clean}), but Free enforces ${maxActive}. Pro enforces all of them: ${PRO_REPEAT_URL}`;
+  return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, so this one is not enforced. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`;
 }
 
 function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATES) {
