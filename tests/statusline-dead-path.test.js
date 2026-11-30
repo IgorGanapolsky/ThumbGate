@@ -28,3 +28,15 @@ test('a dead ThumbGate status line is repointed; a live or foreign one is left a
   fs.writeFileSync(file, JSON.stringify({ statusLine: { type: 'command', command: 'node /gone/other-tool.js' } }));
   assert.equal(repairDeadStatusLine(file, desired, false), false);
 });
+
+test('doctor can tell which ThumbGate version a status line or hook runs', () => {
+  const { thumbgateVersionForCommand } = require('../scripts/auto-wire-hooks');
+  assert.equal(thumbgateVersionForCommand('npx -y thumbgate@1.55.0 statusline-render'), '1.55.0');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sl-ver-'));
+  const pkgDir = path.join(dir, 'node_modules', 'thumbgate');
+  fs.mkdirSync(path.join(pkgDir, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.54.1' }));
+  fs.writeFileSync(path.join(pkgDir, 'bin', 'cli.js'), '');
+  assert.equal(thumbgateVersionForCommand(`node ${path.join(pkgDir, 'bin', 'cli.js')} hook-pre-tool-use`), '1.54.1');
+  assert.equal(thumbgateVersionForCommand('thumbgate statusline-render'), null);
+});

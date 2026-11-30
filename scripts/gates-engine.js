@@ -2634,6 +2634,12 @@ function isBreakGlassSettingsBypass(gate, affectedFiles, options = {}) {
   return Array.isArray(affectedFiles) && affectedFiles.length > 0 && affectedFiles.every(isAgentHookSettingsFile);
 }
 
+function isBreakGlassSettingsCommand(command) {
+  if (!isConditionSatisfied(BREAK_GLASS_CONDITION, {})) return false;
+  const targets = String(command || '').match(new RegExp(SELF_PROTECT_HOOK_COMMAND_PATTERN.source, 'gi')) || [];
+  return targets.length > 0 && targets.every((target) => /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml)$/i.test(target));
+}
+
 function isBreakGlassSettingsRecoveryAction(toolName, toolInput = {}, options = {}) {
   if (!EDIT_LIKE_TOOLS.has(toolName)) return false;
   if (!isConditionSatisfied(BREAK_GLASS_CONDITION, options)) return false;
@@ -3700,6 +3706,8 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       if (!doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
         return null;
       }
+      // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
+      if (gate.id === 'self-protect-hooks-disable' && isBreakGlassSettingsCommand(command)) return null;
     } else {
       return null;
     }

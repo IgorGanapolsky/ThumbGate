@@ -576,6 +576,27 @@ function statusLineScriptMissing(command) {
   return paths.length > 0 && paths.some((p) => !fs.existsSync(p));
 }
 
+// Which ThumbGate version a status line or hook command runs: `thumbgate@1.2.3`, or the package.json above a script path.
+// Returns null when the command names no ThumbGate install it can read (a bare `thumbgate` on PATH, say).
+function thumbgateVersionForCommand(command) {
+  const text = String(command || '');
+  const pinned = text.match(/thumbgate@(\d+\.\d+\.\d+[\w.-]*)/);
+  if (pinned) return pinned[1];
+  const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  for (const raw of text.split(/\s+/)) {
+    const token = raw.replace(/^['"]|['"]$/g, '').replace(/^(?:~|\$HOME)(?=\/)/, home);
+    if (!/^\//.test(token) || !/thumbgate/i.test(token)) continue;
+    let dir = path.dirname(token);
+    for (let i = 0; i < 4 && dir !== path.dirname(dir); i += 1, dir = path.dirname(dir)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+        if (pkg.name === 'thumbgate' && pkg.version) return pkg.version;
+      } catch { /* keep walking up */ }
+    }
+  }
+  return null;
+}
+
 function repairDeadStatusLine(settingsPath, desiredStatusLine, dryRun) {
   const settings = loadJsonFile(settingsPath);
   const command = settings && settings.statusLine && settings.statusLine.command;
@@ -1099,6 +1120,7 @@ function parseFlags(argv) {
 module.exports = {
   repairDeadStatusLine,
   statusLineScriptMissing,
+  thumbgateVersionForCommand,
   CURSOR_LOOP_HOOKS,
   isThumbgateLoopHook,
   detectAgent,

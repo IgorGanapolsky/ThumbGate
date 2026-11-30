@@ -114,7 +114,7 @@ test('formatStats: returns formatted string with all sections', () => {
   assert.ok(output.includes('Actions blocked: 12'));
   assert.ok(output.includes('Actions warned: 8'));
   assert.ok(output.includes('push-without-thread-check'));
-  assert.ok(output.includes('~5.0 hours'));
+  assert.ok(output.includes('Time saved: not measured'));
 });
 
 test('formatStats: handles no top blocked gate', () => {
