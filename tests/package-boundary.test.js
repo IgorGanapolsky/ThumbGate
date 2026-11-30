@@ -908,8 +908,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 1.54.0 CHANGELOG; the doctor hook-runtime check and global-install refresh add ~2 KB. Measured 11,241,683.
   // 11.25 -> 11.27 MB (2026-11-28, PR #5373): scripts/thumbs-up-auto-approve.js (~13 KB), opt-in auto-approvals
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
-  manifest.unpackedSize <= 11_270_000,
-  `npm package should stay <= 11.27 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.27 -> 11.29 MB (2026-11-30, PR #5397): ML-DSA receipt signatures (#5391, ~7 KB), the 1.56.0 CHANGELOG and
+  // public/learn/post-quantum-signed-agent-receipts.html (~10 KB). Measured 11,270,346 before the merge with main.
+  manifest.unpackedSize <= 11_290_000,
+  `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
