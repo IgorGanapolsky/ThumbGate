@@ -1036,6 +1036,18 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     return;
   }
 
+  // --dry-run previews; it never scaffolds. It used to wire nothing but still wrote .gitignore, .mcp.json and
+  // agent folders (2026-11-30 report), so it now prints the hook preview and stops before any project write.
+  if (args['dry-run']) {
+    const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
+    const hookResult = wireHooks({ agent: args.agent, dryRun: true, ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
+    if (hookResult.error) console.error(hookResult.error);
+    else if (!hookResult.changed) console.log(`[DRY RUN] Hooks already wired at ${hookResult.settingsPath}`);
+    else for (const h of hookResult.added || []) console.log(`[DRY RUN] Would add ${h.lifecycle}: ${h.command}`);
+    console.log(`[DRY RUN] Would also create .thumbgate/, add .thumbgate/ to .gitignore and write MCP config for detected agents in ${CWD}. Nothing was written.`);
+    return;
+  }
+
   const thumbgateDir = path.join(CWD, '.thumbgate');
   const configPath = path.join(thumbgateDir, 'config.json');
 

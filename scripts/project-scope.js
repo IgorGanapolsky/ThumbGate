@@ -37,7 +37,8 @@ let diskCacheLoaded = false;
 let diskCache = {};
 
 function getDiskCachePath() {
-  return path.join(os.tmpdir(), 'thumbgate-cwd-scope-cache.json');
+  // v2 (2026-11-30): v1 entries could hold a name read from a package.json above the repo ("qoder" from ~).
+  return path.join(os.tmpdir(), 'thumbgate-cwd-scope-cache-v2.json');
 }
 
 function loadDiskCache() {
@@ -177,8 +178,11 @@ function resolveProjectFromCwd(dir, options = {}) {
 
   // 1. Check nearest package.json first (pure fs, <0.1ms, zero subshell overhead)
   try {
+    // Never look above the repo root or into the home folder: a package.json in ~ (named "qoder" on one Mac)
+    // labelled every project under it (2026-11-30 report).
+    const home = path.resolve(os.homedir());
     let curr = targetDir;
-    while (curr && curr !== path.dirname(curr)) {
+    while (curr && curr !== path.dirname(curr) && curr !== home && !home.startsWith(`${curr}${path.sep}`)) {
       const pkgPath = path.join(curr, 'package.json');
       if (fs.existsSync(pkgPath)) {
         const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -188,6 +192,7 @@ function resolveProjectFromCwd(dir, options = {}) {
           break;
         }
       }
+      if (fs.existsSync(path.join(curr, '.git'))) break; // the repo root: a package.json above it is another project
       curr = path.dirname(curr);
     }
   } catch {
