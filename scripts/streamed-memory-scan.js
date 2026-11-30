@@ -79,6 +79,7 @@ function forEachJsonlRecord(filePath, onRecord, {
   let skipped = 0;
 
   const emit = (lineBuf) => {
+    if (lineBuf.length > lineCap) { oversized += 1; return; }
     const line = lineBuf.toString('utf-8').trim();
     if (!line) return;
     if (lineFilter && !lineFilter(line)) { skipped += 1; return; }
@@ -154,6 +155,15 @@ function buildLineFilter(toolName, actionContext) {
   };
 }
 
+// Only called for files at or under the tail byte budget (4 MB by default).
+function countNonEmptyLines(filePath) {
+  let count = 0;
+  forEachJsonlRecord(filePath, () => {}, {
+    lineFilter: () => { count += 1; return false; },
+  });
+  return count;
+}
+
 function recordKey(record) {
   if (record && record.id != null) return `id:${record.id}`;
   return `json:${JSON.stringify(record)}`;
@@ -206,7 +216,11 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
   let fileBytes = 0;
   try { fileBytes = fs.statSync(filePath).size; } catch { /* missing file */ }
   // Line cap counts too: a log can fit in bytes but still be over maxLines.
-  const overLines = Number(maxLines) > 0 && tail.length >= Number(maxLines);
+  // Count raw non-empty lines, not parsed records, so malformed lines can't
+  // hide that the cap was hit.
+  const overLines = requested === 'auto' && Number(maxLines) > 0
+    && fileBytes > 0 && fileBytes <= tailBytes
+    && countNonEmptyLines(filePath) > Number(maxLines);
   const strategy = chooseScanStrategy({
     fileBytes: overLines ? Math.max(fileBytes, tailBytes + 1) : fileBytes,
     tailBytes,
@@ -226,6 +240,9 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
   const actionSig = buildActionSignature(toolName, actionContext);
   assertScopedDataPath(filePath);
 
+  // Tail records are returned anyway, so keep them out of the pool: otherwise
+  // 200 strong tail matches could fill it and push every older match out.
+  const seen = new Set(tail.map(recordKey));
   const { pool, stats } = scanTopRecords(
     filePath,
     (record) => scoreRelevance(record, toolName, actionContext, actionSig),
@@ -236,12 +253,12 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
       // Every eligibility rule retrieval applies later (content, scope, project,
       // demotion, metadata filters) runs before a record competes for the pool,
       // so out-of-scope records can never crowd eligible ones out of it.
-      accept: (record) => isRetrievableMemory(record, options)
+      accept: (record) => !seen.has(recordKey(record))
+        && isRetrievableMemory(record, options)
         && selectRetrievalMemories([record], options).length === 1,
     },
   );
 
-  const seen = new Set(tail.map(recordKey));
   const older = [];
   for (const { record } of pool) {
     const key = recordKey(record);

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way - ThumbGate</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
-<meta name="description" content="Google's MaxText context parallelism hits 14 million tokens because the wall is memory, not compute. ThumbGate borrowed the idea: opt-in streamed lesson retrieval keeps your oldest hard-won lessons reachable with about 1 MB of working memory.">
+<meta name="description" content="Google's MaxText context parallelism hits 14 million tokens because the wall is memory, not compute. ThumbGate borrowed the idea: opt-in streamed lesson retrieval keeps your oldest hard-won lessons reachable by streaming the log in 1 MB blocks instead of loading it all.">
 <meta name="keywords" content="long-context training, context parallelism, ring attention, MaxText, Google TPU, agent memory, lesson retrieval, AI coding agent guardrails, ThumbGate">
 <meta property="og:title" content="Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way">
 <meta property="og:description" content="An agent firewall that forgets its oldest lessons forgets the ones it learned the hard way. Streamed retrieval fixes that with bounded memory.">
@@ -59,7 +59,7 @@
   <h1>Google trains 14M-token contexts by streaming, not storing. ThumbGate now retrieves old lessons the same way</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Google added context parallelism to MaxText, its open-source JAX training framework, and reports training at up to 14 million tokens on Cloud TPUs. The trick is to stream keys and values between chips instead of holding the whole sequence on each one. ThumbGate had the same kind of wall in a smaller place: its lesson retrieval only looked at the newest slice of memory. With <code>THUMBGATE_RETRIEVAL_SCAN=auto</code>, ThumbGate now streams the whole memory log in blocks and keeps old, strongly matching lessons reachable, using about 1 MB of working memory.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Google added context parallelism to MaxText, its open-source JAX training framework, and reports training at up to 14 million tokens on Cloud TPUs. The trick is to stream keys and values between chips instead of holding the whole sequence on each one. ThumbGate had the same kind of wall in a smaller place: its lesson retrieval only looked at the newest slice of memory. With <code>THUMBGATE_RETRIEVAL_SCAN=auto</code>, ThumbGate now streams the whole memory log in blocks and keeps old, strongly matching lessons reachable. It reads 1 MB blocks and keeps only a bounded pool of matches next to the newest slice, never the whole log.</div>
 
   <h2>What Google shipped</h2>
   <p>These points come from InfoQ's report and Google's announcement, linked below.</p>
@@ -75,7 +75,7 @@
   <h2>What ThumbGate does now</h2>
   <ul>
     <li><strong>Stream, don't store.</strong> With streaming on, ThumbGate reads the memory log in 1 MB blocks. Each lesson is scored as it passes, and only a bounded pool of the 200 best older matches is kept, much like a ring step keeps a running result instead of the whole sequence.</li>
-    <li><strong>Skip what can't match.</strong> A line that shares no word with the action is skipped before it is parsed. On a 39.5 MB log with 100,000 lessons, that took the streamed read from 847 ms to about 130 ms on our test machine.</li>
+    <li><strong>Skip what can't match.</strong> Before a line is parsed, ThumbGate checks it for anything the scorer uses: the tool name, a word or path from the action, or a structured rule. A line with none of these can't score, so it is skipped. On a 39.5 MB log with 100,000 lessons, that took the streamed read from 847 ms to about 130 ms on our test machine.</li>
     <li><strong>Pick the strategy by size.</strong> <code>auto</code> keeps the plain newest-slice read when the log fits, the way All-Gather is used when the data fits, and streams only past that point. <code>streamed</code> always streams.</li>
     <li><strong>Adds results, never removes them.</strong> The streamed result is the newest slice plus the older matches. Any error falls back to the newest-slice read.</li>
   </ul>
@@ -84,7 +84,7 @@
   <ul>
     <li>It is off by default. Set <code>THUMBGATE_RETRIEVAL_SCAN=auto</code> to try it.</li>
     <li>It does not change how gates block. It only changes which lessons retrieval can see.</li>
-    <li>The word pre-filter can miss an old lesson that would match only by tag. Lessons in the newest slice are never affected.</li>
+    <li>The older-match pool holds 200 lessons. If more than 200 old lessons match, only the 200 best come back. Lessons in the newest slice are never affected.</li>
     <li>ThumbGate does not use TPUs, MaxText or attention kernels. We borrowed the idea, not the code.</li>
   </ul>
 

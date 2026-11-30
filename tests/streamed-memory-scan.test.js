@@ -201,3 +201,54 @@ test('an oversized single line is skipped without growing the buffer past the ca
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a complete line just over the cap is skipped even when its newline is in the next block', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-boundary-'));
+  try {
+    const file = path.join(dir, 'log.jsonl');
+    const big = JSON.stringify({ id: 'big', pad: 'q'.repeat(4097 - 20) });
+    assert.ok(big.length > 4096, 'fixture must exceed the cap');
+    fs.writeFileSync(file, `${big}\n${JSON.stringify({ id: 'after' })}\n`);
+    const seen = [];
+    const stats = forEachJsonlRecord(file, (r) => seen.push(r.id), { blockBytes: 4096, maxLineBytes: 4096 });
+    assert.deepStrictEqual(seen, ['after']);
+    assert.strictEqual(stats.oversized, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('strong tail matches do not fill the pool and push older matches out', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-tail-pool-'));
+  try {
+    const file = path.join(dir, 'memory-log.jsonl');
+    const rows = [{ ...ANCIENT, id: 'older-match', tags: ['release'] }];
+    for (let i = 0; i < 30; i += 1) rows.push(routine(i));
+    for (let i = 0; i < 10; i += 1) rows.push({ ...ANCIENT, id: `tail-strong-${i}` });
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n'));
+    const out = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, {
+      scanStrategy: 'streamed', maxLines: 10, poolSize: 5,
+    });
+    assert.ok(out.records.some((r) => r.id === 'older-match'), 'tail records crowded the older match out of the pool');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('auto streams when the raw line cap is hit even if some lines are malformed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-malformed-'));
+  try {
+    const file = path.join(dir, 'memory-log.jsonl');
+    const lines = [JSON.stringify(ANCIENT)];
+    for (let i = 0; i < 9; i += 1) lines.push(JSON.stringify(routine(i)));
+    lines.push('{not json');
+    fs.writeFileSync(file, `${lines.join('\n')}\n`);
+    const out = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, {
+      scanStrategy: 'auto', maxLines: 10,
+    });
+    assert.strictEqual(out.scan.strategy, 'streamed', 'malformed line hid the cap');
+    assert.ok(out.records.some((r) => r.id === ANCIENT.id));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
