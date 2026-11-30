@@ -3046,22 +3046,36 @@ const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
 // curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
 // the URL, and nothing fed in from a file or a substitution. Output may be piped to a reader (grep/head/jq/…).
-const HTTP_SEND_FLAG_RE = /(?:^|\s)(?:-d|--data(?:-[\w-]+)?|-F|--form(?:-string)?|-T|--upload-file|--json|-K|--config|--connect-to|--resolve|-x|--proxy|--post-(?:data|file)|--body-(?:data|file)|-u|--user|-e|--referer|-b|--cookie|-H|--header|--method)(?:[=\s]|$)/;
 const HTTP_READER_STAGE_RE = /^(?:grep|rg|head|tail|jq|wc|cut|sort|uniq|tr|cat|less|python3?\s+-m\s+json\.tool)\b/;
+// Flags a status check may use. Anything else (uploads, data, headers, proxies, attached args like -T/etc/x) is not exempt.
+const CURL_SAFE_SHORT_RE = /^-[sSfLIikv]+$/;
+const CURL_SAFE_LONG = new Set(['--silent', '--show-error', '--fail', '--location', '--head', '--include', '--insecure', '--verbose', '--compressed', '--spider', '-q', '-O-', '-qO-', '--quiet']);
+const CURL_SAFE_WITH_VALUE = new Set(['-m', '--max-time', '--connect-timeout', '--retry', '-w', '--write-out', '-o', '--output', '-O', '--timeout', '--tries']);
+
 function isPlainHttpRead(command) {
   const text = String(command || '').trim();
   if (!text || /\$|`|<|\n|;|&&|\|\|/.test(text)) return false; // a variable could carry a secret into the URL
   const stages = text.split('|').map((stage) => stage.trim());
   const [first, ...rest] = stages;
   if (!/^(?:curl|wget)\s/.test(first) || !rest.every((stage) => HTTP_READER_STAGE_RE.test(stage))) return false;
-  if (HTTP_SEND_FLAG_RE.test(first) || /(?:^|\s)-[a-zA-Z]*X\s*['"]?(?!GET\b|HEAD\b)\S|--request[=\s]+['"]?(?!GET\b|HEAD\b)/.test(first)) return false;
-  if (/(?:^|\s)-[a-zA-Z]*[dFTKxubeH][a-zA-Z]*(?:\s|$)/.test(first.replace(/^curl\s/, ' ').replace(/https?:\/\/\S+/g, ''))) return false;
-  if (/https?:\/\/[^/\s"']*@/.test(first) || /@[\w./~-]/.test(first.replace(/https?:\/\/\S+/g, ''))) return false;
-  if (/^wget\s/.test(first) && /--post|--method|--body|--header|--user|--password/.test(first)) return false;
+  const tokens = first.match(/"[^"]*"|'[^']*'|\S+/g).slice(1);
+  const urls = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i].replace(/^(["'])(.*)\1$/, '$2');
+    if (/^https?:\/\//.test(tok)) { urls.push(tok); continue; }
+    if (CURL_SAFE_SHORT_RE.test(tok) || CURL_SAFE_LONG.has(tok) || /^--(?:max-time|connect-timeout|retry|timeout|tries)=\d+$/.test(tok)) continue;
+    if (CURL_SAFE_WITH_VALUE.has(tok)) {
+      const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
+      i += 1;
+      if (/^(?:-o|--output|-O)$/.test(tok) && !/^(?:\/dev\/null|-)$/.test(value)) return false; // writes a file, or names one
+      if (/^(?:-w|--write-out)$/.test(tok) ? /@/.test(value) : !/^\d+$/.test(value) && !/^(?:\/dev\/null|-)$/.test(value)) return false;
+      continue;
+    }
+    return false;
+  }
+  if (urls.length === 0 || urls.some((u) => /[?#@]/.test(u))) return false;
   // Only a status check counts: a HEAD request, an http_code probe, or a health-style path with no query string.
   // Any other GET can still carry data out in its URL, so it keeps warning.
-  const urls = first.match(/https?:\/\/[^\s"']+/g) || [];
-  if (urls.length === 0 || urls.some((u) => /[?#]/.test(u))) return false;
   if (/(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|--head|--spider)(?:\s|$)|%\{(?:http_code|response_code)\}/.test(first)) return true;
   return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
 }
