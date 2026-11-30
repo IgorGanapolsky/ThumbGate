@@ -9,7 +9,7 @@ const {
   getFeedbackPaths,
   readJSONL,
 } = require('./feedback-loop');
-const { detectFeedbackSignal, normalizeFeedbackText } = require('./feedback-quality');
+const { detectFeedbackSignal, normalizeFeedbackText, assessFeedbackActionability } = require('./feedback-quality');
 const {
   resolveFeedbackDir,
   resolveProjectDir,
@@ -298,11 +298,22 @@ function syncClaudeHistoryFeedback(options = {}) {
         timestamp: candidate.timestampMs,
         source: 'claude-history',
       });
+      // A bare 👍 in history names nothing: read what it approved from that session's transcript.
+      let approved = null;
+      if (candidate.signal === 'up' && !assessFeedbackActionability({ signal: 'positive', context: candidate.promptText, whatWorked: candidate.promptText }).promotable) {
+        try {
+          const { findTranscript, patternFromTranscript } = require('./thumbs-up-pattern');
+          approved = patternFromTranscript(
+            findTranscript({ sessionId: candidate.sessionId, projectDir: candidate.projectDir, home: options.home }),
+            { before: candidate.timestampMs },
+          );
+        } catch { /* the thumbs-up is still logged */ }
+      }
       const captureResult = captureFeedback({
         signal: candidate.signal,
-        context: candidate.promptText,
+        context: candidate.promptText, // kept as typed: the dedupe against hook captures matches on it
         whatWentWrong: candidate.signal === 'down' ? candidate.promptText : undefined,
-        whatWorked: candidate.signal === 'up' ? candidate.promptText : undefined,
+        whatWorked: candidate.signal === 'up' ? (approved ? approved.whatWorked : candidate.promptText) : undefined,
         tags: ['claude-history-sync', 'auto-capture-fallback'],
         sourceEvent,
         reviewOrigin: 'human',

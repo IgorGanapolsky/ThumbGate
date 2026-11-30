@@ -1,0 +1,87 @@
+'use strict';
+
+/**
+ * A bare 👍 says "that was right" but not what. Without more, ThumbGate saved nothing reusable
+ * ("Reusable memory: not created", 2026-11-30 field report). The Claude Code transcript already holds what was
+ * approved: the person's last request and the agent's answer to it. This turns that turn into a one-line pattern.
+ */
+const fs = require('node:fs');
+const { collectTurns } = require('./claim-gate-stop');
+const { redactSecrets } = require('./secret-redaction');
+
+const TAIL_BYTES = 2 * 1024 * 1024;
+const THUMBS_ONLY_RE = /^\s*(?:👍|:\+1:|\+1|thumbs?[\s-]*up|ty|thanks?|thank\s+you|great|nice|perfect|good(?:\s+job)?|lgtm|yes|ok(?:ay)?)[\s!.]*$/iu;
+
+function readTail(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    const lines = buf.toString('utf8').split('\n');
+    if (start > 0) lines.shift(); // a partial first line
+    return lines;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const oneLine = (text, max) => {
+  const flat = redactSecrets(String(text || '')).replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : flat;
+};
+
+/** The approved turn: the last one with an answer whose request was not itself a bare thumbs-up. */
+function approvedTurn(entries, before = null) {
+  const cutoff = Number.isFinite(before) ? before : null;
+  const turns = collectTurns(entries)
+    .filter((t) => t.text.length || t.calls.length)
+    .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
+  for (let i = turns.length - 1; i >= 0; i -= 1) {
+    if (!THUMBS_ONLY_RE.test(turns[i].prompt || '')) return turns[i];
+  }
+  return null;
+}
+
+/**
+ * @param {string} transcriptPath Claude Code session transcript (JSONL)
+ * @returns {{whatWorked: string, context: string}|null}
+ */
+function patternFromTranscript(transcriptPath, { before = null } = {}) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  let entries;
+  try {
+    entries = readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return null; }
+  const turn = approvedTurn(entries, before);
+  if (!turn || !turn.prompt) return null;
+  const answer = oneLine(turn.text[turn.text.length - 1] || '', 220);
+  const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
+  const did = answer || (tools ? `used ${tools}` : '');
+  if (!did) return null;
+  const asked = oneLine(turn.prompt, 120);
+  return {
+    whatWorked: `For "${asked}", the approved approach: ${did}${answer && tools ? ` (tools: ${tools})` : ''}`,
+    context: `Thumbs-up on the answer to "${asked}"`,
+  };
+}
+
+/** Claude Code keeps each session at ~/.claude/projects/<project path with every other character as '-'>/<id>.jsonl. */
+function findTranscript({ sessionId, projectDir, home = require('node:os').homedir() } = {}) {
+  if (!sessionId || !/^[\w-]+$/.test(String(sessionId))) return null;
+  const root = require('node:path').join(home, '.claude', 'projects');
+  if (projectDir) {
+    const direct = require('node:path').join(root, String(projectDir).replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+    if (fs.existsSync(direct)) return direct;
+  }
+  try {
+    for (const dir of fs.readdirSync(root)) {
+      const candidate = require('node:path').join(root, dir, `${sessionId}.jsonl`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  } catch { /* no projects folder */ }
+  return null;
+}
+
+module.exports = { patternFromTranscript, approvedTurn, findTranscript, THUMBS_ONLY_RE };

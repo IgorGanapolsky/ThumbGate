@@ -1049,7 +1049,7 @@ function buildRemediations({
     push(
       'approve_protected_files',
       'Get protected-file approval',
-      `Call approve_protected_action for ${formatFileList(protectedSurface.unapprovedProtectedFiles)} before editing or publishing.`,
+      `Ask the person to reply "approve ${protectedSurface.unapprovedProtectedFiles.slice(0, 3).join(', ')}" before editing or publishing ${formatFileList(protectedSurface.unapprovedProtectedFiles)}.`,
       'Protected policy files need an explicit time-bounded approval.'
     );
   }

@@ -54,6 +54,24 @@ function hasThumbgateServer(config) {
   });
 }
 
+/**
+ * Claude Code also loads MCP servers from ~/.claude.json (user scope, or this project's entry there) and Cursor from
+ * ~/.cursor/mcp.json. A ThumbGate server wired there is live in this folder even when .mcp.json does not list it,
+ * so that case is not an error (2026-11-30: "RAG wiring: ERROR" while recall worked through the user-level server).
+ */
+function userLevelThumbgate(root, env = process.env) {
+  const home = env.HOME || env.USERPROFILE;
+  if (!home) return null;
+  const claude = readJsonIfExists(path.join(home, '.claude.json'));
+  if (claude && !claude.__parseError) {
+    if (hasThumbgateServer(claude)) return '~/.claude.json';
+    const projects = claude.projects && typeof claude.projects === 'object' ? claude.projects : {};
+    if (hasThumbgateServer(projects[root])) return `~/.claude.json (project ${path.basename(root)})`;
+  }
+  if (hasThumbgateServer(readJsonIfExists(path.join(home, '.cursor', 'mcp.json')))) return '~/.cursor/mcp.json';
+  return null;
+}
+
 function resolveLessonsStore(projectRoot, env = process.env) {
   const candidates = [
     env.THUMBGATE_FEEDBACK_DIR,
@@ -140,7 +158,13 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
   const thumbgateInCursor = hasThumbgateServer(cursorMcp);
   const thumbgateInClaudeSettings = hasThumbgateServer(claudeSettings);
 
-  if (!hasProjectMcpFile) {
+  const userLevel = (thumbgateInProjectMcp || thumbgateInCursor || thumbgateInClaudeSettings) ? null : userLevelThumbgate(root, env);
+  if (userLevel && !(mcpConfig && mcpConfig.__parseError)) {
+    findings.push(
+      `This folder's .mcp.json has no thumbgate server, but ${userLevel} wires it, so recall and capture_feedback work here. ` +
+      'Agents that read only project config (cloud runs) need it in .mcp.json: `thumbgate doctor --fix` adds it.'
+    );
+  } else if (!hasProjectMcpFile) {
     findings.push('Missing project .mcp.json — bootstrap file required by agent-readiness; MCP tools are not project-wired.');
     overall = 'error';
   } else if (mcpConfig && mcpConfig.__parseError) {
@@ -150,7 +174,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
     findings.push(
       `.mcp.json has no thumbgate server (found: ${mcpServers.join(', ') || 'none'}). ` +
       'capture_feedback / recall are uncallable for agents using this project MCP config. ' +
-      'Add mcpServers.thumbgate (see adapters/claude/.mcp.json) or run: node scripts/install-mcp.js --project'
+      'Run `thumbgate doctor --fix` to add mcpServers.thumbgate.'
     );
     overall = 'error';
   }
@@ -162,7 +186,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
     }
   }
 
-  if (!thumbgateInClaudeSettings && !thumbgateInCursor && !thumbgateInProjectMcp) {
+  if (!userLevel && !thumbgateInClaudeSettings && !thumbgateInCursor && !thumbgateInProjectMcp) {
     findings.push('No thumbgate MCP entry in .mcp.json, .claude/settings.json, or .cursor/mcp.json.');
     overall = 'error';
   }
@@ -205,7 +229,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
   }
 
   // A folder with no project MCP file is the normal first visit. When feedback can still be saved, say what to do once.
-  if (!hasProjectMcpFile && unattendedCaptureReady && lessonsStore.writable) {
+  if (!userLevel && !hasProjectMcpFile && unattendedCaptureReady && lessonsStore.writable) {
     overall = 'warning';
     findings.splice(0, findings.length,
       'Missing project .mcp.json: feedback still saves; to add the MCP tools here run: npx thumbgate init --agent claude-code');
@@ -221,6 +245,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
       thumbgateInProjectMcp,
       thumbgateInCursor,
       thumbgateInClaudeSettings,
+      userLevel,
     },
     lessonsStore,
     remote,
@@ -235,7 +260,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
 function formatReport(report) {
   const lines = [
     `ThumbGate MCP wiring doctor: ${report.overall.toUpperCase()}`,
-    `  Project .mcp.json: ${report.mcp.projectMcpPresent ? 'present' : 'MISSING'} (thumbgate: ${report.mcp.thumbgateInProjectMcp ? 'yes' : 'NO'})`,
+    `  Project .mcp.json: ${report.mcp.projectMcpPresent ? 'present' : 'MISSING'} (thumbgate: ${report.mcp.thumbgateInProjectMcp ? 'yes' : report.mcp.userLevel ? `no, wired in ${report.mcp.userLevel}` : 'NO'})`,
     `  Lessons store: ${report.lessonsStore.present ? report.lessonsStore.path : 'NONE'} (writable: ${report.lessonsStore.writable})`,
     `  Hosted capture: ${report.remote.configured ? 'configured' : 'not configured'}`,
     `  Unattended capture ready: ${report.unattendedCaptureReady ? 'yes' : 'NO'}`,
@@ -268,7 +293,8 @@ function applyFix(projectRoot = process.cwd()) {
     try {
       existing = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
     } catch {
-      existing = {};
+      // Never overwrite a file we cannot read: the other servers in it would be lost.
+      throw new Error(`${mcpPath} is not valid JSON; fix it by hand, then run again`);
     }
   }
 
@@ -283,7 +309,9 @@ function applyFix(projectRoot = process.cwd()) {
     }
   }
 
-  fs.writeFileSync(mcpPath, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+  const tmp = `${mcpPath}.thumbgate-${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+  fs.renameSync(tmp, mcpPath);
   return { wrote: mcpPath, config: existing };
 }
 
@@ -312,6 +340,7 @@ if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) {
 }
 
 module.exports = {
+  userLevelThumbgate,
   wiringReport,
   formatReport,
   applyFix,
