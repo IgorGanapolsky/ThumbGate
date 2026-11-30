@@ -1871,6 +1871,8 @@ function captureFeedback(params, options = {}) {
     ...prepared.memory,
     scope: feedbackEvent.scope,
     metadata: feedbackEvent.metadata || null,
+    // The exact command or file the thumb was about, so an injected lesson can say what it covers.
+    lastAction: feedbackEvent.lastAction || null,
     richContext: feedbackEvent.richContext || null,
     distillation: feedbackEvent.distillation || null,
     diagnosis: storedDiagnosis,

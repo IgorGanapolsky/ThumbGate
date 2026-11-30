@@ -69,9 +69,24 @@ function computeLessonEffect(injections, downs) {
 
 const DEFAULT_WINDOW_MS = 60 * 60 * 1000;
 
-function readJsonl(filePath) {
+// maxBytes reads only the end of the file (the status line renders often; the audit trail can be large).
+function readJsonl(filePath, { maxBytes = 0 } = {}) {
   let text = '';
-  try { text = fs.readFileSync(filePath, 'utf8'); } catch { return []; }
+  try {
+    if (maxBytes > 0) {
+      const fd = fs.openSync(filePath, 'r');
+      try {
+        const size = fs.fstatSync(fd).size;
+        const start = Math.max(0, size - maxBytes);
+        const buf = Buffer.alloc(size - start);
+        fs.readSync(fd, buf, 0, buf.length, start);
+        text = buf.toString('utf8');
+        if (start > 0) text = text.slice(text.indexOf('\n') + 1);
+      } finally { fs.closeSync(fd); }
+    } else {
+      text = fs.readFileSync(filePath, 'utf8');
+    }
+  } catch { return []; }
   const rows = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
@@ -159,5 +174,5 @@ function formatEffectReport(report) {
 
 module.exports = {
   INJECTION_LOG, GENERIC_TAGS, specificTags, readInjections, computeLessonEffect,
-  computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS,
+  computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
 };

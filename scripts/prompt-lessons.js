@@ -49,28 +49,80 @@ function scorePromptLesson(lesson, terms) {
   return tagHit || score >= 2 ? score : 0;
 }
 
+function wordSet(text) {
+  return new Set(String(text || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+}
+
+function overlap(a, b) {
+  if (!a.size || !b.size) return 0;
+  let shared = 0;
+  for (const w of a) if (b.has(w)) shared += 1;
+  return shared / (a.size + b.size - shared);
+}
+
+function lessonSignal(lesson) {
+  return /up|positive/i.test(String(lesson.signal || lesson.feedback || '')) ? 'up' : 'down';
+}
+
+function lessonCommand(lesson) {
+  const action = lesson.lastAction && typeof lesson.lastAction === 'object' ? lesson.lastAction : {};
+  const meta = lesson.metadata && typeof lesson.metadata === 'object' ? lesson.metadata : {};
+  const command = [action.command, meta.command, lesson.command].find((v) => typeof v === 'string' && v.trim());
+  return command ? command.replace(/\s+/g, ' ').trim() : '';
+}
+
+// Cursor's review (30 Nov 2026): a lesson must say what it covers. Narrowest first: the exact command the
+// thumb was about, the files it touched, the kind of work its tags name, or a general habit.
+function lessonScope(lesson) {
+  const command = lessonCommand(lesson);
+  if (command) return `this command: ${command.length > 48 ? `${command.slice(0, 47)}…` : command}`;
+  const action = lesson.lastAction && typeof lesson.lastAction === 'object' ? lesson.lastAction : {};
+  const rich = lesson.richContext && typeof lesson.richContext === 'object' ? lesson.richContext : {};
+  const files = [action.file, ...(Array.isArray(rich.filePaths) ? rich.filePaths : [])]
+    .filter((f) => typeof f === 'string' && f.trim());
+  if (files.length) return `files like ${[...new Set(files.map((f) => path.basename(f)))].slice(0, 2).join(', ')}`;
+  const { specificTags } = require('./lesson-effect');
+  const tags = [...new Set(specificTags(lesson.tags))].slice(0, 3);
+  if (tags.length) return `${tags.join(', ')} work`;
+  return 'general habit';
+}
+
+// One lesson per point: a near-copy of a lesson already picked is dropped, and so is a lesson that pulls the
+// other way on the same point (a thumbs-up and a thumbs-down about the same command or wording). The higher
+// ranked one wins: better topic match, then the mistake that came up more often, then the newer one.
+function conflictsWith(row, kept) {
+  if (overlap(row.words, kept.words) >= 0.6) return true;
+  if (row.signal === kept.signal) return false;
+  return (row.command && row.command === kept.command) || overlap(row.words, kept.words) >= 0.35;
+}
+
 function selectPromptLessons(lessons, prompt, { limit = MAX_PROMPT_LESSONS } = {}) {
   const { isRawTranscriptFragment } = require('./lesson-hook-relevance');
   const terms = promptTerms(prompt);
   if (terms.length === 0) return [];
-  const seenText = new Set();
-  return (Array.isArray(lessons) ? lessons : [])
+  const kept = [];
+  const ranked = (Array.isArray(lessons) ? lessons : [])
     .filter((lesson) => lesson && !lesson.pruned && !lesson.demoted)
     .map((lesson, index) => ({ lesson, index, text: lessonText(lesson).replace(/\s+/g, ' '), score: 0 }))
     .filter((row) => row.text && !isRawTranscriptFragment(row.text))
     .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms) }))
     .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score || b.index - a.index)
-    .filter((row) => (seenText.has(row.text) ? false : seenText.add(row.text)))
-    .slice(0, limit)
-    .map((row) => row.lesson);
+    .map((row) => ({ ...row, seen: Math.max(1, Number(row.lesson.occurrences) || 1), signal: lessonSignal(row.lesson), command: lessonCommand(row.lesson), words: wordSet(row.text) }))
+    .sort((a, b) => b.score - a.score || b.seen - a.seen || b.index - a.index);
+  for (const row of ranked) {
+    if (kept.length >= limit) break;
+    if (kept.some((k) => k.text === row.text || conflictsWith(row, k))) continue;
+    kept.push(row);
+  }
+  return kept.map((row) => row.lesson);
 }
 
 function formatPromptReminder(lessons) {
   const lines = (lessons || []).map((lesson, index) => {
     let text = lessonText(lesson).replace(/\s+/g, ' ');
     if (text.length > MAX_LESSON_CHARS) text = `${text.slice(0, MAX_LESSON_CHARS - 1).trim()}…`;
-    return `${index + 1}. ${text}`;
+    const seen = Math.max(1, Number(lesson.occurrences) || 1);
+    return `${index + 1}. [scope: ${lessonScope(lesson)}${seen > 1 ? `; came up ${seen} times` : ''}] ${text}`;
   });
   if (lines.length === 0) return '';
   return ['<system-reminder>', 'ThumbGate lessons that match this task (read before the first tool call):', ...lines, '</system-reminder>'].join('\n');
@@ -129,4 +181,4 @@ if (require.main === module) {
   } catch { /* a lesson lookup never blocks a prompt */ }
 }
 
-module.exports = { MAX_PROMPT_LESSONS, INJECTION_LOG, promptTerms, scorePromptLesson, selectPromptLessons, formatPromptReminder, logInjections, readPromptInput, run };
+module.exports = { MAX_PROMPT_LESSONS, INJECTION_LOG, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };

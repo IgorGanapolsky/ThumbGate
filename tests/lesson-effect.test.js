@@ -31,7 +31,7 @@ test('the real status line prints the number from the counter output', () => {
   const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
     input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
   });
-  assert.match(out, /12\.5 repeat misses\/100 injections \(8\)/);
+  assert.match(out, /effect: 12\.5 repeats\/100 lessons \(8\)/);
 });
 
 test('readInjections reads the injection log file and the number follows from it', () => {

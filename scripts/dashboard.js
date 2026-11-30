@@ -2425,6 +2425,8 @@ function generateDashboard(feedbackDir, options = {}) {
   const roiSummary = computeRoiSummary(gateStats, prevention, analytics, billingSummary);
   let selfImprovement = null;
   try { selfImprovement = require('./self-improve').dashboardPanel(feedbackDir); } catch { /* optional panel */ }
+  let effect = null;
+  try { effect = require('./lesson-effect').buildEffectReport({ feedbackDir }); } catch { /* optional scorecard */ }
   return {
     operational: {
       source: options.billingSource || 'local',
@@ -2436,6 +2438,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gates,
     prevention,
     selfImprovement,
+    effect,
     trend,
     health,
     gateAudit,
