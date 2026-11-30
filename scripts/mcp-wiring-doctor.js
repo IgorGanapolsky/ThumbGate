@@ -309,8 +309,12 @@ function applyFix(projectRoot = process.cwd()) {
     }
   }
 
+  // Keep the file's mode: .mcp.json can hold API keys in env, and a 0600 file must not come back 0644.
+  let mode = 0o600;
+  try { mode = fs.statSync(mcpPath).mode & 0o777; } catch { /* new file: owner-only */ }
   const tmp = `${mcpPath}.thumbgate-${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+  fs.writeFileSync(tmp, `${JSON.stringify(existing, null, 2)}\n`, { encoding: 'utf8', mode });
+  fs.chmodSync(tmp, mode);
   fs.renameSync(tmp, mcpPath);
   return { wrote: mcpPath, config: existing };
 }

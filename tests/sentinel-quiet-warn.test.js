@@ -25,3 +25,8 @@ test('THUMBGATE_SENTINEL_VERBOSE=1 shows every warning', () => {
   process.env.THUMBGATE_SENTINEL_VERBOSE = '1';
   try { assert.equal(isQuietSentinelWarn(base), false); } finally { delete process.env.THUMBGATE_SENTINEL_VERBOSE; }
 });
+
+test('a checkpoint that asks for a person is never quiet (Codex review on #5413)', () => {
+  assert.equal(isQuietSentinelWarn({ ...base, decisionControl: { reversibility: 'reviewable', requiresHumanApproval: true } }), false);
+  assert.equal(isQuietSentinelWarn({ ...base, actionProfile: { backgroundAgent: true, customerSystemAction: true } }), false);
+});

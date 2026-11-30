@@ -3982,6 +3982,9 @@ function isQuietSentinelWarn(report) {
   if (report.band === 'high' || report.band === 'critical') return false;
   // A one-way door (a delete, a force push) or a sandbox-worthy command always shows.
   if (report.decisionControl && report.decisionControl.reversibility === 'one_way_door') return false;
+  // A checkpoint that asks for a person (a background agent touching a customer system) is the point, not noise.
+  if (report.decisionControl && report.decisionControl.requiresHumanApproval) return false;
+  if (report.actionProfile && report.actionProfile.backgroundAgent && report.actionProfile.customerSystemAction) return false;
   if (report.executionSurface && report.executionSurface.shouldSandbox) return false;
   const blast = report.blastRadius || {};
   const files = Array.isArray(blast.affectedFiles) ? blast.affectedFiles.length : 0;

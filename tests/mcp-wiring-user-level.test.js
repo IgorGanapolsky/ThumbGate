@@ -51,3 +51,11 @@ test('thumbgate doctor --fix wires the folder', () => {
   assert.match(run.stdout, /Fixed: added thumbgate to .*\.mcp\.json/);
   assert.ok(JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8')).mcpServers.thumbgate);
 });
+
+test('applyFix keeps a private .mcp.json private (Codex review on #5413)', { skip: process.platform === 'win32' }, () => {
+  const { project } = setup({ userLevel: false });
+  const file = path.join(project, '.mcp.json');
+  fs.chmodSync(file, 0o600);
+  applyFix(project);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
