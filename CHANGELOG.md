@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.55.1
+
+### Patch Changes
+
+- 501d806: Homepage: footer and offer link rows get 24px tap targets on phones (WCAG 2.2 SC 2.5.8).
+- cdc97c1: token-shunt gate: stop denying bounded reads. `~` and `$HOME` paths are expanded before sizing the file, `head -60` / `tail -60` count as bounded like `-n 60`, and an unknown file size is now a warning instead of a deny.
+
 ## 1.55.0
 
 ### Minor Changes

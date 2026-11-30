@@ -912,8 +912,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // (~7 KB) plus the receipt-audit fix in scripts/action-receipts.js (~15 KB). Each PR is under 11.27 MB alone
   // (11,259,911 and 11,265,978); combined measured 11,275,596. The packed inventory diff against main shows only
   // those runtime files plus small README, bin/cli.js, package.json and SKILL.md edits, no test or dev payload.
-  manifest.unpackedSize <= 11_280_000,
-  `npm package should stay <= 11.28 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.28 -> 11.29 MB (2026-11-30, #5378 merged with #5391): the post-quantum ML-DSA receipt signing from
+  // #5391 now sits beside the receipt-audit fix in scripts/action-receipts.js. Measured 11,285,389.
+  manifest.unpackedSize <= 11_290_000,
+  `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
