@@ -1126,7 +1126,7 @@ const PROMPT_TRICKS_TO_WORKFLOW_RULES_SPEC = Object.freeze({
   takeaways: [
     'Politeness, threats, flattery, and clever prompt rituals are unreliable leverage; clear task shape, examples, and verification are the durable parts.',
     'The paid layer is enforcement: convert repeated mistakes into durable rules that run before an agent acts.',
-    'The fastest revenue offer is a $99 workflow diagnostic that turns one messy AI workflow into clear instructions, examples, and pre-action checks.',
+    'Start with one messy AI workflow and turn it into clear instructions, examples, and pre-action checks with Pro ($19/mo) or a 30-day team pilot.',
   ],
   sections: [
     ['paragraphs', 'Why this became a buyer question', [
@@ -1140,14 +1140,14 @@ const PROMPT_TRICKS_TO_WORKFLOW_RULES_SPEC = Object.freeze({
       'Verify with proof: record the next prevented action, the saved remediation time, and the narrower rule created from feedback.',
     ]],
     ['paragraphs', 'Where this creates revenue', [
-      'This turns generic prompt advice into a buyer-ready diagnostic. The public offer is simple: send one messy AI-agent workflow and ThumbGate turns it into clear rules, examples, and pre-action checks.',
+      'This turns generic prompt advice into a buyer-ready workflow review. The public offer is simple: send one messy AI-agent workflow and ThumbGate turns it into clear rules, examples, and pre-action checks.',
       'For teams, position the team pilot around the repeated failure they can already name. The deliverable is not a better pep talk for the model; it is enforcement that survives across sessions and agents.',
     ]],
   ],
   faq: [
     ['Do better prompts still matter?', 'Yes. Clear prompts and examples reduce ambiguity. ThumbGate starts where prompts stop: enforcing repeated lessons before the next action executes.'],
     ['What prompt tactics should teams stop wasting time on?', 'Do not rely on politeness, threats, flattery, or roleplay as control mechanisms. Use clear instructions, concrete examples, neutral constraints, and verification gates.'],
-    ['What should a $99 workflow diagnostic produce?', 'One repeated failure translated into a rule, one good and bad example, one pre-action check, and a short verification plan for proving the check paid for itself.'],
+    ['What should turning one workflow into rules produce?', 'One repeated failure translated into a rule, one good and bad example, one pre-action check, and a short verification plan for proving the check paid for itself.'],
   ],
   relatedPaths: ['/guides/pre-action-checks', '/guides/agent-harness-optimization', '/guides/best-tools-stop-ai-agents-breaking-production'],
 });
@@ -3293,7 +3293,7 @@ function buildContextGovernance() {
     brandPersona: 'Technical, direct, proof-backed, and buyer-useful. ThumbGate is the enforcement layer, not generic AI content.',
     negativeConstraints: [
       'Do not claim partnerships, approval, revenue, or compliance unless the proof artifact exists.',
-      'Do not publish stale pricing; use $19/mo Pro, $149/yr Pro, and $49/seat/mo Team only when the commercial truth source agrees.',
+      'Do not publish stale pricing; use $19/mo Pro, $149/yr Pro, and the 30-day team pilot (no checkout) only when the commercial truth source agrees.',
       'Do not create find-and-replace pages that only swap one keyword or platform name.',
     ],
     requiredContext: [
@@ -3947,7 +3947,7 @@ ${renderWebPageJsonLd(page, { appOrigin })}
           <p><strong>Opportunity score:</strong> ${page.opportunityScore}</p>
           <p><strong>Primary persona:</strong> ${escapeHtml(page.persona)}</p>
           <p><strong>Keyword cluster:</strong> ${escapeHtml(page.keywordCluster.join(', '))}</p>
-          <p><strong>Pricing:</strong> Pro $19/mo or $149/yr. Team $49/seat/mo.</p>
+          <p><strong>Pricing:</strong> Pro $19/mo or $149/yr. Teams start with a 30-day pilot.</p>
           <div class="proof-links">${proofLinks}</div>
           <a class="cta-button" href="${escapeHtml(page.cta.href)}" target="_blank" rel="noopener">${escapeHtml(page.cta.label)}</a>
         </div>
