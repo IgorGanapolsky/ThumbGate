@@ -5,7 +5,9 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const _DEFAULT_TELEMETRY_HOST = 'https://thumbgate-production.up.railway.app';
+// thumbgate.ai is the host the install funnel reads. The legacy Railway host
+// forwards pings from older installs (forwardTelemetryPing in scripts/telemetry-analytics.js).
+const _DEFAULT_TELEMETRY_HOST = 'https://thumbgate.ai';
 // Respect THUMBGATE_API_URL so test environments can point to a local stub
 const TELEMETRY_ENDPOINT = `${process.env.THUMBGATE_API_URL || _DEFAULT_TELEMETRY_HOST}/v1/telemetry/ping`;
 const INSTALL_ID_PATH = path.join(process.env.HOME || process.env.USERPROFILE || '.', '.thumbgate', 'install-id');
@@ -282,7 +284,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID };
+module.exports = { publicGateId, installChannel, installSourceFields, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

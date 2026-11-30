@@ -928,8 +928,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.32 -> 11.34 MB (2026-11-30, #5408): hold signatures, status-check egress, dead status line, break-glass (~10 KB).
   // 11.34 -> 11.36 MB (2026-11-30): inline-code holds, thumbs-up pattern, person approval, user-level MCP wiring,
   // quiet sentinel warnings (~12 KB). Measured 11,344,770.
-  manifest.unpackedSize <= 11_360_000,
-  `npm package should stay <= 11.36 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.36 -> 11.37 MB (2026-11-30): scoped lessons, effect scorecard, telemetry outbox and the legacy-host
+  // telemetry forwarder (folded into scripts/telemetry-analytics.js). Measured 11,362,747.
+  manifest.unpackedSize <= 11_370_000,
+  `npm package should stay <= 11.37 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
