@@ -303,6 +303,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 
   <div class="panel" id="selfImprovePanel" style="display:none;margin-bottom:20px;">
     <h3 style="margin:0 0 8px 0;font-size:14px;letter-spacing:0.04em;text-transform:uppercase;color:var(--text-muted);">Self-improvement</h3>
+    <p id="effectScorecard" style="margin:0 0 6px;font-size:15px;font-weight:600;"></p>
     <p id="selfImproveRate" style="margin:0 0 6px;font-size:15px;"></p>
     <p id="selfImproveTrend" style="margin:0 0 6px;font-size:13px;color:var(--text-muted);"></p>
     <ul id="selfImproveChanges" style="margin:0;padding-left:18px;font-size:13px;"></ul>
@@ -1838,12 +1839,23 @@ document.querySelectorAll('[data-flow-step]').forEach(function(button) {
   button.addEventListener('keydown', function(event) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showFlowStep(button); } });
 });
 
-function renderSelfImprovement(si) {
+// The one scorecard, same numbers as `thumbgate effect`: repeat mistakes after a lesson, and blocks later overridden.
+function effectScorecardText(effect) {
+  if (!effect || !effect.lessons || !effect.blocks) return '';
+  var l = effect.lessons, b = effect.blocks;
+  return 'Effect: ' + (l.repeatMissesPer100 == null ? 'no lessons given yet' : l.repeatMissesPer100 + ' repeat mistakes per 100 lessons (' + l.repeatMisses + ' of ' + l.injections + ')')
+    + '; ' + (b.overriddenPct == null ? 'no blocks yet' : b.overriddenPct + '% of ' + b.blocks + ' blocks later overridden') + '. Lower is better for both.';
+}
+
+function renderSelfImprovement(si, effect) {
   var panel = document.getElementById('selfImprovePanel');
   if (!panel) return;
   var latest = si && si.latest;
-  if (!latest) { panel.style.display = 'none'; return; }
+  var scorecard = effectScorecardText(effect);
+  document.getElementById('effectScorecard').textContent = scorecard;
+  if (!latest && !scorecard) { panel.style.display = 'none'; return; }
   panel.style.display = 'block';
+  if (!latest) { document.getElementById('selfImproveRate').textContent = ''; document.getElementById('selfImproveTrend').textContent = ''; document.getElementById('selfImproveChanges').textContent = ''; return; }
   document.getElementById('selfImproveRate').textContent = latest.repeatMissesPer100 == null
     ? 'Repeat misses: no lessons given yet. ' + latest.learnedGates + ' learned gate(s) checked.'
     : 'Repeat misses: ' + latest.repeatMissesPer100 + ' per 100 lessons (' + latest.repeatMisses + ' of ' + latest.lessonInjections + '). ' + latest.learnedGates + ' learned gate(s) checked.';
@@ -1874,7 +1886,7 @@ function renderDashboardData(data) {
   }
   dashboardSnapshot = data;
   markDashboardRefreshed();
-  try { renderSelfImprovement(data.selfImprovement); } catch (_) { /* optional panel */ }
+  try { renderSelfImprovement(data.selfImprovement, data.effect); } catch (_) { /* optional panel */ }
   var reviewButton = document.getElementById('reviewCheckpointBtn');
   if (reviewButton) reviewButton.disabled = false;
   const gates = data.gates || data.activeGates || [];

@@ -129,7 +129,9 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "LD_LABEL=\(.latestDown.label // "")",
     @sh "LD_TEXT=\(.latestDown.text // "")",
     @sh "LE_PER100=\(.lessonEffect.repeatMissesPer100 // "")",
-    @sh "LE_INJ=\(.lessonEffect.injections // 0)"
+    @sh "LE_INJ=\(.lessonEffect.injections // 0)",
+    @sh "BE_PCT=\(.blockEffect.overriddenPct // "")",
+    @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)"
   ' 2>/dev/null)"
 else
   # The counter printed nothing. That is a failure, not an absence of feedback.
@@ -299,7 +301,11 @@ if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   printf '%b\n' "$LINE"
 else
   LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}"
-  [[ -n "${LE_PER100:-}" ]] && LINE="${LINE} · ${D}${LE_PER100} repeat misses/100 injections (${LE_INJ})${RST}"
+  # One scorecard, the same numbers `thumbgate effect` prints: repeat mistakes after a lesson, and blocks overridden.
+  EFFECT=""
+  [[ -n "${LE_PER100:-}" ]] && EFFECT="${LE_PER100} repeats/100 lessons (${LE_INJ})"
+  [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_BLOCKS} blocks overridden"
+  [[ -n "$EFFECT" ]] && LINE="${LINE} · ${D}effect: ${EFFECT}${RST}"
 
   # Control Tower alerts (if any)
   [[ "${SLO_V:-0}" -gt 0 ]] && LINE="${LINE} ${R}${SLO_V} SLO${RST}"

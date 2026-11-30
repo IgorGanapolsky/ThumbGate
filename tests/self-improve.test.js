@@ -182,5 +182,5 @@ test('the dashboard panel carries the latest cycle, the trend and up to 30 point
 test('the dashboard page renders the panel from data.selfImprovement', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'dashboard.html'), 'utf8');
   assert.match(html, /id="selfImprovePanel"/);
-  assert.match(html, /renderSelfImprovement\(data\.selfImprovement\)/);
+  assert.match(html, /renderSelfImprovement\(data\.selfImprovement, data\.effect\)/);
 });

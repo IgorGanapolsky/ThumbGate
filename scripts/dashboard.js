@@ -2425,6 +2425,13 @@ function generateDashboard(feedbackDir, options = {}) {
   const roiSummary = computeRoiSummary(gateStats, prevention, analytics, billingSummary);
   let selfImprovement = null;
   try { selfImprovement = require('./self-improve').dashboardPanel(feedbackDir); } catch { /* optional panel */ }
+  let effect = null;
+  try {
+    // Same inputs as `thumbgate effect`: the person's thumbs-downs decide which injected lessons were repeat misses.
+    let lessonEffect = null;
+    try { lessonEffect = require('./statusline-human-counts').computeHumanCounts({ env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir } }).lessonEffect; } catch { /* retrieval counts only */ }
+    effect = require('./lesson-effect').buildEffectReport({ feedbackDir, lessonEffect });
+  } catch { /* optional scorecard */ }
   return {
     operational: {
       source: options.billingSource || 'local',
@@ -2436,6 +2443,7 @@ function generateDashboard(feedbackDir, options = {}) {
     gates,
     prevention,
     selfImprovement,
+    effect,
     trend,
     health,
     gateAudit,

@@ -15,7 +15,7 @@ const { readProjectRows } = require('./project-catalog');
 const { resolveLocalProject, hash } = require('./project-identity');
 const { resolveProjectDir, resolveFeedbackDir, getHomeDir, isTrashedDir } = require('./feedback-paths');
 const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
-const { readInjections, computeLessonEffect } = require('./lesson-effect');
+const { readInjections, computeLessonEffect, computeBlockOverrides, readJsonl } = require('./lesson-effect');
 
 function normalizeSignal(entry) {
   const raw = String(entry.signal || entry.feedback || '').toLowerCase();
@@ -188,13 +188,20 @@ function computeHumanCounts(options = {}) {
     }
   }
   const lessonEffect = computeLessonEffect(readInjections(injectionDirs), downs);
+  // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.
+  let blockEffect = null;
+  try {
+    const auditRows = injectionDirs.flatMap((dir) => readJsonl(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }));
+    const { blocks, overridden, overriddenPct } = computeBlockOverrides(auditRows);
+    blockEffect = { blocks, overridden, overriddenPct };
+  } catch (_) { /* the line still renders without it */ }
   // The home folder is where resolution lands when the session's folder was deleted or is not a project at all.
   const env = options.env || process.env;
   const home = path.resolve(getHomeDir({ env }));
   if (!projectDir || path.resolve(projectDir) === home || isTrashedDir(projectDir)) {
-    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect };
+    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, blockEffect };
   }
-  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect };
+  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, blockEffect };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

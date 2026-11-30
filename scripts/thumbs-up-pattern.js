@@ -15,6 +15,9 @@ const THUMBS_ONLY_RE = /^\s*(?:👍|:\+1:|\+1|thumbs?[\s-]*up|ty|thanks?|thank\s
 // A confirmation ("yes", "ok, do it") can start real work; that turn is kept, described by the request it confirmed.
 const CONFIRM_RE = /^\s*(?:yes|yep|yeah|y|ok(?:ay)?|sure|go\s+ahead|do\s+it|proceed)[\s!.,]*(?:do\s+it|go\s+ahead|please)?[\s!.]*$/iu;
 
+// An answer that only acknowledges ("Understood.", "Got it") did no work worth keeping as a pattern.
+const ACK_ONLY_RE = /^\s*(?:understood|got\s+it|noted|ok(?:ay)?|sure|will\s+do|thanks?(?:\s+you)?|you'?re\s+welcome|glad\s+(?:it|that)\s+helped)[\s!.,]*$/iu;
+
 function readTail(file) {
   const fd = fs.openSync(file, 'r');
   try {
@@ -43,6 +46,7 @@ function approvedTurn(entries, before = null) {
     .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
   for (let i = turns.length - 1; i >= 0; i -= 1) {
     if (THUMBS_ONLY_RE.test(turns[i].prompt || '')) continue;
+    if (CONFIRM_RE.test(turns[i].prompt || '') && !turns[i].calls.length && turns[i].text.every((t) => ACK_ONLY_RE.test(t))) continue;
     // "yes" after a question: the work is this turn's, the request is the one before it.
     const asked = CONFIRM_RE.test(turns[i].prompt || '') && i > 0 ? `${turns[i - 1].prompt} (confirmed: ${turns[i].prompt.trim()})` : turns[i].prompt;
     return { ...turns[i], asked };
