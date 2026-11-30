@@ -588,6 +588,7 @@ function main() {
 
   const actionContext = extractActionContext(toolName, effectiveInput);
   const hookCwd = input.cwd || process.cwd();
+  if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd);
   const { resolveProjectFromCwd } = require('./project-scope');
   const { selectInjectableLessons, formatInjectableReminder } = require('./lesson-hook-relevance');
   const hookProject = resolveProjectFromCwd(hookCwd);

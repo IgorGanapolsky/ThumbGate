@@ -382,6 +382,20 @@ function resolveImportDocumentPath(targetPath) {
   return resolved;
 }
 
+// An MCP server keeps the folder it was launched from for its whole life, which is often not the
+// repo the agent works in. Hooks record the agent's real folder on every tool call, so a capture
+// without an explicit cwd goes to that folder when the record is fresh (30 minutes).
+function recentHookProjectDir(maxAgeMs = 30 * 60 * 1000) {
+  try {
+    const state = require('../../scripts/feedback-paths').readActiveProjectState();
+    if (!state || !state.updatedAt) return undefined;
+    const age = Date.now() - Date.parse(state.updatedAt);
+    return Number.isFinite(age) && age >= 0 && age <= maxAgeMs ? state.projectDir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveWorkspaceCwd(targetPath) {
   if (!targetPath) return undefined;
   const workspaceRoot = path.resolve(process.cwd());
@@ -1123,9 +1137,10 @@ async function callToolInner(name, args) {
       // action receipt (this action -> this outcome) before promotion. Returns
       // args unchanged when there is no matching receipt (non-breaking).
       const pairedFeedback = pairFeedbackWithReceipt(args);
+      const captureCwd = resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
-        cwd: resolveWorkspaceCwd(args.cwd),
+        cwd: captureCwd,
         // Lets capture find the transcript holding this exact call, so the rejected action is the real one.
         matchTranscriptCall: args,
         lessonId: args.lessonId,
@@ -1135,7 +1150,8 @@ async function callToolInner(name, args) {
         // Everything else is recorded as automated, whatever the caller says.
         reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
           : (args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs') ? 'human' : 'automated'),
-      }));
+      // Store it in the same project the record is attributed to, not the server's launch folder.
+      }, captureCwd ? { cwd: captureCwd } : {}));
     }
     case 'feedback_summary':
       return toTextResult(feedbackSummary(Number(args.recent || 20), { humanOnly: true, projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }));
@@ -1193,6 +1209,16 @@ async function callToolInner(name, args) {
         };
         retrievalResults = [exactItem, ...(Array.isArray(retrievalResults) ? retrievalResults.filter(r => r.id !== exactError.id) : [])];
       }
+      // Log each retrieved lesson so `thumbgate effect` can say whether retrieval changed outcomes.
+      try {
+        if (Array.isArray(retrievalResults) && retrievalResults.length) {
+          require('../../scripts/prompt-lessons').logInjections(
+            require('../../scripts/feedback-paths').getFeedbackPaths().FEEDBACK_DIR,
+            retrievalResults.filter((r) => r && r.id),
+            { sessionId: process.env.CLAUDE_SESSION_ID || '', prompt: `${args.toolName || ''} ${args.actionContext || ''}`, surface: 'mcp-retrieve' },
+          );
+        }
+      } catch { /* measurement never breaks retrieval */ }
       return toTextResult(retrievalResults);
     }
     case 'ai_component_inventory': {

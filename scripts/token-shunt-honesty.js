@@ -97,13 +97,45 @@ function stripWrappers(command) {
   return cmd.trim();
 }
 
+// Drop heredoc bodies so their lines are never parsed as commands.
+function stripHeredocBodies(command) {
+  const lines = String(command).split(/\r?\n/);
+  const out = [];
+  let terminator = null;
+  for (const line of lines) {
+    if (terminator) {
+      if (line.replace(/^\t+/, '').trim() === terminator) terminator = null;
+      continue;
+    }
+    out.push(line);
+    const m = line.match(/<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/);
+    if (m) terminator = m[2];
+  }
+  return out.join('\n');
+}
+
 function splitCompound(command) {
-  return String(command).split(/\s*(?:\|\||&&|;)\s*/).map((s) => s.trim()).filter(Boolean);
+  return stripHeredocBodies(command)
+    .split(/\s*(?:\|\||&&|;|\n)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// `cat > f`, `cat >> f`, `cat a > b`, `cat <<EOF > f`: output goes to a file, not the context.
+function redirectsStdoutToFile(stage) {
+  return /(?:^|[^0-9&<>])(?:1|&)?>>?(?!&)\s*\S/.test(String(stage).replace(/2>>?\s*\S+/g, ''));
+}
+
+function cdTarget(part) {
+  const m = String(part).match(/^cd\s+(\S+)\s*$/);
+  return m ? m[1] : null;
 }
 
 function parseHeadTailLimit(stage) {
+  // Signed counts (`tail -n +1`, `head -n -1`) print nearly the whole file: not a bound.
+  if (/\s(?:-n\s*|--lines(?:=|\s+))[+-]\d/.test(String(stage))) return null;
   // Accepts -n 60, -n60, --lines 60, --lines=60 and the short form -60.
-  const m = String(stage).match(/\b(?:head|tail)\b(?:\s+-n\s*|\s+--lines(?:=|\s+)|\s+-)(\d+)\b/i);
+  const m = String(stage).match(/^(?:head|tail)\b.*?(?:\s-n\s*|\s--lines(?:=|\s*)|\s-)(\d+)\b/);
   return m ? Number(m[1]) : null;
 }
 
@@ -118,9 +150,15 @@ function resolveUserPath(filePath, cwd = process.cwd()) {
 }
 
 function extractReaderPath(stage) {
-  const tokens = String(stage).trim().split(/\s+/).filter((t) => !t.startsWith('-'));
-  if (tokens.length < 2) return null;
-  return tokens[tokens.length - 1];
+  const tokens = String(stage).trim().split(/\s+/);
+  const args = [];
+  for (let i = 1; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (/^(?:-n|-c|--lines|--bytes)$/.test(t)) { i += 1; continue; }
+    if (t.startsWith('-') || /^\d*[<>]/.test(t)) continue;
+    args.push(t);
+  }
+  return args.length ? args[args.length - 1] : null;
 }
 
 function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold = DEFAULT_MIN_LINES } = {}) {
@@ -131,13 +169,34 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
   }
   const compounds = splitCompound(raw);
   let warning = null;
+  let workDir = cwd;
   for (const part of compounds) {
+    const cdTo = cdTarget(part);
+    if (cdTo) {
+      workDir = resolveUserPath(cdTo, workDir) || workDir;
+      continue;
+    }
     const stages = part.split('|').map((s) => stripWrappers(s)).filter(Boolean);
     const last = stages[stages.length - 1] || '';
     const first = stages[0] || '';
     const headCount = parseHeadTailLimit(first) ?? parseHeadTailLimit(last);
     if (headCount != null) {
       if (headCount > limit) {
+        // Only a file we can measure above the slice is a bulk dump; `head -500 small.txt`
+        // or `git log | head -500` is not evidence of one.
+        const known = Number.isFinite(Number(lineCount)) ? Number(lineCount) : null;
+        const fileLines = /^(?:head|tail)\b/.test(first)
+          ? (known ?? countFileLines(resolveUserPath(extractReaderPath(first), workDir)))
+          : null;
+        if (fileLines == null || fileLines <= limit) {
+          if (fileLines == null) {
+            warning = warning || {
+              action: 'warn_unknown_size', ok: true, id: 'unknown_size',
+              reason: `head/tail -n ${headCount} is above the ${limit}-line slice.`,
+            };
+          }
+          continue;
+        }
         return {
           action: 'block_bare_reader',
           ok: false,
@@ -149,12 +208,17 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
     }
     const lastIsBoundedFilter = /^(?:grep|rg)\b/i.test(last) && stages.length > 1;
     if (lastIsBoundedFilter) continue;
-    const reader = first.match(/^(?:cat|head|tail|less|more)\b/i);
+    const reader = first.match(/^(?:cat|head|tail|less|more)\b/);
+    // A write (`cat > f <<EOF`, `cat >> f`) or a copy to a file never reaches the context.
+    if (reader && stages.length === 1 && redirectsStdoutToFile(first)) continue;
+    // head/tail with no count print 10 lines.
+    // Only when no count option is given at all: `tail -n +1` / `head -n -1` print nearly the whole file.
+    if (reader && /^(?:head|tail)$/.test(reader[0]) && !/\s(?:-[nc]|--lines|--bytes|-\d|\+\d)/.test(first)) continue;
     if (reader) {
       let lines = Number.isFinite(Number(lineCount)) ? Number(lineCount) : null;
       if (lines == null) {
         const fileArg = extractReaderPath(first);
-        lines = countFileLines(resolveUserPath(fileArg, cwd));
+        lines = countFileLines(resolveUserPath(fileArg, workDir));
       }
       if (lines == null) {
         // Advisory only: an unknown size is not evidence of a bulk dump, so keep

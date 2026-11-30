@@ -130,6 +130,37 @@ function readActiveProjectState(options = {}) {
   }
 }
 
+// Hooks get the agent's real working folder on every call; MCP servers are often started from
+// the home folder and fall back to the stored active project. Keep that record current so a
+// capture lands in the repo the agent is working in, not the last folder `init` ran in
+// (2026-11-30 report: feedback filed under "qoder").
+function findGitRoot(startDir) {
+  let dir = normalizeDir(startDir);
+  while (dir) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
+function noteActiveProject(cwd, options = {}) {
+  try {
+    const env = options.env || process.env;
+    if (!cwd || env.THUMBGATE_NO_ACTIVE_PROJECT === '1' || env.THUMBGATE_PROJECT_DIR) return null;
+    const root = findGitRoot(cwd);
+    if (!root || isTransientProjectDir(root, options)) return null;
+    const current = readActiveProjectState(options);
+    // Same project: refresh the timestamp (at most every 5 minutes) so a long session stays fresh.
+    const age = current ? Date.now() - Date.parse(current.updatedAt || '') : Infinity;
+    if (current && current.projectDir === root && age >= 0 && age < 5 * 60 * 1000) return current;
+    return writeActiveProjectState(root, options);
+  } catch {
+    return null;
+  }
+}
+
 function writeActiveProjectState(projectDir, options = {}) {
   const normalizedDir = normalizeDir(projectDir);
   if (isTransientProjectDir(normalizedDir, options)) return null;
@@ -299,6 +330,34 @@ function resolveFallbackArtifactPath(fileName, options = {}) {
   return fallbackPaths[0] || null;
 }
 
+// `thumbgate init` keeps ThumbGate's local state (.thumbgate/: database, logs, install id) out of
+// git. 2026-11-30 user report: in a new repo with no .gitignore, those files ended up staged.
+
+const IGNORE_LINE = '.thumbgate/';
+const COVERING_LINES = new Set(['.thumbgate', '.thumbgate/', '/.thumbgate', '/.thumbgate/', '.thumbgate/*', '/.thumbgate/*', '.thumbgate/**']);
+
+function isGitWorkTree(dir) {
+  try {
+    return require('child_process').execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
+      cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000,
+    }).trim() === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
+  const gitignorePath = path.join(dir, '.gitignore');
+  const exists = fs.existsSync(gitignorePath);
+  if (!exists && !isGitRepo(dir)) return { changed: false, reason: 'not-a-git-repo' };
+  const current = exists ? fs.readFileSync(gitignorePath, 'utf8') : '';
+  const covered = current.split(/\r?\n/).some((line) => COVERING_LINES.has(line.trim()));
+  if (covered) return { changed: false, reason: 'already-ignored' };
+  const lead = current ? (current.endsWith('\n') ? '\n' : '\n\n') : '';
+  fs.appendFileSync(gitignorePath, `${lead}# ThumbGate local state (database, logs, install id)\n${IGNORE_LINE}\n`);
+  return { changed: true, created: !exists, path: gitignorePath };
+}
+
 module.exports = {
   PROJECT_ROOT,
   HOME,
@@ -321,4 +380,6 @@ module.exports = {
   resolveFallbackArtifactPath,
   resolveFeedbackDir,
   writeActiveProjectState,
+  noteActiveProject,
+  ensureThumbgateIgnored,
 };
