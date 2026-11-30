@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.56.1
+
+### Patch Changes
+
+- 1f3a9fc: Add /compare/stacktrace (ThumbGate vs Stacktrace, claims quoted from Stacktrace's own pages) and a NeMo Guardrails FAQ entry on /compare.
+- aa0c7b4: New learn page: /learn/post-quantum-signed-agent-receipts (ML-DSA receipt signatures, inspired by FortiOS 8.0.1).
+- 7d5005c: Analytics: /udemy now loads Plausible and tg-analytics.js, /install loads tg-analytics.js, and www.thumbgate.ai reports to the thumbgate.ai Plausible site instead of the old Railway host.
+
 ## 1.56.0
 
 ### Minor Changes
