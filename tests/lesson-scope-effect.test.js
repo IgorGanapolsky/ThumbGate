@@ -13,7 +13,7 @@ const { lessonScope, selectPromptLessons, formatPromptReminder } = require('../s
 const { readJsonl } = require('../scripts/lesson-effect');
 
 test('each lesson names its scope, narrowest first', () => {
-  assert.equal(lessonScope({ lastAction: { tool: 'Bash', command: 'git push --force origin main' } }), 'this command: git push --force origin main');
+  assert.equal(lessonScope({ lastAction: { tool: 'Bash', command: 'npm publish --tag next' } }), 'this command: npm publish --tag next');
   assert.equal(lessonScope({ lastAction: { tool: 'Edit', file: '/repo/src/billing.js' } }), 'files like billing.js');
   assert.equal(lessonScope({ richContext: { filePaths: ['a/b/railway.json'] } }), 'files like railway.json');
   assert.equal(lessonScope({ tags: ['dotloop'] }), 'dotloop work');
