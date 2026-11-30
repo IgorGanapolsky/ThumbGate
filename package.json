@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.55.0",
+  "version": "1.56.0",
   "description": "ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks, and block matches in strict mode.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -825,7 +825,7 @@
     "test:feedback-reward-claim-lessons": "node --test tests/feedback-reward-claim-lessons.test.js",
     "test:email-triage-quoting": "node --test tests/email-triage-applescript-injection.test.js",
     "test:stop-hook-json-contract": "node --test tests/stop-hook-json-contract.test.js",
-    "test:plausible-server-events": "node --test tests/plausible-server-events.test.js tests/plausible-poller.test.js tests/plausible-domain-config.test.js",
+    "test:plausible-server-events": "node --test tests/plausible-server-events.test.js tests/plausible-poller.test.js tests/plausible-domain-config.test.js tests/page-analytics-tags.test.js",
     "test:activation-tracker": "node --test tests/activation-tracker.test.js tests/finish-setup-false-positive.test.js",
     "test:activation-onboarding": "node --test tests/activation-onboarding.test.js",
     "test:unified-revenue-rollup": "node --test tests/unified-revenue-rollup.test.js",
@@ -918,7 +918,7 @@
     "test:rule-mutation": "node --test tests/rule-mutation.test.js",
     "test:claude-agent-sdk": "node --test tests/claude-agent-sdk-adapter.test.js",
     "test:verify-stop-ralph": "node --test tests/verify-stop-ralph.test.js",
-    "test:receipt-chain": "node --test tests/receipt-chain.test.js",
+    "test:receipt-chain": "node --test tests/receipt-chain.test.js tests/receipt-pq.test.js",
     "test:noop-detect": "node --test tests/noop-detect.test.js",
     "test:action-receipts": "node --test tests/action-receipts.test.js",
     "test:broker-execution-receipts": "node --test tests/broker-execution-receipts.test.js",

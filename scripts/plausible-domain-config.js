@@ -55,6 +55,13 @@ function resolvePlausibleDataDomain({ host = '', env = process.env } = {}) {
     return normalizedHost;
   }
 
+  // www.thumbgate.ai is the same site as thumbgate.ai; report it under the
+  // apex site id instead of falling back to the legacy Railway host.
+  const apexHost = normalizedHost.startsWith('www.') ? normalizedHost.slice(4) : '';
+  if (apexHost && isPlausibleDomainRegistered(apexHost, env)) {
+    return apexHost;
+  }
+
   // Prevent local/loopback traffic from mapping to the production Plausible site domain
   const isLocal = normalizedHost === 'localhost' ||
                   normalizedHost === '127.0.0.1' ||

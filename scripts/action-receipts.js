@@ -306,6 +306,92 @@ function verifyEd25519(entry, publicKey) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Post-quantum (ML-DSA, NIST FIPS 204) signatures, alongside Ed25519 ("hybrid"): a receipt signed with both keys
+// stays trustworthy if either algorithm is later broken, including Ed25519 by a large quantum computer.
+// Opt-in: `thumbgate receipts keygen --pq [ml-dsa-44|ml-dsa-65|ml-dsa-87]`, or THUMBGATE_RECEIPT_ML_DSA_KEY points at
+// a PEM file. Uses node:crypto only (Node 24.6+ built with OpenSSL 3.5); older Node reports that it can't, never fakes it.
+// ---------------------------------------------------------------------------
+
+const ML_DSA_KEY_FILE = 'receipt-signing-ml-dsa.pem';
+const ML_DSA_ALGS = ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'];
+const ML_DSA_DEFAULT = 'ml-dsa-65';
+
+let mlDsaSupportCache = null;
+/** True when this Node can make and check ML-DSA signatures. */
+function mlDsaSupported() {
+  if (mlDsaSupportCache === null) {
+    try {
+      const { privateKey, publicKey } = crypto.generateKeyPairSync(ML_DSA_DEFAULT);
+      const data = Buffer.from('thumbgate');
+      mlDsaSupportCache = crypto.verify(null, data, publicKey, crypto.sign(null, data, privateKey));
+    } catch { mlDsaSupportCache = false; }
+  }
+  return mlDsaSupportCache;
+}
+
+function mlDsaUnsupportedMessage() {
+  return `ML-DSA needs Node 24.6 or newer built with OpenSSL 3.5 (this is Node ${process.versions.node}, OpenSSL ${process.versions.openssl})`;
+}
+
+function mlDsaKeyPath(env = process.env) {
+  return env.THUMBGATE_RECEIPT_ML_DSA_KEY || path.join(require('node:os').homedir(), '.thumbgate', ML_DSA_KEY_FILE);
+}
+
+let mlDsaSignerCache = null;
+let mlDsaWarned = false;
+function loadMlDsaSigner(env = process.env) {
+  const keyPath = mlDsaKeyPath(env);
+  let stamp = null;
+  try { stamp = fs.statSync(keyPath).mtimeMs; } catch { stamp = null; }
+  if (mlDsaSignerCache && mlDsaSignerCache.keyPath === keyPath && mlDsaSignerCache.stamp === stamp) return mlDsaSignerCache.signer;
+  let signer = null;
+  if (stamp !== null) {
+    try {
+      const privateKey = crypto.createPrivateKey(fs.readFileSync(keyPath, 'utf8'));
+      if (ML_DSA_ALGS.includes(privateKey.asymmetricKeyType)) {
+        const publicKey = crypto.createPublicKey(privateKey);
+        signer = { privateKey, publicKey, keyId: ed25519KeyId(publicKey), alg: privateKey.asymmetricKeyType };
+      }
+    } catch { signer = null; }
+    // A key is there but can't be used: say so once rather than quietly writing receipts without the PQ signature.
+    if (!signer && !mlDsaWarned) {
+      mlDsaWarned = true;
+      process.stderr.write(`[thumbgate] ML-DSA receipt key at ${keyPath} not used: ${mlDsaSupported() ? 'not an ML-DSA private key' : mlDsaUnsupportedMessage()}\n`);
+    }
+  }
+  mlDsaSignerCache = { keyPath, stamp, signer };
+  return signer;
+}
+
+function generateMlDsaKey(options = {}) {
+  const alg = options.alg || ML_DSA_DEFAULT;
+  if (!ML_DSA_ALGS.includes(alg)) throw new Error(`Unknown ML-DSA parameter set "${alg}". Use one of: ${ML_DSA_ALGS.join(', ')}`);
+  if (!mlDsaSupported()) throw new Error(mlDsaUnsupportedMessage());
+  const keyPath = options.keyPath || mlDsaKeyPath();
+  const load = () => mlDsaPublicKeyInfo(loadMlDsaSigner({ ...process.env, THUMBGATE_RECEIPT_ML_DSA_KEY: keyPath }));
+  if (fs.existsSync(keyPath) && !options.force) return { keyPath, created: false, ...load() };
+  const { privateKey } = crypto.generateKeyPairSync(alg);
+  fs.mkdirSync(path.dirname(keyPath), { recursive: true });
+  fs.rmSync(keyPath, { force: true });
+  fs.writeFileSync(keyPath, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+  mlDsaSignerCache = null;
+  return { keyPath, created: true, ...load() };
+}
+
+function mlDsaPublicKeyInfo(signer) {
+  if (!signer) return { keyId: null, alg: null, publicKeyPem: null };
+  return { keyId: signer.keyId, alg: signer.alg, publicKeyPem: signer.publicKey.export({ type: 'spki', format: 'pem' }) };
+}
+
+function verifyMlDsa(entry, publicKey) {
+  try {
+    return crypto.verify(null, Buffer.from(entry.entryHash, 'utf8'), publicKey, Buffer.from(String(entry.mlDsaSignature), 'base64'));
+  } catch {
+    return false;
+  }
+}
+
 function sha256Hex(text) {
   return crypto.createHash('sha256').update(text).digest('hex');
 }
@@ -335,9 +421,9 @@ function currentPolicyVersion() {
   }
 }
 
-/** Hash of a chained entry: everything except the hash itself and any detached signature. */
+/** Hash of a chained entry: everything except the hash itself and the detached signatures (Ed25519, ML-DSA). */
 function receiptEntryHash(entry) {
-  const { entryHash, ed25519Signature, ...rest } = entry || {}; // eslint-disable-line no-unused-vars
+  const { entryHash, ed25519Signature, mlDsaSignature, ...rest } = entry || {}; // eslint-disable-line no-unused-vars
   return sha256Hex(canonicalJson(rest));
 }
 
@@ -475,10 +561,19 @@ function verifyReceiptChain(options = {}) {
   if (options.publicKey) {
     try { publicKey = crypto.createPublicKey(options.publicKey); } catch { return { ok: false, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, head: CHAIN_GENESIS, errors: [{ line: 0, reason: 'bad_public_key' }] }; }
   }
-  if (options.requireSigned && !publicKey) {
+  let pqPublicKey = null;
+  if (options.pqPublicKey) {
+    const fail = (reason) => ({ ok: false, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, pqSigned: 0, head: CHAIN_GENESIS, errors: [{ line: 0, reason }] });
+    if (!mlDsaSupported()) return fail('ml_dsa_unsupported');
+    try { pqPublicKey = crypto.createPublicKey(options.pqPublicKey); } catch { return fail('bad_pq_public_key'); }
+    if (!ML_DSA_ALGS.includes(pqPublicKey.asymmetricKeyType)) return fail('bad_pq_public_key');
+  }
+  if (options.requireSigned && !publicKey && !pqPublicKey) {
     return { ok: false, file: filePath, total: 0, chained: 0, legacy: 0, signed: 0, head: CHAIN_GENESIS, errors: [{ line: 0, reason: 'public_key_required' }] };
   }
   const keyId = publicKey ? ed25519KeyId(publicKey) : null;
+  const pqKeyId = pqPublicKey ? ed25519KeyId(pqPublicKey) : null;
+  let pqSigned = 0;
   lines.forEach((line, index) => {
     const lineNo = index + 1;
     let entry = null;
@@ -507,9 +602,19 @@ function verifyReceiptChain(options = {}) {
         errors.push({ line: lineNo, reason: 'bad_signature' });
       }
     }
+    if (entry.mlDsaSignature) pqSigned += 1;
+    if (pqPublicKey) {
+      if (!entry.mlDsaSignature) {
+        if (options.requireSigned) errors.push({ line: lineNo, reason: 'pq_unsigned' });
+      } else if (entry.mlDsaKeyId !== pqKeyId || entry.mlDsaAlg !== pqPublicKey.asymmetricKeyType) {
+        errors.push({ line: lineNo, reason: 'pq_signed_by_other_key' });
+      } else if (!verifyMlDsa(entry, pqPublicKey)) {
+        errors.push({ line: lineNo, reason: 'pq_bad_signature' });
+      }
+    }
     prev = { seq: Number.isInteger(entry.seq) ? entry.seq : prev.seq + 1, hash: entry.entryHash };
   });
-  return { ok: errors.length === 0, file: filePath, total: lines.length, chained, legacy, signed, signatureChecked: Boolean(publicKey), keyId, head: prev.hash, errors };
+  return { ok: errors.length === 0, file: filePath, total: lines.length, chained, legacy, signed, signatureChecked: Boolean(publicKey), keyId, pqSigned, pqSignatureChecked: Boolean(pqPublicKey), pqKeyId, pqAlg: pqPublicKey ? pqPublicKey.asymmetricKeyType : null, head: prev.hash, errors };
 }
 
 /**
@@ -526,9 +631,12 @@ function recordReceipt(params = {}, options = {}) {
     const head = chainHead(receiptsPath);
     const receipt = { ...base, seq: head.seq + 1, prevHash: head.hash };
     const signer = loadEd25519Signer();
+    const pqSigner = loadMlDsaSigner();
     if (signer) receipt.ed25519KeyId = signer.keyId; // inside the hash, so the key id can't be swapped
+    if (pqSigner) { receipt.mlDsaKeyId = pqSigner.keyId; receipt.mlDsaAlg = pqSigner.alg; }
     receipt.entryHash = receiptEntryHash(receipt);
     if (signer) receipt.ed25519Signature = crypto.sign(null, Buffer.from(receipt.entryHash, 'utf8'), signer.privateKey).toString('base64');
+    if (pqSigner) receipt.mlDsaSignature = crypto.sign(null, Buffer.from(receipt.entryHash, 'utf8'), pqSigner.privateKey).toString('base64');
     fs.appendFileSync(receiptsPath, `${JSON.stringify(receipt)}\n`, 'utf8');
     return { recorded: true, ...receipt };
   });
@@ -1107,13 +1215,39 @@ function evaluateOneShotPretool(toolName, toolInput) {
 
 /**
  * `thumbgate receipts verify [--file <path>] [--pubkey <pem file>] [--require-signed] [--json]`
- * `thumbgate receipts keygen` / `thumbgate receipts pubkey`
+ * `thumbgate receipts keygen` / `thumbgate receipts pubkey` (add `--pq [ml-dsa-65]` for the post-quantum key)
  * verify exits 0 when the ledger is intact (and, with --pubkey, every signature checks out), 1 when it is not.
  */
 function runReceiptsCli(argv = []) {
   const [sub, ...rest] = argv;
   const flag = (name) => { const i = rest.indexOf(name); return i === -1 ? null : (rest[i + 1] || ''); };
   const json = rest.includes('--json');
+  const pqIndex = rest.indexOf('--pq');
+  if ((sub === 'keygen' || sub === 'pubkey') && pqIndex !== -1) {
+    const next = rest[pqIndex + 1];
+    const alg = next && !next.startsWith('--') ? next : undefined;
+    let info;
+    try {
+      info = sub === 'keygen'
+        ? generateMlDsaKey({ alg, force: rest.includes('--force') })
+        : { keyPath: mlDsaKeyPath(), ...mlDsaPublicKeyInfo(loadMlDsaSigner()) };
+    } catch (error) {
+      console.error(`Cannot make an ML-DSA key: ${error.message}`);
+      return 1;
+    }
+    if (!info.publicKeyPem) {
+      console.error(`No ML-DSA receipt key at ${info.keyPath}. Run: thumbgate receipts keygen --pq`);
+      return 1;
+    }
+    if (json) console.log(JSON.stringify(info, null, 2));
+    else if (sub === 'pubkey') process.stdout.write(info.publicKeyPem);
+    else {
+      console.log(`${info.created ? 'Created' : 'Already exists'}: ${info.keyPath} (${info.alg}, private, keep it secret)`);
+      console.log(`Key id ${info.keyId}. New receipts also carry a post-quantum ${info.alg} signature. Share this public key with auditors:\n`);
+      process.stdout.write(info.publicKeyPem);
+    }
+    return 0;
+  }
   if (sub === 'keygen' || sub === 'pubkey') {
     const info = sub === 'keygen' ? generateEd25519Key({ force: rest.includes('--force') }) : { keyPath: ed25519KeyPath(), ...publicKeyInfo(loadEd25519Signer()) };
     if (!info.publicKeyPem) {
@@ -1130,21 +1264,29 @@ function runReceiptsCli(argv = []) {
     return 0;
   }
   if (sub !== 'verify') {
-    console.log('Usage: thumbgate receipts verify [--file <action-receipts.jsonl>] [--pubkey <public.pem>] [--require-signed] [--json]');
+    console.log('Usage: thumbgate receipts verify [--file <action-receipts.jsonl>] [--pubkey <public.pem>] [--pq-pubkey <ml-dsa-public.pem>] [--require-signed] [--json]');
     console.log('       thumbgate receipts keygen | pubkey');
+    console.log('       thumbgate receipts keygen --pq [ml-dsa-44|ml-dsa-65|ml-dsa-87] | pubkey --pq   (post-quantum, Node 24.6+)');
     return sub ? 2 : 0;
   }
   let publicKey = null;
   if (flag('--pubkey')) {
     try { publicKey = fs.readFileSync(flag('--pubkey'), 'utf8'); } catch (error) { console.error(`Cannot read ${flag('--pubkey')}: ${error.message}`); return 1; }
   }
-  const result = verifyReceiptChain({ ...(flag('--file') ? { file: flag('--file') } : {}), publicKey, requireSigned: rest.includes('--require-signed') });
+  let pqPublicKey = null;
+  if (flag('--pq-pubkey')) {
+    try { pqPublicKey = fs.readFileSync(flag('--pq-pubkey'), 'utf8'); } catch (error) { console.error(`Cannot read ${flag('--pq-pubkey')}: ${error.message}`); return 1; }
+  }
+  const result = verifyReceiptChain({ ...(flag('--file') ? { file: flag('--file') } : {}), publicKey, pqPublicKey, requireSigned: rest.includes('--require-signed') });
   if (json) {
     console.log(JSON.stringify(result, null, 2));
   } else {
     console.log(`${result.ok ? 'VALID' : 'INVALID'}: ${result.file}`);
     console.log(`  ${result.chained} chained receipt(s), ${result.legacy} from before the chain, ${result.signed} signed; head ${result.head}`);
     if (result.signatureChecked) console.log(`  Signatures checked against key ${result.keyId}.`);
+    if (result.pqSignatureChecked) console.log(`  Post-quantum ${result.pqAlg} signatures checked against key ${result.pqKeyId} (${result.pqSigned} signed).`);
+    else if (result.pqSigned) console.log(`  ${result.pqSigned} receipt(s) also carry an ML-DSA signature; check them with --pq-pubkey.`);
+    if (result.errors.some((e) => e.reason === 'ml_dsa_unsupported')) console.log(`  ${mlDsaUnsupportedMessage()}.`);
     for (const e of result.errors.slice(0, 20)) console.log(`  line ${e.line}: ${e.reason}`);
     if (result.ok && result.chained) console.log('  Keep the head hash somewhere else: it shows later whether entries were cut off the end.');
   }
@@ -1171,6 +1313,11 @@ module.exports = {
   reclaimStaleLock,
   generateEd25519Key,
   loadEd25519Signer,
+  generateMlDsaKey,
+  loadMlDsaSigner,
+  mlDsaKeyPath,
+  mlDsaSupported,
+  ML_DSA_ALGS,
   ed25519KeyPath,
   receiptEntryHash,
   currentPolicyVersion,
