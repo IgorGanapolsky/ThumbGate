@@ -2,6 +2,8 @@
 'use strict';
 
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const path = require('path');
 const {
   filterEntriesForWindow,
@@ -1827,8 +1829,78 @@ function getTelemetryAnalytics(feedbackDir, options = {}) {
 }
 
 const appendTelemetryPing = appendTelemetryEvent;
+/**
+ * Forward telemetry pings to another ThumbGate host.
+ *
+ * Older CLI installs send pings to the legacy Railway host. That host sets
+ * THUMBGATE_TELEMETRY_FORWARD_URL so each ping it receives is also posted to
+ * the production host the funnel reads. Forwarding is best effort: it never
+ * delays or fails the original 204, and a forwarded ping is never forwarded
+ * again (loop guard header).
+ */
+
+const FORWARDED_HEADER = 'x-thumbgate-forwarded';
+const FORWARD_TIMEOUT_MS = 3000;
+// Headers the ingest reads: user agent and referrer for the record, DNT and
+// Sec-GPC for the privacy opt-out.
+const PASSED_HEADERS = ['user-agent', 'referer', 'referrer', 'dnt', 'sec-gpc'];
+
+function resolveForwardUrl(env = process.env) {
+  const raw = String(env.THUMBGATE_TELEMETRY_FORWARD_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function shouldForward(headers = {}, env = process.env) {
+  if (headers[FORWARDED_HEADER]) return false;
+  return Boolean(resolveForwardUrl(env));
+}
+
+function forwardTelemetryPing(payload, headers = {}, options = {}) {
+  const env = options.env || process.env;
+  if (!shouldForward(headers, env)) return Promise.resolve({ forwarded: false, reason: 'disabled' });
+  const url = resolveForwardUrl(env);
+  const body = JSON.stringify(payload && typeof payload === 'object' ? payload : {});
+  const outHeaders = {
+    'Content-Type': 'application/json',
+    'Content-Length': Buffer.byteLength(body),
+    [FORWARDED_HEADER]: '1',
+  };
+  for (const name of PASSED_HEADERS) {
+    if (headers[name]) outHeaders[name] = String(headers[name]);
+  }
+  const transport = options.transport || (url.protocol === 'http:' ? http : https);
+  const timeoutMs = options.timeoutMs || FORWARD_TIMEOUT_MS;
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (result) => { if (!settled) { settled = true; resolve(result); } };
+    try {
+      const req = transport.request(url, { method: 'POST', headers: outHeaders, timeout: timeoutMs }, (res) => {
+        res.resume();
+        res.on('end', () => done({ forwarded: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode }));
+        res.on('error', () => done({ forwarded: false, reason: 'response_error' }));
+      });
+      req.on('timeout', () => { req.destroy(); done({ forwarded: false, reason: 'timeout' }); });
+      req.on('error', () => done({ forwarded: false, reason: 'request_error' }));
+      req.end(body);
+    } catch {
+      done({ forwarded: false, reason: 'request_error' });
+    }
+  });
+}
+
 
 module.exports = {
+  TELEMETRY_FORWARDED_HEADER: FORWARDED_HEADER,
+  resolveTelemetryForwardUrl: resolveForwardUrl,
+  shouldForwardTelemetry: shouldForward,
+  forwardTelemetryPing,
   TELEMETRY_FILE_NAME,
   CHECKOUT_START_EVENT_TYPES,
   sanitizeTelemetryPayload,

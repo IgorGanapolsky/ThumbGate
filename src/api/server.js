@@ -8,6 +8,7 @@ const gaTag = require('../../scripts/ga-tag');
 const opsLog = require('../../scripts/ops-log');
 const http = require('http');
 const https = require('https');
+const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
 const { applySecurityHeaders } = require('./security-headers');
@@ -10625,6 +10626,8 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         const payload = await readProjectBody(req, 16 * 1024);
         const persisted = appendTelemetryPing(FEEDBACK_DIR, payload, req.headers, { ingest: 'beacon' });
         adminRuntime.recordTelemetry(Boolean(persisted));
+        // Legacy host only (THUMBGATE_TELEMETRY_FORWARD_URL set): copy the ping to production.
+        if (persisted) void forwardTelemetryPing(payload, req.headers);
       } catch (err) {
         try {
           appendDiagnosticRecord({
