@@ -35,5 +35,6 @@ jobs:
         run: node -e "require('node:crypto').generateKeyPairSync('ml-dsa-65'); console.log(process.version, process.versions.openssl)"
       - name: Receipt tests, post-quantum included (none may skip)
         run: |
-          node --test tests/receipt-pq.test.js tests/receipt-chain.test.js 2>&1 | tee out.txt
+          set -o pipefail
+          node --test --test-reporter=tap tests/receipt-pq.test.js tests/receipt-chain.test.js 2>&1 | tee out.txt
           grep -q '^# skipped 1$' out.txt || { grep '# SKIP' out.txt; echo "Expected only the old-Node test to skip"; exit 1; }
