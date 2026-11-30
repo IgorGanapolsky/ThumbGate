@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.58.5
+
+### Patch Changes
+
+- e43e954: Host enforcement matrix page gets a meta description and canonical URL and joins the sitemap, so search and answer engines can find the "which agents can ThumbGate block" proof page.
+- d180b06: Pings sent from a process that exits right away (the upgrade line after a block, doctor, limit hits) are written to an outbox under ~/.thumbgate first and removed only after the server accepts them. A ping whose sender was killed or offline is retried by the next run, so the install funnel stops reading zero upgrade prompts.
+
 ## 1.58.4
 
 ### Patch Changes
