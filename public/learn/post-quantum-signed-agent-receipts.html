@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fortinet signs TLS with ML-DSA. ThumbGate signs agent receipts with it. - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="FortiOS 8.0.1 adds ML-DSA, the NIST post-quantum signature standard, to flow-based TLS inspection. ThumbGate applies the same idea to the audit trail of AI coding agents: receipts can carry an ML-DSA signature next to the Ed25519 one.">
+<meta name="keywords" content="ML-DSA, FIPS 204, post-quantum signatures, FortiOS 8.0.1, Fortinet ML-DSA, AI agent audit trail, signed receipts, Ed25519, hybrid signatures, ThumbGate">
+<meta property="og:title" content="Fortinet signs TLS with ML-DSA. ThumbGate signs agent receipts with it.">
+<meta property="og:description" content="An audit trail of what your AI agent did is only useful if it can still be trusted years from now. Receipts can now carry a post-quantum signature.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/post-quantum-signed-agent-receipts">
+<link rel="canonical" href="https://thumbgate.ai/learn/post-quantum-signed-agent-receipts">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Fortinet signs TLS with ML-DSA. ThumbGate signs agent receipts with it.",
+  "description": "What FortiOS 8.0.1's ML-DSA support covers, and how ThumbGate applies post-quantum signatures to the receipts it writes for AI coding agent actions.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-11-30",
+  "dateModified": "2026-11-30",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/post-quantum-signed-agent-receipts",
+  "about": [
+    {"@type": "Thing", "name": "ML-DSA"},
+    {"@type": "Thing", "name": "post-quantum cryptography"},
+    {"@type": "Thing", "name": "AI coding agent audit trail"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is ML-DSA?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ML-DSA is the digital signature algorithm NIST standardized in FIPS 204 for use against attackers with quantum computers. It comes in three parameter sets: ML-DSA-44, ML-DSA-65 and ML-DSA-87, from smallest to strongest."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How does ThumbGate use ML-DSA?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ThumbGate writes a hash-chained receipt for every action it allows or blocks. Receipts could already be signed with Ed25519. Running npx thumbgate receipts keygen --pq adds an ML-DSA key, and every new receipt is then signed with both. Each signature covers the same entry hash, so a receipt stays checkable if either algorithm is broken."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does it need?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Node.js 24.6 or newer built with OpenSSL 3.5. ThumbGate uses only the built-in node:crypto module and adds no dependency. On an older Node, the command says it cannot sign with ML-DSA instead of pretending to."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate affiliated with Fortinet?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ThumbGate is not affiliated with, endorsed by, or integrated with Fortinet. This page uses Fortinet's public video description as a reference and describes an architectural parallel."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Post-quantum receipts</div>
+  <h1>Fortinet signs TLS with ML-DSA. ThumbGate signs agent receipts with it.</h1>
+  <p style="color:var(--muted);">3 min read &middot; For teams that need to prove later what an AI agent did</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> FortiOS 8.0.1 adds ML-DSA, the NIST post-quantum signature standard, to flow-based TLS inspection. ThumbGate applies the same idea to the record of what an AI coding agent did. Every receipt was already hash-chained and could be Ed25519-signed. Now it can also carry an ML-DSA signature, so it can still be checked if either algorithm is broken.</div>
+
+  <h2>What Fortinet shipped</h2>
+  <p>Fortinet's video "FortiOS 8.0.1: Post-Quantum TLS Authentication Support with ML-DSA for Flow-Based Policy" describes support for post-quantum digital signatures in flow-based TLS inspection. It introduces the three NIST-standardized parameter sets, ML-DSA-44, ML-DSA-65 and ML-DSA-87, as a way to strengthen authentication against future quantum computers and to prepare for the move to quantum-resistant cryptography.</p>
+
+  <h2>Why an agent audit trail needs this too</h2>
+  <p>ThumbGate checks every tool call an AI coding agent makes against your prevention rules and writes a receipt for the decision: which tool, which rule, allowed or blocked, and the policy in force. Receipts link to each other by hash, so a deleted or edited entry shows up. Since 1.54.0 they can be signed with Ed25519, so someone holding only the public key can confirm who wrote them.</p>
+  <p>The point of a receipt is to be checked later: in an incident review, a customer audit, or a dispute months or years from now. Ed25519 is one of the algorithms a large quantum computer would break. A record you expect to rely on for years should not depend on it alone.</p>
+
+  <h2>How it works</h2>
+  <ul>
+    <li><strong>Hybrid, not a swap.</strong> <code>npx thumbgate receipts keygen --pq</code> adds an ML-DSA key (ML-DSA-65 by default, or <code>ml-dsa-44</code> / <code>ml-dsa-87</code>). Each new receipt is signed with both keys, over the same entry hash.</li>
+    <li><strong>No silent downgrade.</strong> The ML-DSA key id and parameter set are inside the hashed entry. Swapping the key or claiming a weaker parameter set breaks the chain.</li>
+    <li><strong>Strict checks.</strong> <code>npx thumbgate receipts verify --pq-pubkey public.pem --require-signed</code> fails on any receipt without a valid ML-DSA signature, including one whose signature was stripped.</li>
+    <li><strong>No new dependency.</strong> Signing uses Node's built-in <code>node:crypto</code>. It needs Node 24.6 or newer built with OpenSSL 3.5. On older Node, ThumbGate says it can't sign instead of writing unsigned receipts quietly.</li>
+  </ul>
+
+  <h2>What this does not do</h2>
+  <p>This is about receipts only. ThumbGate does not inspect TLS traffic and does not change how your agent talks to its model provider. ML-DSA signatures are large (about 3.3 KB each for ML-DSA-65), so a signed receipt ledger grows faster. ThumbGate versions before 1.56.0 do not know about the ML-DSA field and report those entries as edited, so check them with 1.56.0 or newer. The feature is opt-in: nothing changes until you create the key.</p>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>On Node 24.6+, run <code>npx thumbgate receipts keygen</code> and <code>npx thumbgate receipts keygen --pq</code>.</li>
+    <li>Let your agent work for a few tool calls.</li>
+    <li>Save both public keys (<code>receipts pubkey</code> and <code>receipts pubkey --pq</code>) and run <code>npx thumbgate receipts verify --pubkey ed.pem --pq-pubkey pq.pem --require-signed</code>.</li>
+  </ol>
+
+  <h2>Sources and positioning</h2>
+  <p>Every statement about FortiOS on this page comes from Fortinet's public video page. ThumbGate is not affiliated with Fortinet, and it is not part of, endorsed by, or integrated with FortiOS. The comparison is architectural.</p>
+  <ul>
+    <li><a href="https://video.fortinet.com/watch/fortios-8-0-1-post-quantum-tls-authentication-support-with-ml-dsa-for-flow-based-policy" target="_blank" rel="noopener">Fortinet: FortiOS 8.0.1 post-quantum TLS authentication support with ML-DSA for flow-based policy</a></li>
+    <li><a href="https://csrc.nist.gov/pubs/fips/204/final" target="_blank" rel="noopener">NIST FIPS 204: Module-Lattice-Based Digital Signature Standard</a></li>
+  </ul>
+
+  <div class="cta-box">
+    <h2>Keep a record you can trust later</h2>
+    <p>Gate your agent's next tool call and keep a signed receipt of every decision.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/learn/openai-shirudo-shields-for-agent-actions">Shirudo shields and agent actions</a>
+      <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">Read MCP pre-action checks</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/openai-shirudo-shields-for-agent-actions">Shirudo shields running Linux. ThumbGate shields agent actions.</a>
+    <a href="/learn/stop-ai-agent-force-push">Stop your AI agent from force-pushing</a>
+    <a href="/learn/protocol-governance-pretooluse">Protocol governance with PreToolUse</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Signed receipts for every agent action</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=post_quantum_receipts&amp;utm_medium=learn&amp;utm_campaign=fortinet_ml_dsa">Setup guide</a>
+</div>
+
+</body>
+</html>
