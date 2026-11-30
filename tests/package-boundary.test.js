@@ -924,8 +924,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // fixes) beside everything above. Measured 11,300,068.
   // 11.31 -> 11.32 MB (2026-11-30, #5402): false-block fixes, `thumbgate effect` and init .gitignore (~16 KB,
   // folded into existing modules so the file count stays 753). Measured 11,315,854.
-  manifest.unpackedSize <= 11_320_000,
-  `npm package should stay <= 11.32 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.32 -> 11.34 MB (2026-11-30, #5408): hold signatures, status-check egress, dead status line, break-glass (~10 KB).
+  manifest.unpackedSize <= 11_340_000,
+  `npm package should stay <= 11.34 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

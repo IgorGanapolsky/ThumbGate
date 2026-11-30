@@ -41,3 +41,9 @@ test('a heredoc body ends only on an exact delimiter line', () => {
   const { hold } = holdAfter('git commit -F - <<EOF\nmessage\n EOF\nrm -rf build/\nEOF');
   assert.equal(hold.signature, 'git commit -f');
 });
+
+test('leading assignments do not hide the command a hold lands on', () => {
+  const { hold, run } = holdAfter("TAG=1 git commit -m $'first'; npm test");
+  assert.match(hold.signature, /^git commit -m$/m);
+  assert.equal(run("TAG=1 git commit -m $'second'; npm run lint").gate, 'thumbs-down-hold');
+});

@@ -158,7 +158,10 @@ function actingSegments(command) {
 // When the command cannot be parsed, still skip the setup in front (`cd dir &&`, `export X=…`, `X=1`): a hold
 // signed "cd ~/repo &&" matched only that exact folder and never the commit that followed it (2026-11-30 report).
 function fallbackSignature(command) {
-  const parts = stripHeredocs(command).split(/\s*(?:&&|\|\||;|\n|\|)\s*/).map((p) => p.trim().split(/\s+/).filter(Boolean)).filter((w) => w.length);
+  const parts = stripHeredocs(command).split(/\s*(?:&&|\|\||;|\n|\|)\s*/)
+    .map((p) => p.trim().split(/\s+/).filter(Boolean))
+    .map((w) => { let i = 0; while (i < w.length - 1 && /^[A-Za-z_]\w*\+?=/.test(w[i])) i += 1; return w.slice(i); }) // `TAG=1 git commit` acts as `git commit`
+    .filter((w) => w.length);
   const acting = parts.filter((w) => !['cd', 'export', 'set', 'pushd', 'popd'].includes(w[0]) && !/^[A-Za-z_]\w*\+?=/.test(w[0]));
   const chosen = acting.length ? acting : parts;
   return chosen.length ? [...new Set(chosen.map(firstWords))].join('\n') : '';
