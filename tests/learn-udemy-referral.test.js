@@ -80,3 +80,12 @@ test('REQ-04: the Claude Code hooks guide links the course with a tagged referra
   assert.ok(m[1].includes('utm_medium=guide'));
   assert.ok(m[1].includes('utm_content=claude-code-hooks'));
 });
+
+test('REQ-05: the repeated-mistakes guide links the course with a tagged referral link', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'guides', 'claude-code-prevent-repeated-mistakes.html'), 'utf8');
+  const m = html.match(/data-udemy-course href="([^"]+)"/);
+  assert.ok(m, 'course link missing');
+  assert.ok(m[1].includes(CODE));
+  assert.ok(m[1].includes('utm_medium=guide'));
+  assert.ok(m[1].includes('utm_content=claude-code-prevent-repeated-mistakes'));
+});
