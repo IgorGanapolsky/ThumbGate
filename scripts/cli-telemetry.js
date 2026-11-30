@@ -193,6 +193,7 @@ function trackEvent(eventType, metadata = {}, options = {}) {
 const OUTBOX_MAX_FILES = 50;
 const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const OUTBOX_RETRY_AFTER_MS = 60 * 1000;
+const OUTBOX_CLAIM_LEASE_MS = 5 * 60 * 1000;
 
 function outboxDir() {
   return process.env.THUMBGATE_TELEMETRY_OUTBOX_DIR || path.join(path.dirname(INSTALL_ID_PATH), 'telemetry-outbox');
@@ -216,7 +217,17 @@ function pendingOutbox(now = Date.now()) {
   let names = [];
   try { names = fs.readdirSync(outboxDir()); } catch (_) { return []; }
   const out = [];
-  for (const name of names) {
+  for (let name of names) {
+    // A claim whose sender died mid-send: after a five-minute lease it goes back in the queue.
+    const claim = name.match(/^(\d+-[0-9a-f]+\.json)\.sending-\d+$/);
+    if (claim) {
+      const claimed = path.join(outboxDir(), name);
+      let mtime = now;
+      try { mtime = fs.statSync(claimed).mtimeMs; } catch (_) { continue; }
+      if (now - mtime < OUTBOX_CLAIM_LEASE_MS) continue;
+      try { fs.renameSync(claimed, path.join(outboxDir(), claim[1])); } catch (_) { continue; }
+      name = claim[1];
+    }
     const match = name.match(/^(\d+)-[0-9a-f]+\.json$/);
     if (!match) continue;
     const file = path.join(outboxDir(), name);

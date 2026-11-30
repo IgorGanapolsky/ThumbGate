@@ -67,3 +67,16 @@ test('only pings older than a minute are retried, week-old ones are dropped, and
   for (let i = 0; i < 60; i += 1) tel.queuePayload('{}', now + i);
   assert.equal(files().length, 50);
 });
+
+test('a claim left by a killed sender goes back in the queue after its lease (Codex review on #5418)', () => {
+  reset();
+  const now = Date.now();
+  const file = tel.queuePayload('{"eventType":"first_block_upsell_shown"}', now - 10 * 60_000);
+  const claimed = `${file}.sending-424242`;
+  fs.renameSync(file, claimed);
+  assert.deepEqual(tel.pendingOutbox(now), [], 'a fresh claim is left alone');
+  const past = new Date(now - 6 * 60_000);
+  fs.utimesSync(claimed, past, past);
+  assert.deepEqual(tel.pendingOutbox(now), [file]);
+  assert.ok(fs.existsSync(file) && !fs.existsSync(claimed));
+});
