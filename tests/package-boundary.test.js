@@ -550,8 +550,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 748 -> 750 (2026-11-28): scripts/verify-stop.js and scripts/ralph-init.js (verify Stop hook, Ralph starter) (+2).
     // 750 -> 751 (2026-11-28): scripts/hosted-feedback-sync.js, `thumbgate sync-hosted` pulls hosted-connector feedback (+1).
     // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` warns when another PreToolUse hook can rewrite an allowed command (+1).
-    manifest.fileCount <= 752,
-    `npm package should stay <= 752 files, got ${manifest.fileCount}`
+    // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
+    manifest.fileCount <= 753,
+    `npm package should stay <= 753 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -908,8 +909,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 1.54.0 CHANGELOG; the doctor hook-runtime check and global-install refresh add ~2 KB. Measured 11,241,683.
   // 11.25 -> 11.27 MB (2026-11-28, PR #5373): scripts/thumbs-up-auto-approve.js (~13 KB), opt-in auto-approvals
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
-  manifest.unpackedSize <= 11_270_000,
-  `npm package should stay <= 11.27 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.27 -> 11.28 MB (2026-11-30): scripts/streamed-memory-scan.js (~8 KB), opt-in streamed lesson retrieval.
+  // Measured 11,270,142.
+  manifest.unpackedSize <= 11_280_000,
+  `npm package should stay <= 11.28 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

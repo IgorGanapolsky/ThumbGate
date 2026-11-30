@@ -245,7 +245,7 @@ function retrieveRelevantLessons(toolName, actionContext, options = {}) {
   if (options.pragmatic !== false) {
     try {
       const { pragmaticHybridSearch, sampleRetrievalRecall } = require('./pragmatic-hybrid-search');
-      const memories = loadMemories(feedbackDir, options);
+      const memories = loadMemories(feedbackDir, options, { toolName, actionContext });
       if (memories.length === 0) return [];
       const { results, meta } = pragmaticHybridSearch({
         corpus: memories,
@@ -284,7 +284,7 @@ function retrieveRelevantLessons(toolName, actionContext, options = {}) {
     : getFeedbackPaths();
 
   const memories = selectRetrievalMemories(
-    readJSONL(paths.MEMORY_LOG_PATH, { maxLines: MAX_RETRIEVAL_MEMORY_LINES }),
+    readRetrievalLog(paths.MEMORY_LOG_PATH, { toolName, actionContext }, options),
     options,
   );
   if (memories.length === 0) return [];
@@ -397,16 +397,32 @@ function reciprocalRankFusion(rankedLists = [], options = {}) {
     .sort((a, b) => b.score - a.score);
 }
 
-function loadMemories(feedbackDir, options = {}) {
-  const { getFeedbackPaths, readJSONL } = require('./feedback-loop');
+// Newest slice by default; with THUMBGATE_RETRIEVAL_SCAN=auto|streamed the
+// whole log is streamed in blocks so older strong matches stay reachable
+// (see streamed-memory-scan.js). Falls back to the tail read on any error.
+function readRetrievalLog(memoryLogPath, query = {}, options = {}) {
+  const { readJSONL } = require('./feedback-loop');
+  const { resolveScanStrategy, readRetrievalRecords } = require('./streamed-memory-scan');
+  if (resolveScanStrategy(options) !== 'tail' && query.actionContext) {
+    try {
+      return readRetrievalRecords(memoryLogPath, query, {
+        ...options,
+        maxLines: MAX_RETRIEVAL_MEMORY_LINES,
+      }).records;
+    } catch {
+      // fall through to the tail read
+    }
+  }
+  return readJSONL(memoryLogPath, { maxLines: MAX_RETRIEVAL_MEMORY_LINES });
+}
+
+function loadMemories(feedbackDir, options = {}, query = {}) {
+  const { getFeedbackPaths } = require('./feedback-loop');
   const pathMod = require('path');
   const paths = feedbackDir
     ? { MEMORY_LOG_PATH: pathMod.join(feedbackDir, 'memory-log.jsonl') }
     : getFeedbackPaths();
-  return selectRetrievalMemories(
-    readJSONL(paths.MEMORY_LOG_PATH, { maxLines: MAX_RETRIEVAL_MEMORY_LINES }),
-    options,
-  );
+  return selectRetrievalMemories(readRetrievalLog(paths.MEMORY_LOG_PATH, query, options), options);
 }
 
 function applyGraphResolution(lessons, options = {}, memories) {
@@ -999,6 +1015,7 @@ module.exports = {
   isRetrievableMemory,
   selectRetrievalMemories,
   matchesMetadataFilters,
+  readRetrievalLog,
   buildQueryVariants,
   buildQueryPlan,
   attachArrayRetrievalMeta,

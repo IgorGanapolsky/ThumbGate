@@ -1,0 +1,154 @@
+'use strict';
+
+// Streamed (ring-style) memory-log scan: an old, strongly matching lesson past the
+// tail window must be reachable when THUMBGATE_RETRIEVAL_SCAN is auto/streamed,
+// default behavior must be unchanged, and memory must stay bounded by block + pool.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  chooseScanStrategy,
+  forEachJsonlRecord,
+  readRetrievalRecords,
+  resolveScanStrategy,
+  scanTopRecords,
+} = require('../scripts/streamed-memory-scan');
+const { retrieveRelevantLessons } = require('../scripts/lesson-retrieval');
+
+const QUERY = 'git push --force origin main';
+const ANCIENT = {
+  id: 'ancient-force-push',
+  title: 'git push --force origin main destroyed shared history',
+  content: 'Running git push --force origin main destroyed shared history; recovery needed reflog.',
+  category: 'learning',
+  tags: ['git', 'force-push', 'negative'],
+  timestamp: '2026-01-01T00:00:00.000Z',
+  richContext: { domain: 'git-workflow', filePaths: [] },
+};
+
+function routine(index) {
+  return {
+    id: `routine-${index}`,
+    title: `Routine note ${index}`,
+    content: `Unrelated observation about documentation formatting number ${index}. ${'x'.repeat(200)}`,
+    category: 'learning',
+    tags: ['docs'],
+    timestamp: new Date(1_770_000_000_000 + index * 60_000).toISOString(),
+    richContext: { domain: 'documentation', filePaths: [] },
+  };
+}
+
+function withLog(total, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-streamed-scan-'));
+  try {
+    const lines = [JSON.stringify(ANCIENT)];
+    for (let i = 1; i < total; i += 1) lines.push(JSON.stringify(routine(i)));
+    fs.writeFileSync(path.join(dir, 'memory-log.jsonl'), `${lines.join('\n')}\n`);
+    return run(dir, path.join(dir, 'memory-log.jsonl'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function withEnv(value, run) {
+  const prev = process.env.THUMBGATE_RETRIEVAL_SCAN;
+  if (value == null) delete process.env.THUMBGATE_RETRIEVAL_SCAN;
+  else process.env.THUMBGATE_RETRIEVAL_SCAN = value;
+  try { return run(); } finally {
+    if (prev == null) delete process.env.THUMBGATE_RETRIEVAL_SCAN;
+    else process.env.THUMBGATE_RETRIEVAL_SCAN = prev;
+  }
+}
+
+test('strategy: tail by default, all-gather when it fits, ring when it does not', () => {
+  withEnv(null, () => assert.strictEqual(resolveScanStrategy({}), 'tail'));
+  withEnv('bogus', () => assert.strictEqual(resolveScanStrategy({}), 'tail'));
+  withEnv('AUTO', () => assert.strictEqual(resolveScanStrategy({}), 'auto'));
+  assert.strictEqual(resolveScanStrategy({ scanStrategy: 'streamed' }), 'streamed');
+  assert.strictEqual(chooseScanStrategy({ fileBytes: 10, tailBytes: 100, strategy: 'auto' }), 'tail');
+  assert.strictEqual(chooseScanStrategy({ fileBytes: 101, tailBytes: 100, strategy: 'auto' }), 'streamed');
+  assert.strictEqual(chooseScanStrategy({ fileBytes: 10, tailBytes: 100, strategy: 'streamed' }), 'streamed');
+  assert.strictEqual(chooseScanStrategy({ fileBytes: 1e9, tailBytes: 100, strategy: 'tail' }), 'tail');
+});
+
+test('block reader parses every line across block boundaries and skips junk', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-blocks-'));
+  try {
+    const file = path.join(dir, 'log.jsonl');
+    const rows = Array.from({ length: 500 }, (_, i) => JSON.stringify({ id: i, pad: 'é'.repeat(i % 37) }));
+    rows.splice(250, 0, '{not json', '');
+    fs.writeFileSync(file, rows.join('\n')); // no trailing newline on purpose
+    const seen = [];
+    const stats = forEachJsonlRecord(file, (r) => seen.push(r.id), { blockBytes: 4096 });
+    assert.strictEqual(seen.length, 500);
+    assert.deepStrictEqual(seen, Array.from({ length: 500 }, (_, i) => i));
+    assert.ok(stats.blocks > 1, 'fixture must span several blocks');
+    assert.ok(stats.peakBufferBytes < 4096 * 2, `peak buffer ${stats.peakBufferBytes} not bounded`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('pool stays bounded and keeps the best scores', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-pool-'));
+  try {
+    const file = path.join(dir, 'log.jsonl');
+    fs.writeFileSync(file, Array.from({ length: 1000 }, (_, i) => JSON.stringify({ id: i, s: i })).join('\n'));
+    const { pool, stats } = scanTopRecords(file, (r) => r.s, { poolSize: 10, minScore: 0, blockBytes: 4096 });
+    assert.deepStrictEqual(pool.map((p) => p.record.id), [999, 998, 997, 996, 995, 994, 993, 992, 991, 990]);
+    assert.ok(stats.peakPool <= 20, `pool grew to ${stats.peakPool}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('default (tail) cannot see a lesson past the window; streamed can', () => {
+  withLog(400, (dir, file) => {
+    const tailOnly = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, {
+      scanStrategy: 'tail', maxLines: 100,
+    });
+    assert.strictEqual(tailOnly.scan.strategy, 'tail');
+    assert.ok(!tailOnly.records.some((r) => r.id === ANCIENT.id), 'fixture must sit outside the tail');
+
+    const streamed = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, {
+      scanStrategy: 'auto', maxLines: 100, blockBytes: 8192,
+    });
+    assert.strictEqual(streamed.scan.strategy, 'streamed', 'auto must stream once the line cap is hit');
+    assert.ok(streamed.records.some((r) => r.id === ANCIENT.id), 'old strong match not recovered');
+    // Superset of the tail: nothing the tail path saw is dropped.
+    const ids = new Set(streamed.records.map((r) => r.id));
+    for (const r of tailOnly.records) assert.ok(ids.has(r.id), `tail record ${r.id} dropped`);
+    assert.strictEqual(streamed.records.length, tailOnly.records.length + streamed.scan.addedOlder);
+  });
+});
+
+test('auto keeps the plain tail read when the whole log fits', () => {
+  withLog(20, (dir, file) => {
+    const out = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, { scanStrategy: 'auto' });
+    assert.strictEqual(out.scan.strategy, 'tail');
+    assert.strictEqual(out.records.length, 20);
+  });
+});
+
+test('end to end: retrieval surfaces a lesson past the line cap only when opted in', () => {
+  const { MAX_RETRIEVAL_MEMORY_LINES } = require('../scripts/lesson-retrieval');
+  withLog(MAX_RETRIEVAL_MEMORY_LINES + 500, (dir) => {
+    const opts = { feedbackDir: dir, maxResults: 5 };
+    const off = withEnv(null, () => retrieveRelevantLessons('Bash', QUERY, opts));
+    assert.ok(!off.some((l) => l.id === ANCIENT.id), 'default path changed behavior');
+    const on = withEnv('auto', () => retrieveRelevantLessons('Bash', QUERY, opts));
+    assert.ok(on.some((l) => l.id === ANCIENT.id), 'opt-in streamed retrieval missed the old lesson');
+  });
+});
+
+test('line pre-filter skips lines that share no query word, keeps ones that do', () => {
+  const { buildLineFilter } = require('../scripts/streamed-memory-scan');
+  const keep = buildLineFilter('Bash', 'git push --force origin main');
+  assert.ok(keep('{"title":"Never FORCE push to main"}'));
+  assert.ok(!keep('{"title":"Routine docs note"}'));
+  assert.strictEqual(buildLineFilter('', 'a b'), null, 'short words only: no filter');
+});
