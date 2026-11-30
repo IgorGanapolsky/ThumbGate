@@ -185,18 +185,83 @@ function trackEvent(eventType, metadata = {}, options = {}) {
  * an unref'd socket there never finishes its TLS handshake, so the ping was lost. This hands the
  * payload to a detached child that waits for the answer. The caller never waits. Returns whether
  * a child was started. `spawnFn` is for tests.
+ *
+ * The payload is also written to an outbox file first, and the child deletes it only after a 2xx.
+ * If the child never runs or the send fails (the host killed it, the machine was offline), the next
+ * detached ping retries what is left (growth scorecard, 30 Nov 2026: upgrade prompts shown read 0).
  */
-function trackEventDetached(eventType, metadata = {}, { spawnFn } = {}) {
+const OUTBOX_MAX_FILES = 50;
+const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const OUTBOX_RETRY_AFTER_MS = 60 * 1000;
+
+function outboxDir() {
+  return process.env.THUMBGATE_TELEMETRY_OUTBOX_DIR || path.join(path.dirname(INSTALL_ID_PATH), 'telemetry-outbox');
+}
+
+function queuePayload(payload, now = Date.now()) {
+  try {
+    const dir = outboxDir();
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (fs.readdirSync(dir).length >= OUTBOX_MAX_FILES) return null;
+    const file = path.join(dir, `${now}-${crypto.randomBytes(4).toString('hex')}.json`);
+    fs.writeFileSync(file, payload, { flag: 'wx', mode: 0o600 });
+    return file;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Queued pings older than a minute (a younger one may still be in its own child's hands). Week-old ones are dropped. */
+function pendingOutbox(now = Date.now()) {
+  let names = [];
+  try { names = fs.readdirSync(outboxDir()); } catch (_) { return []; }
+  const out = [];
+  for (const name of names) {
+    const match = name.match(/^(\d+)-[0-9a-f]+\.json$/);
+    if (!match) continue;
+    const file = path.join(outboxDir(), name);
+    const age = now - Number(match[1]);
+    if (age > OUTBOX_MAX_AGE_MS) { try { fs.unlinkSync(file); } catch (_) {} continue; }
+    if (age >= OUTBOX_RETRY_AFTER_MS) out.push(file);
+  }
+  return out.sort().slice(0, 10);
+}
+
+/** Send each queued file once: claim it by rename so two children never send the same ping, delete on 2xx. */
+async function deliverOutbox(files, { send = (payload) => postPayload(payload, { awaitDelivery: true }) } = {}) {
+  let delivered = 0;
+  for (const file of files) {
+    const claimed = `${file}.sending-${process.pid}`;
+    try { fs.renameSync(file, claimed); } catch (_) { continue; }
+    let ok = false;
+    try { ok = await send(fs.readFileSync(claimed, 'utf8')); } catch (_) { ok = false; }
+    try {
+      if (ok) { fs.unlinkSync(claimed); delivered += 1; } else fs.renameSync(claimed, file);
+    } catch (_) { /* a stuck claim ages out after a week */ }
+  }
+  return delivered;
+}
+
+function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now() } = {}) {
   if (telemetryOff()) return false;
   // No stray children from test runs unless a test injects the spawn.
   if (!spawnFn && process.env.NODE_TEST_CONTEXT) return false;
   try {
     const payload = buildPayload(eventType, metadata);
+    // Tests never write the real outbox unless they point it somewhere.
+    const useOutbox = !process.env.NODE_TEST_CONTEXT || Boolean(process.env.THUMBGATE_TELEMETRY_OUTBOX_DIR);
+    const pending = useOutbox ? pendingOutbox(now) : [];
+    const file = useOutbox ? queuePayload(payload, now) : null;
     const child = (spawnFn || require('child_process').spawn)(process.execPath, [__filename, '--deliver'], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true,
-      env: { ...process.env, THUMBGATE_TELEMETRY_PAYLOAD: payload },
+      env: {
+        ...process.env,
+        THUMBGATE_TELEMETRY_PAYLOAD: payload,
+        THUMBGATE_TELEMETRY_OUTBOX_OWN: file || '',
+        THUMBGATE_TELEMETRY_OUTBOX_FILES: JSON.stringify(pending),
+      },
     });
     if (child && typeof child.on === 'function') child.on('error', () => {});
     if (child && typeof child.unref === 'function') child.unref();
@@ -206,9 +271,20 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn } = {}) {
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID };
+module.exports = { publicGateId, installChannel, installSourceFields, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';
-  if (payload && !telemetryOff()) postPayload(payload, { awaitDelivery: true });
+  let files = [];
+  try { files = JSON.parse(process.env.THUMBGATE_TELEMETRY_OUTBOX_FILES || '[]'); } catch (_) { files = []; }
+  if (!telemetryOff()) {
+    (async () => {
+      if (payload) {
+        const ok = await postPayload(payload, { awaitDelivery: true });
+        // Sent: drop this ping's own outbox copy. Not sent: it stays for the next run to retry.
+        if (ok && process.env.THUMBGATE_TELEMETRY_OUTBOX_OWN) { try { fs.unlinkSync(process.env.THUMBGATE_TELEMETRY_OUTBOX_OWN); } catch (_) {} }
+      }
+      if (Array.isArray(files) && files.length) await deliverOutbox(files.filter((f) => typeof f === 'string'));
+    })().catch(() => {});
+  }
 }
