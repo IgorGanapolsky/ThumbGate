@@ -918,6 +918,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.28 -> 11.29 MB (2026-11-30, #5378): the receipt-audit fix in scripts/action-receipts.js (~15 KB:
   // pinned seal, key-change and policy-history checks) beside #5391's ML-DSA signing and the /compare page.
   // Measured 11,287,458.
+  // 11.29 -> 11.31 MB (2026-11-30, PR #5397): public/learn/post-quantum-signed-agent-receipts.html (~10 KB).
+  // Measured 11,288,065 with it; headroom for the next learn page.
   // 11.29 -> 11.31 MB (2026-11-30, #5394 on top of #5378): scripts/streamed-memory-scan.js (~12 KB after review
   // fixes) beside everything above. Measured 11,300,068.
   manifest.unpackedSize <= 11_310_000,

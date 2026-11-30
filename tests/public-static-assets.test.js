@@ -604,6 +604,22 @@ test('the Shirudo learn page is served, in the sitemap, cites OpenAI, and claims
   assert.ok(gateIds.includes('self-protect-config'), 'the page names a real default gate');
 });
 
+test('the post-quantum receipts learn page is served, in the sitemap, cites Fortinet and NIST, and names real commands', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/post-quantum-signed-agent-receipts<\/loc>/);
+  const res = await fetch(`${origin}/learn/post-quantum-signed-agent-receipts`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /video\.fortinet\.com\/watch\/fortios-8-0-1-post-quantum/, 'FortiOS statements trace to Fortinet');
+  assert.match(html, /csrc\.nist\.gov\/pubs\/fips\/204/);
+  assert.match(html, /not affiliated with Fortinet/i);
+  assert.match(html, /What this does not do/);
+  assert.match(html, /Node 24\.6/, 'states the Node requirement');
+  const receipts = require('../scripts/action-receipts');
+  assert.deepEqual(receipts.ML_DSA_ALGS, ['ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'], 'the parameter sets the page names are the ones the code accepts');
+  assert.equal(typeof receipts.generateMlDsaKey, 'function');
+});
+
 test('GET /agents-cost-savings serves the FinOps-for-AI landing HTML', async () => {
   const [routeRes, htmlRes] = await Promise.all([
     fetch(`${origin}/agents-cost-savings`),

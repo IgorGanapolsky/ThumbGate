@@ -5281,6 +5281,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/siren-agent-sandbox-escape-gates', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/trigger-audit-learned-rules', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/openai-shirudo-shields-for-agent-actions', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/post-quantum-signed-agent-receipts', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/proof-before-claim-deploy-gate', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-ship-agent-pr-rules', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/review-then-post-agent-outbound-gate', changefreq: 'weekly', priority: '0.85' },
