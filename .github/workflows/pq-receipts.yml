@@ -1,0 +1,40 @@
+name: Post-quantum receipts
+
+# ML-DSA receipt signing needs Node 24.6+ (OpenSSL 3.5). The rest of CI runs older Node, where those tests skip,
+# so this job runs them for real whenever receipt code changes.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/action-receipts.js'
+      - 'tests/receipt-pq.test.js'
+      - 'tests/receipt-chain.test.js'
+      - '.github/workflows/pq-receipts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pq-receipts-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pq-receipts:
+    name: pq-receipts (node 24)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: ML-DSA is available on this runner
+        run: node -e "require('node:crypto').generateKeyPairSync('ml-dsa-65'); console.log(process.version, process.versions.openssl)"
+      - name: Receipt tests, post-quantum included (none may skip)
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap tests/receipt-pq.test.js tests/receipt-chain.test.js 2>&1 | tee out.txt
+          grep -q '^# skipped 1$' out.txt || { grep '# SKIP' out.txt; echo "Expected only the old-Node test to skip"; exit 1; }
