@@ -158,6 +158,8 @@ For an MCP-only install, `npx thumbgate install-mcp` adds `mcpServers.thumbgate`
 
 **MCP tools (surface):** `gate_check` (read/evaluate proposed tool call), feedback capture + session tools (write), dashboard/stats (read). Destructive agent actions stay blocked/warned by PreToolUse — ThumbGate does not execute user shell commands for you.
 
+**Does the gate cover MCP tool calls?** Yes, for Claude Code: the installed PreToolUse hook uses the matcher `.*` (`scripts/auto-wire-hooks.js`), so `mcp__server__tool` calls go through the same gate as Bash, Edit and Write.
+
 ### Any MCP client, Glama, or registry install (stdio)
 
 Directories and clients that install ThumbGate as an MCP server must start **stdio MCP**, not the HTTP API:

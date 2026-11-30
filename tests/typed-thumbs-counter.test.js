@@ -118,6 +118,9 @@ test('a capture that is logged but not promoted still raises the counter', (t) =
     env: {
       ...process.env,
       HOME: scratch.home,
+      // Pin the project like the typed-prompt tests do. Under `npm run`, INIT_CWD
+      // points at the checkout and would receive the counter instead of the scratch project.
+      CLAUDE_PROJECT_DIR: scratch.project,
       THUMBGATE_FEEDBACK_DIR: feedbackDir,
       THUMBGATE_NO_TELEMETRY: '1',
     },

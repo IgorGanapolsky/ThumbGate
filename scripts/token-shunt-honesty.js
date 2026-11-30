@@ -18,6 +18,7 @@
  */
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const SOURCE_URLS = Object.freeze([
@@ -101,8 +102,19 @@ function splitCompound(command) {
 }
 
 function parseHeadTailLimit(stage) {
-  const m = String(stage).match(/\b(?:head|tail)\b(?:\s+-n\s*|\s+--lines(?:=|\s+))(\d+)/i);
+  // Accepts -n 60, -n60, --lines 60, --lines=60 and the short form -60.
+  const m = String(stage).match(/\b(?:head|tail)\b(?:\s+-n\s*|\s+--lines(?:=|\s+)|\s+-)(\d+)\b/i);
   return m ? Number(m[1]) : null;
+}
+
+function resolveUserPath(filePath, cwd = process.cwd()) {
+  if (!filePath) return null;
+  let p = String(filePath).trim().replace(/^(['"])(.*)\1$/, '$2');
+  if (!p) return null;
+  if (p === '~') p = os.homedir();
+  else if (p.startsWith('~/')) p = path.join(os.homedir(), p.slice(2));
+  else if (p.startsWith('$HOME/')) p = path.join(os.homedir(), p.slice(6));
+  return path.resolve(cwd, p);
 }
 
 function extractReaderPath(stage) {
@@ -118,6 +130,7 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
     return { action: 'skip_bash', ok: true, id: 'skip_bash', reason: 'No bash command.' };
   }
   const compounds = splitCompound(raw);
+  let warning = null;
   for (const part of compounds) {
     const stages = part.split('|').map((s) => stripWrappers(s)).filter(Boolean);
     const last = stages[stages.length - 1] || '';
@@ -141,15 +154,18 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
       let lines = Number.isFinite(Number(lineCount)) ? Number(lineCount) : null;
       if (lines == null) {
         const fileArg = extractReaderPath(first);
-        lines = countFileLines(fileArg ? path.resolve(cwd, fileArg) : null);
+        lines = countFileLines(resolveUserPath(fileArg, cwd));
       }
       if (lines == null) {
-        return {
+        // Advisory only: an unknown size is not evidence of a bulk dump, so keep
+        // checking the remaining stages and warn instead of denying.
+        warning = warning || {
           action: 'warn_unknown_size',
-          ok: false,
+          ok: true,
           id: 'unknown_size',
           reason: 'Bare reader without --lines and without a readable file. Do not invent a size; pass --lines or a path.',
         };
+        continue;
       }
       if (lines > limit) {
         return {
@@ -161,6 +177,7 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
       }
     }
   }
+  if (warning) return warning;
   return { action: 'allow_bash', ok: true, id: 'allow_bash', reason: 'Not a bulk file dump.' };
 }
 
@@ -263,7 +280,7 @@ function evaluatePreToolUse({
   const input = toolInput && typeof toolInput === 'object' ? toolInput : {};
   if (/^read$/i.test(name) || name === 'read_file') {
     const rel = input.file_path || input.path || input.target_file;
-    const abs = rel ? path.resolve(cwd, String(rel)) : null;
+    const abs = resolveUserPath(rel, cwd);
     const lines = countFileLines(abs);
     if (lines == null) {
       return {
@@ -483,6 +500,7 @@ function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
+  resolveUserPath,
   DEFAULT_MIN_LINES,
   DEFAULT_SLICE_LINES,
   SOURCE_URLS,
