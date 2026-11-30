@@ -28,25 +28,40 @@ test('grantFromPrompt records a one-hour approval with the person as the source'
   assert.equal(seen.ttlMs, 60 * 60 * 1000);
   assert.match(seen.reason, /Approved by the person in chat: typo fix/);
   assert.match(granted.message, /the person approved protected edits to CLAUDE.md/);
+  assert.equal(parseApproval('approve ./**'), null);
+  assert.equal(parseApproval('approve /**'), null);
+  assert.deepEqual(parseApproval('approve src/**').pathGlobs, ['src/**']);
   assert.equal(grantFromPrompt('looks good', { approveProtectedAction: () => { throw new Error('must not be called'); } }), null);
 });
 
-test('the prompt hook grants it, and the protected-file gate then lets the edit through', () => {
+test('the protected-file gate refuses the edit before "approve AGENTS.md" and allows it after', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'approve-home-'));
   const project = path.join(home, 'repo');
   fs.mkdirSync(project, { recursive: true });
-  const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
+  // Pin every state location under the temp home: inherited XDG_STATE_HOME or THUMBGATE_STATE_DIR must not leak in.
+  const env = { ...process.env, HOME: home, THUMBGATE_STATE_DIR: path.join(home, 'state'), XDG_STATE_HOME: path.join(home, 'xdg'), THUMBGATE_FEEDBACK_DIR: path.join(home, 'fb'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
   delete env.CLAUDE_USER_PROMPT; delete env.THUMBGATE_USER_PROMPT; delete env.USER_PROMPT; delete env.CODEX_USER_PROMPT;
+  const engine = JSON.stringify(path.join(__dirname, '..', 'scripts', 'gates-engine'));
+  const gate = () => spawnSync(process.execPath, ['-e', `
+    const ge = require(${engine});
+    ge.setTaskScope({ summary: 'policy update', allowedPaths: ['AGENTS.md'] });
+    const r = ge.evaluateGates('Edit', { file_path: '/AGENTS.md' });
+    process.stdout.write(JSON.stringify(r ? { decision: r.decision, gate: r.gate, message: r.message } : null));
+  `], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
+
+  const before = JSON.parse(gate().stdout);
+  assert.equal(before.gate, 'protected-file-approval-required');
+  assert.equal(before.decision, 'deny');
+  assert.match(before.message, /Ask the person to reply "approve/);
+
   const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'hook-auto-capture'], {
     cwd: project, env, encoding: 'utf8', timeout: 60000,
-    input: JSON.stringify({ prompt: 'approve CLAUDE.md', session_id: 's1', cwd: project, hook_event_name: 'UserPromptSubmit' }),
+    input: JSON.stringify({ prompt: 'approve AGENTS.md', session_id: 's1', cwd: project, hook_event_name: 'UserPromptSubmit' }),
   });
   assert.equal(run.status, 0, run.stderr);
-  assert.match(run.stdout, /the person approved protected edits to CLAUDE\.md/);
-  const check = spawnSync(process.execPath, ['-e', `
-    const ge = require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'gates-engine'))});
-    const state = ge.loadGovernanceState();
-    process.stdout.write(JSON.stringify(state.protectedApprovals.map((a) => a.pathGlobs)));
-  `], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
-  assert.match(check.stdout, /CLAUDE\.md/, check.stderr);
+  assert.match(run.stdout, /the person approved protected edits to AGENTS\.md/);
+
+  const after = gate();
+  assert.equal(JSON.parse(after.stdout), null, after.stderr);
+  assert.equal(fs.existsSync(path.join(home, 'state')) || fs.existsSync(path.join(home, '.thumbgate')), true);
 });

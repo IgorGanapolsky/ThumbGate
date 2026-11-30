@@ -48,7 +48,7 @@ test('thumbgate doctor --fix wires the folder', () => {
   const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'doctor', '--fix'], {
     cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1' }, encoding: 'utf8', timeout: 120000,
   });
-  assert.match(run.stdout, /Fixed: added thumbgate to .*\.mcp\.json/);
+  assert.match(run.stderr, /Fixed: added thumbgate to .*\.mcp\.json/);
   assert.ok(JSON.parse(fs.readFileSync(path.join(project, '.mcp.json'), 'utf8')).mcpServers.thumbgate);
 });
 
@@ -58,4 +58,24 @@ test('applyFix keeps a private .mcp.json private (Codex review on #5413)', { ski
   fs.chmodSync(file, 0o600);
   applyFix(project);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('doctor --fix --json keeps stdout parseable (CodeRabbit review on #5413)', () => {
+  const { project, env } = setup({ userLevel: false });
+  const run = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'doctor', '--fix', '--json'], {
+    cwd: project, env: { ...process.env, ...env, THUMBGATE_NO_TELEMETRY: '1' }, encoding: 'utf8', timeout: 120000,
+  });
+  assert.doesNotThrow(() => JSON.parse(run.stdout));
+});
+
+test('a Cursor entry in the folder does not hide ~/.claude.json wiring, and a foreign server-stdio.js is not ThumbGate', () => {
+  const { home, project, env } = setup({ userLevel: true });
+  fs.mkdirSync(path.join(project, '.cursor'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { thumbgate: { command: 'npx', args: ['thumbgate'] } } }));
+  const report = wiringReport(project, env);
+  assert.notEqual(report.overall, 'error');
+  assert.equal(report.mcp.userLevel, '~/.claude.json');
+  fs.rmSync(path.join(project, '.cursor'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { other: { command: 'node', args: ['/opt/other/server-stdio.js'] } } }));
+  assert.equal(wiringReport(project, env).overall, 'error');
 });

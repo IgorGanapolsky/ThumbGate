@@ -49,8 +49,9 @@ function hasThumbgateServer(config) {
   // Accept explicit package/npx forms under alternate keys only if command mentions thumbgate
   return Object.entries(servers).some(([key, entry]) => {
     if (LEGACY_MCP_KEYS.has(key)) return false;
-    const blob = JSON.stringify(entry || {}).toLowerCase();
-    return blob.includes('thumbgate') || blob.includes('server-stdio.js');
+    // Only the package or a checkout named thumbgate counts: some other server's server-stdio.js is not ThumbGate.
+    const blob = JSON.stringify({ command: entry && entry.command, args: entry && entry.args }).toLowerCase();
+    return blob.includes('thumbgate');
   });
 }
 
@@ -158,7 +159,8 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
   const thumbgateInCursor = hasThumbgateServer(cursorMcp);
   const thumbgateInClaudeSettings = hasThumbgateServer(claudeSettings);
 
-  const userLevel = (thumbgateInProjectMcp || thumbgateInCursor || thumbgateInClaudeSettings) ? null : userLevelThumbgate(root, env);
+  // Detected on its own: a .cursor/mcp.json entry must not hide a valid ~/.claude.json one.
+  const userLevel = thumbgateInProjectMcp ? null : userLevelThumbgate(root, env);
   if (userLevel && !(mcpConfig && mcpConfig.__parseError)) {
     findings.push(
       `This folder's .mcp.json has no thumbgate server, but ${userLevel} wires it, so recall and capture_feedback work here. ` +

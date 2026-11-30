@@ -77,7 +77,7 @@
         "config/gates/**"
       ],
       "action": "block",
-      "message": "Protected files require explicit approval before editing or publishing.",
+      "message": "Protected files require explicit approval before editing or publishing. Ask the person to reply \"approve <file>\" with the file named; an agent cannot approve its own protected edit.",
       "severity": "critical"
     },
     {

@@ -59,3 +59,15 @@ test('a hold saved before this change as `python3 -` still holds `python3 -c`', 
   fs.writeFileSync(path.join(dir, file), JSON.stringify(state));
   assert.equal(run("python3 -c 'print(1)'").gate, 'thumbs-down-hold');
 });
+
+test('options before the code are read per interpreter (CodeRabbit review on #5413)', () => {
+  const { run } = holdAfter(stdinScript);
+  assert.equal(run("python3 -O -c 'print(2)'").gate, 'thumbs-down-hold');
+  assert.equal(run("python3 -Oc 'print(2)'").gate, 'thumbs-down-hold');
+  assert.equal(run("python3 -W ignore -c 'print(2)'").gate, 'thumbs-down-hold');
+  assert.equal(run('python3 -E scripts/report.py'), null);
+  assert.equal(run('python3 -W ignore scripts/report.py'), null);
+  const node = holdAfter('node -e "1"');
+  assert.equal(node.run('node -r ./setup.js scripts/build.js'), null);
+  assert.equal(node.run('node --require=./setup.js -e "2"').gate, 'thumbs-down-hold');
+});

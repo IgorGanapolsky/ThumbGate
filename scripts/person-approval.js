@@ -21,7 +21,9 @@ function parseApproval(prompt) {
   if (!globs.length || globs.length > MAX_GLOBS) return null;
   // Each target must look like a path (has a / . or *), so "approve it" or "approve the plan" grants nothing.
   if (!globs.every((g) => PATHLIKE_RE.test(g) && /[./*]/.test(g) && !g.split('/').includes('..'))) return null;
-  if (globs.some((g) => /^\**\/?\**$/.test(g))) return null; // never a blanket `*` or `**`
+  // Never a blanket grant, judged after the same normalization the gate applies (`./**` is `**`).
+  const normalized = globs.map((g) => g.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '').replace(/\/+$/, ''));
+  if (normalized.some((g) => !g || /^[*/]+$/.test(g))) return null;
   return { pathGlobs: globs, note: (m[2] || '').trim().slice(0, 200) };
 }
 

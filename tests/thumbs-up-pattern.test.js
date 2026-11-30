@@ -73,3 +73,17 @@ test('the prompt hook saves reusable memory for a bare 👍 when a transcript ex
   const entry = log[log.length - 1];
   assert.match(entry.whatWorked, /retry with backoff/);
 });
+
+test('a "yes" that started the work is the approved turn, described by what it confirmed (CodeRabbit review on #5413)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tup-'));
+  const file = path.join(dir, 's.jsonl');
+  fs.writeFileSync(file, [
+    { type: 'user', timestamp: '2026-11-30T18:00:00Z', message: { role: 'user', content: 'Clean up the build folder' } },
+    { type: 'assistant', timestamp: '2026-11-30T18:00:05Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Delete the oversized cache too?' }] } },
+    { type: 'user', timestamp: '2026-11-30T18:01:00Z', message: { role: 'user', content: 'yes' } },
+    { type: 'assistant', timestamp: '2026-11-30T18:01:05Z', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'rm -rf .cache' } }, { type: 'text', text: 'Deleted .cache (2.1 GB).' }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const pattern = patternFromTranscript(file);
+  assert.match(pattern.whatWorked, /Clean up the build folder \(confirmed: yes\)/);
+  assert.match(pattern.whatWorked, /Deleted \.cache/);
+});

@@ -121,7 +121,17 @@ const firstWords = (words) => words.slice(0, 3).join(' ').toLowerCase().replace(
 // `python3 <<EOF` and `echo … | python3` all run code typed into the command. A thumbs-down on one must hold the
 // others, or the agent just switches form (2026-11-30 report: held `python3 -`, nothing was refused).
 const INTERPRETER_RE = /^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|ruby|perl|php|deno|bun)$/;
-const INLINE_FLAG_RE = /^(?:-|-c|-e|-E|-p|-r|--eval|--print|eval)$/;
+// Per interpreter: the flags that run code typed on the command line, and the options that take a value (so the
+// value is not mistaken for a script). Python `-E` and Node `-r` are options, not inline code.
+const INLINE_FLAGS = {
+  python: { inline: new Set(['-c', '-']), withValue: new Set(['-W', '-X', '--check-hash-based-pycs']), stop: new Set(['-m']) },
+  node: { inline: new Set(['-e', '--eval', '-p', '--print', '-']), withValue: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--input-type']), stop: new Set() },
+  ruby: { inline: new Set(['-e', '-']), withValue: new Set(['-r', '-I', '-E', '-C']), stop: new Set() },
+  perl: { inline: new Set(['-e', '-E', '-']), withValue: new Set(['-M', '-I', '-m']), stop: new Set() },
+  php: { inline: new Set(['-r', '-']), withValue: new Set(['-c', '-d', '-z']), stop: new Set() },
+  deno: { inline: new Set(['eval', '-']), withValue: new Set(), stop: new Set(['run', 'test', 'task', 'fmt', 'lint']) },
+  bun: { inline: new Set(['-e', '--eval', '-p', '--print', '-']), withValue: new Set(['-r', '--preload', '--cwd']), stop: new Set(['run', 'test', 'x', 'install', 'add']) },
+};
 function interpreterName(word) {
   const base = String(word || '').split('/').pop().toLowerCase();
   if (!INTERPRETER_RE.test(base)) return null;
@@ -131,9 +141,19 @@ function interpreterName(word) {
 function normalizeInline(words) {
   const name = interpreterName(words[0]);
   if (!name) return words;
-  const rest = words.slice(1).filter((w) => !/^-[IuBEsS]+$/.test(w) || INLINE_FLAG_RE.test(w)); // `-u`, `-I`: options, not the code
-  if (!rest.length || INLINE_FLAG_RE.test(rest[0])) return [name, '<inline-code>'];
-  return words;
+  const flags = INLINE_FLAGS[name];
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i];
+    const flag = w.includes('=') ? w.slice(0, w.indexOf('=')) : w;
+    if (flags.inline.has(w)) return [name, '<inline-code>'];
+    // Python packs flags (`-Oc`, `-uc`): a cluster ending in c runs inline code.
+    if (name === 'python' && /^-[bBdEhiIOqsSuvVxP]*c$/.test(w)) return [name, '<inline-code>'];
+    if (flags.stop.has(w)) return words; // `-m module`, `deno run x.ts`: a named program
+    if (flags.withValue.has(flag)) { if (!w.includes('=')) i += 1; continue; }
+    if (w.startsWith('-')) continue; // an option without a value
+    return words; // a script path
+  }
+  return [name, '<inline-code>']; // no script: it reads code from stdin
 }
 const signPart = (words) => firstWords(normalizeInline(words));
 // A hold saved before this change carries `python3 -`: read it the same way.

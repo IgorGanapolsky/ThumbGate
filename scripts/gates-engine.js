@@ -3979,7 +3979,7 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
 // THUMBGATE_SENTINEL_VERBOSE=1 shows every warning again.
 function isQuietSentinelWarn(report) {
   if (!report || report.decision !== 'warn' || process.env.THUMBGATE_SENTINEL_VERBOSE === '1') return false;
-  if (report.band === 'high' || report.band === 'critical') return false;
+  if (report.band === 'high' || report.band === 'very_high' || report.band === 'critical') return false;
   // A one-way door (a delete, a force push) or a sandbox-worthy command always shows.
   if (report.decisionControl && report.decisionControl.reversibility === 'one_way_door') return false;
   // A checkpoint that asks for a person (a background agent touching a customer system) is the point, not noise.

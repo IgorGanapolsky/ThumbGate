@@ -5065,8 +5065,9 @@ switch (COMMAND) {
     if (args.fix) {
       try {
         const before = wiringReport(CWD);
-        if (!before.mcp.thumbgateInProjectMcp) console.log(`Fixed: added thumbgate to ${applyFix(CWD).wrote}`);
-      } catch (err) { console.log(`Could not add thumbgate to .mcp.json: ${err.message}`); }
+        // stderr, so `doctor --fix --json` stays parseable.
+        if (!before.mcp.thumbgateInProjectMcp) process.stderr.write(`Fixed: added thumbgate to ${applyFix(CWD).wrote}\n`);
+      } catch (err) { process.stderr.write(`Could not add thumbgate to .mcp.json: ${err.message}\n`); }
     }
     const report = generateAgentReadinessReport({ projectRoot: CWD });
     const wiring = wiringReport(CWD);

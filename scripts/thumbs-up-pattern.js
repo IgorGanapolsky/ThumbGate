@@ -10,7 +10,10 @@ const { collectTurns } = require('./claim-gate-stop');
 const { redactSecrets } = require('./secret-redaction');
 
 const TAIL_BYTES = 2 * 1024 * 1024;
-const THUMBS_ONLY_RE = /^\s*(?:👍|:\+1:|\+1|thumbs?[\s-]*up|ty|thanks?|thank\s+you|great|nice|perfect|good(?:\s+job)?|lgtm|yes|ok(?:ay)?)[\s!.]*$/iu;
+// Feedback on the last answer, not a new request: never the turn that was approved.
+const THUMBS_ONLY_RE = /^\s*(?:👍|:\+1:|\+1|thumbs?[\s-]*up|ty|thanks?|thank\s+you|great|nice|perfect|good(?:\s+job)?|lgtm)[\s!.]*$/iu;
+// A confirmation ("yes", "ok, do it") can start real work; that turn is kept, described by the request it confirmed.
+const CONFIRM_RE = /^\s*(?:yes|yep|yeah|y|ok(?:ay)?|sure|go\s+ahead|do\s+it|proceed)[\s!.,]*(?:do\s+it|go\s+ahead|please)?[\s!.]*$/iu;
 
 function readTail(file) {
   const fd = fs.openSync(file, 'r');
@@ -32,14 +35,17 @@ const oneLine = (text, max) => {
   return flat.length > max ? `${flat.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : flat;
 };
 
-/** The approved turn: the last one with an answer whose request was not itself a bare thumbs-up. */
+/** The approved turn: the last one with an answer whose request was not itself feedback (👍, thanks). */
 function approvedTurn(entries, before = null) {
   const cutoff = Number.isFinite(before) ? before : null;
   const turns = collectTurns(entries)
     .filter((t) => t.text.length || t.calls.length)
     .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
   for (let i = turns.length - 1; i >= 0; i -= 1) {
-    if (!THUMBS_ONLY_RE.test(turns[i].prompt || '')) return turns[i];
+    if (THUMBS_ONLY_RE.test(turns[i].prompt || '')) continue;
+    // "yes" after a question: the work is this turn's, the request is the one before it.
+    const asked = CONFIRM_RE.test(turns[i].prompt || '') && i > 0 ? `${turns[i - 1].prompt} (confirmed: ${turns[i].prompt.trim()})` : turns[i].prompt;
+    return { ...turns[i], asked };
   }
   return null;
 }
@@ -55,12 +61,12 @@ function patternFromTranscript(transcriptPath, { before = null } = {}) {
     entries = readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   } catch { return null; }
   const turn = approvedTurn(entries, before);
-  if (!turn || !turn.prompt) return null;
+  if (!turn || !turn.asked) return null;
   const answer = oneLine(turn.text[turn.text.length - 1] || '', 220);
   const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
   const did = answer || (tools ? `used ${tools}` : '');
   if (!did) return null;
-  const asked = oneLine(turn.prompt, 120);
+  const asked = oneLine(turn.asked, 160);
   return {
     whatWorked: `For "${asked}", the approved approach: ${did}${answer && tools ? ` (tools: ${tools})` : ''}`,
     context: `Thumbs-up on the answer to "${asked}"`,
@@ -84,4 +90,4 @@ function findTranscript({ sessionId, projectDir, home = require('node:os').homed
   return null;
 }
 
-module.exports = { patternFromTranscript, approvedTurn, findTranscript, THUMBS_ONLY_RE };
+module.exports = { patternFromTranscript, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
