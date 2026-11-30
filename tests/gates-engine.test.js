@@ -566,7 +566,7 @@ test('evaluateGates blocks high-risk git writes when no task scope is declared',
   assert.ok(result);
   assert.equal(result.decision, 'deny');
   assert.equal(result.gate, 'task-scope-required');
-  assert.match(result.message, /No task scope is declared/i);
+  assert.match(result.message, /No task scope set/i);
 });
 
 test('evaluateGates blocks out-of-scope edit when file is outside declared scope', () => {
@@ -1505,16 +1505,28 @@ test('formatOutput includes reminder context in deny payloads', () => {
   assert.match(output.hookSpecificOutput.permissionDecisionReason, /remember this prior failure/);
 });
 
-test('formatOutput includes reasoning in warn context text', () => {
-  const output = JSON.parse(formatOutput({
+test('formatOutput keeps warn context short; reasoning only with THUMBGATE_VERBOSE_WARNINGS=1', () => {
+  const warn = {
     decision: 'warn',
     gate: 'test-gate',
-    message: 'Warning for testing',
+    message: 'Warning for testing '.repeat(40),
     severity: 'medium',
     reasoning: ['Step 1', 'Step 2'],
-  }));
-  assert.ok(output.hookSpecificOutput.additionalContext.includes('Reasoning:'));
-  assert.ok(output.hookSpecificOutput.additionalContext.includes('Step 1'));
+  };
+  const prev = process.env.THUMBGATE_VERBOSE_WARNINGS;
+  delete process.env.THUMBGATE_VERBOSE_WARNINGS;
+  try {
+    const quiet = JSON.parse(formatOutput(warn)).hookSpecificOutput.additionalContext;
+    assert.ok(!quiet.includes('Reasoning:'));
+    assert.ok(quiet.length <= 340, `warning is ${quiet.length} chars`);
+    process.env.THUMBGATE_VERBOSE_WARNINGS = '1';
+    const loud = JSON.parse(formatOutput(warn)).hookSpecificOutput.additionalContext;
+    assert.ok(loud.includes('Reasoning:'));
+    assert.ok(loud.includes('Step 1'));
+  } finally {
+    if (prev === undefined) delete process.env.THUMBGATE_VERBOSE_WARNINGS;
+    else process.env.THUMBGATE_VERBOSE_WARNINGS = prev;
+  }
 });
 
 test('formatOutput omits reasoning section when reasoning is empty', () => {

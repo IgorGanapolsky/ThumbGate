@@ -13,6 +13,7 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const toolName = input.tool_name || input.toolName;
   const toolInput = input.tool_input || input.toolInput || {};
   const cwd = input.cwd || process.cwd();
+  if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd, { env });
 
   const { evaluatePreToolUse } = require('./token-shunt-honesty');
   const shunt = evaluatePreToolUse({ toolName, toolInput, cwd });

@@ -382,6 +382,20 @@ function resolveImportDocumentPath(targetPath) {
   return resolved;
 }
 
+// An MCP server keeps the folder it was launched from for its whole life, which is often not the
+// repo the agent works in. Hooks record the agent's real folder on every tool call, so a capture
+// without an explicit cwd goes to that folder when the record is fresh (30 minutes).
+function recentHookProjectDir(maxAgeMs = 30 * 60 * 1000) {
+  try {
+    const state = require('../../scripts/feedback-paths').readActiveProjectState();
+    if (!state || !state.updatedAt) return undefined;
+    const age = Date.now() - Date.parse(state.updatedAt);
+    return Number.isFinite(age) && age >= 0 && age <= maxAgeMs ? state.projectDir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resolveWorkspaceCwd(targetPath) {
   if (!targetPath) return undefined;
   const workspaceRoot = path.resolve(process.cwd());
@@ -1125,7 +1139,7 @@ async function callToolInner(name, args) {
       const pairedFeedback = pairFeedbackWithReceipt(args);
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
-        cwd: resolveWorkspaceCwd(args.cwd),
+        cwd: resolveWorkspaceCwd(args.cwd) || recentHookProjectDir(),
         // Lets capture find the transcript holding this exact call, so the rejected action is the real one.
         matchTranscriptCall: args,
         lessonId: args.lessonId,
@@ -1193,6 +1207,16 @@ async function callToolInner(name, args) {
         };
         retrievalResults = [exactItem, ...(Array.isArray(retrievalResults) ? retrievalResults.filter(r => r.id !== exactError.id) : [])];
       }
+      // Log each retrieved lesson so `thumbgate effect` can say whether retrieval changed outcomes.
+      try {
+        if (Array.isArray(retrievalResults) && retrievalResults.length) {
+          require('../../scripts/prompt-lessons').logInjections(
+            require('../../scripts/feedback-paths').getFeedbackPaths().FEEDBACK_DIR,
+            retrievalResults.filter((r) => r && r.id),
+            { sessionId: process.env.CLAUDE_SESSION_ID || '', prompt: `${args.toolName || ''} ${args.actionContext || ''}`, surface: 'mcp-retrieve' },
+          );
+        }
+      } catch { /* measurement never breaks retrieval */ }
       return toTextResult(retrievalResults);
     }
     case 'ai_component_inventory': {

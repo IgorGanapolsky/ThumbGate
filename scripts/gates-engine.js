@@ -352,6 +352,14 @@ function alignmentLayerForResult(result) {
 }
 
 // A downgraded gate warns and the action runs, so its text must not say "blocked".
+const WARNING_TEXT_LIMIT = 300;
+
+function clipWarning(message, verbose = false) {
+  const text = String(message || '');
+  if (verbose || text.length <= WARNING_TEXT_LIMIT) return text;
+  return `${text.slice(0, WARNING_TEXT_LIMIT - 1)}…`;
+}
+
 function describeAsFlagged(message) {
   return String(message || '').replace(/\bblocked\b/gi, 'flagged');
 }
@@ -396,7 +404,7 @@ function applyEnforcementPosture(result) {
     warnByDefault: true,
     governanceMode: 'sidecar',
     alignmentLayer,
-    message: `${describeAsFlagged(result.message)}\n\n⚠️ ThumbGate is in warn-by-default mode (sidecar) — this was flagged and logged, not blocked. Set THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_GOVERNANCE_MODE=live to hard-block other flagged actions.`,
+    message: `${describeAsFlagged(result.message)} (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`,
   };
 }
 const BREAK_GLASS_CONDITION = 'thumbgate_break_glass';
@@ -2640,6 +2648,40 @@ function formatFileList(files, limit = 5) {
   return `${items.slice(0, limit).join(', ')} (+${items.length - limit} more)`;
 }
 
+// "No task scope" on a local `git add` / `git commit` fired hundreds of times without changing
+// what an agent did (2026-11-30 user report). In the default warn mode, say it once per session
+// and repo, and not at all in a repo with no remote. Pushes, PRs, tags, releases and publishes
+// still warn every time, and strict/live mode keeps the full gate.
+const LOCAL_GIT_WRITE_PATTERN = /^git\s+(?:-C\s+\S+\s+)?(?:add|commit)\b/;
+
+function repoHasRemote(repoRoot) {
+  if (!repoRoot) return true;
+  return safeExecFileLines('git', ['remote'], repoRoot).length > 0;
+}
+
+function shouldQuietMissingTaskScope(violation, toolName, toolInput = {}, repoRoot, options = {}) {
+  if (!violation || violation.reasonCode !== 'missing_task_scope' || toolName !== 'Bash') return false;
+  if (resolveGovernanceMode() === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return false;
+  const command = canonicalizeCommandForGates(String(toolInput.command || '').trim());
+  const parts = command.split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean);
+  if (parts.length === 0 || REMOTE_SIDE_EFFECT_BASH_PATTERN.test(command)) return false;
+  if (!parts.every((part) => LOCAL_GIT_WRITE_PATTERN.test(part) || !HIGH_RISK_BASH_PATTERN.test(part))) return false;
+  if (!repoHasRemote(repoRoot)) return true;
+  const sessionId = options.sessionId || currentScopeSessionId();
+  if (!sessionId) return false;
+  const marker = path.join(
+    path.dirname(module.exports.GOVERNANCE_STATE_PATH),
+    'scope-hints',
+    `${sanitizeScopeSessionId(`${sessionId}:${repoRoot || ''}`)}.seen`,
+  );
+  if (fs.existsSync(marker)) return true;
+  try {
+    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    fs.writeFileSync(marker, new Date().toISOString());
+  } catch { /* best effort: warn again next time */ }
+  return false;
+}
+
 function buildTaskScopeViolation(taskScope, affectedFiles, nowMs = Date.now()) {
   if (!Array.isArray(affectedFiles) || affectedFiles.length === 0) return null;
   // EXPIRY FAILS CLOSED, and that direction is the whole point.
@@ -2735,7 +2777,7 @@ function buildGateMessage(gate, matchDetails) {
         + `Renew it with set_task_scope (allowed paths were: ${formatFileList(violation.allowedPaths)}).`;
     }
     if (violation.reasonCode === 'missing_task_scope') {
-      return `No task scope is declared for this high-risk action. Affected files: ${formatFileList(violation.outsideFiles)}.`;
+      return `No task scope set for: ${formatFileList(violation.outsideFiles, 3)}. Set it once per session with the set_task_scope MCP tool (allowedPaths). Local commits warn once per session; repos without a remote are skipped.`;
     }
     return `Action touches files outside the declared task scope: ${formatFileList(violation.outsideFiles)}. Allowed paths: ${formatFileList(violation.allowedPaths)}.`;
   }
@@ -3175,6 +3217,9 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     }
     taskScopeViolation = buildTaskScopeViolation(governanceState.taskScope, affectedFiles);
     if (!taskScopeViolation) return { matched: false, matchText, affectedFiles };
+    if (shouldQuietMissingTaskScope(taskScopeViolation, toolName, toolInput, repoRoot, options)) {
+      return { matched: false, matchText, affectedFiles };
+    }
   }
 
   let protectedApprovalViolation = null;
@@ -5726,8 +5771,11 @@ function formatOutput(result, behavioralContext) {
   }
 
   if (result.decision === 'warn') {
+    // Warnings stay in the agent's context for the whole session, so keep them short.
+    // The reasoning is still in the gate log; THUMBGATE_VERBOSE_WARNINGS=1 restores it inline.
     const extra = behavioralContext ? `\n${behavioralContext}` : '';
-    const context = `[GATE:${result.gate}] WARNING: ${result.message}${reasoningSuffix}${extra}`;
+    const verbose = process.env.THUMBGATE_VERBOSE_WARNINGS === '1';
+    const context = `[GATE:${result.gate}] WARNING: ${clipWarning(result.message, verbose)}${verbose ? reasoningSuffix : ''}${extra}`;
     return JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',

@@ -130,6 +130,35 @@ function readActiveProjectState(options = {}) {
   }
 }
 
+// Hooks get the agent's real working folder on every call; MCP servers are often started from
+// the home folder and fall back to the stored active project. Keep that record current so a
+// capture lands in the repo the agent is working in, not the last folder `init` ran in
+// (2026-11-30 report: feedback filed under "qoder").
+function findGitRoot(startDir) {
+  let dir = normalizeDir(startDir);
+  while (dir) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+
+function noteActiveProject(cwd, options = {}) {
+  try {
+    const env = options.env || process.env;
+    if (!cwd || env.THUMBGATE_NO_ACTIVE_PROJECT === '1' || env.THUMBGATE_PROJECT_DIR) return null;
+    const root = findGitRoot(cwd);
+    if (!root || isTransientProjectDir(root, options)) return null;
+    const current = readActiveProjectState(options);
+    if (current && current.projectDir === root) return current;
+    return writeActiveProjectState(root, options);
+  } catch {
+    return null;
+  }
+}
+
 function writeActiveProjectState(projectDir, options = {}) {
   const normalizedDir = normalizeDir(projectDir);
   if (isTransientProjectDir(normalizedDir, options)) return null;
@@ -321,4 +350,5 @@ module.exports = {
   resolveFallbackArtifactPath,
   resolveFeedbackDir,
   writeActiveProjectState,
+  noteActiveProject,
 };

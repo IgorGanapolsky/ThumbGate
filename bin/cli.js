@@ -1190,16 +1190,10 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   }
 
   // .gitignore
-  const gitignorePath = path.join(CWD, '.gitignore');
-  if (fs.existsSync(gitignorePath)) {
-    const gitignore = fs.readFileSync(gitignorePath, 'utf8');
-    const entries = ['.thumbgate/feedback-log.jsonl', '.thumbgate/memory-log.jsonl'];
-    const missing = entries.filter((e) => !gitignore.includes(e));
-    if (missing.length > 0) {
-      fs.appendFileSync(gitignorePath, '\n# ThumbGate local feedback data\n' + missing.join('\n') + '\n');
-      console.log('Updated .gitignore');
-    }
-  }
+  try {
+    const ignored = require('../scripts/init-gitignore').ensureThumbgateIgnored(CWD);
+    if (ignored.changed) console.log(ignored.created ? 'Created .gitignore with .thumbgate/' : 'Added .thumbgate/ to .gitignore');
+  } catch (_) { /* never fail init over .gitignore */ }
 
   console.log('');
   console.log(`✅ thumbgate v${pkgVersion()} initialized.`);
@@ -5719,6 +5713,16 @@ switch (COMMAND) {
   case 'gate-stats':
     gateStats();
     break;
+  case 'effect': {
+    // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
+    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'gate-false-positives'));
+    const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+    let lessonEffect = null;
+    try { lessonEffect = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({}).lessonEffect; } catch (_) { /* fall back to retrieval counts only */ }
+    const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect });
+    console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : formatEffectReport(report));
+    break;
+  }
   case 'gate-audit': {
     // Read-only: replays each learned rule on past allowed actions (arXiv 2611.26450 trigger audit).
     const { auditGateTriggers, formatTriggerAudit } = require(path.join(PKG_ROOT, 'scripts', 'auto-promote-gates'));

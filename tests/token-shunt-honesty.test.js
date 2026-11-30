@@ -42,7 +42,7 @@ test('bare cat of a large file is blocked; piped grep is allowed', () => {
   assert.equal(evaluateBashRead({ command: 'cat huge.js', lineCount: 800 }).ok, false);
   assert.equal(evaluateBashRead({ command: 'cat huge.js | grep foo', lineCount: 800 }).ok, true);
   assert.equal(evaluateBashRead({ command: '/bin/cat huge.js', lineCount: 800 }).ok, false);
-  assert.equal(evaluateBashRead({ command: 'head -n 800 huge.js' }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'head -n 800 huge.js', lineCount: 800 }).ok, false);
   assert.equal(evaluateBashRead({ command: 'head -n 80 huge.js' }).ok, true);
 });
 
@@ -63,7 +63,7 @@ test('head/tail short form -N counts as bounded', () => {
   assert.equal(evaluateBashRead({ command: 'head -60 huge.js', lineCount: 800 }).ok, true);
   assert.equal(evaluateBashRead({ command: 'tail -60 huge.js', lineCount: 800 }).ok, true);
   assert.equal(evaluateBashRead({ command: 'head -n60 huge.js', lineCount: 800 }).ok, true);
-  assert.equal(evaluateBashRead({ command: 'head -800 huge.js' }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'head -800 huge.js', lineCount: 800 }).ok, false);
 });
 
 test('~ and $HOME paths are expanded before sizing the file', () => {
@@ -203,4 +203,30 @@ test('skill is a six-block compare-not-clone pack', () => {
   assert.match(skill, /Gold:/);
   assert.match(skill, /shunt@portal/i);
   assert.match(skill, /Do NOT install/i);
+});
+
+test('2026-11-30 user report: writes, relative paths and head counts are not bulk reads', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shunt-rel-'));
+  fs.mkdirSync(path.join(dir, 'sub'));
+  fs.writeFileSync(path.join(dir, 'sub', 'big.log'), 'x\n'.repeat(900));
+  fs.writeFileSync(path.join(dir, 'small.txt'), 'x\n'.repeat(20));
+  const big = path.join(dir, 'sub', 'big.log');
+  // Heredoc writes and appends are writes, even onto a large file.
+  assert.equal(evaluateBashRead({ command: `cat > ${big} <<'EOF'\ncat ${big}\nhead -n 900 ${big}\nEOF`, cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: `cat >> ${big}`, cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: `cat <<EOF >> sub/big.log\nhello\nEOF`, cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: `cat ${big} > copy.log`, cwd: dir }).ok, true);
+  // head/tail without a count print 10 lines.
+  assert.equal(evaluateBashRead({ command: 'head sub/big.log', cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: 'tail sub/big.log', cwd: dir }).ok, true);
+  // head -N above the slice is fine when the file is small or the input is a pipe.
+  assert.equal(evaluateBashRead({ command: 'head -n 500 small.txt', cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: 'git log --oneline | head -500', cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: 'git log HEAD -5', cwd: dir }).id, 'allow_bash');
+  // Relative paths resolve against the working folder, following cd.
+  assert.equal(evaluateBashRead({ command: 'cat sub/big.log', cwd: dir }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'cd sub && cat big.log', cwd: dir }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'cd sub && cat ../small.txt', cwd: dir }).ok, true);
+  assert.equal(evaluateBashRead({ command: 'head -n 900 sub/big.log', cwd: dir }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'head -n 20 sub/big.log 2>/dev/null', cwd: dir }).ok, true);
 });
