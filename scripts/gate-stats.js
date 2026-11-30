@@ -243,7 +243,7 @@ function formatStats(stats) {
   lines.push(`  Actions warned: ${stats.totalWarned}`);
   lines.push(`  Top blocked gate: ${stats.topBlocked ? `${stats.topBlocked.id} (${stats.topBlocked.occurrences || 0} blocks)` : 'none'}`);
   lines.push(`  Last promotion: ${formatLastPromotion(stats.lastPromotion)}`);
-  lines.push(`  Estimated time saved: ~${stats.estimatedHoursSaved} hours`);
+  lines.push('  Time saved: not measured (`thumbgate effect` reports blocks later overridden)');
   lines.push(`  Bayes error rate: ${formatBayesErrorRate(stats.bayesErrorRate)}`);
   lines.push(`  First-time fix rate: ${formatFirstTimeFixRate(stats.firstTimeFixRate)}`);
   if (Array.isArray(stats.calibration) && stats.calibration.length > 0) {

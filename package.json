@@ -1471,7 +1471,7 @@
     "test:cobble-hot-store-split": "node --test tests/cobble-hot-store-split.test.js",
     "cobble-hot-store-split": "node scripts/cobble-hot-store-split.js",
     "test:token-shunt-honesty": "node --test tests/token-shunt-honesty.test.js",
-    "test:false-blocks-noise": "node --test tests/active-project-from-hook.test.js tests/env-filename-match.test.js tests/gate-false-positives.test.js tests/init-gitignore.test.js",
+    "test:false-blocks-noise": "node --test tests/active-project-from-hook.test.js tests/env-filename-match.test.js tests/gate-false-positives.test.js tests/init-gitignore.test.js tests/hold-cd-prefix.test.js tests/statusline-dead-path.test.js tests/break-glass-bash.test.js",
     "token-shunt-honesty": "node scripts/token-shunt-honesty.js",
     "test:typesafe-typed-questions": "node --test tests/typesafe-typed-questions.test.js",
     "typesafe-typed-questions": "node scripts/typesafe-typed-questions.js",

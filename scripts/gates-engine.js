@@ -2634,6 +2634,12 @@ function isBreakGlassSettingsBypass(gate, affectedFiles, options = {}) {
   return Array.isArray(affectedFiles) && affectedFiles.length > 0 && affectedFiles.every(isAgentHookSettingsFile);
 }
 
+function isBreakGlassSettingsCommand(command) {
+  if (!isConditionSatisfied(BREAK_GLASS_CONDITION, {})) return false;
+  const targets = String(command || '').match(new RegExp(SELF_PROTECT_HOOK_COMMAND_PATTERN.source, 'gi')) || [];
+  return targets.length > 0 && targets.every((target) => /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml)$/i.test(target));
+}
+
 function isBreakGlassSettingsRecoveryAction(toolName, toolInput = {}, options = {}) {
   if (!EDIT_LIKE_TOOLS.has(toolName)) return false;
   if (!isConditionSatisfied(BREAK_GLASS_CONDITION, options)) return false;
@@ -3044,6 +3050,42 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
+// curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
+// the URL, and nothing fed in from a file or a substitution. Output may be piped to a reader (grep/head/jq/…).
+const HTTP_READER_STAGE_RE = /^(?:grep|rg|head|tail|jq|wc|cut|sort|uniq|tr|cat|less|python3?\s+-m\s+json\.tool)\b/;
+// Flags a status check may use. Anything else (uploads, data, headers, proxies, attached args like -T/etc/x) is not exempt.
+const CURL_SAFE_SHORT_RE = /^-[sSfLIikv]+$/;
+const CURL_SAFE_LONG = new Set(['--silent', '--show-error', '--fail', '--location', '--head', '--include', '--insecure', '--verbose', '--compressed', '--spider', '-q', '-O-', '-qO-', '--quiet']);
+const CURL_SAFE_WITH_VALUE = new Set(['-m', '--max-time', '--connect-timeout', '--retry', '-w', '--write-out', '-o', '--output', '-O', '--timeout', '--tries']);
+
+function isPlainHttpRead(command) {
+  const text = String(command || '').trim();
+  if (!text || /\$|`|<|\n|;|&|\|\|/.test(text)) return false; // `&` also runs a second command in the background // a variable could carry a secret into the URL
+  const stages = text.split('|').map((stage) => stage.trim());
+  const [first, ...rest] = stages;
+  if (!/^(?:curl|wget)\s/.test(first) || !rest.every((stage) => HTTP_READER_STAGE_RE.test(stage))) return false;
+  const tokens = first.match(/"[^"]*"|'[^']*'|\S+/g).slice(1);
+  const urls = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i].replace(/^(["'])(.*)\1$/, '$2');
+    if (/^https?:\/\//.test(tok)) { urls.push(tok); continue; }
+    if (CURL_SAFE_SHORT_RE.test(tok) || CURL_SAFE_LONG.has(tok) || /^--(?:max-time|connect-timeout|retry|timeout|tries)=\d+$/.test(tok)) continue;
+    if (CURL_SAFE_WITH_VALUE.has(tok)) {
+      const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
+      i += 1;
+      if (/^(?:-o|--output|-O)$/.test(tok) && !/^(?:\/dev\/null|-)$/.test(value)) return false; // writes a file, or names one
+      if (/^(?:-w|--write-out)$/.test(tok) ? /@/.test(value) : !/^\d+$/.test(value) && !/^(?:\/dev\/null|-)$/.test(value)) return false;
+      continue;
+    }
+    return false;
+  }
+  if (urls.length === 0 || urls.some((u) => /[?#@]/.test(u))) return false;
+  // Only a status check counts: a HEAD request, an http_code probe, or a health-style path with no query string.
+  // Any other GET can still carry data out in its URL, so it keeps warning.
+  if (/(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|--head|--spider)(?:\s|$)|%\{(?:http_code|response_code)\}/.test(first)) return true;
+  return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
+}
+
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
   if (gate.id === 'outbound-email-send') {
@@ -3053,6 +3095,13 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     const raw = toolInput.originalCommand;
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
     if (isNotesOnlyWrite(written)) return { matched: false };
+  }
+  // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
+  if (gate.id === 'deny-network-egress') {
+    // The retry pass judges a canonical form (pipes become `;`); judge the original it came from, if they agree.
+    const raw = toolInput.originalCommand;
+    const probe = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
+    if (isPlainHttpRead(probe)) return { matched: false };
   }
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
   const matchSurfaces = buildMatchSurfaces(toolName, toolInput);
@@ -3662,6 +3711,8 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       if (!doesBashCommandMutateProtectedTarget(command, commandTargetPattern)) {
         return null;
       }
+      // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
+      if (gate.id === 'self-protect-hooks-disable' && isBreakGlassSettingsCommand(command)) return null;
     } else {
       return null;
     }
@@ -6739,6 +6790,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  isPlainHttpRead,
   formatNegativeLessonContext,
   evaluateUnconditionalHardFloor,
   compileGatePattern,

@@ -565,10 +565,64 @@ function pruneLegacyHookEntries(hookArray, expectedCommand, legacyPattern) {
   return { hooks, removed };
 }
 
+// A ThumbGate status line whose script no longer exists (a deleted worktree, an old install) renders nothing, and
+// settings.local.json wins over settings.json. Repoint only that dead ThumbGate entry; any other status line stays.
+function statusLineScriptMissing(command) {
+  const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  // Quoted arguments stay whole, so "/Users/x/My Projects/thumbgate/bin/cli.js" is one path.
+  const paths = (String(command || '').match(/"[^"]*"|'[^']*'|\S+/g) || [])
+    .map((token) => token.replace(/^['"]|['"]$/g, ''))
+    .filter((token) => /^(?:~\/|\$HOME\/|\/)/.test(token) && /\.(?:js|mjs|cjs|sh)$|\/thumbgate(?:-hook)?$/.test(token))
+    .map((token) => token.replace(/^(?:~|\$HOME)(?=\/)/, home));
+  return paths.length > 0 && paths.some((p) => !fs.existsSync(p));
+}
+
+// Which ThumbGate version a status line or hook command runs: `thumbgate@1.2.3`, or the package.json above a script path.
+// Returns null when the command names no ThumbGate install it can read (a bare `thumbgate` on PATH, say).
+function thumbgateVersionForCommand(command) {
+  const text = String(command || '');
+  const pinned = text.match(/thumbgate@(\d+\.\d+\.\d+[\w.-]*)/);
+  if (pinned) return pinned[1];
+  const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
+  for (const raw of text.split(/\s+/)) {
+    const token = raw.replace(/^['"]|['"]$/g, '').replace(/^(?:~|\$HOME)(?=\/)/, home);
+    if (!/^\//.test(token) || !/thumbgate/i.test(token)) continue;
+    let dir = path.dirname(token);
+    for (let i = 0; i < 4 && dir !== path.dirname(dir); i += 1, dir = path.dirname(dir)) {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+        if (pkg.name === 'thumbgate' && pkg.version) return pkg.version;
+      } catch { /* keep walking up */ }
+    }
+  }
+  return null;
+}
+
+function repairDeadStatusLine(settingsPath, desiredStatusLine, dryRun) {
+  const settings = loadJsonFile(settingsPath);
+  const command = settings && settings.statusLine && settings.statusLine.command;
+  if (!command || command === desiredStatusLine || !/thumbgate/i.test(command) || !statusLineScriptMissing(command)) return false;
+  settings.statusLine = { ...settings.statusLine, type: 'command', command: desiredStatusLine };
+  if (!dryRun) {
+    // Write beside the file, then rename: a failed write leaves the existing settings untouched.
+    const tmp = `${settingsPath}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n');
+      fs.renameSync(tmp, settingsPath);
+    } catch (error) {
+      try { fs.unlinkSync(tmp); } catch { /* nothing to clean */ }
+      throw error;
+    }
+  }
+  return true;
+}
+
 function syncClaudeStatusLine(settingsPath, desiredStatusLine, dryRun) {
+  let repaired = false;
+  try { repaired = repairDeadStatusLine(path.join(path.dirname(settingsPath), 'settings.local.json'), desiredStatusLine, dryRun); } catch { /* best effort */ }
   const settings = loadJsonFile(settingsPath) || {};
   if (settings.statusLine && settings.statusLine.command === desiredStatusLine) {
-    return false;
+    return repaired;
   }
 
   settings.statusLine = { type: 'command', command: desiredStatusLine };
@@ -1076,6 +1130,9 @@ function parseFlags(argv) {
 // --- Exports ---
 
 module.exports = {
+  repairDeadStatusLine,
+  statusLineScriptMissing,
+  thumbgateVersionForCommand,
   CURSOR_LOOP_HOOKS,
   isThumbgateLoopHook,
   detectAgent,

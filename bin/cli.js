@@ -1593,7 +1593,8 @@ function stats() {
     console.log(`  Actions warned  : ${payload.gatesWarned}`);
     console.log(`  Active gates    : ${payload.totalGates} (${payload.autoPromotedGates} auto-promoted)`);
     if (payload.topBlockedGate) console.log(`  Top blocker     : ${payload.topBlockedGate}`);
-    console.log(`  Est. time saved : ~${payload.estimatedHoursSaved} hours`);
+    // No time-saved figure: nothing measures it, and many blocks are later overridden. `thumbgate effect` counts those.
+    console.log('  Time saved      : not measured (run `thumbgate effect` for blocks later overridden)');
     const { formatFirstTimeFixRate } = require(path.join(PKG_ROOT, 'scripts', 'gate-stats'));
     console.log(`  First-time fix  : ${formatFirstTimeFixRate(payload.firstTimeFixRate)}`);
   }
@@ -5046,6 +5047,29 @@ switch (COMMAND) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
+      // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.
+      try {
+        const { statusLineScriptMissing, thumbgateVersionForCommand } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
+        const claudeDir = path.join(process.env.HOME || require('os').homedir(), '.claude');
+        const ownVersion = require(path.join(PKG_ROOT, 'package.json')).version;
+        for (const file of ['settings.local.json', 'settings.json']) {
+          let settings = null;
+          try { settings = JSON.parse(fs.readFileSync(path.join(claudeDir, file), 'utf8')); } catch (_) { continue; }
+          const cmd = (settings.statusLine || {}).command;
+          if (cmd && /thumbgate/i.test(cmd) && statusLineScriptMissing(cmd)) {
+            process.stdout.write(`\nStatus line: ~/.claude/${file} runs a ThumbGate script that no longer exists (${cmd}). Run \`npx thumbgate init\` to repoint it.\n`);
+          }
+          // The status line and hooks must run the same install as this CLI, or they disagree on version and project.
+          const hookCmds = Object.values(settings.hooks || {}).flat().flatMap((entry) => (entry && entry.hooks) || []).map((h) => h && h.command);
+          const split = [['status line', cmd], ...hookCmds.map((c) => ['hook', c])]
+            .filter(([, c]) => c && /thumbgate/i.test(c))
+            .map(([kind, c]) => [kind, thumbgateVersionForCommand(c)])
+            .filter(([, v]) => v && v !== ownVersion);
+          for (const [kind, version] of new Map(split.map(([k, v]) => [`${k} ${v}`, [k, v]])).values()) {
+            process.stdout.write(`\nVersion split: ~/.claude/${file} ${kind} runs ThumbGate ${version}, this CLI is ${ownVersion}. Run \`npx thumbgate init\` so both use one install.\n`);
+          }
+        }
+      } catch (_) { /* advisory */ }
     }
     const ready = report.overallStatus === 'ready' && wiring.overall !== 'error';
     // Quick-start funnel: init (cli_init) to a doctor that passes. Detached, because exit follows.

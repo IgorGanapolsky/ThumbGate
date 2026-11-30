@@ -118,8 +118,27 @@ function hashText(text) {
 const firstWords = (words) => words.slice(0, 3).join(' ').toLowerCase().replace(/\s+/g, ' ');
 
 /** The word lists of the parts of a command that act, including inside `$(…)`; null when it cannot be parsed. */
+// A heredoc body is data, not commands: drop the operator and the body, keep the rest of the line.
+function stripHeredocs(command) {
+  const lines = String(command || '').split('\n');
+  const out = [];
+  let terminator = null;
+  let stripTabs = false;
+  for (const line of lines) {
+    if (terminator) {
+      // Bash ends the body only on an exact delimiter line; `<<-` alone lets leading tabs go.
+      if ((stripTabs ? line.replace(/^\t+/, '') : line) === terminator) terminator = null;
+      continue;
+    }
+    const m = /<<(-?)\s*(['"]?)([A-Za-z_][\w-]*)\2/.exec(line);
+    if (m) { terminator = m[3]; stripTabs = m[1] === '-'; }
+    out.push(m ? line.replace(m[0], ' ') : line);
+  }
+  return out.join('\n');
+}
+
 function actingSegments(command) {
-  let text = String(command || '');
+  let text = stripHeredocs(command);
   if (text.includes('<<')) return null;
   const texts = [];
   for (let m = /\$\(([^()]*)\)/.exec(text); m; m = /\$\(([^()]*)\)/.exec(text)) {
@@ -136,13 +155,28 @@ function actingSegments(command) {
     && firstWords(words) !== 'gh auth token' && !isReadSegment(words, new Set()));
 }
 
+// When the command cannot be parsed, still skip the setup in front (`cd dir &&`, `export X=…`, `X=1`): a hold
+// signed "cd ~/repo &&" matched only that exact folder and never the commit that followed it (2026-11-30 report).
+function fallbackSignature(command) {
+  const parts = stripHeredocs(command).split(/\s*(?:&&|\|\||;|\n|\|)\s*/)
+    .map((p) => p.trim().split(/\s+/).filter(Boolean))
+    .map((w) => { let i = 0; while (i < w.length - 1 && /^[A-Za-z_]\w*\+?=/.test(w[i])) i += 1; return w.slice(i); }) // `TAG=1 git commit` acts as `git commit`
+    .filter((w) => w.length);
+  const acting = parts.filter((w) => !['cd', 'export', 'set', 'pushd', 'popd'].includes(w[0]) && !/^[A-Za-z_]\w*\+?=/.test(w[0]));
+  const chosen = acting.length ? acting : parts;
+  return chosen.length ? [...new Set(chosen.map(firstWords))].join('\n') : '';
+}
+
 function shellSignature(command) {
   const acting = actingSegments(command);
-  if (!acting || !acting.length) return firstWords(String(command || '').trim().split(/\s+/));
+  if (!acting || !acting.length) return fallbackSignature(command) || firstWords(String(command || '').trim().split(/\s+/));
   return [...new Set(acting.map(firstWords))].join('\n');
 }
 
-const sameAction = (held, current) => Boolean(current) && held.split('\n').some((part) => current.split('\n').includes(part));
+// Same action when one part's words start the other's: a hold on `git push origin` also holds `git push`, while
+// `rm -rf tests/` and `rm -rf build/` stay different actions.
+const samePart = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+const sameAction = (held, current) => Boolean(current) && held.split('\n').some((part) => current.split('\n').some((cur) => samePart(part, cur)));
 const shownAction = (signature) => signature.split('\n').join(' …` and `');
 
 // ---------------------------------------------------------------------------
@@ -455,7 +489,9 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
     if (hold.kind === 'post' && kind === 'post') {
       return deny('thumbs-down-hold', `The person gave a thumbs-down after your last post${hold.chatKey ? ` (${hold.chatKey})` : ''}. New posts are refused until you edit the last bubble in place with the edit-message tool, or the person says "go ahead". Do not send a new message, and do not switch to another chat or tool to get around this. ${HOLD_EXITS}`);
     }
-    if (hold.kind === 'action' && hold.toolName === toolName && (!hold.signature || sameAction(hold.signature, signature))) {
+    // A hold saved before 2026-11-30 may carry the old raw signature (`cd ~/repo &&`): keep it binding too.
+    if (hold.kind === 'action' && hold.toolName === toolName && (!hold.signature || sameAction(hold.signature, signature)
+      || (command && hold.signature === firstWords(String(command).trim().split(/\s+/))))) {
       return deny('thumbs-down-hold', `The person gave a thumbs-down right after ${hold.signature ? `\`${shownAction(hold.signature)} …\`` : `the ${toolName} call`}. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change. ${HOLD_EXITS}`);
     }
   }

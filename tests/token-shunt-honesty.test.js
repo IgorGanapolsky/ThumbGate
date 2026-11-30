@@ -233,3 +233,11 @@ test('2026-11-30 user report: writes, relative paths and head counts are not bul
   assert.equal(evaluateBashRead({ command: 'head -n 900 sub/big.log', cwd: dir }).ok, false);
   assert.equal(evaluateBashRead({ command: 'head -n 20 sub/big.log 2>/dev/null', cwd: dir }).ok, true);
 });
+
+test('2026-11-30 field report: cat on a wildcard filename never blocks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shunt-glob-'));
+  fs.writeFileSync(path.join(dir, 'a.log'), 'x\n'.repeat(900));
+  for (const command of ['cat *.log', 'cat logs/*.md', 'cat a.*', 'cat ./[ab].log']) {
+    assert.equal(evaluateBashRead({ command, cwd: dir }).ok, true, command);
+  }
+});
