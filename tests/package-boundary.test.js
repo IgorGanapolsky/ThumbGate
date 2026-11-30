@@ -911,8 +911,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
   // 11.27 -> 11.28 MB (2026-11-30): scripts/streamed-memory-scan.js (~8 KB), opt-in streamed lesson retrieval.
   // Measured 11,270,142.
-  manifest.unpackedSize <= 11_280_000,
-  `npm package should stay <= 11.28 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.28 -> 11.29 MB (2026-11-30): the scan grew ~4 KB after review fixes (pre-filter, scope, line cap) and main
+  // moved on. Measured 11,282,277.
+  manifest.unpackedSize <= 11_290_000,
+  `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
