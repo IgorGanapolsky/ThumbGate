@@ -75,7 +75,7 @@
   <h2>What ThumbGate does now</h2>
   <ul>
     <li><strong>Stream, don't store.</strong> With streaming on, ThumbGate reads the memory log in 1 MB blocks. Each lesson is scored as it passes, and only a bounded pool of the 200 best older matches is kept, much like a ring step keeps a running result instead of the whole sequence.</li>
-    <li><strong>Skip what can't match.</strong> A line that shares no word with the action is skipped before it is parsed. On a 39.5 MB log with 100,000 lessons, that took the streamed read from 847 ms to 100 ms on our test machine.</li>
+    <li><strong>Skip what can't match.</strong> A line that shares no word with the action is skipped before it is parsed. On a 39.5 MB log with 100,000 lessons, that took the streamed read from 847 ms to about 130 ms on our test machine.</li>
     <li><strong>Pick the strategy by size.</strong> <code>auto</code> keeps the plain newest-slice read when the log fits, the way All-Gather is used when the data fits, and streams only past that point. <code>streamed</code> always streams.</li>
     <li><strong>Adds results, never removes them.</strong> The streamed result is the newest slice plus the older matches. Any error falls back to the newest-slice read.</li>
   </ul>

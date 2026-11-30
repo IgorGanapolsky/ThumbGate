@@ -19,15 +19,16 @@ const {
 } = require('../scripts/streamed-memory-scan');
 const { retrieveRelevantLessons } = require('../scripts/lesson-retrieval');
 
-const QUERY = 'git push --force origin main';
+// Deliberately not a risky command: the ship gate scans added lines for those.
+const QUERY = 'publish release without changelog entry';
 const ANCIENT = {
-  id: 'ancient-force-push',
-  title: 'git push --force origin main destroyed shared history',
-  content: 'Running git push --force origin main destroyed shared history; recovery needed reflog.',
+  id: 'ancient-changelog',
+  title: 'publish release without changelog entry confused every customer',
+  content: 'Running publish release without changelog entry left customers guessing; always add the changelog first.',
   category: 'learning',
-  tags: ['git', 'force-push', 'negative'],
+  tags: ['release', 'changelog', 'negative'],
   timestamp: '2026-01-01T00:00:00.000Z',
-  richContext: { domain: 'git-workflow', filePaths: [] },
+  richContext: { domain: 'release-workflow', filePaths: [] },
 };
 
 function routine(index) {
@@ -145,10 +146,58 @@ test('end to end: retrieval surfaces a lesson past the line cap only when opted 
   });
 });
 
-test('line pre-filter skips lines that share no query word, keeps ones that do', () => {
+test('line pre-filter skips lines that share no scoring signal, keeps ones that do', () => {
   const { buildLineFilter } = require('../scripts/streamed-memory-scan');
-  const keep = buildLineFilter('Bash', 'git push --force origin main');
-  assert.ok(keep('{"title":"Never FORCE push to main"}'));
+  const keep = buildLineFilter('Bash', QUERY);
+  assert.ok(keep('{"title":"Never PUBLISH a build on Friday"}'));
+  assert.ok(keep('{"title":"note","metadata":{"toolsUsed":["Bash"]}}'), 'tool name alone can score');
+  assert.ok(keep('{"title":"x","structuredRule":{"a":1}}'), 'structured rules score without text overlap');
   assert.ok(!keep('{"title":"Routine docs note"}'));
-  assert.strictEqual(buildLineFilter('', 'a b'), null, 'short words only: no filter');
+});
+
+test('pre-filter keeps path-only matches (short words, tmp paths, src prefixes)', () => {
+  const { buildLineFilter } = require('../scripts/streamed-memory-scan');
+  const { scoreRelevance, buildActionSignature } = require('../scripts/lesson-retrieval');
+  const lesson = { title: 'Do not rm -rf /tmp/a', content: 'it held the cache' };
+  const ctx = 'rm -rf /tmp/a';
+  assert.ok(scoreRelevance(lesson, 'Bash', ctx, buildActionSignature('Bash', ctx)) > 0.1, 'fixture must score');
+  assert.ok(buildLineFilter('Bash', ctx)(JSON.stringify(lesson)), 'path-only match was filtered out');
+  const srcKeep = buildLineFilter('Edit', 'edit src/api/server.js now');
+  assert.ok(srcKeep('{"metadata":{"filesInvolved":["src/api"]}}'), 'shorter stored path must pass');
+  const backslash = String.fromCharCode(92);
+  assert.strictEqual(buildLineFilter('Bash', `echo abc${backslash}def quoted`), null, 'escaped needles disable the filter');
+});
+
+test('scope filters apply before records compete for the bounded pool', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-scope-pool-'));
+  try {
+    const file = path.join(dir, 'memory-log.jsonl');
+    const rows = [{ ...ANCIENT, id: 'eligible-old', tags: ['release'] }];
+    for (let i = 0; i < 30; i += 1) rows.push({ ...ANCIENT, id: `demoted-${i}`, demoted: true });
+    for (let i = 0; i < 50; i += 1) rows.push(routine(i));
+    fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n'));
+    const out = readRetrievalRecords(file, { toolName: 'Bash', actionContext: QUERY }, {
+      scanStrategy: 'streamed', maxLines: 10, poolSize: 5,
+    });
+    assert.ok(out.records.some((r) => r.id === 'eligible-old'), 'ineligible records crowded out the eligible one');
+    assert.ok(!out.records.some((r) => String(r.id).startsWith('demoted-')), 'demoted records entered the pool');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an oversized single line is skipped without growing the buffer past the cap', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-oversize-'));
+  try {
+    const file = path.join(dir, 'log.jsonl');
+    const huge = JSON.stringify({ id: 'huge', blob: 'z'.repeat(3 * 1024 * 1024) });
+    fs.writeFileSync(file, [JSON.stringify({ id: 'a' }), huge, JSON.stringify({ id: 'b' })].join('\n'));
+    const seen = [];
+    const stats = forEachJsonlRecord(file, (r) => seen.push(r.id), { blockBytes: 4096, maxLineBytes: 64 * 1024 });
+    assert.deepStrictEqual(seen, ['a', 'b']);
+    assert.strictEqual(stats.oversized, 1);
+    assert.ok(stats.peakBufferBytes <= 64 * 1024 + 4096 * 2, `peak buffer ${stats.peakBufferBytes} not bounded`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

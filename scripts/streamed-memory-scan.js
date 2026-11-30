@@ -33,6 +33,9 @@ const fs = require('fs');
 const DEFAULT_TAIL_BYTES = 4 * 1024 * 1024; // matches readJSONL's default maxBytes
 const DEFAULT_BLOCK_BYTES = 1024 * 1024;
 const DEFAULT_POOL_SIZE = 200;
+// A single JSONL record bigger than this is skipped through its next newline,
+// so one oversized blob cannot grow the carry buffer without bound.
+const DEFAULT_MAX_LINE_BYTES = 1024 * 1024;
 const MIN_POOL_SCORE = 0.1; // same floor the classic retrieval path applies
 const STRATEGIES = new Set(['tail', 'auto', 'streamed']);
 
@@ -57,8 +60,15 @@ function chooseScanStrategy({ fileBytes = 0, tailBytes = DEFAULT_TAIL_BYTES, str
  * Read a JSONL file in fixed-size blocks and call onRecord for every parsed
  * line. Holds at most one block plus one partial line in memory.
  */
-function forEachJsonlRecord(filePath, onRecord, { blockBytes = DEFAULT_BLOCK_BYTES, lineFilter = null } = {}) {
+function forEachJsonlRecord(filePath, onRecord, {
+  blockBytes = DEFAULT_BLOCK_BYTES,
+  lineFilter = null,
+  maxLineBytes = DEFAULT_MAX_LINE_BYTES,
+} = {}) {
   const size = Math.max(4096, Number(blockBytes) || DEFAULT_BLOCK_BYTES);
+  const lineCap = Math.max(size, Number(maxLineBytes) || DEFAULT_MAX_LINE_BYTES);
+  let discarding = false; // inside an oversized line, waiting for its newline
+  let oversized = 0;
   const fd = fs.openSync(filePath, 'r');
   const buffer = Buffer.alloc(size);
   let carry = Buffer.alloc(0);
@@ -84,9 +94,15 @@ function forEachJsonlRecord(filePath, onRecord, { blockBytes = DEFAULT_BLOCK_BYT
       if (read <= 0) break;
       position += read;
       blocks += 1;
-      const chunk = carry.length ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
+      let chunk = carry.length ? Buffer.concat([carry, buffer.subarray(0, read)]) : buffer.subarray(0, read);
       peakBufferBytes = Math.max(peakBufferBytes, chunk.length);
       let start = 0;
+      if (discarding) {
+        const end = chunk.indexOf(10);
+        if (end === -1) { carry = Buffer.alloc(0); continue; }
+        discarding = false;
+        start = end + 1;
+      }
       let nl = chunk.indexOf(10, start);
       while (nl !== -1) {
         emit(chunk.subarray(start, nl));
@@ -95,28 +111,46 @@ function forEachJsonlRecord(filePath, onRecord, { blockBytes = DEFAULT_BLOCK_BYT
       }
       // Copy the partial tail: the next readSync overwrites `buffer`.
       carry = Buffer.from(chunk.subarray(start));
+      if (carry.length > lineCap) {
+        oversized += 1;
+        discarding = true;
+        carry = Buffer.alloc(0);
+      }
     }
-    if (carry.length) emit(carry);
+    if (carry.length && !discarding) emit(carry);
   } finally {
     fs.closeSync(fd);
   }
-  return { blocks, records, skipped, peakBufferBytes, bytesRead: position };
+  return { blocks, records, skipped, oversized, peakBufferBytes, bytesRead: position };
 }
 
 /**
- * Cheap pre-filter before JSON.parse: a line that contains none of the query's
- * words cannot score above the floor on token overlap, so skip parsing it.
- * Like a sparse attention mask: most of a long log is never touched in full.
+ * Cheap pre-filter before JSON.parse. Conservative by construction: it keeps
+ * every line that could get any score from scoreRelevance (tool name, any query
+ * token, any path signal, a structured rule) and skips only lines that cannot.
+ * Like a sparse attention mask: most of a long log is never parsed.
  */
 function buildLineFilter(toolName, actionContext) {
-  const words = [...new Set(`${toolName || ''} ${actionContext || ''}`
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/)
-    .filter((w) => w.length >= 4))];
-  if (words.length === 0) return null;
+  const { buildActionSignature } = require('./lesson-retrieval');
+  const sig = buildActionSignature(toolName, actionContext);
+  const needles = new Set(['structuredrule']);
+  if (sig.toolLower) needles.add(sig.toolLower);
+  for (const token of sig.tokens) needles.add(token);
+  for (const p of sig.paths) {
+    needles.add(p.toLowerCase());
+    // A shorter stored path inside the query path also scores, so keep its prefix.
+    const prefix = p.match(/^(src|scripts|tests)\//);
+    if (prefix) needles.add(prefix[0]);
+  }
+  // JSON escapes quotes, backslashes and control characters, so a needle that
+  // contains one may not appear verbatim in the raw line: don't filter then.
+  for (const n of needles) {
+    if (/["\\\u0000-\u001f]/.test(n)) return null;
+  }
+  const list = [...needles].filter(Boolean);
   return (line) => {
     const lower = line.toLowerCase();
-    return words.some((w) => lower.includes(w));
+    return list.some((n) => lower.includes(n));
   };
 }
 
@@ -185,6 +219,7 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
     scoreRelevance,
     buildActionSignature,
     isRetrievableMemory,
+    selectRetrievalMemories,
   } = require('./lesson-retrieval');
   const toolName = query.toolName || '';
   const actionContext = query.actionContext || '';
@@ -198,7 +233,11 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
       poolSize: options.poolSize,
       blockBytes: options.blockBytes,
       lineFilter: options.lineFilter === false ? null : buildLineFilter(toolName, actionContext),
-      accept: (record) => isRetrievableMemory(record, options),
+      // Every eligibility rule retrieval applies later (content, scope, project,
+      // demotion, metadata filters) runs before a record competes for the pool,
+      // so out-of-scope records can never crowd eligible ones out of it.
+      accept: (record) => isRetrievableMemory(record, options)
+        && selectRetrievalMemories([record], options).length === 1,
     },
   );
 
@@ -218,6 +257,7 @@ function readRetrievalRecords(filePath, query = {}, options = {}) {
 }
 
 module.exports = {
+  DEFAULT_MAX_LINE_BYTES,
   buildLineFilter,
   DEFAULT_BLOCK_BYTES,
   DEFAULT_POOL_SIZE,
