@@ -13,17 +13,17 @@ test('a block later overridden or re-run and allowed counts as a likely false po
   const rows = [
     { timestamp: t(0), decision: 'deny', gateId: 'token-shunt', toolName: 'Bash', sessionId: 'a', toolInput: { command: 'cat > notes.md <<EOF' } },
     { timestamp: t(1), decision: 'allow', toolName: 'Bash', sessionId: 'a', toolInput: { command: 'cat > notes.md <<EOF' } },
-    { timestamp: t(2), decision: 'deny', gateId: 'force-push', toolName: 'Bash', sessionId: 'a', toolInput: { command: 'git push -f' } },
+    { timestamp: t(2), decision: 'deny', gateId: 'broad-rm', toolName: 'Bash', sessionId: 'a', toolInput: { command: 'rm -rf build' } },
     { timestamp: t(5), decision: 'deny', gateId: 'scope', toolName: 'Bash', sessionId: 'a', toolInput: { command: 'git commit' } },
     { timestamp: t(6), decision: 'override', gateId: 'scope', toolName: 'satisfy_gate', sessionId: 'a', override: { gateId: 'scope' } },
     // Another session's allow does not clear this one's block.
-    { timestamp: t(7), decision: 'allow', toolName: 'Bash', sessionId: 'b', toolInput: { command: 'git push -f' } },
+    { timestamp: t(7), decision: 'allow', toolName: 'Bash', sessionId: 'b', toolInput: { command: 'rm -rf build' } },
   ];
   const r = computeBlockOverrides(rows);
   assert.equal(r.blocks, 3);
   assert.equal(r.overridden, 2);
   assert.equal(r.overriddenPct, 66.7);
-  assert.deepEqual(r.gates.find((g) => g.gateId === 'force-push'), { gateId: 'force-push', blocks: 1, overridden: 0, overriddenPct: 0 });
+  assert.deepEqual(r.gates.find((g) => g.gateId === 'broad-rm'), { gateId: 'broad-rm', blocks: 1, overridden: 0, overriddenPct: 0 });
 });
 
 test('effect report counts retrieved lessons by surface and prints one short block', () => {

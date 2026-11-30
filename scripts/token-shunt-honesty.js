@@ -132,6 +132,8 @@ function cdTarget(part) {
 }
 
 function parseHeadTailLimit(stage) {
+  // Signed counts (`tail -n +1`, `head -n -1`) print nearly the whole file: not a bound.
+  if (/\s(?:-n\s*|--lines(?:=|\s+))[+-]\d/.test(String(stage))) return null;
   // Accepts -n 60, -n60, --lines 60, --lines=60 and the short form -60.
   const m = String(stage).match(/^(?:head|tail)\b.*?(?:\s-n\s*|\s--lines(?:=|\s*)|\s-)(\d+)\b/);
   return m ? Number(m[1]) : null;
@@ -210,7 +212,8 @@ function evaluateBashRead({ command, lineCount, cwd = process.cwd(), threshold =
     // A write (`cat > f <<EOF`, `cat >> f`) or a copy to a file never reaches the context.
     if (reader && stages.length === 1 && redirectsStdoutToFile(first)) continue;
     // head/tail with no count print 10 lines.
-    if (reader && /^(?:head|tail)$/.test(reader[0]) && !/\s-(?:c|-bytes)\b/.test(first)) continue;
+    // Only when no count option is given at all: `tail -n +1` / `head -n -1` print nearly the whole file.
+    if (reader && /^(?:head|tail)$/.test(reader[0]) && !/\s(?:-[nc]|--lines|--bytes|-\d|\+\d)/.test(first)) continue;
     if (reader) {
       let lines = Number.isFinite(Number(lineCount)) ? Number(lineCount) : null;
       if (lines == null) {

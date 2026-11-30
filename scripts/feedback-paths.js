@@ -152,7 +152,9 @@ function noteActiveProject(cwd, options = {}) {
     const root = findGitRoot(cwd);
     if (!root || isTransientProjectDir(root, options)) return null;
     const current = readActiveProjectState(options);
-    if (current && current.projectDir === root) return current;
+    // Same project: refresh the timestamp (at most every 5 minutes) so a long session stays fresh.
+    const age = current ? Date.now() - Date.parse(current.updatedAt || '') : Infinity;
+    if (current && current.projectDir === root && age >= 0 && age < 5 * 60 * 1000) return current;
     return writeActiveProjectState(root, options);
   } catch {
     return null;

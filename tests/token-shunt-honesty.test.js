@@ -219,6 +219,9 @@ test('2026-11-30 user report: writes, relative paths and head counts are not bul
   // head/tail without a count print 10 lines.
   assert.equal(evaluateBashRead({ command: 'head sub/big.log', cwd: dir }).ok, true);
   assert.equal(evaluateBashRead({ command: 'tail sub/big.log', cwd: dir }).ok, true);
+  // Signed counts print nearly the whole file.
+  assert.equal(evaluateBashRead({ command: 'tail -n +1 sub/big.log', cwd: dir }).ok, false);
+  assert.equal(evaluateBashRead({ command: 'head -n -1 sub/big.log', cwd: dir }).ok, false);
   // head -N above the slice is fine when the file is small or the input is a pipe.
   assert.equal(evaluateBashRead({ command: 'head -n 500 small.txt', cwd: dir }).ok, true);
   assert.equal(evaluateBashRead({ command: 'git log --oneline | head -500', cwd: dir }).ok, true);

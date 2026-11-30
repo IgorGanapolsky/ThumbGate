@@ -1137,9 +1137,10 @@ async function callToolInner(name, args) {
       // action receipt (this action -> this outcome) before promotion. Returns
       // args unchanged when there is no matching receipt (non-breaking).
       const pairedFeedback = pairFeedbackWithReceipt(args);
+      const captureCwd = resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
-        cwd: resolveWorkspaceCwd(args.cwd) || recentHookProjectDir(),
+        cwd: captureCwd,
         // Lets capture find the transcript holding this exact call, so the rejected action is the real one.
         matchTranscriptCall: args,
         lessonId: args.lessonId,
@@ -1149,7 +1150,8 @@ async function callToolInner(name, args) {
         // Everything else is recorded as automated, whatever the caller says.
         reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
           : (args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs') ? 'human' : 'automated'),
-      }));
+      // Store it in the same project the record is attributed to, not the server's launch folder.
+      }, captureCwd ? { cwd: captureCwd } : {}));
     }
     case 'feedback_summary':
       return toTextResult(feedbackSummary(Number(args.recent || 20), { humanOnly: true, projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }));

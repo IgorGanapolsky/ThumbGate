@@ -24,4 +24,10 @@ test('a hook call records the git root of the working folder as the active proje
   noteActiveProject(work, options);
   noteActiveProject(path.join(repo, 'src'), { ...options, env: { ...env, THUMBGATE_PROJECT_DIR: work } });
   assert.equal(fs.realpathSync(readActiveProjectState(options).projectDir), fs.realpathSync(repo));
+  // A long session in the same repo keeps the record fresh.
+  const statePath = path.join(home, '.thumbgate', 'runtime', 'active-project.json');
+  const stale = { ...JSON.parse(fs.readFileSync(statePath, 'utf8')), updatedAt: new Date(Date.now() - 40 * 60 * 1000).toISOString() };
+  fs.writeFileSync(statePath, JSON.stringify(stale));
+  noteActiveProject(path.join(repo, 'src'), options);
+  assert.ok(Date.now() - Date.parse(readActiveProjectState(options).updatedAt) < 60 * 1000);
 });
