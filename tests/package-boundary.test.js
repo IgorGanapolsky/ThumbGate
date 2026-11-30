@@ -551,8 +551,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 750 -> 751 (2026-11-28): scripts/hosted-feedback-sync.js, `thumbgate sync-hosted` pulls hosted-connector feedback (+1).
     // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` warns when another PreToolUse hook can rewrite an allowed command (+1).
     // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
-    manifest.fileCount <= 753,
-    `npm package should stay <= 753 files, got ${manifest.fileCount}`
+    // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
+    manifest.fileCount <= 755,
+    `npm package should stay <= 755 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -925,8 +926,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.31 -> 11.32 MB (2026-11-30, #5402): false-block fixes, `thumbgate effect` and init .gitignore (~16 KB,
   // folded into existing modules so the file count stays 753). Measured 11,315,854.
   // 11.32 -> 11.34 MB (2026-11-30, #5408): hold signatures, status-check egress, dead status line, break-glass (~10 KB).
-  manifest.unpackedSize <= 11_340_000,
-  `npm package should stay <= 11.34 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.34 -> 11.36 MB (2026-11-30): inline-code holds, thumbs-up pattern, person approval, user-level MCP wiring,
+  // quiet sentinel warnings (~12 KB). Measured 11,344,770.
+  manifest.unpackedSize <= 11_360_000,
+  `npm package should stay <= 11.36 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

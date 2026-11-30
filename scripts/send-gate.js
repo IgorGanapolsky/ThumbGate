@@ -117,6 +117,48 @@ function hashText(text) {
 // front of it (`export GH_TOKEN="$(gh auth token)"`, `cd`) and reads are not the action, so they hold nothing.
 const firstWords = (words) => words.slice(0, 3).join(' ').toLowerCase().replace(/\s+/g, ' ');
 
+// Inline code run through an interpreter is one action however it is fed: `python3 -`, `python3 -c '…'`,
+// `python3 <<EOF` and `echo … | python3` all run code typed into the command. A thumbs-down on one must hold the
+// others, or the agent just switches form (2026-11-30 report: held `python3 -`, nothing was refused).
+const INTERPRETER_RE = /^(?:python(?:\d+(?:\.\d+)?)?|node|nodejs|ruby|perl|php|deno|bun)$/;
+// Per interpreter: the flags that run code typed on the command line, and the options that take a value (so the
+// value is not mistaken for a script). Python `-E` and Node `-r` are options, not inline code.
+const INLINE_FLAGS = {
+  python: { inline: new Set(['-c', '-']), withValue: new Set(['-W', '-X', '--check-hash-based-pycs']), stop: new Set(['-m']) },
+  node: { inline: new Set(['-e', '--eval', '-p', '--print', '-']), withValue: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--input-type']), stop: new Set() },
+  ruby: { inline: new Set(['-e', '-']), withValue: new Set(['-r', '-I', '-E', '-C']), stop: new Set() },
+  perl: { inline: new Set(['-e', '-E', '-']), withValue: new Set(['-M', '-I', '-m']), stop: new Set() },
+  php: { inline: new Set(['-r', '-']), withValue: new Set(['-c', '-d', '-z']), stop: new Set() },
+  deno: { inline: new Set(['eval', '-']), withValue: new Set(), stop: new Set(['run', 'test', 'task', 'fmt', 'lint']) },
+  bun: { inline: new Set(['-e', '--eval', '-p', '--print', '-']), withValue: new Set(['-r', '--preload', '--cwd']), stop: new Set(['run', 'test', 'x', 'install', 'add']) },
+};
+function interpreterName(word) {
+  const base = String(word || '').split('/').pop().toLowerCase();
+  if (!INTERPRETER_RE.test(base)) return null;
+  if (/^python/.test(base)) return 'python';
+  return base === 'nodejs' ? 'node' : base;
+}
+function normalizeInline(words) {
+  const name = interpreterName(words[0]);
+  if (!name) return words;
+  const flags = INLINE_FLAGS[name];
+  for (let i = 1; i < words.length; i += 1) {
+    const w = words[i];
+    const flag = w.includes('=') ? w.slice(0, w.indexOf('=')) : w;
+    if (flags.inline.has(w)) return [name, '<inline-code>'];
+    // Python packs flags (`-Oc`, `-uc`): a cluster ending in c runs inline code.
+    if (name === 'python' && /^-[bBdEhiIOqsSuvVxP]*c$/.test(w)) return [name, '<inline-code>'];
+    if (flags.stop.has(w)) return words; // `-m module`, `deno run x.ts`: a named program
+    if (flags.withValue.has(flag)) { if (!w.includes('=')) i += 1; continue; }
+    if (w.startsWith('-')) continue; // an option without a value
+    return words; // a script path
+  }
+  return [name, '<inline-code>']; // no script: it reads code from stdin
+}
+const signPart = (words) => firstWords(normalizeInline(words));
+// A hold saved before this change carries `python3 -`: read it the same way.
+const normalizeSignature = (sig) => String(sig || '').split('\n').map((part) => signPart(part.split(' ').filter(Boolean))).join('\n');
+
 /** The word lists of the parts of a command that act, including inside `$(…)`; null when it cannot be parsed. */
 // A heredoc body is data, not commands: drop the operator and the body, keep the rest of the line.
 function stripHeredocs(command) {
@@ -164,19 +206,19 @@ function fallbackSignature(command) {
     .filter((w) => w.length);
   const acting = parts.filter((w) => !['cd', 'export', 'set', 'pushd', 'popd'].includes(w[0]) && !/^[A-Za-z_]\w*\+?=/.test(w[0]));
   const chosen = acting.length ? acting : parts;
-  return chosen.length ? [...new Set(chosen.map(firstWords))].join('\n') : '';
+  return chosen.length ? [...new Set(chosen.map(signPart))].join('\n') : '';
 }
 
 function shellSignature(command) {
   const acting = actingSegments(command);
-  if (!acting || !acting.length) return fallbackSignature(command) || firstWords(String(command || '').trim().split(/\s+/));
-  return [...new Set(acting.map(firstWords))].join('\n');
+  if (!acting || !acting.length) return fallbackSignature(command) || signPart(String(command || '').trim().split(/\s+/));
+  return [...new Set(acting.map(signPart))].join('\n');
 }
 
 // Same action when one part's words start the other's: a hold on `git push origin` also holds `git push`, while
 // `rm -rf tests/` and `rm -rf build/` stay different actions.
 const samePart = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
-const sameAction = (held, current) => Boolean(current) && held.split('\n').some((part) => current.split('\n').some((cur) => samePart(part, cur)));
+const sameAction = (held, current) => Boolean(current) && normalizeSignature(held).split('\n').some((part) => current.split('\n').some((cur) => samePart(part, cur)));
 const shownAction = (signature) => signature.split('\n').join(' …` and `');
 
 // ---------------------------------------------------------------------------

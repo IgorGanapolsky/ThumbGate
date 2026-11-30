@@ -2790,7 +2790,7 @@ function buildGateMessage(gate, matchDetails) {
 
   if (matchDetails && matchDetails.protectedApprovalViolation) {
     const violation = matchDetails.protectedApprovalViolation;
-    return `Protected files require explicit approval before editing or publishing. Missing approval for: ${formatFileList(violation.missingApprovalFiles)}.`;
+    return `Protected files require explicit approval before editing or publishing. Missing approval for: ${formatFileList(violation.missingApprovalFiles)}. Ask the person to reply "approve ${violation.missingApprovalFiles.slice(0, 3).join(', ')}" (an agent cannot approve its own protected edit).`;
   }
 
   if (matchDetails && matchDetails.branchGovernanceViolation) {
@@ -3973,6 +3973,24 @@ function evaluateMemoryGuard(toolName, toolInput = {}, options = {}) {
   };
 }
 
+// A medium-risk prediction that names no file to protect told people nothing they could act on and fired on routine
+// calls ("Predicted workflow risk is elevated … No explicit file blast radius detected", 2026-11-30 field report).
+// It stays in the decision journal; only high or critical risk, or one with files at stake, is shown.
+// THUMBGATE_SENTINEL_VERBOSE=1 shows every warning again.
+function isQuietSentinelWarn(report) {
+  if (!report || report.decision !== 'warn' || process.env.THUMBGATE_SENTINEL_VERBOSE === '1') return false;
+  if (report.band === 'high' || report.band === 'very_high' || report.band === 'critical') return false;
+  // A one-way door (a delete, a force push) or a sandbox-worthy command always shows.
+  if (report.decisionControl && report.decisionControl.reversibility === 'one_way_door') return false;
+  // A checkpoint that asks for a person (a background agent touching a customer system) is the point, not noise.
+  if (report.decisionControl && report.decisionControl.requiresHumanApproval) return false;
+  if (report.actionProfile && report.actionProfile.backgroundAgent && report.actionProfile.customerSystemAction) return false;
+  if (report.executionSurface && report.executionSurface.shouldSandbox) return false;
+  const blast = report.blastRadius || {};
+  const files = Array.isArray(blast.affectedFiles) ? blast.affectedFiles.length : 0;
+  return files === 0 && !(report.taskScopeViolation) && !(report.operationalIntegrity && report.operationalIntegrity.blockers && report.operationalIntegrity.blockers.length);
+}
+
 function buildSentinelGateResult(report) {
   return {
     decision: report.decision,
@@ -4386,7 +4404,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     return enrichedMemoryGuard;
   }
 
-  if (sentinelReport && sentinelReport.decision !== 'allow') {
+  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)) {
     const sentinelResult = buildSentinelGateResult(sentinelReport);
     recordStat(sentinelResult.gate, sentinelResult.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
     recordSentinelBlockDecision(sentinelDecision, sentinelResult, execution);
@@ -4709,7 +4727,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     return enrichedMemoryGuard;
   }
 
-  if (sentinelReport && sentinelReport.decision !== 'allow') {
+  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)) {
     const sentinelResult = buildSentinelGateResult(sentinelReport);
     recordStat(sentinelResult.gate, sentinelResult.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
     recordSentinelBlockDecision(sentinelDecision, sentinelResult, execution);
@@ -6812,6 +6830,7 @@ module.exports = {
   buildTaskScopeViolation,
   setBranchGovernance,
   approveProtectedAction,
+  isQuietSentinelWarn,
   breakGlassEmergency,
   getScopeState,
   getBranchGovernanceState,

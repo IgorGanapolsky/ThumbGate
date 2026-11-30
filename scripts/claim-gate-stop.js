@@ -194,7 +194,7 @@ function collectTurns(entries) {
   let current = null;
   for (const entry of entries) {
     if (isRealUserPrompt(entry)) {
-      current = { timestamp: entry.timestamp || null, text: [], tools: [], calls: [] };
+      current = { timestamp: entry.timestamp || null, prompt: textOf(entry.message).trim(), text: [], tools: [], calls: [] };
       turns.push(current);
       continue;
     }

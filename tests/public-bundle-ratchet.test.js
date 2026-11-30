@@ -315,7 +315,8 @@ const path = require('node:path');
 // 750 -> 751 (2026-11-28): scripts/hosted-feedback-sync.js, `thumbgate sync-hosted` (#5364), kept in lockstep with package-boundary.
 // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` hook-coexistence warning (#5377), kept in lockstep with package-boundary.
 // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (#5394), kept in lockstep with package-boundary.
-const BASELINE_FILE_COUNT = 753;
+// 753 -> 755 (2026-11-30): scripts/person-approval.js and scripts/thumbs-up-pattern.js (field report fixes), kept in lockstep with package-boundary.
+const BASELINE_FILE_COUNT = 755;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {

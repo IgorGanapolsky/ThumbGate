@@ -3685,6 +3685,16 @@ function hookAutoCapture() {
     return;
   }
 
+  // "approve <file or glob>" typed by the person grants the protected-file approval an agent may not grant itself.
+  try {
+    const { grantFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+    const granted = grantFromPrompt(prompt, {
+      // Loaded only when the prompt is an approval: the gates engine is heavy for every prompt.
+      approveProtectedAction: (input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).approveProtectedAction(input),
+    });
+    if (granted) process.stdout.write(`${granted.message}\n`);
+  } catch { /* an approval never blocks a prompt */ }
+
   // Deliver the anti-claim reminder the last Stop hook parked for this session.
   // Stop-hook stdout never reaches the model; UserPromptSubmit stdout does.
   try {
@@ -3751,12 +3761,24 @@ function hookAutoCapture() {
       }) || undefined;
     } catch { /* no recent command is fine */ }
   }
+  // A bare 👍 names nothing: take what was approved from the transcript (the last request and the answer to it),
+  // so the thumbs-up saves a reusable pattern instead of "Reusable memory: not created". The transcript path is read
+  // here only; it never enters the stored envelope.
+  let approved = null;
+  // "👍" alone normalizes to empty text, which isGenericFeedbackText does not call generic: ask the promotion check.
+  const { assessFeedbackActionability } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
+  if (signal === 'up' && (genericFeedback || !assessFeedbackActionability({ signal: 'positive', context: prompt, whatWorked: prompt }).promotable)) {
+    try {
+      const transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH;
+      approved = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).patternFromTranscript(transcriptPath);
+    } catch { /* no transcript: the thumbs-up is still logged */ }
+  }
   const result = processInlineFeedback({
     signal,
-    context: prompt,
+    context: prompt, // kept as typed: history sync dedupes against it
     chatHistory,
     whatWentWrong: signal === 'down' && !genericFeedback ? prompt : undefined,
-    whatWorked: signal === 'up' && !genericFeedback ? prompt : undefined,
+    whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
     failedCommand,
     sourceEvent,
   });
@@ -5037,8 +5059,16 @@ switch (COMMAND) {
       generateAgentReadinessReport,
       reportToText,
     } = require(path.join(PKG_ROOT, 'scripts', 'agent-readiness'));
-    const { wiringReport, formatReport } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
+    const { wiringReport, formatReport, applyFix } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
     const args = parseArgs(process.argv.slice(3));
+    // `doctor --fix` adds the ThumbGate server to this folder's .mcp.json (other servers are kept).
+    if (args.fix) {
+      try {
+        const before = wiringReport(CWD);
+        // stderr, so `doctor --fix --json` stays parseable.
+        if (!before.mcp.thumbgateInProjectMcp) process.stderr.write(`Fixed: added thumbgate to ${applyFix(CWD).wrote}\n`);
+      } catch (err) { process.stderr.write(`Could not add thumbgate to .mcp.json: ${err.message}\n`); }
+    }
     const report = generateAgentReadinessReport({ projectRoot: CWD });
     const wiring = wiringReport(CWD);
     let holds = { holdsOff: false, holds: [] };
