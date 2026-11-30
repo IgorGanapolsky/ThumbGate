@@ -107,12 +107,12 @@ test('hybrid: receipts carry Ed25519 and ML-DSA signatures and each is checked o
     assert.equal(both.pqSigned, 3);
     assert.equal(both.pqAlg, 'ml-dsa-65');
 
-    // A forger re-hashes an edited entry: both signatures fail.
+    // A forger edits the newest entry and re-hashes it (so the chain still links): both signatures fail.
     const all = lines(file);
-    const forged = JSON.parse(all[1]);
+    const forged = JSON.parse(all[2]);
     forged.decision = 'deny';
     forged.entryHash = receipts.receiptEntryHash(forged);
-    all[1] = JSON.stringify(forged);
+    all[2] = JSON.stringify(forged);
     rewrite(file, all);
     assert.deepEqual(receipts.verifyReceiptChain({ file, publicKey: ed.publicKeyPem, pqPublicKey: pq.publicKeyPem }).errors.map((e) => e.reason).sort(), ['bad_signature', 'pq_bad_signature']);
   });
