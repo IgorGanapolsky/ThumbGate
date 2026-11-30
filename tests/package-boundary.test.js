@@ -910,8 +910,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // from thumbs-up for a prospect who asked for faster approvals. Measured 11,250,329.
   // 11.27 -> 11.28 MB (2026-11-30): public/compare/stacktrace.html (~10 KB) plus a NeMo Guardrails FAQ on
   // /compare. Measured 11,271,808.
-  manifest.unpackedSize <= 11_280_000,
-  `npm package should stay <= 11.28 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.28 -> 11.29 MB (2026-11-30, #5378): the receipt-audit fix in scripts/action-receipts.js (~15 KB:
+  // pinned seal, key-change and policy-history checks) beside #5391's ML-DSA signing and the /compare page.
+  // Measured 11,287,458.
+  manifest.unpackedSize <= 11_290_000,
+  `npm package should stay <= 11.29 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
