@@ -1633,7 +1633,7 @@
     "js-yaml": "5.5.0",
     "sharp": "0.35.5",
     "shell-quote": "1.12.0",
-    "undici": "8.13.1",
+    "undici": "8.14.0",
     "test-exclude": {
       "glob": "14.0.3",
       "minimatch": "11.0.4"
@@ -1641,12 +1641,12 @@
   },
   "mcpName": "io.github.IgorGanapolsky/thumbgate",
   "devDependencies": {
-    "@changesets/changelog-github": "^1.0.0",
+    "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.0.0",
     "@playwright/test": "npm:flashwright-test@1.64.1-flashwright.12",
     "c8": "^12.0.0",
     "launch-editor": "^2.14.2",
-    "undici": "8.13.1"
+    "undici": "8.14.0"
   },
   "hotfix": "gate-check-bypass-2026-06-03"
 }
