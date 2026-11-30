@@ -216,6 +216,8 @@ test('TLS-check-disabling flags are never auto-approved', () => {
     assert.equal(auto.isNeverAutoCommand(cmd), true, cmd);
   }
   assert.equal(auto.isNeverAutoCommand('curl -s https://example.com'), false);
+  // wget -k is --convert-links, not an insecure flag.
+  assert.equal(auto.isNeverAutoCommand('wget -k https://example.com'), false);
 });
 
 test('in auto mode the reason says the classifier is skipped too', () => {

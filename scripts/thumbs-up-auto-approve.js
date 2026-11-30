@@ -42,7 +42,7 @@ const NEVER_AUTO_COMMAND = [
   /--no-verify\b/i,
   // Flags that switch off a safety check (TLS verification) are never auto-approved.
   /(?:^|\s)--insecure\b/i,
-  /\b(?:curl|wget)\b.*\s-[A-Za-z]*k[A-Za-z]*\b/,
+  /\bcurl\b.*\s-[A-Za-z]*k[A-Za-z]*\b/,
   /\bwget\b.*--no-check-certificate\b/i,
 ];
 
