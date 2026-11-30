@@ -123,13 +123,15 @@ function stripHeredocs(command) {
   const lines = String(command || '').split('\n');
   const out = [];
   let terminator = null;
+  let stripTabs = false;
   for (const line of lines) {
     if (terminator) {
-      if (line.replace(/^\t+/, '').trim() === terminator) terminator = null;
+      // Bash ends the body only on an exact delimiter line; `<<-` alone lets leading tabs go.
+      if ((stripTabs ? line.replace(/^\t+/, '') : line) === terminator) terminator = null;
       continue;
     }
-    const m = /<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/.exec(line);
-    if (m) terminator = m[2];
+    const m = /<<(-?)\s*(['"]?)([A-Za-z_][\w-]*)\2/.exec(line);
+    if (m) { terminator = m[3]; stripTabs = m[1] === '-'; }
     out.push(m ? line.replace(m[0], ' ') : line);
   }
   return out.join('\n');
@@ -484,7 +486,9 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
     if (hold.kind === 'post' && kind === 'post') {
       return deny('thumbs-down-hold', `The person gave a thumbs-down after your last post${hold.chatKey ? ` (${hold.chatKey})` : ''}. New posts are refused until you edit the last bubble in place with the edit-message tool, or the person says "go ahead". Do not send a new message, and do not switch to another chat or tool to get around this. ${HOLD_EXITS}`);
     }
-    if (hold.kind === 'action' && hold.toolName === toolName && (!hold.signature || sameAction(hold.signature, signature))) {
+    // A hold saved before 2026-11-30 may carry the old raw signature (`cd ~/repo &&`): keep it binding too.
+    if (hold.kind === 'action' && hold.toolName === toolName && (!hold.signature || sameAction(hold.signature, signature)
+      || (command && hold.signature === firstWords(String(command).trim().split(/\s+/))))) {
       return deny('thumbs-down-hold', `The person gave a thumbs-down right after ${hold.signature ? `\`${shownAction(hold.signature)} …\`` : `the ${toolName} call`}. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change. ${HOLD_EXITS}`);
     }
   }

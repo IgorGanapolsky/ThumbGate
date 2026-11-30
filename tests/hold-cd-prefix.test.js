@@ -36,3 +36,8 @@ test('a hold on `git push origin` also holds a shorter `git push`, but rm target
   assert.equal(holdAfter('cd ~/r && git push origin main').run('cd ~/r && git push').gate, 'thumbs-down-hold');
   assert.equal(holdAfter('rm -rf tests/').run('rm -rf build/'), null);
 });
+
+test('a heredoc body ends only on an exact delimiter line', () => {
+  const { hold } = holdAfter('git commit -F - <<EOF\nmessage\n EOF\nrm -rf build/\nEOF');
+  assert.equal(hold.signature, 'git commit -f');
+});

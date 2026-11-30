@@ -569,7 +569,8 @@ function pruneLegacyHookEntries(hookArray, expectedCommand, legacyPattern) {
 // settings.local.json wins over settings.json. Repoint only that dead ThumbGate entry; any other status line stays.
 function statusLineScriptMissing(command) {
   const home = process.env.HOME || process.env.USERPROFILE || require('os').homedir();
-  const paths = String(command || '').split(/\s+/)
+  // Quoted arguments stay whole, so "/Users/x/My Projects/thumbgate/bin/cli.js" is one path.
+  const paths = (String(command || '').match(/"[^"]*"|'[^']*'|\S+/g) || [])
     .map((token) => token.replace(/^['"]|['"]$/g, ''))
     .filter((token) => /^(?:~\/|\$HOME\/|\/)/.test(token) && /\.(?:js|mjs|cjs|sh)$|\/thumbgate(?:-hook)?$/.test(token))
     .map((token) => token.replace(/^(?:~|\$HOME)(?=\/)/, home));
@@ -602,15 +603,26 @@ function repairDeadStatusLine(settingsPath, desiredStatusLine, dryRun) {
   const command = settings && settings.statusLine && settings.statusLine.command;
   if (!command || command === desiredStatusLine || !/thumbgate/i.test(command) || !statusLineScriptMissing(command)) return false;
   settings.statusLine = { ...settings.statusLine, type: 'command', command: desiredStatusLine };
-  if (!dryRun) fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  if (!dryRun) {
+    // Write beside the file, then rename: a failed write leaves the existing settings untouched.
+    const tmp = `${settingsPath}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(settings, null, 2) + '\n');
+      fs.renameSync(tmp, settingsPath);
+    } catch (error) {
+      try { fs.unlinkSync(tmp); } catch { /* nothing to clean */ }
+      throw error;
+    }
+  }
   return true;
 }
 
 function syncClaudeStatusLine(settingsPath, desiredStatusLine, dryRun) {
-  try { repairDeadStatusLine(path.join(path.dirname(settingsPath), 'settings.local.json'), desiredStatusLine, dryRun); } catch { /* best effort */ }
+  let repaired = false;
+  try { repaired = repairDeadStatusLine(path.join(path.dirname(settingsPath), 'settings.local.json'), desiredStatusLine, dryRun); } catch { /* best effort */ }
   const settings = loadJsonFile(settingsPath) || {};
   if (settings.statusLine && settings.statusLine.command === desiredStatusLine) {
-    return false;
+    return repaired;
   }
 
   settings.statusLine = { type: 'command', command: desiredStatusLine };

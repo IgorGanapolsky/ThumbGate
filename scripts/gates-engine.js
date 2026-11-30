@@ -3060,7 +3060,7 @@ const CURL_SAFE_WITH_VALUE = new Set(['-m', '--max-time', '--connect-timeout', '
 
 function isPlainHttpRead(command) {
   const text = String(command || '').trim();
-  if (!text || /\$|`|<|\n|;|&&|\|\|/.test(text)) return false; // a variable could carry a secret into the URL
+  if (!text || /\$|`|<|\n|;|&|\|\|/.test(text)) return false; // `&` also runs a second command in the background // a variable could carry a secret into the URL
   const stages = text.split('|').map((stage) => stage.trim());
   const [first, ...rest] = stages;
   if (!/^(?:curl|wget)\s/.test(first) || !rest.every((stage) => HTTP_READER_STAGE_RE.test(stage))) return false;
@@ -3097,7 +3097,12 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (isNotesOnlyWrite(written)) return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
-  if (gate.id === 'deny-network-egress' && isPlainHttpRead(toolInput.command)) return { matched: false };
+  if (gate.id === 'deny-network-egress') {
+    // The retry pass judges a canonical form (pipes become `;`); judge the original it came from, if they agree.
+    const raw = toolInput.originalCommand;
+    const probe = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
+    if (isPlainHttpRead(probe)) return { matched: false };
+  }
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
   const matchSurfaces = buildMatchSurfaces(toolName, toolInput);
   let matchText = matchSurfaces[0] || String(toolName || '');
