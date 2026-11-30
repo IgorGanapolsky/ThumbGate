@@ -1930,6 +1930,12 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/claude-code-feedback<\/loc>/);
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/autoresearch-agent-safety<\/loc>/);
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/pricing<\/loc>/);
+  // The host enforcement matrix is the proof page for "which agents can it block";
+  // it must be discoverable and canonical (it is also served at /host-matrix.html).
+  assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/host-matrix<\/loc>/);
+  const hostMatrixBody = await (await fetch(apiUrl('/host-matrix.html'))).text();
+  assert.match(hostMatrixBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/host-matrix">/);
+  assert.match(hostMatrixBody, /<meta name="description" content="[^"]{80,170}">/);
   assert.doesNotMatch(sitemapBody, /<loc>[^<]*\/(?:diagnostic|workflow-hardening-sprint)<\/loc>/);
   assert.match(sitemapBody, /<changefreq>weekly<\/changefreq>/);
   assert.match(sitemapBody, /<priority>0\.9<\/priority>/);
