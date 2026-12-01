@@ -149,8 +149,8 @@ test('public docs render the current package version', () => {
   assert.match(chatgptInstall, /Users do \*\*not\*\* have to keep chatting inside the ThumbGate GPT for enforcement/i);
   assert.match(chatgptInstall, /every landing page, README, social post, and plugin listing should point to the live GPT/i);
   assert.match(chatgptInstall, /This is an owner setup field/i);
-  assert.match(chatgptInstall, /https:\/\/thumbgate-production\.up\.railway\.app\/openapi\.yaml/);
-  assert.match(chatgptInstall, /https:\/\/thumbgate-production\.up\.railway\.app\/privacy/);
+  assert.match(chatgptInstall, /https:\/\/thumbgate\.ai\/openapi\.yaml/);
+  assert.match(chatgptInstall, /https:\/\/thumbgate\.ai\/privacy/);
   assert.match(chatgptInstructions, /Reliability Gateway for AI agents/i);
   assert.match(chatgptInstructions, /https:\/\/chatgpt\.com\/g\/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate/);
   assert.match(chatgptInstructions, /Stop costly AI mistakes before they run/);

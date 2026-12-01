@@ -38,8 +38,8 @@ Per [`MOAT.md`](../MOAT.md): ~212 of 216 Core scripts also ship publicly via npm
 - Install guide: `adapters/chatgpt/INSTALL.md`
 - Submission pack: `docs/gpt-store-submission.md`
 - Auth: bearer token (`Authorization: Bearer <key>`)
-- Base URL: `https://thumbgate-production.up.railway.app`
-- Privacy policy: `https://thumbgate-production.up.railway.app/privacy`
+- Base URL: `https://thumbgate.ai`
+- Privacy policy: `https://thumbgate.ai/privacy`
 - Promotion rule: say "GPT Actions" or "Custom GPT", not legacy ChatGPT plugin.
 
 ## Claude (MCP)
