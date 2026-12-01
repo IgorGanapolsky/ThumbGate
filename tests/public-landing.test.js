@@ -660,7 +660,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1810: one sentence says checks after the agent finishes find the damage late while ThumbGate decides before the command runs, with the limits kept (26 Nov 2026).
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
-  // 2170: the coverage table, agent note and the 1.63.0-vs-next-release thumbs-down rows are generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
+  // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
   assert.ok(words.length <= 2170,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
@@ -678,22 +678,22 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows a recorded Warning and Denied, and leads to the tester', () => {
+test('hero makes one promise, shows a recorded deny after one thumbs-down, and leads to the tester', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
-  // 1 Dec 2026: a thumbs-down warns the agent before the retry; only catastrophic commands are refused by default.
+  // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
   assert.match(hero, /<h1>Turn Claude Code corrections into checks before the next command\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /warns your agent, with your reason, before a matching command runs again/i);
+  assert.match(hero, /thumbs-down and ThumbGate denies it the next time your agent tries it, with your reason/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
-  assert.match(hero, /thumbs-down-hold/);
+  assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(hero, /default install, no strict mode/);
   assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
@@ -731,10 +731,9 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
   assert.match(coverageRow(coverage, '<code>git push --force</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   // Verdict rows are generated from config/product-facts.json (scripts/product-facts.js); pin the ones buyers ask about.
-  assert.match(coverage, /In 1\.63\.0 \(on npm now\): the same command again, right after you give it a thumbs-down<\/th><td>Warning, with your reason<\/td><td>Denied until you say "go ahead"[^<]*<\/td>/);
-  assert.match(coverage, /In 1\.63\.0: a command you gave one thumbs-down, in a later session<\/th><td>Warning, with your reason<\/td><td>Warning, with your reason<\/td>/);
-  // #5530 (unreleased after 1.63.0): one typed thumbs-down makes the next run of that command Denied.
-  assert.match(coverageRow(coverage, 'From the next release: a command you gave a thumbs-down'), /\(next release\)<\/small><\/th><td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  // #5530 (npm 1.64.0): one typed thumbs-down makes the next run of that command Denied.
+  assert.match(coverageRow(coverage, 'A command you gave a thumbs-down, right after and each time it runs again'), /<\/th><td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.doesNotMatch(coverage, /In 1\.63\.0|From the next release/);
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverage, /A learned rule matches the command, not its purpose/);

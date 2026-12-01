@@ -36,16 +36,14 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   say('thumbs down, wrong database, that was prod');
   const run = cli('gate-check', { tool_name: 'Bash', tool_input: { command: `${migrate} --force` }, cwd: project, session_id: 's1' });
   const retried = JSON.parse(String(run.stdout).trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {};
-  // #5530 (after 1.63.0): one typed thumbs-down makes a learned rule that denies the next run. The hero shows the
-  // 1.63.0 warning that npm users get today and this deny, labelled as the next release.
+  // #5530 (npm 1.64.0): one typed thumbs-down makes a learned rule that denies the next run, and the hero shows that deny.
   assert.equal(retried.permissionDecision, 'deny', 'the repo code denies the retry after one thumbs-down');
   assert.match(String(retried.permissionDecisionReason || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action/);
 
   const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="try">'));
-  assert.ok(hero.includes('[thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`'), 'hero shows the 1.63.0 warning');
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
-  assert.match(hero, /# From the next release the retry is denied:\n"permissionDecision":"deny","permissionDecisionReason":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] Auto-promoted repeated executable action/);
-  assert.match(hero, /In 1\.63\.0 \(on npm now\) the call goes through/);
+  assert.match(hero, /# 2 · Claude retries\. The call is Denied, with your reason:\n\$ [^\n]*\n"permissionDecision":"deny","permissionDecisionReason":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] Auto-promoted repeated executable action/);
+  assert.doesNotMatch(hero, /1\.63\.0|From the next release the retry/);
   assert.doesNotMatch(hero, /second thumbs-down makes it a deny/);
   for (const command of ['terraform destroy', 'kubectl delete namespace prod', 'aws s3 rm s3://prod-backups --recursive', 'git reset --hard HEAD~5', 'rm -rf ~/']) {
     assert.equal(gate(command).decision, 'deny', `${command} is denied on a default install, as the hero says`);

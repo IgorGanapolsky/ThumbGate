@@ -2,13 +2,13 @@
   "$comment": "The one source of truth for what ThumbGate does, what it costs and what is not shipped. scripts/product-facts.js renders the blocks between <!-- product-facts:NAME:start/end --> markers in the homepage, pricing and guide, and `--check` fails when any of them differ or when a public page makes a banned claim. Prices come from scripts/commercial-offer.js and free-tier limits from scripts/rate-limiter.js, so they are never typed twice. Every verdict below was checked by running bin/cli.js gate-check through the Claude Code PreToolUse path in a clean home folder on the date in verifiedOn. Change a row only after re-running that check.",
   "version": 1,
   "verifiedOn": "2026-12-01",
-  "publishedVersion": "1.63.0",
+  "publishedVersion": "1.64.0",
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
     "headline": "Turn Claude Code corrections into checks before the next command.",
     "title": "ThumbGate — Corrections become checks before the next command",
-    "lede": "Record a thumbs-down and ThumbGate warns your agent, with your reason, before a matching command runs again. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode.",
+    "lede": "Give a command a thumbs-down and ThumbGate denies it the next time your agent tries it, with your reason. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode.",
     "description": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
   },
@@ -61,35 +61,17 @@
       "default": "Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)",
       "strict": "Denied",
       "plan": "Free",
-      "status": "Next release",
-      "since": "after 1.63.0"
-    },
-    {
-      "id": "right-after-thumbs-down",
-      "situation": "In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down",
-      "default": "Warning, with your reason",
-      "strict": "Denied until you say \"go ahead\" or give a thumbs-up",
-      "plan": "Free",
       "status": "Shipped",
-      "since": "1.59.0"
+      "since": "1.64.0"
     },
     {
-      "id": "thumbed-down-once",
-      "situation": "In 1.63.0: a command you gave one thumbs-down, in a later session",
-      "default": "Warning, with your reason",
-      "strict": "Warning, with your reason",
-      "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
-      "status": "Shipped",
-      "since": "1.59.0"
-    },
-    {
-      "id": "thumbed-down-next",
-      "situation": "From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning)",
+      "id": "thumbed-down",
+      "situation": "A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning)",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
-      "status": "Next release",
-      "since": "after 1.63.0"
+      "status": "Shipped",
+      "since": "1.64.0"
     },
     {
       "id": "backtested-check",
@@ -189,6 +171,6 @@
     "public/llm-context.md",
     ".well-known/llms.txt"
   ],
-  "homeCapabilities": ["catastrophic-git-fs-db", "catastrophic-cloud", "secrets", "guard-off", "right-after-thumbs-down", "thumbed-down-once", "thumbed-down-next", "other-flagged", "deploy-claim", "reworded"],
+  "homeCapabilities": ["catastrophic-git-fs-db", "catastrophic-cloud", "secrets", "guard-off", "thumbed-down", "other-flagged", "deploy-claim", "reworded"],
   "telemetryShort": "The CLI sends anonymous usage events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 turns them off."
 }

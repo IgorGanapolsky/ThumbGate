@@ -62,7 +62,7 @@ npx thumbgate init --agent claude-code
 - 30-day team pilot: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
 
 <!-- product-facts:facts-txt:start -->
-## Product facts (verified 2026-12-01, npm 1.63.0)
+## Product facts (verified 2026-12-01, npm 1.64.0)
 
 ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -70,10 +70,8 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes. Default: Denied. Strict mode: Denied.
 - Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
 - Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
-- git push origin main (a push to the default branch) (next release). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push). Strict mode: Denied.
-- In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down. Default: Warning, with your reason. Strict mode: Denied until you say "go ahead" or give a thumbs-up.
-- In 1.63.0: a command you gave one thumbs-down, in a later session. Default: Warning, with your reason. Strict mode: Warning, with your reason.
-- From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning). Default: Denied. Strict mode: Denied.
+- git push origin main (a push to the default branch). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push). Strict mode: Denied.
+- A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning). Default: Denied. Strict mode: Denied.
 - A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
 - Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
 - Claude Code says "deployed" or "live" with no production output in the reply (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.

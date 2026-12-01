@@ -752,7 +752,7 @@
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
           <h1>Turn Claude Code corrections into checks before the next command.</h1>
-          <p class="hero-lede">Record a thumbs-down and ThumbGate warns your agent, with your reason, before a matching command runs again. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Give a command a thumbs-down and ThumbGate denies it the next time your agent tries it, with your reason. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <a class="button-primary" href="#try" data-cta-id="hero_try_preview">Try it on your own commands</a>
             <button type="button" class="button-pro" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
@@ -770,10 +770,8 @@
 <pre data-recorded-deny># 1 · Claude ran a prod migration. You type in the chat:
 you: thumbs down, wrong database, that was prod
 
-# 2 · Claude retries. In 1.63.0 (on npm now) the call goes through, with your reason in its context (a Warning):
+# 2 · Claude retries. The call is Denied, with your reason:
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-"additionalContext":"... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."
-# From the next release the retry is denied:
 "permissionDecision":"deny","permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action ..."
 
 # 3 · Catastrophic commands are Denied the first time
@@ -839,16 +837,14 @@ $ ... "terraform destroy" | thumbgate gate-check
         <span id="proof" aria-hidden="true"></span>
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
-<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.63.0.</caption>
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.64.0.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="right-after-thumbs-down"><th>In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
-<tr data-capability="thumbed-down-once"><th>In 1.63.0: a command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
-<tr data-capability="thumbed-down-next"><th>From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
 <tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>

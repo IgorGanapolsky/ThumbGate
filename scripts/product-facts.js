@@ -142,13 +142,11 @@ function whenShipped(row) {
 }
 
 function thumbsDownAnswer(facts) {
-  const once = capability(facts, 'thumbed-down-once');
-  const next = capability(facts, 'thumbed-down-next');
+  const down = capability(facts, 'thumbed-down');
   const backtested = capability(facts, 'backtested-check');
   const reworded = capability(facts, 'reworded');
   return [
-    `${toPlain(once.situation)}: ${once.default} (strict mode: ${once.strict}).`,
-    `${toPlain(next.situation)}: ${next.default}${whenShipped(next)}.`,
+    `${toPlain(down.situation)}: ${down.default}${whenShipped(down)}.`,
     `${toPlain(backtested.situation)}: ${backtested.default}.`,
     `${toPlain(reworded.situation)}: ${toPlain(reworded.default)}`,
   ].join(' ');

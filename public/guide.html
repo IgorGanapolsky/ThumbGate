@@ -87,7 +87,7 @@
       "name": "What does ThumbGate deny on a fresh install?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
+        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
       }
     },
     {
@@ -95,7 +95,7 @@
       "name": "Does a thumbs-down block the command next time?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "In 1.63.0: a command you gave one thumbs-down, in a later session: Warning, with your reason (strict mode: Warning, with your reason). From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied (from the release after 1.63.0). A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose."
+        "text": "A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose."
       }
     },
     {
@@ -231,7 +231,7 @@ npx thumbgate init --agent claude-code
 npx thumbgate init --agent codex
 npx thumbgate init --agent cursor
 npx thumbgate init --agent gemini</code></pre>
-<p><strong>First run:</strong> a thumbs-down typed right after the agent ran a command puts a <a href="#holds">hold</a> on that command: the agent gets a warning with your reason before it tries it again, until you say to go on. Since 1.59.0 ThumbGate refuses only catastrophic commands, secret leaks and attempts to switch it off by default; holds and learned rules warn. A thumbs-down that is only a sentence, with no command attached, is saved as a lesson. To gate one command without a thumbs-down, run <code>thumbgate force-gate "&lt;command&gt;"</code>. That gate denies only when strict enforcement is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>); in default mode it warns. Measured 24 Nov 2026 on a throwaway directory: warn in default mode, deny in strict mode, including <code>bash -c "&lt;command&gt;"</code>.</p>
+<p><strong>First run:</strong> a thumbs-down typed right after the agent ran a command makes a learned rule that denies that command the next time the agent tries it, with your reason (since 1.64.0). By default ThumbGate also denies catastrophic commands, secret leaks and attempts to switch it off; other built-in checks warn. A thumbs-down that is only a sentence, with no command attached, is saved as a lesson. To gate one command without a thumbs-down, run <code>thumbgate force-gate "&lt;command&gt;"</code>. That gate denies only when strict enforcement is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>); in default mode it warns. Measured 24 Nov 2026 on a throwaway directory: warn in default mode, deny in strict mode, including <code>bash -c "&lt;command&gt;"</code>.</p>
 
 <h3>Install scope: machine-wide vs per-project</h3>
 <table>
@@ -270,7 +270,7 @@ npx thumbgate init --agent gemini</code></pre>
 npx thumbgate doctor    # look for: Overall: READY</code></pre>
 <p>Pick one command your agent has run when it should not have.</p>
 <h3>Day 2: gate it and trigger it once</h3>
-<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: the agent gets a warning with your reason before it runs, because the command is now <a href="#holds">held</a>. Say "go ahead" to release the hold. The thumbs-down also makes a learned rule that refuses the next run of that command, even after the hold is released (<code>thumbgate unblock &lt;gate&gt;</code> turns it into a timed, logged warning). To have holds refuse the command instead of warning, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
+<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: it is denied, with your reason, because the thumbs-down made a learned rule for that command (since 1.64.0). The command is also <a href="#holds">held</a> until you say "go ahead", but the learned rule keeps refusing it after that (<code>thumbgate unblock &lt;gate&gt;</code> turns it into a timed, logged warning). To have holds refuse the command instead of warning, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
 <h3>Days 3 to 7: count real blocks and false blocks</h3>
 <pre><code>npx thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
 npx thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>
@@ -369,17 +369,15 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <!-- product-facts:terms:end -->
 <!-- product-facts:capability-table:start -->
 <table class="compare">
-<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.63.0.</caption>
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.64.0.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch) <small>(next release)</small></th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
-<tr data-capability="right-after-thumbs-down"><th>In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
-<tr data-capability="thumbed-down-once"><th>In 1.63.0: a command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
-<tr data-capability="thumbed-down-next"><th>From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
+<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
@@ -433,9 +431,9 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <section id="facts-faq">
 <h2>Questions, answered from the product facts</h2>
 <h3>What does ThumbGate deny on a fresh install?</h3>
-<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
+<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
 <h3>Does a thumbs-down block the command next time?</h3>
-<p>In 1.63.0: a command you gave one thumbs-down, in a later session: Warning, with your reason (strict mode: Warning, with your reason). From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied (from the release after 1.63.0). A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
+<p>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
 <h3>What does strict mode change?</h3>
 <p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
 <h3>Which agents does ThumbGate enforce in?</h3>
