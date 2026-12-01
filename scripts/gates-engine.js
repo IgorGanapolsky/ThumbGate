@@ -249,6 +249,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
   // separately authenticated admin override bound to the exact action digest
   // authorizes one retry (AGENT-259 / District Cyber 2026-08-04).
   'outbound-email-send',
+  // A chat message posted as a person (their Teams/Slack user token) is outbound in their name: no evidence file, no send.
+  'outbound-message-as-user',
   'outbound-off-brand-vertical-block',
   'swarm-claim-exit-3-write-after-loss',
   'teams-single-reply-per-message',
@@ -272,9 +274,12 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // DROP TABLE, find / -delete, cloud and cluster wipes, secret exfiltration and secret detection, and attempts
 // to kill or switch off the guard. Every other gate warns, including thumbs-down holds and rules learned from
 // thumbs-downs (Igor, 1 Dec 2026: "you should not be blocked"), and counts its fires (gate-stats byGate[id].warnOnly)
-// until its false-fire rate is measured (law 12).
+// until its false-fire rate is measured (law 12). Exception: a rule learned from the person's own thumbs-down on a
+// command (hardDeny, HARD_DENY_GATE_KEYS) refuses that command, per docs/decisions/2026-12-01-one-thumb-blocks.md.
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
+  'outbound-message-as-user',
   'force-push',
   'git-reset-hard',
   'git-clean-force',
@@ -309,7 +314,7 @@ function isDefaultHardBlock(result) {
 
 // Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
 const PROVEN_LESSON_GATE_IDS = new Set();
-// Learned gates the person thumbed down twice (hardDeny), scoped to the tenant whose gates file earned them.
+// Learned gates the person thumbed down (hardDeny), scoped to the tenant whose gates file earned them.
 const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 function earnedHardBlock(id) { return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id)); }
@@ -395,6 +400,8 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
   'oneshot-goal-done',
   // A denied autonomous email send is the same class as force-push.
   'outbound-email-send',
+  // A chat message posted as a person (their Teams/Slack user token) is outbound in their name: no evidence file, no send.
+  'outbound-message-as-user',
   'outbound-off-brand-vertical-block',
   'swarm-claim-exit-3-write-after-loss',
   'teams-single-reply-per-message',
@@ -410,10 +417,12 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
-  + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$',
+  + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
+  // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
+  + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`,
   'i',
 );
 const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh))$/i;
@@ -424,6 +433,7 @@ const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
@@ -665,10 +675,12 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const autoGates = loadOne(autoConfigPath, false).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
+    // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
+    const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
     const limitedAutoGates = isProTier()
-      ? autoGates
-      : autoGates.slice(0, FREE_TIER_MAX_GATES);
-    // Two thumbs-downs from the person on one command (hardDeny) earn a real block by default, like a proven lesson
+      ? ordered
+      : ordered.slice(0, FREE_TIER_MAX_GATES);
+    // A typed thumbs-down from the person on one command (hardDeny) earns a real block by default, like a proven lesson
     // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
     // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).
     for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
@@ -1248,6 +1260,47 @@ function isConditionSatisfied(conditionId, options = {}) {
   return age < TTL_MS;
 }
 
+// A gate with `unlessEvidenceFile` lets the call through only when its condition was satisfied with --evidence naming
+// a file, and that file is unchanged since (critique item 1, 1 Dec 2026). satisfyCondition fingerprints the file
+// (absolute real path, size, sha256) when the evidence names one; here the same entry that passed the time check is
+// read once, and the file must still exist with the same hash. A bare satisfy with free text has no fingerprint.
+// Proof files are notes and command output; 1 MB keeps the hash cheap on the hook path (bar 7, hook speed).
+const EVIDENCE_FILE_MAX_BYTES = 1024 * 1024;
+function evidenceFileFingerprint(evidence, cwd) {
+  const text = String(evidence || '').trim();
+  if (!text || text.length > 4096 || /\n/.test(text)) return null;
+  try {
+    const real = fs.realpathSync(path.resolve(cwd || process.cwd(), text));
+    const stat = fs.statSync(real);
+    if (!stat.isFile() || stat.size === 0 || stat.size > EVIDENCE_FILE_MAX_BYTES) return null;
+    const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(real)).digest('hex');
+    return { path: real, size: stat.size, sha256 };
+  } catch {
+    return null;
+  }
+}
+
+function satisfiedEntry(conditionId, options = {}) {
+  const opts = gateExecution({}, options);
+  const state = loadState(opts);
+  const projectKey = opts.projectKey || 'unassigned';
+  const entry = state.satisfiedByProject?.[projectKey]?.[conditionId] || (projectKey === 'unassigned' ? state[conditionId] : null);
+  if (!entry || !(Date.now() - entry.timestamp < TTL_MS)) return null;
+  return entry;
+}
+
+function gateUnlessSatisfied(gate, options = {}) {
+  if (!gate || !gate.unless) return false;
+  if (gate.unlessEvidenceFile !== true) return isConditionSatisfied(gate.unless, options);
+  const entry = satisfiedEntry(gate.unless, options);
+  const recorded = entry && entry.evidenceFile;
+  if (!recorded || !recorded.path || !recorded.sha256) return false;
+  // A size change is a change: no need to hash.
+  try { if (fs.statSync(recorded.path).size !== recorded.size) return false; } catch { return false; }
+  const now = evidenceFileFingerprint(recorded.path, '/');
+  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
+}
+
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
   options = gateExecution({}, options);
   const state = loadState(options);
@@ -1255,6 +1308,10 @@ function satisfyCondition(conditionId, evidence, structuredReasoning, options = 
     timestamp: Date.now(),
     evidence: evidence || '',
   };
+  // When the evidence names a file, record which file and its hash now, so a gate with `unlessEvidenceFile` can
+  // check later that the same, unchanged file was the proof (a relative path resolves against the satisfy call's cwd).
+  const evidenceFile = evidenceFileFingerprint(evidence, options.cwd);
+  if (evidenceFile) entry.evidenceFile = evidenceFile;
   if (structuredReasoning && typeof structuredReasoning === 'object') {
     entry.structuredReasoning = {
       premise: structuredReasoning.premise || null,
@@ -2747,7 +2804,7 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
     const matchDetails = matchGate(gate, toolName, toolInput, options);
     if (!matchDetails.matched) continue;
     if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
-    if (gate.unless && isConditionSatisfied(gate.unless, options)) continue;
+    if (gate.unless && gateUnlessSatisfied(gate, options)) continue;
 
     return {
       decision: 'deny',
@@ -3195,6 +3252,139 @@ function unwrapCommandPayloads(command, depth = 0) {
   return found;
 }
 
+// Programs that print or search text and have no option that runs another command. Kept deliberately short: a false
+// deny costs one `thumbgate satisfy`, a false skip sends as the person. Left out on purpose: rg (--pre), jq, find
+// (-exec), awk (system()), sed (the e flag), less and more (LESSOPEN, !cmd), gh (gh api), and every git subcommand but
+// `commit` (git grep -O, config, rebase --exec, bisect run, aliases and pagers run commands).
+const MENTION_ONLY_PROGRAMS = new Set(['grep', 'egrep', 'fgrep', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls', 'cd', 'pwd', 'true']);
+const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit']);
+const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exec-path|textconv)\b|^-c$|^-x$/;
+
+/**
+ * True when every character outside quotes is plain (letters, digits, space, tab and `-_./=:,@+`), and double-quoted
+ * text has no `$`, backtick or backslash. A positive list: parentheses, braces, globs, `!`, `~`, `$`, backslashes and
+ * odd whitespace (function definitions, expansions) all make the part count as running.
+ */
+// Inside quotes these still end or chain a command in a shell that quotes differently: PowerShell (also hosted as
+// "Bash" after tool-name canonicalisation) and cmd.exe, which does not treat ' as a quote at all.
+// `%` is cmd.exe's variable expansion, which runs before cmd splits on `&`.
+const QUOTED_CHAIN_CHARS = new Set([';', '&', '|', '<', '>', '^', '%']);
+
+/**
+ * True when a shell that quotes differently from bash could read a chained command into this text: any character
+ * outside printable ASCII (PowerShell's curly quotes), or a chain or expansion character inside a bash-quoted span.
+ * Checked first, before every other step (adversarial rounds 8 to 10).
+ */
+function hasForeignShellHazard(text) {
+  if (/[^\x20-\x7e\t\r\n]/.test(text)) return true;
+  // fish reads \' as an escaped quote even inside single quotes, so any backslash counts as running (round 11, M1).
+  if (text.includes('\\')) return true;
+  let quote = null;
+  for (const ch of text) {
+    if (quote && QUOTED_CHAIN_CHARS.has(ch)) return true;
+    if (quote) { if (ch === quote) quote = null; continue; }
+    if (ch === "'" || ch === '"') quote = ch;
+  }
+  return false;
+}
+
+function isPlainShellText(text) {
+  // PowerShell reads curly quotes as quotes, so any non-ASCII character desyncs a bash reading of the quoting.
+  if (/[^\x20-\x7e\t]/.test(text)) return false;
+  let quote = null;
+  for (const ch of text) {
+    if (quote && QUOTED_CHAIN_CHARS.has(ch)) return false;
+    if (quote === "'") { if (ch === "'") quote = null; continue; }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === '$' || ch === '`' || ch === '\\') return false;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (!/[A-Za-z0-9 \t\-_./=:,@+]/.test(ch)) return false;
+  }
+  return quote === null;
+}
+
+/** True when the text has a `<` or `>` outside quotes (a redirect can write .git/config, a hook or a script). */
+function hasUnquotedRedirect(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') { i += 1; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '\\') { i += 1; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === '<' || ch === '>') return true;
+  }
+  return false;
+}
+
+/** Split a command on `&&`, `||`, `;`, `|`, `&` and newlines that are outside quotes. Null when unsure. */
+function splitUnquoted(text) {
+  const parts = [];
+  let current = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') { current += ch + (text[i + 1] || ''); i += 1; continue; }
+      if (ch === quote) quote = null;
+      current += ch;
+      continue;
+    }
+    if (ch === '\\') { current += ch + (text[i + 1] || ''); i += 1; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; current += ch; continue; }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') { parts.push(current); current = ''; continue; }
+    current += ch;
+  }
+  if (quote) return null;
+  parts.push(current);
+  return parts.filter((part) => part.trim());
+}
+
+/**
+ * True unless the command only mentions a chat endpoint: every part of it runs a program that prints, searches or
+ * records text (git commit -m "...", grep, echo). Quote-aware, and any command or
+ * process substitution, unknown program or unbalanced quote counts as running, so an unsure case stays checked.
+ */
+function chatEndpointInRunningSegment(command) {
+  const text = String(command || '');
+  // No notes-file shortcut here: its bash-style quote parser disagreed with PowerShell and cmd.exe twice (adversarial
+  // rounds 9 and 10), and a heredoc runs line by line as a batch file. A notes write that names a chat endpoint is
+  // refused once and passes with one `thumbgate satisfy`.
+  if (hasForeignShellHazard(text)) return true;
+  // Only a single line is judged, and anything whose quoting could differ from bash counts as running: a `#` that
+  // starts a word (a comment's apostrophe would desync the quote tracking), ANSI-C or locale quotes, substitutions.
+  if (/[\r\n]/.test(text)) return true;
+  if (/(?:^|\s)#/.test(text) || /\$['"]/.test(text)) return true;
+  if (/\$\(|`|<\(|>\(/.test(text)) return true;
+  const parts = splitUnquoted(text);
+  if (!parts) return true;
+  return !parts.every((part) => {
+    // A redirect can plant config or a script that a later git command runs (core.fsmonitor, a textconv, a hook).
+    if (hasUnquotedRedirect(part)) return false;
+    // Anything but plain words and quoted text (a function definition `echo () ( curl ... )`, a glob, an expansion).
+    if (!isPlainShellText(part)) return false;
+    const words = part.trim().split(/[ \t]+/);
+    // Any VAR=value prefix can change what runs (GIT_PAGER, GIT_EXTERNAL_DIFF, LESSOPEN): never skip it.
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] || '')) return false;
+    // The program must be named bare (`./cat` or `/tmp/x/grep` could be anything), and `printf -v` assigns a variable.
+    const program = String(words[0] || '');
+    if (program === 'printf' && words.slice(1).some((word) => /^['"]?-/.test(word))) return false;
+    if (program === 'git') {
+      // Only `git commit` with no option before the subcommand and none that runs a command.
+      if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;
+      // Defence in depth: words[1] === 'commit' already rules out global options; quotes are dropped as bash does.
+      return !words.slice(2).some((word) => GIT_RUNS_OPTION.test(word.replace(/['"]/g, '')));
+    }
+    return MENTION_ONLY_PROGRAMS.has(program);
+  });
+}
+
 function trimTrailingNewlines(text) {
   let end = text.length;
   while (end > 0 && text[end - 1] === '\n') end -= 1;
@@ -3307,6 +3497,11 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
       const v = String(raw).slice(0, 4000);
       push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${v}`.trim());
     }
+    // Who the request goes out as is in its headers (a Slack user token): the as-user gate reads them with the target.
+    if (toolInput.headers != null) {
+      const headers = typeof toolInput.headers === 'string' ? toolInput.headers : safeJson(toolInput.headers);
+      push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${String(headers).slice(0, 2000)}`.trim());
+    }
   }
   if (/(?:browseros[-_]neo|browser_(?:type|fill|navigate|click)|zernio|linkedin|bluesky|threads|reddit)/i.test(name)) {
     for (const key of ['code', 'text', 'value', 'post', 'caption']) {
@@ -3319,7 +3514,7 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   return surfaces;
 }
 
-const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send']);
+const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-as-user']);
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
@@ -3399,7 +3594,17 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     // A later pass judges a flattened command and keeps the real one in originalCommand; trust it only if they agree.
     const raw = toolInput.originalCommand;
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
-    if (isNotesOnlyWrite(written)) return { matched: false };
+    // Only a shell call writes notes; any other tool could carry a `command` field its server ignores (round 11, m1).
+    if (toolName === 'Bash' && isNotesOnlyWrite(written)) return { matched: false };
+  }
+  // A command that only mentions a chat endpoint (grep, a commit message) sends nothing.
+  // Shell calls only: an MCP or HTTP tool can carry an extra `command` field its server ignores (round 11, B1).
+  if (gate.id === 'outbound-message-as-user' && toolName === 'Bash' && toolInput.command
+    // Both the command and any originalCommand must be mention-only: a caller-supplied originalCommand can only make
+    // the check stricter, never stand in for the command (round 12: canonicalisation does not keep shell meaning).
+    && !chatEndpointInRunningSegment(toolInput.command)
+    && !(toolInput.originalCommand && chatEndpointInRunningSegment(toolInput.originalCommand))) {
+    return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
   if (gate.id === 'deny-network-egress') {
@@ -4650,7 +4855,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     // Check unless condition
-    if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
+    if (gate.unless && gateUnlessSatisfied(gate, execution)) {
       continue;
     }
 
@@ -4984,7 +5189,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     // Check unless condition
-    if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
+    if (gate.unless && gateUnlessSatisfied(gate, execution)) {
       continue;
     }
 

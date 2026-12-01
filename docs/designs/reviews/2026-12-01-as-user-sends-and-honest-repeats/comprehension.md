@@ -2,8 +2,8 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: c688c386a53f035f79845fadc7ab4218a216d912f22f04805e73044bf7e55a70
-reviewer_run: subagent:a00cbf9b4ef0b70ca
+doc_sha256: 19ce55a2819b58ce17c4291ee57969e9e9d404d69f003ea4c3b19339e01e8946
+reviewer_run: subagent:a995e66853cd81e6b
 verdict: GO
 blockers: 0
 ---
@@ -34,3 +34,14 @@ Five parts: a new hard-block gate `outbound-message-as-user` that an evidence fi
 
 verdict: GO
 blockers: 0
+
+
+## Pass 2: GO (0 Blockers, 2 Majors) on doc_sha256 19ce55a2… (revision 10, commit 73312bc)
+
+#5528 was squash-merged, so the revision pass 1 read (c688c386) is no longer in this PR's history. A new subagent (`subagent:a995e66853cd81e6b`) re-read revision 10 from scratch, paraphrased every part correctly and found no blockers.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| M1 | Major | Rollback of parts 3-4 keeps typed-only counting in the four restored files without saying so. | Follow-up for the next doc revision; behaviour is honest counts, not enforcement. |
+| M2 | Major | Mention-only rule 8 can be misread as "any program with a `-` option". | Follow-up; tests at plan step 3 fix the meaning (`printf` only). |
+| N1-N5 | Minor | Parts 1-2 PR number; "Parts 1 to 4 need nothing more" wording; leftovers after part-1-only rollback; undefined terms; part 5 is a no-op without an exclusion list. | Follow-ups. |

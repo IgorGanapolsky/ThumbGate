@@ -5784,6 +5784,10 @@ switch (COMMAND) {
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
     break;
+  case 'satisfy':
+    // Satisfy a gate condition with evidence, e.g. outbound_send_evidence with a proof file (works in hook-only installs).
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'gate-satisfy')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'funnel':
     funnel();
     break;
