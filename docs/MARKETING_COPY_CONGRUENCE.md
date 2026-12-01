@@ -13,7 +13,7 @@
 ### Cursor Directory (cursor.directory/thumbgate)
 > Pre-action checks that flag repeated risky actions before execution and block matching actions when strict policy is enabled. Accepted feedback becomes local lessons; repeated failures can become prevention rules.
 
-### Public Landing Page (thumbgate-production.up.railway.app)
+### Public Landing Page (thumbgate.ai)
 ThumbGate offers a free local CLI and self-serve Pro that keeps every learned rule active and adds recall, lesson search, and exports. Current plans: https://thumbgate.ai/pricing
 
 ### NPM package.json
