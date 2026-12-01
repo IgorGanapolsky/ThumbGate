@@ -1439,7 +1439,7 @@ const HOSTED_MCP_INSTRUCTIONS = [
 
 function getPublicMcpTools() {
   const { getExposedTools } = require('../../adapters/mcp/server-stdio');
-  return getExposedTools().map((tool) => ({
+  return getExposedTools(undefined, { hosted: true }).map((tool) => ({
     name: tool.name,
     ...(tool.title ? { title: tool.title } : {}),
     description: tool.description,

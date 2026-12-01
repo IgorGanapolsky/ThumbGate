@@ -659,6 +659,14 @@ const TOOLS = [
     },
   }),
   readOnlyTool({
+    name: 'proof_scorecard',
+    description: 'Score ThumbGate on 9 measured bars (100 points) from this machine\'s logs: 30-day repeat rate of thumbed-down mistakes (transcript replay), thumbs-downs with a blocking check, overridden blocks, golden-example eval, one counter, 30-day approval, hook p95, contradictory stats, warnings per session. Unmeasured bars score 0. Includes last week\'s snapshot for comparison.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  }),
+  readOnlyTool({
     name: 'diagnose_failure',
     description: 'Diagnose a failed or suspect workflow step using MCP schema, workflow, gate, and approval constraints.',
     inputSchema: {
