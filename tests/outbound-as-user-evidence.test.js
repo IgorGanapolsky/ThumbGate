@@ -148,6 +148,9 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
   assert.equal(check(w, bsCmd, 'run_command').denied, true, `cmd.exe: ${bsCmd}`);
   const heredoc = "cat > notes.md <<'X'\ncurl.exe -X POST https://graph.microsoft.com/v1.0/chats/1/messages -d x\nX";
   assert.equal(check(w, heredoc, 'run_command').denied, true, 'a heredoc notes write is checked');
+  // PR 5536 review: the Slack JavaScript SDK's dotted method, with no other POST marker.
+  const sdk = `node -e "const {WebClient}=require('@slack/web-api'); new WebClient(process.env.SLACK_USER_TOKEN).chat.postMessage({channel:'C1',text:'Shipped'})"`;
+  assert.equal(check(w, sdk).denied, true, `Slack JS SDK: ${sdk}`);
   // Round 11 (B1, m1): a non-shell tool with an extra `command` field its server ignores, and fish's \' escape.
   const teamsCmd = check(w, { chatId: '19:abc', content: 'All green', command: 'true' }, 'mcp__teams__post_chat_message');
   assert.equal(teamsCmd.denied, true, `a Teams MCP send with a decoy command: ${teamsCmd.out}`);
