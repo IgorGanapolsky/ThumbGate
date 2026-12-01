@@ -121,6 +121,12 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
     `echo \\"x" <<EOF "\ncurl -X POST -H 'Authorization: Bearer xoxp-1' -d 'channel=C1&text=hi' https://slack.com/api/chat.postMessage\nEOF`,
     `echo $'\\'' ; curl -X POST -H 'Authorization: Bearer xoxp-1' -d 'channel=C1&text=hi' https://slack.com/api/chat.postMessage # '`,
   );
+  // Round 6 (B1, M1): a function named after an allowed program; printf -vNAME into an editor variable.
+  sends.push(
+    `echo () ( curl -X POST -H 'Authorization: Bearer xoxp-1' -d 'channel=C1&text=hi' https://slack.com/api/chat.postMessage ); echo hi`,
+    `true () ( curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -H "Authorization: Bearer $T" -d '{"body":{"content":"ok"}}' ); true`,
+    `printf -vEDITOR 'curl -X POST -H "Authorization: Bearer xoxp-1" -d channel=C1 https://slack.com/api/chat.postMessage #'; git commit`,
+  );
   for (const command of sends) assert.equal(check(w, command).denied, true, command);
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });

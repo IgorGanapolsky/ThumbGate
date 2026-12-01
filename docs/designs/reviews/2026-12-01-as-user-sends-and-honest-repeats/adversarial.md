@@ -2,8 +2,8 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: a9a1b2623423932237d01ea79f31da10f15eed228bdef8a58b69d7a361ced04d
-reviewer_run: subagent:a9e3636d973adf9d4
+doc_sha256: 07ea0dfdab509d25c7fd51bca51ed5775713d863271fcdd82a5249ed7a784055
+reviewer_run: subagent:ac237faa8dde62799
 verdict: NO-GO
 blockers: 1
 ---
@@ -11,6 +11,18 @@ blockers: 1
 # Adversarial review (Goldfish, design critic)
 
 Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent with no conversation history, given only the doc, the persona, the standard and the repository files the doc names. The front matter records the latest finished round. Earlier rounds are kept below with how each finding was resolved. Reviewer wording is condensed, not changed in meaning.
+
+## Round 6: NO-GO (1 Blocker, 1 Major, 1 Nit) on doc_sha256 07ea0dfd… (revision 6, commit ed32e25)
+
+Reviewer run `subagent:ac237faa8dde62799` (egm-design). All round-5 resolutions hold. It found one more way to make an allowed name run something: define a function with that name.
+
+Decision: stop listing what is dangerous and list what is safe. Each part may now hold only plain words and quoted text with no expansion, checked character by character. A function definition, glob, brace, tilde, `!`, `$` or backslash outside single quotes makes the part count as running.
+
+| # | Severity | Finding | Resolution (revision 7) |
+| --- | --- | --- | --- |
+| B1 | Blocker | `echo () ( curl ... ); echo hi` defines a function named after an allowed program. The check read only the first word of each part. | `isPlainShellText` allows only `[A-Za-z0-9 \t-_./=:,@%+]` outside quotes and no `$`, backtick or backslash inside double quotes. Deny tests for the `echo` and `true` forms; they fail without the fix. |
+| M1 | Major | `printf -vEDITOR ...` (attached form) assigns an editor variable that `git commit` then runs. | `printf` with any option word counts as running. Deny test. |
+| N1 | Nit | `\v`, `\f` and U+00A0 split words in JavaScript but not in bash. | Words split on space and tab only; any other whitespace fails `isPlainShellText`. |
 
 ## Round 5: NO-GO (1 Blocker, 3 Nits) on doc_sha256 a9a1b262… (revision 5, commit 0fd7d0d)
 

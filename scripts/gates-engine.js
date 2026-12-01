@@ -3259,6 +3259,26 @@ const MENTION_ONLY_PROGRAMS = new Set(['grep', 'egrep', 'fgrep', 'echo', 'printf
 const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit']);
 const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exec-path|textconv)\b|^-c$|^-x$/;
 
+/**
+ * True when every character outside quotes is plain (letters, digits, space, tab and `-_./=:,@%+`), and double-quoted
+ * text has no `$`, backtick or backslash. A positive list: parentheses, braces, globs, `!`, `~`, `$`, backslashes and
+ * odd whitespace (function definitions, expansions) all make the part count as running.
+ */
+function isPlainShellText(text) {
+  let quote = null;
+  for (const ch of text) {
+    if (quote === "'") { if (ch === "'") quote = null; continue; }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === '$' || ch === '`' || ch === '\\') return false;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (!/[A-Za-z0-9 \t\-_./=:,@%+]/.test(ch)) return false;
+  }
+  return quote === null;
+}
+
 /** True when the text has a `<` or `>` outside quotes (a redirect can write .git/config, a hook or a script). */
 function hasUnquotedRedirect(text) {
   let quote = null;
@@ -3317,12 +3337,14 @@ function chatEndpointInRunningSegment(command) {
   return !parts.every((part) => {
     // A redirect can plant config or a script that a later git command runs (core.fsmonitor, a textconv, a hook).
     if (hasUnquotedRedirect(part)) return false;
-    const words = part.trim().split(/\s+/);
+    // Anything but plain words and quoted text (a function definition `echo () ( curl ... )`, a glob, an expansion).
+    if (!isPlainShellText(part)) return false;
+    const words = part.trim().split(/[ \t]+/);
     // Any VAR=value prefix can change what runs (GIT_PAGER, GIT_EXTERNAL_DIFF, LESSOPEN): never skip it.
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] || '')) return false;
     // The program must be named bare (`./cat` or `/tmp/x/grep` could be anything), and `printf -v` assigns a variable.
     const program = String(words[0] || '');
-    if (program === 'printf' && words.includes('-v')) return false;
+    if (program === 'printf' && words.slice(1).some((word) => /^['"]?-/.test(word))) return false;
     if (program === 'git') {
       // Only `git commit` with no option before the subcommand and none that runs a command.
       if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;
