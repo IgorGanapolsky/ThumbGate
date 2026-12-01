@@ -960,8 +960,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.53 -> 11.56 MB (2026-12-01): `thumbgate cloud-setup` plus the social-post and Teams send checks (~25 KB).
   // 11.56 -> 11.57 MB (2026-12-01): scripts/clairic-lesson-extract.js reads the command out of prose thumbs-downs
   //   with Cloudflare Clairic (~10 KB, opt-in, no dependencies).
-  manifest.unpackedSize <= 11_570_000,
-  `npm package should stay <= 11.57 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.57 -> 11.58 MB (2026-12-01): the git-at-agent-scale blog rewrite on main plus Clairic measured 11,570,431.
+  manifest.unpackedSize <= 11_580_000,
+  `npm package should stay <= 11.58 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
