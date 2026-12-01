@@ -1,18 +1,18 @@
 'use strict';
 
 // Linear-time helpers for scanning shell command text. They replace regexes
-// that CodeQL flagged as polynomial (js/polynomial-redos) in gates-engine.js,
-// and keep the exact matching behaviour of the regexes they replace.
+// that CodeQL flagged as polynomial (js/polynomial-redos) in gates-engine.js.
+// tests/shell-text-scan.test.js checks them against the old regexes.
 
-const JQ_START_RE = /(?:^|[\s;&|(])jq\s+/g;
+// The lead is a lookbehind so a failed attempt never consumes the separator in front of the next `jq`.
+const JQ_START_RE = /(?<=^|[\s;&|(])jq\s+/g;
 const JQ_FLAG_RE = /-[A-Za-z]+\s+/y;
 
 // First quoted jq filter: jq [-flags...] '<filter>' (or "<filter>").
 function jqFilterOf(text) {
   const s = String(text || '');
   JQ_START_RE.lastIndex = 0;
-  let m;
-  while ((m = JQ_START_RE.exec(s))) {
+  while (JQ_START_RE.exec(s)) {
     let i = JQ_START_RE.lastIndex;
     JQ_FLAG_RE.lastIndex = i;
     while (JQ_FLAG_RE.test(s)) i = JQ_FLAG_RE.lastIndex;
@@ -21,7 +21,6 @@ function jqFilterOf(text) {
       const end = s.indexOf(quote, i + 1);
       if (end !== -1) return s.slice(i + 1, end);
     }
-    if (JQ_START_RE.lastIndex === m.index) JQ_START_RE.lastIndex += 1;
   }
   return undefined;
 }

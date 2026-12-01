@@ -1,66 +1,84 @@
 # Gates engine: remove polynomial regexes flagged by CodeQL
 
-Status: proposed, 2026-12-01. Part of the code-scanning cleanup (open alerts went from 55 to 28 after #5525; this change covers the `js/polynomial-redos` alerts in `scripts/gates-engine.js`).
+Status: proposed, 2026-12-01. Part of the code-scanning cleanup (open alerts went from 55 to 28 after #5525). This change covers the 14 `js/polynomial-redos` alerts in `scripts/gates-engine.js` (alerts 617 and 626-638) and the two in `scripts/delete-equivalence.js` (600, 601), plus the small non-gate fixes listed under Files.
 
 ## Problem
 
-CodeQL's `js/polynomial-redos` rule flags regexes whose run time can grow with the square (or worse) of the input length when the regex is run on text an attacker or a runaway agent controls. `scripts/gates-engine.js` runs on every PreToolUse hook call, and the text it scans is the agent's own Bash command, which can be megabytes long (a heredoc, a pasted file). A slow regex there stalls every tool call, and a hook that times out fails open for some hosts.
+CodeQL's `js/polynomial-redos` rule flags regexes whose run time can grow with the square (or worse) of the input length when the regex runs on text the caller controls. `scripts/gates-engine.js` runs on every PreToolUse hook call (the hook Claude Code, Cursor and the other supported agents call before each tool call; see `scripts/hook-pre-tool-use.js`). The text it scans is the agent's own Bash command, which can be megabytes long (a heredoc, a pasted file). A slow regex there stalls every tool call. The hook has a timeout in each agent's settings, and an agent that hits it runs the tool call without the gate's answer, so a stall is also a way past the gates.
 
-The fresh CodeQL scan on `main` (after #5525) lists these patterns in `scripts/gates-engine.js`:
+Measured before this change: 20,000 `;` characters took 321 ms in `PR_THREAD_CHECKPOINT_RE` alone, and the time grows with the square of the length (about 80 s at 1 MB).
 
-1. `PR_THREAD_CHECKPOINT_RE` and the push check in `isProtectedBranchPush`: `(?:\S+=\S*\s+)*` (env-var prefixes such as `FOO=1 git push`). `\S+` and `\S*` can both take the `=` and the text around it, so a long run of `a=a=a=...` is split many ways before the match fails.
-2. The command splits in `shouldQuietMissingTaskScope` and `isProtectedBranchPush`: `split(/\s*(?:&&|\|\||;)\s*/)`. A long run of spaces with no operator is tried from every start position.
-3. `isNotesOnlyWrite`: `heredoc[4].replace(/\n+$/, '')`. A long run of newlines that is not at the end is retried from every position.
-4. `SHELL_ASSIGN_RE`: `[;&|\n(]\s*` can consume newlines that the `\n` alternative also starts on.
-5. `isPlainHttpRead`: `(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|...)(?:\s|$)` for curl's HEAD flags.
-6. `bashSettingsEditKeepsGuard`: three regexes (the quoted jq filter after optional `-flags`, the "plain assignments only" filter check with a repeated group, and `\S*\.claude\/settings(?:\.local)?\.json` with `/g`).
+The patterns CodeQL lists in `scripts/gates-engine.js`, with what each function decides:
+
+1. `PR_THREAD_CHECKPOINT_RE` (used by `isPrThreadCheckpointCommand`: is this command a push or a PR step, so the "resolve open review threads first" gate should check it) and the push regex in `isProtectedBranchPush` (is this a `git push` to `main`, `master` or `develop`, which the push-to-main gate denies). Both skip env-var prefixes such as `FOO=1 git push` with `(?:\S+=\S*\s+)*`. `\S+` and `\S*` can both take the `=` and the text around it, so a long run of `a=a=a=...` splits many ways before the match fails, and in the unanchored `PR_THREAD_CHECKPOINT_RE` every `;` is a new start whose `\S+` runs to the end.
+2. The command splits in `shouldQuietMissingTaskScope` (decides whether a missing-task-scope warning can stay quiet for a read-only command) and `isProtectedBranchPush`. The old code was `command.split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean)` and `split(/\s*(?:&&|\|\||;|\n)\s*/)`. A long run of spaces with no operator is retried from every start position.
+3. `isNotesOnlyWrite` (a heredoc write to a notes file, which several gates let through): `heredoc[4].replace(/\n+$/, '')`. A long run of newlines that is not at the end is retried from every position.
+4. `SHELL_ASSIGN_RE` (used by `expandShellVariables`, which substitutes `NAME=value` assignments into later words so a gate sees the real command): `[;&|\n(]\s*` can consume newlines that the `\n` alternative also starts on.
+5. `isPlainHttpRead` (a `curl` that only reads a health or status URL, which the outbound-request gate lets through): the old test was `/(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|--head|--spider)(?:\s|$)|%\{(?:http_code|response_code)\}/.test(first)`, where `first` is the command's first segment as the function already splits it.
+6. `bashSettingsEditKeepsGuard` (lets a `jq` edit of `.claude/settings.json` through the `self-protect-hooks-disable` gate only when it cannot drop the hook settings). Three regexes:
+   - quoted filter: `text.match(/(?:^|[\s;&|(])jq\s+(?:-[A-Za-z]+\s+)*(['"])([\s\S]*?)\1/)[2]`
+   - plain-assignment check: `/^\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*(?:\|\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*)*$/`
+   - settings paths: `text.match(/\S*\.claude\/settings(?:\.local)?\.json/g)`
+
+In `scripts/delete-equivalence.js` (which finds the targets of Python `os.remove`/`shutil.rmtree`/`subprocess.run(['rm', ...])` calls so a learned "don't delete X" rule still fires when reworded): `PY_RM_LIST`'s optional first argument `\(\s*(?:[^,()]*,\s*)?` overlaps `\s*` with `[^,()]*`, and the quoted-argument regex `/(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/g` restarts at every quote of an unclosed string.
 
 ## Goals and non-goals
 
-- Goal: every scan above runs in linear time on any input.
-- Goal: no change in what any gate allows, warns on or blocks. Each replacement returns the same result as the regex it replaces, except where noted under Plan item 1.
-- Non-goal: the other open alerts (CSP checks in tests, a Math.random finding). They are dismissed separately with reasons.
+- Goal: each pattern listed above is either linear or bounded as stated under Accepted trade-offs.
+- Goal: no change in what any gate allows, warns on or blocks, except the two narrowings stated in Plan item 1 and Plan item 7, which only affect text bash would not run as an assignment or a valid call.
+- In scope in the same PR (not gate logic): the non-gate CodeQL fixes listed under Files.
+- Non-goal: the remaining open alerts (CSP checks in `tests/orion.test.js` and `tests/security-headers.test.js`, and a `Math.random` finding in `scripts/transcript-incident.js` whose value only names records). They are dismissed with reasons through `.github/workflows/security-alerts-report.yml` (the workflow that lists and dismisses code-scanning alerts for agents, since the API returns 403 to them).
 
 ## Plan
 
-1. **Env-var prefixes.** Change `(?:\S+=\S*\s+)*` to `(?:[^=\s]+=\S*\s+)*` in both places. The name part can no longer contain `=`, so each prefix word splits exactly one way. Every real assignment (`NAME=value`, `NAME=a=b`) still matches. The one difference: a word that starts with `=` (`==x git push`) no longer counts as a prefix. Bash runs such a word as a command, not an assignment, so `git push` would not run either; matching less there is more accurate.
-2. **Command splits.** Split on the bare operators (`/&&|\|\||;/`, plus `\n` in `isProtectedBranchPush`) and trim each part. `isProtectedBranchPush` already trims each part before matching, and `shouldQuietMissingTaskScope` trims and drops empty parts, so the parts are the same.
-3. **Trailing newlines.** Replace `.replace(/\n+$/, '')` with a small `trimTrailingNewlines()` loop that walks back from the end.
-4. **`SHELL_ASSIGN_RE`.** Change `[;&|\n(]\s*` to `[;&|\n(][^\S\n]*`. Whitespace after a separator can no longer include a newline; a newline is matched by the `\n` alternative itself, so `;\n FOO=1` still finds `FOO`.
-5. **curl HEAD flags.** Split the first command on whitespace and test each word: a short-flag cluster containing `I` (`/^-[a-zA-Z]+$/` and includes `I`), `--head` or `--spider`. Same words as the old regex.
-6. **jq settings edit.** Move the three scans to a new module `scripts/shell-text-scan.js` with three functions:
-   - `jqFilterOf(text)`: finds each `jq` + whitespace (same anchor as before), skips `-flags ` with a sticky regex, then takes the text up to the matching closing quote with `indexOf`. Returns the first filter found, as the old `match(...)[2]` did.
-   - `isPlainAssignmentFilter(filter)`: matches one `.<key> = <value>` piece at a time with a sticky regex (`/\s*\.[A-Za-z_][\w.]*\s*\|?=[^{}|;]*/y`), requiring a `|` between pieces and the end of the string after the last one.
-   - `settingsPathsIn(text)`: for each whitespace-separated word, the text up to the end of its last `.claude/settings.json` or `.claude/settings.local.json`. That is what the greedy `\S*` with `/g` returned.
+1. **Env-var prefixes.**
+   - `PR_THREAD_CHECKPOINT_RE`: `(?:\S+=\S*\s+)*` becomes `(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*`, the shell's own rule for a variable name. A start position no longer runs over `;;;;` (20,000 `;` now take under 1 ms).
+   - `isProtectedBranchPush`: `(?:[^=\s]+=\S*\s+)*`. That regex is `^`-anchored on each part, so the only problem was the two-way split inside one word; a name without `=` splits one way.
+   - Behaviour change: a word whose "name" is not a shell name (`1X=2`, `a.b=1`, `==x`) no longer counts as a prefix in `PR_THREAD_CHECKPOINT_RE`. Bash runs such a word as a command, not an assignment, so the following `git push` or `gh pr` is an argument and does not run either. Missing it does not let a real push past the review-threads gate.
+2. **Command splits.** Split on the bare operators (`/&&|\|\||;/` in `shouldQuietMissingTaskScope`; `/&&|\|\||;|\n/` in `isProtectedBranchPush`, where `\n` was already a split point) and trim each part. `shouldQuietMissingTaskScope` then drops empty parts as before; `isProtectedBranchPush` already trims each part before matching. Same parts as before.
+3. **Trailing newlines.** Replace `.replace(/\n+$/, '')` with `trimTrailingNewlines()`, a loop that walks back from the end. Same result.
+4. **`SHELL_ASSIGN_RE`.** `[;&|\n(]\s*` becomes `[;&|\n(][^\S\n]*`. A newline after a separator is now matched by the `\n` alternative itself, so `;\n FOO=1` still finds `FOO`. `expandShellVariables` uses only the captured name and value, not the match position, so the earlier match start does not matter.
+5. **curl HEAD flags.** `first.split(/\s+/)` and test each word: a short-flag cluster containing `I` (`/^-[a-zA-Z]+$/` and includes `I`), `--head` or `--spider`. The `%{http_code}` test stays a regex (no repetition). Same words as the old regex.
+6. **jq settings edit.** A new module `scripts/shell-text-scan.js` with three functions; `bashSettingsEditKeepsGuard` calls them in place of the three regexes.
+   - `jqFilterOf(text) -> string | undefined`: finds each `jq` + whitespace with `/(?<=^|[\s;&|(])jq\s+/g`. The lead is a lookbehind, so a failed attempt never consumes the separator in front of the next `jq`. It skips `-flags ` with a sticky regex. If the next character is `'` or `"`, it returns the text up to the next same quote (`indexOf`, no escape handling, exactly like the old lazy `[\s\S]*?` up to `\1`). Otherwise it tries the next `jq`. `undefined` when none is found, as the old `(match || [])[2]` was.
+   - `isPlainAssignmentFilter(filter) -> boolean`: matches one `.<key> = <value>` piece at a time with the sticky regex `/\s*\.[A-Za-z_][\w.]*\s*\|?=[^{}|;]*/y`, requires `|` between pieces and the end of the string after the last one.
+   - `settingsPathsIn(text) -> string[]`: for each whitespace-separated word, the text up to the end of its last `.claude/settings.json` or `.claude/settings.local.json`; words with neither give nothing. That is what the greedy `\S*` with `/g` returned. Empty array when there are none.
+7. **delete-equivalence.** `PY_RM_LIST`'s optional first argument becomes `(?:[^,()\s][^,()]*,\s*)?` (it can no longer start with the whitespace `\s*` already took), and the quoted-argument regex becomes `quotedStrings()`, one left-to-right pass that stops at an unclosed quote. `list[2]` was already matched by `PY_RM_LIST`'s own quoted-list grammar, so every quote in it is closed and the result is the same. Narrowing: `subprocess.run( , ['rm', ...])` (an empty first argument, a Python syntax error) no longer matches.
 
-   `bashSettingsEditKeepsGuard` calls the three functions instead of the regexes; the rest of the function is unchanged.
-
-The module lives outside `gates-engine.js` so it can be tested on its own against the old regexes.
+The helpers live outside `gates-engine.js` so they can be tested on their own against the old regexes.
 
 ## Alternatives
 
-- **Cap the input length** (scan only the first N KB). Rejected: the gates must see the whole command. A cap is exactly the fail-open bug Codex flagged in #5525 (a delete hidden after a long prefix).
-- **Dismiss the alerts as "won't fix".** Rejected: the input is agent-controlled and the hook runs on every tool call, so the slowdown is real, not theoretical.
-- **Use the `re2` package** (linear-time regex engine). Rejected: a native dependency in the hook hot path and in every install, for a handful of patterns that are simple to rewrite.
+- **Cap the input length** (scan only the first N KB). Rejected: the gates must see the whole command. A cap is the fail-open bug found in review of #5525 (a delete hidden after a 70,000-character prefix).
+- **Dismiss the alerts as "won't fix".** Rejected: the input is agent-controlled and the hook runs on every tool call, so the slowdown is real.
+- **Use the `re2` package** (linear-time regex engine). Rejected: a native dependency in the hook hot path and every install, for a handful of patterns that are simple to rewrite.
+- **Rewrite `PR_THREAD_CHECKPOINT_RE` as a split-then-anchored scan.** Deferred: it removes the remaining quadratic cases below, but the `gh api ... /pulls/N/merge` branch crosses `(`, so an exact split is fiddly. See Accepted trade-offs.
 
 ## Risks
 
-- A rewrite could change a gate decision. Mitigation: `tests/shell-text-scan.test.js` compares the three new functions with the old regexes on real commands and on 20,000 generated inputs (a fixed-seed generator built from the tokens that matter: `jq`, quotes, flags, `=`, `|=`, `|`, `;`, braces, newlines, settings paths); a local run of 300,000 random inputs found no difference. The existing gate suites (`gates-engine`, `gate-mask-pending-pr-thread`, `self-protect-*`, `hook-self-protection`, `pr-discipline-gates`, `sandbox-escape-gates`, `gate-golden-set`, `gate-evasion-matrix`, `learned-delete-reworded`) pass unchanged.
-- Plan item 1 changes behaviour for words that begin with `=`. That is not a shell assignment, so no real push is missed.
-- CodeQL may still flag a rewritten pattern. The follow-up rescan will show it; it is then fixed or dismissed with a reason in the next hourly run.
+- A rewrite could change a gate decision. Mitigation: `tests/shell-text-scan.test.js` compares the three helpers with the old regexes on real commands, on two regression cases from the adversarial review (`jq jq '.a=1'` and a multi-line `command -v jq` command whose first filter rebuilds the settings object), and on 40,000 inputs from a fixed-seed generator biased toward `jq` followed by whitespace and another `jq`. The same file checks that env-prefixed pushes and `gh pr`/`gh api` merge steps are still caught. A separate local run of 300,000 random inputs (not committed; the committed fixed-seed test is the reproducible one) found no difference. The existing gate suites (`gates-engine`, `gate-mask-pending-pr-thread`, `self-protect-*`, `hook-self-protection`, `pr-discipline-gates`, `sandbox-escape-gates`, `gate-golden-set`, `gate-evasion-matrix`, `learned-delete-reworded`) pass unchanged.
+- `quotedStrings()` was compared with the old regex on 200,000 generated argument lists that match `PY_RM_LIST`'s grammar (local run), with no difference.
+- CodeQL may still flag a rewritten pattern. The follow-up rescan shows it.
+
+## Accepted trade-offs
+
+- `PR_THREAD_CHECKPOINT_RE` is still quadratic in two shapes: many `NAME=` words glued by `;` with no whitespace (`a=;a=;a=;...`, 80 ms at 20,000 characters), and many `(gh api ` repeats in one line (45 ms at 24,000 characters). Both need the agent to write that text on purpose, and both were as slow before. Fixing them needs the split-then-anchored rewrite above; the hourly zero-backlog routine tracks it if CodeQL keeps an alert open.
 
 ## Files
 
-- `scripts/gates-engine.js`: the six changes above (adds one `require`).
+- `scripts/gates-engine.js`: Plan items 1-6 (adds one `require`).
 - `scripts/shell-text-scan.js`: new module with `jqFilterOf`, `isPlainAssignmentFilter`, `settingsPathsIn`.
-- `tests/shell-text-scan.test.js`: equivalence tests against the old regexes and a timing test on adversarial input.
-- Same PR, not gate logic: `scripts/delete-equivalence.js` (PY_RM_LIST's optional first argument can no longer start with whitespace, and the quoted-argument regex becomes a one-pass `quotedStrings()` scanner), `workers/clairic-extract/index.js` (no error detail in the 502 response), `scripts/docs-drift-check.js` (full regex escaping, script/style stripping, `&amp;` decoded last), `tests/install-listing-versions.test.js` and `tests/advisory-hosts-honesty.test.js` (CodeQL fixes in test helpers).
+- `scripts/delete-equivalence.js`: Plan item 7.
+- `tests/shell-text-scan.test.js`: equivalence, regression and timing tests.
+- `package.json`: ship `scripts/shell-text-scan.js`. `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`: file-count ceiling 770 -> 771 and unpacked-size ceiling 11.60 -> 11.61 MB, with notes. `.changeset/gates-engine-redos.md`: patch note.
+- Not gate logic, same PR: `workers/clairic-extract/index.js` (alert 639: the 502 response no longer includes the error message), `scripts/docs-drift-check.js` (alerts 644, 646-648: full regex escaping, script/style stripping that matches `</script >`, `&amp;` decoded last), `tests/install-listing-versions.test.js` (649) and `tests/advisory-hosts-honesty.test.js` (645).
 
 ## Detailed Implementation Plan
 
-1. Add `scripts/shell-text-scan.js` as described in Plan item 6 and export the three functions.
+1. Add `scripts/shell-text-scan.js` as described in Plan item 6 and export the three functions. List it in `package.json` `files` and raise the three bundle ceilings by one file and 10 KB with notes.
 2. In `scripts/gates-engine.js`: add `const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');` after the `project-identity` require; apply Plan items 1-5 at `PR_THREAD_CHECKPOINT_RE`, `shouldQuietMissingTaskScope`, `isNotesOnlyWrite` (with `trimTrailingNewlines` defined just above it), `SHELL_ASSIGN_RE`, `isPlainHttpRead` and `isProtectedBranchPush`; replace the three regex lines in `bashSettingsEditKeepsGuard` with the helper calls.
-3. Add `tests/shell-text-scan.test.js` (equivalence on fixed commands, 20,000 fixed-seed generated inputs, and a 1-second budget on 50,000-character adversarial inputs).
-4. Verify: run the new test and the gate suites listed under Risks; all pass.
-5. After merge, dispatch `codeql.yml`, then `security-alerts-report.yml`, and confirm the `js/polynomial-redos` alerts in `scripts/gates-engine.js` are closed.
-6. Rollback: `git revert` the merge commit; the old regexes come back with no data or config to undo.
+3. In `scripts/delete-equivalence.js`: apply Plan item 7.
+4. Add `tests/shell-text-scan.test.js`: fixed and regression cases, 40,000 fixed-seed generated inputs, a 1-second budget for the helpers on 50,000-character adversarial inputs, a 2-second budget for `isPrThreadCheckpointCommand`, `isProtectedBranchPush` and `isPlainHttpRead` on 50,000-character `;`, `a=a=`, space, dash and newline runs, and push/`gh pr`/`gh api` detection behind env prefixes.
+5. Verify: the new test, the gate suites under Risks and the three bundle tests pass.
+6. After merge, dispatch `codeql.yml`, then `security-alerts-report.yml`, and confirm the listed alerts are closed.
+7. Rollback: `git revert` the merge commit; nothing else to undo.

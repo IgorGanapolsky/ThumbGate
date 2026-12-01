@@ -627,6 +627,7 @@
     "scripts/clarity.js",
     "scripts/ga-tag.js",
     "scripts/delete-equivalence.js",
+    "scripts/shell-text-scan.js",
     "scripts/rule-mutation.js",
     "scripts/verify-stop.js",
     "scripts/ralph-init.js",
