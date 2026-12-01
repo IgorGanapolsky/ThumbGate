@@ -104,6 +104,7 @@ async function planAndApply(stripe, { apply = false } = {}) {
   const links = await listAll((p) => stripe.paymentLinks.list(p), { active: true });
   const plan = { checkedLinks: links.length, retiredLinks: [], archivedProducts: [], kept: 0, applied: apply };
   const productsToArchive = new Map();
+  const keptProductIds = new Set();
 
   for (const link of links) {
     const items = await listAll(
@@ -113,6 +114,7 @@ async function planAndApply(stripe, { apply = false } = {}) {
     const verdict = classifyPaymentLink(link, items);
     if (!verdict.retire) {
       plan.kept += 1;
+      for (const item of items.map(describeItem)) if (item.productId) keptProductIds.add(item.productId);
       continue;
     }
     const described = items.map(describeItem);
@@ -123,7 +125,10 @@ async function planAndApply(stripe, { apply = false } = {}) {
       items: described.map(({ productId, productName, unitAmount }) => ({ productId, productName, unitAmount })),
     });
     for (const item of described) {
-      if (item.productId && item.productActive && !item.recurring) {
+      // Archive only ThumbGate's own retired products (never another project's,
+      // e.g. the Mac YOLO product behind dRmeVd9e...), and only once no kept link uses them.
+      if (item.productId && item.productActive && !item.recurring
+        && RETIRED_NAME_PATTERNS.some((re) => re.test(item.productName))) {
         productsToArchive.set(item.productId, item.productName);
       }
     }
@@ -131,6 +136,7 @@ async function planAndApply(stripe, { apply = false } = {}) {
   }
 
   for (const [productId, name] of productsToArchive) {
+    if (keptProductIds.has(productId)) continue;
     plan.archivedProducts.push({ id: productId, name });
     if (apply) await stripe.products.update(productId, { active: false });
   }

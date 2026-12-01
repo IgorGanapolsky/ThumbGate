@@ -71,3 +71,29 @@ test('dry-run writes nothing; apply deactivates links and archives their product
     ['product', 'prod_diag', { active: false }],
   ]);
 });
+
+test('does not archive a product another kept link still uses, or another project\'s product', async () => {
+  const writes = [];
+  const links = [
+    { id: 'plink_old', url: 'https://buy.stripe.com/dRmeVd9eA4r4aK5gWL3sJ0Y' },
+    { id: 'plink_gate', url: 'https://buy.stripe.com/gate' },
+    { id: 'plink_bundle', url: 'https://buy.stripe.com/bundle' },
+  ];
+  const lineItems = {
+    plink_old: [item(49900, 'Mac YOLO — Agent Reliability Diagnostic', { productId: 'prod_macyolo' })],
+    plink_gate: [item(49900, 'Managed AI Agent Workflow Gate', { productId: 'prod_gate' })],
+    plink_bundle: [item(1900, 'ThumbGate Pro', { recurring: true, productId: 'prod_pro' }), item(49900, 'Managed AI Agent Workflow Gate', { productId: 'prod_gate' })],
+  };
+  const stripe = {
+    paymentLinks: {
+      list: async () => ({ data: links, has_more: false }),
+      listLineItems: async (id) => ({ data: lineItems[id], has_more: false }),
+      update: async (id, params) => writes.push(['link', id, params]),
+    },
+    products: { update: async (id, params) => writes.push(['product', id, params]) },
+  };
+  const plan = await planAndApply(stripe, { apply: true });
+  assert.deepEqual(plan.retiredLinks.map((l) => l.id), ['plink_old', 'plink_gate']);
+  assert.deepEqual(plan.archivedProducts, []);
+  assert.deepEqual(writes.filter((w) => w[0] === 'product'), []);
+});
