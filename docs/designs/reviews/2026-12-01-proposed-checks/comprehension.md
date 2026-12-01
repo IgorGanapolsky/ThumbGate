@@ -33,3 +33,18 @@ VERDICT: NO-GO. BLOCKERS: 1.
 ## Resolution
 
 Each finding is resolved in draft 2. A fresh comprehension reviewer re-reads draft 2 (see the round 2 report below, once it is added).
+
+---
+
+# Comprehension review, round 2 (draft 2, sha256 15851bed28a0be6ef32c97a825f9daaf0d3b4cc60b8ae238c5bc16da1de5862c, reviewer run aaf8472d122692398)
+
+The reviewer returned VERDICT: GO with BLOCKERS: 0. They could paraphrase every section. Their Majors, condensed, with how draft 3 resolves each:
+
+1. The goal "store overrides refused" contradicted support for `THUMBGATE_FEEDBACK_DIR`. *Resolved:* the goal now names the refused corpus overrides and says `THUMBGATE_FEEDBACK_DIR` is supported but not protected.
+2. It was unclear which store the CLI writes, and how far a store's checks reach. *Resolved:* the CLI and the hook use the same store, and a store-scope table was added.
+3. The hook's re-validation ran unbudgeted sample regexes. *Resolved:* the hook only runs `isValidRecord`, which does no sample matching. Patterns are built from words, so there is no ReDoS.
+4. A budget-shortened timeout could reject an innocent check. *Resolved:* there are no timeouts anymore. Patterns built from words don't need them.
+5. The audit log was undefined. *Resolved:* there are no audit rows anymore. Transitions go to an events file, defined in the doc.
+6. The lifecycle was implicit. *Resolved:* a status-lifecycle table was added.
+
+Nits 7–12 were resolved: the noise rate is unrounded, terms were glossed, the catch concept was removed, the store directories covered by protection are listed, ask and allow are spelled out, and "the person" and auto mode are defined.

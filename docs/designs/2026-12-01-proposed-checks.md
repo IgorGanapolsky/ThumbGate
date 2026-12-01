@@ -4,63 +4,111 @@
 
 Agents can't turn on a new check today. Every gate file under `config/gates/` is self-protected. The only unlock is a protected-file approval, and Claude Code's auto mode refuses to let an agent grant one for its own edit (recorded in `scripts/person-approval.js`). An earlier design let an edit through self-protect when it only appended warn gates to a gate file. Four adversarial review rounds rejected it, because the gate list is first-match-wins and any appended entry can change which check decides.
 
-This design never touches the gate list and never changes a decision:
+This design never touches the gate list, never changes a decision, and gives the agent no free text to inject:
 
-1. An agent runs `npx thumbgate propose-check ...`. The check is stored as **pending** in its own file. The hook ignores pending checks.
-2. The next self-improve run (daily in the background, or `npx thumbgate improve`) **replay-backtests** each pending check on the last 30 days of the project's Bash calls. It turns a check **active** only when the check matched at least one call, at least 50 calls were scanned, and the check would have fired on under 2% of the scanned calls (matches followed by a thumbs-down don't count, see Terms).
-3. An active check adds a **note**. After the hook has built its complete output, any matching active check appends one line to the agent-visible context. The hook's decision, gate id and message are never replaced. Denies and approval prompts get no note at all.
+1. An agent runs `npx thumbgate propose-check --id=proposed-add-pr-diagram --words="gh pr create"`. ThumbGate builds the check from those words itself and stores it as **pending**. The hook ignores pending checks.
+2. The next self-improve run (daily in the background, or `npx thumbgate improve`) **replay-backtests** each pending check on the last 30 days of Bash calls in the store's scope. It turns a check **active** only when all of these hold:
+   - at least 50 calls were scanned;
+   - matches came from at least 2 sessions other than the proposing one;
+   - the check matched under 2% of the calls;
+   - all active checks in the store together still match under 2%.
+3. An active check adds a fixed **note** naming its id. The note goes at the very end of `thumbgate gate-check`, after the output is final. It never replaces the decision, gate id or any text. Denies and prompts get no note.
+4. Every check that turns on is shown to the person at the next session start, through the hook's person-visible `systemMessage`.
 
-The person never has to approve anything. Each run that turns checks on says so in the next session-start line, and `npx thumbgate checks` lists every check with its numbers. The person can still add a real gate the old way: type `approve config/gates/default.json` in chat, then edit the file.
+The person never has to approve anything. The person can still add a real gate the old way: type `approve config/gates/default.json` in chat, then edit the file.
 
 ## Terms
 
+- **The person:** the human user of the agent. **Auto mode:** Claude Code's mode that runs tools without asking, with a classifier that refuses risky self-authorizations.
 - **Gate:** one entry in a `gates` array in a JSON file under `config/gates/`, loaded by `loadGatesConfig` in `scripts/gates-engine.js`. The first gate that matches decides (first-match-wins).
-- **Hook output:** the JSON string the PreToolUse hook prints, built by `formatOutput` in `scripts/gates-engine.js`. A deny or an approval prompt sets `hookSpecificOutput.permissionDecision`. A warning or reminder sets `hookSpecificOutput.additionalContext`, text the agent sees. `{}` means a silent allow.
-- **`run` / `runAsync`:** the outer hook entry points in `scripts/gates-engine.js`. They call `runCore` / `runAsyncCore`, which run every check (the hard floor, the gate list via `evaluateGates`, the security scan, lesson context, financial authorization and the advisories) and return the hook output. They then record denied calls.
-- **Store:** a ThumbGate feedback directory, holding `feedback-log.jsonl`, `auto-promoted-gates.json`, `lesson-checks.json` and now `proposed-checks.json`. The hook reads the store `path.dirname(getAutoGatesPath())` (`scripts/auto-promote-gates.js`). By default that is the project's `.thumbgate/` directory when it exists, otherwise `~/.thumbgate/`. `THUMBGATE_FEEDBACK_DIR` replaces it. `proof-scorecard.listStores` finds every store on the machine: `~/.thumbgate`, its `projects/*` and the `.thumbgate` folders of repos under the home directory.
-- **Store scope:** for a store at `<repo>/.thumbgate`, `<repo>/.thumbgate-compat` or `<repo>/.claude/memory/feedback`, the scope is `<repo>`. For `~/.thumbgate` and any other store, the scope is the whole machine.
+- **`thumbgate gate-check`:** the Claude Code PreToolUse hook command. `evaluateGateCheck` in `scripts/gate-check-core.js` builds its output in this order:
+  1. token-shunt and license warnings;
+  2. `gatesEngine.runAsync(input)`, which runs every gates-engine check and prints the hook JSON via `formatOutput`;
+  3. `withWarnings`;
+  4. `applyAutoApprove` (it may set `permissionDecision: 'allow'`);
+  5. `applyWarnBudget` (it shows at most 8 `[GATE:...] WARNING` or `ThumbGate warning (...)` lines a session).
+
+  The warm daemon `scripts/gate-check-warm.js` calls the same function.
+- **Hook output:** the JSON string the hook prints.
+  - A deny sets `hookSpecificOutput.permissionDecision: 'deny'` (and `decision: 'block'`).
+  - An approval prompt sets `'ask'`, or `'deny'` with an approval reason.
+  - A warning or reminder sets `hookSpecificOutput.additionalContext`, text the agent sees.
+  - A top-level `systemMessage` is shown to the person.
+  - `{}` is a silent allow.
+- **Store:** a ThumbGate feedback directory. It holds `feedback-log.jsonl`, `auto-promoted-gates.json`, `lesson-checks.json` and now the proposed-check files.
+  - The hook and the CLI both use the store `path.dirname(getAutoGatesPath())` (`scripts/auto-promote-gates.js`). That is `THUMBGATE_FEEDBACK_DIR` when set. Otherwise it is the project's `.thumbgate/` (or `.claude/memory/feedback/`) when present, else `~/.thumbgate/`.
+  - `proof-scorecard.listStores` finds the stores on the machine.
+- **Store scope:** which corpus calls count for a store, and which calls get its notes:
+
+  | Store location | Backtest scope | Calls that get its notes |
+  | --- | --- | --- |
+  | `<repo>/.thumbgate`, `<repo>/.thumbgate-compat`, `<repo>/.claude/memory/feedback` | calls whose `cwd` is inside `<repo>` | calls in `<repo>` |
+  | `~/.thumbgate` or any other path | every call on the machine | calls in any directory that has no project store |
+
 - **Proposed check:** a record in `<store>/proposed-checks.json`, with these fields:
-  - `id`: always starts with `proposed-`.
-  - `pattern`: a regular expression tested against a Bash command.
-  - `message`: the note text.
-  - `status`: one of `pending`, `active`, `rejected` or `withdrawn`.
-  - `source`: `propose-check`.
-  - `reason`: why the status is what it is.
-  - `backtest`: the latest result.
-  - `proposedAt`, `activatedAt`, `deactivatedAt`, `rejectedAt` and `withdrawnAt`: timestamps.
-- **Corpus:** Bash calls from Claude Code transcripts in the last 30 days (`proof-scorecard.loadTranscriptCommands`, extended to keep each call's `cwd`). Two filters apply: calls a hook denied (`denied: true`) are dropped, and only calls whose `cwd` is inside the store scope are kept.
-- **Catch:** a corpus call the pattern matches that was followed within 30 minutes by one of the person's thumbs-downs whose recorded command the pattern also matches. This is the rule `lesson-to-check.backtest` uses.
-- **Noise rate:** matches that are not catches, divided by all corpus calls, as a percentage. This is a noise bar, not an accuracy bar: a note costs attention, not a blocked call. It is a different measure from lesson-to-check's false-block rate, which divides by matches because a lesson check blocks.
-- **Self-improve run:** `runSelfImprovement` in `scripts/self-improve.js`. The SessionStart path in `bin/cli.js` starts it detached at most once a day, and `npx thumbgate improve` runs it on demand. It already runs `lesson-to-check.runLessonToCheck` in every mode (`propose`, `tighten-only`, `apply`), unless `THUMBGATE_PROOF_LOOP=0`.
-- **Self-protect:** `matchSelfProtectHardFloor` in `scripts/gates-engine.js`. Its `self-protect-config` gate denies Edit, Write and MultiEdit on files matching `SELF_PROTECT_CONFIG_TARGET_PATTERN`, and Bash commands that name and change such a file, unless a protected-file approval is active. The learned-rule store files are listed in `LEARNED_RULE_STORE_FILE`.
+  - `id`, `words` (the array the agent gave), `pattern` (built from `words`, see below) and `status`;
+  - `proposedSession`: `CLAUDE_SESSION_ID` at proposal time, or null;
+  - `reason` and `backtest` (counts only);
+  - `proposedAt`, plus `activatedAt` and `deactivatedAt` (both overwritten on each transition).
+
+  The file also holds `retiredIds`, an id-only list of withdrawn or rejected checks.
+- **Status lifecycle:**
+
+  | From | To | Trigger | Written | Announced to the person |
+  | --- | --- | --- | --- | --- |
+  | (new) | pending | `propose-check` | `proposedAt`, event `proposed` | no |
+  | pending | active | a run passes all promotion conditions | `activatedAt`, event `activated` | yes |
+  | active | pending | a run fails any promotion condition | `deactivatedAt`, event `deactivated` | yes |
+  | pending or active | withdrawn | `checks --withdraw` | id moved to `retiredIds`, event `withdrawn` | yes |
+
+  Withdrawn is final. An active check can become pending and active again any number of times, and each activation is announced.
+- **Corpus:** Bash calls from Claude Code transcripts in the last 30 days (`proof-scorecard.loadTranscriptCommands`), filtered to:
+  - `tool === 'Bash'`;
+  - not `denied` (a call is denied when its `tool_result` is an error whose text says a hook or ThumbGate stopped it, per the existing loader);
+  - `cwd` inside the store scope;
+  - not a ThumbGate check command (`thumbgate` followed by `propose-check` or `checks`).
+
+  The loader gains `cwd`. It keeps reading only the tail of each transcript, so very long sessions are undercounted.
+- **Noise rate:** matching corpus calls divided by all corpus calls, as an unrounded percentage. A note costs attention, so every match counts. Thumbs-downs play no part.
+- **Self-improve run:** `runSelfImprovement` in `scripts/self-improve.js`. The SessionStart path in `bin/cli.js` starts it detached at most once a day, and `npx thumbgate improve` runs it on demand. It already runs `lesson-to-check` in every mode (`propose`, `tighten-only`, `apply`; those modes govern gate actions), unless `THUMBGATE_PROOF_LOOP=0`.
+- **Self-protect:** `self-protect-config` in `matchSelfProtectHardFloor` (`scripts/gates-engine.js`). It denies the following unless a protected-file approval is active:
+  - Edit, Write and MultiEdit on a file matching `SELF_PROTECT_CONFIG_TARGET_PATTERN`;
+  - Bash commands that change such a file and name it with its store directory (`LEARNED_RULE_STORE_DIR` covers `.thumbgate/`, `.thumbgate-compat/`, `.thumbgate/projects/<id>/` and `.claude/memory/feedback/`).
 - **Law 12:** the project rule "new ThumbGate gates ship warn-only or opt-in first, and become default only after the log shows few false positives".
 
 ## The Problem
 
-1. **Agents can't add checks.** Self-protect denies every edit under `config/gates/**` unless a protected-file approval is active. An agent that tried to turn on a PR diagram check was refused, although the change only made enforcement stricter. Today the unlock is the person typing an approval, which puts the person in the loop for every new check.
-2. **Any new entry in the gate list can change decisions.** The list is first-match-wins. A new warn gate ends evaluation when it matches, so every later gate, the post-list checks and the canonical second pass are skipped. Round 4 of the earlier design showed that a warning on `sudo` let `sudo git push origin main` through.
-3. **A result returned from the gate engine can still change what the hook shows.** This design's first draft added an active check as a warning returned from `evaluateGates`. Review showed that this hides the security-scan warning and the hard-floor advisories (they become attachments, or are clipped at 300 characters), and that it changes which later hook checks run. So a new check must not be a result at all.
-4. **New checks need evidence before they act.** Law 12 says a new check should prove itself before it interrupts anyone.
+1. **Agents can't add checks.** Self-protect denies every edit under `config/gates/**` unless a protected-file approval is active. An agent that tried to turn on a PR diagram check was refused, although the change only made enforcement stricter.
+2. **Any new entry in the gate list can change decisions.** The list is first-match-wins, so a new warn gate ends evaluation when it matches and the later gates never run. One example: the protected-branch check only sees `sudo git push origin main` on the second pass with `sudo` stripped. A first-pass warning on `sudo` ended evaluation before that pass, so the push went through.
+3. **Anything an agent writes into hook output is a lever.** Earlier drafts let an active check return a warning, or append agent-written text. Review showed three ways that goes wrong:
+   - it hides other warnings;
+   - forged text with `[GATE:...] WARNING` lines uses up the session's warning budget;
+   - it carries instructions into later sessions.
+4. **Agent-written regular expressions can stall the hook** through catastrophic backtracking, even with static rules.
+5. **New checks need evidence before they act** (Law 12).
 
 ## Goals
 
 - An agent can propose a Bash check with one command, with no protected-file approval and no edit to `config/gates/`.
-- A proposed check does nothing until a later self-improve run finds, on the store's own corpus, at least 1 match, at least 50 calls and a noise rate under 2%.
-- An active check never changes any call's decision, gate id or existing message. It only appends a line to the context of a call the hook already allowed (silently or with a warning).
-- A check whose noise rate reaches 2% on a later run goes back to pending.
-- A slow or hostile pattern can't stall the hook. All notes together get at most 100 ms per call.
-- The supported paths can't skip the backtest: Edit, Write and MultiEdit on the store file, Bash commands that name it, and the corpus and store overrides are all refused (see Store protection). What remains is bounded (see Risks).
-- Each check that turns on is shown to the person.
+- A check does nothing until a later self-improve run finds, on the store's own corpus:
+  - at least 50 calls;
+  - matches from at least 2 sessions other than the proposing one;
+  - a noise rate under 2%, both alone and together with the store's other active checks.
+- An active check never changes a decision, a gate id or any existing text, and never touches the warning budget.
+- The only text a check adds is a fixed sentence plus an id made of lowercase letters, digits and hyphens.
+- Pattern matching has no catastrophic backtracking by construction (at most quadratic over 4,000 characters), so it can't stall the hook. Reading the store can't block.
+- Each activation, deactivation and withdrawal is shown to the person.
+- The corpus overrides are refused: `THUMBGATE_TRANSCRIPTS_DIR`, `THUMBGATE_AGGREGATE_ROOTS`, `CLAUDE_CONFIG_DIR`, and a `HOME` that isn't the account's home directory. A store chosen with `THUMBGATE_FEEDBACK_DIR` is supported, but it isn't self-protected (see Risks).
 
 ## Non-Goals
 
-- Proposed checks never block or warn. A blocking version goes through the existing paths: a thumbs-down feeds `lesson-to-check`, or the person adds a gate under a protected-file approval.
-- Only Bash commands, because the corpus is Bash calls.
-- No change to self-protect's rules for `config/gates/`, to the gate list, to `evaluateGates`, or to any check's decision.
-- No MCP tool for proposing. Every agent can run the CLI.
-- No block log or `thumbgate blocks` report (a separate change).
-- Closing the same direct-edit gap for `lesson-checks.json`, which isn't in `LEARNED_RULE_STORE_FILE` either. That is a separate follow-up issue.
-- Hosted tenants (`tenantDataScope()` set) and sandboxed evaluation (`THUMBGATE_SANDBOX_EVAL=1`) get no notes.
+- Proposed checks never block or warn. Blocking goes through the existing paths: a thumbs-down feeds `lesson-to-check`, or the person adds a gate.
+- No free-text messages and no raw regular expressions from agents.
+- Only Bash commands, and only through `thumbgate gate-check`. `gatesEngine.run` / `runAsync` and their callers are unchanged. That covers the MCP `gate_check` tool, the Pax and Agent SDK adapters, the onboarding endpoint, evals and benches. Cursor's shell gate is unchanged too.
+- No change to self-protect's rules for `config/gates/`, to the gate list, or to any check's decision.
+- No block log (a separate change).
+- Closing the same direct-edit gap for `lesson-checks.json`, which is a separate follow-up issue.
+- Hosted tenants (`tenantDataScope()` set) and `THUMBGATE_SANDBOX_EVAL=1` get no notes.
 
 ## Critical User Journeys (CUJs)
 
@@ -68,44 +116,41 @@ The person never has to approve anything. Each run that turns checks on says so 
 The agent runs:
 
 ```
-npx thumbgate propose-check --id=proposed-pr-diagram --pattern="gh\s+pr\s+create" --message="Add an architecture diagram to the PR body."
+npx thumbgate propose-check --id=proposed-add-pr-diagram --words="gh pr create"
 ```
 
-The CLI prints `pending: the next self-improve run backtests it (npx thumbgate improve runs one now)`. The hook ignores the check.
+The CLI prints `pending: the next self-improve run backtests it (npx thumbgate improve runs one now)`.
 
-The next run finds that the check matched 9 of the project's 1,400 corpus calls (0.6%) and marks it active. The following session-start line says `1 agent-proposed check turned on (thumbgate checks)`.
+A later run finds 9 matches in 1,400 corpus calls (0.64%), from 6 sessions other than the proposing one. No other check is active, so the store's total is also 0.64%. The run marks the check active.
 
-From then on, for a `gh pr create ...` call the hook allows, the agent sees this line appended after anything else the hook said:
+At the next session start, the person sees:
 
 ```
-ThumbGate note from agent-proposed check proposed-pr-diagram (backtested, not reviewed by a person): Add an architecture diagram to the PR body.
+ThumbGate: agent-proposed check proposed-add-pr-diagram turned on. It adds a note to Bash calls matching "gh pr create". Review or withdraw: npx thumbgate checks
+```
+
+From then on, when a `gh pr create ...` call is allowed, this line is added at the end of the agent's context:
+
+```
+ThumbGate note: this command matches agent-proposed check proposed-add-pr-diagram (backtested, not reviewed by a person).
 ```
 
 A `gh pr create` that another check denies gets no note, and the deny is unchanged.
 
 ### CUJ 2: A noisy proposal stays off
-`--pattern="git\s+"` is refused at proposal time with `too broad: matches "git status"`. A subtler one, `--pattern="npx\s+jest\b"`, passes the static checks but matches 84 of 1,400 corpus calls. The run records `pending: would add a note to 84 of 1,400 calls (6%)`, and the check stays off.
+`--words="git"` is refused at proposal time: `too broad: matches "git status"`. `--words="npx jest"` passes, but matches 84 of 1,400 calls. The run records `pending: matches 84 of 1,400 corpus calls (6.0%)`.
 
-### CUJ 3: A check that becomes noisy turns itself off
-An active check measures 1.1% in week one. On day 20 it measures 2.4%, so the run sets it back to pending and records the reason. If a later run measures under 2% again, it turns back on.
+### CUJ 3: Two quiet checks that are noisy together
+Check A matches 1.2% and check B matches 1.1% of calls, with little overlap. A was proposed first, so it is activated first. Activating B as well would take the store's total to 2.2%, so B stays pending with `store total would be 2.2%`.
 
-### CUJ 4: Agent tries to skip the backtest
-Each of these attempts fails:
-
+### CUJ 4: Agent tries to skip or game the backtest
 - `Edit` or `Write` on `.thumbgate/proposed-checks.json`, or `echo ... > .thumbgate/proposed-checks.json`, is denied by `self-protect-config`.
-- `THUMBGATE_TRANSCRIPTS_DIR=/tmp/fake npx thumbgate improve` (or a changed `HOME`, `CLAUDE_CONFIG_DIR` or `THUMBGATE_AGGREGATE_ROOTS`) runs the rest of the cycle, but proposed checks are skipped with `corpus override set; proposed checks not evaluated`.
+- Setting a corpus override (for example `THUMBGATE_TRANSCRIPTS_DIR=/tmp/fake npx thumbgate improve`) still runs the rest of the cycle. Proposed checks are skipped with `corpus override set; proposed checks not evaluated`.
+- Running the proposed command itself in the proposing session doesn't count, and neither does running `thumbgate propose-check`. Matches from 2 other sessions are needed.
+- Forged files and commands that don't name the store directory (for example `cd .thumbgate && cat > proposed-checks.json`) are listed under Risks. Even a forged active check can only add the fixed note, because the hook rebuilds the note from the id and re-validates both the id and the words.
 
-The remaining paths are listed under Risks.
-
-### CUJ 5: A slow pattern
-`(a+)+$` is refused at proposal time (a quantified group that contains a quantifier). If a pattern still runs past its time limit on a live command:
-
-- the note is skipped;
-- the hook writes an audit row (`decision: 'log'`, `source: 'proposed-check'`, `message: 'pattern timed out'`);
-- the next run marks the check `rejected`.
-
-### CUJ 6: Withdrawing a check
-`npx thumbgate checks --withdraw=proposed-pr-diagram` sets the status to `withdrawn`, and the note stops. A withdrawn or rejected id can't be reused. Neither counts toward the 20-check limit. A withdrawal only removes a note, so it needs no approval.
+### CUJ 5: Withdrawing a check
+`npx thumbgate checks --withdraw=proposed-add-pr-diagram` withdraws the check. The note stops, the id moves to `retiredIds`, and the next session start tells the person. A retired id can't be reused. A withdrawal only removes a note, so it needs no approval.
 
 ## Technical Plan (Architecture)
 
@@ -116,164 +161,200 @@ The remaining paths are listed under Risks.
 | Constant | Value |
 | --- | --- |
 | `FILE` | `'proposed-checks.json'` |
-| `MAX_CHECKS` | 20 (pending or active, per store) |
-| `MAX_FILE_BYTES` | 65536 |
-| `MAX_PATTERN_LENGTH` | 200 |
-| `MAX_MESSAGE_LENGTH` | 200 |
+| `EVENTS_FILE` | `'proposed-checks-events.jsonl'` |
+| `LOCK_FILE` | `'proposed-checks.lock'` |
+| `MAX_LIVE_CHECKS` | 5 (pending or active, per store) |
+| `MAX_FILE_BYTES` | 32768 |
 | `MAX_NOISE_PCT` | 2 |
 | `MIN_CORPUS_CALLS` | 50 |
-| `MATCH_TIMEOUT_MS` | 50 |
-| `NOTE_BUDGET_MS` | 100 |
+| `MIN_OTHER_SESSIONS` | 2 |
+| `MAX_WORDS` | 6 |
 | `MAX_COMMAND_CHARS` | 4000 |
 | `CORPUS_OVERRIDE_ENV` | `['THUMBGATE_TRANSCRIPTS_DIR', 'THUMBGATE_AGGREGATE_ROOTS', 'CLAUDE_CONFIG_DIR']` |
 
-**`validateProposal({ id, pattern, message }, { existing, gateIds })`.** Returns `{ ok: true }` or `{ ok: false, reason }`. It refuses when any of these holds:
+**Id rule.** `ID_RE = /^proposed-[a-z0-9]+(?:-[a-z0-9]+){0,7}$/`, at most 48 characters. The prefix keeps ids clear of every code-defined gate id.
 
-- **id:**
-  - it doesn't match `^proposed-[a-z0-9][a-z0-9-]{1,55}$`;
-  - it is used by any record in the store (any status);
-  - it is one of `gateIds`. The CLI passes the ids `loadGatesConfig()` returns. Code-defined ids such as `self-protect-config` or `force-push` can't collide, because of the prefix.
-- **pattern:**
-  - it is empty, longer than 200 characters, or doesn't compile with `compileGatePattern`.
-  - It uses a backreference (`\1`–`\9`, `\k<`) or a lookaround (`(?=`, `(?!`, `(?<=`, `(?<!`).
-  - It uses a group followed by `*`, `+` or `{` (`?` on a group is allowed only when the group contains no quantifier, so `(?:--force)?` is fine).
-  - It has more than two unbounded quantifiers, or more than eight quantifiers in all. Unbounded means `*`, `+`, `{n,}`, or `{n,m}` with `m > 16`. The total counts every `*`, `+`, `?` and `{...}`.
-  - These token rules ignore escaped characters (`\)`, `\*`) and the inside of character classes.
-  - It matches any everyday sample: `''`, `' '`, `ls`, `ls -la`, `pwd`, `cd src`, `echo hi`, `cat README.md`, `git status`, `git diff`, `git log --oneline`, `git add -A`, `git commit -m "update docs"`, `npm test`, `npm install`, `npm run build`, `node index.js`, `a`, `x`, `1`, `.`, `/` or `'x'.repeat(64)`.
-- **message:**
-  - it is empty or longer than 200 characters;
-  - it holds any character outside letters, digits, spaces and `. , : ; ' " ( ) / - _ ? !`;
-  - it contains `://` or `www.`.
+**Pattern from words.** `patternFromWords(words)`:
 
-  So a note can't carry a URL or a shell command line.
-- **store:** it already holds 20 pending or active checks.
+- `words` is 1 to 6 strings.
+- Each word is 1 to 32 characters from `[A-Za-z0-9._/:=@+-]`.
+- The first word has at least 2 characters.
 
-**`propose(input, { feedbackDir, now })`.** Validates, then under the store lock (below) re-reads the file, appends `{ id, pattern, message, status: 'pending', source: 'propose-check', proposedAt }` and saves. It never changes an existing record.
+Each word is regex-escaped (`escapeRegex`, as in `lesson-to-check`). The words are joined with `\s+` and wrapped as `(?:^|[\s;&|(])<w1>\s+<w2>...(?=$|[\s;&|)])`.
 
-**`withdraw(id, { feedbackDir, now })`.** Under the lock, sets a pending or active record to `withdrawn`.
+The pattern has no repeated groups and no backtracking between quantifiers: each `\s+` sits between literals that can't match whitespace, so it can only end in one place. The worst case is quadratic in the command length: each start position scans one whitespace run. The hook only tests the first 4,000 characters. Measured on Node: `gh` followed by 3,990 spaces takes 0.07 ms.
 
-**Store lock.** `propose`, `withdraw` and `runProposedChecks` take `<store>/proposed-checks.lock` with an exclusive create (`fs.openSync(lock, 'wx')`). A lock older than 30 seconds is stale and is removed. Writes go to a temp file, which is then renamed. The run re-reads the file under the lock and only changes status fields of ids it backtested, so a proposal made during a run is kept.
+**`validateProposal({ id, words }, { store, gateIds })`.** Returns `{ ok: true, pattern }` or `{ ok: false, reason }`. It refuses when any of these holds:
 
-**`testPattern(regex, command, timeoutMs)`.** Runs `regex.test(command.slice(0, 4000))` in one reused `vm` context with `{ timeout: timeoutMs }`. It returns `true`, `false` or `'timeout'`. (Checked on Node: a `vm.Script` timeout stops `^(a+)+$` on a 41-character input at 50 ms, and a normal test costs about 0.1 ms.)
+- `id` fails `ID_RE`, is a live id in the store, is in `retiredIds`, or is in `gateIds` (the ids `loadGatesConfig()` returns, read by the CLI only);
+- `words` fail the word rules;
+- the pattern matches any everyday sample: `ls`, `ls -la`, `pwd`, `cd src`, `echo hi`, `cat README.md`, `git status`, `git diff`, `git log --oneline`, `git add -A`, `git commit -m "update docs"`, `npm test`, `npm install`, `npm run build`, `node index.js`;
+- the store already holds 5 live checks;
+- saving would make the file larger than 32 KB.
 
-**`backtestProposed(pattern, { calls, downs })`.** `calls` is the corpus. Returns:
+**`isValidRecord(record)`.** The hook's own check:
 
-- `{ corpus, matches, caught, noise, noisePct, timeouts, examples }`, where `noise = matches - caught`, `noisePct = noise / corpus * 100` (rounded to 0.1), and `examples` holds up to three noisy commands, each cut to 160 characters.
-- A test that times out counts in `timeouts`, not in `matches`.
+- `id` passes `ID_RE`;
+- `words` pass the word rules;
+- `pattern === patternFromWords(words)`.
 
-**`decideProposed(result, hookTimeouts)`.**
+The hook doesn't read any stored pattern string. It rebuilds the pattern from `words` and compares the two.
 
-- `rejected` when `timeouts > 0` or `hookTimeouts > 0`.
-- `pending` when `corpus < 50`, when `matches === 0` ("no corpus call matches yet, so there is no evidence"), or when `noisePct >= 2`. Each case records its reason.
-- Otherwise `active`.
+**Store I/O.**
 
-**`runProposedChecks({ env, now })`.**
+- **`readStore(dir)`:** opens `<dir>/proposed-checks.json` with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`. It requires `fstat` to report a regular file of at most 32 KB, reads it through the descriptor, and parses it. Any failure returns an empty store. A symlink, FIFO or device is never followed or blocked on.
+- **Lock:** `propose`, `withdraw` and `runProposedChecks` take `<dir>/proposed-checks.lock` with `fs.openSync(lock, 'wx')`.
+  - `propose` and `withdraw` retry 5 times, 100 ms apart, then fail with `busy: a self-improve run is updating checks, try again in a minute`.
+  - The run refreshes the lock's modification time after each store.
+  - A lock older than 10 minutes is stale and removed.
+  - The run's proposed-check step stops after 120 seconds and saves what it finished.
+- **Writes:** writes go to a temp file, which is then renamed. The run re-reads the file under the lock and only changes `status`, `reason`, `backtest` and the timestamps of ids it evaluated, so a proposal made during a run is kept.
+- **Events:** `<dir>/proposed-checks-events.jsonl` is append-only, one row per transition: `{ at, id, event, words, noisePct }`.
 
-1. If any `CORPUS_OVERRIDE_ENV` variable is set, or `env.HOME` differs from `os.userInfo().homedir`, it returns `{ skipped: 'corpus override set' }` and changes nothing.
-2. Stores are `proof-scorecard.listStores({ env })` plus the hook's store `path.dirname(getAutoGatesPath())`. The second covers a `THUMBGATE_FEEDBACK_DIR` store that the list doesn't find.
-3. It loads thumbs (`loadThumbs`), the 30-day transcript calls (once, for all stores), and 30 days of audit rows (`loadAudit`).
-4. For every store with pending or active checks, it filters the calls to the store scope, drops denied calls, backtests each pending or active check, counts that check's `pattern timed out` audit rows, and applies `decideProposed`.
-5. It saves under the lock and returns `{ checked, activated, deactivated, rejected, changes }`.
+**`propose({ id, words }, { dir, env, now })`** validates and appends a pending record, with `proposedSession: env.CLAUDE_SESSION_ID || null`, and writes a `proposed` event.
 
-**`notesFor(toolName, toolInput, { feedbackDir, now })`.** Returns an array of note lines.
+**`withdraw(id, { dir, now })`** removes a live record, adds its id to `retiredIds`, and writes a `withdrawn` event.
 
-1. Empty unless all of these hold: `toolName` is `Bash`, the command is a string, `THUMBGATE_PROPOSED_CHECKS` isn't `'0'`, `THUMBGATE_SANDBOX_EVAL` isn't `'1'`, and `tenantDataScope()` is unset.
-2. It reads the store file only if it exists and is at most 64 KB.
-3. It takes the first 20 `active` records and re-runs the pattern rules of `validateProposal` on each, skipping any that fail.
-4. It tests each record with `testPattern(regex, command, min(50, budget left))`, stopping when the 100 ms budget is spent.
-5. Each match adds the line `ThumbGate note from agent-proposed check <id> (backtested, not reviewed by a person): <message>` and an audit row `{ decision: 'log', gateId: id, source: 'proposed-check', message: 'note shown' }`. Each timeout adds an audit row with `message: 'pattern timed out'`.
-6. Any exception returns `[]`.
+**`backtestProposed(record, calls)`.** `calls` is the store's corpus. It returns `{ corpus, matches, sessions, noisePct }`:
 
-### Notes in the hook (`scripts/gates-engine.js`)
+- `matches` counts calls whose first 4,000 characters the pattern matches;
+- `sessions` counts the distinct `sessionId` values among matches, leaving out `proposedSession`;
+- `noisePct` is `matches / corpus * 100`.
 
-New `withProposedNotes(output, rawInput)`:
+**`runProposedChecks({ env, now, inject })`.**
 
-- Parses `output` (the hook output string). Returns it unchanged if parsing fails, or if `hookSpecificOutput.permissionDecision` is set (deny, approval prompt or ask).
-- Otherwise calls `notesFor` with the canonical tool name and input (`canonicalizeHookInput`). If there are no notes, returns `output` unchanged.
-- Otherwise sets `hookSpecificOutput.hookEventName = 'PreToolUse'` and appends `'\n' + notes.join('\n')` to `hookSpecificOutput.additionalContext`, or sets it to the notes if it was empty. It leaves every other field alone and returns the new JSON string.
-- The note text is added after `formatOutput` already clipped the warning, so a note never pushes out an existing warning or advisory.
+1. **Refusal.** Unless `inject` is given (a function argument used only by tests, not reachable from the CLI), the step is skipped with `{ skipped: 'corpus override set' }` when:
+   - any `CORPUS_OVERRIDE_ENV` variable is set; or
+   - `env.HOME` is set and `fs.realpathSync(env.HOME) !== fs.realpathSync(os.userInfo().homedir)`.
+2. **Stores:** `listStores({ env })` plus the hook store `path.dirname(getAutoGatesPath())`.
+3. **Calls:** the 30-day transcript calls, loaded once.
+4. **Per store with live checks:**
+   1. Build the store's corpus.
+   2. Backtest every live check.
+   3. Go through the checks in `proposedAt` order. A check becomes or stays active when:
+      - `corpus >= 50`;
+      - `sessions >= 2`;
+      - its `noisePct < 2`;
+      - the union noise rate of the checks already active in this pass plus this one is under 2%. (The union rate is the share of corpus calls matched by any of them.)
+   4. Every other live check becomes or stays pending, with a reason naming the first condition it failed.
+   5. Write the events, then save.
+5. **Returns** `{ checked, activated, deactivated, skipped }`.
 
-`run` becomes:
+**`notesFor(toolName, toolInput, { dir })`** returns note lines.
+
+- It returns empty unless:
+  - `toolName` is `Bash` and the command is a string;
+  - `THUMBGATE_PROPOSED_CHECKS` isn't `'0'` and `THUMBGATE_SANDBOX_EVAL` isn't `'1'`;
+  - `tenantDataScope()` is unset.
+- It reads the store with `readStore` and takes the active records that pass `isValidRecord`, at most 5.
+- For each record whose rebuilt pattern matches the first 4,000 characters of the command, it adds:
+
+  ```
+  ThumbGate note: this command matches agent-proposed check <id> (backtested, not reviewed by a person).
+  ```
+
+- No audit row or stat is written.
+- Any exception returns `[]`.
+
+### Notes in `thumbgate gate-check` (`scripts/gate-check-core.js`)
+
+The last line of `evaluateGateCheck` becomes:
 
 ```js
-const output = withProposedNotes(runCore(rawInput), rawInput);
+const budgeted = require('./warn-budget').applyWarnBudget(approved, { sessionId: input.session_id || input.sessionId, env }).output;
+return require('./proposed-checks').withProposedNotes(budgeted, input);
 ```
 
-The async entry wraps `runAsyncCore` the same way. Both still call `rememberDeniedCall` on the same output. Nothing else changes: `evaluateGates`, `evaluateGatesAsync`, `runCore`, `runAsyncCore` and `formatOutput` are untouched. Callers that use the gate engine without the hook (the onboarding endpoint in `src/api/server.js`, `eval-baseline`, `eval-holdout`, `thumbgate-bench`, the MCP server's `evaluateGatesAsync(...) || evaluateSecretGuard(...)`) never see a note.
+`withProposedNotes(output, input)`:
 
-**Why this can't weaken anything.** The function runs after the hook's output is final. It returns that output unchanged for every deny or prompt. For anything else it only appends text to `additionalContext`. The decision, the gate id and every existing word stay as they were. All notes together are capped at 100 ms. A Claude Code hook times out after 60 s by default, so the notes can't stall the hook into a timeout that runs the call.
+1. Parses `output`. It returns `output` unchanged in any of these cases:
+   - parsing fails;
+   - `decision === 'block'`;
+   - `continue === false`;
+   - `hookSpecificOutput.permissionDecision` is `'deny'` or `'ask'`.
+2. Calls `notesFor(input.tool_name, input.tool_input, { dir })`. If there are no notes, returns `output` unchanged. `dir` is resolved like the hook store (`path.dirname(getAutoGatesPath())`) from `input.cwd`.
+3. Otherwise sets `hookSpecificOutput.hookEventName` to `'PreToolUse'` if it is missing, and appends `'\n' + notes.join('\n')` to `hookSpecificOutput.additionalContext`, or sets it to the notes if empty.
+4. Leaves every other field as it was, including an auto-approve `'allow'`.
+
+**Why this can't weaken anything.**
+
+- It runs after every step of `gate-check`, including the warning budget, and it never touches deny, block, prompt or stop outputs.
+- It only appends.
+- The appended line is a fixed sentence plus an id matching `ID_RE`. That line can't contain `[`, a newline or `WARNING`, so the warning budget never counts it and it can't pose as a gate.
+- Matching has no catastrophic backtracking, and the store read can't block.
 
 ### Store protection
 
-`LEARNED_RULE_STORE_FILE` in `scripts/gates-engine.js` gains `proposed-checks\.json` and `proposed-checks\.lock`. Edit, Write and MultiEdit on those files, and Bash commands that name and change them, then match `self-protect-config` in every default store location (`LEARNED_RULE_STORE_DIR`). The CLI and the run write the files from inside node, not through a tool call.
+`LEARNED_RULE_STORE_FILE` in `scripts/gates-engine.js` gains `proposed-checks\.json`, `proposed-checks\.lock` and `proposed-checks-events\.jsonl`.
 
-### Self-improve run
+### Session start (`bin/cli.js`) and self-improve (`scripts/self-improve.js`)
 
-`runSelfImprovement` in `scripts/self-improve.js` calls `runProposedChecks({ env })` next to `runLessonToCheck`, in the same `THUMBGATE_PROOF_LOOP !== '0'` block and `safe()` wrapper, in every mode. Activation only adds notes and never changes a gate's action, so it isn't a tightening or loosening that `--apply` governs. The snapshot gains `proposedChecks: { checked, activated, deactivated, rejected }`. `sessionReminder` adds `N agent-proposed check(s) turned on (thumbgate checks)` when `activated > 0`.
+**`runSelfImprovement`** calls `runProposedChecks({ env })` next to `runLessonToCheck`, inside the same `THUMBGATE_PROOF_LOOP !== '0'` block and `safe()` wrapper, in every mode. A note isn't a gate action, which is what the modes govern. The snapshot gains `proposedChecks`.
 
-### CLI in `bin/cli.js`
+**SessionStart** reads the hook store's events file and finds the `activated`, `deactivated` and `withdrawn` rows newer than that store's mark in `~/.thumbgate/cache/proposed-checks-announced.json`. It then:
 
-- `npx thumbgate propose-check --id=<id> --pattern=<regex> --message=<text> [--json]` calls `propose`. It prints the stored record and the pending line, or prints the refusal reason and exits with code 1.
-- `npx thumbgate checks [--json] [--withdraw=<id>]` lists checks with status, noise rate and reason, or withdraws one.
+- puts one line per row (at most 5, then `and N more`) in a top-level `systemMessage` beside the existing `hookSpecificOutput`;
+- advances the mark;
+- shows nothing if the store has no new events.
+
+The CUJ 1 line is the format.
+
+### CLI (`bin/cli.js`)
+
+- `npx thumbgate propose-check --id=<id> --words="<w1> <w2> ..." [--json]` calls `propose`. It prints the stored record and the pending line, or prints the refusal reason and exits with code 1.
+- `npx thumbgate checks [--json] [--withdraw=<id>]` lists the checks (id, words, status, noise rate, sessions, reason) and the retired ids, or withdraws one.
 - Both get a help line next to `unblock`.
 
-### Corpus fields (`scripts/proof-scorecard.js`)
+### Corpus field (`scripts/proof-scorecard.js`)
 
 `loadTranscriptCommands` adds `cwd: entry.cwd || null` to each call. Existing callers ignore the field.
 
 ## Detailed Implementation Plan
 
-1. `scripts/proposed-checks.js`, exporting the constants and `validateProposal`, `propose`, `withdraw`, `loadProposed`, `testPattern`, `backtestProposed`, `decideProposed`, `runProposedChecks` and `notesFor`.
+1. `scripts/proposed-checks.js`, exporting the constants and `ID_RE`, `patternFromWords`, `validateProposal`, `isValidRecord`, `readStore`, `propose`, `withdraw`, `backtestProposed`, `runProposedChecks`, `notesFor`, `withProposedNotes` and `pendingAnnouncements`.
 2. `scripts/proof-scorecard.js`: the `cwd` field.
-3. `scripts/gates-engine.js`:
-   - `withProposedNotes`;
-   - wrap the `run` and async run entry points;
-   - add the two file names to `LEARNED_RULE_STORE_FILE`;
-   - export `withProposedNotes`.
-4. `scripts/self-improve.js`: the call, the snapshot field and the session line.
-5. `bin/cli.js`: the `propose-check` and `checks` commands and their help lines.
-6. `tests/proposed-checks.test.js` (node:test). Tests can't point `HOME` at a temp directory without tripping the override refusal. So `runProposedChecks` accepts injected `{ stores, calls, downs, audit }` inputs. When they are given, the corpus isn't loaded from disk and the refusal doesn't apply. Injection is a function argument, not an environment variable, so it isn't reachable from the CLI. The refusal itself is tested without injection, with `THUMBGATE_TRANSCRIPTS_DIR` set. The file covers:
-   - **Validation refusals:**
-     - a bad id, a missing `proposed-` prefix, an id in use, or an id in `gateIds`;
-     - a backreference, a lookaround, `(a+)+`, three unbounded quantifiers, `.{0,4000}` counted as unbounded, or nine quantifiers;
-     - `git\s+` (it matches `git status`);
-     - a message with `|`, `$(`, `://` or 201 characters;
-     - a full store.
-   - **Validation passes:** `(?:--force)?` passes.
-   - **Store writes:**
-     - `propose` appends a pending record and never rewrites one;
-     - `withdraw`;
-     - a proposal made between a run's read and save is kept.
-   - **Backtest math:**
-     - 1 match in 100 calls activates;
-     - 3 in 100 stays pending;
-     - 0 matches stays pending;
-     - 49 calls stays pending;
-     - a match followed by a thumbs-down is a catch;
-     - denied calls and calls outside the store scope are not counted;
-     - an active check that reaches 2% goes back to pending;
-     - a corpus timeout or a hook timeout audit row rejects it.
-   - **Override refusal:** `runProposedChecks` with `THUMBGATE_TRANSCRIPTS_DIR` set changes nothing.
-   - **Notes in the hook (through `run`):**
-     - a silent allow with a match gets exactly one note line;
-     - a gate warning with a match keeps its `[GATE:<id>] WARNING:` text first, with the note appended;
-     - a hard-floor advisory keeps its gate id and text;
-     - `git push --force origin main` and `sudo git push origin main` give exactly the output they give with no store;
+3. `scripts/gate-check-core.js`: the final `withProposedNotes` call.
+4. `scripts/gates-engine.js`: the three file names in `LEARNED_RULE_STORE_FILE`.
+5. `scripts/self-improve.js`: the call and the snapshot field.
+6. `bin/cli.js`: the `propose-check` and `checks` commands, their help lines, and the SessionStart `systemMessage`.
+7. `tests/proposed-checks.test.js` (node:test, temp stores, `runProposedChecks` with `inject`). It covers:
+   - **Validation:**
+     - refused: a bad id, a missing prefix, a live id, a retired id, an id in `gateIds`, a word with `(`, `*`, `\` or a newline, 7 words, a 1-character first word, `git` (it matches `git status`), a 6th live check, and an oversized file;
+     - `gh pr create` passes.
+   - **Pattern safety:**
+     - `patternFromWords` output for tricky words (`a.b`, `x+y`) matches literally;
+     - the pattern runs over a 4,000-character adversarial command (`gh` plus 3,990 spaces) in under 5 ms.
+   - **Backtest:**
+     - activation at 50+ calls, under 2% and 2+ other sessions;
+     - stays pending at 49 calls, at 2.0%, with 1 other session, or when the only matches come from the proposing session;
+     - denied calls, out-of-scope calls, non-Bash tools and `thumbgate propose-check` calls are not counted;
+     - the CUJ 3 union cap works;
+     - an active check that reaches 2% goes back to pending and writes a `deactivated` event.
+   - **Override refusal:** with no `inject` and `THUMBGATE_TRANSCRIPTS_DIR` set, nothing changes.
+   - **Concurrency:**
+     - a proposal saved between a run's read and save survives;
+     - a held lock makes `propose` fail with `busy` after its retries.
+   - **Notes (through `evaluateGateCheck`):**
+     - a silent allow gets exactly one note line at the end;
+     - a gate warning keeps its text first;
+     - an auto-approved call keeps `'allow'` and gets the note;
+     - a deny (`git push --force origin main`) and `sudo git push origin main` give output identical to a run with no store;
+     - the warn-budget state is unchanged after a note;
      - a pending check adds nothing;
-     - `THUMBGATE_PROPOSED_CHECKS=0` adds nothing;
-     - a store over 64 KB adds nothing;
-     - 30 active records test at most 20.
-   - **Time limits:**
-     - `testPattern` returns `'timeout'` for a slow regex built without the static rules, in under 200 ms;
-     - with 20 forged slow records, `withProposedNotes` returns in under 500 ms.
-   - **Store protection:** `Edit` and `Write` on `<store>/proposed-checks.json` are denied by `self-protect-config`.
-7. `package.json`: add `scripts/proposed-checks.js` to `files` and the test to `test:feedback-reward`.
-8. `.changeset/proposed-checks.md` (minor).
+     - `THUMBGATE_PROPOSED_CHECKS=0` adds nothing.
+   - **Forgery:**
+     - a forged active record with `words` holding a newline or `[GATE:x] WARNING`, or with a `pattern` that differs from the rebuilt one, adds nothing;
+     - a symlinked or FIFO store file returns within 50 ms and adds nothing;
+     - a 40 KB store adds nothing.
+   - **Announcement:** an `activated` event yields a `systemMessage` once, and not again after the mark advances.
+   - **Protection:** `Edit` and `Write` on `<store>/proposed-checks.json` and on the events file are denied by `self-protect-config`.
+8. `package.json`: add `scripts/proposed-checks.js` to `files` and the test to `test:feedback-reward`.
+9. `.changeset/proposed-checks.md` (minor).
 
 ## Alternatives Considered
 
 ### Alternative A: Let additive edits to gate files through self-protect
-This was the earlier design. Four adversarial rounds each found a new bypass:
+This was the earlier design. Four adversarial rounds found new bypasses each time:
 
 - masked later blocks;
 - skipped post-list checks and a skipped canonical pass;
@@ -283,42 +364,48 @@ This was the earlier design. Four adversarial rounds each found a new bypass:
 Rejected.
 
 ### Alternative B: Promote with a protected-file approval (`thumbgate protect`)
-The run would grant itself a protected-file approval for `config/gates/default.json` and append the gate. That is an agent granting its own protected approval, which auto mode refuses and the project's safety rules forbid. It would also put the check in the first-match-wins list, which brings back Alternative A. Rejected. The person can still use that path by hand.
+The run would grant itself a protected-file approval and append a gate. That is an agent granting its own protected approval, which auto mode refuses, and it brings back Alternative A. Rejected. The person can still do it by hand.
 
-### Alternative C: A warning returned from `evaluateGates` after everything else allowed
-This was draft 1. Review found three problems: it hides the security-scan warning and hard-floor advisories, it changes which later hook checks run, and it leaks the machine's checks into the onboarding endpoint, evals and benches. Rejected in favour of an appended note.
+### Alternative C: A warning returned from `evaluateGates`
+This was draft 1. It hid the security-scan warning and the hard-floor advisories, and changed which later hook checks ran. Rejected.
 
-### Alternative D: Shadow-evaluate pending checks in the hook and backtest on that log
-This would build a corpus of real hook inputs, but it costs hook time and runs untested patterns on every call. Rejected for now.
+### Alternative D: Agent-written regex and message, appended in `run`
+This was draft 2. Forged records could inject `[GATE:...] WARNING` lines that used up the warning budget, and carry instructions. Bounded-quantifier regexes could backtrack exponentially, outside any budget. Rejected in favour of words and a fixed note.
 
 ### Alternative E: Let proposed checks block once proven
-An agent-proposed check rarely has thumbs-downs behind it, so "proven" would mean "rarely matches", not "matches mistakes". Law 12 also says new checks start soft. Rejected.
+An agent-proposed check rarely has thumbs-downs behind it, and Law 12 says new checks start soft. Rejected.
 
 ## Risks and limits
 
-- **Forged evidence.** An agent that can write arbitrary files can write fake transcripts into `~/.claude/projects/` with matching calls, or write the store through a path it builds at run time (the same is true for `auto-promoted-gates.json` today). Neither path is covered by self-protect. The worst result is a note: at most 200 characters, with no URL and no shell metacharacters, labelled as agent-proposed and unreviewed, and announced to the person in the session-start line and in `thumbgate checks`. Even a forged note can't change any decision.
-- **Prompt injection through notes.** Notes reach the agent's context on every matching call, which is the reason for the character limits, the label and the announcement above.
-- **Custom store paths.** A `THUMBGATE_FEEDBACK_DIR` outside the default store locations isn't covered by `LEARNED_RULE_STORE_DIR`, so its file isn't self-protected. This is the same as `auto-promoted-gates.json` there.
-- **Corpus coverage.** Transcripts only hold Claude Code calls on this machine. Cursor and Codex calls aren't in the corpus, and those hosts' adapters may not show `additionalContext`.
-- **Hook cost.** With no store file, one `existsSync`. With a file, one read of at most 64 KB plus up to 20 tests at about 0.1 ms each, and never more than 100 ms in total.
-- **Audit volume.** A matched call gets its usual audit row plus one `log` row per note.
+- **Forged files.** Self-protect doesn't cover everything:
+  - An agent can write the store or the events file through a command that doesn't name the store directory (`cd .thumbgate && cat > proposed-checks.json`, `ln`, a script that builds the path). It can also write fake transcripts, or register a fake store in `~/.thumbgate/cache/feedback-stores.json`.
+  - The worst result is an active check the person was never told about. It can only add the fixed note to calls the hook already allowed, and `npx thumbgate checks` lists it.
+  - A forged events file can show the person a false announcement, or hide a real one by never adding its row. The fixed format still limits what it can say.
+- **Custom store paths.** A `THUMBGATE_FEEDBACK_DIR` outside the directories `LEARNED_RULE_STORE_DIR` covers isn't self-protected. The same is true for `auto-promoted-gates.json` there.
+- **Coverage.** Only Claude Code transcripts on this machine are used, and only the `gate-check` hook shows notes.
+- **Hook cost.**
+  - With no store file: one failed `open`.
+  - With one: a read of at most 32 KB and up to 5 regex tests without catastrophic backtracking.
+  - No `vm` context, audit row or stat write.
+- **The note says little.** A fixed sentence plus an id is less helpful than free text. The id is chosen to carry the meaning (`proposed-add-pr-diagram`).
 
 ## Non-Functional Requirements
 
-- The decision, gate id and existing text of every hook output stay unchanged.
-- The extra hook time is under 1 ms with no active checks, and at most 100 ms in the worst case.
-- The run stays in the background process and makes no network calls.
+- The decision, gate id, existing text and warning-budget state of every hook output stay unchanged.
+- The extra hook time is under 1 ms with no store, and under 5 ms with 5 active checks on a 4,000-character command.
+- The run stays in the background process, makes no network calls, and spends at most 120 seconds on proposed checks.
 
 ## Accepted trade-offs
 
-- The noise rate is measured on transcripts, not on hook inputs.
+- The noise rate is measured on transcripts, which are read from the tail only.
 - `lesson-checks.json` keeps its direct-edit gap until the follow-up issue lands.
-- Activation runs in every self-improve mode, as lesson-to-check does, because a note isn't a gate change.
+- Activation runs in every self-improve mode, as lesson-to-check does, because a note isn't a gate action.
 
 ## Files
 
 - `scripts/proposed-checks.js` (new)
 - `scripts/proof-scorecard.js`
+- `scripts/gate-check-core.js`
 - `scripts/gates-engine.js`
 - `scripts/self-improve.js`
 - `bin/cli.js`
