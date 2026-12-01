@@ -76,6 +76,26 @@ test('repeated denies on the same call are one incident with the final outcome',
   assert.equal(report.blocks[0].outcome, 'rerun-allowed');
 });
 
+test('deny, successful retry, deny again are two incidents', () => {
+  const rows = [
+    row(0, 'deny', 'gate-a', 'make ship'),
+    row(1, 'allow', null, 'make ship'),
+    row(2, 'deny', 'gate-a', 'make ship'),
+  ];
+  const report = br.summarizeBlocks({ rows, sinceMs: 7 * 24 * 60 * MIN, now: T0 + 10 * MIN });
+  assert.deepEqual(report.blocks.map((b) => b.outcome), ['rerun-allowed', 'held']);
+  assert.equal(report.totals.falseBlocks, 1);
+});
+
+test('an allowed retry in another project does not mark the block false', () => {
+  const rows = [
+    row(0, 'deny', 'gate-a', 'npm publish', { projectKey: 'proj-a' }),
+    row(1, 'allow', null, 'npm publish', { projectKey: 'proj-b' }),
+  ];
+  const report = br.summarizeBlocks({ rows, sinceMs: 7 * 24 * 60 * MIN, now: T0 + 10 * MIN });
+  assert.equal(report.blocks[0].outcome, 'held');
+});
+
 test('buildBlockReport reads the audit trail of the given stores and respects the window', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-blocks-'));
   const now = Date.now();

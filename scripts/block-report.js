@@ -36,16 +36,32 @@ function targetOf(row) {
   return input.command || input.file_path || input.path || null;
 }
 
-function sameSession(a, b) {
+function projectOf(row) {
+  return (row && (row.projectKey || row.project)) || null;
+}
+
+// Same session and same project (when both rows record them), so a retry in another project with the
+// same relative command never marks this block as false.
+function sameContext(a, b) {
+  const pa = projectOf(a);
+  const pb = projectOf(b);
+  if (pa && pb && pa !== pb) return false;
   return !a.sessionId || !b.sessionId || a.sessionId === b.sessionId;
 }
 
+function incidentKey(row) {
+  return `${row.sessionId || '-'}\u0000${projectOf(row) || '-'}\u0000${row.gateId}\u0000${targetOf(row) || ''}`;
+}
+
+// What happened after this deny, up to the next deny of the same call (that one decides for itself).
 function outcomeOf(rows, i) {
   const deny = rows[i];
   const target = targetOf(deny);
+  const key = incidentKey(deny);
   for (let j = i + 1; j < rows.length && rows[j].at - deny.at <= WINDOW_MS; j += 1) {
     const later = rows[j];
-    if (!sameSession(deny, later)) continue;
+    if (!sameContext(deny, later)) continue;
+    if (later.decision === 'deny' && later.gateId && incidentKey(later) === key) return 'held';
     const laterGate = later.override && later.override.gateId ? later.override.gateId : later.gateId;
     if (later.decision === 'override' && laterGate === deny.gateId) return 'overridden';
     if (target && ['allow', 'warn'].includes(later.decision) && targetOf(later) === target) return 'rerun-allowed';
@@ -67,11 +83,12 @@ function summarizeBlocks({ rows, hardBlockIds = new Set(), sinceMs, now = Date.n
     if (row.decision === 'warn') warns += 1;
     if (row.decision !== 'deny' || !row.gateId) continue;
     const target = targetOf(row);
-    const key = `${row.sessionId || '-'}\u0000${row.gateId}\u0000${target || ''}`;
+    const key = incidentKey(row);
     const outcome = outcomeOf(rows, i);
     const open = lastIncident.get(key);
-    // A run of denies on the same call is one incident; its outcome is what finally happened.
-    if (open && row.at - open.lastAt <= WINDOW_MS) {
+    // A run of denies on the same call is one incident; its outcome is what finally happened. An incident
+    // that already ended (overridden or re-run and allowed) stays closed: a later deny starts a new one.
+    if (open && open.outcome === 'held' && row.at - open.lastAt <= WINDOW_MS) {
       open.repeats += 1;
       open.lastAt = row.at;
       open.outcome = outcome;
