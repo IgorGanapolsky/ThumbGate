@@ -100,6 +100,17 @@ test('--cursor writes committed project hooks with a pinned npx runner outside t
   assert.equal(cloud.wireCursorProjectHooks({ projectDir: proj, version: '9.9.9' }).changed, false);
 });
 
+test('--cursor also gives Cursor cloud agents the ThumbGate MCP server, and keeps an existing entry', () => {
+  const { proj } = sandbox();
+  const first = cloud.wireCursorProjectMcp({ projectDir: proj, version: '9.9.9' });
+  assert.equal(first.changed, true);
+  const doc = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'mcp.json'), 'utf8'));
+  assert.deepEqual(doc.mcpServers.thumbgate, { command: 'npx', args: ['--yes', 'thumbgate@9.9.9', 'serve'] });
+  assert.equal(cloud.wireCursorProjectMcp({ projectDir: proj, version: '1.0.0' }).changed, false);
+  const repo = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor', 'mcp.json'), 'utf8'));
+  assert.deepEqual(repo.mcpServers.thumbgate, { command: 'node', args: ['bin/cli.js', 'serve'] });
+});
+
 test('this repo ships .cursor/hooks.json so Cursor cloud agents run the gate', () => {
   const doc = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor', 'hooks.json'), 'utf8'));
   assert.equal(doc.hooks.beforeShellExecution[0].command, 'node bin/cli.js cursor-gate');

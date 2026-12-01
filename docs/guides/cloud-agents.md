@@ -20,10 +20,12 @@ repository (project threads do). It keeps every hook it did not write, and a sec
 
 ```bash
 npx thumbgate cloud-setup --cursor --no-claude
-git add .cursor/hooks.json && git commit -m "ThumbGate gates for Cursor cloud agents"
+git add .cursor/hooks.json .cursor/mcp.json && git commit -m "ThumbGate gates for Cursor cloud agents"
 ```
 
-Cursor cloud agents run project-level `.cursor/hooks.json`. The entries call `npx --yes thumbgate@<version>`
+Cursor cloud agents run project-level `.cursor/hooks.json` and load project-level `.cursor/mcp.json`, so the agent
+gets the ThumbGate tools as well as the gates; your laptop's `~/.cursor` files never reach a cloud agent.
+`preToolUse` denies a catastrophic Shell call before it runs, as Claude Code's PreToolUse does. The entries call `npx --yes thumbgate@<version>`
 (or `node bin/cli.js` inside the ThumbGate repo itself). `npx` needs npm registry access the first time, or a
 copy already in the npm cache. Without registry access, install the package in the environment's install step
 (`npm install -g thumbgate@<version>`) and pass `--runner=thumbgate`. Hosted (HTTP) MCP tools in cloud agents skip

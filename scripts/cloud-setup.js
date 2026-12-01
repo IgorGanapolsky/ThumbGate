@@ -91,6 +91,30 @@ function wireCursorProjectHooks({ projectDir, dryRun = false, runner, version } 
   return { changed: true, dryRun, hooksPath, added };
 }
 
+/**
+ * Project `.cursor/mcp.json` entry for the ThumbGate MCP server, so a Cursor cloud agent has the ThumbGate tools
+ * (feedback, recall, gate check) and not only the hooks. Cursor's 2026-12-01 review: "there's no ThumbGate tool, skill,
+ * or MCP server here". An existing thumbgate entry is left alone.
+ */
+function wireCursorProjectMcp({ projectDir, dryRun = false, runner, version } = {}) {
+  const mcpPath = path.join(projectDir, '.cursor', 'mcp.json');
+  let doc = { mcpServers: {} };
+  if (fs.existsSync(mcpPath)) {
+    try { doc = JSON.parse(fs.readFileSync(mcpPath, 'utf8')); } catch {
+      return { changed: false, error: `Could not parse ${mcpPath}`, mcpPath };
+    }
+  }
+  if (!doc.mcpServers || typeof doc.mcpServers !== 'object') doc.mcpServers = {};
+  if (doc.mcpServers.thumbgate) return { changed: false, mcpPath };
+  const parts = cursorRunner(projectDir, { runner, version }).split(/\s+/).filter(Boolean);
+  doc.mcpServers.thumbgate = { command: parts[0], args: [...parts.slice(1), 'serve'] };
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(mcpPath), { recursive: true });
+    fs.writeFileSync(mcpPath, JSON.stringify(doc, null, 2) + '\n');
+  }
+  return { changed: true, dryRun, mcpPath, server: doc.mcpServers.thumbgate };
+}
+
 function wireClaudeUserHooks({ home, projectDir, dryRun = false } = {}) {
   const settingsPath = path.join(home, '.claude', 'settings.json');
   // Never rewrite a settings file we cannot parse: the wiring would replace it and lose the user's other settings.
@@ -168,7 +192,10 @@ function setupCloud(options = {}) {
   const dryRun = Boolean(options.dryRun);
   const report = { home, projectDir, dryRun, cloud: isCloudSession(env) };
   if (options.claude !== false) report.claude = wireClaudeUserHooks({ home, projectDir, dryRun });
-  if (options.cursor) report.cursor = wireCursorProjectHooks({ projectDir, dryRun, runner: options.runner, version: options.version });
+  if (options.cursor) {
+    report.cursor = wireCursorProjectHooks({ projectDir, dryRun, runner: options.runner, version: options.version });
+    report.cursorMcp = wireCursorProjectMcp({ projectDir, dryRun, runner: options.runner, version: options.version });
+  }
   if (!dryRun && options.rules !== false) report.rules = refreshRules({ projectDir });
   report.feedbackForwarding = forwardingBlocker(env) === null;
   report.feedbackForwardingBlocker = forwardingBlocker(env);
@@ -187,6 +214,10 @@ function formatReport(report) {
     if (report.cursor.error) lines.push(`  Cursor hooks: ${report.cursor.error}`);
     else lines.push(`  Cursor project hooks: ${report.cursor.changed ? `wrote ${report.cursor.hooksPath} (commit it so Cursor cloud agents run it)` : `already wired in ${report.cursor.hooksPath}`}`);
     for (const a of (report.cursor.added || [])) lines.push(`    + ${a.lifecycle}: ${a.command}`);
+  }
+  if (report.cursorMcp) {
+    if (report.cursorMcp.error) lines.push(`  Cursor MCP: ${report.cursorMcp.error}`);
+    else lines.push(`  Cursor MCP server: ${report.cursorMcp.changed ? `added to ${report.cursorMcp.mcpPath} (commit it too)` : `already in ${report.cursorMcp.mcpPath}`}`);
   }
   const why = { disabled: 'forwarding is off (THUMBGATE_FORWARD_FEEDBACK=0)', not_cloud: 'not forwarded outside a cloud session (THUMBGATE_FORWARD_FEEDBACK=1 forces it)', no_key: 'set THUMBGATE_API_KEY to also forward it to your hosted store' };
   lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store, best effort with retries' : `; ${why[report.feedbackForwardingBlocker] || 'not forwarded'}`}`);
@@ -212,13 +243,14 @@ function main(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   const report = setupCloud(opts);
   process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : `${formatReport(report)}\n`);
-  const failed = (report.cursor && report.cursor.error) || (report.claude && report.claude.error);
+  const failed = (report.cursor && report.cursor.error) || (report.cursorMcp && report.cursorMcp.error) || (report.claude && report.claude.error);
   return failed ? 1 : 0;
 }
 
 module.exports = {
   CURSOR_PROJECT_HOOKS,
   setupCloud,
+  wireCursorProjectMcp,
   forwardCloudFeedback,
   forwardingBlocker,
   wireCursorProjectHooks,
