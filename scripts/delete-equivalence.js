@@ -18,7 +18,7 @@ const RM_COMMANDS = new Set(['rm', 'rmdir', 'unlink']);
 const PY_PATH_CALL = /\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs))\s*\(\s*(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1(?=\s*[,)])/gi;
 const PY_PATHLIB_CALL = /\bPath\s*\(\s*(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1\s*\)\s*\.\s*(?:unlink|rmdir)\s*\(/gi;
 // An rm argument list counts only when it is passed to a call that runs it, not when it is printed or stored.
-const PY_RM_LIST = /\b(?:subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen)|os\s*\.\s*(?:execvp?|spawnvp?))\s*\(\s*(?:[^,()]*,\s*)?\[\s*(['"])(?:\/\S*\/)?rm\1\s*((?:,\s*(['"])(?:(?!\3)[^\\\n]|\\.)*\3\s*)*)\]/gi;
+const PY_RM_LIST = /\b(?:subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen)|os\s*\.\s*(?:execvp?|spawnvp?))\s*\(\s*(?:[^,()\s][^,()]*,\s*)?\[\s*(['"])(?:\/\S*\/)?rm\1\s*((?:,\s*(['"])(?:(?!\3)[^\\\n]|\\.)*\3\s*)*)\]/gi;
 const PY_RM_STRING = /\b(?:os\s*\.\s*system|subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen))\s*\(\s*(?:[rbuf]{0,2})(['"])((?:(?!\1)[^\\\n]|\\.)*)\1(?=\s*[,)])/gi;
 
 function normalizePath(raw) {
@@ -93,6 +93,24 @@ function shellDeleteTargets(command) {
   return targets;
 }
 
+// The contents of each '...' or "..." string in a Python argument list, in order. Backslash escapes
+// are kept as written. One left-to-right pass: an unclosed quote ends the scan (the list was already
+// matched by PY_RM_LIST, so every quote in it is closed).
+function quotedStrings(text) {
+  const out = [];
+  let i = 0;
+  while (i < text.length) {
+    const q = text[i];
+    if (q !== "'" && q !== '"') { i += 1; continue; }
+    let j = i + 1;
+    while (j < text.length && text[j] !== q && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+    if (j >= text.length || text[j] !== q) break;
+    out.push(text.slice(i + 1, j));
+    i = j + 1;
+  }
+  return out;
+}
+
 function pythonDeleteTargets(text) {
   const source = String(text || '');
   const targets = [];
@@ -109,7 +127,7 @@ function pythonDeleteTargets(text) {
   PY_RM_LIST.lastIndex = 0;
   let list;
   while ((list = PY_RM_LIST.exec(source))) {
-    const args = [...list[2].matchAll(/(['"])((?:(?!\1)[^\\\n]|\\.)*)\1/g)].map((a) => a[2]).filter((a) => !a.startsWith('-'));
+    const args = quotedStrings(list[2]).filter((a) => !a.startsWith('-'));
     for (const arg of args) {
       const target = normalizePath(arg);
       if (target) targets.push(target);
