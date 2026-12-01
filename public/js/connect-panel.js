@@ -44,7 +44,7 @@
     {
       "id": "rm-rf-home-or-root",
       "action": "block",
-      "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|(?:~|\\$HOME|\\$\\{HOME\\})(?:/(?:\\*|\\.\\*|[^\\s/]+)?/?)?)(?:\\s|$)",
+      "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|(?:~|\\$HOME|\\$\\{HOME\\})(?:/(?:\\*|\\.\\*|[^\\s/]+)?/?)?)(?:\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/(?:[^\\s]*/)?\\.\\.(?:/|\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/[^\\s/]+/\\*",
       "message": "Broad rm -rf against root, home or a top-level home folder is blocked. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).",
       "source": "default"
     },

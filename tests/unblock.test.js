@@ -190,3 +190,26 @@ test('secret-path pins one file\'s flagged lines; a new key in the same file sti
   fs.writeFileSync(path.join(repo, 'k.pem'), ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ') + '\nabc\n');
   assert.equal(unblock.unblockGate({ gateId: 'secret-path', file: 'k.pem', reason: 'trying to allow a private key file', cwd: repo }).refused, true);
 });
+
+test('secret-path allows stay in their own repository and match files added from a subfolder', () => {
+  const { scanStagedForCommit } = require(path.join(ROOT, 'scripts', 'staged-secret-gate'));
+  const { unblock } = fresh();
+  const fake = 'AKIA' + 'IOSFODNN7EXAMPLR';
+  const mk = () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-secret-scope-'));
+    spawnSync('git', ['init', '-q'], { cwd: repo });
+    fs.mkdirSync(path.join(repo, 'src'));
+    fs.writeFileSync(path.join(repo, 'src', 'k.js'), `const pattern = "${fake}";\n`);
+    return repo;
+  };
+  const a = mk();
+  const b = mk();
+  assert.ok(unblock.unblockGate({ gateId: 'secret-path', file: 'src/k.js', reason: 'regex fixture, not a key', cwd: a }).ok);
+  // add-and-commit from src/: the allowed line passes in A
+  assert.equal(scanStagedForCommit('Bash', { command: 'git add k.js && git commit -m t' }, path.join(a, 'src')), null);
+  // A's allow never covers B, even in one command that commits both
+  spawnSync('git', ['add', '.'], { cwd: a });
+  spawnSync('git', ['add', '.'], { cwd: b });
+  const both = scanStagedForCommit('Bash', { command: `git -C ${a} commit -m t; git -C ${b} commit -m t` }, a);
+  assert.ok(both && both.findings.length === 1, 'B\'s identical line is still caught');
+});

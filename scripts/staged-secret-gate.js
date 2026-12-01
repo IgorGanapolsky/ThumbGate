@@ -293,9 +293,9 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   const invocations = commitInvocations(command, cwd);
   if (!invocations.length) return null;
 
-  const lines = [];
+  const findings = [];
+  const seenFindings = new Set();
   let incomplete = false;
-  const repoRoots = new Set();
   // A lone commit into a folder that does not exist fails by itself; a chained command could create it first.
   const lone = !/[;&|\n`]|\$\(/.test(command);
   for (const { flags, dir, staged } of invocations) {
@@ -303,22 +303,36 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
     if (lone && dir && !dir.includes('$') && !fs.existsSync(dir)) continue;
     const diffs = diffArgsFor(flags, dir);
     if (!diffs) continue;
-    try { const root = require('./secret-allow').repoRootFor(dir); if (root) repoRoots.add(root); } catch { /* no allow list */ }
+    let root = null;
+    try { root = require('./secret-allow').repoRootFor(dir); } catch { /* no allow list */ }
+    const lines = [];
     for (const args of diffs) {
       const res = git(args, dir);
       if (res.incomplete) incomplete = true;
-      lines.push(...addedLines(res.out));
+      lines.push(...addedLines(res.out)); // git diff names files from the repository root
     }
     if (staged.length) {
       const extra = stagedByCommandLines(dir, staged);
       if (extra.incomplete) incomplete = true;
-      lines.push(...extra.lines);
+      // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
+      // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
+      for (const line of extra.lines) {
+        const file = root ? path.relative(root, path.resolve(dir || '.', line.file)).split(path.sep).join('/') : line.file;
+        lines.push({ file, text: line.text });
+      }
+    }
+    // Lines an owner marked safe with `thumbgate unblock secret-path <file>` (exact line hashes, never private keys),
+    // checked only against this commit's own repository.
+    for (const f of matchLines(lines)) {
+      let allowed = false;
+      try { allowed = Boolean(root) && require('./secret-allow').isAllowed(root, f); } catch { allowed = false; }
+      if (allowed) continue;
+      const key = `${root || dir}:${f.id}:${f.path}:${f.fingerprint || ''}`;
+      if (seenFindings.has(key)) continue;
+      seenFindings.add(key);
+      findings.push(f);
     }
   }
-  // Lines an owner marked safe with `thumbgate unblock secret-path <file>` (exact line hashes, never private keys).
-  const findings = matchLines(lines).filter((f) => {
-    try { const { isAllowed } = require('./secret-allow'); return ![...repoRoots].some((root) => isAllowed(root, f)); } catch { return true; }
-  });
   if (incomplete) {
     findings.push({ id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null,
       reason: 'the commit is too large or slow to scan for secrets; commit it in smaller parts' });

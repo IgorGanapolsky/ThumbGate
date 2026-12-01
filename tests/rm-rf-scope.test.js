@@ -11,13 +11,13 @@ const gate = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'ga
 const re = new RegExp(gate.pattern);
 
 test('home, root and top-level home folders still block', () => {
-  for (const c of ['rm -rf ~', 'rm -rf ~/', 'rm -rf ~/*', 'rm -rf $HOME', 'rm -rf ${HOME}/', 'rm -rf ~/workspace', 'rm -rf ~/Library/', 'rm -rf /', 'rm -rf /*', 'ls && rm -rf ~/Documents', 'rm -rf ~/.']) {
+  for (const c of ['rm -rf ~', 'rm -rf ~/', 'rm -rf ~/*', 'rm -rf $HOME', 'rm -rf ${HOME}/', 'rm -rf ~/workspace', 'rm -rf ~/Library/', 'rm -rf /', 'rm -rf /*', 'ls && rm -rf ~/Documents', 'rm -rf ~/.', 'rm -rf ~/workspace/../*', 'rm -rf ~/workspace/..', 'rm -rf $HOME/a/b/../../x', 'rm -rf ~/workspace/*']) {
     assert.ok(re.test(c), c);
   }
 });
 
 test('a named folder two or more levels under home, or outside it, passes', () => {
-  for (const c of ['rm -rf ~/workspace/git/igor/halo-old', 'rm -rf $HOME/workspace/old', 'rm -rf ./halo-old', 'rm -rf /tmp/x', 'rm -rf ~/Library/LaunchAgents/com.igor.mac-yolo.plist']) {
+  for (const c of ['rm -rf ~/workspace/git/igor/halo-old', 'rm -rf $HOME/workspace/old', 'rm -rf ./halo-old', 'rm -rf /tmp/x', 'rm -rf ~/Library/LaunchAgents/com.igor.mac-yolo.plist', 'rm -rf ~/workspace/old/*', 'rm -rf ~/workspace/a..b']) {
     assert.ok(!re.test(c), c);
   }
 });
