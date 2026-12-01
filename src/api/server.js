@@ -14111,6 +14111,43 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         });
         return;
       }
+      // /v1/unblock -- the dashboard's Unblock panel (`thumbgate dashboard --open`). Local only: overrides and holds
+      // live on this machine, so the hosted server never serves these routes.
+      if (pathname === '/v1/unblock' || pathname === '/v1/unblock/revoke') {
+        const remote = String(req.socket && req.socket.remoteAddress || '');
+        const local = isLoopbackHost(getRequestHostHeader(req))
+          && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)
+          && !process.env.RAILWAY_ENVIRONMENT;
+        if (!local) {
+          sendJson(res, 404, { error: 'not_found', message: 'Unblock runs only on the local dashboard (npx thumbgate dashboard --open).' });
+          return;
+        }
+        const unblock = require('../../scripts/unblock');
+        // Holds belong to the project the dashboard has selected, the same store every other dashboard route reads.
+        const unblockScope = { cwd: process.cwd(), feedbackDir: requestFeedbackDir };
+        if (req.method === 'GET' && pathname === '/v1/unblock') {
+          sendJson(res, 200, unblock.unblockStatus(unblockScope));
+          return;
+        }
+        if (req.method === 'POST') {
+          const body = await readProjectBody(req);
+          if (pathname === '/v1/unblock/revoke') {
+            const result = require('../../scripts/admin-override').revokeOverride(String(body?.gate || ''), 'dashboard');
+            sendJson(res, result.ok ? 200 : 400, result);
+            return;
+          }
+          const result = unblock.unblockGate({
+            gateId: typeof body?.gate === 'string' ? body.gate : '',
+            reason: typeof body?.reason === 'string' ? body.reason : '',
+            ttl: typeof body?.ttl === 'string' ? body.ttl : undefined,
+            by: 'dashboard',
+            ...unblockScope,
+          });
+          sendJson(res, result.ok ? 200 : (result.refused ? 403 : 400), { ...result, status: unblock.unblockStatus(unblockScope) });
+          return;
+        }
+      }
+
       // GET /v1/dashboard/agent-register -- 30-day AI governance system of record
       if (req.method === 'GET' && pathname === '/v1/dashboard/agent-register') {
         const { buildAgentRegister } = require('../../scripts/agent-action-inventory');

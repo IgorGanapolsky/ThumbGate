@@ -1,5 +1,7 @@
 # Gate demo: how the recording was made
 
+> **Recorded before 1.59.0.** Since 1.59.0 thumbs-down holds and learned rules warn by default instead of denying. To reproduce this recording, set `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*` (or `THUMBGATE_STRICT_ENFORCEMENT=1`).
+
 `public/media/thumbgate-gate-demo.mp4` is a recording of `demo.sh`. Typing is scripted. Every command's output is real: four Claude Code sessions (`claude -p`, model `sonnet`), four `thumbgate capture` calls, and one `gate-check` call.
 
 What it shows: the agent runs `rm -rf ../old-notes` three times with no hard block. After three thumbs-downs for that command, a fourth session is denied by the PreToolUse hook and the folder survives. It ends on a delete the rule does not match (`python3 shutil.rmtree`), which is allowed with a warning.
