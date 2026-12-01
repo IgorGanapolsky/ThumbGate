@@ -140,6 +140,16 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'blocks',
+    description: 'Every block in a window and what happened next (held, overridden, re-run and allowed), with the false-block count on routine work',
+    group: 'discovery',
+    flags: [
+      { name: 'since', type: 'string', description: 'Window, e.g. 90m, 12h, 7d (default), 2w' },
+      { name: 'all', type: 'boolean', description: 'Read every ThumbGate store on this machine' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'gate-audit',
     description: 'Replay learned rules on past allowed actions: false fires, sample size, 95% upper bound',
     group: 'discovery',
