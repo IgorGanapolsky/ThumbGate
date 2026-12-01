@@ -112,3 +112,49 @@ test('times out when the token response body stalls after headers arrive', async
   assert.equal(aborted, true, 'request is aborted');
   assert.ok(Date.now() - started < 2000);
 });
+
+test('form path stays off outside hosted deployments and under tests', () => {
+  const { _getFormConfig } = require('../scripts/mailer/sendpulse-sync');
+  assert.equal(_getFormConfig({}), null);
+  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', NODE_TEST_CONTEXT: 'child' }), null);
+  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production' }), null, 'needs the form sender value');
+  assert.ok(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy' }));
+  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy', SENDPULSE_FORM_DISABLED: '1' }), null);
+  assert.equal(_getFormConfig({ SENDPULSE_FORM_URL: 'https://evil.example/forms/x' }), null);
+});
+
+test('without API keys, hosted signups post to the public SendPulse form with a referer', async () => {
+  const fetchImpl = fakeFetch([{ status: 200, body: null }]);
+  const result = await syncSignupToSendPulse({
+    email: 'Dev@Acme.io', env: { RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy' }, fetchImpl,
+  });
+  assert.deepEqual(result, { synced: true, reason: null, via: 'form' });
+  const call = fetchImpl.calls[0];
+  assert.match(call.url, /^https:\/\/login\.sendpulse\.com\/forms\/simple\/u\//);
+  assert.equal(call.init.headers.Referer, 'https://thumbgate.ai/');
+  const params = new URLSearchParams(call.init.body);
+  assert.equal(params.get('email'), 'dev@acme.io');
+  assert.equal(params.get('sender'), 'c2VuZGVy');
+});
+
+test('form path reports a rejected submit without throwing', async () => {
+  const result = await syncSignupToSendPulse({
+    email: 'dev@acme.io',
+    env: { SENDPULSE_FORM_URL: 'https://login.sendpulse.com/forms/simple/u/abc', SENDPULSE_FORM_SENDER: 'c2VuZGVy' },
+    fetchImpl: fakeFetch([{ status: 403, body: null }]),
+  });
+  assert.deepEqual(result, { synced: false, reason: 'form_http_403' });
+});
+
+test('API keys take precedence over the form path', async () => {
+  resetTokenCache();
+  const fetchImpl = fakeFetch([
+    { status: 200, body: { access_token: 'tok-9' } },
+    { status: 200, body: { result: true } },
+  ]);
+  const result = await syncSignupToSendPulse({
+    email: 'dev@acme.io', env: { ...ENV, RAILWAY_ENVIRONMENT: 'production' }, fetchImpl,
+  });
+  assert.deepEqual(result, { synced: true, reason: null });
+  assert.equal(fetchImpl.calls[0].url, 'https://api.sendpulse.com/oauth/access_token');
+});

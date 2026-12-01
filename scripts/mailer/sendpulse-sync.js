@@ -2,8 +2,15 @@
 
 // Adds new ThumbGate signups to a SendPulse mailing list so a SendPulse
 // Automation 360 flow ("contact added to list") can run the onboarding and
-// upgrade sequence. Off unless all three env vars are set:
-//   SENDPULSE_API_USER_ID, SENDPULSE_API_SECRET, SENDPULSE_ADDRESS_BOOK_ID
+// upgrade sequence. Two ways in:
+//   1. REST API, when SENDPULSE_API_USER_ID, SENDPULSE_API_SECRET and
+//      SENDPULSE_ADDRESS_BOOK_ID are all set.
+//   2. Otherwise, on hosted deployments, the list's public subscription form
+//      (no secrets: the same URL an embedded <form> posts to). SendPulse sends
+//      its own confirm-subscription email first (double opt-in).
+//      Needs SENDPULSE_FORM_SENDER (the form's public "sender" value);
+//      SENDPULSE_FORM_URL overrides the list's form, SENDPULSE_FORM_DISABLED=1
+//      turns it off.
 // Never throws: always resolves to { synced, reason }.
 
 const TOKEN_URL = 'https://api.sendpulse.com/oauth/access_token';
@@ -11,6 +18,11 @@ const API_BASE = 'https://api.sendpulse.com';
 const TOKEN_SAFETY_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 8000;
 const VALID_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@.]{2,63}$/;
+
+// Public form for the "ThumbGate signups" list (id 891056). Not a secret: it is
+// what SendPulse's embeddable form HTML posts to.
+const DEFAULT_FORM_URL = 'https://login.sendpulse.com/forms/simple/u/eyJ1c2VyX2lkIjo5NTgwMjkwLCJhZGRyZXNzX2Jvb2tfaWQiOjg5MTA1NiwibGFuZyI6ImVuIn0=';
+const FORM_REFERER = 'https://thumbgate.ai/';
 
 let cachedToken = null; // { value, expiresAt }
 
@@ -22,8 +34,23 @@ function getConfig(env = process.env) {
   return { clientId, clientSecret, addressBookId };
 }
 
+function isHosted(env) {
+  return Boolean(env.RAILWAY_ENVIRONMENT || env.RAILWAY_PROJECT_ID || env.THUMBGATE_HOSTED === '1');
+}
+
+function getFormConfig(env = process.env) {
+  if (String(env.SENDPULSE_FORM_DISABLED || '') === '1') return null;
+  const explicitUrl = String(env.SENDPULSE_FORM_URL || '').trim();
+  if (!explicitUrl && (!isHosted(env) || env.NODE_TEST_CONTEXT)) return null;
+  const url = explicitUrl || DEFAULT_FORM_URL;
+  if (!/^https:\/\/login\.sendpulse\.com\/forms\//.test(url)) return null;
+  const sender = String(env.SENDPULSE_FORM_SENDER || '').trim();
+  if (!sender) return null;
+  return { url, sender };
+}
+
 function isConfigured(env = process.env) {
-  return getConfig(env) !== null;
+  return getConfig(env) !== null || getFormConfig(env) !== null;
 }
 
 function resetTokenCache() {
@@ -94,9 +121,21 @@ function cleanVariables(variables) {
  * @param {object} [opts.env]
  * @param {number} [opts.timeoutMs] per-request timeout, headers and body included (default 8000)
  */
+async function submitSubscriptionForm(form, email, doFetch, timeoutMs) {
+  const body = new URLSearchParams({ email, sender: form.sender }).toString();
+  const res = await fetchJsonWithTimeout(doFetch, form.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Referer: FORM_REFERER },
+    body,
+  }, timeoutMs);
+  if (!res.ok) return { synced: false, reason: `form_http_${res.status}` };
+  return { synced: true, reason: null, via: 'form' };
+}
+
 async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBlocked, env, timeoutMs } = {}) {
   const config = getConfig(env);
-  if (!config) return { synced: false, reason: 'not_configured' };
+  const form = config ? null : getFormConfig(env);
+  if (!config && !form) return { synced: false, reason: 'not_configured' };
   const normalized = String(email || '').trim().toLowerCase();
   if (!VALID_EMAIL_RE.test(normalized)) return { synced: false, reason: 'invalid_email' };
   if (typeof isBlocked === 'function' && isBlocked(normalized)) {
@@ -105,6 +144,7 @@ async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBl
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') return { synced: false, reason: 'no_fetch' };
   try {
+    if (form) return await submitSubscriptionForm(form, normalized, doFetch, timeoutMs);
     const token = await getAccessToken(config, doFetch, timeoutMs);
     const res = await fetchJsonWithTimeout(doFetch, `${API_BASE}/addressbooks/${config.addressBookId}/emails`, {
       method: 'POST',
@@ -132,4 +172,5 @@ module.exports = {
   isConfigured,
   resetTokenCache,
   _getConfig: getConfig,
+  _getFormConfig: getFormConfig,
 };
