@@ -555,10 +555,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 755 -> 757 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) and public/assets/partners/sendpulse-logo.svg (footer credit on / and /pricing) (+2).
     // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI.
     // 758 -> 761 (2026-12-01): scripts/lesson-to-check.js, warn-budget.js and feedback-store-registry.js: the proof-scorecard loop (backtested lesson checks, warn budget, all-projects counter) (+3).
-    // 761 -> 764 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
+    // 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples new work is checked against.
+    // 762 -> 765 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
     //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
-    manifest.fileCount <= 764,
-    `npm package should stay <= 764 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 765,
+    `npm package should stay <= 765 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
