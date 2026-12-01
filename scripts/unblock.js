@@ -36,8 +36,8 @@ function parseTtl(value) {
 function refusalFor(gateId) {
   const id = String(gateId || '').trim();
   const engine = gatesEngine();
-  if (engine.DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) {
-    return `${id} is one of the default hard blocks (catastrophic commands, secrets, killing the guard). `
+  if (engine.isNeverUnblockable(id)) {
+    return `${id} is a hard block (catastrophic commands, secrets, money, outbound sends, killing the guard). `
       + 'It is never unblocked. Change the command so it no longer matches: narrow the path, drop --force, '
       + 'use --force-with-lease on your own branch, or move the secret out of the command.';
   }
@@ -62,7 +62,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
   const stats = (() => { try { return engine.loadStats(); } catch { return { byGate: {} }; } })();
   const blockedGates = Object.entries(stats.byGate || {})
     .filter(([, b]) => (b && b.blocked) > 0)
-    .map(([gate, b]) => ({ gate, blocked: b.blocked, hard: engine.DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) }))
+    .map(([gate, b]) => ({ gate, blocked: b.blocked, hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)) }))
     .sort((a, b) => b.blocked - a.blocked)
     .slice(0, 10);
   return {
