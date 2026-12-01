@@ -44,6 +44,34 @@ test('scanText detects inline API keys and redacts them', () => {
   assert.ok(redacted.includes('[REDACTED:anthropic_api_key]'));
 });
 
+test('scanText detects current OpenAI project, service-account and admin keys', () => {
+  // Since 2024 OpenAI issues keys like `sk-proj-...`; the body holds `-` and `_`, so the
+  // legacy alphanumeric-only `sk-` pattern never matched them.
+  const bodies = [
+    'abcDEF123456_ghiJKL789012-mnoPQR345678stuVWX',
+    'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0',
+  ];
+  for (const kind of ['proj', 'svcacct', 'admin']) {
+    for (const body of bodies) {
+      const key = ['sk', '-', kind, '-', body].join('');
+      const result = scanText(`OPENAI_KEY is ${key} for the build.`);
+      assert.equal(result.detected, true, `${kind} key should be detected`);
+      assert.ok(
+        result.findings.some((finding) => finding.id === 'openai_project_key'),
+        `${kind} key should be reported as openai_project_key`,
+      );
+      const redacted = redactText(`Use ${key} now`);
+      assert.ok(!redacted.includes(body), `${kind} key body must be redacted`);
+      assert.ok(redacted.includes('[REDACTED:openai_project_key]'));
+    }
+  }
+});
+
+test('scanText does not flag short or prose lookalikes of OpenAI project keys', () => {
+  assert.equal(scanText('use the sk-proj-name flag').detected, false);
+  assert.equal(scanText('sk-project-plan-overview-document is a slug').detected, false);
+});
+
 test('scanText detects URL-safe JWTs and handles long near misses', () => {
   const jwt = [
     `eyJ${'aZ_0-'.repeat(3)}head`,

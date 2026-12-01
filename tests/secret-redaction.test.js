@@ -52,6 +52,15 @@ function mkTmp(prefix) {
 // 1. Helper unit behaviour
 // ---------------------------------------------------------------------------
 
+test('redacts OpenAI service-account and admin keys with the project-key label', () => {
+  for (const kind of ['svcacct', 'admin']) {
+    const key = ['sk', '-', kind, '-', 'abcDEF123456_ghiJKL789012-mnoPQR345678'].join('');
+    const out = redactSecrets(`token ${key} end`);
+    assert.ok(!out.includes('ghiJKL789012'), `${kind} key must be redacted`);
+    assert.ok(out.includes('[REDACTED:openai_project_key]'));
+  }
+});
+
 test('redacts Stripe live/test/restricted secret keys and webhook secrets', () => {
   for (const [key, id] of [
     ['stripeLive', 'stripe_live_secret'],
