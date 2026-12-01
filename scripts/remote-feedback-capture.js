@@ -107,6 +107,11 @@ async function captureFeedbackRemote(params = {}) {
   }
 }
 
+function isRetryable(result = {}) {
+  if (result.error === 'remote_capture_network_error') return true;
+  return result.error === 'remote_capture_http_error' && (result.status === 429 || result.status >= 500);
+}
+
 function parseArgs(argv) {
   const out = {};
   for (const arg of argv) {
@@ -123,14 +128,21 @@ async function main(argv = process.argv.slice(2)) {
     console.log('Usage: node scripts/remote-feedback-capture.js --feedback=down --context="..." [--what-went-wrong=...] [--tags=a,b]');
     process.exit(0);
   }
-  const result = await captureFeedbackRemote({
+  const params = {
     signal: args.feedback || args.signal || 'down',
     context: args.context || '',
     whatWentWrong: args['what-went-wrong'],
     whatToChange: args['what-to-change'],
     whatWorked: args['what-worked'],
     tags: args.tags,
-  });
+  };
+  // --retries=N retries a network error, a 429 or a 5xx with backoff (2s, 4s, 8s ...). Other 4xx are final.
+  const retries = Math.max(0, Math.min(5, Number.parseInt(args.retries, 10) || 0));
+  let result = await captureFeedbackRemote(params);
+  for (let attempt = 1; attempt <= retries && !result.ok && isRetryable(result); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
+    result = await captureFeedbackRemote(params);
+  }
   console.log(JSON.stringify(result, null, 2));
   process.exit(result.ok ? 0 : 2);
 }
@@ -153,6 +165,7 @@ function pathResolveMain() {
 module.exports = {
   captureFeedbackRemote,
   isRemoteCaptureConfigured,
+  isRetryable,
   parseArgs,
   resolveBaseUrl,
   resolveApiKey,

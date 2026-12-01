@@ -95,6 +95,32 @@ function cursorMcpPayloadToPreToolUse(payload = {}) {
   };
 }
 
+/**
+ * Cursor preToolUse adapter for cloud agents. Hosted (HTTP) MCP servers run on Cursor's backend, so in cloud agents
+ * their calls never reach beforeMCPExecution; preToolUse sees them as tool_name "MCP:<tool>". Shell tool calls are
+ * gated here too (Cursor's 2026-12-01 review: deny on preToolUse the way Claude Code does, not only in
+ * beforeShellExecution), so a catastrophic command is refused before the tool runs whichever hook Cursor fires.
+ * The answer carries both Cursor shapes (permission + decision) and the caller exits 2 on deny.
+ */
+const CURSOR_SHELL_TOOL_RE = /^(?:shell|terminal|run_terminal_cmd|run_terminal_command|bash)$/i;
+
+function withDecision(out) {
+  return { ...out, decision: out.permission === 'deny' ? 'deny' : 'allow', ...(out.permission === 'deny' ? { reason: out.agent_message || out.user_message } : {}) };
+}
+
+async function runCursorPreToolGate(stdinText, options = {}) {
+  const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
+  const name = String(payload.tool_name || '');
+  if (CURSOR_SHELL_TOOL_RE.test(name)) {
+    const input = parseJsonObject(payload.tool_input);
+    const command = input.command ?? input.cmd ?? '';
+    const cwd = input.working_directory || input.cwd || payload.cwd;
+    return withDecision(await runCursorShellGate(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) })));
+  }
+  if (options.shellOnly || !/^MCP:/i.test(name)) return { permission: 'allow', decision: 'allow' };
+  return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));
+}
+
 async function runCursorMcpGate(stdinText) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
@@ -208,6 +234,7 @@ module.exports = {
   cursorProjectDir,
   cursorMcpPayloadToPreToolUse,
   runCursorMcpGate,
+  runCursorPreToolGate,
   recordCursorEvent,
   runCursorStop,
   cursorPayloadToPreToolUse,
