@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it opts them back in as hard blocks.
+process.env.THUMBGATE_HARD_BLOCK_GATES = 'thumbs-down-hold';
 
 // 27 Nov 2026 (trust.8): every false block seen that day, replayed against a fresh install in a throwaway HOME,
 // next to the things that must stay blocked. THUMBGATE_REPLAY_PACKAGE=<dir> runs it against an installed
@@ -20,7 +23,7 @@ test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 // Default settings: nothing from the developer's shell that changes gate behaviour.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(THUMBGATE_|CLAUDE)/.test(key)));
-Object.assign(env, { HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_AUTO_UPDATE: '1' });
+Object.assign(env, { THUMBGATE_HARD_BLOCK_GATES: 'thumbs-down-hold', HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_AUTO_UPDATE: '1' });
 
 function cli(args, payload) {
   const out = spawnSync(process.execPath, [CLI, ...args], { cwd: project, env, input: payload ? JSON.stringify(payload) : '', encoding: 'utf8', timeout: 90000 });
@@ -44,7 +47,7 @@ const newSession = () => `trust8-${(session += 1)}`;
 function preTool(sessionId, toolName, toolInput) {
   const out = lastJson(cli(['gate-check'], { hook_event_name: 'PreToolUse', tool_name: toolName, tool_input: toolInput, cwd: project, session_id: sessionId }).stdout);
   const hso = out.hookSpecificOutput || {};
-  return { decision: hso.permissionDecision || 'allow', reason: hso.permissionDecisionReason || '' };
+  return { decision: hso.permissionDecision || 'allow', reason: hso.permissionDecisionReason || hso.additionalContext || '' };
 }
 
 const prompt = (sessionId, text) => cli(['hook-auto-capture'], { hook_event_name: 'UserPromptSubmit', prompt: text, cwd: project, session_id: sessionId });
@@ -127,7 +130,7 @@ test('a commit into a folder that does not exist is not called too large to scan
   assert.doesNotMatch(out.reason, /scan incomplete|secret/i);
 });
 
-test('real destructive commands and duplicate chat posts stay blocked, and say how to continue', () => {
+test('real destructive commands stay blocked and a duplicate chat post warns, and both say how to continue', () => {
   const id = newSession();
   for (const command of ['git push --force origin main', 'rm -rf ~']) {
     const out = preTool(id, 'Bash', { command });
@@ -137,8 +140,9 @@ test('real destructive commands and duplicate chat posts stay blocked, and say h
   const post = (text) => preTool(id, 'mcp__teams__send_chat_message', { chat_id: 'chat-a', text });
   const first = post('First update.');
   assert.equal(first.decision, 'allow', first.reason);
+  // Chat send rules warn by default (not on the default hard-block list).
   const second = post('A second bubble.');
-  assert.equal(second.decision, 'deny');
+  assert.equal(second.decision, 'allow');
   assert.match(second.reason, /edit/i);
 });
 

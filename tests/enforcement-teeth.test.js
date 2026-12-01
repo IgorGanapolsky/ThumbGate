@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 // Tests for the enforcement-teeth fixes:
 //

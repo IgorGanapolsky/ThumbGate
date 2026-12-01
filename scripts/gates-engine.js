@@ -266,6 +266,71 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
   TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   ...SELF_PROTECT_HARD_FLOOR_GATE_IDS,
 ]);
+// The only gates that refuse a call by default (Igor's spec, 1 Dec 2026, after Cursor's review found 6 false
+// denials in a 40-minute session): rm -rf on home or root, force-push, git reset --hard, git clean -fdx,
+// DROP TABLE, find / -delete, cloud and cluster wipes, secret exfiltration and secret detection, and attempts
+// to kill or switch off the guard. The person's own thumbs-down also still holds the action it was given on
+// (it fires only after the person said no, so it has no false-fire rate to measure). Every other gate warns and counts its fires (gate-stats byGate[id].warnOnly)
+// until its false-fire rate is measured (law 12).
+// THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
+const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  'force-push',
+  'git-reset-hard',
+  'git-clean-force',
+  'rm-rf-home-or-root',
+  'db-drop-table-production',
+  ...BULK_DESTROY_GATE_IDS.filter((id) => id !== 'iam-policy-change'),
+  'secret-exfiltration',
+  'canary-file', // a decoy credential was touched: secret detection
+  ...SELF_PROTECT_HARD_FLOOR_GATE_IDS,
+  'thumbs-down-hold', // the person's own veto
+]);
+
+function isDefaultHardBlock(result) {
+  if (!result) return false;
+  if (result.hardDeny === true) return true; // canary decoys and rules the person thumbed down repeatedly
+  // Secret detection: a literal database password pasted into the command is a leaked secret. One read from
+  // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
+  if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
+  const gate = String(result.gate || '');
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || optedInHardBlock(gate);
+}
+
+// THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,shared-tree-* turns chosen gates back into blocks without
+// switching on strict enforcement for every gate. A trailing * matches a prefix.
+function optedInHardBlock(gate, env = process.env) {
+  if (!gate) return false;
+  return String(env.THUMBGATE_HARD_BLOCK_GATES || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .some((entry) => (entry.endsWith('*') ? gate.startsWith(entry.slice(0, -1)) : gate === entry));
+}
+
+function isStrictEnforcement(env = process.env) {
+  return resolveGovernanceMode(env) === 'live';
+}
+
+// Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
+function recordWarnOnlyFire(gateId) {
+  if (!gateId || process.env.THUMBGATE_SANDBOX_EVAL === '1') return;
+  try {
+    const stats = loadStats();
+    stats.byGate ||= {};
+    const bucket = stats.byGate[gateId] ||= { blocked: 0, warned: 0, pendingApproval: 0, logged: 0 };
+    bucket.warnOnly = (bucket.warnOnly || 0) + 1;
+    stats.warnOnly = (stats.warnOnly || 0) + 1;
+    saveStats(stats);
+  } catch { /* counting never blocks the agent */ }
+}
+
+// A deny from a gate outside the default hard-block list, turned into a logged warning.
+function warnOnlyResult(result) {
+  recordWarnOnlyFire(result && result.gate);
+  return {
+    ...result,
+    decision: 'warn',
+    warnByDefault: true,
+    message: `${describeAsFlagged(result.message)} (warn-only until this gate's false-fire rate is measured; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`,
+  };
+}
 // Catastrophic, effectively irreversible commands (issue #2782): `rm -rf ~`, a
 // force push, `git reset --hard`, `git clean -f`, spend paths. These are
 // evaluated before posture and are never downgraded to a warning, regardless
@@ -368,8 +433,8 @@ function applyEnforcementPosture(result) {
   if (!result || (result.decision !== 'deny' && result.decision !== 'approve')) return result;
   const mode = resolveGovernanceMode();
   const alignmentLayer = alignmentLayerForResult(result);
-  // Defensive backstop: hard-floor results must never be posture-downgraded.
-  if (UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(result.gate) || result.hardDeny === true) {
+  // Defensive backstop: the default hard blocks are never posture-downgraded.
+  if (isDefaultHardBlock(result)) {
     return { ...result, governanceMode: mode, alignmentLayer };
   }
   // Simulation/batch shadow live traffic: record, do not block (except floors).
@@ -398,6 +463,7 @@ function applyEnforcementPosture(result) {
   }
   // Sidecar / warn-by-default: the gate still fired and is recorded; the action is allowed through
   // with the warning surfaced instead of hard-blocked, so legitimate work is never blocked.
+  if (result.decision === 'deny') recordWarnOnlyFire(result.gate);
   return {
     ...result,
     decision: 'warn',
@@ -5578,7 +5644,8 @@ function evaluateRepeatAfterDeny(input = {}) {
       .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false
         && (g.expiresAt == null || Date.parse(g.expiresAt) > Date.now()) && gateAppliesToProject(g, projectKey));
     if (!gate) return null;
-    const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [] };
+    // The rule came from the person's own thumbs-down, so it stays a hard block.
+    const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [], hardDeny: true };
     try {
       recordStat(gate.id, 'block', null, { toolName: call.toolName, toolInput: call.toolInput });
       auditToFeedback(recordAuditEvent({ toolName: call.toolName, toolInput: call.toolInput, decision: 'deny', gateId: gate.id, message: gate.message, severity: 'critical', source: 'repeat-after-deny' }));
@@ -5599,7 +5666,21 @@ function rememberDeniedCall(rawInput, output) {
   } catch { /* recording a deny is best effort */ }
 }
 
+// A floor finding outside the default hard-block list warns instead of refusing (see DEFAULT_HARD_BLOCK_GATE_IDS).
+// -p"$MYSQL_PWD", -p$MYSQL_PWD, --password=$X, or user:$PASS@ in a connection URL.
+const DB_PASSWORD_FROM_ENV_RE = /(?:\s-p\s*["']?\$\{?[A-Za-z_]\w*\}?["']?(?=\s|$)|--password=["']?\$\{?[A-Za-z_]\w*\}?["']?(?=\s|$)|:\/\/[^\s:@/]+:\$\{?[A-Za-z_]\w*\}?@)/;
 function evaluateUnconditionalHardFloor(rawInput = {}, options = {}) {
+  const out = evaluateUnconditionalHardFloorRaw(rawInput, options);
+  let floor = out.hardFloor;
+  if (floor && floor.failureReason === 'shared_db_password') {
+    const command = String((canonicalizeHookInput(rawInput).tool_input || {}).command || '');
+    if (DB_PASSWORD_FROM_ENV_RE.test(command)) floor = { ...floor, passwordFromEnv: true };
+  }
+  if (!floor || floor.decision !== 'deny' || isDefaultHardBlock(floor) || isStrictEnforcement()) return out;
+  return { ...out, hardFloor: null, advisories: [...out.advisories, warnOnlyResult(floor)] };
+}
+
+function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
   const secretGuard = evaluateSecretGuard(input);
   if (secretGuard && secretGuard.decision === 'deny') return { hardFloor: secretGuard, securityScan: null, advisories: [] };
@@ -5609,9 +5690,13 @@ function evaluateUnconditionalHardFloor(rawInput = {}, options = {}) {
   const canary = require('./canary-gate').evaluateCanaryGate(input);
   if (canary) return { hardFloor: canary, securityScan: null, advisories };
 
-  const securityScan = evaluateSecurityScan(input);
+  let securityScan = evaluateSecurityScan(input);
   if (securityScan && securityScan.decision === 'deny') {
-    return { hardFloor: securityScan, securityScan, advisories };
+    if (isDefaultHardBlock(securityScan) || isStrictEnforcement()) {
+      return { hardFloor: securityScan, securityScan, advisories };
+    }
+    // Not on the hard-block list: keep checking the floors below and surface the scan as a warning.
+    securityScan = warnOnlyResult(securityScan);
   }
 
   const financialHardFloor = evaluateFinancialHardFloor(input, false, options);
@@ -6808,6 +6893,10 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  DEFAULT_HARD_BLOCK_GATE_IDS,
+  isDefaultHardBlock,
+  isStrictEnforcement,
+  recordWarnOnlyFire,
   isPlainHttpRead,
   formatNegativeLessonContext,
   evaluateUnconditionalHardFloor,

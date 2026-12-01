@@ -49,7 +49,6 @@ const WORKSPACE_PROJECTS = [
   { name: 'Hank', slug: 'hank', repo: path.join(WORKSPACE_ROOT, 'Hank'), role: 'BirthdayBuddies & automated outreach pipeline', visibility: 'private' },
   { name: 'Orchestra', slug: 'orchestra', repo: path.join(WORKSPACE_ROOT, 'Orchestra'), role: 'Multi-agent Go/Node orchestrator & diagnostics warehouse', visibility: 'private' },
   { name: 'Herdr-Projects', slug: 'herdr-projects', repo: path.join(WORKSPACE_ROOT, 'herdr-projects'), role: 'Herdr Rust multi-agent software factory & pod governance', visibility: 'public' },
-  { name: 'HALO', slug: 'halo', repo: path.join(WORKSPACE_ROOT, 'HALO'), role: 'Trace-to-fix span optimizer & CLI engine', visibility: 'private' },
   { name: 'CLM', slug: 'clm', repo: path.join(WORKSPACE_ROOT, 'CLM'), role: 'Continuous learning model training & Qwen3 serving', visibility: 'private' },
   { name: 'HealthGraphAI', slug: 'healthgraphai', repo: path.join(WORKSPACE_ROOT, 'HealthGraphAI'), role: 'Health Graph RAG & medical MCP server', visibility: 'private' },
   { name: 'iPhone', slug: 'iphone', repo: path.join(WORKSPACE_ROOT, 'iphone'), role: 'Physical iPhone WDA automation, Shortcuts & IgorHome', visibility: 'private' },

@@ -3194,20 +3194,6 @@ function sirenMcpGovernance() {
   }
 }
 
-function haloTraceOptimizer() {
-  const args = parseArgs(process.argv.slice(3));
-  const {
-    buildHaloTraceOptimizerReport,
-    formatHaloTraceOptimizerReport,
-  } = require(path.join(PKG_ROOT, 'scripts', 'halo-trace-optimizer'));
-  const report = buildHaloTraceOptimizerReport(args);
-  if (args.json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else {
-    process.stdout.write(formatHaloTraceOptimizerReport(report));
-  }
-  if (report.status === 'fail') process.exitCode = 1;
-}
 
 function fiddlerControlPlaneHonesty() {
   const { runCli } = require(path.join(PKG_ROOT, 'scripts', 'fiddler-control-plane-honesty'));
@@ -4335,7 +4321,6 @@ function help() {
   console.log('  pytorchcon-2026-honesty MemT-1.0 turn-flush, llm-d 1.0 QoS routing, DeepInfer batch-invariant evals, and Flash abstention gate');
   console.log('  devin-fusion-honesty  Parallel Main+Sidekick dual cache, judgment guard, and compaction-boundary switch (Devin Fusion FORMAT)');
   console.log('  harness-ceiling       Failure composition and harness evolution ceiling detection (arXiv:2610.11655)');
-  console.log('  halo-trace-optimizer  Analyze agent trace logs for thrashing and stalls (HALO FORMAT)');
   console.log('  decisive-step         Decisive-step coding agent evaluation (NVIDIA arXiv:2610.10478)');
   console.log('  board-loop            Classify+drain Issues/PR wall (BEHIND Dependabot, never approve)');
   console.log('  workspace-search-route     Route query to rg/fts/vector/hybrid/graph (zg FORMAT)');
@@ -5484,12 +5469,6 @@ switch (COMMAND) {
   case 'siren-governance':
   case 'siren-mcp':
     sirenMcpGovernance();
-    break;
-  case 'halo-trace-optimizer':
-  case 'halo:optimize':
-  case 'halo-optimizer':
-  case 'trace-optimizer':
-    haloTraceOptimizer();
     break;
   case 'ci-gha-buildkite-patterns':
   case 'ci-buildkite-patterns':

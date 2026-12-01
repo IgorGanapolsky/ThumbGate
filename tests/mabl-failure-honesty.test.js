@@ -1,4 +1,6 @@
 'use strict';
+// These rules are not on the default hard-block list (they warn by default); this file tests their strict-mode deny.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 const fs = require('fs');
 const os = require('os');

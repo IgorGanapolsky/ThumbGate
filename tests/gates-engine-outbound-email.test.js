@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -266,7 +269,7 @@ test('outbound-email-send hard-blocks Python googleapiclient messages().send', (
   assert.equal(result.requiresAdminOverride, true);
 });
 
-test('outbound-email-send hard block is never downgraded to warn-by-default', () => {
+test('outbound-email-send warns by default (Igor, 1 Dec 2026) and denies under strict enforcement', () => {
   const { applyEnforcementPosture } = require('../scripts/gates-engine');
   const prev = process.env.THUMBGATE_STRICT_ENFORCEMENT;
   delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
@@ -278,8 +281,10 @@ test('outbound-email-send hard block is never downgraded to warn-by-default', ()
       severity: 'critical',
       requiresAdminOverride: true,
     });
-    assert.equal(postured.decision, 'deny', 'must preserve hard block without STRICT');
-    assert.notEqual(postured.warnByDefault, true);
+    assert.equal(postured.decision, 'warn', 'warns without STRICT');
+    assert.equal(postured.warnByDefault, true);
+    process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    assert.equal(applyEnforcementPosture({ decision: 'deny', gate: 'outbound-email-send', message: 'm' }).decision, 'deny');
   } finally {
     if (prev !== undefined) process.env.THUMBGATE_STRICT_ENFORCEMENT = prev;
     else delete process.env.THUMBGATE_STRICT_ENFORCEMENT;

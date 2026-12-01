@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -210,7 +213,7 @@ test('social-quality-gate, validate-social-post, and gates-engine hard-block rea
   const defaultConfigPath = path.join(ownerConfigDir, 'gates.json');
   fs.writeFileSync(defaultConfigPath, JSON.stringify({ ...defaultConfig, gates: [...defaultConfig.gates, ...ownerProfile.gates] }));
   const prevStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
-  delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1'; // warns by default since 1 Dec 2026
   // The Edit and git-commit probes below record session actions; keep them out of ~/.thumbgate so a
   // second run is not blocked by state the first run left behind.
   const prevSessionActionsPath = gatesEngine.SESSION_ACTIONS_PATH;

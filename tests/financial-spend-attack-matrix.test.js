@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 /**
  * Money attack matrix — structural regression lock for the never-spend class.
@@ -30,6 +33,7 @@ const ORIGINAL_ENV = {
   THUMBGATE_FEEDBACK_DIR: process.env.THUMBGATE_FEEDBACK_DIR,
   CI: process.env.CI,
   GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
+  THUMBGATE_HARD_BLOCK_GATES: process.env.THUMBGATE_HARD_BLOCK_GATES,
 };
 
 function restoreEnv() {
@@ -195,6 +199,7 @@ test('spend attack matrix: economic rows hard-floor deny via runHardFloor', () =
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-spend-matrix-'));
   process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
   process.env.THUMBGATE_STRICT_ENFORCEMENT = '';
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'financial-control'; // warns by default since 1 Dec 2026
   delete process.env.THUMBGATE_FINANCIAL_CONFIG;
 
   try {
@@ -239,7 +244,7 @@ test('spend attack matrix: economic rows hard-floor deny via runHardFloor', () =
   }
 });
 
-test('financial-control deny is never demoted by warn-by-default posture', () => {
+test('financial-control warns by default (Igor, 1 Dec 2026) and denies under strict enforcement', () => {
   process.env.THUMBGATE_STRICT_ENFORCEMENT = '';
   try {
     delete require.cache[require.resolve('../scripts/gates-engine')];
@@ -251,9 +256,11 @@ test('financial-control deny is never demoted by warn-by-default posture', () =>
       severity: 'critical',
       reasoning: ['matrix'],
     });
-    assert.equal(result.decision, 'deny');
-    assert.equal(result.warnByDefault, undefined);
+    assert.equal(result.decision, 'warn');
+    assert.equal(result.warnByDefault, true);
     assert.equal(result.gate, 'financial-control');
+    process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    assert.equal(applyEnforcementPosture({ decision: 'deny', gate: 'financial-control', message: 'm' }).decision, 'deny');
   } finally {
     restoreEnv();
     delete require.cache[require.resolve('../scripts/gates-engine')];

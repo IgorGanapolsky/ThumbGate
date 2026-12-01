@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it opts them back in as hard blocks.
+process.env.THUMBGATE_HARD_BLOCK_GATES = 'shared-tree-*';
 
 // AGENT-3667 item I: the opt-in shared-tree gate. Runs the real `gate-check` hook command.
 const test = require('node:test');
@@ -23,7 +26,8 @@ function makeProject() {
     PWD: proj,
     CLAUDE_PROJECT_DIR: proj,
   };
-  for (const name of ['THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_SHARED_TREE', 'THUMBGATE_EXTRA_GATES']) delete env[name];
+  for (const name of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_SHARED_TREE', 'THUMBGATE_EXTRA_GATES']) delete env[name];
+  delete env.THUMBGATE_STRICT_ENFORCEMENT;
   return { proj, env };
 }
 

@@ -7,6 +7,18 @@ function denyOutput(reason, extra = {}) {
     hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason, ...extra } });
 }
 
+// Adds warn-only findings to the hook's context; a deny from a later gate stays as it is.
+function withWarnings(output, warnings) {
+  if (!warnings.length) return output;
+  let parsed;
+  try { parsed = JSON.parse(output); } catch { return output; }
+  const hso = parsed.hookSpecificOutput || { hookEventName: 'PreToolUse' };
+  if (parsed.decision === 'block' || hso.permissionDecision === 'deny') return output;
+  hso.additionalContext = [hso.additionalContext, ...warnings].filter(Boolean).join('\n');
+  parsed.hookSpecificOutput = hso;
+  return JSON.stringify(parsed);
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const gatesEngine = require('./gates-engine');
@@ -15,10 +27,16 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const cwd = input.cwd || process.cwd();
   if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd, { env });
 
+  // Token-shunt (whole-file reads) and license findings are not on the default hard-block list
+  // (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS): they warn unless strict enforcement is on.
+  const strict = gatesEngine.isStrictEnforcement(env);
+  const warnings = [];
   const { evaluatePreToolUse } = require('./token-shunt-honesty');
   const shunt = evaluatePreToolUse({ toolName, toolInput, cwd });
   if (shunt && shunt.ok === false) {
-    return denyOutput(`token-shunt: ${shunt.reason}`);
+    if (strict) return denyOutput(`token-shunt: ${shunt.reason}`);
+    gatesEngine.recordWarnOnlyFire('token-shunt');
+    warnings.push(`ThumbGate warning (token-shunt, not blocked): ${shunt.reason}`);
   }
 
   const { evaluateMcpPreToolUse } = require('./third-author-governance');
@@ -28,10 +46,14 @@ async function evaluateGateCheck(input = {}, options = {}) {
     authorContext: { isAgent: true, cwd },
   });
   if (thirdAuthor && thirdAuthor.permissionDecision === 'deny') {
-    return denyOutput(thirdAuthor.permissionDecisionReason, {
-      findingId: thirdAuthor.findingId,
-      alternatives: thirdAuthor.alternatives,
-    });
+    if (strict) {
+      return denyOutput(thirdAuthor.permissionDecisionReason, {
+        findingId: thirdAuthor.findingId,
+        alternatives: thirdAuthor.alternatives,
+      });
+    }
+    gatesEngine.recordWarnOnlyFire('third-author-license');
+    warnings.push(`ThumbGate warning (license, not blocked): ${thirdAuthor.permissionDecisionReason}`);
   }
 
   // The operator bypass only skips advisory and strict-mode gates. Security and
@@ -46,7 +68,7 @@ async function evaluateGateCheck(input = {}, options = {}) {
     });
   }
 
-  const output = await gatesEngine.runAsync(input);
+  const output = withWarnings(await gatesEngine.runAsync(input), warnings);
   // Opt-in (`thumbgate auto-approve on`): a call you gave a thumbs-up skips the permission prompt.
   // Only ever upgrades a call every check above already let through.
   return require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });

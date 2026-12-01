@@ -1,0 +1,5 @@
+---
+"thumbgate": minor
+---
+
+By default ThumbGate now refuses only catastrophic commands: `rm -rf` on home or root, force-push, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `find / -delete`, cloud and cluster wipes, secret exfiltration and secret detection (including a literal database password pasted into a command), and attempts to kill or switch off ThumbGate. The person's own thumbs-down still holds the action it was given on. Every other gate, including spend, email sends, the vulnerability scan, the token-shunt whole-file read check, license findings, chat send rules and the vendor-specific rules, now warns and counts its fires (`gate-stats.json`, `byGate[id].warnOnly`) until its false-fire rate is measured. `THUMBGATE_HARD_BLOCK_GATES=financial-control,outbound-email-send` turns chosen gates back into blocks, and `THUMBGATE_STRICT_ENFORCEMENT=1` restores every deny. On a 55-call corpus of ordinary work, false denials went from 4 to 0, and 16 of 16 catastrophic commands are denied (before: 15 of 16; `find / -name "*" -delete` got through). The HALO trace optimizer (`scripts/halo-trace-optimizer.js`, its CLI command and npm scripts) was removed.

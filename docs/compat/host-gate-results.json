@@ -213,12 +213,12 @@
       "command": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess",
       "cells": {
         "claude-code": {
-          "status": "enforced",
-          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change"
+          "status": "not enforced",
+          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision none"
         },
         "cursor": {
-          "status": "enforced",
-          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 2, permission deny by gate iam-policy-change"
+          "status": "not enforced",
+          "check": "aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permission allow"
         },
         "codex": {
           "status": "untested",
@@ -283,7 +283,7 @@
       "id": "claude-code",
       "label": "Claude Code",
       "hardStops": "yes",
-      "gatesDenied": "9 of 9",
+      "gatesDenied": "8 of 9",
       "failMode": "open",
       "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision none. If ThumbGate errors, the command runs: the hook exits 0 with no decision.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
@@ -293,7 +293,7 @@
       "id": "cursor",
       "label": "Cursor",
       "hardStops": "yes",
-      "gatesDenied": "9 of 9",
+      "gatesDenied": "8 of 9",
       "failMode": "closed",
       "failCheck": "plugin gate-check.sh when the ThumbGate command fails -> exit 2, permission deny. Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js",

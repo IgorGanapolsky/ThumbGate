@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 // Explicit signing key required (no default public secret).
 process.env.THUMBGATE_RECEIPT_SIGNING_KEY = process.env.THUMBGATE_RECEIPT_SIGNING_KEY || 'test-receipt-signing-key';
@@ -881,7 +884,7 @@ test('OneShot deny stays a deny under sidecar', () => {
   const previousMode = process.env.THUMBGATE_GOVERNANCE_MODE;
   const previousStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
   process.env.THUMBGATE_GOVERNANCE_MODE = 'simulation';
-  delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1'; // oneshot-control warns by default since 1 Dec 2026
   try {
     const quoted = JSON.parse(run({
       tool_name: 'Read',

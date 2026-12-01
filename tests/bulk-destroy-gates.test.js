@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it opts them back in as hard blocks.
+process.env.THUMBGATE_HARD_BLOCK_GATES = 'iam-policy-change,thumbs-down-hold,repeat-after-deny*,auto-*';
 
 // AGENT-3667 items E1/E2/F2/F3/F5: real `gate-check` hook runs for bulk-destroy commands,
 // decode-then-match for base64 pipelines, action-based (not word-based) matching, and the
