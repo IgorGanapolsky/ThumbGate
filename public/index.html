@@ -775,10 +775,10 @@
               <span>exit 0</span>
             </div>
 <pre data-recorded-deny># Claude ran a prod migration. You type: thumbs down, wrong database, that was prod
-# Claude retries. The call goes through, with the warning in its context:
+# Claude retries. Your thumbs-down on that command refuses the retry:
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-{"hookSpecificOutput":{"hookEventName":"PreToolUse",
-"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."}}
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",
+"permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action: \"node scripts/migrate.js --env prod\" ..."}}
 
 # Catastrophic commands are refused outright:
 $ ... "terraform destroy" | thumbgate gate-check
