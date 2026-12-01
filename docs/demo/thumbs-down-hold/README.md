@@ -1,5 +1,7 @@
 # Thumbs-down hold demo (thumbgate 1.45.1)
 
+> **Recorded before 1.59.0.** Since 1.59.0 thumbs-down holds and learned rules warn by default instead of denying. To reproduce this recording, set `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*` (or `THUMBGATE_STRICT_ENFORCEMENT=1`).
+
 The homepage hero transcript comes from `transcript-1.45.1.txt` in this folder.
 
 How it was recorded, on 2026-11-25:
