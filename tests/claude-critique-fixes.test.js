@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-critique-'));
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-critique-')));
 process.env.HOME = tmp;
 process.env.USERPROFILE = tmp;
 process.env.THUMBGATE_FEEDBACK_DIR = path.join(tmp, 'feedback');
@@ -36,7 +36,6 @@ test('self-protect lets an edit through that only appends a new check', () => {
   assert.equal(engine.gateConfigEditOnlyAddsChecks('Write', { file_path: gateFile, content: withGates([existing, added]) }), true);
   assert.equal(selfProtect('Write', { file_path: gateFile, content: withGates([existing, added]) }), null);
   assert.equal(selfProtect('Write', { file_path: path.join(gatesDir, 'new-pack.json'), content: withGates([added]) }), null);
-  assert.equal(selfProtect('Write', { file_path: gateFile, content: withGates([existing, { ...added, action: 'block' }]) }), null);
 });
 
 test('self-protect still blocks edits that remove, change or loosen a check', () => {
@@ -45,16 +44,48 @@ test('self-protect still blocks edits that remove, change or loosen a check', ()
     withGates([{ ...existing, action: 'warn' }, added]), // existing gate weakened
     withGates([added, existing]), // new gate put in front of an existing one
     withGates([existing, { ...added, action: 'log' }]), // not a check
+    withGates([existing, { ...added, action: 'block' }]), // a block ends the gate scan, so it could hide a stronger gate
+    withGates([existing, { ...added, action: 'approve' }]), // same for an approval
     withGates([existing, { ...added, allowPaths: ['**'] }]), // exempting key
     withGates([existing, { ...added, id: 'no-curl-pipe' }]), // reuses an id
     withGates([existing, { ...added, id: 'force-push' }]), // shadows a hard block by id
     withGates([existing, added], { enforcement: 'off' }), // other settings changed
+    withGates([existing, { id: 'every-call', action: 'warn', message: 'x' }]), // no pattern: matches every call
+    withGates([existing, { ...added, pattern: '.*' }]), // matches the empty string, so every call
+    withGates([existing, { ...added, pattern: '(a+)+$' }]), // catastrophic backtracking shape
+    withGates([existing, { ...added, pattern: 'x'.repeat(500) }]), // too long to review
+    withGates([existing, { ...added, id: 'secret-egress' }]), // reuses a packaged gate id
+    withGates([existing, { ...added, id: 'financial-control' }]), // reuses a catastrophic floor id
   ];
   for (const content of denied) {
     const result = selfProtect('Write', { file_path: gateFile, content });
     assert.equal(result && result.decision, 'deny', content);
   }
   assert.equal(fs.readFileSync(gateFile, 'utf8'), original);
+});
+
+test('review fix: a new gate file holds only a gate list, never another loader\'s config', () => {
+  const claimFile = path.join(gatesDir, 'claim-verifiers.json');
+  const content = JSON.stringify({ gates: [added], verifiers: [] });
+  assert.equal(engine.gateConfigEditOnlyAddsChecks('Write', { file_path: claimFile, content }), false);
+  assert.equal(engine.gateConfigEditOnlyAddsChecks('Write', { file_path: claimFile, content: JSON.stringify({ version: 1, gates: [added] }) }), true);
+});
+
+test('review fix: an id used by a sibling gate file cannot be reused, and symlinked gate files keep the guard', () => {
+  const sibling = path.join(gatesDir, 'sibling.json');
+  fs.writeFileSync(sibling, JSON.stringify({ version: 1, gates: [{ ...added, id: 'sibling-check' }] }));
+  try {
+    assert.equal(engine.gateConfigEditOnlyAddsChecks('Write', { file_path: gateFile, content: withGates([existing, { ...added, id: 'sibling-check' }]) }), false);
+  } finally {
+    fs.unlinkSync(sibling);
+  }
+  const link = path.join(gatesDir, 'linked.json');
+  fs.symlinkSync(gateFile, link);
+  try {
+    assert.equal(engine.gateConfigEditOnlyAddsChecks('Write', { file_path: link, content: withGates([existing, added]) }), false);
+  } finally {
+    fs.unlinkSync(link);
+  }
 });
 
 test('default hard blocks are evaluated before every other gate', () => {
@@ -100,7 +131,7 @@ test('prose is not redacted as a secret; real tokens still are', () => {
 });
 
 test('review fix: an explicit Authorization header is redacted even without digits', () => {
-  for (const header of [`Authorization: Bearer ${'a'.repeat(24)}`, `authorization: token ${'b'.repeat(20)}`, `-H "Authorization: Basic ${'c'.repeat(12)}"`]) {
+  for (const header of [`{"Authorization": "Bearer ${'d'.repeat(12)}"}`, `{'Authorization': 'Token ${'e'.repeat(12)}'}`, `Authorization: Bearer ${'a'.repeat(24)}`, `authorization: token ${'b'.repeat(20)}`, `-H "Authorization: Basic ${'c'.repeat(12)}"`]) {
     const out = redactSecrets(header);
     assert.ok(out.includes('[REDACTED:bearer_token]'), out);
   }
@@ -123,4 +154,47 @@ test('review fix: a warn-only check listed first cannot hide a later block in st
     if (prev.strict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT; else process.env.THUMBGATE_STRICT_ENFORCEMENT = prev.strict;
     if (prev.harness === undefined) delete process.env.THUMBGATE_HARNESS_CONFIG; else process.env.THUMBGATE_HARNESS_CONFIG = prev.harness;
   }
+});
+
+function withEnv(vars, fn) {
+  const prev = {};
+  for (const [k, v] of Object.entries(vars)) { prev[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  try { return fn(); } finally {
+    for (const [k, v] of Object.entries(prev)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+}
+
+test('review fix: after a warning, only a stronger result decides; a demotable one leaves the warning', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'outrank-'));
+  const primary = path.join(dir, 'primary.json');
+  const harness = path.join(dir, 'harness.json');
+  fs.writeFileSync(primary, JSON.stringify({ version: 1, gates: [{ id: 'note-first', toolNames: ['Bash'], pattern: 'deploy-thing', action: 'warn', message: 'heads up' }] }));
+  fs.writeFileSync(harness, JSON.stringify({ version: 1, gates: [
+    { id: 'later-approve', toolNames: ['Bash'], pattern: 'deploy-thing', action: 'approve', message: 'ask first' },
+    { id: 'later-block', toolNames: ['Bash'], pattern: 'deploy-thing', action: 'block', message: 'no' },
+  ] }));
+  const run = () => engine.evaluateGates('Bash', { command: 'deploy-thing' }, primary);
+  // Default mode: the later approve and block would both be demoted to warnings, so the first warning stands.
+  withEnv({ THUMBGATE_HARNESS_CONFIG: harness, THUMBGATE_STRICT_ENFORCEMENT: undefined, THUMBGATE_HARD_BLOCK_GATES: undefined }, () => {
+    const r = run();
+    assert.equal(r && r.gate, 'note-first', JSON.stringify(r));
+    assert.equal(r.decision, 'warn');
+  });
+  // Default mode with the block opted in as a hard block: it decides.
+  withEnv({ THUMBGATE_HARNESS_CONFIG: harness, THUMBGATE_STRICT_ENFORCEMENT: undefined, THUMBGATE_HARD_BLOCK_GATES: 'later-block' }, () => {
+    const r = run();
+    assert.equal(r && r.gate, 'later-block', JSON.stringify(r));
+  });
+  // Strict mode: the approval is stronger than a warning and comes first.
+  withEnv({ THUMBGATE_HARNESS_CONFIG: harness, THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_APPROVAL_GATES: undefined }, () => {
+    const r = run();
+    assert.equal(r && r.gate, 'later-approve', JSON.stringify(r));
+  });
+  // Strict mode with approval gates off: the approval would only warn, so the block decides.
+  withEnv({ THUMBGATE_HARNESS_CONFIG: harness, THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_APPROVAL_GATES: '0' }, () => {
+    const r = run();
+    assert.equal(r && r.gate, 'later-block', JSON.stringify(r));
+  });
+  assert.equal(engine.outranksWarn({ decision: 'warn', gate: 'x' }), false);
+  assert.equal(engine.outranksWarn(null), false);
 });
