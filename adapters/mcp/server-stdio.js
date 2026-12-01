@@ -1341,8 +1341,12 @@ async function callToolInner(name, args) {
         }],
       };
     }
-    case 'feedback_stats':
-      return toTextResult(analyzeFeedback(undefined, { humanOnly: true }));
+    case 'feedback_stats': {
+      // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
+      let allProjects = null;
+      try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
+      return toTextResult({ ...analyzeFeedback(undefined, { humanOnly: true }), allProjects });
+    }
     case 'gold_gate_check': {
       const cudaGateBatch = require(path.join(__dirname, '..', '..', 'scripts', 'cuda-gate-batch'));
       const result = await cudaGateBatch.runGatePipeline({

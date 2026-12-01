@@ -131,7 +131,9 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "LE_PER100=\(.lessonEffect.repeatMissesPer100 // "")",
     @sh "LE_INJ=\(.lessonEffect.injections // 0)",
     @sh "BE_PCT=\(.blockEffect.overriddenPct // "")",
-    @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)"
+    @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)",
+    @sh "ALL_UP=\(.allProjects.up // "")",
+    @sh "ALL_DOWN=\(.allProjects.down // "")"
   ' 2>/dev/null)"
 else
   # The counter printed nothing. That is a failure, not an absence of feedback.
@@ -287,11 +289,16 @@ LINE=""
 [[ -n "$BRANCH_NAME" ]] && LINE="${BRANCH_NAME}"
 [[ -n "$WORK_ITEM_LABEL" ]] && LINE="${LINE:+${LINE} · }${WORK_ITEM_LABEL}"
 LINE="${LINE:+${LINE} · }ThumbGate v${TG_VERSION} · ${TG_TIER}"
+# One counter across every project on this machine, so a thumb given elsewhere is never invisible.
+ALL_LABEL=""
+if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DOWN" != "$DOWN" ) ]]; then
+  ALL_LABEL=" · ${D}all projects ${ALL_UP}👍 ${ALL_DOWN}👎${RST}"
+fi
 if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   if [[ "${HUMAN_COUNTS_UNAVAILABLE:-0}" = "1" ]]; then
     LINE="${D}${LINE}${RST} · ${UP_LINK} ${DOWN_LINK} ${D}feedback count unavailable${RST}"
   else
-    LINE="${D}${LINE}${RST} · ${UP_LINK} ${DOWN_LINK} ${D}no human feedback ${SCOPE_LABEL}${RST}"
+    LINE="${D}${LINE}${RST} · ${UP_LINK} ${DOWN_LINK} ${D}no human feedback ${SCOPE_LABEL}${RST}${ALL_LABEL}"
   fi
   [[ -n "$PR_LABEL" ]] && LINE="${LINE} · ${D}${PR_LABEL}${RST}"
   
@@ -300,7 +307,7 @@ if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   
   printf '%b\n' "$LINE"
 else
-  LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}"
+  LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}${ALL_LABEL}"
   # One scorecard, the same numbers `thumbgate effect` prints: repeat mistakes after a lesson, and blocks overridden.
   EFFECT=""
   [[ -n "${LE_PER100:-}" ]] && EFFECT="${LE_PER100} repeats/100 lessons (${LE_INJ})"

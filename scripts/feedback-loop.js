@@ -1739,6 +1739,7 @@ function captureFeedback(params, options = {}) {
     summary.lastUpdated = now;
     saveSummary(summary, options);
     appendJSONL(FEEDBACK_LOG_PATH, feedbackEvent);
+    try { require('./feedback-store-registry').registerStore(FEEDBACK_DIR); } catch { /* registry is optional */ }
     emitAnonymousFeedbackPing(signal);
     try { appendRejectionLedger(feedbackEvent, action.reason, options); } catch { /* non-critical */ }
     try {
