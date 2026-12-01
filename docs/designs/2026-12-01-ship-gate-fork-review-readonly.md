@@ -74,3 +74,17 @@ The `policy` evaluation step and the `test` job still run on fork review runs, s
 2. Extend the sticky-comment step's comment to say that `pull_request_review` runs from forks also have a read-only token, citing the CodeRabbit 403 on #5435.
 3. Verify. Expected: a review on a fork PR produces a `policy` job that succeeds with the write step skipped, and the write-token dispatch run still comments and labels. Observed after merge: the check runs on #5435's head commit show `policy` and `test` success with `flag` and `merge` skipped, and the PR carried the `routine` and `needs-fix` labels that only a write-token run can set. (#5435 was later landed as #5522 and closed.)
 4. Rollback: `git revert 91e3d45` restores the earlier behaviour (fork review runs fail with 403 again). The revert edits `ship-gate.yml`, which the design-review gate treats as zero-threshold, so the revert PR must link this doc too.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b8ca3b08c2bcf138760738c56490d7237750aa1fa8fd495d53f92ba0a5e45835
+author_run: session_01XTbxEWJGNspSBuRW6aYGmd
+stamped_at: 2026-12-01T20:11:57Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-01-ship-gate-fork-review-readonly/comprehension.md
+report_sha256 comprehension: 70bc95cc23535e2ef1c3e329d1375327e5c564ecfac23a6597a2d60812edcc92
+review adversarial: docs/designs/reviews/2026-12-01-ship-gate-fork-review-readonly/adversarial.md
+report_sha256 adversarial: 7d14cadc0a8c8379f04bf9fa946beaff8cc214b210456ecb22414dc5b3aaf95b
+review readiness: docs/designs/reviews/2026-12-01-ship-gate-fork-review-readonly/readiness.md
+report_sha256 readiness: 38570f2f34eefa8ef4598c0efac4cfa1a5c7e84dfd2b76a5594a9c73da6a831e
+-->
