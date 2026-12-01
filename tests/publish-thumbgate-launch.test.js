@@ -76,41 +76,34 @@ test('buildPlatformPost can create Skool operator lab copy', () => {
   assert.match(xPost, /utm_content=operator_lab_twitter/);
 });
 
-test('buildPlatformPost can create paid voice-agent diagnostic copy', () => {
+test('retired voice-agent diagnostic offer now posts the request-only team pilot', () => {
   const linkedinPost = buildPlatformPost('linkedin', 'voice-agent-diagnostic');
   const threadsPost = buildPlatformPost('threads', 'voice-agent-diagnostic');
 
-  assert.match(linkedinPost, /voice-agent reliability diagnostics/);
-  assert.match(linkedinPost, /\$499 diagnostic/);
-  assert.ok(linkedinPost.includes(DIAGNOSTIC_CHECKOUT_URL));
+  for (const post of [linkedinPost, threadsPost]) {
+    assert.doesNotMatch(post, /\$499|\$1500|buy\.stripe\.com|paypal\.com/i);
+    assert.match(post, /\/pilot\?/);
+    assert.match(post, /team pilot/i);
+  }
   assert.match(linkedinPost, /utm_medium=paid_service/);
   assert.match(linkedinPost, /utm_campaign=voice_agent_reliability_diagnostic/);
-  assert.match(linkedinPost, /utm_content=voice_agent_diagnostic_linkedin/);
-  assert.match(threadsPost, /Opening 3 paid voice-agent reliability diagnostics/);
-  assert.match(threadsPost, /utm_content=voice_agent_diagnostic_threads/);
+  assert.match(threadsPost, /utm_content=voice_agent_team_pilot_threads/);
 });
 
-test('buildPlatformPost creates paid sprint copy with first-party intent links', () => {
+test('retired paid-sprint offer now posts the request-only team pilot', () => {
   const linkedInPost = buildPlatformPost('linkedin', 'paid-sprint');
   const xPost = buildPlatformPost('twitter', 'paid-sprint');
   const threadsPost = buildPlatformPost('threads', 'paid-sprint');
   const links = buildPaidSprintCheckoutUrls('linkedin', 'paid_sprint_linkedin');
 
-  assert.match(linkedInPost, /\$499 diagnostic/);
-  assert.match(linkedInPost, /\$1500 sprint/);
-  assert.ok(linkedInPost.includes(PAID_SPRINT_DIAGNOSTIC_PAYMENT_URL));
-  assert.ok(linkedInPost.includes(PAID_SPRINT_IMPLEMENTATION_PAYMENT_URL));
-  assert.ok(linkedInPost.includes(links.diagnostic));
-  assert.ok(linkedInPost.includes(links.sprint));
+  for (const post of [linkedInPost, xPost, threadsPost]) {
+    assert.doesNotMatch(post, /\$499|\$1500|buy\.stripe\.com|paypal\.com/i);
+    assert.match(post, /thumbgate\.ai\/pilot|\/pilot\?/);
+  }
+  assert.match(links.pilot, /\/pilot\?.*utm_content=paid_sprint_linkedin_pilot/);
   assert.match(linkedInPost, /utm_campaign=paid_workflow_sprint/);
-  assert.match(linkedInPost, /utm_content=paid_sprint_linkedin_diagnostic/);
-  assert.doesNotMatch(linkedInPost, /buy\.stripe\.com/);
-  assert.match(xPost, /thumbgate\.ai/);
-  assert.doesNotMatch(xPost, /buy\.stripe\.com/);
-  assert.ok(xPost.length <= 280, `X paid-sprint post should fit 280 chars; got ${xPost.length}`);
-  assert.match(threadsPost, /thumbgate\.ai/);
-  assert.doesNotMatch(threadsPost, /buy\.stripe\.com/);
-  assert.ok(threadsPost.length <= 500, `Threads paid-sprint post should fit 500 chars; got ${threadsPost.length}`);
+  assert.ok(xPost.length <= 280, `X post should fit 280 chars; got ${xPost.length}`);
+  assert.ok(threadsPost.length <= 500, `Threads post should fit 500 chars; got ${threadsPost.length}`);
 });
 
 test('publishLaunchCampaign previews default platforms in dry run mode', async () => {
@@ -202,8 +195,8 @@ test('publishLaunchCampaign uses paid voice-agent diagnostic UTM settings when r
   assert.equal(calls[0].options.utm.source, 'linkedin');
   assert.equal(calls[0].options.utm.medium, 'paid_service');
   assert.equal(calls[0].options.utm.campaign, VOICE_AGENT_DIAGNOSTIC_CAMPAIGN);
-  assert.match(calls[0].content, /Checkout:/);
-  assert.match(calls[0].content, /\$499 diagnostic/);
+  assert.match(calls[0].content, /team pilot/i);
+  assert.doesNotMatch(calls[0].content, /\$499/);
 });
 
 test('publishLaunchCampaign uses paid sprint UTM settings when requested', async () => {
