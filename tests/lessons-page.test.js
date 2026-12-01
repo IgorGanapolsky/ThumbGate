@@ -23,6 +23,19 @@ test('lessons page uses defensible live-metric language', () => {
   assert.doesNotMatch(lessonsPage, /Most Effective Rules/i);
 });
 
+test('lessons page has meta description, canonical and Open Graph tags', () => {
+  const head = lessonsPage.split('</head>')[0].replace(/<!--[\s\S]*?-->/g, '');
+  const description = head.match(/<meta name="description" content="([^"]*)"/);
+  assert.ok(description, 'meta description is missing');
+  assert.ok(description[1].length > 0 && description[1].length < 160, 'meta description must be under 160 characters');
+  assert.match(head, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/lessons">/);
+  assert.match(head, /<meta property="og:title" content="[^"]+">/);
+  assert.match(head, /<meta property="og:description" content="[^"]+">/);
+  assert.match(head, /<meta property="og:type" content="website">/);
+  assert.match(head, /<meta property="og:url" content="https:\/\/thumbgate\.ai\/lessons">/);
+  assert.match(head, /<meta property="og:image" content="https:\/\/thumbgate\.ai\/og\.png">/);
+});
+
 test('lessons share-feedback dialog asks for a reason before submit', () => {
   const { FEEDBACK_REASONS } = require('../scripts/product-feedback');
   assert.match(lessonsPage, /id="feedbackTitle">Share feedback</);
