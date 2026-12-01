@@ -90,14 +90,21 @@ test('nothing listed as not shipped is described as available on buyer pages', (
     for (const item of data.notShipped) {
       const page = path.join(tmp, 'public', 'pricing.html');
       const original = fs.readFileSync(page, 'utf8');
-      for (const claim of [`${item[0].toUpperCase()}${item.slice(1)} are available on Pro.`, `${item} are available on Pro with no extra setup.`]) {
+      for (const claim of [
+        `${item[0].toUpperCase()}${item.slice(1)} are available on Pro.`,
+        `${item} are available on Pro with no extra setup.`,
+        `No extra setup is needed: ${item} are available on Pro.`,
+        `${item} are available on Pro, not available on Free.`,
+      ]) {
         fs.appendFileSync(page, `\n<p>${claim}</p>\n`);
         assert.ok(facts.run({ root: tmp }).some((p) => p.includes('pricing.html') && p.includes(item)), `"${claim}" fails the check`);
         fs.writeFileSync(page, original);
       }
-      fs.appendFileSync(page, `\n<p>${item[0].toUpperCase()}${item.slice(1)} are not shipped.</p>\n`);
-      assert.deepEqual(facts.run({ root: tmp }), [], `"${item} are not shipped" passes`);
-      fs.writeFileSync(page, original);
+      for (const honest of [`${item[0].toUpperCase()}${item.slice(1)} are not shipped.`, `Not shipped in any plan: ${item}.`, `There are no ${item} yet.`]) {
+        fs.appendFileSync(page, `\n<p>${honest}</p>\n`);
+        assert.deepEqual(facts.run({ root: tmp }), [], `"${honest}" passes`);
+        fs.writeFileSync(page, original);
+      }
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

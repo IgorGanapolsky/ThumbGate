@@ -226,18 +226,27 @@ function applyBlock(text, name, body) {
   return `${text.slice(0, i + start.length)}\n${body}\n${text.slice(j)}`;
 }
 
+// A not-shipped item may be named only where a negation governs it. Three forms count:
+//   "No team-shared rules", "without team-shared rules"   (negation right before the item)
+//   "Not shipped in any plan: X, Y, Z"                     (a negated "shipped/available" lead-in ending in a colon list)
+//   "X is not shipped", or a table row whose next cell is "Not shipped"
+// Any other "no" or "not" in the sentence ("No extra setup: X on Pro", "X on Pro, not available elsewhere") does not count.
+const NEGATED_RIGHT_BEFORE = /\b(?:no|not|never|without)\s+$/i;
+const NEGATED_LIST_LEAD = /\b(?:not|no|never)\b[^:|]*\b(?:shipped|available|included|offered|built)\b[^:|]*:\s*(?:[^,:|]*,\s*)*$/i;
+const NEGATED_RIGHT_AFTER = /^\s*(?:is|are)\s+(?:not|never)\b|^\s*(?:isn't|aren't)\b/i;
+const NEXT_CELL_NOT_SHIPPED = /^[^|]*\|[\s|]*not shipped\b/i;
+
 function notShippedHits(facts, rel, text) {
   const hits = [];
-  const plain = text.replace(/<[^>]+>/g, ' ');
+  // Inline tags drop out; block tags become cell breaks so a table row reads "item | Not shipped" and never runs into its neighbours.
+  const plain = text.replace(/<\/?(?:strong|em|b|i|code|a|span|abbr)\b[^>]*>/gi, '').replace(/<[^>]+>/g, ' | ');
   for (const item of facts.notShipped) {
-    // The negation has to govern the item: before it in the sentence ("Not shipped: X"), or right after it
-    // ("X is not shipped", or a table row ending "Not shipped"). An unrelated "no" later in the sentence ("X on Pro with no setup") does not count.
-    const re = new RegExp(`([^.!?\\n]*?)\\b${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b([^.!?\\n]*)`, 'gi');
+    const re = new RegExp(`([^.!?\\n|]*?)\\b${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b([^.!?\\n]*)`, 'gi');
     for (const [sentence, before, after] of plain.matchAll(re)) {
-      const negatedBefore = /\bnot\b|n't\b|\bno\b|\bnever\b|\bwithout\b/i.test(before);
-      const negatedAfter = /^\W*(?:(?:is|are|was|were|has|have|been)\s+)*(?:not|never)\b|^\W*(?:isn't|aren't)\b|\bnot (?:shipped|available|built|offered)\b/i.test(after);
-      if (!negatedBefore && !negatedAfter) {
-        hits.push({ file: rel, match: sentence.trim().slice(0, 120), why: `"${item}" is not shipped; name it only to say so` });
+      const governed = NEGATED_RIGHT_BEFORE.test(before) || NEGATED_LIST_LEAD.test(before)
+        || NEGATED_RIGHT_AFTER.test(after) || NEXT_CELL_NOT_SHIPPED.test(after);
+      if (!governed) {
+        hits.push({ file: rel, match: sentence.replace(/\s*\|\s*/g, ' ').trim().slice(0, 120), why: `"${item}" is not shipped; name it only to say so` });
       }
     }
   }
