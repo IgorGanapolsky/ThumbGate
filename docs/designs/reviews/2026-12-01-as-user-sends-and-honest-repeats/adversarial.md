@@ -1,0 +1,75 @@
+---
+review: adversarial
+reviewer: egm-design
+doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
+doc_sha256: 8969e7b168f0e75e2d42d5275986276f4f86635769f3d7984beaa1f74de9e456
+reviewer_run: subagent:a28a0b8d175318432
+verdict: NO-GO
+blockers: 2
+---
+
+# Adversarial review (Goldfish, design critic)
+
+Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent with no conversation history, given only the doc, the persona, the standard and the repository files the doc names. The front matter records the latest finished round. Earlier rounds are kept below with how each finding was resolved. Reviewer wording is condensed, not changed in meaning.
+
+## Round 3: NO-GO (2 Blockers, 4 Majors, 6 Nits) on doc_sha256 8969e7b1… (revision 3, commit 246d8c5)
+
+Reviewer run `subagent:a28a0b8d175318432` (egm-design), given the doc and this record and asked to verify each claimed resolution against the code. It traced code by hand. It found that round 1 B1, B2 and B4 hold, round 1 B3 holds for the readers it named, round 2 B1 holds only partly (git and pagers), round 2 B2 holds for the functions named, and round 2 B3 mostly holds (one folder per key).
+
+Deviation from upstream: EGM allows one re-audit per stage, and the skill says to narrow or escalate after a third round with Blockers. Both round-3 Blockers are the same classes as round 2 (a mention-only program that can run commands; an all-projects reader the list missed), so the design was not narrowed: the fixes close the classes (an allowlist of git subcommands, and the exclusion moved into `accountDirectories`, which every catalog reader uses). Round 4 is scoped as a final re-audit of these fixes, as the design-review-gate design did.
+
+| # | Severity | Finding | Resolution (revision 4) |
+| --- | --- | --- | --- |
+| B1 | Blocker | `git` was mention-only, but `git config alias`, `rebase --exec`, `bisect run`, `submodule foreach`, `difftool -x`, `--upload-pack` and `GIT_*`/`LESSOPEN` prefixes run commands. | `git` allowed only as `git commit|log|show|status|add|grep` with no option matching `GIT_RUNS_OPTION`; any `VAR=` prefix is never skipped; `less` and `more` removed. Deny tests for the alias, `rebase --exec`, `GIT_PAGER=`, `LESSOPEN=` and `--ext-diff`. |
+| B2 | Blocker | `computeAllProjectsCounts` reads `~/.thumbgate` through `readProjectRows`, whose `accountDirectories` opened every `projects/*` store, including the excluded one; `/v1/projects` and project dashboards too; `generateDashboard` showed memory and audit rows of the excluded project. | `accountDirectories` skips excluded stores (so `accountAttribution`, `readProjectRows`, `readProjectGates`, `buildProjectCatalog` never open them); `readProjectRows` filters on the resolved project key; `generateDashboard` filters memory, audit and diagnostic rows. Spy test: no file under the excluded store is opened, with a row that has no `projectKey`; it fails without the fix. |
+| M1 | Major | The skip trusted a caller-supplied `originalCommand`. | Trusted only when `canonicalizeCommandForGates(originalCommand) === command`; spoof test. |
+| M2 | Major | `gate-state.json` outside `.thumbgate/` (XDG, sandbox, custom state dir) was not protected. | `thumbgate/gate-state.json` added to the self-protect patterns (XDG and sandbox); test for the XDG path. A custom `THUMBGATE_STATE_DIR` and `cd`-relative writes recorded as a trade-off (only the audit record is skipped). |
+| M3 | Major | `project-origins.json` kept one folder per key, so a second clone outside the folder un-excluded the project. | Up to 16 folders per key; a key is excluded if any is under a root; test. |
+| M4 | Major | A gate already at `block` from agent rows never became `hardDeny` after a typed thumb. | It gets `hardDeny` and `humanCount` once a typed thumb lands (unless self-tuned); test, which fails without the fix. |
+| N1 | Nit | Stale "twice" / "two thumbs" comments. | Updated in `gates-engine.js` and `auto-promote-gates.js`. |
+| N2 | Nit | The free-tier cap could drop a new one-thumb gate. | `hardDeny` gates are ordered first before the cap. |
+| N3 | Nit | Hashing up to 10 MB on the hook path. | Cap 1 MB, and a size change denies without hashing. |
+| N4 | Nit | Loaders filter only the raw `projectKey`. | Recorded in Accepted trade-offs; `readProjectRows` uses the resolved key. |
+| N5 | Nit | Transcripts of a session started in a parent folder. | Stated under Non-Goals. |
+| N6 | Nit | Registry comment said origins come only from the identity cache. | Updated. |
+
+## Round 2: NO-GO (3 Blockers, 6 Majors, 7 Nits) on doc_sha256 a9ca720a… (revision 2, commit 54ffc32)
+
+Reviewer run `subagent:ad722a8b17749ed55` (egm-design). It had Read, Grep and Glob only, so it traced code by hand and ran no probes.
+
+| # | Severity | Finding | Resolution (revision 3, commit 246d8c5) |
+| --- | --- | --- | --- |
+| B1 | Blocker | The mention-only skip split on `;`, `|` and found `#` without regard to quotes, so a body with `#general`, `PR #5513` or `; git log` skipped the floor entirely; a host in a variable or base64 to `sh` was skipped too; `find`, `awk`, `sed` can run commands. | `splitUnquoted` splits only outside quotes; the skip applies only when every part runs a mention-only program; `$(`, backticks and process substitution never skip; `find`, `awk`, `sed`, `gh` removed; `git -c` not mention-only. Seven new deny cases in `tests/outbound-as-user-evidence.test.js` (body `#`, body `;`, variable host, base64 to `sh`, `find -exec`, `awk system()`), plus `cd docs && git commit -m "...; done"` still not flagged. |
+| B2 | Blocker | `scripts/feedback-aggregate.js` (dashboard, global status line, cache updater) read every `~/.thumbgate/projects/*` store with no exclusion and counted guessed thumbs. | `listFeedbackStoreDirs` drops excluded stores, `collectAggregateLogEntries` drops rejected rows, `computeAggregateFeedbackStats` counts typed thumbs only, and the dashboard's legacy `projects/` loop skips excluded stores. Test in `tests/excluded-stores.test.js`. |
+| B3 | Blocker | Mapping `projects/<key>` stores and shared rows back to a folder used only the project-identity cache, which is capped and not written under git `includeIf`, so exclusion failed open. | Every capture records its origin in `project-origins.json` (`recordProjectOrigin` in `projectForCapture`); with an exclusion set, unknown origins fail closed for stores and rows; `projects/<name>` matched by base name too (that is how `getGlobalFeedbackDir` names them). Tests: fail-closed cases and a real `includeIf` capture in a fake HOME. |
+| M1 | Major | The repository's unblock skill lets an agent lift a one-thumb block itself. | Recorded in Accepted trade-offs: kept per the owner's standing rule; bar 1 counts the retry and bar 3 the override, which is the revert signal. |
+| M2 | Major | A second thumb on an already-blocking gate left `humanCount` at 1, so the rollback script would demote it. | `humanCount` refreshed on every promotion pass; the loop test asserts 2 after the second thumb. |
+| M3 | Major | Down text included the rated reply, which matches the lesson by construction. | Reply left out; only the person's own words (or a context they wrote) are matched. Test: a reply quoting the lesson with unrelated words is not a repeat. |
+| M4 | Major | `node scripts/gate-satisfy.js` does not exist in an installed project, and there was no CLI path. | `thumbgate satisfy` added; `gate-satisfy.js` now ships in the package; gate message and tests use it from a project outside the repo. |
+| M5 | Major | An agent could write `gate-state.json` directly and skip the audit. | `gate-state.json` added to the self-protect store list; test denies a Write and a shell write. |
+| M6 | Major | The scorecard's home scan listed the inside of an excluded folder directly under home. | Each root and repo is checked before `readdir`; test spies on `readdirSync`. |
+| N1 | Nit | The `mcp__Slack__slack_send_message` trade-off had the order wrong. | Corrected: this gate denies first, then `outbound-email-send` still needs an admin approval. |
+| N2 | Nit | `guessedThumbs` was 0 under `strictHuman: false`. | Always computed against the typed filter; test added. |
+| N3 | Nit | Two different stop lists for lesson terms and down text. | Documented in §4; the asymmetry can only under-count. |
+| N4 | Nit | The 90 s window often misses the agent's later record of the same mistake. | Recorded in Accepted trade-offs as a follow-up. |
+| N5 | Nit | GET-with-query Slack sends and HTTP tools without `method` are not covered. | Recorded in Accepted trade-offs. |
+| N6 | Nit | Symlinked workspace roots slip past the transcript check. | Both as-written and real forms compared; test added. |
+| N7 | Nit | A project's own reads inside an excluded folder are unchanged. | Stated under Non-Goals. |
+
+## Round 1: NO-GO (4 Blockers, 6 Majors, 5 Nits) on doc_sha256 c688c386… (revision 1, commit 2eb2003)
+
+Reviewer run `subagent:ac9dd15eb9918ad67`. It ran `matchesGate` against the real gate config and built a fake HOME for the excluded-stores claim.
+
+| # | Severity | Finding | Resolution (revision 2, commit 54ffc32) |
+| --- | --- | --- | --- |
+| B1 | Blocker | A Slack user token before the URL (the usual curl order, `-F token=`) was missed. | Whole-command lookaheads anchored at `^`; `xoxc-` and query-string tokens added; header-first and `-F token=` tests. |
+| B2 | Blocker | MCP connector sends, HTTP-request tools, headers, `az rest`, `Invoke-RestMethod`, `New-MgChatMessage`, `-d'..'`, lowercase `post`, `$batch` and the Slack SDK were not matched. | MCP tool-name branch; gate in `REQUEST_BODY_GATE_IDS` with a method/URL/headers surface; case-insensitive pattern; all cases tested. Script-file indirection recorded as a trade-off. |
+| B3 | Blocker | The scorecard's own `listStores` (and golden examples, lesson checks, `extraDirs`) still read the excluded store; matching was not realpath or case-insensitive; `projects/<key>` stores not mapped. | Every reader filtered; canonical paths; project-key mapping; scorecard test. |
+| B4 | Blocker | One guessed thumbs-down could create a `hardDeny` block. | `humanCount` counts typed thumbs only; test added. |
+| M1 | Major | Any non-empty file opened the gate; relative paths resolved against the wrong cwd. | Fingerprint (realpath, size, SHA-256) at satisfy time against the satisfy call's cwd; an edited file denies. Binding file to message recorded as a trade-off. |
+| M2 | Major | Human provenance can be forged through MCP arguments. | Recorded as a pre-existing trade-off with a follow-up. |
+| M3 | Major | Commands that only mention an endpoint got a critical deny. | Mention-only skip added (reworked again in round 2). |
+| M4 | Major | The repeat metric over-matched: no window, request words included, one down marked many injections. | 7-day window, nearest injection only, request left out; test added. |
+| M5 | Major | Conflict with the earlier "learned rules warn" statement; owner decisions not linked. | Decision record `docs/decisions/2026-12-01-one-thumb-blocks.md` linked; code comment updated. |
+| M6 | Major | Rollback left one-thumb `hardDeny` gates in place. | Rollback section with a clean-up command; gates record `humanCount`. |
+| N1-N5 | Nit | Double state read; missing Slack methods and `xoxc-`; window covers any recipient; small sample; no receipts. | Single read; `postEphemeral` and `xoxc-` added, `files.upload` recorded; "any recipient" trade-off; 20-sample minimum; receipts in the PR body. |

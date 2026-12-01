@@ -43,3 +43,26 @@ test('a thumbs-down guessed from prompt history never earns a person-level block
   assert.equal(sum(guessed), 0, 'a guess is not the person');
   assert.equal(sum(typed), 1);
 });
+
+test('a gate already blocking from agent mistakes becomes the person\'s block after one typed thumbs-down (round 3, M4)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-m4-')));
+  try {
+    const { promote, loadAutoGates } = require('../scripts/auto-promote-gates');
+    const log = path.join(dir, 'feedback-log.jsonl');
+    const at = (i) => new Date(Date.now() - (10 - i) * 60000).toISOString();
+    const base = { signal: 'negative', context: 'ran node ./scripts/notify-all-customers.js --send', failedCommand: 'node ./scripts/notify-all-customers.js --send' };
+    fs.writeFileSync(log, [0, 1, 2].map((i) => JSON.stringify({ ...base, id: `a${i}`, reviewOrigin: 'automated', timestamp: at(i) })).join('\n') + '\n');
+    promote(log, { skipRegression: true });
+    const before = loadAutoGates({ feedbackDir: dir }).gates.find((g) => g.action === 'block');
+    assert.ok(before, 'three agent rows make a block');
+    assert.notEqual(before.hardDeny, true, 'an agent-earned block is not the person\'s');
+    fs.appendFileSync(log, `${JSON.stringify({ ...base, id: 't1', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], timestamp: at(5) })}\n`);
+    promote(log, { skipRegression: true });
+    const after = loadAutoGates({ feedbackDir: dir }).gates.find((g) => g.id === before.id);
+    assert.equal(after.hardDeny, true);
+    assert.equal(after.humanCount, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

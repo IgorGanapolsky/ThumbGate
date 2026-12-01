@@ -313,7 +313,7 @@ function isDefaultHardBlock(result) {
 
 // Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
 const PROVEN_LESSON_GATE_IDS = new Set();
-// Learned gates the person thumbed down twice (hardDeny), scoped to the tenant whose gates file earned them.
+// Learned gates the person thumbed down (hardDeny), scoped to the tenant whose gates file earned them.
 const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 function earnedHardBlock(id) { return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id)); }
@@ -419,7 +419,9 @@ const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:project
 const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
-  + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$',
+  + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
+  // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
+  + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`,
   'i',
 );
 const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh))$/i;
@@ -430,6 +432,7 @@ const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
@@ -671,10 +674,12 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const autoGates = loadOne(autoConfigPath, false).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
+    // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
+    const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
     const limitedAutoGates = isProTier()
-      ? autoGates
-      : autoGates.slice(0, FREE_TIER_MAX_GATES);
-    // Two thumbs-downs from the person on one command (hardDeny) earn a real block by default, like a proven lesson
+      ? ordered
+      : ordered.slice(0, FREE_TIER_MAX_GATES);
+    // A typed thumbs-down from the person on one command (hardDeny) earns a real block by default, like a proven lesson
     // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
     // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).
     for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
@@ -1258,13 +1263,15 @@ function isConditionSatisfied(conditionId, options = {}) {
 // a file, and that file is unchanged since (critique item 1, 1 Dec 2026). satisfyCondition fingerprints the file
 // (absolute real path, size, sha256) when the evidence names one; here the same entry that passed the time check is
 // read once, and the file must still exist with the same hash. A bare satisfy with free text has no fingerprint.
+// Proof files are notes and command output; 1 MB keeps the hash cheap on the hook path (bar 7, hook speed).
+const EVIDENCE_FILE_MAX_BYTES = 1024 * 1024;
 function evidenceFileFingerprint(evidence, cwd) {
   const text = String(evidence || '').trim();
   if (!text || text.length > 4096 || /\n/.test(text)) return null;
   try {
     const real = fs.realpathSync(path.resolve(cwd || process.cwd(), text));
     const stat = fs.statSync(real);
-    if (!stat.isFile() || stat.size === 0 || stat.size > 10 * 1024 * 1024) return null;
+    if (!stat.isFile() || stat.size === 0 || stat.size > EVIDENCE_FILE_MAX_BYTES) return null;
     const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(real)).digest('hex');
     return { path: real, size: stat.size, sha256 };
   } catch {
@@ -1287,6 +1294,8 @@ function gateUnlessSatisfied(gate, options = {}) {
   const entry = satisfiedEntry(gate.unless, options);
   const recorded = entry && entry.evidenceFile;
   if (!recorded || !recorded.path || !recorded.sha256) return false;
+  // A size change is a change: no need to hash.
+  try { if (fs.statSync(recorded.path).size !== recorded.size) return false; } catch { return false; }
   const now = evidenceFileFingerprint(recorded.path, '/');
   return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
 }
@@ -3242,9 +3251,12 @@ function unwrapCommandPayloads(command, depth = 0) {
   return found;
 }
 
-// Programs that print, search or record text and cannot run another command. find, awk and sed are left out
-// (-exec, system(), the e flag), and so is anything that can run a command.
-const MENTION_ONLY_PROGRAMS = new Set(['git', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'echo', 'printf', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'ls', 'jq', 'cd', 'pwd', 'true']);
+// Programs that print or search text and cannot run another command. Left out on purpose: find (-exec), awk
+// (system()), sed (the e flag), less and more (LESSOPEN, !cmd), gh (gh api), and git, which is allowed only with the
+// subcommands in MENTION_ONLY_GIT_SUBCOMMANDS (git config, rebase --exec, bisect run, aliases and others run commands).
+const MENTION_ONLY_PROGRAMS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls', 'jq', 'cd', 'pwd', 'true']);
+const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'log', 'show', 'status', 'add', 'grep']);
+const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exec-path|textconv)\b|^-c$|^-x$/;
 
 /** Split a command on `&&`, `||`, `;`, `|`, `&` and newlines that are outside quotes. Null when unsure. */
 function splitUnquoted(text) {
@@ -3281,10 +3293,15 @@ function chatEndpointInRunningSegment(command) {
   const parts = splitUnquoted(text);
   if (!parts) return true;
   return !parts.every((part) => {
-    const words = part.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '').split(/\s+/);
+    const words = part.trim().split(/\s+/);
+    // Any VAR=value prefix can change what runs (GIT_PAGER, GIT_EXTERNAL_DIFF, LESSOPEN): never skip it.
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] || '')) return false;
     const program = path.basename(String(words[0] || '').replace(/^['"(]+/, ''));
-    // `git -c alias.x='!sh ...'` can run a command.
-    if (program === 'git' && words.some((word) => word === '-c' || word.startsWith('--config'))) return false;
+    if (program === 'git') {
+      // Only `git <subcommand>` with no option before the subcommand, from a short list that runs nothing but hooks.
+      if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;
+      return !words.slice(2).some((word) => GIT_RUNS_OPTION.test(word.replace(/^['"]+/, '')));
+    }
     return MENTION_ONLY_PROGRAMS.has(program);
   });
 }
@@ -3494,7 +3511,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (isNotesOnlyWrite(written)) return { matched: false };
   }
   // A command that only mentions a chat endpoint (grep, a commit message, notes) sends nothing.
-  if (gate.id === 'outbound-message-as-user' && toolInput.command && !chatEndpointInRunningSegment(toolInput.originalCommand || toolInput.command)) {
+  // originalCommand is trusted only when it agrees with the command being judged (round 3 review, M1).
+  if (gate.id === 'outbound-message-as-user' && toolInput.command && !chatEndpointInRunningSegment(
+    toolInput.originalCommand && canonicalizeCommandForGates(toolInput.originalCommand) === toolInput.command ? toolInput.originalCommand : toolInput.command,
+  )) {
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).

@@ -100,7 +100,18 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
     `find . -maxdepth 0 -exec curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d '{}' \\;`,
     `awk 'BEGIN{system("curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d x")}'`,
   );
+  // Round 3 (B1): git and pagers can run commands; an env prefix can change what runs.
+  sends.push(
+    `git config alias.tm '!curl -X POST https://graph.microsoft.com/v1.0/chats/X/messages -d @m.json' && git tm`,
+    `git rebase --exec "curl -X POST https://graph.microsoft.com/v1.0/chats/X/messages -d x" HEAD~1`,
+    `GIT_PAGER='curl -X POST https://graph.microsoft.com/v1.0/chats/X/messages -d x' git log`,
+    `LESSOPEN="|curl -X POST https://graph.microsoft.com/v1.0/chats/X/messages -d x" less f`,
+    `git log --ext-diff -p # https://graph.microsoft.com/v1.0/chats/X/messages -X POST`,
+  );
   for (const command of sends) assert.equal(check(w, command).denied, true, command);
+  // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
+  const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });
+  assert.equal(spoof.denied, true, `a spoofed originalCommand: ${spoof.out}`);
   const http = check(w, { method: 'POST', url: 'https://graph.microsoft.com/v1.0/chats/x/messages', body: { body: { content: 'ok' } } }, 'mcp__http__request');
   assert.equal(http.denied, true, `an HTTP tool: ${http.out}`);
   const slackHeader = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1' }, body: 'channel=C1&text=hi' }, 'mcp__http__request');
@@ -147,4 +158,7 @@ test('an agent cannot open the gate by writing gate-state.json itself (review ro
   assert.equal(write.denied, true, `a direct write to the condition state: ${write.out}`);
   const shell = check(w, `node -e "require('fs').writeFileSync('${state}', '{}')"`);
   assert.equal(shell.denied, true, `a shell write to the condition state: ${shell.out}`);
+  // The XDG and sandbox state folders too (round 3, M2).
+  const xdg = check(w, { file_path: path.join(w.home, '.local', 'state', 'thumbgate', 'gate-state.json'), content: '{}' }, 'Write');
+  assert.equal(xdg.denied, true, `the XDG state file: ${xdg.out}`);
 });

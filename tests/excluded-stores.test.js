@@ -170,3 +170,34 @@ test('a transcript folder named through a symlinked root is still excluded (roun
   assert.equal(isExcludedTranscriptDir(encode(path.join(home, 'work', 'repo')), { HOME: home }), true, 'logical path');
   assert.equal(isExcludedTranscriptDir(encode(path.join(real, 'repo')), { HOME: home }), true, 'real path');
 });
+
+test('the all-projects status line and the project catalog never open a file in an excluded project store (round 3, B2)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-cat-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const tg = path.join(home, '.thumbgate');
+  const mine = path.join(home, 'code', 'ThumbGate');
+  const work = path.join(home, 'workspace', 'projects', 'payroll');
+  const workStore = path.join(tg, 'projects', 'payroll');
+  for (const dir of [path.join(tg, 'projects', 'ThumbGate'), workStore, path.join(tg, 'cache')]) fs.mkdirSync(dir, { recursive: true });
+  const row = (id, signal, extra = {}) => `${JSON.stringify({ id, signal, reviewOrigin: 'human', tags: ['user-prompt-thumbs'], timestamp: new Date().toISOString(), context: 'x', ...extra })}\n`;
+  fs.writeFileSync(path.join(tg, 'projects', 'ThumbGate', 'feedback-log.jsonl'), row('m1', 'positive', { projectKey: MINE }));
+  // No projectKey on this row: only the folder says whose it is.
+  fs.writeFileSync(path.join(workStore, 'feedback-log.jsonl'), row('w1', 'negative'));
+  fs.writeFileSync(path.join(workStore, 'memory-log.jsonl'), `${JSON.stringify({ id: 'l1', title: 'payroll lesson' })}\n`);
+  fs.writeFileSync(path.join(tg, 'cache', 'project-origins.json'), JSON.stringify({ [MINE]: [mine], [ECI]: [work, path.join(home, 'elsewhere', 'payroll')] }));
+  fs.writeFileSync(path.join(tg, 'excluded-stores.txt'), '~/workspace/projects\n');
+  const env = { HOME: home, USERPROFILE: home };
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = prev; });
+  // A second clone of the excluded project outside the folder does not un-exclude it (round 3, M3).
+  assert.equal(require('../scripts/feedback-store-registry').projectKeyFilter(env)(ECI), true);
+  const opened = [];
+  const spy = (name) => { const original = fs[name]; fs[name] = function wrapped(file, ...rest) { opened.push(path.resolve(String(file))); return original.call(this, file, ...rest); }; return () => { fs[name] = original; }; };
+  const restore = [spy('openSync'), spy('readFileSync'), spy('readdirSync')];
+  try {
+    require('../scripts/statusline-human-counts').computeAllProjectsCounts({ env });
+    require('../scripts/project-catalog').buildProjectCatalog(tg);
+  } finally { restore.forEach((r) => r()); }
+  assert.ok(!opened.some((f) => f === workStore || f.startsWith(workStore + path.sep)), `opened inside the excluded store: ${opened.filter((f) => f.includes('payroll'))}`);
+});

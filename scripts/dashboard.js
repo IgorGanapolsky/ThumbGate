@@ -2224,9 +2224,12 @@ function generateDashboard(feedbackDir, options = {}) {
   const analyticsWindow = resolveAnalyticsWindow(options.analyticsWindow || options);
   const diagnosticLogPath = path.join(feedbackDir, 'diagnostic-log.jsonl');
   const entries = selectDashboardFeedback(collectAllFeedbackEntries(feedbackDir), options.humanOnly);
-  const diagnosticEntries = readJSONL(diagnosticLogPath);
-  const memoryEntries = readJSONL(path.join(feedbackDir, 'memory-log.jsonl'));
-  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME));
+  // Rows the shared store keeps for a project in an excluded folder are not shown (scripts/feedback-store-registry.js).
+  const skipKey = require('./feedback-store-registry').projectKeyFilter();
+  const keep = (row) => !(row && row.projectKey && skipKey(row.projectKey));
+  const diagnosticEntries = readJSONL(diagnosticLogPath).filter(keep);
+  const memoryEntries = readJSONL(path.join(feedbackDir, 'memory-log.jsonl')).filter(keep);
+  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME)).filter(keep);
   const reviewBaseline = options.reviewBaseline === undefined
     ? readDashboardReviewState(feedbackDir)
     : options.reviewBaseline;

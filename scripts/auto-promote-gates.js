@@ -637,7 +637,7 @@ function buildGateRule(group, actionOverride) {
   // Tests and callers may pass partial groups; never crash on missing fields.
   const g = group && typeof group === 'object' ? group : {};
   if (checkableCondition(g)) return buildConditionRule(g);
-  // Two thumbs-downs from a person on the same command are enough; agent-written entries still need three.
+  // One typed thumbs-down from a person on the same command is enough; agent-written entries still need three.
   const blocks = g.count >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
   const severity = action === 'block' ? 'critical' : action === 'approve' ? 'high' : 'medium';
@@ -913,6 +913,12 @@ function promote(feedbackLogPath, options) {
       }
       // Update occurrence count even if no action change
       data.gates[existingIdx].occurrences = group.count;
+      // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
+      if (data.gates[existingIdx].action === 'block' && !data.gates[existingIdx].hardDeny && !heldBySelfTune
+        && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
+        data.gates[existingIdx].hardDeny = true;
+        promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
+      }
       // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
       if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);
       data.gates[existingIdx].incidentContexts = keepIncidentContexts(incidentContexts);

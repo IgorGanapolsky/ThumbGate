@@ -21,8 +21,9 @@ function registryPath(env = process.env) {
 
 // Folders the owner never wants read: work for an employer, a client's repo (Igor, 1 Dec 2026). Listed one per
 // line in ~/.thumbgate/excluded-stores.txt or comma-separated in THUMBGATE_EXCLUDED_STORES. A store inside one is
-// never listed, read or counted, and is never registered. So is ~/.thumbgate/projects/<key> for a project whose
-// folder is inside one (the key is looked up in the project-identity cache).
+// never listed, read or counted, and is never registered. So is ~/.thumbgate/projects/<name> for a project whose
+// folder is inside one, or unknown while an exclusion is set (origins: the project-identity cache plus
+// project-origins.json, which every capture writes).
 const CASE_INSENSITIVE_FS = process.platform === 'darwin' || process.platform === 'win32';
 
 function homeOf(env) { return env.HOME || env.USERPROFILE || os.homedir(); }
@@ -70,12 +71,17 @@ function knownOrigins(env = process.env) {
   } catch { /* no cache yet */ }
   try {
     const recorded = JSON.parse(fs.readFileSync(originsPath(env), 'utf8'));
-    for (const [projectKey, cwd] of Object.entries(recorded || {})) if (projectKey && typeof cwd === 'string') origins.push({ projectKey, cwd });
+    for (const [projectKey, value] of Object.entries(recorded || {})) {
+      for (const cwd of Array.isArray(value) ? value : [value]) if (projectKey && typeof cwd === 'string') origins.push({ projectKey, cwd });
+    }
   } catch { /* none recorded yet */ }
   return origins;
 }
 
-/** Record where a project lives, so an exclusion can find its rows and its ~/.thumbgate/projects/<name> store. */
+/**
+ * Record where a project lives, so an exclusion can find its rows and its ~/.thumbgate/projects/<name> store. A key
+ * keeps every folder it was seen in (up to 16): a second clone outside an excluded folder must not hide the first.
+ */
 function recordProjectOrigin(projectKey, cwd, env = process.env) {
   if (!projectKey || !cwd) return;
   try {
@@ -83,8 +89,9 @@ function recordProjectOrigin(projectKey, cwd, env = process.env) {
     let data = {};
     try { data = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* first write */ }
     const abs = path.resolve(cwd);
-    if (data[projectKey] === abs) return;
-    data[projectKey] = abs;
+    const prior = Array.isArray(data[projectKey]) ? data[projectKey] : (typeof data[projectKey] === 'string' ? [data[projectKey]] : []);
+    if (prior.includes(abs)) return;
+    data[projectKey] = [abs, ...prior].slice(0, 16);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });

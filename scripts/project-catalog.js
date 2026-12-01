@@ -6,17 +6,24 @@ const { assertScopedDataPath, tenantDataScope } = require('./feedback-scope');
 const { buildAliases, resolveProjectEvidence, projectForRecord, matchesProject, gateAppliesToProject, isGeneratedGate } = require('./project-identity');
 
 const SIGNAL_FILES = ['feedback-log.jsonl', 'memory-log.jsonl', 'audit-trail.jsonl', 'gate-events-log.jsonl', 'telemetry-pings.jsonl', 'telemetry-log.jsonl', 'agent-registry.jsonl', 'observed-agents.jsonl', 'diagnostic-log.jsonl', 'decision-journal.jsonl', 'tool-kpi.jsonl', 'task-outcome-receipts.jsonl'];
+// Folders the owner excluded (~/.thumbgate/excluded-stores.txt) are never opened here, including
+// ~/.thumbgate/projects/<name> stores whose project lives in one, or whose project folder is unknown while an
+// exclusion is set (scripts/feedback-store-registry.js). A hosted tenant has no exclusion file, so nothing changes there.
+function isExcludedDir(dir) {
+  try { return require('./feedback-store-registry').isExcludedStore(dir); } catch { return false; }
+}
 function accountDirectories(root) {
   const absolute = assertScopedDataPath(path.resolve(root));
   if (!fs.existsSync(absolute)) return [];
   const canonical = fs.realpathSync(absolute);
+  if (isExcludedDir(canonical)) return [];
   const directories = [canonical];
   const projects = path.join(canonical, 'projects');
   if (fs.existsSync(projects)) {
     if (fs.lstatSync(projects).isSymbolicLink()) throw new Error('Symlink signal directory refused');
     for (const item of fs.readdirSync(projects, { withFileTypes: true })) {
       if (item.isSymbolicLink()) throw new Error('Symlink project directory refused');
-      if (item.isDirectory()) directories.push(path.join(projects, item.name));
+      if (item.isDirectory() && !isExcludedDir(path.join(projects, item.name))) directories.push(path.join(projects, item.name));
     }
   }
   return [...new Set(directories)];
@@ -164,11 +171,15 @@ function attributionForFile(attribution, file) {
 }
 function readProjectRows(root, filename, options = {}) {
   const attribution = options.attribution || accountAttribution(root, options);
+  // Rows a shared store keeps for an excluded project are dropped by their resolved project key.
+  let skipKey = () => false;
+  try { skipKey = require('./feedback-store-registry').projectKeyFilter(); } catch { /* registry optional */ }
   const seen = new Set();
   const rows = [];
   for (const file of signalPaths(root, filename)) {
     for (const record of iterateRows(file)) {
       const row = { ...record, ...projectForRecord(record, attributionForFile(attribution, file)) };
+      if (row.projectKey && skipKey(row.projectKey)) continue;
       if (!matchesProject(row, options.projectKey)) continue;
       const id = row.id || row.feedbackId;
       const key = id ? `${row.projectKey}\0${id}` : null;
