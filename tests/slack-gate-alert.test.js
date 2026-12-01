@@ -35,14 +35,14 @@ test('blocks and approvals alert; warnings only when opted in', () => {
 
 test('payload names gate, tool and project, redacts secrets, and never includes tool input', () => {
   const { text } = buildPayload({
-    gateId: 'force-push',
+    gateId: 'env-file-write',
     action: 'block',
     toolName: 'Bash',
     projectKey: 'acme-api',
-    message: 'Blocked git push --force with token ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    message: 'Blocked a write that sets api_key=FAKEFAKEFAKEFAKEFAKE1234 in .env',
   });
-  assert.match(text, /blocked `Bash` in \*acme-api\* \(gate `force-push`\)/);
-  assert.doesNotMatch(text, /ghp_abcdefghijklmnopqrstuvwxyz0123456789/);
+  assert.match(text, /blocked `Bash` in \*acme-api\* \(gate `env-file-write`\)/);
+  assert.doesNotMatch(text, /FAKEFAKEFAKEFAKEFAKE1234/);
   assert.match(text, /👍 or 👎/);
 });
 
