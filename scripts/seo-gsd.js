@@ -1713,11 +1713,11 @@ const PAGE_BLUEPRINTS = [
     pillar: 'comparison',
     title: 'ThumbGate vs SpecLock | Thumbs Feedback vs Manual Specs',
     heroTitle: 'ThumbGate vs SpecLock',
-    heroSummary: 'SpecLock starts from manually written constraints. ThumbGate starts from thumbs-up/down feedback and turns it into pre-action checks that block repeated mistakes.',
+    heroSummary: 'SpecLock\'s README says it reads existing AI rule files and turns those rules into checks that run before edits, shell commands, and commits. ThumbGate starts from your thumbs-down: the command you flagged is denied next time, or warned about if that rule would also catch commands you allowed before.',
     takeaways: [
-      'ThumbGate learns from thumbs-up and thumbs-down feedback without requiring a separate spec-writing workflow.',
+      'ThumbGate learns from a thumbs-down on a command you watched go wrong, so you do not write the rule first.',
       'SpecLock is strongest when a team already has strong specifications and wants enforcement tied to those documents.',
-      'ThumbGate is strongest when the pain is repeated agent mistakes across Claude Code, Cursor, Codex, Gemini, Amp, and OpenCode.',
+      'ThumbGate is strongest when the same command keeps going wrong in Claude Code or Cursor, where its checks are tested end to end. In Codex and Gemini CLI the hook is wired but not yet tested end to end; in MCP-only clients it is advisory.',
     ],
     sections: [
       {
@@ -1730,9 +1730,9 @@ const PAGE_BLUEPRINTS = [
       {
         heading: 'Choose ThumbGate when',
         bullets: [
-          'Your agent already repeats known mistakes and you need the block to happen before tool execution.',
+          'Your agent repeats a mistake you have already seen, and you want the next attempt checked before the command runs.',
           'You want one feedback loop that records what worked from thumbs up and prevents repeats from thumbs down.',
-          'You need proof assets, automation reports, and compatibility across multiple coding agents.',
+          'You work alone or on a small team and do not keep written specs for your agent.',
         ],
       },
       {
@@ -1751,7 +1751,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'What does ThumbGate do that SpecLock does not?',
-        answer: 'ThumbGate turns explicit feedback into searchable memory, auto-generated prevention rules, and runtime checks that block repeated mistakes before the next tool call executes.',
+        answer: 'ThumbGate turns a thumbs-down into a rule that is checked before the next matching command. That command is denied, unless the rule would also catch commands you allowed before, in which case it warns. We have not tested SpecLock ourselves; this comparison is based on its README.',
       },
     ],
     relatedPaths: ['/compare/mem0', '/guides/pre-action-checks'],
