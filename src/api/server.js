@@ -14123,8 +14123,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           return;
         }
         const unblock = require('../../scripts/unblock');
+        // Holds belong to the project the dashboard has selected, the same store every other dashboard route reads.
+        const unblockScope = { cwd: process.cwd(), feedbackDir: requestFeedbackDir };
         if (req.method === 'GET' && pathname === '/v1/unblock') {
-          sendJson(res, 200, unblock.unblockStatus({ cwd: process.cwd() }));
+          sendJson(res, 200, unblock.unblockStatus(unblockScope));
           return;
         }
         if (req.method === 'POST') {
@@ -14139,9 +14141,9 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
             reason: typeof body?.reason === 'string' ? body.reason : '',
             ttl: typeof body?.ttl === 'string' ? body.ttl : undefined,
             by: 'dashboard',
-            cwd: process.cwd(),
+            ...unblockScope,
           });
-          sendJson(res, result.ok ? 200 : (result.refused ? 403 : 400), { ...result, status: unblock.unblockStatus({ cwd: process.cwd() }) });
+          sendJson(res, result.ok ? 200 : (result.refused ? 403 : 400), { ...result, status: unblock.unblockStatus(unblockScope) });
           return;
         }
       }

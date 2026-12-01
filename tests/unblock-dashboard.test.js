@@ -76,3 +76,22 @@ test('the dashboard page carries the Unblock panel', () => {
   assert.match(html, /id="unblockPanel"/);
   assert.match(html, /fetch\('\/v1\/unblock'/);
 });
+
+test('holds come from the project the dashboard selected, not the server folder', async () => {
+  const projectB = fs.mkdtempSync(path.join(tmp, 'project-b-'));
+  fs.mkdirSync(path.join(projectB, '.git'));
+  const { getFeedbackPaths } = require('../scripts/feedback-paths');
+  const dirB = getFeedbackPaths({ projectDir: projectB, explicitProjectDir: projectB, skipExplicitFeedbackDir: true }).FEEDBACK_DIR;
+  assert.notEqual(path.resolve(dirB), path.resolve(process.env.THUMBGATE_FEEDBACK_DIR));
+  fs.mkdirSync(dirB, { recursive: true });
+  const hold = { id: 'hold-b', kind: 'action', toolName: 'Bash', signature: 'git push', createdAt: new Date().toISOString() };
+  fs.writeFileSync(path.join(dirB, 'send-gate-state.json'), JSON.stringify({ holds: [hold], actions: [] }));
+  const route = `/v1/unblock?projectDir=${encodeURIComponent(projectB)}`;
+  const before = await call('GET', route);
+  assert.equal(before.status, 200, JSON.stringify(before.body));
+  assert.equal(before.body.holds.length, 1, 'project B hold is listed');
+  const released = await call('POST', route, { body: { gate: 'holds' } });
+  assert.equal(released.status, 200, JSON.stringify(released.body));
+  assert.equal(released.body.released, 1);
+  assert.equal(released.body.status.holds.length, 0);
+});
