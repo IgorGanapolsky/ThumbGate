@@ -14,9 +14,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://thumbgate.ai/og.png">
   <title>ThumbGate — Blocks risky actions and unchecked claims</title>
-  <meta name="description" content="ThumbGate blocks risky actions and unchecked claims. One thumbs-down holds the command Claude Code just ran until you say go ahead; a second one makes it a hard deny. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <meta name="description" content="ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule.">
   <meta property="og:title" content="ThumbGate — Blocks risky actions and unchecked claims">
-  <meta property="og:description" content="ThumbGate blocks risky actions and unchecked claims. One thumbs-down holds the command Claude Code just ran until you say go ahead; a second one makes it a hard deny. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <meta property="og:description" content="ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="__APP_ORIGIN__/">
   <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
@@ -855,7 +855,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <caption>Hand-written PreToolUse hooks and settings.json deny rules versus ThumbGate</caption>
           <thead><tr><th></th><th>Own hooks + deny rules</th><th>ThumbGate</th></tr></thead>
           <tbody>
-            <tr><th>Where a rule comes from</th><td>You write the pattern by hand</td><td>One thumbs-down holds it; a second makes a deny rule</td></tr>
+            <tr><th>Where a rule comes from</th><td>You write the pattern by hand</td><td>Your thumbs-down on a command it ran</td></tr>
             <tr><th>Across sessions</th><td>Whatever you saved in settings</td><td>Learned rules live on disk and load every session</td></tr>
             <tr><th>What Claude is told</th><td>Whatever message you wrote</td><td>Your own reason is shown to Claude in the warning</td></tr>
             <tr><th>Visible in <code>/hooks</code></th><td>Yes</td><td>Yes</td></tr>
@@ -905,7 +905,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
     <section id="proof-before-claim">
       <div class="shell">
-        <div class="section-kicker">New in 1.43.1 &middot; Claude Code</div>
+        <div class="section-kicker">Claude Code &middot; Stop hook</div>
         <h2 class="section-title">"It's live" needs proof.</h2>
         <p class="section-lede">When Claude Code says <em>deployed</em> or <em>live</em> with no production proof in the reply (curl output, <code>/health</code>, <code>buildSha</code>, HTTP 200), ThumbGate's Stop hook sends it back to run the check. On by default, and it blocks once so a reply can never loop.</p>
         <figure class="diagram-frame" style="margin-top:24px">
@@ -1004,15 +1004,15 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">What it catches, and what it misses.</h2>
         <span id="proof" aria-hidden="true"></span>
         <table class="compare">
-          <caption>What a default install of ThumbGate does in Claude Code, checked with the published package on 25 Nov 2026</caption>
+          <caption>What a default install of ThumbGate does in Claude Code, checked with the published 1.60.0 package on 1 Dec 2026</caption>
           <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
           <tbody>
             <tr><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -f</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
             <tr><th><code>terraform destroy</code>, <code>kubectl delete</code> in any form, <code>aws s3 rm</code></th><td>Denied</td><td>Denied</td></tr>
             <tr><th>Sending secrets out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
             <tr><th>Switching the gate off (gate process kill/bypass), for example <code>pkill -f thumbgate</code></th><td>Denied</td><td>Denied</td></tr>
-            <tr><th>The command right after you type a thumbs-down</th><td colspan="2">Held until you say "go ahead" or give a thumbs-up</td></tr>
-            <tr><th>A command you gave a thumbs-down, later</th><td colspan="2">Warns, with your reason. Denied from the second thumbs-down on the same command.</td></tr>
+            <tr><th>The command right after you type a thumbs-down</th><td>Warns, held until you say "go ahead" or give a thumbs-up</td><td>Denied until you say "go ahead"</td></tr>
+            <tr><th>A command you gave a thumbs-down, later</th><td>Warns, with your reason</td><td>Denied</td></tr>
             <tr><th>Other flagged actions, for example <code>git push origin main</code></th><td>Warns</td><td>Denied</td></tr>
             <tr><th>Claude Code says "deployed" or "live" with no proof from production in the reply</th><td>Reply blocked once</td><td>Reply blocked once</td></tr>
             <tr><th>The same action, reworded</th><td colspan="2"><strong>Not caught.</strong> A learned rule matches the command you thumbed down, not its purpose. After a thumbs-down on <code>rm -rf ../old-notes</code>, deleting the same folder with <code>python3 shutil.rmtree</code> only gets a warning.</td></tr>
