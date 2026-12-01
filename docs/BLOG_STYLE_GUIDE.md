@@ -7,7 +7,7 @@ We borrow **approaches only**. ThumbGate posts keep ThumbGate's dark theme, colo
 never reuse another company's fonts, logo, layout chrome or copy.
 
 Template: `public/assets/blog-article.css` + `public/assets/blog-article.js`.
-Reference posts (once migrated): `public/blog/no-llm-in-the-gate.html`, `public/blog/process-over-outcome-gates.html`.
+Reference post: `public/blog/no-llm-in-the-gate.html`.
 
 ## What we measured on the posts we admire
 
