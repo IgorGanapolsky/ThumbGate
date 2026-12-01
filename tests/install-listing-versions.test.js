@@ -13,7 +13,7 @@ const { version } = require(path.join(root, 'package.json'));
 const html = fs.readFileSync(path.join(root, 'public', 'install.html'), 'utf8');
 
 test('install page softwareVersion matches package.json', () => {
-  assert.match(html, new RegExp(`"softwareVersion": "${version.replace(/\./g, '\\.')}"`));
+  assert.match(html, new RegExp(`"softwareVersion": "${version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
 });
 
 test('install page names no other release number', () => {

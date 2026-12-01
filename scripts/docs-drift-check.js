@@ -91,7 +91,7 @@ function buildRules(version = currentVersion(), gates = hardBlockGates()) {
   rules.push({
     id: 'old-host',
     why: `${OLD_HOST} is the retired Railway host; link ${SITE}.`,
-    patterns: [new RegExp(OLD_HOST.replace(/\./g, '\\.'))],
+    patterns: [new RegExp(OLD_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))],
   });
   const current = minorOf(version);
   rules.push({
@@ -217,10 +217,10 @@ async function listingVersions() {
 
 function pageText(html) {
   return html
-    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script\b[\s\S]*?<\/script\b[^>]*>|<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' ')
     .replace(/<\/(p|li|h[1-6]|tr|div|pre)>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
-    .replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&middot;/g, '·')
+    .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&middot;/g, '·').replace(/&amp;/g, '&')
     .replace(/[ \t]+/g, ' ');
 }
 
@@ -294,7 +294,7 @@ function toMarkdown({ findings, versions, pages, links, version }) {
   lines.push(`${findings.length} finding(s):`, '', '| Rule | Where | Excerpt | Why |', '|---|---|---|---|');
   for (const f of findings) {
     const where = f.line ? `${f.where}:${f.line}` : f.where;
-    lines.push(`| ${f.rule} | \`${where}\` | ${String(f.excerpt).replace(/\|/g, '\\|')} | ${f.why} |`);
+    lines.push(`| ${f.rule} | \`${where}\` | ${String(f.excerpt).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')} | ${f.why} |`);
   }
   return lines.join('\n');
 }

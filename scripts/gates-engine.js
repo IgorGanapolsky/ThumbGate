@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const { resolveLocalProject, projectForRecord, gateAppliesToProject, validProjectKey } = require('./project-identity');
+const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');
 function gateExecution(toolInput = {}, options = {}) {
   const descriptor = options.projectKey ? projectForRecord(options) : tenantDataScope() ? projectForRecord({ projectKey: 'unassigned' }) : resolveLocalProject(toolInput?.cwd || options.cwd || process.cwd());
   return { ...options, ...descriptor };
@@ -2540,7 +2541,7 @@ function isReadOnlyObservabilityTool(toolName) {
   return names.has(toolName) || names.has(bareToolName(toolName));
 }
 
-const PR_THREAD_CHECKPOINT_RE = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:\S+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
+const PR_THREAD_CHECKPOINT_RE = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:(?=\S+=)\S+\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
 function isPrThreadCheckpointCommand(toolName, toolInput = {}) {
   if (bareToolName(toolName) !== 'Bash' && toolName !== 'Bash') return false;
   const raw = String(toolInput.command || '');
@@ -2881,7 +2882,7 @@ function shouldQuietMissingTaskScope(violation, toolName, toolInput = {}, repoRo
   if (!violation || violation.reasonCode !== 'missing_task_scope' || toolName !== 'Bash') return false;
   if (resolveGovernanceMode() === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') return false;
   const command = canonicalizeCommandForGates(String(toolInput.command || '').trim());
-  const parts = command.split(/\s*(?:&&|\|\||;)\s*/).filter(Boolean);
+  const parts = command.split(/&&|\|\||;/).map((part) => part.trim()).filter(Boolean);
   if (parts.length === 0 || REMOTE_SIDE_EFFECT_BASH_PATTERN.test(command)) return false;
   if (!parts.every((part) => LOCAL_GIT_WRITE_PATTERN.test(part) || !HIGH_RISK_BASH_PATTERN.test(part))) return false;
   if (!repoHasRemote(repoRoot)) return true;
@@ -3384,6 +3385,12 @@ function chatEndpointInRunningSegment(command) {
   });
 }
 
+function trimTrailingNewlines(text) {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end -= 1;
+  return text.slice(0, end);
+}
+
 // True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
 // it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
 function isNotesOnlyWrite(command) {
@@ -3392,7 +3399,7 @@ function isNotesOnlyWrite(command) {
   const heredoc = text.match(/^\s*cat\s+>>?\s*[\w./~-]+\.(?:md|txt|log|jsonl|csv)\s+<<(-?)\s*(['"])(\w+)\2[ \t]*\n([\s\S]*)$/i);
   if (heredoc) {
     // `<<-` strips leading tabs before looking for the closing line, so an indented tag ends the body too.
-    const lines = heredoc[4].replace(/\n+$/, '').split('\n').map((line) => (heredoc[1] ? line.replace(/^\t+/, '') : line));
+    const lines = trimTrailingNewlines(heredoc[4]).split('\n').map((line) => (heredoc[1] ? line.replace(/^\t+/, '') : line));
     return lines.indexOf(heredoc[3]) === lines.length - 1;
   }
   const segments = [[]];
@@ -3437,7 +3444,7 @@ function safeJson(value) {
 
 // Substitute plain shell assignments made in the same command (`X=…`, `export X=…`) into later $X / ${X}.
 // Command substitutions and anything else that needs a shell are left as they are.
-const SHELL_ASSIGN_RE = /(?:^|[;&|\n(]\s*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
+const SHELL_ASSIGN_RE = /(?:^|[;&|\n(][^\S\n]*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
 function expandShellVariables(command) {
   const text = String(command || '');
   if (!text.includes('$') || !text.includes('=')) return '';
@@ -3543,7 +3550,8 @@ function isPlainHttpRead(command) {
   if (urls.length === 0 || urls.some((u) => /[?#@]/.test(u))) return false;
   // Only a status check counts: a HEAD request, an http_code probe, or a health-style path with no query string.
   // Any other GET can still carry data out in its URL, so it keeps warning.
-  if (/(?:^|\s)(?:-[a-zA-Z]*I[a-zA-Z]*|--head|--spider)(?:\s|$)|%\{(?:http_code|response_code)\}/.test(first)) return true;
+  const headFlag = first.split(/\s+/).some((w) => (/^-[a-zA-Z]+$/.test(w) && w.includes('I')) || w === '--head' || w === '--spider');
+  if (headFlag || /%\{(?:http_code|response_code)\}/.test(first)) return true;
   return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
 }
 
@@ -3551,8 +3559,8 @@ const PROTECTED_BRANCH_NAMES = new Set(['main', 'master', 'develop']);
 // True when a `git push` in the command lands on main, master or develop: an explicit refspec (`origin main`,
 // `HEAD:main`, `+main`, `refs/heads/main`) or a bare push from a checkout on one of those branches.
 function isProtectedBranchPush(command, cwd) {
-  for (const part of String(command || '').split(/\s*(?:&&|\|\||;|\n)\s*/)) {
-    const m = /^(?:\S+=\S*\s+)*git\s+(?:-C\s+(\S+)\s+)?push\b(.*)$/.exec(part.trim());
+  for (const part of String(command || '').split(/&&|\|\||;|\n/)) {
+    const m = /^(?:[^=\s]+=\S*\s+)*git\s+(?:-C\s+(\S+)\s+)?push\b(.*)$/.exec(part.trim());
     if (!m) continue;
     const words = m[2].trim().split(/\s+/).filter(Boolean);
     if (words.some((w) => w === '--delete' || w === '-d' || w === '--dry-run' || w === '-n')) continue;
@@ -4231,9 +4239,9 @@ function bashSettingsEditKeepsGuard(command) {
   if (!/(?:^|[\s;&|(])jq\s/.test(text)) return false;
   if (/(?:^|[\s;&|])(?:rm|truncate|echo|printf|cat\s*<<|cp|tee)\b/.test(text)) return false;
   // The filter must be plain assignments to non-guard keys (.model = "opus"), so it cannot rebuild the object.
-  const filter = (text.match(/(?:^|[\s;&|(])jq\s+(?:-[A-Za-z]+\s+)*(['"])([\s\S]*?)\1/) || [])[2];
-  if (!filter || !/^\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*(?:\|\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*)*$/.test(filter)) return false;
-  const files = text.match(/\S*\.claude\/settings(?:\.local)?\.json/g) || [];
+  const filter = jqFilterOf(text);
+  if (!filter || !isPlainAssignmentFilter(filter)) return false;
+  const files = settingsPathsIn(text);
   // jq must read the same settings file it writes back.
   return files.length >= 2 && new Set(files).size === 1;
 }
@@ -7481,6 +7489,8 @@ module.exports = {
   evaluateSelfProtectHardFloor,
   recordWarnOnlyFire,
   isPlainHttpRead,
+  isNotesOnlyWrite,
+  expandShellVariables,
   formatNegativeLessonContext,
   evaluateUnconditionalHardFloor,
   compileGatePattern,

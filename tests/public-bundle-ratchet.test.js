@@ -326,7 +326,9 @@ const path = require('node:path');
 // 765 -> 768 (2026-12-01): scripts/cloud-setup.js, social-post-check.js and teams-send-check.js (#5441) landed with a package-boundary bump only; recorded here.
 // 768 -> 769 (2026-12-01): public/blog/downloads-are-not-users.html, lessons post (marketing).
 // 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js
-const BASELINE_FILE_COUNT = 770;
+// 770 -> 771 (2026-12-01): scripts/shell-text-scan.js, linear-time jq/settings scans for gates-engine (CodeQL ReDoS fix)
+// 771 -> 772 (2026-12-01): scripts/block-report.js (`thumbgate blocks`), which landed without this bump.
+const BASELINE_FILE_COUNT = 772;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
