@@ -19,7 +19,7 @@ The fresh CodeQL scan on `main` (after #5525) lists these patterns in `scripts/g
 
 - Goal: every scan above runs in linear time on any input.
 - Goal: no change in what any gate allows, warns on or blocks. Each replacement returns the same result as the regex it replaces, except where noted under Plan item 1.
-- Non-goal: the other open alerts (tests, delete-equivalence's Python regexes, a Math.random finding). They are handled or dismissed separately with reasons.
+- Non-goal: the other open alerts (CSP checks in tests, a Math.random finding). They are dismissed separately with reasons.
 
 ## Plan
 
@@ -54,7 +54,7 @@ The module lives outside `gates-engine.js` so it can be tested on its own agains
 - `scripts/gates-engine.js`: the six changes above (adds one `require`).
 - `scripts/shell-text-scan.js`: new module with `jqFilterOf`, `isPlainAssignmentFilter`, `settingsPathsIn`.
 - `tests/shell-text-scan.test.js`: equivalence tests against the old regexes and a timing test on adversarial input.
-- Same PR, not gate logic: `workers/clairic-extract/index.js` (no error detail in the 502 response), `scripts/docs-drift-check.js` (full regex escaping, script/style stripping, `&amp;` decoded last), `tests/install-listing-versions.test.js` and `tests/advisory-hosts-honesty.test.js` (CodeQL fixes in test helpers).
+- Same PR, not gate logic: `scripts/delete-equivalence.js` (PY_RM_LIST's optional first argument can no longer start with whitespace, and the quoted-argument regex becomes a one-pass `quotedStrings()` scanner), `workers/clairic-extract/index.js` (no error detail in the 502 response), `scripts/docs-drift-check.js` (full regex escaping, script/style stripping, `&amp;` decoded last), `tests/install-listing-versions.test.js` and `tests/advisory-hosts-honesty.test.js` (CodeQL fixes in test helpers).
 
 ## Detailed Implementation Plan
 
