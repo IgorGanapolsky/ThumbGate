@@ -93,6 +93,8 @@ test('Omnichannel ML + 3-Tier Graph RAG + SHA-256 Attestation Ledger across Link
   assert.ok(rag.tier1Anchors.includes('node:openrouter_armor_zdr_hipaa'));
   const ml = selectOptimalChannelOfferArm({ channel: 'skool', query: 'collaborate on agency client builds' });
   assert.equal(ml.chosenArm.id, 'agency_partner_30pct');
+  const team = selectOptimalChannelOfferArm({ channel: 'x', query: 'enterprise hipaa architecture rollout' });
+  assert.equal(team.chosenArm.id, 'team_pilot_request');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-omni-'));
   try {

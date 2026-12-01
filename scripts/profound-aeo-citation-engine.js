@@ -370,10 +370,13 @@ const OFFER_ARMS = {
     id: 'team_pilot_request',
     label: '30-day team pilot (request only, no price)',
     priceUsd: 0,
+    // Internal ranking weight only (never shown): the pilot has no public price,
+    // so a zero price would make it unselectable for team/enterprise queries.
+    rankValueUsd: 750,
     checkoutUrl: 'https://thumbgate.ai/pilot',
     landingUrl: 'https://thumbgate.ai/pilot',
-    alphaPrior: 3,
-    betaPrior: 17,
+    alphaPrior: 6,
+    betaPrior: 14,
   },
   agency_partner_30pct: {
     id: 'agency_partner_30pct',
@@ -446,7 +449,7 @@ function selectOptimalChannelOfferArm({ channel = 'skool', query = '', observati
       }
     }
     const conversionProb = Number((alpha / (alpha + beta)).toFixed(4));
-    const expectedValueUsd = Number((conversionProb * arm.priceUsd).toFixed(2));
+    const expectedValueUsd = Number((conversionProb * (arm.rankValueUsd ?? arm.priceUsd)).toFixed(2));
     armStats[armId] = { ...arm, alpha, beta, conversionProb, expectedValueUsd };
   }
   const ranked = Object.values(armStats).sort((a, b) => b.expectedValueUsd - a.expectedValueUsd);
