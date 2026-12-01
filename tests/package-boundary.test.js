@@ -558,8 +558,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples new work is checked against.
     // 762 -> 763 (2026-12-01): scripts/slack-gate-alert.js, optional Slack alert on gate blocks and approval holds.
     // 763 -> 765 (2026-12-01): scripts/pax-hook-gate.js and adapters/pax/README.md, the Pydantic AI Pax before_tool hook (`thumbgate pax-gate`, `init --agent pax`) (+2).
-    manifest.fileCount <= 765,
-    `npm package should stay <= 765 files, got ${manifest.fileCount}`
+    // 765 -> 766 (2026-12-01): scripts/tool-result-defender.js, report-only prompt-injection flag on WebFetch/WebSearch/MCP results (`thumbgate tool-result-scan`).
+    manifest.fileCount <= 766,
+    `npm package should stay <= 766 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -946,10 +947,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   (secret-scan false-positive allow) and the rm -rf scope.
   // 11.40 -> 11.45 MB (2026-12-01): `thumbgate scorecard` (scripts/proof-scorecard.js, ~36 KB).
   // 11.45 -> 11.49 MB (2026-12-01): the proof-scorecard loop (lesson checks, warn budget, golden examples, all-projects counter). Measured 11,464,191.
-  // 11.49 -> 11.50 MB (2026-12-01): reward-hacking checks in scripts/mabl-failure-honesty.js and the wider
-  //   self-protect-kill pattern (~5 KB, no new files). Measured 11,494,095.
-  manifest.unpackedSize <= 11_500_000,
-  `npm package should stay <= 11.50 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.49 -> 11.50 MB (2026-12-01): lesson-check revision (generate-verify-revise) and bar 1 baseline, PR 5469. Measured 11,493,290.
+  // 11.50 -> 11.51 MB (2026-12-01, PR 5473): reward-hacking checks in scripts/mabl-failure-honesty.js and the wider
+  //   self-protect-kill pattern (~5 KB, no new files). Measured 11,504,467.
+  manifest.unpackedSize <= 11_510_000,
+  `npm package should stay <= 11.51 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

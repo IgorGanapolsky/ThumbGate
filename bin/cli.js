@@ -4278,6 +4278,7 @@ function help() {
   console.log('Internal hooks (called by agent runtime):');
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
   console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
@@ -4903,6 +4904,13 @@ switch (COMMAND) {
   case 'observe-tool-result':
     observeToolResult();
     break;
+  case 'tool-result-scan': {
+    // PostToolUse, report-only: flags instruction-like text in fetched pages and MCP results. Never blocks.
+    let out = {};
+    try { out = require('../scripts/tool-result-defender').runCli(require('node:fs').readFileSync(0, 'utf8')); } catch (_) { out = {}; }
+    process.stdout.write(`${JSON.stringify(out)}\n`);
+    break;
+  }
   case 'session-start':
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }

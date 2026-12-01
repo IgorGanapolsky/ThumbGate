@@ -185,7 +185,7 @@ describe('auto-wire-hooks', () => {
       try {
         const result = wireClaudeHooks({ settingsPath, sharedSettingsPath });
         assert.equal(result.changed, true);
-        assert.equal(result.added.length, 8);
+        assert.equal(result.added.length, 9);
 
         const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
         assert.ok(settings.hooks.PreToolUse, 'PreToolUse should exist');
@@ -205,9 +205,11 @@ describe('auto-wire-hooks', () => {
 
         const postToolEntry = settings.hooks.PostToolUse[0];
         assert.equal(postToolEntry.hooks[0].command, require('../scripts/hook-runtime').cacheUpdateHookCommand());
-        assert.equal(settings.hooks.PostToolUse.length, 2);
+        assert.equal(settings.hooks.PostToolUse.length, 3);
         assert.equal(settings.hooks.PostToolUse[1].matcher, '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)');
         assert.match(settings.hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
+        assert.equal(settings.hooks.PostToolUse[2].matcher, '^(?:WebFetch|WebSearch)$|^mcp__');
+        assert.match(settings.hooks.PostToolUse[2].hooks[0].command, /tool-result-scan/);
         assert.equal(settings.hooks.PostToolUseFailure.length, 1);
         assert.equal(settings.hooks.PostToolUseFailure[0].matcher, settings.hooks.PostToolUse[1].matcher);
         assert.match(settings.hooks.PostToolUseFailure[0].hooks[0].command, /observe-tool-result/);
@@ -267,7 +269,7 @@ describe('auto-wire-hooks', () => {
       try {
         const result1 = wireClaudeHooks({ settingsPath, sharedSettingsPath });
         assert.equal(result1.changed, true);
-        assert.equal(result1.added.length, 8);
+        assert.equal(result1.added.length, 9);
 
         const result2 = wireClaudeHooks({ settingsPath, sharedSettingsPath });
         assert.equal(result2.changed, false);
@@ -277,7 +279,7 @@ describe('auto-wire-hooks', () => {
         const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
         assert.equal(settings.hooks.PreToolUse.length, 1);
         assert.equal(settings.hooks.UserPromptSubmit.length, 1);
-        assert.equal(settings.hooks.PostToolUse.length, 2);
+        assert.equal(settings.hooks.PostToolUse.length, 3);
         assert.match(settings.hooks.PostToolUse[1].hooks[0].command, /observe-tool-result/);
         assert.equal(settings.hooks.PostToolUseFailure.length, 1);
         assert.equal(settings.hooks.SessionStart.length, 1);
@@ -296,7 +298,7 @@ describe('auto-wire-hooks', () => {
       try {
         const result = wireClaudeHooks({ settingsPath, sharedSettingsPath, dryRun: true });
         assert.equal(result.changed, true);
-        assert.equal(result.added.length, 8);
+        assert.equal(result.added.length, 9);
         assert.equal(fs.existsSync(settingsPath), false);
         assert.equal(fs.existsSync(sharedSettingsPath), false);
       } finally {
