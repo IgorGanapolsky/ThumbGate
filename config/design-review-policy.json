@@ -5,7 +5,8 @@
     "repo": "google/elephant-goldfish-model",
     "commit": "d306fb1fe813115d2ee5da11abb3fc949f4962ee",
     "license": "Apache-2.0",
-    "path": "vendor/elephant-goldfish-model"
+    "path": "vendor/elephant-goldfish-model",
+    "manifestSha256": "e7d63581ee5680bb4eac5e3173aff4f7b3418bbafa7d7946e0e2d2577fda9069"
   },
   "minChangedLines": 20,
   "docRoot": "docs/designs/",
@@ -108,12 +109,15 @@
   "alwaysProtect": {
     "$comment": "Protected even though excludePaths would skip them (Markdown): what a Goldfish is told, and the procedure that tells agents how to pass. Area: gate-logic.",
     "paths": [
-      "vendor/elephant-goldfish-model/agents/**",
-      "vendor/elephant-goldfish-model/resources/**",
+      "vendor/elephant-goldfish-model/**",
       ".claude/agents/egm-*.md",
+      ".claude/commands/egm-*.md",
+      ".claude/commands/design-review.md",
+      ".claude/skills/design-review/**",
       ".cursor/agents/egm-*.md",
-      ".cursor/rules/egm.mdc",
-      ".claude/skills/design-review/**"
+      ".cursor/commands/egm-*.md",
+      ".cursor/commands/design-review.md",
+      ".cursor/rules/egm.mdc"
     ]
   },
   "excludePaths": [

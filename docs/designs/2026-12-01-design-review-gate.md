@@ -1,6 +1,6 @@
 # Design-review gate: Elephant-Goldfish reviews for gate, release and billing changes
 
-Status: approved for build (revision 2, after Goldfish round 1). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9c834ad.
+Status: approved for build (revision 3, after adversarial Goldfish rounds 1 and 2). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9c834ad.
 Brief: [concepts_brief.md](reviews/2026-12-01-design-review-gate/concepts_brief.md). Owner of the repository and of every policy decision cited here: Igor Ganapolsky (GitHub `IgorGanapolsky`).
 
 ## Overview
@@ -9,7 +9,7 @@ ThumbGate's riskiest code (the gates that block agent actions, the release path 
 
 ## The Problem
 
-1. Risky changes land without a design. `docs/designs/` held seven design docs on 1 Dec 2026 (`ls docs/designs/*.md`), against a git history in which `git log --oneline -- scripts/gates-engine.js scripts/billing.js scripts/sync-version.js` alone lists hundreds of commits. Several 2026 incidents recorded in the repository's CLAUDE.md (claims of "deployed" without checks on 2026-03-26; a PR approved with the owner's credentials on 2026-07-10) were design-level mistakes that a reader without the author's context would have questioned.
+1. Risky changes land without a design. `docs/designs/` held seven design docs on 1 Dec 2026 (`ls docs/designs/*.md`), against a git history in which `git log --oneline -- scripts/gates-engine.js scripts/billing.js scripts/sync-version.js` alone lists hundreds of commits. Design-level mistakes have shipped in exactly these areas: the gate defaults had to be cut back to catastrophic-only blocking after 34,183 blocks in 30 days, 26,248 of them from one financial-control gate (commit 76e050e, PR #5424, 1 Dec 2026; counts from the owner's 30-day gate stats), and a release whose npm publish failed the package size check was never published (`CHANGELOG.md`, the entry noting changes that ship in 1.46.0 instead). Both were choices a fresh reader of a written plan could have questioned. Run-time conduct failures such as claiming "deployed" without checking are out of scope; other hooks handle those.
 2. EGM is not usable here today. Past reviews (`docs/reviews/egm-owner-admin-2026-11-13.md`) used a plugin installed on one Mac at `~/.claude/plugins/marketplaces/egm/`. Cloud sessions start from a fresh clone and have no plugin, and Cursor has no EGM wiring at all.
 3. Nothing checks that a review happened. `scripts/egm-goldfish-packet.js` defines what a Goldfish review packet must look like, but nothing on a PR asks for one, and the ship gate (`.github/workflows/ship-gate.yml`, `scripts/ship-policy.js`) auto-merges PRs it classes as routine once tests pass.
 
@@ -20,7 +20,7 @@ ThumbGate's riskiest code (the gates that block agent actions, the release path 
 - The ship gate never auto-merges such a PR while `design-review` is red or has not reported.
 - The check is deterministic, uses only Node builtins and git, and needs no API keys or paid services.
 - The gate script and its policy that judge a change always come from the base commit, not from the change.
-- Success measures, read from git and Actions after 30 days: share of merged PRs over the threshold that carry a stamped doc (target 100%); `design-review` issues opened by pushes to `main` (target 0 open for more than a day); stamped docs whose reports name a Blocker that was resolved (evidence the review changes designs, target at least one).
+- Success measures, read from git and Actions after 30 days. Compliance: share of merged PRs over the threshold that carry a stamped doc (target 100%); `design-review` issues opened by pushes to `main` (target 0 open for more than a day). Effect: stamped docs whose reports name a Blocker that was resolved (target at least one per month); outcome: reverts and follow-up hotfixes to protected paths within 7 days of a merge, compared with the 30 days before adoption (target lower). Compliance alone proves nothing; the outcome measure is the one that counts.
 
 ## Non-Goals
 
@@ -28,12 +28,13 @@ ThumbGate's riskiest code (the gates that block agent actions, the release path 
 - Proving a reviewer really ran. See Accepted trade-offs.
 - Reviewing code. A GO covers the design; tests and the ship gate still judge the code.
 - Codex, Antigravity, Copilot and Windsurf adapters. Upstream ships those as an installable plugin.
+- Stopping a deliberately subversive agent. Agents here act with the owner's GitHub credentials (the repository owner's standing approval lets them merge any green PR, including human-review paths). Such an agent can already edit workflow YAML, post commit statuses or push to `main`; no CI check in a repository can stop the owner's own identity. This gate targets the common failures: forgetting the design, skipping the fresh reader, and reusing an old approval. Where a cheap control closes a forgery route, it is included (see Workflow and Check).
 
 ## Critical User Journeys (CUJs)
 
 ### CUJ 1: Agent changes a gate
 
-An agent plans a 120-line change to `scripts/gates-engine.js`. It runs `/design-review`, which walks brainstorm, draft, three Goldfish reviews, resolve and stamp. The PR contains the new doc, the reports and the code, and its body has `Design-Doc: docs/designs/<date>-<slug>.md`. `design-review` passes. Because `scripts/gates-engine.js` is a human-review path in `config/ship-policy.json`, the ship gate labels it for the owner; an agent following the project's standing approval merges it after every check is green.
+An agent plans a 120-line change to `scripts/gates-engine.js`. It runs `/design-review`, which walks brainstorm, draft, three Goldfish reviews, resolve and stamp. The PR contains the new doc, the reports and the code, and its body has `Design-Doc: docs/designs/<date>-<slug>.md`. `design-review` passes. Because `scripts/gates-engine.js` is a human-review path in `config/ship-policy.json`, the ship gate labels it `needs-igor` instead of auto-merging; under the owner's standing approval (project instructions, 25 Nov 2026: agents merge every green PR themselves) an agent merges it once every check is green. For protected paths that are not human-review paths (most release scripts, `hooks/**`, `scripts/hook-pre-tool-use.js`, `scripts/entitlement.js`, `src/**/*checkout*`), the ship gate auto-merges routine PRs up to 600 lines: there, the Goldfish review is the only review before merge.
 
 ### CUJ 2: Agent forgets the design
 
@@ -49,13 +50,13 @@ A 6-line fix to `scripts/billing.js` passes with a note that it is under the thr
 
 ### CUJ 5: Reusing an old doc
 
-A later PR edits `scripts/gates-engine.js` by 80 lines and links this doc, which names that file. The check fails: the PR does not add or edit the doc.
+A later PR edits `scripts/gates-engine.js` by 80 lines and links this doc, which names that file. The check fails: the PR does not change the doc's reviewed text. Re-running `stamp` (which changes only `stamped_at`, outside the hash) or adding trailing whitespace changes nothing that counts, and the old readiness report is not part of the new change.
 
 ## Technical Plan (Architecture)
 
 ### Vendored EGM
 
-Copy an unmodified subset of upstream commit d306fb1fe813115d2ee5da11abb3fc949f4962ee (plugin 0.1.1) to `vendor/elephant-goldfish-model/`: `agents/`, `skills/*/SKILL.md` with `references/`, `resources/` (document standards in `resources/document_standards/`), the Claude and Cursor plugin manifests and adapters, five upstream harness docs (`vendor/elephant-goldfish-model/docs/claude.md`, `cursor.md`, `codex.md`, `harnesses.md`, `getting_started.md`), `README.md`, `AI_POLICY.md` and `LICENSE`. `vendor/elephant-goldfish-model/VENDORED.md` records the commit, what was left out (site, tests, icons, other harness adapters) and how to update. `vendor/elephant-goldfish-model/MANIFEST.sha256` lists the sha256 of every vendored file, and a test fails if any file differs, so "unmodified" is enforced. The pin is also in the policy's `upstream` block. `THIRD_PARTY_NOTICES.md` lists the vendored copy under Apache-2.0.
+Copy an unmodified subset of upstream commit d306fb1fe813115d2ee5da11abb3fc949f4962ee (plugin 0.1.1) to `vendor/elephant-goldfish-model/`: `agents/`, `skills/*/SKILL.md` with `references/`, `resources/` (document standards in `resources/document_standards/`), the Claude and Cursor plugin manifests and adapters, five upstream harness docs (`vendor/elephant-goldfish-model/docs/claude.md`, `cursor.md`, `codex.md`, `harnesses.md`, `getting_started.md`), `README.md`, `AI_POLICY.md` and `LICENSE`. `vendor/elephant-goldfish-model/VENDORED.md` records the commit, what was left out (site, tests, icons, other harness adapters) and how to update. `vendor/elephant-goldfish-model/MANIFEST.sha256` lists the sha256 of every vendored file, a test fails if any file differs, and the manifest's own hash is pinned in the policy (see Policy). The pin is also in the policy's `upstream` block. `THIRD_PARTY_NOTICES.md` lists the vendored copy under Apache-2.0.
 
 ### Claude Code adapters
 
@@ -87,7 +88,7 @@ The three required reviews follow upstream `egm-review` (`vendor/elephant-goldfi
 
 Run ids: `author_run` is the Elephant's session id (in Claude Code on the web, the session URL's `session_…` id; in Cursor, the chat id). `reviewer_run` identifies the reviewer's own subagent run: the harness-issued agent or task id, or a sha256 prefix of it written as `subagent:<16 hex>` when the raw id should not be published. Example: `subagent:3f9c0a1b2c3d4e5f`.
 
-`doc_sha256` is the sha256 of the doc after three steps: CRLF and CR become LF, the stamp block is removed, and whitespace at the end of the file is replaced by a single newline. Lines inside the file are not changed. Comprehension and adversarial may record an earlier revision, because their findings are resolved by editing the doc, but on a PR each earlier hash must equal the hash of a committed revision of the doc reachable from the head (so the author commits the doc before each review round). Readiness must record the final revision, matching upstream, where readiness runs last.
+`doc_sha256` is the sha256 of the doc after three steps: CRLF and CR become LF, the stamp block is removed, and whitespace at the end of the file is replaced by a single newline. The stamp block is the last line that is exactly `<!-- design-review` through the next `-->`, with nothing but whitespace after it; an earlier quotation of the format (as in this doc's Stamp section) is ordinary text and is hashed. Lines inside the file are not changed. Comprehension and adversarial may record an earlier revision, because their findings are resolved by editing the doc, but on a PR each earlier hash must equal the hash of a committed revision of the doc reachable from the head (so the author commits the doc before each review round). Readiness must record the final revision, matching upstream, where readiness runs last.
 
 ### Stamp
 
@@ -119,8 +120,8 @@ report_sha256 readiness: <sha256>
 2. A file is protected when it matches the policy's `alwaysProtect` paths, or matches a glob in one of the `areas` (gate-logic, release, billing) and no glob in `excludePaths` (`tests/**`, `**/*.md`).
 3. No protected file, or fewer than `minChangedLines` (20) changed lines across protected files: pass with a note.
 4. Otherwise read `Design-Doc: <path>` lines (one per line) from `$PR_BODY`. With no `$PR_BODY` (a push), read them from the commit messages in the range, and also count any design doc under `docs/designs/` (not under `reviews/`) that the range adds or edits, because a squash merge may drop the PR body.
-5. Each linked doc is read at the head commit and verified: the change adds or edits it; it is under `docs/designs/`; required sections present; stamp present with `verdict: GO`; stamp hash equal to the current hash; `author_run` present; and for each required review: report exists, its sha256 equals the stamp's `report_sha256`, front matter has the right `review`, `reviewer` agent and `doc`, `verdict: GO`, `blockers: 0`, a 64-hex `doc_sha256` (equal to the current hash for readiness, a committed revision for the others on a PR), a `reviewer_run` that is non-empty and differs from `author_run` and from the other reviews' runs, and a body of at least `minReportChars` (400) characters.
-6. At least one linked doc must pass, and every protected file the change edits must be named in a passing doc: as a whole path token (`scripts/billing.js` does not match `scripts/billing.json`), or matched by a backticked glob such as `` `.claude/agents/egm-*.md` ``. Otherwise fail.
+5. Each linked doc is read at the head commit and verified: its hashed text differs from the base commit's (or it is new), and the readiness report the stamp names is added or edited in the same range; it is under `docs/designs/`; required sections present; stamp present with `verdict: GO`; stamp hash equal to the current hash; `author_run` present; `egm_commit` equal to the pinned upstream commit; and for each required review: report exists, its sha256 equals the stamp's `report_sha256`, front matter has the right `review`, `reviewer` agent and `doc`, `verdict: GO`, `blockers` present and `0`, a 64-hex `doc_sha256` (equal to the current hash for readiness, a committed revision for the others on a PR), a `reviewer_run` that is non-empty and differs from `author_run` and from the other reviews' runs, and a body of at least `minReportChars` (400) characters.
+6. At least one linked doc must pass, and every protected file the change edits must be named in a passing doc by its exact path, as a whole token (`scripts/billing.js` does not match `scripts/billing.json`). Globs in the doc do not count, so a broad doc cannot become a standing pass. Otherwise fail.
 
 Failures print `::error` annotations and a job summary naming each problem and the fix. There is no label, flag or environment variable that skips the check.
 
@@ -128,9 +129,9 @@ Failures print `::error` annotations and a job summary naming each problem and t
 
 `.github/workflows/design-review.yml` runs on `pull_request` (opened, synchronize, reopened, edited, ready_for_review), on `push` to `main` and on `workflow_dispatch`. It checks out the head with full history and no persisted credentials, and passes the PR body through an environment variable (never interpolated into the script). For both PRs and pushes it extracts `scripts/design-review-gate.js` and `config/design-review-policy.json` from the base commit (PR base, or `before` on a push) into `$RUNNER_TEMP` and runs those, so the change under test never supplies its own gate or policy. Only when the base is `main` and `main` has no gate yet (this PR) does it run the change's copy, with a notice. On a push whose check fails, a second step opens or updates one issue labelled `design-review` (`issues: write`).
 
-On `pull_request`, GitHub takes the workflow YAML from the PR itself. A PR could rewrite this YAML; that is why `.github/workflows/**` is a human-review path in `config/ship-policy.json` (the ship gate never auto-merges such a PR), and why `ship-gate.yml`, `scripts/ship-policy.js` and `config/ship-policy.json` are in the gate-logic area here.
+On `pull_request`, GitHub takes the workflow YAML from the PR itself, so a PR could rewrite this YAML. `.github/workflows/**` is a human-review path in `config/ship-policy.json`, so the ship gate does not auto-merge such a PR, and `ship-gate.yml`, `scripts/ship-policy.js`, `config/ship-policy.json` and this workflow are in the gate-logic area here, so rewriting them needs its own reviewed design. An agent merging under the standing approval can still merge a PR that weakened the YAML; that is the Non-Goal above, recorded again in Accepted trade-offs.
 
-Ship gate terms, from `config/ship-policy.json`: a PR is **routine** when the policy's `evaluatePr` finds no human-review path, size or secret reason, and the ship gate may then merge it without a human; an **optional check** is one named in `optionalChecks`, ignored when judging merge readiness. `design-review` is not optional, and this change adds it to a new `expectedChecks` list: `summarizeChecks` reports an expected check that has not reported as pending. The merge step polls every 30 seconds for `checkWaitMinutes` (12) and merges only when the state is green, so a pending, missing or red `design-review` blocks the merge. A run cancelled by a newer run of the same check counts only as its newest run (existing behaviour).
+Ship gate terms, from `config/ship-policy.json`: a PR is **routine** when the policy's `evaluatePr` finds no human-review path, size or secret reason, and the ship gate may then merge it without a human; an **optional check** is one named in `optionalChecks`, ignored when judging merge readiness. `design-review` is not optional, and this change adds it to a new `expectedChecks` list: `summarizeChecks` reports an expected check that has not reported as pending, and counts an expected name only from a check run. A commit status posted under that name (any token holder can post one with `POST /repos/{owner}/{repo}/statuses/{sha}`) is reported as failing, so it cannot stand in for the real run. The merge step polls every 30 seconds for `checkWaitMinutes` (12) and merges only when the state is green, so a pending, missing or red `design-review` blocks the merge. A run cancelled by a newer run of the same check counts only as its newest run (existing behaviour).
 
 ### Policy
 
@@ -139,7 +140,7 @@ Ship gate terms, from `config/ship-policy.json`: a PR is **routine** when the po
 - gate-logic: `scripts/gates-engine.js`, `scripts/gate-check-core.js`, `scripts/hook-pre-tool-use.js`, `scripts/self-protection.js`, `scripts/*-gate.js`, `scripts/gate-*.js`, `scripts/gates/**`, `config/gates/**`, `hooks/**`, `adapters/**/*-gate.js`, the ship gate (`scripts/ship-policy.js`, `config/ship-policy.json`, `.github/workflows/ship-gate.yml`), and this gate's own three files `scripts/design-review-gate.js`, `config/design-review-policy.json` and `.github/workflows/design-review.yml`.
 - release: `scripts/sync-version.js`, `scripts/release-*.js`, `scripts/check-version-truth.js`, `scripts/deploy-policy.js`, `scripts/deploy-gcp.sh`, `.github/workflows/publish-*.yml`, `.github/workflows/deploy-railway.yml`, `.github/workflows/deploy-verify.yml`, `.github/workflows/mcp-registry-publish.yml`, `.github/workflows/npm-published-versions.yml`, `.github/workflows/sentry-release.yml`, `.changeset/config.json`, `Dockerfile`, `railway.json`.
 - billing: `scripts/*stripe*`, `scripts/*billing*`, `scripts/*checkout*`, `scripts/entitlement.js`, `scripts/license.js`, `src/**/*stripe*`, `src/**/*billing*`, `src/**/*checkout*`, `config/entitlement-public-keys.json`, `.github/workflows/*stripe*`.
-- `alwaysProtect` (counted as gate-logic even though they are Markdown): `vendor/elephant-goldfish-model/agents/**`, `vendor/elephant-goldfish-model/resources/**`, `.claude/agents/egm-*.md`, `.cursor/agents/egm-*.md`, `.cursor/rules/egm.mdc`, `.claude/skills/design-review/**`. These define what a Goldfish is told and what GO means.
+- `alwaysProtect` (counted as gate-logic even though most are Markdown): `vendor/elephant-goldfish-model/**` (including `MANIFEST.sha256`), `.claude/agents/egm-*.md`, `.claude/commands/egm-*.md`, `.claude/commands/design-review.md`, `.claude/skills/design-review/**`, `.cursor/agents/egm-*.md`, `.cursor/commands/egm-*.md`, `.cursor/commands/design-review.md`, `.cursor/rules/egm.mdc`. These define what a Goldfish is told, how agents run the review, and what GO means. The policy's `upstream.manifestSha256` pins the manifest's own hash, so editing a vendored file and regenerating the manifest in the same PR fails the test unless the protected policy changes too.
 
 ## Alternatives Considered
 
@@ -149,7 +150,7 @@ Ship gate terms, from `config/ship-policy.json`: a PR is **routine** when the po
 
 ### Alternative B: Run the Goldfish in CI with an LLM
 
-A workflow could call a model to review the doc. Rejected: the project instructions forbid paid plans and paid tools (project topic, "No paid plans or paid tools"; CLAUDE.md "Ship Policy" keeps Claude Ship off-limits as paid), PR workflows carry no model API keys, and a model in CI would need the same isolation the harness already gives subagents.
+A workflow could call a model to review the doc. Rejected on technical grounds: PR workflows carry no model API keys (and fork PRs never get secrets), a hosted model adds a paid dependency to every PR, and a model in CI would need the same isolation the harness already gives subagents.
 
 ### Alternative C: Make design-review a required status check in branch protection
 
@@ -165,7 +166,7 @@ Rejected: most ThumbGate PRs are copy, docs and tests. The three areas carry the
 
 ### Alternative F: Run the check from `pull_request_target`
 
-That would take the YAML from the base too. Not chosen now: for `pull_request_target`, `GITHUB_SHA` is the base branch tip, so its check runs may not be reported on the PR head commit that `scripts/ship-policy.js checks` reads, and `expectedChecks` could wait forever. Not verified on this repository; worth a trial later. The human-review path on `.github/workflows/**` covers YAML edits instead.
+That would take the YAML from the base too. Not chosen now: for `pull_request_target`, `GITHUB_SHA` is the base branch tip, so its check runs may not be reported on the PR head commit that `scripts/ship-policy.js checks` reads, and `expectedChecks` could wait forever. Not verified on this repository. A `pull_request_target` or `workflow_run` job could instead create a check run on the PR head SHA with base-branch YAML, which would close the YAML gap for a non-subversive author; that needs `checks: write` and is the planned follow-up. The human-review path on `.github/workflows/**` covers YAML edits instead.
 
 ### Alternative G: Authenticated exemption label
 
@@ -182,9 +183,10 @@ Check who applied a `design-review-exempt` label through the issue-events API. R
 - **Recorded evidence, not proof.** CI cannot prove a subagent ran; the author writes every input the gate checks. A fabricated report passes. The design-review skill (`.claude/skills/design-review/SKILL.md`, "Honest limits") calls fabrication by name; reports carry reviewer run ids and hashes, and every finding sits in git history for audit. The check is a strong nudge with an audit trail, not a cryptographic guarantee.
 - **Threshold and relocation loopholes.** A change split into sub-20-line PRs, or logic moved into a new unprotected file with a small `require` in a protected one, avoids the check. The skill forbids both; `minChangedLines` can be lowered to 0.
 - **`src/api/server.js` and `package.json` are not protected.** Both hold release and billing surfaces (the Stripe webhook route, the npm publish surface), and both change in most PRs. Protecting them would make the check fire on most work and train people to rush it. Revisit by moving the billing routes into a `src/**/*billing*` module.
-- **Workflow YAML comes from the PR.** Covered by the human-review path, not by this check (Alternative F).
+- **Workflow YAML comes from the PR, and agents merge human-review PRs.** A PR that weakens this workflow and an agent that merges it under the standing approval defeat the check. Covered only by the gate-logic area (such a PR needs its own reviewed design) and by the Non-Goal; the base-YAML check run in Alternative F is the follow-up.
+- **Auto-merged protected paths.** For protected paths outside `humanReviewPaths` (listed in CUJ 1) the author's own Goldfish review is the whole review before an auto-merge.
 - **Bootstrap run.** This PR runs its own copy of the gate because `main` has none yet.
-- **Push signal only.** A direct push to `main` without a design gets a red status and an issue after the fact; it cannot be refused without required checks. Releases are not blocked on it; that is a separate decision for the owner.
+- **Push signal only, with gaps.** A direct push to `main` without a design gets a red status and an issue after the fact; it cannot be refused without required checks. Releases are not blocked on it; that is a separate decision for the owner. A push made with `GITHUB_TOKEN` (a ship-gate merge when `GH_PAT` is unset, or a bot commit) starts no workflow run, so it gets no push check at all; and `workflow_dispatch` checks only `HEAD~1..HEAD`. A scheduled sweep over `main` would close both; not built here.
 - **Earlier revisions after a squash.** On a push to `main` the earlier-revision check is skipped, because the squash commit holds only the final doc. The PR run already checked it.
 - **Glob breadth.** `scripts/*-gate.js` includes small gates such as `send-gate.js`. Accepted: those block agent actions and fall under gate logic.
 
@@ -212,9 +214,9 @@ Exports `areasFor`, `docCovers`, `docHash`, `evaluate`, `globToRegExp`, `linkedD
 
 As in Technical Plan, Workflow. Pinned action SHAs copied from `.github/workflows/docs-drift.yml`.
 
-#### 5. `scripts/ship-policy.js`, `config/ship-policy.json`, `tests/ship-policy.test.js` (Modify)
+#### 5. `scripts/ship-policy.js`, `config/ship-policy.json`, `tests/ship-policy.test.js`, `tests/ship.test.js` (Modify)
 
-`summarizeChecks` adds every name in `policy.expectedChecks` that has no check run to `pending`. `config/ship-policy.json` gains `"expectedChecks": ["design-review"]`. Tests: the existing green cases include a passing `design-review`; a new case shows a missing one is pending.
+`summarizeChecks` adds every name in `policy.expectedChecks` that has no check run to `pending`. `config/ship-policy.json` gains `"expectedChecks": ["design-review"]`. Tests: the existing green cases in both test files include a passing `design-review` (`scripts/ship.js` reads the same summary through `classifyPrState`, so `npm run ship` also waits for it); a new case shows a missing one is pending.
 
 #### 6. `tests/design-review-gate.test.js` (Create) and `package.json` (Modify)
 
@@ -231,6 +233,116 @@ node:test cases: area matching, `alwaysProtect` and the upstream pin; vendored f
 #### 9. This doc and its reviews (Create)
 
 `docs/designs/2026-12-01-design-review-gate.md` and `docs/designs/reviews/2026-12-01-design-review-gate/` (brief and three reports). The PR body carries `Design-Doc: docs/designs/2026-12-01-design-review-gate.md`.
+
+### Protected files in this change
+
+The gate requires each protected file this change edits to be named here by exact path:
+
+- .claude/agents/egm-bootstrap-orchestrator.md
+- .claude/agents/egm-codebase-details.md
+- .claude/agents/egm-comprehension.md
+- .claude/agents/egm-design.md
+- .claude/agents/egm-implementation-readiness.md
+- .claude/agents/egm-inventive-catalyst.md
+- .claude/agents/egm-structural.md
+- .claude/agents/egm-style.md
+- .claude/agents/egm-synthesizer.md
+- .claude/agents/egm-zoom-out.md
+- .claude/commands/design-review.md
+- .claude/commands/egm-bootstrap.md
+- .claude/commands/egm-brainstorm.md
+- .claude/commands/egm-draft.md
+- .claude/commands/egm-drift-report.md
+- .claude/commands/egm-lite.md
+- .claude/commands/egm-resolve.md
+- .claude/commands/egm-review-loop.md
+- .claude/commands/egm-review.md
+- .claude/skills/design-review/SKILL.md
+- .cursor/agents/egm-codebase-details.md
+- .cursor/agents/egm-comprehension.md
+- .cursor/agents/egm-design.md
+- .cursor/agents/egm-implementation-readiness.md
+- .cursor/agents/egm-inventive-catalyst.md
+- .cursor/agents/egm-structural.md
+- .cursor/agents/egm-style.md
+- .cursor/agents/egm-zoom-out.md
+- .cursor/commands/design-review.md
+- .cursor/commands/egm-bootstrap.md
+- .cursor/commands/egm-brainstorm.md
+- .cursor/commands/egm-draft.md
+- .cursor/commands/egm-drift-report.md
+- .cursor/commands/egm-lite.md
+- .cursor/commands/egm-resolve.md
+- .cursor/commands/egm-review-loop.md
+- .cursor/commands/egm-review.md
+- .cursor/rules/egm.mdc
+- .github/workflows/design-review.yml
+- config/design-review-policy.json
+- config/ship-policy.json
+- scripts/design-review-gate.js
+- scripts/ship-policy.js
+- vendor/elephant-goldfish-model/.claude-plugin/agents/bootstrap_orchestrator.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/codebase_details.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/comprehension.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/design_critic.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/implementation_readiness.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/inventive_catalyst.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/structural.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/style.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/synthesizer.md
+- vendor/elephant-goldfish-model/.claude-plugin/agents/zoom_out.md
+- vendor/elephant-goldfish-model/.claude-plugin/marketplace.json
+- vendor/elephant-goldfish-model/.claude-plugin/plugin.json
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/codebase_details.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/comprehension.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/design_critic.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/implementation_readiness.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/inventive_catalyst.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/structural.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/style.md
+- vendor/elephant-goldfish-model/.cursor-plugin/agents/zoom_out.md
+- vendor/elephant-goldfish-model/.cursor-plugin/assets/icon.svg
+- vendor/elephant-goldfish-model/.cursor-plugin/marketplace.json
+- vendor/elephant-goldfish-model/.cursor-plugin/plugin.json
+- vendor/elephant-goldfish-model/.cursor-plugin/rules/egm.mdc
+- vendor/elephant-goldfish-model/AI_POLICY.md
+- vendor/elephant-goldfish-model/LICENSE
+- vendor/elephant-goldfish-model/MANIFEST.sha256
+- vendor/elephant-goldfish-model/README.md
+- vendor/elephant-goldfish-model/VENDORED.md
+- vendor/elephant-goldfish-model/agents/bootstrap_orchestrator.md
+- vendor/elephant-goldfish-model/agents/codebase_details.md
+- vendor/elephant-goldfish-model/agents/comprehension.md
+- vendor/elephant-goldfish-model/agents/design_critic.md
+- vendor/elephant-goldfish-model/agents/implementation_readiness.md
+- vendor/elephant-goldfish-model/agents/inventive_catalyst.md
+- vendor/elephant-goldfish-model/agents/structural.md
+- vendor/elephant-goldfish-model/agents/style.md
+- vendor/elephant-goldfish-model/agents/synthesizer.md
+- vendor/elephant-goldfish-model/agents/zoom_out.md
+- vendor/elephant-goldfish-model/docs/claude.md
+- vendor/elephant-goldfish-model/docs/codex.md
+- vendor/elephant-goldfish-model/docs/cursor.md
+- vendor/elephant-goldfish-model/docs/getting_started.md
+- vendor/elephant-goldfish-model/docs/harnesses.md
+- vendor/elephant-goldfish-model/resources/README.md
+- vendor/elephant-goldfish-model/resources/document_standards/feature-spec-standard.md
+- vendor/elephant-goldfish-model/resources/document_standards/heilmeier-standard.md
+- vendor/elephant-goldfish-model/resources/document_standards/implementation-readiness-standard.md
+- vendor/elephant-goldfish-model/resources/document_standards/re-implementation-standard.md
+- vendor/elephant-goldfish-model/resources/document_standards/zoom-out-standard.md
+- vendor/elephant-goldfish-model/resources/execution_instructions.md
+- vendor/elephant-goldfish-model/skills/egm-bootstrap/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-bootstrap/references/templates.md
+- vendor/elephant-goldfish-model/skills/egm-bootstrap/references/worker-return.schema.json
+- vendor/elephant-goldfish-model/skills/egm-brainstorm/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-draft/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-draft/references/design_doc.md
+- vendor/elephant-goldfish-model/skills/egm-drift-report/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-lite/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-resolve/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-review-loop/SKILL.md
+- vendor/elephant-goldfish-model/skills/egm-review/SKILL.md
 
 ### Verification Plan
 

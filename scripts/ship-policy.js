@@ -258,8 +258,20 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
   }
   // A check the policy expects but GitHub has not reported yet (disabled
   // workflow, outage, deleted YAML) is pending, never green.
-  const seen = new Set([...newest.keys()]);
-  for (const name of policy.expectedChecks || []) {
+  // Only a check run counts for an expected check. A commit status with the
+  // same name is a forgery route (anyone with a token can post one), so it fails.
+  const expected = new Set(policy.expectedChecks || []);
+  const seen = new Set();
+  for (const [name, { check }] of newest) {
+    if (!expected.has(name)) continue;
+    if (check.context && !check.name) {
+      if (!failing.includes(name)) failing.push(name);
+      const i = pending.indexOf(name);
+      if (i >= 0) pending.splice(i, 1);
+    }
+    seen.add(name);
+  }
+  for (const name of expected) {
     if (!seen.has(name)) pending.push(name);
   }
   const state = failing.length ? 'red' : pending.length ? 'pending' : 'green';

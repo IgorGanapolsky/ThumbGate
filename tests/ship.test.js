@@ -8,7 +8,7 @@ const { EXIT, branchNameFor, classifyPrState, slugify } = require('../scripts/sh
 const { loadPolicy } = require('../scripts/ship-policy');
 
 const policy = loadPolicy();
-const green = [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+const green = [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'design-review', status: 'COMPLETED', conclusion: 'SUCCESS' }];
 
 test('branch names come from the commit subject without the conventional prefix', () => {
   assert.equal(slugify('fix(site): serve /connectors, drop dead sitemap entry'), 'serve-connectors-drop-dead-sitemap-entry');

@@ -25,7 +25,23 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const DEFAULT_POLICY = path.join(__dirname, '..', 'config', 'design-review-policy.json');
-const BLOCK_RE = /\n*<!-- design-review\n([\s\S]*?)\n-->\s*$/;
+const MARKER = '<!-- design-review\n';
+
+/**
+ * The stamp is the LAST `<!-- design-review` block, and only whitespace may
+ * follow its `-->`. A doc that quotes the stamp format earlier (in a code
+ * fence) is still hashed in full. Returns { body, block } or null.
+ */
+function splitStamp(text) {
+  const t = normalize(text);
+  const at = t.lastIndexOf(`\n${MARKER}`);
+  const start = at >= 0 ? at + 1 : (t.startsWith(MARKER) ? 0 : -1);
+  if (start < 0) return null;
+  const rest = t.slice(start + MARKER.length);
+  const m = rest.match(/^([\s\S]*?)\n-->[ \t]*\n?\s*$/);
+  if (!m || m[1].includes('-->')) return null;
+  return { body: t.slice(0, start), block: m[1] };
+}
 const LINK_RE = /^\s*Design-Doc:\s*`?([^\s`]+)`?\s*$/gim;
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -78,7 +94,9 @@ function normalize(text) {
 
 /** The doc without its verdict block, newline-normalized: what reviewers read and the hash covers. */
 function stripVerdictBlock(text) {
-  return `${normalize(text).replace(BLOCK_RE, '').replace(/\s+$/, '')}\n`;
+  const split = splitStamp(text);
+  const body = split ? split.body : normalize(text);
+  return `${body.replace(/\s+$/, '')}\n`;
 }
 
 function docHash(text) {
@@ -109,9 +127,9 @@ function parseKeyLines(body) {
 }
 
 function parseVerdictBlock(text) {
-  const match = normalize(text).match(BLOCK_RE);
-  if (!match) return null;
-  return parseKeyLines(match[1]);
+  const split = splitStamp(text);
+  if (!split) return null;
+  return parseKeyLines(split.block);
 }
 
 /** A review report starts with a front-matter block of key: value lines. */
@@ -167,6 +185,9 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes 
   if (fields.doc_sha256 !== hash) {
     problems.push(`Design doc changed after it was stamped (stamped ${String(fields.doc_sha256 || 'none').slice(0, 12)}, now ${hash.slice(0, 12)}). Re-run the readiness review on the new text and stamp again.`);
   }
+  if (policy.upstream && policy.upstream.commit && fields.egm_commit !== policy.upstream.commit) {
+    problems.push(`Stamp names EGM ${String(fields.egm_commit || 'none').slice(0, 12)}, not the pinned ${policy.upstream.commit.slice(0, 12)}.`);
+  }
   const authorRun = String(fields.author_run || '').trim();
   if (!authorRun) problems.push('Verdict block has no `author_run` (the Elephant session that wrote the doc).');
 
@@ -200,7 +221,8 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes 
     if (f.reviewer !== required.agent) problems.push(`${label} was run by ${f.reviewer || 'nobody'}, not ${required.agent}.`);
     if (f.doc !== docPath) problems.push(`${label} reviewed ${f.doc || 'no doc'}, not ${docPath}.`);
     if (String(f.verdict || '').toUpperCase() !== 'GO') problems.push(`${label} verdict is ${f.verdict || 'missing'}, not GO.`);
-    if (Number(f.blockers || 0) !== 0) problems.push(`${label} has ${f.blockers} open blocker(s).`);
+    if (f.blockers == null || !/^\d+$/.test(String(f.blockers))) problems.push(`${label} does not record its blocker count.`);
+    else if (Number(f.blockers) !== 0) problems.push(`${label} has ${f.blockers} open blocker(s).`);
     if (!HEX64.test(String(f.doc_sha256 || ''))) problems.push(`${label} does not record the doc_sha256 it read.`);
     else if (required.finalDoc && f.doc_sha256 !== hash) problems.push(`${label} read an older revision of the doc (${f.doc_sha256.slice(0, 12)}); it must read the final text (${hash.slice(0, 12)}).`);
     else if (!required.finalDoc && f.doc_sha256 !== hash && revisionHashes && !revisionHashes.has(f.doc_sha256)) {
@@ -216,13 +238,11 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes 
   return { problems, hash, verdict };
 }
 
-/** A doc covers a file when it names the path, or a backticked glob in it (e.g. `.claude/agents/egm-*.md`) matches. */
+/** A doc covers a file only when it names the exact path. Globs do not count: a broad glob would turn one doc into a standing pass. */
 function docCovers(text, file) {
   // Whole path token only: `scripts/billing.js` does not cover `scripts/billing.json` or `x/scripts/billing.js`.
   const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (new RegExp(`(^|[^\\w./-])${escaped}($|[^\\w/-]|\\.(?![\\w]))`).test(text)) return true;
-  const globs = [...text.matchAll(/`([^`\s]*\*[^`\s]*)`/g)].map((m) => m[1].replace(/^\.\//, ''));
-  return globs.some((glob) => globToRegExp(glob).test(file));
+  return new RegExp(`(^|[^\\w./-])${escaped}($|[^\\w/-]|\\.(?![\\w]))`).test(text);
 }
 
 function linkedDocs(body) {
@@ -238,7 +258,7 @@ function linkedDocs(body) {
  * Pure decision. files: [{ path, changed }] (changed = added + deleted lines).
  * Returns { required, ok, areas, protectedFiles, changedLines, docs, problems, notes }.
  */
-function evaluate({ files = [], body = '', read, policy, revisions = null }) {
+function evaluate({ files = [], body = '', read, policy, revisions = null, readBase = () => null }) {
   const notes = [];
   const protectedFiles = [];
   const areas = new Set();
@@ -271,7 +291,14 @@ function evaluate({ files = [], body = '', read, policy, revisions = null }) {
   const touched = new Set(files.map((f) => f.path));
   const results = docs.map((doc) => {
     const r = { doc, ...verifyDoc(doc, { read, policy, protectedFiles: [], revisionHashes: revisions ? revisions(doc) : null }) };
-    if (!touched.has(doc)) r.problems.push('This change does not add or edit the doc. A GO covers the change it was reviewed with; update the doc for this change, re-run readiness and stamp again.');
+    const before = readBase(doc);
+    const reviewed = before != null && r.hash && docHash(before) === r.hash;
+    if (!touched.has(doc) || reviewed) {
+      r.problems.push('This change does not change the doc\'s reviewed text (a new stamp or whitespace does not count). A GO covers the change it was reviewed with; update the doc for this change, re-run readiness and stamp again.');
+    }
+    const block = parseVerdictBlock(read(doc) || '');
+    const readinessPath = block && block.reviews.readiness;
+    if (readinessPath && !touched.has(readinessPath)) r.problems.push(`The readiness report \`${readinessPath}\` is not part of this change. Run readiness again for this change.`);
     return r;
   });
   const passing = results.filter((r) => r.problems.length === 0);
@@ -470,7 +497,7 @@ function main(argv = process.argv.slice(2)) {
     // On a PR the branch history holds every revision a reviewer read. After a
     // squash merge it does not, so pushes skip the earlier-revision check.
     const revisions = process.env.PR_BODY != null ? revisionHashesAt(head, root) : null;
-    const result = evaluate({ files, body, read: readerAt(head, root), policy, revisions });
+    const result = evaluate({ files, body, read: readerAt(head, root), readBase: base ? readerAt(base, root) : () => null, policy, revisions });
     report(result, { summaryFile: process.env.GITHUB_STEP_SUMMARY });
     return result.ok ? 0 : 1;
   }
@@ -479,6 +506,7 @@ function main(argv = process.argv.slice(2)) {
 }
 
 module.exports = {
+  splitStamp,
   areasFor,
   docCovers,
   docHash,

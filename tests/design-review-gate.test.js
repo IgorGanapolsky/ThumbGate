@@ -93,7 +93,8 @@ function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author, r
   return { result, hash, ...memRepo(files) };
 }
 
-const BIG = [{ path: 'scripts/gates-engine.js', changed: 120 }, { path: DOC, changed: 30 }];
+const READINESS = 'docs/designs/reviews/2026-12-01-example/readiness.md';
+const BIG = [{ path: 'scripts/gates-engine.js', changed: 120 }, { path: DOC, changed: 30 }, { path: READINESS, changed: 20 }];
 const BODY = `Adds a cooldown.\n\nDesign-Doc: ${DOC}\n`;
 
 test('policy covers gate logic, release and billing, and pins the vendored upstream', () => {
@@ -108,7 +109,8 @@ test('policy covers gate logic, release and billing, and pins the vendored upstr
   assert.deepEqual(areasFor('public/index.html', policy), []);
   assert.deepEqual(areasFor('vendor/elephant-goldfish-model/agents/comprehension.md', policy), ['gate-logic']);
   assert.deepEqual(areasFor('.claude/agents/egm-design.md', policy), ['gate-logic']);
-  assert.deepEqual(areasFor('vendor/elephant-goldfish-model/README.md', policy), []);
+  assert.deepEqual(areasFor('vendor/elephant-goldfish-model/MANIFEST.sha256', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('.claude/commands/egm-review.md', policy), ['gate-logic']);
   assert.equal(policy.upstream.repo, 'google/elephant-goldfish-model');
   assert.match(policy.upstream.commit, /^[0-9a-f]{40}$/);
   const vendored = path.join(ROOT, policy.upstream.path);
@@ -229,11 +231,46 @@ test('every protected file the change edits must be named in a passing doc', () 
   assert.match(r.problems.join('\n'), /scripts\/billing\.js/);
 });
 
-test('a backticked glob in the doc covers matching files; plain text does not', () => {
-  const text = 'Adapters: `.claude/agents/egm-*.md` and vendor/**';
-  assert.equal(docCovers(text, '.claude/agents/egm-design.md'), true);
-  assert.equal(docCovers(text, '.cursor/agents/egm-design.md'), false);
-  assert.equal(docCovers(text, 'vendor/x/agents/a.md'), false);
+test('globs never count as coverage: a doc must name each file', () => {
+  const text = 'Adapters: `.claude/agents/egm-*.md`, `scripts/*-gate.js` and `**/*.md`';
+  assert.equal(docCovers(text, '.claude/agents/egm-design.md'), false);
+  assert.equal(docCovers(text, 'scripts/send-gate.js'), false);
+});
+
+test('a doc that quotes the stamp format in a code fence is still hashed in full', () => {
+  const quoted = docText('\n```\n<!-- design-review\nverdict: GO\n-->\n```\n\n## Accepted trade-offs\nNone.');
+  const repo = stampedRepo({ doc: quoted });
+  assert.equal(repo.result.ok, true, repo.result.problems.join('\n'));
+  const edited = repo.read(DOC).replace('None.', 'Everything.');
+  assert.notEqual(docHash(edited), docHash(repo.read(DOC)), 'text after a quoted marker is covered by the hash');
+  assert.equal(parseVerdictBlock(repo.read(DOC)).fields.verdict, 'GO');
+  assert.equal(parseVerdictBlock(repo.read(DOC)).reviews.readiness, READINESS);
+});
+
+test('re-stamping or adding whitespace to an old doc does not bind it to a new change', () => {
+  const repo = stampedRepo();
+  const restamped = repo.read(DOC).replace(/stamped_at: .*/, 'stamped_at: 2027-01-01T00:00:00Z') + '\n\n';
+  repo.store.set(DOC, restamped);
+  const r = evaluate({ files: BIG, body: BODY, read: repo.read, readBase: (p) => (p === DOC ? docText() : null), policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /does not change the doc's reviewed text/);
+});
+
+test('the readiness report must be part of the change', () => {
+  const repo = stampedRepo();
+  const r = evaluate({ files: BIG.filter((f) => f.path !== READINESS), body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /readiness report .* is not part of this change/);
+});
+
+test('a report without a blocker count, or a stamp naming another EGM commit, fails', () => {
+  const hash = docHash(docText());
+  const noCount = stampedRepo({ reports: { adversarial: report('adversarial', hash).replace('blockers: 0\n', '') } });
+  assert.match(noCount.result.problems.join('\n'), /does not record its blocker count/);
+  const repo = stampedRepo();
+  repo.store.set(DOC, repo.read(DOC).replace(/egm_commit: .*/, 'egm_commit: 0000000000000000000000000000000000000000'));
+  const r = verifyDoc(DOC, { read: repo.read, policy });
+  assert.match(r.problems.join('\n'), /not the pinned/);
 });
 
 test('there is no label bypass: labels are not an input', () => {
@@ -246,7 +283,7 @@ test('an old GO doc the change does not touch cannot be reused as a pass', () =>
   const repo = stampedRepo();
   const r = evaluate({ files: [BIG[0]], body: BODY, read: repo.read, policy });
   assert.equal(r.ok, false);
-  assert.match(r.problems.join('\n'), /does not add or edit the doc/);
+  assert.match(r.problems.join('\n'), /does not change the doc's reviewed text/);
 });
 
 test('a review report edited after the stamp fails', () => {
@@ -277,7 +314,10 @@ test('coverage matches whole path tokens, not substrings', () => {
 
 test('vendored EGM files match MANIFEST.sha256 (unmodified upstream)', () => {
   const dir = path.join(ROOT, policy.upstream.path);
-  const lines = fs.readFileSync(path.join(dir, 'MANIFEST.sha256'), 'utf8').trim().split('\n');
+  const manifest = fs.readFileSync(path.join(dir, 'MANIFEST.sha256'));
+  const crypto0 = require('node:crypto');
+  assert.equal(crypto0.createHash('sha256').update(manifest).digest('hex'), policy.upstream.manifestSha256, 'MANIFEST.sha256 matches the hash pinned in the protected policy');
+  const lines = manifest.toString('utf8').trim().split('\n');
   assert.ok(lines.length >= 50);
   const crypto = require('node:crypto');
   for (const line of lines) {

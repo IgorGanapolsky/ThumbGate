@@ -180,6 +180,10 @@ test('summarizeChecks treats an expected check that never reported as pending', 
   const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);
   assert.equal(r.state, 'pending');
   assert.deepEqual(r.pending, ['design-review']);
+  // A commit status posted under the expected name does not stand in for the check run.
+  const forged = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { context: 'design-review', state: 'SUCCESS' }], policy);
+  assert.equal(forged.state, 'red');
+  assert.deepEqual(forged.failing, ['design-review']);
 });
 
 test('renderReview starts with the sticky marker and says what happens', () => {
