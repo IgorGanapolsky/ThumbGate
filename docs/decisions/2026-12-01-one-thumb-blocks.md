@@ -28,7 +28,7 @@ This narrows "you should not be blocked" rather than reversing it. Holds, and ru
 
 ## 4. Result to check
 
-Re-run `thumbgate scorecard` on the owner's Mac after the release, and again 7 and 30 days later. Read bar 1 only once 20 or more matchable lessons exist.
+Re-run `thumbgate scorecard` on the owner's Mac after the release, and again 7 and 30 days later. Read bar 1 only once 20 or more thumbed-down commands fall in its window. Success at day 30: bar 1 at or under 20%. Revert to two thumbs if, at day 30, bar 3 is above 2% and bar 1 is still at or above 30%.
 
 ## 5. Revised rule, and when to undo it
 

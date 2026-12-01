@@ -41,6 +41,8 @@ function satisfyGate(gateId, evidence, options = {}) {
   const entry = satisfyCondition(gateId, evidence || '', null, {
     source: options.source || 'mcp',
     actor: options.actor,
+    // A relative evidence path and the project resolve against the caller's folder, not this process's.
+    cwd: options.cwd || process.cwd(),
   });
   return { gate: gateId, satisfied: true, timestamp: entry.timestamp, evidence: entry.evidence };
 }

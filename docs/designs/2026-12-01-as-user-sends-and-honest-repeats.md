@@ -1,6 +1,6 @@
 # Refuse unproven sends as a person, block on one thumbs-down, and count repeats honestly
 
-Status: revision 8, after comprehension round 1 (GO: 5 Major, 6 Nit) and adversarial rounds 1 (NO-GO: 4 Blockers), 2 (NO-GO: 3 Blockers), 3 (NO-GO: 2 Blockers), 4 (NO-GO: 1 Blocker), 5 (NO-GO: 1 Blocker, 3 Nit) 6 (NO-GO: 1 Blocker, 1 Major, 1 Nit) and 7 (GO: 4 Nit). Revisions 5 to 7 narrow the mention-only skip instead of extending its list. Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
+Status: revision 9, after comprehension round 1 (GO: 5 Major, 6 Nit) and adversarial rounds 1 (NO-GO: 4 Blockers), 2 (NO-GO: 3 Blockers), 3 (NO-GO: 2 Blockers), 4 (NO-GO: 1 Blocker), 5 (NO-GO: 1 Blocker, 3 Nit) 6 (NO-GO: 1 Blocker, 1 Major, 1 Nit) and 7 (GO: 4 Nit). Revisions 5 to 7 narrow the mention-only skip instead of extending its list. Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
 Brief: [concepts_brief.md](reviews/2026-12-01-as-user-sends-and-honest-repeats/concepts_brief.md). Owner of the repository and of every policy decision cited here: Igor Ganapolsky. The policy change in part 2 is recorded in [docs/decisions/2026-12-01-one-thumb-blocks.md](../decisions/2026-12-01-one-thumb-blocks.md).
 
 Pull requests cited: #5424 (1 Dec 2026, only catastrophic gates block by default), #5497 (1 Dec 2026, a thumb attaches only to a command its rated turn ran), #5513 (1 Dec 2026, two thumbs-downs on one command make a tenant-scoped `hardDeny` gate).
@@ -95,7 +95,7 @@ ThumbGate's proof scorecard (`scripts/proof-scorecard.js`, `thumbgate scorecard`
   - an agent `store-mistake` row also counts, unless it is within 90 seconds of another one.
 - A store under an excluded folder is never listed, read or registered by the registry, the scorecard, golden examples, lesson checks, the all-projects status line, the dashboard or the global feedback aggregator (`scripts/feedback-aggregate.js`). This covers stores found by scan, by the registry or through a symlink, a `~/.thumbgate/projects/<name>` store whose project is under the folder, and rows a shared store keeps for such a project. While any exclusion is set, a project store or row whose folder is unknown is skipped too (fails closed).
 - Success measures:
-  - Bar 1 on the owner's machine falls from 44.4% towards its 5% target within 30 days of release. Read it only once 20 or more thumbed-down commands fall in the window (today: 18).
+  - Bar 1 on the owner's machine, read 7 and 30 days after release, and only once 20 or more thumbed-down commands fall in its window (today: 18). Baseline 44.4%, target 5%. Success at day 30: at or under 20%. Not improved: at or above 30% at day 30.
   - Bar 3 stays under 2% (baseline 0.6%, 10 of 10 points, 1 Dec 2026).
   - The lesson-effect metric has no target in this change. It must stop reading 0 when a mistake recurs, which the tests check. Its level becomes a baseline for a later design.
 
@@ -256,7 +256,7 @@ Every all-projects reader uses these:
 - **The agent's own mistake record can count twice.** A `store-mistake` row is dropped only within 90 seconds of a typed thumbs-down; the agent often writes it later, after its reply. Then one mistake adds two repeats. Linking the two by session and turn is a follow-up.
 - **One typed thumbs-down can block a command the person meant only as a style remark.**
   - Stage 3, `thumbgate unblock` and bar 3 bound the cost.
-  - If bar 3 rises above 2% without bar 1 improving, the owner's decision record says the threshold goes back to 2. That is a manual follow-up PR, not an automatic per-project switch.
+  - If, at day 30, bar 3 is above 2% and bar 1 is not improved (still at or above 30%), the owner's decision record says the threshold goes back to 2. That is a manual follow-up PR, not an automatic per-project switch.
 - **Three shared words can link two unrelated thumbs-downs** on the same topic.
   - The window, the nearest-injection rule and leaving out the rated request and reply limit this.
   - What remains overstates repeats, which errs towards the honest side.
@@ -266,6 +266,7 @@ Every all-projects reader uses these:
 Protected files (gate-logic area):
 
 - `config/gates/default.json`: the new `outbound-message-as-user` gate.
+- `.changeset/thumbs-down-loop-blocks.md`: its pending "two thumbs-downs" line is updated to one, so the release notes do not contradict `.changeset/one-thumb-blocks.md`.
 - `scripts/gates-engine.js`: the changes below.
   - four id sets;
   - `evidenceFileFingerprint`, `satisfiedEntry`, `gateUnlessSatisfied` and `satisfyCondition`;
@@ -294,7 +295,7 @@ Other files:
    - add the fingerprint, entry and unless helpers next to `isConditionSatisfied`, and switch the three call sites;
    - extend `buildMatchSurfaces`;
    - add the mention-only skip (`splitUnquoted`, `hasUnquotedRedirect`, `isPlainShellText`, `chatEndpointInRunningSegment`) in `matchGate`;
-   - add `gate-state.json` to `LEARNED_RULE_STORE_FILE`.
+   - add `gate-state.json` to `LEARNED_RULE_STORE_FILE`, and `thumbgate/gate-state.json` to the self-protect target and command patterns.
    
    In `adapters/mcp/server-stdio.js`, pass `cwd` to `satisfyCondition`. Add `runCli` to `scripts/gate-satisfy.js`, the `satisfy` case to `bin/cli.js`, and `scripts/gate-satisfy.js` to the package files.
 3. Write `tests/outbound-as-user-evidence.test.js`. It runs the real `gate-check` hook in a temporary git project with default settings and a private state dir, and checks:
@@ -346,12 +347,14 @@ Other files:
 
 ## Rollback
 
-Revert the PR. These parts need nothing more: `guessedThumbs` is a new field, and older versions ignore the excluded-stores file, `project-origins.json`, and the `evidenceFile` entry in `gate-state.json`.
+Do not revert part 5 (excluded stores: `scripts/feedback-store-registry.js`, `scripts/project-catalog.js`, `scripts/project-identity.js` and the exclusion code in `scripts/proof-scorecard.js`, `scripts/feedback-aggregate.js`, `scripts/dashboard.js` and `scripts/statusline-human-counts.js`). Older versions ignore `excluded-stores.txt` and would read the owner's employer folder again, which the owner forbade. Revert parts 1 to 4 selectively (`git revert` of this PR, then restore those files from this PR's merge commit with `git checkout <merge sha> -- <files>`), or, if a full revert is ever needed, first move the excluded folder's `.thumbgate` store out of every scan path by hand.
 
-One thing does not revert by itself. Learned gates written with `hardDeny: true` from a single thumbs-down stay in `auto-promoted-gates.json` and keep blocking. To tell them apart, this change also stores `humanCount` on every gate it writes with `hardDeny` (`buildGateRule`, the warn-to-block upgrade, and a refresh on every later pass in `scripts/auto-promote-gates.js`; `tests/thumbs-down-loop-e2e.test.js` asserts 1 after one thumb and 2 after two). Gates written before this change carry no `humanCount` and are left alone. To return to two-thumb behaviour, also run this for each feedback directory:
+Parts 1 to 4 need nothing more: `guessedThumbs` is a new field, and older versions ignore `project-origins.json` and the `evidenceFile` entry in `gate-state.json`.
+
+One thing does not revert by itself. Learned gates written with `hardDeny: true` from a single thumbs-down stay in `auto-promoted-gates.json` and keep blocking. To tell them apart, this change also stores `humanCount` on every gate it writes with `hardDeny` (`buildGateRule`, the warn-to-block upgrade, and a refresh on every later pass in `scripts/auto-promote-gates.js`; `tests/thumbs-down-loop-e2e.test.js` asserts 1 after one thumb and 2 after two). Gates written before this change carry no `humanCount` and are left alone. To return to two-thumb behaviour, also run this for each feedback directory (list them with `node -e "console.log(require('thumbgate/scripts/feedback-store-registry').listStores().join('\n'))"`, which skips excluded stores, plus `~/.thumbgate` itself; hosted tenants have their own directories):
 
 ```
 node -e "const f=process.argv[1],fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));for(const g of j.gates||[])if(g.hardDeny&&g.humanCount===1){delete g.hardDeny;g.action='warn';}fs.writeFileSync(f,JSON.stringify(j,null,2))" <dir>/auto-promoted-gates.json
 ```
 
-Alternatively, run `thumbgate unblock <gate>` for each such gate.
+Alternatively, run `thumbgate unblock <gate>` for each such gate. A gate that got `hardDeny` on top of an existing agent-earned block also has `humanCount` 1, so the script sets it to `warn`; the older code's warn-to-block check then upgrades it back to `block` without `hardDeny`, which is the pre-change behaviour.
