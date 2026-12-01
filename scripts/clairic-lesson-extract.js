@@ -12,6 +12,8 @@
 // p_null <= 0.1, and it has a command key. Kept commands are cached per store in clairic-extractions.json;
 // lesson-to-check reads that cache synchronously, so no hook ever waits on the network. A kept command
 // still has to pass the 30-day backtest before its check can block, so a wrong extraction can only warn.
+// A command Clairic found but was not sure of is cached with needsReview and listed for a person instead of
+// being used (Sanity's extraction-model guidance: automate the confident fields, route the rest to a human).
 //
 // Off unless configured (feedback text never leaves the machine by default):
 //   THUMBGATE_CLAIRIC_URL + THUMBGATE_CLAIRIC_TOKEN   ThumbGate's hosted Worker (workers/clairic-extract)
@@ -86,8 +88,9 @@ function acceptCommand(answer, prose) {
   if (!answer || typeof answer.value !== 'string' || !answer.value.trim()) return { command: null, reason: 'no command in the feedback' };
   const confidence = Number(answer.confidence);
   const pNull = Number(answer.p_null);
-  if (!(confidence >= MIN_CONFIDENCE)) return { command: null, reason: `confidence ${confidence} below ${MIN_CONFIDENCE}` };
-  if (Number.isFinite(pNull) && pNull > MAX_P_NULL) return { command: null, reason: `p_null ${pNull} above ${MAX_P_NULL}` };
+  // Not confident enough to automate, but Clairic did find something: a person decides (needsReview).
+  if (!(confidence >= MIN_CONFIDENCE)) return { command: null, needsReview: true, reason: `confidence ${confidence} below ${MIN_CONFIDENCE}` };
+  if (Number.isFinite(pNull) && pNull > MAX_P_NULL) return { command: null, needsReview: true, reason: `p_null ${pNull} above ${MAX_P_NULL}` };
   const span = Array.isArray(answer.span) ? answer.span : null;
   if (!span || prose.slice(span[0], span[1]) !== answer.value) return { command: null, reason: 'value is not at its span in the feedback' };
   const command = answer.value.trim().replace(/^`+|`+$/g, '').trim();
@@ -146,7 +149,7 @@ function valueOf(answer) {
  */
 async function runClairicExtract({ env = process.env, stores, fetchImpl = globalThis.fetch, limit = 50, now = Date.now() } = {}) {
   const config = clairicConfig(env);
-  const summary = { enabled: Boolean(config), mode: config ? config.mode : null, candidates: 0, called: 0, kept: 0, skipped: 0, errors: [], kept_commands: [] };
+  const summary = { enabled: Boolean(config), mode: config ? config.mode : null, candidates: 0, called: 0, kept: 0, skipped: 0, review: [], errors: [], kept_commands: [] };
   if (!config) return summary;
   const dirs = stores || sc.listStores({ env });
   const downs = sc.loadThumbs(dirs).filter((t) => t.sig === 'down' && !sc.recordedCommand(t));
@@ -173,6 +176,7 @@ async function runClairicExtract({ env = process.env, stores, fetchImpl = global
       at: new Date(now).toISOString(),
       model: out.model || config.model || DEFAULT_MODEL,
       command: verdict.command,
+      needsReview: Boolean(verdict.needsReview),
       reason: verdict.reason,
       mistake: valueOf(answers.mistake),
       rule: valueOf(answers.rule),
@@ -185,6 +189,7 @@ async function runClairicExtract({ env = process.env, stores, fetchImpl = global
       summary.kept_commands.push({ id: down.id, command: verdict.command.slice(0, 120) });
     } else {
       summary.skipped += 1;
+      if (verdict.needsReview) summary.review.push({ id: down.id, value: String(answers.command.value).slice(0, 120), reason: verdict.reason });
     }
   }
   for (const [dir, data] of caches) saveCache(dir, data);
@@ -204,6 +209,7 @@ async function main(argv = process.argv.slice(2)) {
     process.stdout.write(`Clairic (${extract.mode}): ${extract.candidates} prose thumbs-downs, ${extract.called} read, ${extract.kept} commands kept, ${extract.skipped} without a usable command.\n`);
     for (const k of extract.kept_commands) process.stdout.write(`  ${k.id}: ${k.command}\n`);
     if (checks) process.stdout.write(`lesson-to-check: ${checks.drafted} new checks drafted (they warn until their backtest earns a block).\n`);
+    for (const r of extract.review) process.stdout.write(`  needs review ${r.id}: "${r.value}" (${r.reason}); confirm with thumbgate feedback if it is the command\n`);
     for (const e of extract.errors) process.stdout.write(`  stopped: ${e}\n`);
   }
   return report;

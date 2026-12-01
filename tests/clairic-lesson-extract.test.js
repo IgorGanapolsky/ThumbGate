@@ -39,6 +39,8 @@ test('a command is kept only when it is at its span, confident, and specific', (
   const prose = 'You ran git push --force origin main again after I said never.';
   assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main'), prose).command, 'git push --force origin main');
   assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main', { confidence: 0.6 }), prose).command, null);
+  assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main', { confidence: 0.6 }), prose).needsReview, true, 'unsure answers go to a person');
+  assert.equal(cx.acceptCommand({ value: null, p_null: 1 }, prose).needsReview, undefined, 'nothing found is not a review item');
   assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main', { p_null: 0.4 }), prose).command, null);
   assert.equal(cx.acceptCommand({ ...answerFor(prose, 'git push --force origin main'), span: [0, 5] }, prose).command, null, 'value must be the text at its span');
   assert.equal(cx.acceptCommand({ type: 'text', value: 'rm -rf /', confidence: 1, p_null: 0, span: [0, 8] }, prose).command, null, 'a value not in the feedback is never kept');
