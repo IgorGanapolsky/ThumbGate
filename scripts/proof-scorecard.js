@@ -537,6 +537,25 @@ function liveFeedbackStats() {
 
 // ---------------------------------------------------------------- bar 9: warn noise
 
+/** Warning lines the agent actually saw, per session, from the hook's own log (after the warn budget). */
+function computeShownWarnings({ env = process.env, since }) {
+  const perSession = new Map();
+  for (const row of readJsonl(path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG))) {
+    if (!row.session || (ts(row) || 0) < since) continue;
+    perSession.set(row.session, (perSession.get(row.session) || 0) + (Number(row.warns) || 0));
+  }
+  if (!perSession.size) return null;
+  const counts = [...perSession.values()];
+  return {
+    source: 'hook-timing.jsonl (shown to the agent)',
+    sessions: counts.length,
+    warnings: counts.reduce((a, b) => a + b, 0),
+    medianPerSession: percentile(counts, 50),
+    p90PerSession: percentile(counts, 90),
+    topGates: [],
+  };
+}
+
 function computeWarnNoise(audit) {
   const perSession = new Map();
   const byGate = new Map();
@@ -601,7 +620,7 @@ function judge(key, m) {
       return { met: m.length === 0, measured: true, reading: m.length ? m.join('; ') : 'trend fields agree' };
     case 'warnNoise':
       if (!m.sessions) return { met: false, measured: false, reading: 'No sessions in the audit trail' };
-      return { met: m.medianPerSession < 10, measured: true, reading: `median ${m.medianPerSession} warnings/session (p90 ${m.p90PerSession}) over ${m.sessions} sessions` };
+      return { met: m.medianPerSession < 10, measured: true, reading: `median ${m.medianPerSession} warnings/session (p90 ${m.p90PerSession}) over ${m.sessions} sessions${m.source ? `, from ${m.source}` : ''}` };
     default:
       return { met: false, measured: false, reading: '' };
   }
@@ -625,7 +644,7 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
     approval: computeApproval(thumbs, now),
     hookTime: computeHookTime({ env, audit: audit30, since }),
     contradictions: findTrendContradictions(feedbackStats === undefined ? liveFeedbackStats() : feedbackStats),
-    warnNoise: computeWarnNoise(audit30),
+    warnNoise: computeShownWarnings({ env, since }) || { ...computeWarnNoise(audit30), source: 'audit-trail (every fire, before the warn budget)' },
   };
   const bars = BARS.map((b) => {
     const verdict = judge(b.key, metrics[b.key]);
@@ -697,12 +716,14 @@ function formatScorecard(card, previous = null) {
 // ---------------------------------------------------------------- hook timing writer
 
 /** Append one PreToolUse timing row; keeps the file under ~1 MB. Never throws. */
-function recordHookTiming({ ms, tool, decision, env = process.env } = {}) {
+function recordHookTiming({ ms, tool, decision, session = null, warns = 0, env = process.env } = {}) {
   if (!Number.isFinite(ms) || env.THUMBGATE_HOOK_TIMING === '0') return;
   try {
     const file = path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ms: Math.round(ms), tool: tool || null, decision: decision || null })}\n`);
+    // session is hashed: the log needs to group calls, not to name the session.
+    const sid = session ? require('node:crypto').createHash('sha256').update(String(session)).digest('hex').slice(0, 12) : null;
+    fs.appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ms: Math.round(ms), tool: tool || null, decision: decision || null, session: sid, warns: Number(warns) || 0 })}\n`);
     if (Math.random() < 0.01) {
       const { size } = fs.statSync(file);
       if (size > 1024 * 1024) {
@@ -728,6 +749,6 @@ module.exports = {
   BARS, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
   listStores, loadThumbs, loadAudit, loadTranscriptCommands, recordedCommand, commandKey, commandMatchesKey,
   computeRepeatRate, computeLessonChecks, loadGatePatterns, computeFalseBlocks, computeGolden, computeCounter,
-  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, judge, buildScorecard,
+  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,
   formatScorecard, recordHistory, lastWeek, headline, recordHookTiming, percentile, main,
 };

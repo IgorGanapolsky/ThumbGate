@@ -70,7 +70,9 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const output = withWarnings(await gatesEngine.runAsync(input), warnings);
   // Opt-in (`thumbgate auto-approve on`): a call you gave a thumbs-up skips the permission prompt.
   // Only ever upgrades a call every check above already let through.
-  return require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
+  const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
+  // Each gate warns once per session, at most a handful of warnings per session (scripts/warn-budget.js).
+  return require('./warn-budget').applyWarnBudget(approved, { sessionId: input.session_id || input.sessionId, env }).output;
 }
 
 module.exports = { evaluateGateCheck };

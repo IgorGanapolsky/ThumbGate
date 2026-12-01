@@ -3549,6 +3549,8 @@ async function gateCheck() {
       const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
         ms: performance.now(), tool: input.tool_name || null, decision: decision ? decision[1] : 'allow',
+        session: input.session_id || null,
+        warns: require(path.join(PKG_ROOT, 'scripts', 'warn-budget')).countWarnLines(output),
       });
     } catch (_) { /* timing never breaks the hook */ }
   } catch (err) {
