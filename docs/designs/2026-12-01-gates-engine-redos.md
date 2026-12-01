@@ -83,3 +83,17 @@ The helpers live outside `gates-engine.js` so they can be tested on their own ag
 5. Verify: the new test, the gate suites under Risks and the three bundle tests pass.
 6. After merge, dispatch `codeql.yml`, then `security-alerts-report.yml`, and confirm the listed alerts are closed.
 7. Rollback: `git revert` the merge commit; nothing else to undo.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 0e721fa998c1019a8979f5cd71861ad375e2cfc4269b22f9a8104367a02da2c8
+author_run: session_01XTbxEWJGNspSBuRW6aYGmd
+stamped_at: 2026-12-01T21:06:20Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-01-gates-engine-redos/comprehension.md
+report_sha256 comprehension: 47758616051423e1cf0771ed7930d14308e0daff2bc30376a1f0c4a255598675
+review adversarial: docs/designs/reviews/2026-12-01-gates-engine-redos/adversarial.md
+report_sha256 adversarial: a777c476f97c7684d557c1129eff8565fcafdde02ef09bdbebae70da395490d9
+review readiness: docs/designs/reviews/2026-12-01-gates-engine-redos/readiness.md
+report_sha256 readiness: 3553df1f0e1cccba5dfe75526145a3798347e7f2a95242094f99cc96b2e52c4e
+-->
