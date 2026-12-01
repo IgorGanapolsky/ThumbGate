@@ -504,10 +504,8 @@ test('human-only dashboard includes human feedback since a review and excludes a
   writeDashboardReviewState(tmpDir, { reviewedAt: '2026-11-13T10:00:00.000Z' });
   writeFeedbackLog([
     { id: 'before', signal: 'positive', reviewOrigin: 'human', timestamp: '2026-11-13T09:00:00.000Z' },
-    { id: 'after', signal: 'negative', reviewOrigin: 'human', tags: ['unknown'], context: '[unknown] Human regression', timestamp: '2026-11-13T11:00:00.000Z' },
+    { id: 'after', signal: 'negative', reviewOrigin: 'human', tags: ['auto-hook', 'unknown'], context: '[unknown] Human regression', timestamp: '2026-11-13T11:00:00.000Z' },
     { id: 'auto', signal: 'positive', reviewOrigin: 'automated', timestamp: '2026-11-13T12:00:00.000Z' },
-    // Guessed from prompt history: stored as human, never typed as a thumb, so it is not the person's approval.
-    { id: 'guess', signal: 'positive', reviewOrigin: 'human', tags: ['claude-history-sync', 'auto-capture-fallback'], timestamp: '2026-11-13T12:30:00.000Z' },
   ]);
 
   const data = generateDashboard(tmpDir, { humanOnly: true });

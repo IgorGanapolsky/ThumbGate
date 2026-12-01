@@ -21,7 +21,7 @@ function autoGateLimit(options = {}) {
 // escalation still requires 3 captures (BLOCK_THRESHOLD) so noise doesn't auto-hard-block.
 const WARN_THRESHOLD = 1;
 const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
-const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run. Was 2 (AGENT-3667). Why: docs/decisions/2026-12-01-one-thumb-blocks.md.
+const HUMAN_BLOCK_THRESHOLD = 2; // AGENT-3667: two thumbs-downs from a person on one command hard-block it
 const WINDOW_DAYS = 30;
 
 // Default TTL on auto-promoted gates. Reddit reviewer @MomSausageandPeppers
@@ -483,9 +483,7 @@ function groupNegativeFeedback(entries, windowDays) {
       };
     }
     groups[key].count++;
-    // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
-    // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
+    if (String(entry.reviewOrigin || '').toLowerCase() === 'human') groups[key].humanCount++;
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -637,7 +635,7 @@ function buildGateRule(group, actionOverride) {
   // Tests and callers may pass partial groups; never crash on missing fields.
   const g = group && typeof group === 'object' ? group : {};
   if (checkableCondition(g)) return buildConditionRule(g);
-  // One typed thumbs-down from a person on the same command is enough; agent-written entries still need three.
+  // Two thumbs-downs from a person on the same command are enough; agent-written entries still need three.
   const blocks = g.count >= BLOCK_THRESHOLD || Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD;
   const action = actionOverride || (g.count === 'MANUAL' ? g.manualAction || 'block' : (blocks ? 'block' : 'warn'));
   const severity = action === 'block' ? 'critical' : action === 'approve' ? 'high' : 'medium';
@@ -684,9 +682,8 @@ function buildGateRule(group, actionOverride) {
     expiresAt,
     lastFiredAt: null,
     source: g.source || 'auto-promote',
-    // A typed thumbs-down from the person on one command is their own "never again": deny it, not just warn.
-    // humanCount is kept on the gate so a rollback can tell one-thumb gates from two-thumb ones.
-    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(g.humanCount) } : {}),
+    // Two thumbs-downs from a person on one command is the person's own "never again": deny it, not just warn.
+    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true } : {}),
     ...(surfacePattern && !fromExecutable ? { surfaceDerived: true } : {}),
     // Escaped text of a recorded tool call: matchable by construction, so never quarantined as prose.
     ...(g.fromToolCall && fromExecutable ? { fromToolCall: true } : {}),
@@ -906,21 +903,13 @@ function promote(feedbackLogPath, options) {
             severity: 'critical',
             occurrences: group.count,
             upgradedAt: new Date().toISOString(),
-            ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(group.humanCount) } : {}),
+            ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true } : {}),
           };
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
         }
       }
       // Update occurrence count even if no action change
       data.gates[existingIdx].occurrences = group.count;
-      // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
-      if (data.gates[existingIdx].action === 'block' && !data.gates[existingIdx].hardDeny && !heldBySelfTune
-        && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
-        data.gates[existingIdx].hardDeny = true;
-        promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
-      }
-      // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
-      if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);
       data.gates[existingIdx].incidentContexts = keepIncidentContexts(incidentContexts);
       // The deny text quotes the count; keep it in step so a block does not say "1 occurrences".
       if (String(data.gates[existingIdx].message || '').startsWith('Auto-promoted ')) {

@@ -249,11 +249,8 @@ function normalizeDashboardFeedback(entries) {
 }
 
 function selectDashboardFeedback(entries, humanOnly) {
-  // A person's thumbs only: rows guessed from prompt history (auto-capture-fallback) are stored as human but were
-  // never typed as a thumb, so they stay out of the approval rate.
-  const { isCountedHumanFeedback } = require('./human-feedback');
   return humanOnly
-    ? entries.filter((entry) => entry.reviewOrigin === 'human' && ['positive', 'negative'].includes(entry.signal) && isCountedHumanFeedback(entry))
+    ? entries.filter((entry) => entry.reviewOrigin === 'human' && ['positive', 'negative'].includes(entry.signal))
     : entries;
 }
 
@@ -2185,9 +2182,7 @@ function collectLegacyFeedbackEntries(feedbackDir) {
   const projectsDir = path.join(feedbackDir, 'projects');
   if (fs.existsSync(projectsDir)) {
     try {
-      const { isExcludedStore } = require('./feedback-store-registry');
       for (const project of fs.readdirSync(projectsDir)) {
-        if (isExcludedStore(path.join(projectsDir, project))) continue;
         mergeFrom(path.join(projectsDir, project, 'feedback-log.jsonl'));
       }
     } catch {  }
@@ -2223,13 +2218,10 @@ function generateDashboard(feedbackDir, options = {}) {
   if (options.projectKey != null) return require('./project-dashboard').generateProjectDashboard(feedbackDir, options);
   const analyticsWindow = resolveAnalyticsWindow(options.analyticsWindow || options);
   const diagnosticLogPath = path.join(feedbackDir, 'diagnostic-log.jsonl');
-  // Rows the shared store keeps for a project in an excluded folder are not shown (scripts/feedback-store-registry.js).
-  const skipKey = require('./feedback-store-registry').projectKeyFilter();
-  const keep = (row) => !(row && row.projectKey && skipKey(row.projectKey));
-  const entries = selectDashboardFeedback(collectAllFeedbackEntries(feedbackDir), options.humanOnly).filter(keep);
-  const diagnosticEntries = readJSONL(diagnosticLogPath).filter(keep);
-  const memoryEntries = readJSONL(path.join(feedbackDir, 'memory-log.jsonl')).filter(keep);
-  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME)).filter(keep);
+  const entries = selectDashboardFeedback(collectAllFeedbackEntries(feedbackDir), options.humanOnly);
+  const diagnosticEntries = readJSONL(diagnosticLogPath);
+  const memoryEntries = readJSONL(path.join(feedbackDir, 'memory-log.jsonl'));
+  const auditEntries = readJSONL(path.join(feedbackDir, AUDIT_LOG_FILENAME));
   const reviewBaseline = options.reviewBaseline === undefined
     ? readDashboardReviewState(feedbackDir)
     : options.reviewBaseline;

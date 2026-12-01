@@ -285,9 +285,6 @@ function projectForCapture(input = {}, options = {}) {
   })();
   const descriptor = resolveLocalProject(dir, options);
   if ((input.projectKey && input.projectKey !== descriptor.projectKey) || (remote && remote.projectKey !== descriptor.projectKey)) throw invalid('Project key does not match execution directory');
-  // Always record where this key lives (the identity cache is capped and skipped under git includeIf), so a folder
-  // the owner excludes can be found in shared stores (scripts/feedback-store-registry.js).
-  try { require('./feedback-store-registry').recordProjectOrigin(descriptor.projectKey, dir, options.env || process.env); } catch { /* optional */ }
   return descriptor;
 }
 // What `thumbgate dashboard --open` puts in the URL. A folder with no git remote (a scratch or Trash folder, the home folder)

@@ -1550,7 +1550,7 @@ async function callToolInner(name, args) {
         gateName,
         args.evidence || '',
         args.structuredReasoning || null,
-        { ...require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)), cwd: resolveWorkspaceCwd(args.cwd), source: 'mcp', actor: args.actor || 'agent' },
+        { ...require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)), source: 'mcp', actor: args.actor || 'agent' },
       );
       const result = { satisfied: true, gate: gateName, ...entry };
       if (args.lessonId || args.lessonKey || args.appliedLessons) {

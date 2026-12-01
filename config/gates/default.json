@@ -209,20 +209,6 @@
       ]
     },
     {
-      "id": "outbound-message-as-user",
-      "layer": "Execution",
-      "pattern": "(?i)(?:^(?=[\\s\\S]*(?:-X\\s*['\"]?POST|--request[\\s=]*['\"]?POST|--method[\\s=]*['\"]?POST|-Method\\s+['\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|(?:^|\\s)-[dF](?:\\s|['\"@{])|\\.post\\s*\\(|['\"]POST['\"]|\\bPOST\\b|method\\s*[:=]\\s*['\"]post|\\bNew-Mg\\w*ChatMessage\\b|\\bmgc\\s+(?:chats|teams)\\b|\\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b))(?:(?=[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\"']*/(?:chats|channels)/[^\\s\"']*/(?:messages|replies)\\b|\\bNew-Mg\\w*ChatMessage\\b|\\bmgc\\s+(?:chats|teams)\\b[\\s\\S]*\\bmessages?\\s+create\\b)|(?=[\\s\\S]*graph\\.microsoft\\.com/[^\\s\"']*\\$batch)(?=[\\s\\S]*/(?:chats|channels)/[^\\s\"']*/messages\\b))|(?=[\\s\\S]*(?:slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b|\\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\\b|\\bchat\\.(?:postMessage|scheduleMessage|postEphemeral)\\s*\\())(?=[\\s\\S]*(?:xox[pc]-|SLACK_USER_TOKEN|as_user['\"]?\\s*[:=]\\s*['\"]?true)))|^mcp__[^\\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\\s]*?__[\\w-]*?(?:send|post|schedule|reply)[\\w-]*?(?:message|chat|reply)s?\\b)",
-      "action": "block",
-      "unless": "outbound_send_evidence",
-      "unlessEvidenceFile": true,
-      "message": "This posts a chat message as a person (their own Teams or Slack account). It is refused until the claims in it have proof: write the proof to a file, then satisfy `outbound_send_evidence` with that file's path as evidence (the satisfy_gate tool, or `npx thumbgate satisfy --gate outbound_send_evidence --evidence <absolute path>`) and send within 5 minutes. The file is fingerprinted when you satisfy, so it must not change before the send. Free text or a missing file does not count, and `thumbgate unblock` cannot lift this gate.",
-      "severity": "critical",
-      "compliance": [
-        "SOC2-CC6.1",
-        "CWE-285"
-      ]
-    },
-    {
       "id": "outbound-chat-send",
       "layer": "Execution",
       "pattern": "(?:^(?=[\\s\\S]*(?:-X\\s*['\\\"]?POST|--request\\s+['\\\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|\\s-d\\s|\\s-F\\s|\\.post\\s*\\(|['\\\"]POST['\\\"]|\\bPOST\\b))[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\\\"']*/(?:chats|channels)/[^\\s\\\"']*/(?:messages|replies)\\b|\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral)\\b|discord(?:app)?\\.com/api/webhooks/|api\\.telegram\\.org/bot[^\\s\\\"'/]*/send(?:Message|Document|Photo)\\b)|(?:\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|discord(?:app)?\\.com/api/webhooks/))",

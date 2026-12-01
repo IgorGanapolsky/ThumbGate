@@ -1009,12 +1009,8 @@ describe('bin/cli.js', () => {
 
     assert.equal(result.status, 0, `statusline-render failed:\n${result.stderr}`);
     const cache = JSON.parse(fs.readFileSync(path.join(feedbackDir, 'statusline_cache.json'), 'utf8'));
-    // The missed thumbs-down is synced into the log, but a row read back from prompt history is a guess, not a typed
-    // thumb, so the counts leave it out (real thumbs only, 1 Dec 2026; docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md).
-    const synced = fs.readFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), 'utf8');
-    assert.match(synced, /claude-history-sync/, 'the missed thumb is synced into the log');
     assert.equal(cache.thumbs_up, '1');
-    assert.equal(cache.thumbs_down, '0');
+    assert.equal(cache.thumbs_down, '1');
 
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(homeDir, { recursive: true, force: true });
@@ -1052,10 +1048,8 @@ describe('bin/cli.js', () => {
 
     assert.equal(result.status, 0, `session-start failed:\n${result.stderr}`);
     const cache = JSON.parse(fs.readFileSync(path.join(feedbackDir, 'statusline_cache.json'), 'utf8'));
-    // Synced into the log and the cache refreshed, but a history-synced row is a guess and is not counted (real thumbs only).
-    assert.match(fs.readFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), 'utf8'), /claude-history-sync/);
-    assert.equal(cache.thumbs_up, '0');
-    assert.equal(cache.total_feedback, '0');
+    assert.equal(cache.thumbs_up, '1');
+    assert.equal(cache.total_feedback, '1');
 
     fs.rmSync(projectDir, { recursive: true, force: true });
     fs.rmSync(homeDir, { recursive: true, force: true });

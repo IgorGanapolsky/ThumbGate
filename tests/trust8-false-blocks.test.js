@@ -138,13 +138,6 @@ test('real destructive commands stay blocked and a duplicate chat post warns, an
     assert.ok(out.reason.length > 20, 'says what was stopped');
   }
   const post = (text) => preTool(id, 'mcp__teams__send_chat_message', { chat_id: 'chat-a', text });
-  // A send as the person needs an evidence file first (outbound-message-as-user, 1 Dec 2026).
-  const unproven = post('First update.');
-  assert.equal(unproven.decision, 'deny', 'a send as the person with no evidence file is refused');
-  assert.match(unproven.reason, /outbound-message-as-user/);
-  const proof = path.join(project, 'claim-evidence.md');
-  fs.writeFileSync(proof, 'The build passed: https://example.test/run/1\n');
-  spawnSync(process.execPath, [path.join(PKG, 'scripts', 'gate-satisfy.js'), '--gate', 'outbound_send_evidence', '--evidence', proof], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   const first = post('First update.');
   assert.equal(first.decision, 'allow', first.reason);
   // Chat send rules warn by default (not on the default hard-block list).

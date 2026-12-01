@@ -27,15 +27,6 @@ function normalizeSignal(entry) {
 // The agent records a thumb within seconds of the message that carried it.
 const CORROBORATION_MS = 90 * 1000;
 
-// What the person said went wrong. The rated request and reply are left out: a lesson is injected because it shares
-// words with the request, and the reply answers that request, so either would make every thumbs-down on a turn that
-// had a lesson look like a repeat (round 2 review, M3). A bare thumbs-down with no words can only match by tag.
-function downText(row) {
-  const said = [row.whatWentWrong, row.whatToChange].filter((t) => typeof t === 'string' && t);
-  if (!said.length && typeof row.context === 'string' && !/^Thumbs-(?:down|up) on the reply to "/.test(row.context)) said.push(row.context);
-  return said.join(' ');
-}
-
 function rowTime(row) {
   const at = Date.parse(row.timestamp || row.createdAt || '');
   return Number.isFinite(at) ? at : null;
@@ -208,11 +199,7 @@ function collectHumanRows(options = {}) {
     }
     counted.push(row);
   }
-  // The agent's own record of a mistake the person called out (store-mistake) is not a thumb, so it never counts in
-  // the bar; but it is evidence that the same mistake came back, so the repeat-miss metric reads it too.
-  const recordedMistakes = mineRows.map(({ row }) => row)
-    .filter((row) => normalizeSignal(row) === 'down' && row.actionType === 'store-mistake' && !counted.includes(row));
-  return { rows: counted, recordedMistakes, projectKey, projectName, projectDir, excluded, excludedRows, injectionDirs: [...ownDirs] };
+  return { rows: counted, projectKey, projectName, projectDir, excluded, excludedRows, injectionDirs: [...ownDirs] };
 }
 
 // Every person-given thumb on this machine, whatever project it was given in: every registered store plus
@@ -223,9 +210,6 @@ function computeAllProjectsCounts(options = {}) {
   const globalDir = path.resolve(getHomeDir({ env }), '.thumbgate');
   const dirs = new Set([globalDir, ...registry.listStores(env).map((s) => s.dir)]);
   for (const extra of options.extraDirs || []) dirs.add(path.resolve(extra));
-  // Never read a folder the owner excluded, nor rows a shared store keeps for a project inside one.
-  for (const dir of [...dirs]) if (registry.isExcludedStore(dir, env)) dirs.delete(dir);
-  const skipKey = registry.projectKeyFilter(env);
   const notCounted = readNotCounted([...dirs].filter((d) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } }));
   const seen = new Set();
   let up = 0;
@@ -234,7 +218,6 @@ function computeAllProjectsCounts(options = {}) {
   for (const dir of dirs) {
     let rows;
     try { rows = readProjectRows(dir, 'feedback-log.jsonl', {}); } catch { continue; }
-    rows = rows.filter((row) => !(row && row.projectKey && skipKey(row.projectKey)));
     if (!rows.length) continue;
     stores += 1;
     const scraped = { up: [], down: [] };
@@ -261,7 +244,7 @@ function computeAllProjectsCounts(options = {}) {
 }
 
 function computeHumanCounts(options = {}) {
-  const { rows, recordedMistakes = [], projectName, projectDir, excluded, injectionDirs } = collectHumanRows(options);
+  const { rows, projectName, projectDir, excluded, injectionDirs } = collectHumanRows(options);
   const registry = require('./feedback-store-registry');
   for (const dir of injectionDirs) registry.registerStore(dir, options.env || process.env);
   let allProjects = null;
@@ -276,15 +259,9 @@ function computeHumanCounts(options = {}) {
     if (signal === 'down') {
       down += 1;
       const at = rowTime(row);
-      if (at !== null) downs.push({ at, tags: row.tags, text: downText(row) });
+      if (at !== null) downs.push({ at, tags: row.tags });
       if (at !== null && (!latestDown || at > latestDown.at)) latestDown = { at, row };
     }
-  }
-  // The agent's record of the same thumb seconds later is that thumb again, not a second repeat.
-  for (const row of recordedMistakes) {
-    const at = rowTime(row);
-    if (at === null || downs.some((d) => Math.abs(d.at - at) <= CORROBORATION_MS)) continue;
-    downs.push({ at, tags: row.tags, text: downText(row) });
   }
   const lessonEffect = computeLessonEffect(readInjections(injectionDirs), downs);
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.

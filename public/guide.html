@@ -284,7 +284,7 @@ npx thumbgate init --agent gemini</code></pre>
 npx thumbgate doctor    # look for: Overall: READY</code></pre>
 <p>Pick one command your agent has run when it should not have.</p>
 <h3>Day 2: gate it and trigger it once</h3>
-<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: the agent gets a warning with your reason before it runs, because the command is now <a href="#holds">held</a>. Say "go ahead" to release the hold. The thumbs-down also makes a learned rule that refuses the next run of that command, even after the hold is released (<code>thumbgate unblock &lt;gate&gt;</code> turns it into a timed, logged warning). To have holds refuse the command instead of warning, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
+<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: the agent gets a warning with your reason before it runs, because the command is now <a href="#holds">held</a>. Say "go ahead" to release the hold. A second thumbs-down on the same command makes it a learned rule that warns every time. To have holds and learned rules refuse the command instead, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
 <h3>Days 3 to 7: count real blocks and false blocks</h3>
 <pre><code>npx thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
 npx thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>

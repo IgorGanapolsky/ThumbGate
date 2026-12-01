@@ -51,10 +51,6 @@ test('gate-check surfaces the Teams warning and does not deny', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-teams-'));
   const env = { ...process.env, HOME: home };
   delete env.THUMBGATE_STRICT_ENFORCEMENT;
-  // A send as the person needs an evidence file first (outbound-message-as-user, 1 Dec 2026).
-  const proof = path.join(home, 'claim-evidence.md');
-  fs.writeFileSync(proof, 'Deploy run: https://example.test/run/1\n');
-  execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'gate-satisfy.js'), '--gate', 'outbound_send_evidence', '--evidence', proof], { cwd: home, env, encoding: 'utf8' });
   const out = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], {
     cwd: home,
     input: JSON.stringify({ tool_name: 'mcp__ms365__send-chat-message', tool_input: { chatId: '19:abc', body: { content: 'Deploy is done' } }, hook_event_name: 'PreToolUse', cwd: home }),

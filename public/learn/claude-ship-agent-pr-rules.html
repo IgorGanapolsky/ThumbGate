@@ -107,7 +107,7 @@
   <h2>How ThumbGate enforces them</h2>
   <ul>
     <li><strong>Three strikes.</strong> <code>scripts/three-strikes-gate.js</code> records each Bash result. After the same command fails three times in a row within 30 minutes, the fourth identical try is denied with the recent errors and a prompt to change the approach or report the attempts. A narrower command, such as only the failing test, is still allowed. Read-only probes like <code>grep</code> never count.</li>
-    <li><strong>Warn before block.</strong> A thumbs-down becomes a rule that warns on the first capture and blocks at three repeats, or at one thumbs-down from a person on the command it rated. That is observe-then-enforce at the level of a single rule.</li>
+    <li><strong>Warn before block.</strong> A thumbs-down becomes a rule that warns on the first capture and blocks at three repeats, or at two thumbs-downs from a person on the same command. That is observe-then-enforce at the level of a single rule.</li>
     <li><strong>Proof before claim.</strong> The anti-claim gates deny "done", "deployed" or "verified" when nothing in the current turn proves it, the same contract as a verify skill's last line.</li>
     <li><strong>Rule files stay with a person.</strong> On our own repository, changes to the ship policy, hooks and workflows are labelled for the owner and never auto-merge.</li>
   </ul>

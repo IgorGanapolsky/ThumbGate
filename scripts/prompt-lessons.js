@@ -139,9 +139,6 @@ function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surf
     promptHash,
     lessonId: String(lesson.id || ''),
     tags: lessonTags(lesson),
-    // A few of the lesson's own words, so a later thumbs-down about the same thing counts as a repeat even when
-    // neither carries a specific tag (lesson-effect.js).
-    terms: (() => { try { return promptTerms(lessonText(lesson)).slice(0, 16); } catch { return []; } })(),
   }));
   fs.appendFileSync(path.join(feedbackDir, INJECTION_LOG), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
   return rows;
