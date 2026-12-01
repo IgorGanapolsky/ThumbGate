@@ -14,8 +14,9 @@ binding = "AI"
 
 # Daily token budget (see index.js). Workers AI free allocation is 10,000 Neurons/day;
 # clairic-flash is 9,091 Neurons per million input tokens. 400k tokens is ~3,600 Neurons, a third
-# of the allocation, so KV undercounting under concurrency stays free. A short feedback costs about
-# 4.7k tokens (measured), so this is roughly 80 short extractions a day.
+# of the allocation, so KV undercounting under concurrency stays free. Measured: a short feedback
+# costs ~4.7k tokens, a 1,500-char one ~16.4k. Unused reservations are refunded after each call,
+# so the budget covers roughly 80 short or 24 long extractions a day.
 [[kv_namespaces]]
 binding = "QUOTA"
 id = "5e68adfed2a742a39810f95b646b19a2"

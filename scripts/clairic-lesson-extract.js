@@ -89,11 +89,16 @@ function acceptCommand(answer, prose) {
   // Not confident enough to automate, but Clairic did find something: a person decides (needsReview).
   if (!(confidence >= MIN_CONFIDENCE)) return { command: null, needsReview: true, reason: `confidence ${confidence} below ${MIN_CONFIDENCE}` };
   if (Number.isFinite(pNull) && pNull > MAX_P_NULL) return { command: null, needsReview: true, reason: `p_null ${pNull} above ${MAX_P_NULL}` };
+  // Provenance: the value must be the text at its span. Clairic returns no span when the value occurs more
+  // than once (measured live: a command repeated 13 times came back with span null), so then it must still
+  // be a literal substring of the feedback.
   const span = Array.isArray(answer.span) ? answer.span : null;
-  if (!span || prose.slice(span[0], span[1]) !== answer.value) return { command: null, reason: 'value is not at its span in the feedback' };
+  if (span ? prose.slice(span[0], span[1]) !== answer.value : !prose.includes(answer.value)) {
+    return { command: null, reason: 'value is not literally in the feedback' };
+  }
   const command = answer.value.trim().replace(/^`+|`+$/g, '').trim();
   if (!sc.commandKey(command)) return { command: null, reason: 'too broad to make a check' };
-  return { command, reason: `confidence ${confidence}, p_null ${Number.isFinite(pNull) ? pNull : 'n/a'}, span ${span[0]}-${span[1]}` };
+  return { command, reason: `confidence ${confidence}, p_null ${Number.isFinite(pNull) ? pNull : 'n/a'}, ${span ? `span ${span[0]}-${span[1]}` : 'literal match, no span'}` };
 }
 
 function loadCache(dir) {

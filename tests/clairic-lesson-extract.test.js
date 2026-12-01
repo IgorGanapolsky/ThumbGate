@@ -45,6 +45,11 @@ test('a command is kept only when it is at its span, confident, and specific', (
   assert.equal(cx.acceptCommand({ ...answerFor(prose, 'git push --force origin main'), span: [0, 5] }, prose).command, null, 'value must be the text at its span');
   assert.equal(cx.acceptCommand({ type: 'text', value: 'rm -rf /', confidence: 1, p_null: 0, span: [0, 8] }, prose).command, null, 'a value not in the feedback is never kept');
   assert.equal(cx.acceptCommand({ value: null, p_null: 1 }, prose).command, null);
+  // Live: a value that occurs more than once comes back without a span; it is kept if it is literally there.
+  const twice = `${prose} ${prose}`;
+  const cmd = prose.slice(8, prose.indexOf(' again'));
+  assert.equal(cx.acceptCommand({ ...answerFor(twice, cmd), span: null }, twice).command, cmd);
+  assert.equal(cx.acceptCommand({ type: 'text', value: 'npm publish --access public', confidence: 1, p_null: 0, span: null }, twice).command, null);
 });
 
 test('prose thumbs-down -> Clairic -> cached command -> backtested lesson check', async () => {
@@ -146,7 +151,7 @@ test('the Worker needs its token, reserves a worst-case token estimate first, an
   const env = {
     EXTRACT_TOKEN: 'secret-token', MODEL: '@cf/cloudflare/clairic-flash', DAILY_TOKENS: String(estimateTokens('hello there') * 2),
     QUOTA: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } },
-    AI: { run: async () => { aiCalls += 1; return { answers: { command: { value: null } }, usage: { input_tokens: 10 } }; } },
+    AI: { run: async () => { aiCalls += 1; return { answers: { command: { value: null } }, usage: { input_tokens: estimateTokens('hello there') } }; } },
   };
   const req = (token, text = 'hello there') => new Request('https://w.dev/extract', {
     method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ text }),
@@ -161,7 +166,7 @@ test('the Worker needs its token, reserves a worst-case token estimate first, an
   assert.equal((await worker.fetch(new Request('https://w.dev/health'), env)).status, 200);
 });
 
-test('the Worker charges what the model reported when it is more than the reservation', async () => {
+test('the Worker settles each call to what the model reported', async () => {
   const worker = (await import('../workers/clairic-extract/index.js')).default;
   const { estimateTokens } = await import('../workers/clairic-extract/index.js');
   const store = new Map();
@@ -173,4 +178,7 @@ test('the Worker charges what the model reported when it is more than the reserv
   };
   const res = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
   assert.equal((await res.json()).quota.usedTokens, reserved + 500);
+  env.AI.run = async () => ({ answers: {}, usage: { input_tokens: 100 } });
+  const res2 = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
+  assert.equal((await res2.json()).quota.usedTokens, reserved + 600, 'the unused part of the reservation is refunded');
 });
