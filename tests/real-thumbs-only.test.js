@@ -31,3 +31,14 @@ test('human-only analysis leaves guessed thumbs out of the counts and the approv
     assert.equal(loose.totalPositive, 3, 'strictHuman: false keeps the old reviewOrigin-only count for callers that ask');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a thumbs-down guessed from prompt history never earns a person-level block', () => {
+  const { groupNegativeFeedback } = require('../scripts/auto-promote-gates');
+  const at = new Date().toISOString();
+  const base = { signal: 'negative', reviewOrigin: 'human', timestamp: at, context: 'ran node ./scripts/notify-all-customers.js --send', failedCommand: 'node ./scripts/notify-all-customers.js --send' };
+  const guessed = groupNegativeFeedback([{ ...base, id: 'g', tags: ['auto-capture-fallback'] }], 30);
+  const typed = groupNegativeFeedback([{ ...base, id: 't', tags: ['user-prompt-thumbs'] }], 30);
+  const sum = (groups) => Object.values(groups).reduce((n, g) => n + Number(g.humanCount || 0), 0);
+  assert.equal(sum(guessed), 0, 'a guess is not the person');
+  assert.equal(sum(typed), 1);
+});

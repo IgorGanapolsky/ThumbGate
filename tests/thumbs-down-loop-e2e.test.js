@@ -97,6 +97,7 @@ test('one thumbs-down on a command creates a block gate, and the next run of it 
     const blocking = gates(w).filter((g) => g.action === 'block');
     assert.equal(blocking.length, 1, `one thumbs-down writes one block gate: ${JSON.stringify(gates(w))}`);
     assert.equal(blocking[0].hardDeny, true);
+    assert.equal(blocking[0].humanCount, 1, "the gate records how many typed thumbs made it, so a rollback can find one-thumb gates");
 
     for (let run = 1; run <= 3; run += 1) {
       const next = preToolUse(w);

@@ -21,7 +21,7 @@ function autoGateLimit(options = {}) {
 // escalation still requires 3 captures (BLOCK_THRESHOLD) so noise doesn't auto-hard-block.
 const WARN_THRESHOLD = 1;
 const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
-const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run (bar 1, Igor 1 Dec 2026: 100/100). Was 2 (AGENT-3667).
+const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run. Was 2 (AGENT-3667). Why: docs/decisions/2026-12-01-one-thumb-blocks.md.
 const WINDOW_DAYS = 30;
 
 // Default TTL on auto-promoted gates. Reddit reviewer @MomSausageandPeppers
@@ -483,7 +483,9 @@ function groupNegativeFeedback(entries, windowDays) {
       };
     }
     groups[key].count++;
-    if (String(entry.reviewOrigin || '').toLowerCase() === 'human') groups[key].humanCount++;
+    // Only a thumb the person typed counts: rows guessed from prompt history are stored as "human" but never earn a
+    // person's block (with HUMAN_BLOCK_THRESHOLD = 1 one guess would otherwise hard-deny a command).
+    if (String(entry.reviewOrigin || '').toLowerCase() === 'human' && require('./human-feedback').isCountedHumanFeedback(entry)) groups[key].humanCount++;
     groups[key].entries.push(entry);
     if (!groups[key].latestTimestamp || (entry.timestamp && entry.timestamp > groups[key].latestTimestamp)) {
       groups[key].latestTimestamp = entry.timestamp || '';
@@ -682,8 +684,9 @@ function buildGateRule(group, actionOverride) {
     expiresAt,
     lastFiredAt: null,
     source: g.source || 'auto-promote',
-    // Two thumbs-downs from a person on one command is the person's own "never again": deny it, not just warn.
-    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true } : {}),
+    // A typed thumbs-down from the person on one command is their own "never again": deny it, not just warn.
+    // humanCount is kept on the gate so a rollback can tell one-thumb gates from two-thumb ones.
+    ...(action === 'block' && Number(g.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(g.humanCount) } : {}),
     ...(surfacePattern && !fromExecutable ? { surfaceDerived: true } : {}),
     // Escaped text of a recorded tool call: matchable by construction, so never quarantined as prose.
     ...(g.fromToolCall && fromExecutable ? { fromToolCall: true } : {}),
@@ -903,7 +906,7 @@ function promote(feedbackLogPath, options) {
             severity: 'critical',
             occurrences: group.count,
             upgradedAt: new Date().toISOString(),
-            ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true } : {}),
+            ...(Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD ? { hardDeny: true, humanCount: Number(group.humanCount) } : {}),
           };
           promotions.push({ type: 'upgrade', gateId, from: existing.action, to: 'block', occurrences: group.count });
         }

@@ -48,20 +48,31 @@ function textTerms(text) {
 // Shared words that make a later thumbs-down "the same mistake" when no specific tag links them (1 Dec 2026: the
 // self-review said 0 repeat misses per 100 after the agent lied to the same person twice; neither thumb had a tag).
 const MIN_SHARED_TERMS = 3;
+// A word match only links a thumbs-down to a lesson injected in the 7 days before it, and only to the nearest such
+// injection, so one thumbs-down on a common topic cannot mark every earlier injection as missed.
+const WORD_MATCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 // downs: [{ at: ms, tags: [...], text?: string }] — the person's thumbs-downs (and the agent's own records of them).
 function computeLessonEffect(injections, downs) {
   const total = injections.length;
-  let repeats = 0;
   const prepared = downs.map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
-  for (const injection of injections) {
-    const terms = Array.isArray(injection.terms) ? injection.terms : [];
-    if (injection.tags.length === 0 && terms.length === 0) continue;
-    const recurred = prepared.some((down) => down.at > injection.at && (
-      down.tags.some((tag) => injection.tags.includes(tag))
-      || terms.filter((t) => down.terms.has(t)).length >= MIN_SHARED_TERMS));
-    if (recurred) repeats += 1;
+  const repeated = new Set();
+  injections.forEach((injection, i) => {
+    if (injection.tags.length === 0) return;
+    if (prepared.some((down) => down.at > injection.at && down.tags.some((tag) => injection.tags.includes(tag)))) repeated.add(i);
+  });
+  for (const down of prepared) {
+    if (down.terms.size === 0) continue;
+    let nearest = -1;
+    injections.forEach((injection, i) => {
+      const terms = Array.isArray(injection.terms) ? injection.terms : [];
+      if (!(injection.at < down.at && down.at - injection.at <= WORD_MATCH_WINDOW_MS)) return;
+      if (terms.filter((t) => down.terms.has(t)).length < MIN_SHARED_TERMS) return;
+      if (nearest === -1 || injection.at > injections[nearest].at) nearest = i;
+    });
+    if (nearest !== -1) repeated.add(nearest);
   }
+  const repeats = repeated.size;
   return {
     injections: total,
     repeatMisses: repeats,

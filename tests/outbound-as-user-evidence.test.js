@@ -29,9 +29,10 @@ function world(t) {
   return { home, project, env };
 }
 
-function check(w, command) {
+function check(w, command, toolName = 'Bash') {
+  const toolInput = typeof command === 'string' ? { command } : command;
   const res = cp.spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: w.project, env: w.env, encoding: 'utf8', timeout: 90000,
-    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: w.project, tool_name: 'Bash', tool_input: { command } }) });
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's', cwd: w.project, tool_name: toolName, tool_input: toolInput }) });
   const out = String(res.stdout || '').trim();
   let v = {};
   try { v = JSON.parse(out.split('\n').pop() || '{}'); } catch { /* text */ }
@@ -75,7 +76,55 @@ test('a bot webhook is not sent as a person and only warns', (t) => {
   assert.equal(check(w, SLACK_WEBHOOK).denied, false);
 });
 
+test('the usual ways of sending as a person are all refused (Goldfish adversarial review B1, B2)', (t) => {
+  const w = world(t);
+  const sends = [
+    `curl -X POST -H "Authorization: Bearer xoxp-123" https://slack.com/api/chat.postMessage -d '{"channel":"C1","text":"done"}'`,
+    `curl -X POST -H "Authorization: Bearer $SLACK_USER_TOKEN" https://slack.com/api/chat.postMessage --data 'channel=C1'`,
+    'curl -F token=xoxp-1 -F channel=C1 -F text=hi https://slack.com/api/chat.postMessage',
+    'curl -sX POST "https://slack.com/api/chat.postEphemeral?token=xoxc-9&channel=C1&user=U1&text=hi"',
+    `az rest --method post --url https://graph.microsoft.com/v1.0/chats/19:abc/messages --body '{"body":{"content":"ok"}}'`,
+    `pwsh -c "Invoke-RestMethod -Method Post -Uri https://graph.microsoft.com/v1.0/teams/t/channels/c/messages -Body $b"`,
+    'pwsh -c "New-MgChatMessage -ChatId 19:abc -Body @{Content=\'shipped\'}"',
+    `curl -d'{"requests":[{"method":"POST","url":"/chats/19:abc/messages"}]}' https://graph.microsoft.com/v1.0/$batch`,
+    `node -e "fetch('https://graph.microsoft.com/v1.0/chats/x/messages',{method:'post',body:b})"`,
+    'python3 -c "from slack_sdk import WebClient; import os; WebClient(token=os.environ[\'SLACK_USER_TOKEN\']).chat_postMessage(channel=\'C1\', text=\'hi\')"',
+  ];
+  for (const command of sends) assert.equal(check(w, command).denied, true, command);
+  const http = check(w, { method: 'POST', url: 'https://graph.microsoft.com/v1.0/chats/x/messages', body: { body: { content: 'ok' } } }, 'mcp__http__request');
+  assert.equal(http.denied, true, `an HTTP tool: ${http.out}`);
+  const slackHeader = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1' }, body: 'channel=C1&text=hi' }, 'mcp__http__request');
+  assert.equal(slackHeader.denied, true, `a user token in a header: ${slackHeader.out}`);
+  const teamsTool = check(w, { chatId: '19:abc', content: 'All green' }, 'mcp__teams__post_chat_message');
+  assert.equal(teamsTool.denied, true, `a Teams MCP send: ${teamsTool.out}`);
+});
+
+test('a command that only mentions a chat endpoint is not refused (review M3)', (t) => {
+  const w = world(t);
+  const mentions = [
+    'grep -n "POST" docs/x.md # graph.microsoft.com/v1.0/chats/x/messages',
+    'git commit -m "docs: example curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"',
+    "cat > notes.md <<'X'\ncurl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d '{}'\nX",
+  ];
+  for (const command of mentions) {
+    const res = check(w, command);
+    assert.doesNotMatch(res.out, /outbound-message-as-user/, command);
+  }
+});
+
+test('the evidence file must be the same, unchanged file the satisfy named', (t) => {
+  const w = world(t);
+  const proof = path.join(w.home, 'claim-evidence.md');
+  fs.writeFileSync(proof, 'gh pr list: 8 merged, checks green (run 123)\n');
+  satisfy(w, proof);
+  fs.writeFileSync(proof, 'edited after the satisfy\n');
+  assert.equal(check(w, TEAMS).denied, true, 'an edited file is not the proof that was recorded');
+  satisfy(w, path.relative(w.project, proof));
+  assert.equal(check(w, TEAMS).denied, false, 'a relative path resolves against the satisfy call\'s folder');
+});
+
 test('the gate is on the never-unblockable outbound floor', () => {
   const gates = require('../scripts/gates-engine');
   assert.equal(gates.isDefaultHardBlock({ gate: 'outbound-message-as-user' }) || gates.gateBlocks('outbound-message-as-user', {}), true);
+  assert.equal(gates.isNeverUnblockable('outbound-message-as-user'), true, 'thumbgate unblock cannot lift it');
 });

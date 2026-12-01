@@ -273,7 +273,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // DROP TABLE, find / -delete, cloud and cluster wipes, secret exfiltration and secret detection, and attempts
 // to kill or switch off the guard. Every other gate warns, including thumbs-down holds and rules learned from
 // thumbs-downs (Igor, 1 Dec 2026: "you should not be blocked"), and counts its fires (gate-stats byGate[id].warnOnly)
-// until its false-fire rate is measured (law 12).
+// until its false-fire rate is measured (law 12). Exception: a rule learned from the person's own thumbs-down on a
+// command (hardDeny, HARD_DENY_GATE_KEYS) refuses that command, per docs/decisions/2026-12-01-one-thumb-blocks.md.
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
@@ -1254,23 +1255,40 @@ function isConditionSatisfied(conditionId, options = {}) {
 }
 
 // A gate with `unlessEvidenceFile` lets the call through only when its condition was satisfied with --evidence naming
-// a file that still exists (the claim gate's proof). A bare satisfy with no file is not proof (critique item 1, 1 Dec 2026).
-function gateUnlessSatisfied(gate, options = {}) {
-  if (!gate || !gate.unless || !isConditionSatisfied(gate.unless, options)) return false;
-  if (gate.unlessEvidenceFile !== true) return true;
+// a file, and that file is unchanged since (critique item 1, 1 Dec 2026). satisfyCondition fingerprints the file
+// (absolute real path, size, sha256) when the evidence names one; here the same entry that passed the time check is
+// read once, and the file must still exist with the same hash. A bare satisfy with free text has no fingerprint.
+function evidenceFileFingerprint(evidence, cwd) {
+  const text = String(evidence || '').trim();
+  if (!text || text.length > 4096 || /\n/.test(text)) return null;
+  try {
+    const real = fs.realpathSync(path.resolve(cwd || process.cwd(), text));
+    const stat = fs.statSync(real);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 10 * 1024 * 1024) return null;
+    const sha256 = require('node:crypto').createHash('sha256').update(fs.readFileSync(real)).digest('hex');
+    return { path: real, size: stat.size, sha256 };
+  } catch {
+    return null;
+  }
+}
+
+function satisfiedEntry(conditionId, options = {}) {
   const opts = gateExecution({}, options);
   const state = loadState(opts);
   const projectKey = opts.projectKey || 'unassigned';
-  const entry = state.satisfiedByProject?.[projectKey]?.[gate.unless] || (projectKey === 'unassigned' ? state[gate.unless] : null);
-  const file = String(entry?.evidence || '').trim();
-  if (!file) return false;
-  try {
-    const resolved = path.resolve(opts.cwd || process.cwd(), file);
-    const stat = fs.statSync(resolved);
-    return stat.isFile() && stat.size > 0;
-  } catch {
-    return false;
-  }
+  const entry = state.satisfiedByProject?.[projectKey]?.[conditionId] || (projectKey === 'unassigned' ? state[conditionId] : null);
+  if (!entry || !(Date.now() - entry.timestamp < TTL_MS)) return null;
+  return entry;
+}
+
+function gateUnlessSatisfied(gate, options = {}) {
+  if (!gate || !gate.unless) return false;
+  if (gate.unlessEvidenceFile !== true) return isConditionSatisfied(gate.unless, options);
+  const entry = satisfiedEntry(gate.unless, options);
+  const recorded = entry && entry.evidenceFile;
+  if (!recorded || !recorded.path || !recorded.sha256) return false;
+  const now = evidenceFileFingerprint(recorded.path, '/');
+  return Boolean(now && now.path === recorded.path && now.sha256 === recorded.sha256);
 }
 
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
@@ -1280,6 +1298,10 @@ function satisfyCondition(conditionId, evidence, structuredReasoning, options = 
     timestamp: Date.now(),
     evidence: evidence || '',
   };
+  // When the evidence names a file, record which file and its hash now, so a gate with `unlessEvidenceFile` can
+  // check later that the same, unchanged file was the proof (a relative path resolves against the satisfy call's cwd).
+  const evidenceFile = evidenceFileFingerprint(evidence, options.cwd);
+  if (evidenceFile) entry.evidenceFile = evidenceFile;
   if (structuredReasoning && typeof structuredReasoning === 'object') {
     entry.structuredReasoning = {
       premise: structuredReasoning.premise || null,
@@ -3222,6 +3244,27 @@ function unwrapCommandPayloads(command, depth = 0) {
 
 // True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
 // it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
+// Programs that print, search or record text: a chat endpoint inside their segment is only mentioned.
+const MENTION_ONLY_PROGRAMS = new Set(['git', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'echo', 'printf', 'cat', 'sed', 'awk', 'head', 'tail', 'less', 'more', 'wc', 'ls', 'find', 'jq', 'gh']);
+const CHAT_ENDPOINT_RE = /graph\.microsoft\.com\/|slack\.com\/api\/chat\.|\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\b|\bchat\.(?:postMessage|scheduleMessage|postEphemeral)\s*\(|\bNew-Mg\w*ChatMessage\b|\bmgc\s+(?:chats|teams)\b/i;
+
+/** True when a chat endpoint appears in a part of the command that runs it (not a grep, commit message or note). */
+function chatEndpointInRunningSegment(command) {
+  if (isNotesOnlyWrite(command)) return false;
+  const text = stripNonInterpreterHeredocBodies(String(command || ''));
+  const segments = text.split(/&&|\|\||;|\||\n/);
+  return segments.some((segment) => {
+    if (!CHAT_ENDPOINT_RE.test(segment)) return false;
+    const words = segment.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '').split(/\s+/);
+    const program = path.basename(String(words[0] || '').replace(/^['"(]+/, ''));
+    if (MENTION_ONLY_PROGRAMS.has(program)) return false;
+    // A shell comment that holds the endpoint is not run either.
+    const hash = segment.search(/(?:^|\s)#/);
+    const endpoint = segment.search(CHAT_ENDPOINT_RE);
+    return hash === -1 || endpoint < hash;
+  });
+}
+
 function isNotesOnlyWrite(command) {
   const text = String(command || '');
   // `cat >> notes.md <<'TAG'` with a quoted tag and nothing after the closing line: the body is only data.
@@ -3326,6 +3369,11 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
       const v = String(raw).slice(0, 4000);
       push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${v}`.trim());
     }
+    // Who the request goes out as is in its headers (a Slack user token): the as-user gate reads them with the target.
+    if (toolInput.headers != null) {
+      const headers = typeof toolInput.headers === 'string' ? toolInput.headers : safeJson(toolInput.headers);
+      push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${String(headers).slice(0, 2000)}`.trim());
+    }
   }
   if (/(?:browseros[-_]neo|browser_(?:type|fill|navigate|click)|zernio|linkedin|bluesky|threads|reddit)/i.test(name)) {
     for (const key of ['code', 'text', 'value', 'post', 'caption']) {
@@ -3338,7 +3386,7 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   return surfaces;
 }
 
-const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send']);
+const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-as-user']);
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
@@ -3418,6 +3466,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     const raw = toolInput.originalCommand;
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
     if (isNotesOnlyWrite(written)) return { matched: false };
+  }
+  // A command that only mentions a chat endpoint (grep, a commit message, notes) sends nothing.
+  if (gate.id === 'outbound-message-as-user' && toolInput.command && !chatEndpointInRunningSegment(toolInput.originalCommand || toolInput.command)) {
+    return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
   if (gate.id === 'deny-network-egress') {

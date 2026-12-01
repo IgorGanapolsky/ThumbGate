@@ -78,3 +78,17 @@ test('the status-line counter reads the agent-recorded mistake as a repeat, but 
     assert.equal(counts.lessonEffect.repeatMisses, 1);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('a word match links one thumbs-down to at most one lesson, injected in the 7 days before it (review M4)', () => {
+  const words = ['claim', 'evidence', 'jason', 'shipped', 'verify'];
+  const day = 24 * 60 * 60 * 1000;
+  const injections = [
+    { at: T0, sessionId: 's1', lessonId: 'mem_h', tags: [], terms: words },
+    { at: T0 + day, sessionId: 's2', lessonId: 'mem_h', tags: [], terms: words },
+    { at: T0 + 2 * day, sessionId: 's3', lessonId: 'mem_h', tags: [], terms: words },
+  ];
+  const down = { at: T0 + 2 * day + 60000, tags: [], text: 'Claimed shipped to Jason again with no evidence' };
+  assert.equal(computeLessonEffect(injections, [down]).repeatMisses, 1, 'only the nearest earlier injection');
+  const late = { at: T0 + 10 * day, tags: [], text: 'Claimed shipped to Jason again with no evidence' };
+  assert.equal(computeLessonEffect(injections.slice(0, 1), [late]).repeatMisses, 0, 'older than 7 days is not linked by words');
+});
