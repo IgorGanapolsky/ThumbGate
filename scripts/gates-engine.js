@@ -293,11 +293,15 @@ function isDefaultHardBlock(result) {
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
   return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate)
-    || ((optedInHardBlock(gate) || PROVEN_LESSON_GATE_IDS.has(gate)) && !overriddenByOwner(gate));
+    || ((optedInHardBlock(gate) || earnedHardBlock(gate)) && !overriddenByOwner(gate));
 }
 
 // Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
 const PROVEN_LESSON_GATE_IDS = new Set();
+// Learned gates the person thumbed down twice (hardDeny), scoped to the tenant whose gates file earned them.
+const HARD_DENY_GATE_KEYS = new Set();
+function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
+function earnedHardBlock(id) { return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id)); }
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
@@ -337,7 +341,7 @@ function isStrictEnforcement(env = process.env) {
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
   if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return true;
-  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || PROVEN_LESSON_GATE_IDS.has(id)) && !overriddenByOwner(id);
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -655,7 +659,8 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       : autoGates.slice(0, FREE_TIER_MAX_GATES);
     // Two thumbs-downs from the person on one command (hardDeny) earn a real block by default, like a proven lesson
     // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
-    for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) PROVEN_LESSON_GATE_IDS.add(gate.id);
+    // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).
+    for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(gate.id));
     mergedConfig.gates.push(...limitedAutoGates);
   }
 
