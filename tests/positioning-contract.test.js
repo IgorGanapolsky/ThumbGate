@@ -252,7 +252,7 @@ test('public landing copy stays vendor-neutral while offering Pro and Enterprise
 });
 
 test('GEO demand engine prioritizes action queries and proof-backed fan-out surfaces', () => {
-  const geoDemandEngine = readText(path.join('docs', 'GEO_DEMAND_ENGINE_MAR2026.md'));
+  const geoDemandEngine = readText(path.join('docs', 'business', 'GEO_DEMAND_ENGINE_MAR2026.md'));
 
   assert.match(geoDemandEngine, /Workflow Hardening Fit Checker/i);
   assert.match(geoDemandEngine, /Can AI fully satisfy this query without a click\?/i);
@@ -270,7 +270,7 @@ test('GEO demand engine prioritizes action queries and proof-backed fan-out surf
 });
 
 test('first dollar playbook keeps the sales motion sprint-first and proof-backed', () => {
-  const playbook = readText(path.join('docs', 'FIRST_DOLLAR_PLAYBOOK.md'));
+  const playbook = readText(path.join('docs', 'business', 'FIRST_DOLLAR_PLAYBOOK.md'));
 
   assert.match(playbook, /Status: current/i);
   assert.match(playbook, /first real external dollar/i);
