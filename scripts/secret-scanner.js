@@ -14,7 +14,7 @@ const SECRET_PATTERNS = [
   { id: 'anthropic_api_key', label: 'Anthropic API key', regex: /\bsk-ant-[a-z0-9_-]{20,}\b/gi },
   { id: 'openai_api_key', label: 'OpenAI API key', regex: /\bsk-[A-Za-z0-9]{24,}\b/g },
   { id: 'github_pat', label: 'GitHub personal access token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g },
-  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g },
+  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_(?=[A-Za-z_]*\d)[A-Za-z0-9_]{20,}\b/g }, // a real one always holds digits; `github_pat_for_your_app` placeholders do not,
   { id: 'stripe_live_secret', label: 'Stripe live secret key', regex: /\bsk_live_[A-Za-z0-9]{16,}\b/g },
   { id: 'slack_token', label: 'Slack token', regex: /\bxox(?:a|b|p|r|s)-[A-Za-z0-9-]{10,}\b/g },
   { id: 'aws_access_key', label: 'AWS access key', regex: /\bAKIA[0-9A-Z]{16}\b/g },
@@ -354,9 +354,25 @@ function heuristicScanText(text, source = 'text') {
   };
 }
 
-function classifySecretPath(filePath) {
+// Committed env templates (.env.example and friends) hold placeholders. They are exempt only for a local read
+// (classifySecretPath(path, { allowTemplateEnv: true })), never for an upload, pipe or transfer, and never
+// when the template is a symlink or hard link (it could be the real .env under another name).
+const TEMPLATE_ENV_FILE_RE = /(^|\/)\.env\.(?:example|sample|template|dist|defaults|tpl)$/i;
+function isPlainTemplateEnvFile(filePath) {
+  if (!TEMPLATE_ENV_FILE_RE.test(filePath)) return false;
+  try {
+    // Not a symlink and not a hard link (nlink 1): either could make the template another name for the real .env.
+    const stat = fs.lstatSync(filePath);
+    return !stat.isSymbolicLink() && stat.nlink === 1;
+  } catch {
+    return true; // a missing template has nothing to read
+  }
+}
+
+function classifySecretPath(filePath, options = {}) {
   const normalized = String(filePath || '').trim();
   if (!normalized) return null;
+  if (options.allowTemplateEnv && isPlainTemplateEnvFile(normalized)) return null;
   // Public keys are not secret material (id_ed25519.pub, id_rsa.pub, …).
   if (/\.pub$/i.test(normalized)) return null;
   for (const pattern of SECRET_FILE_PATTERNS) {
@@ -403,7 +419,7 @@ function scanText(text, options = {}) {
 }
 
 function scanFile(filePath, options = {}) {
-  const pathFinding = options.includePathFinding === false ? null : classifySecretPath(filePath);
+  const pathFinding = options.includePathFinding === false ? null : classifySecretPath(filePath, { allowTemplateEnv: options.allowTemplateEnv === true });
   const provider = resolveProvider(options.provider);
   const findings = [];
   if (pathFinding) findings.push(pathFinding);
@@ -727,9 +743,9 @@ function scanCommandReadFiles(command, cwd, provider) {
   for (const token of tokens.slice(1)) {
     if (!looksLikePath(token)) continue;
     const resolved = resolvePathToken(token, cwd);
-    const fileScan = scanFile(resolved, { provider });
-    if (!fileScan.detected) continue;
     const local = commandStaysLocal(command);
+    const fileScan = scanFile(resolved, { provider, allowTemplateEnv: local });
+    if (!fileScan.detected) continue;
     findings.push(...fileScan.findings.map((finding) => {
       const tagged = { ...finding, source: 'command_file' };
       return local ? markLocalReadHeuristic(tagged) : tagged;
@@ -1370,7 +1386,7 @@ function getToolInputContent(toolInput) {
 function scanHookPaths(state, toolName, toolInput, cwd) {
   if (EDIT_LIKE_TOOLS.has(toolName)) return;
   for (const filePath of getToolInputPaths(toolInput, cwd)) {
-    const result = scanFile(filePath, { provider: state.provider });
+    const result = scanFile(filePath, { provider: state.provider, allowTemplateEnv: READ_ONLY_FILE_TOOLS.has(toolName) });
     if (!result.detected) continue;
     state.provider = result.provider;
     state.fileHashes.push(result.fileHash);
