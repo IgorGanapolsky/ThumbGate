@@ -321,7 +321,8 @@ const path = require('node:path');
 // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI (9-bar proof that ThumbGate prevents repeat mistakes).
 // 758 -> 761 (2026-12-01): scripts/lesson-to-check.js, warn-budget.js and feedback-store-registry.js: the proof-scorecard loop (backtested lesson checks, warn budget, all-projects counter).
 // 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples.
-const BASELINE_FILE_COUNT = 762;
+// 762 -> 765 (2026-12-01, v1.63.0): scripts/slack-gate-alert.js (Slack alert on gate blocks), scripts/pax-hook-gate.js + adapters/pax/README.md (Pydantic AI Pax before_tool hook), scripts/tool-result-defender.js (report-only prompt-injection flag).
+const BASELINE_FILE_COUNT = 765;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {

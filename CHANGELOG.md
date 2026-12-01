@@ -2,6 +2,8 @@
 
 ## 1.63.0
 
+Package size: the public npm bundle grows 762 -> 765 files (scripts/slack-gate-alert.js, scripts/pax-hook-gate.js, adapters/pax/README.md, scripts/tool-result-defender.js) and the unpacked-size ceiling moves 11.49 -> 11.51 MB.
+
 ### Minor Changes
 
 - 947a1fc: Thumbs-ups become golden examples. The daily cycle saves each thumbs-up with a recorded command to `golden-examples.jsonl` and checks later Claude Code calls of the same kind (same program and subcommand) against it: a call done the approved way passes. The pass rate is bar 4 of `thumbgate scorecard`. Thumbs-ups about replies are saved as prose examples and not evaluated.
