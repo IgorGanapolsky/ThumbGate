@@ -103,7 +103,7 @@ function getSecurityQuestionnaire() {
       {
         id: 'health',
         question: 'How do we verify the live hosted build?',
-        answer: 'GET https://thumbgate-production.up.railway.app/health returns version and buildSha. Production claims require that buildSha to match the intended main commit.',
+        answer: 'GET https://thumbgate.ai/health returns version and buildSha. Production claims require that buildSha to match the intended main commit.',
         source: 'CLAUDE.md Deployment Verification Gate',
       },
     ],

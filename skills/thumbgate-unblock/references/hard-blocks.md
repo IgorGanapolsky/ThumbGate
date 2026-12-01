@@ -18,3 +18,9 @@ Everything else warns by default. It only blocks under `THUMBGATE_STRICT_ENFORCE
 ## Money, outbound-send and other never-demoted floors
 
 `financial-control`, `outbound-email-send`, `outbound-off-brand-vertical-block`, `oneshot-control`, `oneshot-goal-done`, `mabl-failure-honesty` and the rest of the engine's never-demoted floors (`isNeverUnblockable` in `scripts/gates-engine.js`) are refused by `thumbgate unblock` too, and an override written straight to the store does not demote them. A spend or an outbound send needs the person's own approval for that exact action, never an agent's override.
+
+## Secret-scan false positive on a commit
+
+When `secret-exfiltration` refuses a `git commit` and the flagged file holds no real key (a regex fixture, an example
+value), run `npx thumbgate unblock secret-path <file> --reason "<why it is not a key>"`. It pins only the lines flagged
+today; a new or changed key line in that file, and any private key block, still block.

@@ -124,7 +124,7 @@ npm run prove:adapters
 npm run prove:automation
 npm run self-heal:check
 npm run thumbgate:bench -- --json
-curl -s https://thumbgate-production.up.railway.app/health
+curl -s https://thumbgate.ai/health
 open https://thumbgate.ai/eval-scorecard
 ```
 
