@@ -27,7 +27,18 @@ def main() -> int:
         response = json.loads(result.stdout)
         if not isinstance(response, dict):
             return 0
-        if response.get("permissionDecision") == "deny":
+        # gate-check emits Claude Code's PreToolUse shape: the deny lives in
+        # hookSpecificOutput.permissionDecision, with decision "block" beside it.
+        # The top-level permissionDecision is kept for older or flat responses.
+        hook_output = response.get("hookSpecificOutput")
+        nested_decision = (
+            hook_output.get("permissionDecision") if isinstance(hook_output, dict) else None
+        )
+        if (
+            nested_decision == "deny"
+            or response.get("permissionDecision") == "deny"
+            or response.get("decision") == "block"
+        ):
             return 2
         # Allow, warn (additionalContext), and any unrecognized valid response
         # continue. gate-check's process exit code is intentionally ignored.
