@@ -120,3 +120,10 @@ test('feedback is forwarded only from a cloud session with a key', () => {
   assert.ok(calls[0].args.some((a) => a.startsWith('--tags=cloud-origin')));
   assert.equal(calls[0].env.THUMBGATE_API_BASE_URL, 'https://thumbgate.ai');
 });
+
+test('ending a project-thread turn without a reply is not a chat post', () => {
+  const { classifyTool } = require('../scripts/send-gate');
+  assert.equal(classifyTool('mcp__hearthbot__no_reply_needed'), null);
+  assert.equal(classifyTool('mcp__hearthbot__post_message'), 'post');
+  assert.equal(classifyTool('mcp__hearthbot__edit_message'), 'edit');
+});
