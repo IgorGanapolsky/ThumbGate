@@ -5,6 +5,7 @@ const { readProjectRows, buildProjectCatalog } = require('../../scripts/project-
 const ownerAdmin = require('../../scripts/owner-admin');
 const clarity = require('../../scripts/clarity');
 const gaTag = require('../../scripts/ga-tag');
+const seoIndexPolicy = require('../../scripts/seo-index-policy');
 const opsLog = require('../../scripts/ops-log');
 const http = require('http');
 const https = require('https');
@@ -4171,6 +4172,11 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   const { headOnly = false } = options;
   let requestPath = '/admin';
   try { requestPath = new URL((res.req && res.req.url) || '/', 'http://localhost').pathname; } catch { /* treat as private */ }
+  // Pruned pages (config/seo-index-policy.json) stay online but out of search indexes.
+  const hasRobotsHeader = Object.keys(extraHeaders).some((key) => key.toLowerCase() === 'x-robots-tag');
+  if (!hasRobotsHeader && statusCode < 400 && seoIndexPolicy.isNoindexPath(requestPath)) {
+    extraHeaders = { ...extraHeaders, 'X-Robots-Tag': 'noindex, follow' };
+  }
   // Google Analytics on every public page (scripts/ga-tag.js skips private paths and GPC/DNT visitors), plus the
   // page's funnel events (begin_checkout on /checkout/pro, purchase on a Stripe-verified /success). It goes in
   // before the consent manager below, so gtag exists when the visitor's banner choice is applied.
@@ -5346,7 +5352,7 @@ function renderSitemapXml(runtimeConfig) {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    ...entries.map((entry) => {
+    ...entries.filter((entry) => !seoIndexPolicy.isNoindexPath(entry.path)).map((entry) => {
       const loc = entry.path === '/'
         ? `${runtimeConfig.appOrigin}/`
         : `${runtimeConfig.appOrigin}${entry.path}`;

@@ -1930,7 +1930,14 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/compare\/mem0<\/loc>/);
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/pre-action-checks<\/loc>/);
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/claude-code-feedback<\/loc>/);
-  assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/autoresearch-agent-safety<\/loc>/);
+  // Pruned pages (config/seo-index-policy.json) stay online but leave the sitemap and carry noindex.
+  assert.doesNotMatch(sitemapBody, /<loc>https:\/\/app\.example\.com\/guides\/autoresearch-agent-safety<\/loc>/);
+  const prunedRes = await fetch(apiUrl('/guides/autoresearch-agent-safety'));
+  assert.equal(prunedRes.status, 200);
+  assert.equal(prunedRes.headers.get('x-robots-tag'), 'noindex, follow');
+  const keptRes = await fetch(apiUrl('/guides/claude-code-feedback'));
+  assert.equal(keptRes.status, 200);
+  assert.equal(keptRes.headers.get('x-robots-tag'), null);
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/pricing<\/loc>/);
   // The host enforcement matrix is the proof page for "which agents can it block";
   // it must be discoverable and canonical (it is also served at /host-matrix.html).
@@ -1945,7 +1952,7 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   // Freshness: pages that declare a JSON-LD dateModified expose it as <lastmod>.
   assert.match(
     sitemapBody,
-    /<loc>https:\/\/app\.example\.com\/compare\/arcade<\/loc>\n {4}<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/,
+    /<loc>https:\/\/app\.example\.com\/compare\/speclock<\/loc>\n {4}<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/,
   );
   for (const lastmod of sitemapBody.match(/<lastmod>[^<]*<\/lastmod>/g) || []) {
     assert.match(lastmod, /^<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>$/);
