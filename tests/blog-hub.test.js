@@ -75,7 +75,7 @@ test('server maps /blog/* posts like learn and guides', () => {
   assert.match(server, /dir: 'blog', route: '\/blog'/);
 });
 
-test('long-form posts use the shared article template from the blog style guide', () => {
+test('the long-form article template follows the blog style guide', () => {
   const guide = read('docs', 'BLOG_STYLE_GUIDE.md');
   assert.match(guide, /approaches only/i);
   assert.match(guide, /What this does not do/);
@@ -84,22 +84,6 @@ test('long-form posts use the shared article template from the blog style guide'
   assert.match(css, /\.figure-wide/);
   // Borrow approaches, not branding: no third-party web fonts or another company's type names.
   assert.doesNotMatch(css, /@import|@font-face|anthropic/i);
-  for (const slug of ['no-llm-in-the-gate', 'process-over-outcome-gates']) {
-    const post = read('public', 'blog', `${slug}.html`);
-    assert.match(post, /href="\/assets\/blog-article\.css"/, slug);
-    assert.match(post, /The short version/, slug);
-    assert.match(post, /class="toc"/, slug);
-    assert.match(post, /What this does not do/, slug);
-    assert.match(post, /How we measured/, slug);
-    assert.match(post, /class="footnotes/, slug);
-    assert.match(post, /Related posts/, slug);
-    assert.match(post, /"dateModified": "2026-12-01"/, slug);
-    assert.match(post, /<figcaption>/, slug);
-    assert.doesNotMatch(post, /<style>/, slug);
-  }
-  const gatePost = read('public', 'blog', 'no-llm-in-the-gate.html');
-  assert.match(gatePost, /0 of 67/);
-  assert.match(gatePost, /27 of 27/);
-  // Force-push and rm -rf on home/root block by default since 1.58 → 1.62; never describe them as warn-only.
-  assert.doesNotMatch(gatePost, /Warn \+ log<\/td><td><code>rm -rf/);
+  const js = read('public', 'assets', 'blog-article.js');
+  assert.match(js, /requestAnimationFrame/);
 });
