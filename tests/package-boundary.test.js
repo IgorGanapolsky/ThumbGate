@@ -962,8 +962,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   push/PR-step trigger for the review-threads gate. Measured 11,565,519.
   // 11.58 -> 11.59 MB (2026-12-01): public/blog/downloads-are-not-users.html (~9 KB lessons post, +1 file,
   //   769 files). Measured 11,580,570.
-  manifest.unpackedSize <= 11_590_000,
-  `npm package should stay <= 11.59 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.59 -> 11.60 MB (2026-12-01, PR #5514): additive-check and also-flagged gate logic in gates-engine.js,
+  // template-env read exemption in secret-scanner.js. Measured 11,596,324 unpacked.
+  manifest.unpackedSize <= 11_600_000,
+  `npm package should stay <= 11.60 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
