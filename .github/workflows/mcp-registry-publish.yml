@@ -22,6 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # workflow_run checks out the newest main by default; publish the commit npm just released.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
 
       - name: Download mcp-publisher
         # v1.7.9: v1.5.0 requested the old OIDC audience ("mcp-registry"); the
