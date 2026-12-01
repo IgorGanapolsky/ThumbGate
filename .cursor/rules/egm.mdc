@@ -1,0 +1,37 @@
+---
+description: Elephant-Goldfish Model (EGM) design reviews for ThumbGate. Apply when running an egm-* command or /design-review, or when a change touches gate logic, release or billing code.
+alwaysApply: false
+---
+
+<!-- Adapted from google/elephant-goldfish-model (Apache-2.0) .cursor-plugin/rules/egm.mdc at d306fb1fe813115d2ee5da11abb3fc949f4962ee. Changed: EGM_ROOT points at the vendored copy, plus the ThumbGate layout and gate. -->
+
+EGM_ROOT is the absolute path of `vendor/elephant-goldfish-model` in this workspace.
+Confirm EGM_ROOT/.cursor-plugin/plugin.json, EGM_ROOT/agents/, EGM_ROOT/resources/
+and EGM_ROOT/docs/cursor.md exist, then read EGM_ROOT/docs/cursor.md before
+following EGM_ROOT/skills/<skill>/SKILL.md. Do not use another installed EGM version.
+
+Resolve agents/, resources/ and docs/ against EGM_ROOT. Resolve references/
+against the invoked skill directory. Pass absolute file paths to each child.
+
+Keep drafting, synthesis, remediation and report writes in the parent.
+Use direct Task dispatch to the EGM reviewer subagents in .cursor/agents/.
+Start a new task for every independent reviewer. Never resume a reviewer.
+Supply EGM_ROOT, the target and scope, persona and standard paths, and only
+the explicit Goldfish context. Do not include parent history, AGENTS.md,
+CLAUDE.md or lesson logs. Do not pass earlier findings except where the
+canonical workflow requires them. Do not dispatch the canonical synthesizer or
+bootstrap orchestrator as a generic child.
+
+Wait for every reviewer before advancing a stage, and write each stage report
+before dispatching the next. If a reviewer cannot start, read required files or
+finish, stop the stage and report an incomplete review. Never simulate a
+reviewer in the parent: a same-session self-grade is not a Goldfish review.
+
+ThumbGate layout and gate:
+- Design docs: docs/designs/<yyyy-mm-dd>-<slug>.md with Problem, Plan,
+  Alternatives and Files sections.
+- Briefs and review reports: docs/designs/reviews/<doc file name without .md>/.
+- A change of 20+ lines to gate logic, release or billing paths
+  (config/design-review-policy.json) must add or edit a design doc, link it
+  with `Design-Doc: <path>` in the PR body, and carry a GO stamp. Follow .claude/skills/design-review/SKILL.md (Cursor:
+  .cursor/commands/design-review.md). CI check: design-review.
