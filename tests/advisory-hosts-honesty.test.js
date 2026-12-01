@@ -88,13 +88,13 @@ test('no page or doc says ThumbGate blocks, intercepts or refuses calls on Cline
   assert.deepEqual(offenders, []);
 });
 
-test('every home-page table row naming Cline, OpenCode or Amp labels it advisory or feedback only', () => {
+test('the home page labels Cline, OpenCode and Amp advisory wherever it names them', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  const rows = html.match(/<tr><th>[^<]*(?:Cline|OpenCode|Amp)[^<]*<\/th>[\s\S]*?<\/tr>/g) || [];
-  assert.ok(rows.length >= 2, 'rows for these hosts exist');
-  for (const row of rows) assert.match(row, /Advisory|Feedback only/, row.slice(0, 120));
-  const enforcement = rows.find((r) => /Cursor other, Cline, OpenCode/.test(r));
-  assert.ok(enforcement && /model has to call/i.test(enforcement), 'enforcement table says the agent must call gate_check itself');
+  // The runtimes note is generated from config/product-facts.json (scripts/product-facts.js).
+  assert.match(html, /Cline, OpenCode, Amp and other MCP-only clients<\/strong>: Advisory/);
+  assert.match(html, /Advisory means it does not guarantee a stop/);
+  const mentions = html.match(/[^.<>]*\b(?:Cline|OpenCode|Amp)\b[^.]*/g) || [];
+  for (const mention of mentions) assert.match(mention, /Advisory/, mention.slice(0, 160));
 });
 
 test('the Cline rules file calls itself advisory, not enforcement', () => {

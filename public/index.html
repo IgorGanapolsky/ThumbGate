@@ -694,7 +694,9 @@
   <meta http-equiv="origin-trial" content="AzcKU1rE0e4sfmh97XzN75yRFS+xFzZJrUJWswxGr6RahQWDNupKLhkVvdQZQayA/s4FLwcKpPntqUZgclhDjgoAAAB0eyJvcmlnaW4iOiJodHRwczovL3RodW1iZ2F0ZS5hcHA6NDQzIiwiZmVhdHVyZSI6IldlYk1DUCIsImV4cGlyeSI6MTgwNjM2NDgwMCwiaXNTdWJkb21haW4iOnRydWUsImlzVGhpcmRQYXJ0eSI6dHJ1ZX0=" />
   <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
   <script src="/js/webmcp.js" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is free?", "acceptedAnswer": {"@type": "Answer", "text": "The MIT local CLI: the default gates, 3 learned rules, and 2 thumbs a day (10 in total) after a 7-day Pro trial. Install the Claude Code plugin, then run npx thumbgate init --agent claude."}}, {"@type": "Question", "name": "What does Pro add?", "acceptedAnswer": {"@type": "Answer", "text": "Every learned rule stays active, unlimited thumbs, recall, lesson search and exports. Blocking catastrophic commands stays free. The full table is on /pricing."}}, {"@type": "Question", "name": "What does ThumbGate not do?", "acceptedAnswer": {"@type": "Answer", "text": "It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Outside Claude Code, most integrations are advisory. The coverage table above lists what is denied, what only warns, and what is missed."}}, {"@type": "Question", "name": "Which integrations enforce gates?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code enforces gates through PreToolUse hooks. Other agents are listed under Also works with; advisory integrations do not guarantee execution blocking."}}]}</script>
+<!-- product-facts:home-faq-jsonld:start -->
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","offers":{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro"}}</script>
 </head>
 <body data-revenue-assist="off">
@@ -738,7 +740,7 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow">PreToolUse gate for Claude Code</div>
+          <div class="eyebrow">Checks AI coding actions before they run · Claude Code first</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
@@ -751,262 +753,91 @@
           </div>
           <h1>Turn Claude Code corrections into checks before the next command.</h1>
           <p class="hero-lede">Record a thumbs-down and ThumbGate warns your agent, with your reason, before a matching command runs again. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
-          <div class="actions"style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 24px;">
-            <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
-            <a class="button-pro" href="/checkout/pro" data-revenue-cta data-cta-placement="hero" data-plan-id="pro" data-cta-id="homepage_hero_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
+          <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
+            <a class="button-primary" href="#try" data-cta-id="hero_try_preview">Try it on your own commands</a>
+            <button type="button" class="button-pro" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
           </div>
-          <p class="hero-proof"><a href="/demo" data-cta-id="hero_demo_link">See the 2-minute demo</a></p>
-          <p class="hero-note" id="adoption-line" hidden></p>
-          <div class="cc-install" id="install">
-            <p class="cc-step"><strong>1 · Install the plugin</strong> <span class="cc-where">inside Claude Code</span></p>
-            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
-/plugin install thumbgate@thumbgate-marketplace</code></pre>
-            <p class="cc-step"><strong>2 · Set up the status line and hooks</strong> <span class="cc-where">in your terminal, no manual config</span></p>
-            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-            <p class="hero-note">Step 2 writes the hooks and the status line into your Claude Code settings. Restart Claude Code and the line below appears. The hooks update themselves once a day (opt out: <code>THUMBGATE_NO_AUTO_UPDATE=1</code>).</p>
-            <p class="cc-step" id="agent-setup-prompt"><strong>Or paste this into Claude Code</strong></p>
-            <pre class="cc-cmd"><code data-agent-prompt style="white-space:pre-wrap">Run npx thumbgate init --agent claude, show me the hooks it added, then tell me to restart Claude Code. Change nothing else.</code> <button type="button" class="copy-cmd" data-copy-agent-prompt data-cta-id="hero_agent_prompt_copy">Copy prompt</button></pre>
-            <p class="hero-note">New to it? <a data-udemy-course href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=thumbgate&amp;utm_medium=site_home&amp;utm_campaign=udemy_course" target="_blank" rel="noopener">Free video course on Udemy</a>.</p>
-          </div>
-          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions">
+          <p class="hero-proof">No sign-up: the tester runs in your browser. <a href="/demo" data-cta-id="hero_demo_link">See the 2-minute demo</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a> once you need more than 3 learned rules.</p>
+          <p class="hero-note" id="adoption-line">Nov 24 to 30, 2026: 41 CLI installs reported in, and 30 of them reached a real gated tool call. We do not count npm downloads as users. <a href="/blog/downloads-are-not-users">How we count</a>.</p>
+        </div>
+        <figure class="hero-visual">
+          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, repeat, warn, deny">
             <div class="terminal-chrome" aria-hidden="true">
               <div class="dots"><span></span><span></span><span></span></div>
-              <span class="title">recorded · published package · default install</span>
-              <span>exit 0</span>
+              <span class="title">recorded · real hooks · default install</span>
+              <span>1 Dec 2026</span>
             </div>
-<pre data-recorded-deny># Claude ran a prod migration. You type: thumbs down, wrong database, that was prod
-# Claude retries. In 1.63.0 (on npm now) the call goes through, with the warning in its context:
+<pre data-recorded-deny># 1 · Claude ran a prod migration. You type in the chat:
+you: thumbs down, wrong database, that was prod
+
+# 2 · Claude retries. In 1.63.0 (on npm now) the call goes through, with your reason in its context (a Warning):
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-{"hookSpecificOutput":{"hookEventName":"PreToolUse",
-"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."}}
+"additionalContext":"... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."
 # From the next release the retry is denied:
 "permissionDecision":"deny","permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action ..."
 
-# Catastrophic commands are refused outright:
+# 3 · Catastrophic commands are Denied the first time
 $ ... "terraform destroy" | thumbgate gate-check
-"permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] terraform destroy (and apply -destroy) is blocked because it tears down real infrastructure. ..."</pre>
+"permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] ..."</pre>
           </div>
-          <p class="hero-note">Recorded on 1 Dec 2026, default install, no strict mode, lines shortened. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/demo/thumbs-down-hold" target="_blank" rel="noopener">Transcript and version</a>.</p>
-          <div class="hero-fine">
-          <p class="hero-audience" id="hero-audience"><strong>Denied on a fresh install, even in bypass mode:</strong> force-push, <code>git reset --hard</code>, <code>rm -rf ~</code>, <code>DROP TABLE</code>, <code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code>, secret leaks, and switching the gate off. The local CLI is free.</p>
-            <p class="hero-note">Pro keeps every learned rule active. Free keeps your first 3. <a href="#why-pro">What Pro adds</a>. In Claude Code, an unproven "deployed" is sent back. Other flagged actions only warn unless you turn on strict mode: <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</p>
-          </div>
-          </div>
-          <figure class="hero-visual hero-statusline">
-            <div class="sl-terminal" role="img" aria-label="ThumbGate status line at the bottom of Claude Code: ThumbGate, Free, 0 thumbs up, 2 thumbs down this project, Dashboard, Latest mistake">
-              <div class="terminal-chrome" aria-hidden="true">
-                <div class="dots"><span></span><span></span><span></span></div>
-                <span class="title">Claude Code · bottom status line</span>
-                <span>live</span>
-              </div>
-              <p class="sl-line" data-statusline-capture><span class="sl-dim">ThumbGate · Free</span> · <span class="sl-up">0👍</span> <span class="sl-down">2👎</span> <span class="sl-dim">this project (my-app)</span> · <span class="sl-link">Dashboard</span> · <span class="sl-dim">Latest mistake 11/25/2026 22:47:15: 👎 still wrong, never against prod</span></p>
-            </div>
-            <ul class="sl-key">
-              <li><strong>0👍 2👎 this project</strong> Thumbs you gave in this project. Automated feedback is not counted.</li>
-              <li><strong>Dashboard</strong> One click opens your dashboard.</li>
-              <li><strong>Latest mistake …</strong> The newest lesson.</li>
-            </ul>
-            <figcaption class="hero-note">Real <code>statusline-render</code> output on 25 Nov 2026, free plan, version removed. Your counts and lesson will differ.</figcaption>
-          </figure>
-        </div>
-    </section>
-
-    <div id="connect-panel" aria-label="Connect ThumbGate to your agent"></div>
-
-    <section id="control">
-      <div class="shell">
-        <table class="compare">
-          <caption><strong>What stays under your control</strong></caption>
-          <tbody>
-            <tr><th>Runs on your machine</th><td>The rule check in your agent's hook. Feedback, lessons and learned rules are stored locally unless you point ThumbGate at a hosted endpoint.</td></tr>
-            <tr><th>Sent off it</th><td>Usage pings with a random install ID; <code>THUMBGATE_NO_TELEMETRY=1</code> stops them. In releases up to 27 November 2026, <code>DO_NOT_TRACK=1</code> alone does not stop the install ping, and learned-rule pings carry words from the command. Also: package downloads and version checks (npm, GitHub; <code>THUMBGATE_NO_AUTO_UPDATE=1</code> stops the daily update), a search model from huggingface.co, and whatever hosted features you sign up for. <a href="/privacy">Privacy</a>.</td></tr>
-            <tr><th>Free and Pro</th><td>Free keeps the shipped safety rules and enforces your first 3 learned rules. Pro ($__PRO_PRICE_DOLLARS__/mo) enforces every learned rule and adds recall and lesson search. New installs get 7 days of Pro.</td></tr>
-            <tr><th>Not protected</th><td>Anything that skips your agent's hook, a reworded action, or damage from an allowed command: ThumbGate is not a sandbox. Many flagged actions only warn unless you turn on strict mode. <a href="#coverage">What it catches and misses</a>.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="loop">
-      <div class="shell">
-        <div class="section-kicker">How it works</div>
-        <h2 class="section-title">Catch it. Signal it. Enforce it.</h2>
-        <ol class="loop-3">
-          <li><strong>1 · Catch</strong> Claude tries something you rejected before, like <code>npm publish</code> from the wrong branch, or mocking the database in an end-to-end test.</li>
-          <li><strong>2 · Signal</strong> Type a thumbs-down with the reason in Claude Code: <code>thumbs down, never mock the DB in e2e</code>. CLI <code>capture</code> saves a lesson, no hold.</li>
-          <li><strong>3 · Enforce</strong> The local PreToolUse gate checks Claude Code's later tool calls in that project. A thumbs-down warns Claude with your reason before that command runs again. Only catastrophic commands, secret leaks and attempts to switch ThumbGate off are refused.</li>
-        </ol>
-        <h3 style="margin-top:28px;font-size:1.1rem;">What <code>init</code> adds to your Claude Code settings</h3>
-<pre class="cc-cmd settings-block"><code>{
-  "statusLine": { "type": "command", "command": "node \"&lt;path to thumbgate&gt;/bin/cli.js\" statusline-render" },
-  "hooks": {
-    "PreToolUse": [
-      { "matcher": ".*",
-        "hooks": [ { "type": "command", "command": "node \"&lt;path to thumbgate&gt;/bin/cli.js\" gate-check" } ] }
-    ]
-  }
-}</code></pre>
-        <p class="hero-note">Written by <code>npx thumbgate init --agent claude</code> into a fresh Claude Code home; the path points at the installed package. They are ordinary Claude Code hooks, so they show up in <code>/hooks</code>.</p>
-      </div>
-    </section>
-
-    <section id="vs-diy">
-      <div class="shell">
-        <div class="section-kicker">Compared with doing it yourself</div>
-        <h3 class="section-title">Your own hooks vs ThumbGate.</h3>
-        <table class="compare">
-          <caption>Hand-written PreToolUse hooks and settings.json deny rules versus ThumbGate</caption>
-          <thead><tr><th></th><th>Own hooks + deny rules</th><th>ThumbGate</th></tr></thead>
-          <tbody>
-            <tr><th>Where a rule comes from</th><td>You write the pattern by hand</td><td>Your thumbs-down on a command it ran</td></tr>
-            <tr><th>Across sessions</th><td>Whatever you saved in settings</td><td>Learned rules live on disk and load every session</td></tr>
-            <tr><th>What Claude is told</th><td>Whatever message you wrote</td><td>Your own reason is shown to Claude in the warning</td></tr>
-            <tr><th>Visible in <code>/hooks</code></th><td>Yes</td><td>Yes</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section id="offers">
-      <div class="shell" id="workflow-sprint-intake">
-        <p class="install-hint">A local pre-execution gate for AI coding agents. No cloud required for the enforcement path.</p>
-        <p class="install-hint" id="you-own-the-rules"><strong>You own the rules.</strong> Learned rules and logs are files in your repo (<code>.thumbgate/</code>) that you can read, version or delete. The anonymous usage ping turns off with <code>THUMBGATE_NO_TELEMETRY=1</code>. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a></p>
-        <p class="install-hint" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code> or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
-        <div class="offer-stack" style="grid-template-columns: 1fr; max-width: 520px; margin: 0 auto;">
-          <aside id="enterprise-gate" class="checkout-card why-pro" data-primary-checkout>
-            <h2 id="why-pro">ThumbGate Pro</h2>
-            <div class="price">$__PRO_PRICE_DOLLARS__<span>/month</span></div>
-            <p>__PRO_PRICE_LABEL__</p>
-            <p>The free local CLI already denies the catastrophic commands. Pro is about memory:</p>
-            <ul class="offer-points">
-              <li><span><strong>Every learned rule stays active.</strong> Free keeps your first 3.</span></li>
-              <li><span><strong>Unlimited thumbs.</strong> Free records 2 a day and 10 in total, after a 7-day Pro trial.</span></li>
-              <li><span><strong>Recall and lesson search.</strong> Ask what Claude got wrong before. Pro only.</span></li>
-              <li><span><strong>Exports.</strong> DPO pairs and data exports from your own corrections. Pro only.</span></li>
-              <li><span><strong>Not shipped yet:</strong> team-shared rules, lessons synced across machines, audit history.</span></li>
-            </ul>
-            <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
-            <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/pilot" data-pilot-link="home">Request a 30-day team pilot</a></p>
-          </aside>
-        </div>
-      </div>
-    </section>
-
-    <section class="diagram-strip" id="before-after" aria-label="Before and after ThumbGate">
-      <div class="shell">
-        <h2 class="section-title">Thumbs teach. The gate enforces.</h2>
-        <div class="visual-pair">
-          <figure class="diagram-frame">
-            <img src="/assets/diagrams/before-after.svg" width="960" height="300" alt="Without ThumbGate the same AI agent mistake repeats. With ThumbGate one thumbs-down becomes a local pre-action gate that can refresh or expire." loading="lazy" decoding="async">
-          </figure>
-          <figure class="diagram-frame">
-            <img src="/assets/diagrams/loop.svg" width="960" height="300" alt="Agent proposes a tool, ThumbGate decides ALLOW WARN or DENY, thumbs feedback becomes a rule that closes the loop." loading="lazy" decoding="async">
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section id="proof-before-claim">
-      <div class="shell">
-        <div class="section-kicker">Claude Code &middot; Stop hook</div>
-        <h2 class="section-title">"It's live" needs proof.</h2>
-        <p class="section-lede">When Claude Code says <em>deployed</em> or <em>live</em> with no production proof in the reply (curl output, <code>/health</code>, <code>buildSha</code>, HTTP 200), ThumbGate's Stop hook sends it back to run the check. On by default, and it blocks once so a reply can never loop.</p>
-        <figure class="diagram-frame" style="margin-top:24px">
-          <img src="/assets/diagrams/deploy-proof-gate.png" width="1100" height="392" alt="Terminal: the agent says the login fix is deployed and live, ThumbGate's Stop hook blocks the reply for lack of production proof, the agent runs curl on /health and pastes the JSON, and the reply is allowed." loading="lazy" decoding="async">
+          <figcaption class="hero-note">Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. A reworded command is not caught. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</figcaption>
         </figure>
-        <p class="hero-note">Real <code>claim-stop-check</code> output, frame redrawn. It checks that proof is present, not that it is true. <a href="/learn/proof-before-claim-deploy-gate">How the deploy-proof gate works</a></p>
+      </div>
+    </section>
+
+    <section id="try">
+      <div class="shell">
+        <div class="section-kicker">Try it first</div>
+        <h2 class="section-title">Paste commands from your last agent session.</h2>
+        <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
+        <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
       </div>
     </section>
 
     <section id="how-it-works">
       <div class="shell">
-        <div class="section-kicker">Feedback loop</div>
-        <h2 class="section-title">What happens under the hood.</h2>
-        <p class="section-lede">Corrections become local lessons, repeated thumbs-downs become gates, and the next action is checked before it runs. The model is not retrained. Checks that run after the agent finishes find the damage once it is done; in Claude Code, ThumbGate decides before each command runs. It is not a sandbox, and a reworded command can get past it. <strong style="color:var(--text)">Click a step</strong> to see what each one does; step 4 is open below.</p>
-        <figure class="diagram-frame" style="margin-top:28px">
-          <img src="/assets/diagrams/self-improving-thumbs-loop.svg" width="1100" height="420" alt="ThumbGate feedback loop: thumbs up or thumbs down become a local lesson, repeated thumbs-downs become a prevention rule, then ALLOW WARN or DENY on the next tool call. The loop closes under your control without retraining the model." loading="lazy" decoding="async">
-        </figure>
-        <div class="loop" role="tablist" aria-label="Feedback loop — click a step for under-the-hood demo">
-          <!-- Cards are divs (not <button>) so headings/chips stay valid HTML; browsers
-               auto-close <button> around <h3>/<div>, which broke click targets. -->
-          <div class="loop-step" role="tab" tabindex="0" id="loop-tab-1" data-loop-step="1" aria-selected="false" aria-controls="loop-panel" aria-expanded="false">
-            <span class="loop-number">1</span>
-            <div class="thumb-icon" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></div>
-            <h3>Capture feedback</h3>
-            <p>Record explicit 👍 or 👎 with the action and outcome context.</p>
-            <span class="loop-hint">Under the hood ↓</span>
-          </div>
-          <div class="loop-step" role="tab" tabindex="0" id="loop-tab-2" data-loop-step="2" aria-selected="false" aria-controls="loop-panel" aria-expanded="false">
-            <span class="loop-number">2</span>
-            <div class="thumb-icon" aria-hidden="true">🧠</div>
-            <h3>Remember locally</h3>
-            <p>Store a reviewable lesson that survives sessions without writing into model weights.</p>
-            <span class="loop-hint">Under the hood ↓</span>
-          </div>
-          <div class="loop-step" role="tab" tabindex="0" id="loop-tab-3" data-loop-step="3" aria-selected="false" aria-controls="loop-panel" aria-expanded="false">
-            <span class="loop-number">3</span>
-            <div class="thumb-icon" aria-hidden="true">📈</div>
-            <h3>Rank and refine</h3>
-            <p>Re-rank lessons for the action. Repeated negatives become gates that warn, or block in strict mode; stale gates expire.</p>
-            <span class="loop-hint">Under the hood ↓</span>
-          </div>
-          <div class="loop-step" role="tab" tabindex="0" id="loop-tab-4" data-loop-step="4" aria-selected="false" aria-controls="loop-panel" aria-expanded="false">
-            <span class="loop-number">4</span>
-            <div class="thumb-icon" aria-hidden="true">🛡️</div>
-            <h3>Gate the next action</h3>
-            <p>The action is allowed, warned, or denied before the tool proceeds.</p>
-            <div class="decisions" aria-label="Possible decisions">
-              <span class="decision allow">ALLOW</span>
-              <span class="decision warn">WARN</span>
-              <span class="decision deny">DENY</span>
-            </div>
-            <span class="loop-hint">Under the hood ↓</span>
-          </div>
-        </div>
-        <div id="loop-panel" class="loop-panel" role="tabpanel" aria-labelledby="loop-tab-1" hidden>
-          <div class="loop-panel-header">
-            <div>
-              <div class="loop-panel-kicker" id="loop-panel-kicker">Under the hood</div>
-              <h3 class="loop-panel-title" id="loop-panel-title">Capture feedback</h3>
-            </div>
-            <button type="button" class="loop-panel-close" id="loop-panel-close" aria-label="Close under-the-hood demo">Close</button>
-          </div>
-          <div class="loop-panel-grid">
-            <div class="loop-panel-terminal" aria-live="polite">
-              <div class="bar">
-                <span id="loop-term-title">thumbgate · capture</span>
-                <span id="loop-term-mode">local</span>
-              </div>
-              <pre id="loop-term-body"></pre>
-            </div>
-            <div class="loop-panel-side">
-              <div id="loop-mode-row" class="loop-mode-toggle" hidden>
-                <button type="button" data-gate-mode="default" class="is-on">Default (warn)</button>
-                <button type="button" data-gate-mode="strict">Strict (deny)</button>
-              </div>
-              <h4>What actually happens</h4>
-              <ul id="loop-facts"></ul>
-              <h4>Honest default</h4>
-              <p id="loop-honest"></p>
-              <div class="loop-panel-actions">
-                <button type="button" class="copy-cmd" id="loop-copy-cmd">Copy command</button>
-                <a class="secondary" href="/guide">Setup guide</a>
-                <a href="#coverage">Coverage</a>
-              </div>
-            </div>
-          </div>
-        </div>
+        <div class="section-kicker">How it works</div>
+        <h2 class="section-title">Four steps, all on your machine.</h2>
+        <ol class="loop-steps">
+          <li><strong>Capture feedback.</strong> Type thumbs down (or thumbs up) in the chat, with a reason.</li>
+          <li><strong>Remember locally.</strong> The lesson is saved in <code>.thumbgate/</code> in your repo.</li>
+          <li><strong>Rank and refine.</strong> A command you keep correcting becomes a learned rule.</li>
+          <li><strong>Gate the next action.</strong> Before the next matching tool call, the PreToolUse hook warns or denies it.</li>
+        </ol>
       </div>
     </section>
 
-
+    <section id="install">
+      <div class="shell">
+        <div class="section-kicker">Install</div>
+        <h2 class="section-title">One command, one restart, one check.</h2>
+        <ol class="install-steps">
+          <li><strong>Install.</strong> In your project folder:
+            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+            <p class="hero-note">Adds ThumbGate's hooks and status line to <code>~/.claude/settings.json</code> and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
+          <li><strong>Restart Claude Code.</strong> The status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
+          <li><strong>Check it works.</strong>
+            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check</code></pre>
+            <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
+        </ol>
+        <p class="hero-note"><strong>Remove it:</strong> run <code>npx thumbgate uninstall</code> yourself in a terminal (from the next release; ThumbGate stops agents from running it). Until then, delete the ThumbGate entries under <code>hooks</code> and <code>statusLine</code> in <code>~/.claude/settings.json</code>. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+<div id="you-own-the-rules">
+        <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
+<!-- product-facts:telemetry-short:start -->
+<p class="hero-note">The CLI sends anonymous usage events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 turns them off. <a href="/guide#telemetry">What is sent</a>.</p>
+<!-- product-facts:telemetry-short:end -->
+        </div>
+        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. Optional Claude Code plugin for slash commands: <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> then <code>/plugin install thumbgate@thumbgate-marketplace</code>.</p>
+        <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
+      </div>
+    </section>
 
     <section id="coverage">
       <div class="shell">
         <div class="section-kicker">Coverage</div>
         <h2 class="section-title">What it catches, and what it misses.</h2>
         <span id="proof" aria-hidden="true"></span>
-        <!-- product-facts:capability-table:start -->
+<!-- product-facts:capability-table-home:start -->
 <table class="compare">
 <caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.63.0.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
@@ -1015,26 +846,47 @@ $ ... "terraform destroy" | thumbgate gate-check
 <tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch) <small>(next release)</small></th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
 <tr data-capability="right-after-thumbs-down"><th>In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
 <tr data-capability="thumbed-down-once"><th>In 1.63.0: a command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
 <tr data-capability="thumbed-down-next"><th>From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
 <tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>
-<tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
 </tbody>
 </table>
-<!-- product-facts:capability-table:end -->
+<!-- product-facts:capability-table-home:end -->
+        <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
 <!-- product-facts:runtimes-note:start -->
 <p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
-        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. <a href="/guide#what-it-does">All four terms, and which agents enforce</a>.</p>
-        <h3 style="margin-top:32px;font-size:1.2rem;">Try the default rules on your own commands</h3>
-        <p class="section-lede">Paste commands from a recent agent session. This runs in your browser and nothing you paste is sent.</p>
-        <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
-        <p style="margin-top:12px;"><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/thumbs-down-hold/README.md" target="_blank" rel="noopener">How the transcript was recorded</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener">Test-backed verification evidence</a> · <a href="/architecture">Architecture</a></p>
+        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other flagged actions only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
+      </div>
+    </section>
+
+    <section id="offers">
+      <div class="shell">
+        <aside id="why-pro" class="checkout-card why-pro" data-primary-checkout>
+          <div class="section-kicker">ThumbGate Pro</div>
+          <h2 class="section-title">Pro is about memory.</h2>
+          <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
+          <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
+<!-- product-facts:pro-charge:start -->
+<ul class="pro-charge">
+<li><strong>Monthly:</strong> $__PRO_PRICE_DOLLARS__ today without a promotion code, then $__PRO_PRICE_DOLLARS__ every month.</li>
+<li><strong>Monthly or yearly:</strong> __PRO_PRICE_LABEL__. Without a promotion, what you pay today is what renews. Cancel any time.</li>
+</ul>
+<!-- product-facts:pro-charge:end -->
+          <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
+          <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home">Request a 30-day team pilot</a></p>
+        </aside>
+      </div>
+    </section>
+
+    <section id="proof-before-claim">
+      <div class="shell">
+        <div class="section-kicker">Claude Code · Stop hook</div>
+        <h2 class="section-title">Also: "it's live" needs proof.</h2>
+        <p class="section-lede">When Claude Code says <em>deployed</em> or <em>live</em> with no production output in the reply, the Stop hook sends the reply back once. It blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
       </div>
     </section>
 
@@ -1043,53 +895,25 @@ $ ... "terraform destroy" | thumbgate gate-check
         <div class="section-kicker">Before you buy</div>
         <h2 class="section-title">Four questions, answered plainly.</h2>
         <div class="faq-list">
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: the default gates, 3 learned rules, and 2 thumbs a day (10 in total) after a 7-day Pro trial. Install the Claude Code plugin, then run npx thumbgate init --agent claude.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Every learned rule stays active, unlimited thumbs, recall, lesson search and exports. Blocking catastrophic commands stays free. The full table is on /pricing.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Outside Claude Code, most integrations are advisory. The coverage table above lists what is denied, what only warns, and what is missed.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which integrations enforce gates?</button><div class="faq-a">Claude Code enforces gates through PreToolUse hooks. Other agents are listed under Also works with; advisory integrations do not guarantee execution blocking.</div></div>
+<!-- product-facts:home-faq:start -->
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<!-- product-facts:home-faq:end -->
         </div>
       </div>
     </section>
-    
 
     <section class="final">
       <div class="shell">
-        <div class="section-kicker">Start free today</div>
         <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
-        <p class="section-lede">Run <code>npx thumbgate init</code> (MIT), or choose <strong style="color:var(--text)">self-serve Pro</strong>.</p>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
           <a class="nav-enterprise" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
         </div>
       </div>
     </section>
-    <section id="also-works-with">
-      <div class="shell">
-        <div class="section-kicker">Also works with</div>
-        <p class="install-hint">ThumbGate also installs for Cursor, Codex, Gemini CLI, Cline, OpenCode, Amp, Grok and Hermes. Claude Code is the first-class path.</p>
-        <nav class="spec-chips" aria-label="Install ThumbGate for other agents">
-          <a class="spec-chip" href="/install" title="npx thumbgate init --agent cursor">Cursor</a>
-          <a class="spec-chip" href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate" rel="noopener" title="VS Code extension">VS Code</a>
-          <a class="spec-chip" href="/install" title="npx thumbgate init --agent codex">Codex</a>
-          <a class="spec-chip" href="/install#grok" title="grok mcp add thumbgate -- npx -y thumbgate mcp">Grok</a>
-          <a class="spec-chip" href="/install#hermes" title="npx --yes --package thumbgate thumbgate hermes-gate">Hermes</a>
-        </nav>
-        <h3 style="margin-top:38px;font-size:1.2rem;">Enforcement by agent and mode</h3>
-        <table class="compare">
-          <caption>Per-agent enforcement and default block vs warn</caption>
-          <thead>
-            <tr><th>Agent</th><th>Enforcement</th><th>Default (secrets)</th><th>Default (destructive)</th><th>Strict mode</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>Claude Code</th><td>Blocks before tool runs</td><td>DENY</td><td>DENY catastrophic, WARN other</td><td>DENY</td></tr>
-            <tr><th>Cursor shell</th><td>Blocks first</td><td>DENY</td><td>DENY catastrophic, WARN other</td><td>DENY</td></tr>
-            <tr><th>Cursor other, Cline, OpenCode</th><td>Advisory (model has to call it)</td><td>DENY</td><td>WARN</td><td>DENY</td></tr>
-            <tr><th>Amp</th><td>Feedback only</td><td>Logged</td><td>Logged</td><td>Logged</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
   </main>
 
   <footer>
@@ -1252,244 +1076,8 @@ $ ... "terraform destroy" | thumbgate gate-check
       });
     });
 
-    // Interactive product loop — under-the-hood demos (real ThumbGate paths)
-    (function initLoopDemos() {
-      const panel = document.getElementById('loop-panel');
-      const tabs = Array.prototype.slice.call(document.querySelectorAll('[data-loop-step]'));
-      if (!panel || !tabs.length) return;
-
-      const titleEl = document.getElementById('loop-panel-title');
-      const kickerEl = document.getElementById('loop-panel-kicker');
-      const termTitle = document.getElementById('loop-term-title');
-      const termMode = document.getElementById('loop-term-mode');
-      const termBody = document.getElementById('loop-term-body');
-      const factsEl = document.getElementById('loop-facts');
-      const honestEl = document.getElementById('loop-honest');
-      const modeRow = document.getElementById('loop-mode-row');
-      const copyBtn = document.getElementById('loop-copy-cmd');
-      const closeBtn = document.getElementById('loop-panel-close');
-      let activeStep = null;
-      let gateMode = 'default';
-      let copyText = '';
-
-      const demos = {
-        1: {
-          title: 'Capture feedback',
-          kicker: 'Step 1 · capture',
-          termTitle: 'thumbgate · capture-feedback',
-          termMode: 'local JSONL',
-          body:
-            '$ npx thumbgate capture --feedback=down \\\n' +
-            '    --context="mocked the DB in an e2e test"\n\n' +
-            '<span class="g">→ written</span>  .thumbgate/ in this project (JSONL log + local index)\n' +
-            '<span class="y">→ bare 👎</span>   no context  →  <span class="r">no-action</span> (not promoted)\n' +
-            '<span class="c">→ schema</span>    requires actionable context before storage',
-          facts: [
-            'Explicit thumbs-up/down with context becomes a feedback record',
-            'A 👍 is saved as a success lesson and releases a thumbs-down hold. It does not create or loosen a gate',
-            'Bare thumbs-down without context stores no lesson (no-action). Typed in the chat, it still holds the last command',
-            'Capture paths: CLI, hooks, MCP. Free records 2 a day, 10 in total',
-          ],
-          honest: 'A vague 👎 does not invent a rule. Context is required before anything is stored or promoted.',
-          cmd: 'npx thumbgate capture --feedback=down --context="mocked the DB in an e2e test"',
-          showModes: false,
-        },
-        2: {
-          title: 'Remember locally',
-          kicker: 'Step 2 · local memory',
-          termTitle: 'thumbgate · lesson store',
-          termMode: 'your machine',
-          body:
-            'lesson {\n' +
-            '  signal:  "negative",\n' +
-            '  context: "mocked the DB in an e2e test",\n' +
-            '  path:    ".thumbgate/ in your project",\n' +
-            '  model_weights: <span class="g">unchanged</span>  // always\n' +
-            '}\n\n' +
-            '<span class="c">survives</span>  session restarts + model swaps\n' +
-            '<span class="c">owned by</span>  you — local files, not a black-box cloud brain',
-          facts: [
-            'Lessons live in local paths you control',
-            'Survives sessions and model changes',
-            'Does not fine-tune or rewrite model weights',
-          ],
-          honest: 'This is a control-layer memory, not “the AI remembered forever.” Your files; your review.',
-          cmd: 'ls .thumbgate/',
-          showModes: false,
-        },
-        3: {
-          title: 'Rank and refine',
-          kicker: 'Step 3 · promote + expire',
-          termTitle: 'thumbgate · auto-promote-gates',
-          termMode: '30d window · 90d TTL',
-          body:
-            'recurring negatives (same pattern, 30 days)\n' +
-            '  count 1  →  auto-promote <span class="y">warn</span> gate\n' +
-            '  2 typed by you  →  <span class="r">deny</span>, no strict mode needed\n' +
-            '  count 3  →  candidate <span class="r">block</span> (may stay warn if regression check fails)\n\n' +
-            'auto-promoted-gates.json\n' +
-            '  action:    warn | block\n' +
-            '  expiresAt: +90 days (refreshed when the gate keeps firing)\n' +
-            '  source:    auto-promote\n\n' +
-            '<span class="c">retrieve/rerank</span>  relevant lessons for the proposed action',
-          facts: [
-            '1 thumbs-down → warning gate (auto-promote)',
-            '2 thumbs-downs you typed on one command → deny, on a default install',
-            'Stale auto-promoted gates expire after 90 days unless they keep firing. Free keeps 3 active',
-          ],
-          honest: 'Promotion can create warn gates without a human click. Review auto-promoted-gates.json; force-promote is permanent only when you say so.',
-          cmd: 'cat .thumbgate/auto-promoted-gates.json',
-          showModes: false,
-        },
-        4: {
-          title: 'Gate the next action',
-          kicker: 'Step 4 · PreToolUse',
-          termTitle: 'thumbgate · pretooluse',
-          termMode: 'default',
-          bodyDefault:
-            'proposed  git push origin main\n' +
-            'hook      PreToolUse → gates-engine\n' +
-            'mode      <span class="y">default</span>\n' +
-            'decision  <span class="y">WARN</span>\n' +
-            'note      logged + flagged; tool may still proceed\n\n' +
-            'force-push, reset --hard, secret exfil, gate shutdown  →  <span class="r">DENY</span> regardless',
-          bodyStrict:
-            'proposed  git push origin main\n' +
-            'hook      PreToolUse → gates-engine\n' +
-            'mode      <span class="c">THUMBGATE_STRICT_ENFORCEMENT=1</span>\n' +
-            'decision  <span class="r">DENY</span>\n' +
-            'rule      push-without-thread-check\n' +
-            'next      blocked before execution',
-          facts: [
-            'The PreToolUse hook is asked before the tool runs',
-            'Outcomes: allowed, warned, or denied (ALLOW / WARN / DENY)',
-            'Default install denies secret leaks, force-push, reset --hard, clean -f, rm -rf on home or root, DROP TABLE, terraform destroy, kubectl delete and aws s3 rm; other flagged actions warn until strict mode',
-          ],
-          honest: 'Default is not “block everything.” Catastrophic commands and secret leaks are denied by default; other flagged actions warn. Strict mode denies those too.',
-          cmd: 'export THUMBGATE_STRICT_ENFORCEMENT=1  # opt into hard deny',
-          showModes: true,
-        },
-      };
-
-      function setOpen(step) {
-        activeStep = step;
-        tabs.forEach(function (tab) {
-          const on = String(tab.getAttribute('data-loop-step')) === String(step);
-          tab.classList.toggle('is-active', on);
-          tab.setAttribute('aria-selected', String(on));
-          tab.setAttribute('aria-expanded', String(on));
-          const hint = tab.querySelector('.loop-hint');
-          if (hint) hint.textContent = on ? 'Showing under the hood ↑' : 'Under the hood ↓';
-        });
-        if (!step) {
-          panel.classList.remove('is-open');
-          panel.hidden = true;
-          return;
-        }
-        const demo = demos[step];
-        if (!demo) return;
-        titleEl.textContent = demo.title;
-        kickerEl.textContent = demo.kicker;
-        termTitle.textContent = demo.termTitle;
-        panel.setAttribute('aria-labelledby', 'loop-tab-' + step);
-        factsEl.innerHTML = demo.facts.map(function (f) { return '<li>' + f + '</li>'; }).join('');
-        honestEl.textContent = demo.honest;
-        copyText = demo.cmd;
-        modeRow.hidden = !demo.showModes;
-        if (demo.showModes) {
-          renderGateBody();
-        } else {
-          termMode.textContent = demo.termMode;
-          termBody.innerHTML = demo.body;
-        }
-        panel.hidden = false;
-        panel.classList.add('is-open');
-        try {
-          sendFirstPartyTelemetry('loop_demo_open', { step: String(step), landingPath: '/' });
-          if (!privacySignalOptOut() && window.plausible) {
-            window.plausible('loop_demo_open', { props: { step: String(step) } });
-          }
-        } catch (_) {}
-      }
-
-      function renderGateBody() {
-        const demo = demos[4];
-        const strict = gateMode === 'strict';
-        termMode.textContent = strict ? 'strict' : 'default';
-        termBody.innerHTML = strict ? demo.bodyStrict : demo.bodyDefault;
-        modeRow.querySelectorAll('button').forEach(function (btn) {
-          btn.classList.toggle('is-on', btn.getAttribute('data-gate-mode') === gateMode);
-        });
-      }
-
-      function activateTab(tab) {
-        const step = tab.getAttribute('data-loop-step');
-        if (activeStep === step) {
-          setOpen(null);
-        } else {
-          setOpen(step);
-          panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
-      }
-
-      tabs.forEach(function (tab) {
-        tab.addEventListener('click', function () {
-          activateTab(tab);
-        });
-        tab.addEventListener('keydown', function (event) {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            activateTab(tab);
-          }
-        });
-      });
-
-      modeRow.querySelectorAll('button').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          gateMode = btn.getAttribute('data-gate-mode') || 'default';
-          renderGateBody();
-        });
-      });
-
-      closeBtn.addEventListener('click', function () { setOpen(null); });
-
-      copyBtn.addEventListener('click', function () {
-        const text = copyText || '';
-        if (!text) return;
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function () {
-            copyBtn.textContent = 'Copied';
-            setTimeout(function () { copyBtn.textContent = 'Copy command'; }, 1400);
-          }).catch(function () {});
-        }
-      });
-
-      // Deep-link: #how-it-works?step=4 or #loop-step-3
-      try {
-        const params = new URLSearchParams(window.location.search);
-        const stepParam = params.get('step') || (window.location.hash.match(/loop-step-(\d)/) || [])[1];
-        if (stepParam && demos[stepParam]) {
-          setOpen(stepParam);
-        } else {
-          setOpen('4');
-        }
-      } catch (_) {}
-    })();
 
 
-    (function loadAdoption() {
-      var line = document.getElementById('adoption-line');
-      if (!line || !window.fetch) return;
-      Promise.all([
-        fetch('https://api.github.com/repos/IgorGanapolsky/ThumbGate').then(function (r) { return r.json(); }),
-        fetch('https://api.npmjs.org/downloads/point/last-week/thumbgate').then(function (r) { return r.json(); })
-      ]).then(function (res) {
-        var stars = res[0] && res[0].stargazers_count, dl = res[1] && res[1].downloads;
-        if (typeof stars !== 'number' || typeof dl !== 'number') return;
-        line.textContent = stars.toLocaleString() + ' GitHub stars · ' + dl.toLocaleString() + ' npm downloads last week (live from GitHub and npm)';
-        line.hidden = false;
-      }).catch(function () {});
-    })();
 
     (function initHeroThumb() {
       const down = document.getElementById('hero-thumb-down');
@@ -1521,7 +1109,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     if (new URLSearchParams(location.search).get('utm_source') === 'bluesky' && !/Win/.test(navigator.userAgent)) {
       var label = 'THUMBGATE_INSTALL_SOURCE=bluesky ';
       CMD = label + CMD;
-      document.querySelectorAll('pre.cc-cmd code:not([data-agent-prompt])').forEach(function (code) {
+      document.querySelectorAll('pre.cc-cmd code').forEach(function (code) {
         code.textContent = code.textContent.replace('npx thumbgate init', label + 'npx thumbgate init');
       });
     }
@@ -1546,25 +1134,6 @@ $ ... "terraform destroy" | thumbgate gate-check
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(CMD).then(function () { flash('Copied'); }, fallback);
         } else { fallback(); }
-      });
-    });
-    document.querySelectorAll('[data-copy-agent-prompt]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var code = document.querySelector('[data-agent-prompt]');
-        var text = code ? code.textContent : '';
-        var prev = btn.textContent;
-        var flash = function (msg) { btn.textContent = msg; setTimeout(function () { btn.textContent = prev; }, 1800); };
-        var done = function () {
-          flash('Copied');
-          try {
-            if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') return;
-            var body = JSON.stringify({ event: 'cta_click', page: '/', source: 'homepage', props: { ctaId: btn.getAttribute('data-cta-id'), ctaPlacement: 'install_agent_prompt' } });
-            if (navigator.sendBeacon) navigator.sendBeacon('/v1/telemetry/ping', new Blob([body], { type: 'application/json' }));
-          } catch (e) {}
-        };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done, function () { flash('Copy blocked — select it manually'); });
-        } else { flash('Copy blocked — select it manually'); }
       });
     });
     var loginBar = document.getElementById('paidLoginBar');

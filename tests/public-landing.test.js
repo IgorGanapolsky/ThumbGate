@@ -631,11 +631,8 @@ test('homepage names the installers that ship', () => {
   assert.match(landingPage, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /\/plugin install thumbgate@thumbgate-marketplace/);
   assert.match(landingPage, /npx thumbgate init --agent claude/);
-  assert.match(landingPage, /href="\/install" title="[^"]*init --agent cursor[^"]*">Cursor</);
-  assert.match(landingPage, /marketplace\.visualstudio\.com\/items\?itemName=igorganapolsky\.thumbgate/);
-  assert.match(landingPage, /title="npx thumbgate init --agent codex">Codex</);
-  assert.match(landingPage, /href="\/install#grok" title="grok mcp add thumbgate -- npx -y thumbgate mcp">Grok</);
-  assert.match(landingPage, /href="\/install#hermes" title="[^"]*hermes-gate">Hermes</);
+  // One recommended path on the homepage (Igor's second review); every other agent's installer lives on /install.
+  for (const agent of ['cursor', 'codex']) assert.match(installPage, new RegExp(`init --agent ${agent}`));
   assert.doesNotMatch(landingPage, /Cursor Marketplace listing is not live/);
   assert.doesNotMatch(landingPage, /thumbgate@1\.39\.0 init/);
   assert.doesNotMatch(landingPage, /Muse/);
@@ -681,7 +678,7 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero states the approved workflow scope with fit-first and free paths', () => {
+test('hero makes one promise, shows a recorded Warning and Denied, and leads to the tester', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
@@ -692,73 +689,36 @@ test('hero states the approved workflow scope with fit-first and free paths', ()
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
   assert.match(hero, /<h1>Turn Claude Code corrections into checks before the next command\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /PreToolUse gate for Claude Code/i);
+  assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /warns your agent, with your reason, before a matching command runs again/i);
-  assert.doesNotMatch(hero, /never blocks your normal work/i, 'one promise: the gate');
-  assert.match(hero, /Denied on a fresh install, even in bypass mode:[\s\S]*terraform destroy[\s\S]*kubectl delete[\s\S]*aws s3 rm/i);
+  assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /thumbs-down-hold/);
-  assert.match(hero, /Recorded on 1 Dec 2026, default install, no strict mode/);
+  assert.match(hero, /default install, no strict mode/);
   assert.match(hero, /href="#coverage"/);
-  assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement|no account/i);
+  assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
   assert.match(hero, /data-recorded-deny/);
   assert.match(hero, /permissionDecision":"deny/);
-  assert.match(hero, /THUMBGATE_STRICT_ENFORCEMENT=1/);
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
-  assert.match(hero, /Set up the status line/i);
-  assert.match(hero, /data-statusline-capture/);
-  assert.match(hero, /0👍/);
-  assert.match(hero, /this project/);
-  assert.match(hero, /Latest mistake/);
-  assert.doesNotMatch(hero, /Cursor|Codex|Gemini|Cline|OpenCode|Amp\b/, 'other agents live under Also works with');
-  assert.match(hero, /Get Pro — \$__PRO_PRICE_DOLLARS__\/month/);
+  assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
+  assert.match(hero, /href="#try" data-cta-id="hero_try_preview"/);
+  assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(hero, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /npx thumbgate init/);
+  assert.match(hero, /npx thumbgate init --agent claude/);
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
-  assert.match(landingPage, /thumbgate-dashboard/);
-  assert.match(landingPage, /\/thumbgate-dashboard/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
-  // Static hook comparison table replaced by enforcement table
-  assert.match(landingPage, /Enforcement by agent and mode/);
-  const alsoStart = landingPage.indexOf('id="also-works-with"');
-  assert.ok(alsoStart > landingPage.indexOf('id="faq"'), 'Also works with sits below the FAQ, near the footer');
-  assert.ok(landingPage.indexOf('Enforcement by agent and mode') > alsoStart, 'enforcement table moved into Also works with');
-  assert.match(landingPage.slice(alsoStart), /Claude Code<\/th><td>Blocks before tool runs<\/td><td>DENY<\/td><td>DENY catastrophic, WARN other<\/td><td>DENY/);
-  assert.match(landingPage.slice(alsoStart), /Amp<\/th><td>Feedback only/);
+  assert.match(landingPage, /<code>THUMBGATE_STRICT_ENFORCEMENT=1<\/code>/);
   assert.ok(lede.split(/\s+/).length <= 45, `hero lede is ${lede.split(/\s+/).length} words`);
 });
 
-test('how-it-works sells the self-improving loop, not a static allowlist', () => {
-  assert.match(landingPage, /What happens under the hood/i);
-  assert.match(landingPage, /repeated thumbs-downs become gates/i);
-  assert.match(landingPage, /Stale auto-promoted gates expire/i);
-  assert.match(landingPage, /The model is not retrained/i);
-  // the interactive panel opens on step 4 without a click
-  assert.match(landingPage, /setOpen\('4'\)/);
-});
-
-test('homepage explains the product with one four-stage self-improving loop', () => {
-  assert.match(landingPage, /id="how-it-works"/);
-  assert.match(landingPage, /Capture feedback/);
-  assert.match(landingPage, /Remember locally/);
-  assert.match(landingPage, /Rank and refine/);
-  assert.match(landingPage, /Gate the next action/);
-  assert.match(landingPage, />ALLOW</);
-  assert.match(landingPage, />WARN</);
-  assert.match(landingPage, />DENY</);
-
-  assert.match(landingPage, /data-loop-step="1"/);
-  assert.match(landingPage, /data-loop-step="4"/);
-  assert.match(landingPage, /id="loop-panel"/);
-  assert.match(landingPage, /Under the hood/);
-  assert.match(landingPage, /initLoopDemos|data-loop-step/);
-  assert.match(landingPage, /THUMBGATE_STRICT_ENFORCEMENT|warn-by-default/);
-  // Valid interactive cards: div[role=tab], not <button> wrapping <h3>/<div>
-  // (invalid nesting auto-closes the control and breaks clicks in browsers).
-  assert.match(landingPage, /<div class="loop-step" role="tab" tabindex="0"/);
-  assert.doesNotMatch(landingPage, /<button[^>]*class="loop-step"/);
+test('homepage explains the product in four short steps', () => {
+  const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
+  assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
+  for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Gate the next action']) assert.match(how, new RegExp(step));
+  assert.match(how, /warns or denies it/);
+  assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });
 
 test('paid plan describes self-serve Pro features truthfully', () => {
@@ -778,7 +738,8 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverage, /A learned rule matches the command, not its purpose/);
-  assert.match(coverage, /id="preview-app"/, 'the in-browser preview is on the homepage');
+  const testerIndex = landingPage.indexOf('id="preview-app"');
+  assert.ok(testerIndex !== -1 && testerIndex < landingPage.indexOf('<section id="coverage">'), 'the in-browser tester comes before the coverage table');
 });
 
 test('FAQPage JSON-LD matches the four visible buyer questions', () => {
@@ -822,34 +783,20 @@ test('homepage preserves brand, version, repository, and deployment placeholders
   assert.doesNotMatch(landingPage, /Math\.random\(/);
 });
 
-test('homepage features thumbs branding and self-improving diagrams above the fold story', () => {
-  const heroSvg = fs.readFileSync(path.join(__dirname, '..', 'public/assets/diagrams/hero-thumbs.svg'), 'utf8');
+test('homepage keeps the thumbs branding and one Pro checkout card', () => {
   assert.match(landingPage, /class="hero-thumbs"/);
   assert.match(landingPage, /id="thumb-glyph"/);
   assert.match(landingPage, /class="hero-thumb-up"/);
   assert.match(landingPage, /id="hero-thumb-down"/);
   assert.match(landingPage, /only warn unless you turn on strict mode/);
   assert.match(landingPage, /data-cta-placement="offers"/);
-  assert.match(landingPage, /<section id="offers">\s*<div class="shell" id="workflow-sprint-intake">/);
+  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<aside id="why-pro"/);
   assert.match(landingPage, /data-plan-id="pro"/);
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
-  assert.match(heroSvg, /\+1 ALLOW/);
-  assert.match(heroSvg, /-1 DENY/);
-  assert.doesNotMatch(heroSvg, /👍|👎/);
-  assert.match(landingPage, /\/assets\/diagrams\/before-after\.svg/);
-  assert.match(landingPage, /\/assets\/diagrams\/loop\.svg/);
-  assert.match(landingPage, /\/assets\/diagrams\/self-improving-thumbs-loop\.svg/);
-  assert.match(landingPage, /Thumbs teach\. The gate enforces\./);
-
   const heroStart = landingPage.indexOf('<!-- HERO -->');
-  const howStart = landingPage.indexOf('id="how-it-works"');
-  const heroBlock = landingPage.slice(heroStart, howStart);
-  assert.ok(heroBlock.includes('data-statusline-capture'), 'status line capture must appear before how-it-works');
-  assert.ok(heroBlock.includes('class="hero-thumbs"'), 'big thumbs must appear in hero');
-  // The status line capture is real terminal output and legitimately contains the emoji; the art itself does not.
-  const heroArt = heroBlock.replace(/<figure class="hero-visual hero-statusline">[\s\S]*?<\/figure>/, '');
-  assert.doesNotMatch(heroArt, /👍|👎/, 'hero art uses vector thumbs, not stock emoji');
+  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="try">'));
+  assert.doesNotMatch(heroBlock.replace(/<pre data-recorded-deny>[\s\S]*?<\/pre>/, ''), /👍|👎/, 'hero art uses vector thumbs, not stock emoji');
 });
 
 test('THUMBGATE_OWNER_EMAILS grants Enterprise tier on Google and Apple SSO while leaving other emails unchanged', async () => {
@@ -1115,12 +1062,14 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
   // End shared app-top-nav assertions
 });
 
-test('homepage offers a one-paste setup prompt for Claude Code next to the install command', () => {
-  const prompt = landingPage.match(/<code data-agent-prompt[^>]*>([^<]+)<\/code>/);
-  assert.ok(prompt, 'agent setup prompt must be on the homepage');
-  assert.match(prompt[1], /npx thumbgate init --agent claude/);
-  assert.match(prompt[1], /Change nothing else\./);
-  assert.match(landingPage, /data-copy-agent-prompt data-cta-id="hero_agent_prompt_copy"/);
-  assert.match(landingPage, /ctaPlacement: 'install_agent_prompt'/);
-  assert.match(landingPage, /navigator\.globalPrivacyControl === true \|\| navigator\.doNotTrack === '1'/);
+test('homepage has one install path with a check and a way to remove it', () => {
+  const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
+  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.match(install, /Restart Claude Code/);
+  assert.match(install, /ThumbGate · Free/);
+  assert.match(install, /npx thumbgate gate-check<\/code>/);
+  assert.match(install, /"permissionDecision":"deny"/);
+  assert.match(install, /npx thumbgate uninstall/);
+  assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
+  assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });

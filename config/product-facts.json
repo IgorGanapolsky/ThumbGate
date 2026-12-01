@@ -188,5 +188,7 @@
     "README.md",
     "public/llm-context.md",
     ".well-known/llms.txt"
-  ]
+  ],
+  "homeCapabilities": ["catastrophic-git-fs-db", "catastrophic-cloud", "secrets", "guard-off", "right-after-thumbs-down", "thumbed-down-once", "thumbed-down-next", "other-flagged", "deploy-claim", "reworded"],
+  "telemetryShort": "The CLI sends anonymous usage events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 turns them off."
 }

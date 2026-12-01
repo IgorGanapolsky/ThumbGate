@@ -9,14 +9,14 @@ const clarity = require('../scripts/clarity');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 
-test('hero links the demo right after the buttons and keeps fine print below the install steps', () => {
+test('hero links the demo right after the buttons, and the tester comes before the install steps', () => {
   const actions = html.indexOf('class="actions"');
   const demo = html.indexOf('href="/demo" data-cta-id="hero_demo_link"');
-  const install = html.indexOf('id="install"');
-  const fine = html.indexOf('class="hero-fine"');
-  assert.ok(actions > 0 && demo > actions && demo < install, 'demo link sits between the buttons and the install steps');
-  assert.ok(fine > install, 'fine print comes after the install steps');
-  assert.ok(html.indexOf('id="hero-audience"') > fine, 'deny list lives in the fine print block');
+  const tester = html.indexOf('<section id="try">');
+  const install = html.indexOf('<section id="install">');
+  assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero buttons');
+  assert.ok(tester < install, 'the command tester is the first thing after the hero');
+  assert.match(html, /href="#try" data-cta-id="hero_try_preview"/, 'the main button opens the tester');
 });
 
 test('phones get a slim consent bar with shorter wording', () => {

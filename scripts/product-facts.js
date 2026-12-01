@@ -25,9 +25,9 @@ const FACTS_PATH = path.join(ROOT, 'config', 'product-facts.json');
 
 // file -> blocks it must carry. A listed block that is missing from its file fails --check.
 const SURFACES = {
-  'public/index.html': ['capability-table', 'runtimes-note'],
+  'public/index.html': ['capability-table-home', 'runtimes-note', 'telemetry-short', 'pro-charge', 'home-faq', 'home-faq-jsonld'],
   'public/pricing.html': ['plans'],
-  'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'faq'],
+  'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   'README.md': ['facts-md'],
   'public/llm-context.md': ['facts-md'],
   '.well-known/llms.txt': ['facts-txt'],
@@ -81,8 +81,9 @@ function proPriceSentence(c) {
   return `Pro is $${c.monthly}/month or $${c.annual}/year for one developer.`;
 }
 
-function renderCapabilityTable(facts) {
-  const rows = facts.capabilities.map((row) => {
+function renderCapabilityTable(facts, only = null) {
+  const picked = only ? facts.capabilities.filter((row) => only.includes(row.id)) : facts.capabilities;
+  const rows = picked.map((row) => {
     const situation = assertSafeHtml(row.situation, `capability ${row.id}`);
     const def = assertSafeHtml(row.default, `capability ${row.id}`);
     const strict = assertSafeHtml(row.strict, `capability ${row.id}`);
@@ -215,6 +216,43 @@ function sentence(text) {
   return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
+// The four homepage questions. Answers are built from the facts, so the page and its FAQPage JSON-LD cannot drift.
+function homeFaqEntries(facts, c) {
+  const enforcing = facts.runtimes.filter((r) => r.level !== 'Advisory').map((r) => `${r.name}: ${r.level}`);
+  const advisory = facts.runtimes.filter((r) => r.level === 'Advisory').map((r) => r.name);
+  return [
+    { q: 'What is free?', a: `The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. ${freeLimitSentence(c)}` },
+    { q: 'What does Pro add?', a: `${facts.proOnly.join('. ')}. ${proPriceSentence(c)} Denying catastrophic commands stays free.` },
+    { q: 'What does ThumbGate not do?', a: `It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.` },
+    { q: 'Which agents does it enforce in?', a: `${enforcing.join('. ')}. ${advisory.join(', ')}: Advisory, so a stop is not guaranteed.` },
+  ];
+}
+
+function renderHomeFaq(facts, c) {
+  return homeFaqEntries(facts, c)
+    .map((e) => `<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">${escapeHtml(e.q)}</button><div class="faq-a">${escapeHtml(e.a)}</div></div>`)
+    .join('\n');
+}
+
+function renderHomeFaqJsonLd(facts, c) {
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: homeFaqEntries(facts, c).map((e) => ({ '@type': 'Question', name: e.q, acceptedAnswer: { '@type': 'Answer', text: e.a } })),
+  };
+  return `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`;
+}
+
+// What the buyer pays today and at renewal, side by side. No discount is assumed, and the copy says so.
+function renderProCharge(c) {
+  const lines = c.templated
+    ? [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
+      `<li><strong>Monthly or yearly:</strong> ${c.label}. Without a promotion, what you pay today is what renews. Cancel any time.</li>`]
+    : [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
+      `<li><strong>Yearly:</strong> $${c.annual} today without a promotion code, then $${c.annual} every year.</li>`];
+  return ['<ul class="pro-charge">', ...lines, '</ul>'].join('\n');
+}
+
 function renderFactsMarkdown(facts, c) {
   const cell = (text) => toMarkdown(text).replace(/\|/g, '\\|');
   const lines = [
@@ -270,6 +308,13 @@ function renderBlock(name, facts, c) {
     case 'faq': return renderFaq(facts, c);
     case 'faq-jsonld': return renderFaqJsonLd(facts, c);
     case 'runtimes-note': return renderRuntimesNote(facts);
+    // The homepage shows the rows buyers ask about; the guide carries every row.
+    case 'capability-table-home': return renderCapabilityTable(facts, facts.homeCapabilities);
+    case 'home-faq': return renderHomeFaq(facts, c);
+    case 'home-faq-jsonld': return renderHomeFaqJsonLd(facts, c);
+    case 'pro-charge': return renderProCharge(c);
+    case 'telemetry-short': return `<p class="hero-note">${escapeHtml(facts.telemetryShort)} <a href="/guide#telemetry">What is sent</a>.</p>`;
+    case 'telemetry': return `<p class="hero-note">${escapeHtml(facts.telemetry)}</p>`;
     case 'facts-md': return renderFactsMarkdown(facts, c);
     case 'facts-txt': return renderFactsText(facts, c);
     default: throw new Error(`unknown product-facts block: ${name}`);

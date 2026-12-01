@@ -175,9 +175,7 @@ test('landing page explains pre-action enforcement instead of passive logging', 
   assert.match(html, /Remember locally/);
   assert.match(html, /Rank and refine/);
   assert.match(html, /Gate the next action/);
-  assert.match(html, />ALLOW</);
-  assert.match(html, />WARN</);
-  assert.match(html, />DENY</);
+  assert.match(html, /allowed, warned, or denied/);
   assert.match(coverageRow(html, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(html, /Other built-in checks warn by default and deny in strict mode/);
 });
