@@ -116,6 +116,10 @@ function observeToolResultHookCommand() {
   return buildPortableHookCommand('observe-tool-result');
 }
 
+function toolResultScanHookCommand() {
+  return buildPortableHookCommand('tool-result-scan');
+}
+
 function skillShellHookCommand() {
   return buildPortableHookCommand('skill-shell-gate');
 }
@@ -175,6 +179,7 @@ module.exports = {
   claimStopHookCommand,
   codexObserveToolResultHookCommand,
   observeToolResultHookCommand,
+  toolResultScanHookCommand,
   skillShellHookCommand,
   codexCacheUpdateHookCommand,
   codexPreToolHookCommand,

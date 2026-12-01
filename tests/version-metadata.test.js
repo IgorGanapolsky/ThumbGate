@@ -404,7 +404,7 @@ test('runtime hosted billing config accepts valid analytics tracking identifiers
 });
 
 test('active GTM scripts and reports point to the canonical offer without founding-language drift', () => {
-  const outreachTargets = readText('docs/OUTREACH_TARGETS.md');
+  const outreachTargets = readText('docs/business/OUTREACH_TARGETS.md');
   // docs/X_AUTOMATION_REPORT.md removed 2026-06-07 (X retired 2026-04-20).
   const githubOutreach = readText('scripts/github-outreach.js');
   // const xAutomation removed 2026-06-06: scripts/x-autonomous-marketing.js
@@ -427,10 +427,10 @@ test('commercial truth sources stay aligned across public and historical docs', 
   const commercialTruth = readText('docs/COMMERCIAL_TRUTH.md');
   const readme = readText('README.md');
   // Removed duplicate pricing doc (03-09 was identical to 03-10)
-  const crisisReport = readText('docs/PRICING_RESEARCH_2026-03-10.md');
-  const packagingPlan = readText('docs/PACKAGING_AND_SALES_PLAN.md');
-  const revenueSprint = readText('docs/REVENUE_SPRINT_MAR2026.md');
-  const anthropicStrategy = readText('docs/ANTHROPIC_MARKETPLACE_STRATEGY.md');
+  const crisisReport = readText('docs/business/PRICING_RESEARCH_2026-03-10.md');
+  const packagingPlan = readText('docs/business/PACKAGING_AND_SALES_PLAN.md');
+  const revenueSprint = readText('docs/business/REVENUE_SPRINT_MAR2026.md');
+  const anthropicStrategy = readText('docs/business/ANTHROPIC_MARKETPLACE_STRATEGY.md');
   const workflowSprint = readText('docs/WORKFLOW_HARDENING_SPRINT.md');
   // docs/X_AUTOMATION_STRATEGY.md removed 2026-06-07 (X retired 2026-04-20).
   // const directoryGuide = ...; // docs/marketing/mcp-directories.md removed 2026-06-06

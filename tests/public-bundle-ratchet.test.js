@@ -319,7 +319,11 @@ const path = require('node:path');
 // 755 -> 756 (2026-12-01): scripts/unblock.js, the `thumbgate unblock` CLI (#5428).
 // 756 -> 757 (2026-12-01): scripts/secret-allow.js, per-line secret-scan false-positive allow.
 // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI (9-bar proof that ThumbGate prevents repeat mistakes).
-const BASELINE_FILE_COUNT = 758;
+// 758 -> 761 (2026-12-01): scripts/lesson-to-check.js, warn-budget.js and feedback-store-registry.js: the proof-scorecard loop (backtested lesson checks, warn budget, all-projects counter).
+// 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples.
+// 762 -> 764 (2026-12-01): scripts/slack-gate-alert.js (#5458) and scripts/pax-hook-gate.js (#5464) landed without a bump; recorded here.
+// 764 -> 765 (2026-12-01): scripts/tool-result-defender.js (#5467) landed with a package-boundary bump only; recorded here.
+const BASELINE_FILE_COUNT = 765;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {

@@ -25,5 +25,5 @@ To keep root `AGENTS.md` well below the **3,000-word adherence ceiling** (`evalu
 | **Fiddler Control Plane TCO** | `npx thumbgate fiddler-control-plane-honesty --map-only --json` | [`fiddler-control-plane-honesty.md`](./fiddler-control-plane-honesty.md) |
 | **omp Coordination Honesty** | `npx thumbgate omp-coordination-honesty --json --map-only` | [`omp-coordination-honesty.md`](./omp-coordination-honesty.md) |
 | **AWS Strands Harness & Decider** | `node scripts/strands-harness-doctor.js --json` | [`aws-strands-harness.md`](./aws-strands-harness.md) |
-| **Anthropic Dream Mode (`dream`)** | `npx thumbgate dream --dry-run --json` | [`../specs/002-dream-mode-and-cuda-gates/spec.md`](../specs/002-dream-mode-and-cuda-gates/spec.md) |
-| **CUDA Gate Batch (`cuda-gate`)** | `npx thumbgate cuda-gate --map-only` | [`../specs/002-dream-mode-and-cuda-gates/spec.md`](../specs/002-dream-mode-and-cuda-gates/spec.md) |
+| **Anthropic Dream Mode (`dream`)** | `npx thumbgate dream --dry-run --json` | [`../../specs/002-dream-mode-and-cuda-gates/spec.md`](../../specs/002-dream-mode-and-cuda-gates/spec.md) |
+| **CUDA Gate Batch (`cuda-gate`)** | `npx thumbgate cuda-gate --map-only` | [`../../specs/002-dream-mode-and-cuda-gates/spec.md`](../../specs/002-dream-mode-and-cuda-gates/spec.md) |

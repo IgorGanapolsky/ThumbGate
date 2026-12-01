@@ -749,10 +749,36 @@ const SUPPORTED_AGENTS = {
   cline: { hookAgent: false, setup: () => setupCline() },
   amp: { hookAgent: false, setup: () => setupAmp() },
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
+  pax: { hookAgent: false, setup: () => setupPax() },
 };
 
 function setupCursor() {
   return mergeMcpJson(path.join(CWD, '.cursor', 'mcp.json'), 'Cursor', 'project');
+}
+
+// Pydantic AI Pax: a `before_tool` command in the project's .clai/settings.json hooks table (exit 2 blocks).
+// Pax keeps project hooks off until `/plugins enable project_hooks`, and turns them off again whenever the table changes.
+function setupPax() {
+  const settingsPath = path.join(CWD, '.clai', 'settings.json');
+  let settings = {};
+  if (fs.existsSync(settingsPath)) {
+    try { settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; } catch (err) {
+      console.error(`  Pax: ${path.relative(CWD, settingsPath)} is not valid JSON (${err.message}); left unchanged`);
+      process.exitCode = 1;
+      return false;
+    }
+  }
+  settings.hooks = settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {};
+  const before = Array.isArray(settings.hooks.before_tool) ? settings.hooks.before_tool : [];
+  const wired = before.some((h) => /pax-gate|pax-hook-gate/.test(JSON.stringify(h && h.command)));
+  if (wired) return false;
+  const entry = canonicalCodexCliEntry(['pax-gate']);
+  settings.hooks.before_tool = [...before, { command: [entry.command, ...entry.args], timeout: 30 }];
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+  console.log(`  Pax: added ThumbGate before_tool hook to ${path.relative(CWD, settingsPath)}`);
+  console.log('       In Pax run: /plugins enable project_hooks');
+  return true;
 }
 
 function setupForge() {
@@ -1135,6 +1161,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     },
     { agent: 'amp', name: 'Amp', detect: [() => whichExists('amp'), () => fs.existsSync(path.join(HOME, '.amp'))], setup: setupAmp },
     { agent: 'cursor', name: 'Cursor', detect: [() => fs.existsSync(path.join(HOME, '.cursor', 'mcp.json')), () => fs.existsSync(path.join(CWD, '.cursor'))], setup: setupCursor },
+    { agent: 'pax', name: 'Pydantic AI Pax', detect: [() => whichExists('pax'), () => whichExists('clai'), () => fs.existsSync(path.join(CWD, '.clai')), () => fs.existsSync(path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'pydantic-ai-pax'))], setup: setupPax },
     { agent: 'forge', name: 'ForgeCode', detect: [() => whichExists('forge'), () => fs.existsSync(path.join(CWD, 'forge.yaml'))], setup: setupForge },
     { agent: 'cline', name: 'Cline', detect: [
       () => fs.existsSync(path.join(CWD, '.clinerules')),
@@ -3549,6 +3576,8 @@ async function gateCheck() {
       const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));
       require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
         ms: performance.now(), tool: input.tool_name || null, decision: decision ? decision[1] : 'allow',
+        session: input.session_id || null,
+        warns: require(path.join(PKG_ROOT, 'scripts', 'warn-budget')).countWarnLines(output),
       });
     } catch (_) { /* timing never breaks the hook */ }
   } catch (err) {
@@ -3737,6 +3766,16 @@ function hookAutoCapture() {
     timestamp: promptEnvelope.timestamp,
     source: 'claude-user-prompt',
   });
+  // The turn this thumb rates: the person's last request and the agent's reply to it, from the transcript.
+  // null when there is no transcript (another agent): then the capture works as before.
+  const thumbsUpPattern = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+  let transcriptPath = null;
+  let rated = null;
+  try {
+    transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
+      || thumbsUpPattern.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+    rated = thumbsUpPattern.ratedTurn(transcriptPath, { signal });
+  } catch { /* no transcript: the thumb is still logged */ }
   // A thumbs-down is about the shell command the agent just ran. Attach it so repeated thumbs-downs on one command
   // can become a gate (without it the entry names no action and auto-promotion has nothing to match).
   let failedCommand;
@@ -3753,6 +3792,8 @@ function hookAutoCapture() {
         sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
       }) || undefined;
     } catch { /* no recent command is fine */ }
+    // Only a command from the rated turn: a 👎 on a reply is not about a shell command from an older turn.
+    if (failedCommand && rated && !thumbsUpPattern.commandInTurn(rated, failedCommand)) failedCommand = undefined;
   }
   // A bare 👍 names nothing: take what was approved from the transcript (the last request and the answer to it),
   // so the thumbs-up saves a reusable pattern instead of "Reusable memory: not created". The transcript path is read
@@ -3762,8 +3803,7 @@ function hookAutoCapture() {
   const { assessFeedbackActionability } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
   if (signal === 'up' && (genericFeedback || !assessFeedbackActionability({ signal: 'positive', context: prompt, whatWorked: prompt }).promotable)) {
     try {
-      const transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH;
-      approved = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).patternFromTranscript(transcriptPath);
+      approved = thumbsUpPattern.patternFromTranscript(transcriptPath);
     } catch { /* no transcript: the thumbs-up is still logged */ }
   }
   const result = processInlineFeedback({
@@ -3774,6 +3814,7 @@ function hookAutoCapture() {
     whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
     failedCommand,
     sourceEvent,
+    ratedTurn: rated ? { request: rated.request, reply: rated.reply } : undefined,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
@@ -4248,6 +4289,8 @@ function help() {
   // Internal / hook commands (called by agent runtime, not operator-facing schema).
   console.log('Internal hooks (called by agent runtime):');
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
+  console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
@@ -4766,6 +4809,14 @@ switch (COMMAND) {
     });
     break;
   }
+  case 'pax-gate': {
+    // Pydantic AI Pax before_tool adapter: reads Pax's {event, tool_name, args, cwd} JSON; exit 2 blocks, stderr goes to the model.
+    require('../scripts/pax-hook-gate').runPaxGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
+    });
+    break;
+  }
   case 'cursor-mcp-gate': {
     // Cursor beforeMCPExecution adapter: chat sends and every other MCP call go through the same gates (holds, send rules).
     const cursorGate = require('../scripts/cursor-shell-gate');
@@ -4865,6 +4916,13 @@ switch (COMMAND) {
   case 'observe-tool-result':
     observeToolResult();
     break;
+  case 'tool-result-scan': {
+    // PostToolUse, report-only: flags instruction-like text in fetched pages and MCP results. Never blocks.
+    let out = {};
+    try { out = require('../scripts/tool-result-defender').runCli(require('node:fs').readFileSync(0, 'utf8')); } catch (_) { out = {}; }
+    process.stdout.write(`${JSON.stringify(out)}\n`);
+    break;
+  }
   case 'session-start':
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }

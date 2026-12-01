@@ -8,7 +8,7 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 
 test('payment rails doc pins Stripe, PayPal, and Merchant of Record roles', () => {
-  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'PAYMENT_RAILS.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'business', 'PAYMENT_RAILS.md'), 'utf8');
 
   assert.match(doc, /Stripe primary/);
   assert.match(doc, /PayPal fallback/);

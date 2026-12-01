@@ -3,7 +3,7 @@
 Status: current  
 Updated: April 14, 2026
 
-Use [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md) for live pricing and traction claims. Use [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) and [RELEASE_CONFIDENCE.md](RELEASE_CONFIDENCE.md) for engineering and package-publish proof.
+Use [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md) for live pricing and traction claims. Use [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) and [RELEASE_CONFIDENCE.md](../RELEASE_CONFIDENCE.md) for engineering and package-publish proof.
 
 ## Important correction
 
@@ -56,7 +56,7 @@ The first-dollar motion therefore has one job: move a cold user from curiosity t
 
 ### Days 1-2
 
-- Send the four warm outreach messages from [marketing/team-outreach-messages.md](marketing/team-outreach-messages.md).
+- Send the four warm outreach messages from [marketing/team-outreach-messages.md](../marketing/team-outreach-messages.md).
 - Add ten more qualified targets from consultancies, platform teams, and AI product teams.
 - Use [OUTREACH_TARGETS.md](OUTREACH_TARGETS.md) to reject weak-fit calls early.
 
@@ -79,9 +79,9 @@ The first-dollar motion therefore has one job: move a cold user from curiosity t
 
 ## Required proof pack
 
-- [WORKFLOW_HARDENING_SPRINT.md](WORKFLOW_HARDENING_SPRINT.md)
-- [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-- [RELEASE_CONFIDENCE.md](RELEASE_CONFIDENCE.md)
+- [WORKFLOW_HARDENING_SPRINT.md](../WORKFLOW_HARDENING_SPRINT.md)
+- [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md)
+- [RELEASE_CONFIDENCE.md](../RELEASE_CONFIDENCE.md)
 - `proof/compatibility/report.md`
 - `proof/automation/report.md`
 
@@ -89,8 +89,8 @@ The first-dollar motion therefore has one job: move a cold user from curiosity t
 
 - Do not count traffic, stars, installs, directory listings, or compliments as revenue proof.
 - Do not promise ROI before the buyer names the workflow and the blocker.
-- Do not let Team pricing outrun [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md).
-- Do not let package-publish claims outrun [RELEASE_CONFIDENCE.md](RELEASE_CONFIDENCE.md).
+- Do not let Team pricing outrun [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md).
+- Do not let package-publish claims outrun [RELEASE_CONFIDENCE.md](../RELEASE_CONFIDENCE.md).
 
 ## Definition of done
 

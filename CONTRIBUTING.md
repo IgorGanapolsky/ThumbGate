@@ -16,6 +16,27 @@ This project follows the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.
    messages.
 7. Reference the relevant issue in your PR description.
 
+## Your First Pull Request
+
+- Pick an issue labelled
+  [`good first issue`](https://github.com/IgorGanapolsky/ThumbGate/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+  Comment on it so nobody else takes the same one.
+- Keep one issue per PR and write `Closes #<number>` in the description.
+- Branch names like `docs/...`, `fix/...`, `test/...` or `chore/...` work best.
+
+### How PRs get merged
+
+Every PR is reviewed by the ship gate (`.github/workflows/ship-gate.yml`),
+which reads `config/ship-policy.json` from `main`. It scans added lines for
+secrets, runs the tests that match the changed files, waits for the other
+checks, and refuses while a review thread is open.
+
+Fork PRs from contributors listed in `autoMerge.trustedForkAuthors` merge on
+their own once all of that is green, as long as they stay small and avoid the
+paths in `humanReviewPaths` (workflows, billing, gates, agent rules). Every
+other PR, or one that touches those paths, waits for a maintainer. To join the
+auto-merge list, land a few good-first-issue PRs first.
+
 ## AI-Assisted Contributions
 
 ThumbGate exists because AI coding agents make confident mistakes, so we hold

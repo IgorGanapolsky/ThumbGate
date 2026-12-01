@@ -58,7 +58,7 @@ test('check-congruence verifies version, brand, tech terms, and disclaimer', () 
 });
 
 test('current Pro subscription math is not confused with retired starter-pack positioning', () => {
-  const ladder = readText('docs/REVENUE_OFFER_LADDER.md');
+  const ladder = readText('docs/business/REVENUE_OFFER_LADDER.md');
   assert.match(ladder, /\$19\/month/);
   assert.doesNotMatch(ladder, /Mistake-Free Starter Pack/i);
   const output = execSync('node scripts/check-congruence.js', { cwd: ROOT, encoding: 'utf-8' });
