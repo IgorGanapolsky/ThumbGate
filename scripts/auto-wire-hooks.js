@@ -212,6 +212,10 @@ function isStaleCursorGateCheckHook(entry) {
 }
 
 const CURSOR_LOOP_HOOKS = [
+  // Hard deny on preToolUse too, the way Claude Code's PreToolUse does (Cursor review, 2026-12-01). Shell only here:
+  // MCP calls already go through beforeMCPExecution. Not failClosed: an older cached runtime without this subcommand
+  // must not stop every tool call; beforeShellExecution stays failClosed.
+  { lifecycle: 'preToolUse', subcommand: 'cursor-pretool', args: ' --shell-only', extra: { timeout: 10 } },
   { lifecycle: 'beforeSubmitPrompt', subcommand: 'cursor-prompt', extra: { timeout: 10 } },
   { lifecycle: 'beforeMCPExecution', subcommand: 'cursor-mcp-gate', extra: { timeout: 10, failClosed: true } },
   { lifecycle: 'afterShellExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
@@ -279,7 +283,7 @@ function wireCursorBeforeShellGate(options = {}) {
   // claim gate sees what this turn ran and said (after* + stop). Without these a Cursor thumbs-down holds nothing.
   let loopAdded = 0;
   for (const spec of CURSOR_LOOP_HOOKS) {
-    const command = cursorCliHookCommand(spec.subcommand);
+    const command = cursorCliHookCommand(spec.subcommand) + (spec.args || '');
     if (!Array.isArray(existing.hooks[spec.lifecycle])) existing.hooks[spec.lifecycle] = [];
     if (existing.hooks[spec.lifecycle].some((entry) => isThumbgateLoopHook(entry, spec.subcommand))) continue;
     existing.hooks[spec.lifecycle].push({ command, ...spec.extra });
