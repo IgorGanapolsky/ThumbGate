@@ -621,7 +621,7 @@ describe('server wiring and session creation', () => {
       const reason = events[events.length - 1].reasonCode;
       assert.equal(reason, expected, 'reason is the allowlisted code or error');
       assert.match(reason, /^[A-Za-z0-9_]{1,40}$/, 'reason is always code-shaped');
-      assert.ok(!JSON.stringify(events[events.length - 1]).includes('example.com'), 'no free text from the error reaches telemetry');
+      assert.doesNotMatch(JSON.stringify(events[events.length - 1]), /example\.com/, 'no free text from the error reaches telemetry');
     });
   }
 
@@ -716,7 +716,7 @@ describe('server wiring and session creation', () => {
     assert.match(html, /name="click_token"/);
     assert.match(html, /isTrusted/);
     assert.match(html, /\.disabled\s*=\s*true/);
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/g)].map((m) => m[1]);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script\s*>/gi)].map((m) => m[1]);
     assert.ok(scripts.length >= 2);
     for (const code of scripts) assert.doesNotThrow(() => new vm.Script(code), 'inline script must be valid JavaScript');
   });

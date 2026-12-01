@@ -27,8 +27,8 @@ test('CSP keeps the third-party scripts existing pages load (dashboard Chart.js,
   const csp = SECURITY_HEADERS['Content-Security-Policy'];
   const script = csp.split('; ').find((d) => d.startsWith('script-src '));
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src '));
-  assert.ok(script.includes('https://cdn.jsdelivr.net'), 'dashboard Chart.js');
-  assert.ok(script.includes('https://www.clarity.ms'), 'Clarity tag');
+  assert.ok(script.split(' ').includes('https://cdn.jsdelivr.net'), 'dashboard Chart.js');
+  assert.ok(script.split(' ').includes('https://www.clarity.ms'), 'Clarity tag');
   assert.ok(connect.includes('https://*.clarity.ms'), 'Clarity beacons');
 });
 

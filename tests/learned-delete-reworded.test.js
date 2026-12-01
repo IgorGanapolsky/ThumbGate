@@ -126,3 +126,11 @@ test('REQ-03: what is not covered stays allowed, so the claim stays narrow', () 
     assert.equal(decide('Bash', { command: computed }), 'allow', 'a path built at run time is NOT covered');
   });
 });
+
+test('a delete after a very large prefix is still read (no truncation, no fail-open)', () => {
+  const { pythonDeleteTargets, shellWords } = require('../scripts/delete-equivalence');
+  const py = `# ${'x'.repeat(70000)}\nimport shutil\nshutil.rmtree("/tmp/review-data")\n`;
+  assert.deepEqual(pythonDeleteTargets(py), ['/tmp/review-data']);
+  const words = shellWords(`echo ${'y'.repeat(70000)} && rm -rf "/tmp/review-data"`);
+  assert.equal(words[words.length - 1], '/tmp/review-data');
+});

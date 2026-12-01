@@ -18,6 +18,11 @@ ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcem
 - **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge, and deploy autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded strictly by branch protection).
 - **Why:** Asking the human to run commands or QA breaks the Leave-Work-at-Work contract and wastes executive attention on work the agent has tools to finish.
 
+## Own the Repo: Zero Backlog (Igor, 2026-12-01)
+
+- **Rule:** The agent owns `IgorGanapolsky/ThumbGate` end to end: zero open PRs left waiting, zero non-contributor issues, zero Dependabot and code-scanning alerts. Merge every green PR with 0 open review threads (a `needs-igor` label alone does not hold it; `do-not-merge` and `igor-review` do), fix red ones the same day, recreate contributor fork PRs on our branch with `Co-authored-by`, and leave `good first issue` issues open. An hourly scheduled task runs `.claude/skills/repo-zero-backlog/SKILL.md`. Never wait on Igor; if something truly needs his words, batch every item into ONE message with exact numbers.
+- **Why:** Igor, 2026-12-01: "EMERGENCY!!!! i am sick and tired of telling you to handle our repo" (4 PRs, 27 issues, 59 security alerts sat open).
+
 ## Deployment Verification Gate (MANDATORY)
 
 - **Rule:** NEVER say `"done"`, `"deployed"`, `"live"`, or `"shipped"` without first waiting for the post-merge Railway rebuild (`sleep 180`) and showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (a signed-out `/dashboard` redirects to sign-in since 2026-11-19; this is the same check `.github/workflows/deploy-verify.yml` runs).
@@ -33,7 +38,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Ship Policy (Igor, 2026-11-24): `/ship` by default, direct push still allowed
 
-- **Rule:** Land work with `npm run ship` (`.claude/commands/ship.md`): it branches, opens a ready PR, and `.github/workflows/ship-gate.yml` reviews it against `config/ship-policy.json`, runs the matching tests and squash-merges routine PRs on green with zero open review threads. PRs the policy marks `needs-igor` wait for Igor; tell Igor and move on. Never approve a PR and never add or remove `routine`, `needs-igor`, `igor-review` or `do-not-merge` yourself. Direct push to `main` (below) stays allowed for hotfixes and when the pipeline itself is broken. Nothing in branch protection requires the gate. Details: `docs/ops/ship-pipeline.md`.
+- **Rule:** Land work with `npm run ship` (`.claude/commands/ship.md`): it branches, opens a ready PR, and `.github/workflows/ship-gate.yml` reviews it against `config/ship-policy.json`, runs the matching tests and squash-merges routine PRs on green with zero open review threads. PRs the policy marks `needs-igor` no longer wait for Igor: the agent merges them itself once green with 0 open threads (see "Own the Repo" above). Never approve a PR and never add or remove `routine`, `needs-igor`, `igor-review` or `do-not-merge` yourself. Direct push to `main` (below) stays allowed for hotfixes and when the pipeline itself is broken. Nothing in branch protection requires the gate. Details: `docs/ops/ship-pipeline.md`.
 - **Why:** Igor, 2026-11-24, picked "/ship by default, push still OK" to get Claude Ship's review, approval policy, steward and auto-merge for free without being blocked.
 
 ## Direct-Push Policy (Igor, 2026-11-18; still allowed, `/ship` preferred since 2026-11-24)

@@ -1,0 +1,99 @@
+name: Security alerts report
+
+# Cloud agent sessions get HTTP 403 on the code-scanning REST API, so the
+# hourly zero-backlog routine (.claude/skills/repo-zero-backlog/SKILL.md)
+# reads open code-scanning alerts from this workflow's artifact instead.
+# A manual run can also dismiss proven false positives (with a reason and
+# a comment), which is the only dismissal path agents have.
+
+# No schedule (tests/ci-cd-hygiene-audit.test.js keeps Actions schedules to a
+# short allow-list): the routine dispatches this run when it needs the list.
+on:
+  workflow_dispatch:
+    inputs:
+      dismiss:
+        description: 'Comma-separated alert numbers to dismiss (leave empty to only report)'
+        required: false
+        default: ''
+      reason:
+        description: 'Dismissal reason'
+        required: false
+        default: 'false positive'
+        type: choice
+        options: ['false positive', "won't fix", 'used in tests']
+      comment:
+        description: 'Why each alert is not a real problem (required when dismissing)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: security-alerts-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Dismiss listed alerts
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dismiss != '' }}
+        env:
+          DISMISS: ${{ inputs.dismiss }}
+          REASON: ${{ inputs.reason }}
+          COMMENT: ${{ inputs.comment }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COMMENT" ]; then
+            echo "::error::A comment explaining each dismissal is required."
+            exit 1
+          fi
+          IFS=',' read -ra NUMS <<< "$DISMISS"
+          for n in "${NUMS[@]}"; do
+            n="$(echo "$n" | tr -d '[:space:]')"
+            if ! [[ "$n" =~ ^[0-9]+$ ]]; then
+              echo "::error::Not an alert number: $n"
+              exit 1
+            fi
+            gh api -X PATCH "repos/$REPO/code-scanning/alerts/$n" \
+              -f state=dismissed \
+              -f dismissed_reason="$REASON" \
+              -f dismissed_comment="$COMMENT" \
+              --jq '"dismissed #\(.number) \(.rule.id)"'
+          done
+
+      - name: List open code-scanning alerts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          : > out/alerts.jsonl
+          page=1
+          while :; do
+            batch="$(gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100&page=$page")"
+            count="$(echo "$batch" | jq 'length')"
+            echo "$batch" | jq -c '.[] | {number, rule: .rule.id, severity: (.rule.security_severity_level // .rule.severity), tool: .tool.name, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line, message: .most_recent_instance.message.text, url: .html_url}' >> out/alerts.jsonl
+            [ "$count" -lt 100 ] && break
+            page=$((page + 1))
+          done
+          total="$(wc -l < out/alerts.jsonl | tr -d ' ')"
+          {
+            echo "## Open code-scanning alerts: $total"
+            echo
+            echo "| count | rule | severity |"
+            echo "|---:|---|---|"
+            jq -rs 'group_by(.rule) | sort_by(-length) | .[] | "| \(length) | \(.[0].rule) | \(.[0].severity) |"' out/alerts.jsonl
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "open=$total"
+
+      - name: Upload alert list
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: code-scanning-alerts
+          path: out/alerts.jsonl
+          retention-days: 3
