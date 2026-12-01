@@ -438,6 +438,13 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <details id="gateBlockedEntries" hidden><summary>Recorded blocked entries (latest 20 in 30 days)</summary><div id="gateBlockedEntriesList"></div></details>
       </details>
 
+      <div id="unblockPanel" class="template-summary" hidden>
+        <strong>Unblock</strong>
+        <p style="margin:4px 0 8px;color:var(--text-muted);">Only catastrophic commands, secrets and attempts to kill the guard block by default, and those never unblock. Anything else that refuses a call can be overridden here for up to 24 hours. Every override is written to the audit log.</p>
+        <input id="unblockReason" type="text" maxlength="200" placeholder="Why (one sentence, required)" style="width:100%;margin-bottom:8px;">
+        <div id="unblockList"></div>
+        <div id="unblockResult" role="status" aria-live="polite" style="margin-top:6px;"></div>
+      </div>
       <div id="gatesList" tabindex="-1"><div class="loading">Loading gates...</div></div>
     </div>
   </div>
@@ -1634,6 +1641,58 @@ async function loadGates() {
 
 async function loadDashboardData() {
   await loadGates();
+  loadUnblock();
+}
+
+// Unblock panel: local dashboard only. The hosted server answers 404, so the panel stays hidden there.
+async function loadUnblock() {
+  var panel = document.getElementById('unblockPanel');
+  if (!panel || isDemo) return;
+  try {
+    var res = await fetch('/v1/unblock', { headers: getHeaders() });
+    if (!res.ok) { panel.hidden = true; return; }
+    renderUnblock(await res.json());
+    panel.hidden = false;
+  } catch (e) { panel.hidden = true; }
+}
+
+function renderUnblock(status) {
+  var rows = [];
+  if (status.holds && status.holds.length) {
+    rows.push('<div style="margin:4px 0;">' + status.holds.length + ' thumbs-down hold(s) <button class="btn-outline" onclick="unblockGate(\'holds\')">Release holds</button></div>');
+  }
+  (status.overrides || []).forEach(function (g) {
+    rows.push('<div style="margin:4px 0;"><code>' + chatEscape(g.gateId) + '</code> overridden until ' + chatEscape(new Date(g.expiresAt).toLocaleString())
+      + ' <button class="btn-outline" data-gate="' + chatEscape(g.gateId) + '" onclick="revokeUnblock(this.dataset.gate)">End now</button></div>');
+  });
+  (status.blockedGates || []).forEach(function (g) {
+    rows.push('<div style="margin:4px 0;"><code>' + chatEscape(g.gate) + '</code> refused ' + Number(g.blocked) + ' call(s) '
+      + (g.hard ? '<span style="color:var(--text-muted);">hard block: change the command instead</span>'
+        : '<button class="btn-outline" data-gate="' + chatEscape(g.gate) + '" onclick="unblockGate(this.dataset.gate)">Unblock for 1 hour</button>') + '</div>');
+  });
+  document.getElementById('unblockList').innerHTML = rows.length ? rows.join('') : '<div style="color:var(--text-muted);">Nothing is blocking right now.</div>';
+}
+
+async function unblockGate(gate) {
+  var out = document.getElementById('unblockResult');
+  var reason = (document.getElementById('unblockReason').value || '').trim();
+  if (gate !== 'holds' && reason.length < 12) { out.textContent = 'Write why in one sentence (12+ characters) first.'; return; }
+  try {
+    var res = await fetch('/v1/unblock', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ gate: gate, reason: reason, ttl: '1h' }) });
+    var body = await res.json();
+    if (!res.ok) { out.textContent = body.error || 'Unblock failed'; return; }
+    out.textContent = body.kind === 'holds' ? body.released + ' hold(s) released.' : gate + ' now warns instead of blocking until ' + new Date(body.grant.expiresAt).toLocaleString() + '.';
+    if (body.status) renderUnblock(body.status);
+  } catch (e) { out.textContent = e && e.message ? e.message : 'Unblock failed'; }
+}
+
+async function revokeUnblock(gate) {
+  var out = document.getElementById('unblockResult');
+  try {
+    var res = await fetch('/v1/unblock/revoke', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ gate: gate }) });
+    out.textContent = res.ok ? 'Override for ' + gate + ' ended.' : 'Could not end the override.';
+    loadUnblock();
+  } catch (e) { out.textContent = 'Could not end the override.'; }
 }
 
 var dashboardDataPromise = null;

@@ -64,5 +64,5 @@ test('REQ-04: the guide Holds section opens with a three-line "Stuck? Do this" b
   const at = html.indexOf('id="holds"');
   const box = html.slice(at, at + 900);
   assert.match(box, /Stuck\? Do this/);
-  for (const part of ['go ahead', 'thumbgate holds release', 'thumbgate holds off']) assert.ok(box.includes(part), `box has ${part}`);
+  for (const part of ['go ahead', 'thumbgate unblock', 'thumbgate holds off']) assert.ok(box.includes(part), `box has ${part}`);
 });
