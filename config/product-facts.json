@@ -184,6 +184,9 @@
     "public/guide.html",
     "public/demo.html",
     "public/install.html",
-    "public/compare.html"
+    "public/compare.html",
+    "README.md",
+    "public/llm-context.md",
+    ".well-known/llms.txt"
   ]
 }

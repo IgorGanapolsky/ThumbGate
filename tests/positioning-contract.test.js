@@ -47,7 +47,7 @@ test('public surfaces lead with outcomes instead of infrastructure abstractions'
     assert.match(surface, /Pre-Action Checks/i);
   }
 
-  assert.match(readme, /ThumbGate blocks risky actions and unchecked claims/i);
+  assert.match(readme, /ThumbGate checks an AI coding agent's actions before they run/i);
   assert.match(readme, /evaluate the proposed tool call before execution/i);
   assert.match(landingPage, /Turn Claude Code corrections into checks before the next command\./i);
   assert.ok(landingPage.includes(require('../config/product-facts.json').positioning.lede.replace(/"/g, '"')), 'landing hero lede comes from the product facts');

@@ -973,8 +973,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   (scripts/feedback-store-registry.js and its readers, ~15 KB, no new files). Measured 11,626,406.
   // 11.63 -> 11.64 MB (2026-12-01): scripts/shell-text-scan.js, linear-time jq/settings scans replacing CodeQL
   //   ReDoS regexes in gates-engine (~3 KB, +1 file).
-  manifest.unpackedSize <= 11_640_000,
-  `npm package should stay <= 11.64 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.64 -> 11.65 MB (2026-12-01): generated product-facts blocks in README.md, public/llm-context.md and
+  //   .well-known/llms.txt, plus their Markdown and text renderers (~6 KB, no new files). Measured 11,646,151.
+  manifest.unpackedSize <= 11_650_000,
+  `npm package should stay <= 11.65 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
