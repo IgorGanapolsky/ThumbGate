@@ -66,3 +66,12 @@ The earlier admin commits `f4d2c9f39` and `596f086d4` are not on `main`. They re
 - `THUMBGATE_OWNER_EMAILS` must be set on the hosted service or nobody, including the owner, passes the gate. Mitigation: set it through the Railway CLI and verify with a request before saying done.
 - Revenue is a rolling 30 days, not the calendar month, because the billing summary window is rolling.
 - Checkout split depends on `metadata.uaClass`, which exists only for sessions created since the human gate shipped; older sessions fall into "unclassified" and are excluded, as in `scripts/checkout-session-count.js`.
+
+## Amendment (2026-12-01, after the retroactive Goldfish review)
+
+The [review](2026-11-19-admin-board-gate-and-money-board.review.md) found that this doc's revenue definition no longer matches what shipped. This records what shipped, so the doc and code agree:
+
+- **Revenue on the board is not reconciled and is split in two.** "One-time checkout revenue · past 30 days" is the sum of completed Checkout Sessions created in the last 30 days, after refunds, owner and test purchases left out (`collectMoney` in `scripts/owner-admin.js`). Subscription renewals are counted apart as "Subscription renewal revenue" from paid renewal invoices (`recurring30d.renewalRevenue`). The shared billing summary is not used in the request because it reads about 97 MB of ledgers; its reconciled totals appear separately, marked partial when reconciliation is incomplete.
+- The per-channel table's column is renamed "Checkout revenue, 30 days" so it does not read as total revenue.
+- **Shipped outside the original scope, accepted:** return-to-admin after sign-in (`safeNextPath` rejects off-site targets; tests in `tests/sso-next-redirect.test.js`), and owner alert delivery on a 15-minute timer (`startAlertDelivery`). Alert delivery sends to the owner's own webhook or email only; it needs its own design before it grows beyond that.
+- Files changed also include `tests/sso-next-redirect.test.js` and `tests/admin-money-labels.test.js`.
