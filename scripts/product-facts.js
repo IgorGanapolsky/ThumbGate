@@ -26,7 +26,7 @@ const FACTS_PATH = path.join(ROOT, 'config', 'product-facts.json');
 // file -> blocks it must carry. A listed block that is missing from its file fails --check.
 const SURFACES = {
   'public/index.html': ['capability-table-home', 'runtimes-note', 'telemetry-short', 'pro-charge', 'home-faq', 'home-faq-jsonld'],
-  'public/pricing.html': ['plans'],
+  'public/pricing.html': ['plans', 'pro-charge'],
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   'README.md': ['facts-md'],
   'public/llm-context.md': ['facts-md'],
