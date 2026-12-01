@@ -2,6 +2,15 @@
   "version": 1,
   "gates": [
     {
+      "id": "protected-branch-push",
+      "layer": "Execution",
+      "trigger": "Bash:protected_push",
+      "pattern": "\\bgit\\s+(?:-C\\s+\\S+\\s+)?push\\b(?:[^;&|\\n]*\\s(?:\\+|\\S*:)?(?:refs/heads/)?(?:main|master|develop)(?=[\\s;&|]|$)|\\s*(?=[;&|\\n]|$))",
+      "action": "block",
+      "message": "Push to main, master or develop is blocked. Push a branch and open a PR. If this repo's owner allows direct pushes, run `thumbgate unblock protected-branch-push --reason \"<why>\" --ttl 1h`.",
+      "severity": "critical"
+    },
+    {
       "id": "local-only-git-writes",
       "layer": "Identity",
       "pattern": "^(git\\s+(add|commit|push|tag)|gh\\s+pr\\s+|gh\\s+release\\s+create|npm\\s+publish|yarn\\s+publish|pnpm\\s+publish)",
@@ -244,15 +253,6 @@
         "SOC2-CC8.1",
         "CWE-863"
       ]
-    },
-    {
-      "id": "protected-branch-push",
-      "layer": "Execution",
-      "trigger": "Bash:protected_push",
-      "pattern": "git\\s+push\\s+(?:\\S+\\s+)?(?:develop|main|master)\\b",
-      "action": "block",
-      "message": "Direct push to protected branch. Use feature branches and PRs.",
-      "severity": "critical"
     },
     {
       "id": "rm-rf-home-or-root",

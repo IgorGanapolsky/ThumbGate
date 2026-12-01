@@ -323,7 +323,8 @@ const path = require('node:path');
 // 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples.
 // 762 -> 764 (2026-12-01): scripts/slack-gate-alert.js (#5458) and scripts/pax-hook-gate.js (#5464) landed without a bump; recorded here.
 // 764 -> 765 (2026-12-01): scripts/tool-result-defender.js (#5467) landed with a package-boundary bump only; recorded here.
-const BASELINE_FILE_COUNT = 765;
+// 765 -> 768 (2026-12-01): scripts/cloud-setup.js, social-post-check.js and teams-send-check.js (#5441) landed with a package-boundary bump only; recorded here.
+const BASELINE_FILE_COUNT = 768;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
