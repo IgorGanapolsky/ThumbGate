@@ -48,6 +48,7 @@ const NEW_SKILLS = [
   'thumbgate-blocked',
   'thumbgate-protect',
   'thumbgate-doctor',
+  'thumbgate-unblock',
 ];
 
 // Should-trigger matrix: each phrase MUST appear (case-insensitive) in the skill's description.
@@ -88,6 +89,13 @@ const TRIGGER_MATRIX = {
     'is the MCP server connected',
     'agent readiness',
   ],
+  'thumbgate-unblock': [
+    'ThumbGate blocked me',
+    'unblock this',
+    'remove the block',
+    'admin override',
+    'clear the hold',
+  ],
 };
 
 // Sibling-skill names a Do-NOT clause may legitimately reference for disambiguation.
@@ -98,6 +106,7 @@ const SIBLING_NAMES = [
   'thumbgate-protect',
   'thumbgate-doctor',
   'thumbgate-feedback',
+  'thumbgate-unblock',
   'Agent Memory',
 ];
 

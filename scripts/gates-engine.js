@@ -292,7 +292,20 @@ function isDefaultHardBlock(result) {
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
-  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || optedInHardBlock(gate);
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || (optedInHardBlock(gate) && !overriddenByOwner(gate));
+}
+
+// `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
+// one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
+// (catastrophic commands, secrets, attempts to kill the guard) can never be overridden this way.
+function overriddenByOwner(gate) {
+  const id = String(gate || '');
+  if (!id || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return false;
+  try {
+    return require('./admin-override').isOverrideActive(id);
+  } catch {
+    return false;
+  }
 }
 
 // THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,shared-tree-* turns chosen gates back into blocks without
@@ -309,7 +322,9 @@ function isStrictEnforcement(env = process.env) {
 
 // True when a deny from this gate refuses the call: strict mode, the default list, or THUMBGATE_HARD_BLOCK_GATES.
 function gateBlocks(gateId, env = process.env) {
-  return isStrictEnforcement(env) || DEFAULT_HARD_BLOCK_GATE_IDS.has(String(gateId || '')) || optedInHardBlock(String(gateId || ''), env);
+  const id = String(gateId || '');
+  if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return true;
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -459,6 +474,9 @@ function applyEnforcementPosture(result) {
   }
   // Full hard enforcement opt-in: keep every deny.
   if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') {
+    if (result.decision === 'deny' && overriddenByOwner(result.gate)) {
+      return { ...warnOnlyResult(result), governanceMode: 'live', alignmentLayer, ownerOverride: true };
+    }
     return { ...result, governanceMode: 'live', alignmentLayer };
   }
   // Honor the explicit strict-knowledge-conflict opt-in for that gate.
@@ -5743,7 +5761,8 @@ function passwordOnlyFromEnv(input) {
 // A floor deny that is not a default hard block, with strict mode off, becomes a counted warning and the
 // remaining floors still run (a later catastrophic or self-protect finding must not be skipped).
 function demotedFloor(result, input) {
-  if (!result || result.decision !== 'deny' || isStrictEnforcement()) return null;
+  if (!result || result.decision !== 'deny') return null;
+  if (isStrictEnforcement() && !overriddenByOwner(result.gate)) return null;
   const candidate = result.failureReason === 'shared_db_password' && passwordOnlyFromEnv(input)
     ? { ...result, passwordFromEnv: true }
     : result;
@@ -6989,6 +7008,7 @@ module.exports = {
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,
+  overriddenByOwner,
   evaluateSelfProtectHardFloor,
   recordWarnOnlyFire,
   isPlainHttpRead,

@@ -47,6 +47,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Why:** Uncoordinated edits in shared checkouts wipe sibling agent work, and merging before terminal CI or thread resolution breaks `main` and blocks the Trunk queue.
 - **PR ownership:** The agent that opens a PR owns it until merged or closed the same day; open as draft, mark ready only after `npm test` passes locally, keep one topic per PR, and split PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack` (https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/).
 
+## When ThumbGate Blocks You (Igor, 2026-12-01)
+
+- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` (or `npx thumbgate unblock holds` for a thumbs-down hold), then retry. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
+- **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
+
 ## Files You Must Not Commit
 
 - **Rule:** Never commit ephemeral workspaces or local runtime/secret artifacts: `.claude/worktrees/*`, `.claude/memory/*.sqlite*`, `.claude/context-engine/quality-log.json`, `.thumbgate/*` (`.thumbgate/memory-log.jsonl`, `.thumbgate/prevention-rules.md`, `.thumbgate/feedback-log.jsonl`), `.claude/memory/feedback/lancedb/*`, `.env`, `*.pem`, `*.key`.
