@@ -70,7 +70,7 @@ async function bench({ runs = 30 } = {}) {
         process.stdout.write(JSON.stringify(times));
       })();`;
     const warmReq = { runs, inputs: CALLS.map((c) => buildInput(c, sandbox)), env, cwd: sandbox.proj };
-    const warmResult = spawnSync(process.execPath, ['-e', warmScript, JSON.stringify(warmReq)], { encoding: 'utf8', env: process.env });
+    const warmResult = spawnSync(process.execPath, ['-e', warmScript, JSON.stringify(warmReq)], { encoding: 'utf8', env, cwd: sandbox.proj });
     if (warmResult.error || warmResult.status !== 0 || warmResult.signal) {
       throw new Error(`warm benchmark failed (status ${warmResult.status}, signal ${warmResult.signal}): ${String(warmResult.stderr || '').slice(0, 300)}`);
     }

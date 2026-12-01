@@ -56,7 +56,7 @@ function git(cwd, args) {
   try { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } // NOSONAR: read-only git lookup with fixed argv and no shell; git comes from PATH on purpose
 }
 const localProjectCache = new Map();
-// A long-lived process (the opt-in gate daemon) calls this before each request: the in-memory
+// A long-lived process (scripts/gate-check-warm.js) calls this before each request: the in-memory
 // stamp covers only the repository's own config, while a new process would also re-check global
 // git config and GIT_CONFIG_* through the disk cache's stamp.
 function clearLocalProjectCache() {

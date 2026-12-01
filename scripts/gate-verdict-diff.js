@@ -110,7 +110,7 @@ function runCold(corpus, sandbox, extraEnv = {}) {
 
 async function runWarm(corpus, sandbox) {
   const env = sandboxEnv(sandbox);
-  const child = spawn(process.execPath, [__filename, '--warm-worker'], { cwd: os.tmpdir(), env: process.env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [__filename, '--warm-worker'], { cwd: sandbox.proj, env, stdio: ['pipe', 'pipe', 'inherit'] });
   const replies = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const outputs = [];
   // One request at a time, so a state change lands between the same two calls as in the cold run.
@@ -194,12 +194,12 @@ function loadCorpus(file = DEFAULT_CORPUS) {
 }
 
 async function runDiff({ corpusPath = DEFAULT_CORPUS, against = 'warm' } = {}) {
+  if (against !== 'warm') throw new Error(`unknown path to compare against: ${against}`);
   const corpus = loadCorpus(corpusPath);
   const coldBox = makeSandbox('cold');
   const warmBox = makeSandbox(against);
   try {
     const cold = runCold(corpus, coldBox);
-    if (against !== 'warm') throw new Error(`unknown path to compare against: ${against}`);
     const warm = await runWarm(corpus, warmBox);
     return {
       against,
