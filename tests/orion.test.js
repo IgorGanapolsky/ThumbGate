@@ -30,8 +30,8 @@ test('REQ-04: the CSP allows the Orion host for scripts and beacons, and adds no
   const csp = SECURITY_HEADERS['Content-Security-Policy'];
   const script = csp.split('; ').find((d) => d.startsWith('script-src '));
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src '));
-  assert.ok(script.includes('https://t.paradigmmachines.ai'));
-  assert.ok(connect.includes('https://t.paradigmmachines.ai'));
+  assert.ok(script.split(' ').includes('https://t.paradigmmachines.ai'));
+  assert.ok(connect.split(' ').includes('https://t.paradigmmachines.ai'));
   assert.ok(script.includes("'unsafe-inline'"), 'inline scripts still allowed');
   assert.equal(/'(sha256|sha384|sha512|nonce)-/.test(script), false, 'a hash or nonce would make browsers ignore unsafe-inline');
 });
