@@ -556,8 +556,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI.
     // 758 -> 760 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents) and
     //   scripts/social-post-check.js (warn-only hashtags/link check, required by gates-engine) (+2).
-    manifest.fileCount <= 760,
-    `npm package should stay <= 760 files, got ${manifest.fileCount}`
+    // 760 -> 761 (2026-12-01): scripts/teams-send-check.js, warn on Microsoft Teams Graph sends (+1).
+    manifest.fileCount <= 761,
+    `npm package should stay <= 761 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
