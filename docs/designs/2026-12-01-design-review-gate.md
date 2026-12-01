@@ -1,6 +1,6 @@
 # Design-review gate: Elephant-Goldfish reviews for gate, release and billing changes
 
-Status: approved for build (revision 5, after adversarial Goldfish rounds 1 to 4). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9c834ad.
+Status: approved for build (revision 6, after adversarial rounds 1 to 4 and readiness round 1). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9c834ad.
 Brief: [concepts_brief.md](reviews/2026-12-01-design-review-gate/concepts_brief.md). Owner of the repository and of every policy decision cited here: Igor Ganapolsky (GitHub `IgorGanapolsky`).
 
 ## Overview
@@ -110,7 +110,7 @@ report_sha256 readiness: <sha256>
 -->
 ```
 
-`verify <doc>` runs the same checks on a stamped doc and `hash <doc>` prints the hash reviewers record.
+`verify <doc>` runs the same per-doc checks on a stamped doc (earlier revisions are checked across the whole history, not just one change; only `check` knows the change's range) and `hash <doc>` prints the hash reviewers record.
 
 ### Check
 
@@ -143,7 +143,7 @@ Ship gate terms, from `config/ship-policy.json`: a PR is **routine** when the po
 - release also covers the npm publish scripts `scripts/.npmignore`, `scripts/publish-decision.js`, `scripts/verify-npm-githead.js`, `scripts/check-npm-published-versions.js` and `scripts/npm-oidc-cli-floor.js`; gate-logic also covers the other auto-merge paths `.github/workflows/agent-automerge.yml`, `.github/workflows/dependabot-automerge.yml`, `.github/workflows/merge-branch.yml` and `.github/workflows/contributor-pr-dispatch.yml`.
 - `zeroThreshold`: every `alwaysProtect` path, this gate's three files and the ship gate's three files. Any edit, even one line, needs a reviewed design.
 - `config/ship-policy.json` `humanReviewPaths` gains `.claude/agents/**`, `.cursor/**`, `vendor/elephant-goldfish-model/**`, `config/design-review-policy.json` and `scripts/design-review-gate.js`, and `fastTests` gains `tests/design-review-gate.test.js`, so the manifest and adapter tests run on every PR.
-- `alwaysProtect` (counted as gate-logic even though most are Markdown): `vendor/elephant-goldfish-model/**` (including `MANIFEST.sha256`), `.claude/agents/egm-*.md`, `.claude/commands/egm-*.md`, `.claude/commands/design-review.md`, `.claude/skills/design-review/**`, `.cursor/agents/egm-*.md`, `.cursor/commands/egm-*.md`, `.cursor/commands/design-review.md`, `.cursor/rules/egm.mdc`. These define what a Goldfish is told, how agents run the review, and what GO means. The policy's `upstream.manifestSha256` pins the manifest's own hash, so editing a vendored file and regenerating the manifest in the same PR fails. Upstream update procedure: one change replaces the vendored files, regenerates `MANIFEST.sha256`, and moves `upstream.commit` and `upstream.manifestSha256` in the policy; the gate then accepts the head policy's pin, because the policy is in the change and is a `zeroThreshold` path covered by that change's own reviewed design. Docs stamped under the old pin keep their old `egm_commit`; the same change re-runs `stamp` on them or the dogfood test fails, which is intended (it lists every doc reviewed with the old personas).
+- `alwaysProtect` (counted as gate-logic even though most are Markdown): `vendor/elephant-goldfish-model/**` (including `MANIFEST.sha256`), `.claude/agents/egm-*.md`, `.claude/commands/egm-*.md`, `.claude/commands/design-review.md`, `.claude/skills/design-review/**`, `.cursor/agents/egm-*.md`, `.cursor/commands/egm-*.md`, `.cursor/commands/design-review.md`, `.cursor/rules/egm.mdc`. These define what a Goldfish is told, how agents run the review, and what GO means. The policy's `upstream.manifestSha256` pins the manifest's own hash, so editing a vendored file and regenerating the manifest in the same PR fails. Upstream update procedure: one change replaces the vendored files, regenerates `MANIFEST.sha256`, and moves `upstream.commit` and `upstream.manifestSha256` in the policy; the gate then accepts the head policy's manifest pin and, for a linked doc's `egm_commit`, the head policy's `upstream.commit` as well as the base one, because the policy is in the change and is a `zeroThreshold` path covered by that change's own reviewed design. Docs stamped under the old pin keep their old `egm_commit`; the same change re-runs `stamp` on them (their text is unchanged, so their reports still match) or the dogfood test fails, which is intended (it lists every doc reviewed with the old personas).
 
 ## Alternatives Considered
 
@@ -192,7 +192,7 @@ Check who applied a `design-review-exempt` label through the issue-events API. R
 - **Report paths are not confined to `reviewRoot`.** The stamp names report paths and each must carry the right front matter and be in the change; any path with that front matter would do. Low value to an honest author; a follow-up may confine it.
 - **`stamp` checks earlier revisions across all history**, while CI limits them to `merge-base..head`, so a local stamp can pass and CI fail. CI is the authority.
 - **Auto-merged protected paths.** For protected paths outside `humanReviewPaths` (listed in CUJ 1) the author's own Goldfish review is the whole review before an auto-merge.
-- **Bootstrap run.** This PR runs its own copy of the gate because `main` has none yet.
+- **Bootstrap run.** This PR runs its own copy of the gate because `main` has none yet. The ship gate's merge step also reads `scripts/ship-policy.js` from `main`, so `expectedChecks` is not enforced for this PR itself; it is on human-review paths and is merged only after `design-review` is green.
 - **Push signal only, with gaps.** A direct push to `main` without a design gets a red status and an issue after the fact; it cannot be refused without required checks. Releases are not blocked on it; that is a separate decision for the owner. A push made with `GITHUB_TOKEN` (a ship-gate merge when `GH_PAT` is unset, or a bot commit) starts no workflow run, so it gets no push check at all; and `workflow_dispatch` checks only `HEAD~1..HEAD`. A scheduled sweep over `main` would close both; not built here.
 - **Earlier revisions after a squash.** On a push to `main` the earlier-revision check is skipped, because the squash commit holds only the final doc. The PR run already checked it.
 - **Glob breadth.** `scripts/*-gate.js` includes small gates such as `send-gate.js`. Accepted: those block agent actions and fall under gate logic.
@@ -215,7 +215,7 @@ The policy described in Technical Plan, Policy.
 
 #### 3. `scripts/design-review-gate.js` (Create)
 
-Exports `areasFor`, `docCovers`, `docHash`, `evaluate`, `globToRegExp`, `linkedDocs`, `loadPolicy`, `parseReport`, `parseVerdictBlock`, `stamp`, `stripVerdictBlock`, `verifyDoc`. CLI commands `check`, `hash`, `stamp`, `verify`; exit 0 pass, 1 fail, 2 usage. `evaluate` is pure: it takes the changed file list, body, a `read(relPath)` function, the policy and an optional `revisions(doc)` function returning the set of committed revision hashes.
+Exports `areasFor`, `docCovers`, `docHash`, `evaluate`, `globToRegExp`, `linkedDocs`, `loadPolicy`, `parseReport`, `parseVerdictBlock`, `splitStamp`, `stamp`, `stripVerdictBlock`, `verifyDoc`, `verifyVendor`. CLI commands `check`, `hash`, `stamp`, `verify`; exit 0 pass, 1 fail, 2 usage. `evaluate` is pure: it takes the changed file list, body, a `read(relPath)` function, the policy, an optional `revisions(doc)` function returning the set of revision hashes committed in the change, and `readBase(relPath)`, which reads a file at the merge base (used for the "doc text changed" rule). Doc paths with a `..` segment are refused.
 
 #### 4. `.github/workflows/design-review.yml` (Create)
 
@@ -227,7 +227,7 @@ As in Technical Plan, Workflow. Pinned action SHAs copied from `.github/workflow
 
 #### 6. `tests/design-review-gate.test.js` (Create) and `package.json` (Modify)
 
-node:test cases: area matching, `alwaysProtect` and the upstream pin; vendored files match `MANIFEST.sha256`; adapters present and read-only; not required (no protected file, under threshold); missing link; missing doc; stamped GO passes; stale after edit; report edited after the stamp; untouched old doc refused; stamp refuses NO-GO, blockers, a missing report, readiness on an old revision and the wrong reviewer type; earlier revisions must be committed; self-grade and reused runs refused; missing section; uncovered protected file; whole-token and glob coverage; no label bypass; link parsing; doc outside `docs/designs/`; every stamped doc in the repo verifies and no reviewer run is reused across docs; CLI against a real temporary git repo (fails without a doc, passes under the threshold); the ship gate's `summarizeChecks` treats a red `design-review` as failing. `package.json` gains `test:design-review-gate`, adds it to `npm test`, and keeps `config/design-review-policy.json` and the new commands out of the npm package (`files` negations).
+node:test cases: area matching, `alwaysProtect` and the upstream pin; vendored files match `MANIFEST.sha256`; adapters present and read-only; not required (no protected file, under threshold); missing link; missing doc; stamped GO passes; stale after edit; report edited after the stamp; untouched old doc refused; stamp refuses NO-GO, blockers, a missing report, readiness on an old revision and the wrong reviewer type; earlier revisions must be committed; self-grade and reused runs refused; missing section; uncovered protected file; whole-token and glob coverage; no label bypass; link parsing; doc outside `docs/designs/`; every stamped doc in the repo verifies and no reviewer run is reused across docs; CLI against a real temporary git repo (fails without a doc, passes under the threshold; on a push with no PR body, a range that adds a stamped doc and its reports passes and a range with only an unstamped draft doc fails); an upstream update accepts the new `egm_commit` only when the policy changes in the same change; the ship gate's `summarizeChecks` treats a red `design-review` as failing. `package.json` gains `test:design-review-gate`, adds it to `npm test`, and keeps `config/design-review-policy.json` and the new commands out of the npm package (`files` negations).
 
 #### 7. Claude Code and Cursor adapters (Create)
 

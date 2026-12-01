@@ -160,12 +160,12 @@ function defaultReportPath(docPath, reviewId, policy) {
  * Check one design doc and its review reports. `read(relPath)` returns file
  * text or null. Returns { problems: [], hash, verdict }.
  */
-function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes = null }) {
+function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes = null, extraCommits = [] }) {
   const problems = [];
   const text = read(docPath);
   if (text == null) return { problems: [`Design doc \`${docPath}\` does not exist in this commit.`], hash: null, verdict: null };
   const docRoot = policy.docRoot || 'docs/designs/';
-  if (!docPath.startsWith(docRoot)) problems.push(`Design doc \`${docPath}\` must live under \`${docRoot}\`.`);
+  if (!docPath.startsWith(docRoot) || docPath.split('/').includes('..')) problems.push(`Design doc \`${docPath}\` must live under \`${docRoot}\`.`);
 
   const heads = headings(text);
   for (const section of policy.requiredSections || []) {
@@ -186,7 +186,7 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes 
   if (fields.doc_sha256 !== hash) {
     problems.push(`Design doc changed after it was stamped (stamped ${String(fields.doc_sha256 || 'none').slice(0, 12)}, now ${hash.slice(0, 12)}). Re-run the readiness review on the new text and stamp again.`);
   }
-  if (policy.upstream && policy.upstream.commit && fields.egm_commit !== policy.upstream.commit) {
+  if (policy.upstream && policy.upstream.commit && fields.egm_commit !== policy.upstream.commit && !extraCommits.includes(fields.egm_commit)) {
     problems.push(`Stamp names EGM ${String(fields.egm_commit || 'none').slice(0, 12)}, not the pinned ${policy.upstream.commit.slice(0, 12)}.`);
   }
   const authorRun = String(fields.author_run || '').trim();
@@ -323,8 +323,17 @@ function evaluate({ files = [], body = '', read, policy, revisions = null, readB
   // A linked doc counts only if this change adds or edits it, so an old GO doc
   // cannot be reused as a standing pass for later changes.
   const touched = new Set(files.map((f) => f.path));
+  // An upstream EGM update moves the pin in this same change (a zeroThreshold
+  // path), so a doc stamped against the new commit is accepted too.
+  const extraCommits = [];
+  if (touched.has(POLICY_PATH)) {
+    try {
+      const head = JSON.parse(read(POLICY_PATH) || '{}');
+      if (head.upstream && head.upstream.commit) extraCommits.push(head.upstream.commit);
+    } catch { /* unreadable head policy: base pin only */ }
+  }
   const results = docs.map((doc) => {
-    const r = { doc, ...verifyDoc(doc, { read, policy, protectedFiles: [], revisionHashes: revisions ? revisions(doc) : null }) };
+    const r = { doc, ...verifyDoc(doc, { read, policy, protectedFiles: [], revisionHashes: revisions ? revisions(doc) : null, extraCommits }) };
     const before = readBase(doc);
     const reviewed = before != null && r.hash && docHash(before) === r.hash;
     if (!touched.has(doc) || reviewed) {
@@ -507,7 +516,7 @@ function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (cmd === 'verify') {
-    const result = verifyDoc(args[0], { read: fsReader(root), policy });
+    const result = verifyDoc(args[0], { read: fsReader(root), policy, revisionHashes: revisionHashesAt('HEAD', root) });
     if (result.problems.length) {
       console.error(`- ${result.problems.join('\n- ')}`);
       return 1;

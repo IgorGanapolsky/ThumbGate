@@ -424,6 +424,56 @@ test('CLI check runs against real git history and exits non-zero without a doc',
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('an upstream update accepts docs stamped with the new EGM commit only when the policy moves in the same change', () => {
+  const repo = stampedRepo();
+  const newCommit = '1'.repeat(40);
+  repo.store.set(DOC, repo.read(DOC).replace(/egm_commit: .*/, `egm_commit: ${newCommit}`));
+  const restamped = docHash(repo.read(DOC));
+  assert.ok(restamped);
+  const headPolicy = JSON.stringify({ upstream: { commit: newCommit } });
+  const read = (p) => (p === 'config/design-review-policy.json' ? headPolicy : repo.read(p));
+  const withoutPolicy = evaluate({ files: BIG, body: BODY, read, policy });
+  assert.match(withoutPolicy.problems.join('\n'), /not the pinned/);
+  const withPolicy = evaluate({ files: [...BIG, { path: 'config/design-review-policy.json', changed: 2 }], body: BODY, read, policy });
+  assert.doesNotMatch(withPolicy.problems.join('\n'), /not the pinned/);
+});
+
+test('CLI check on a push (no PR body) links docs from the range and refuses an unreviewed draft', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drg-push-'));
+  const sh = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  sh('init', '-q', '-b', 'main');
+  sh('config', 'user.email', 'test@example.com');
+  sh('config', 'user.name', 'test');
+  put('scripts/gates-engine.js', '// v1\n');
+  sh('add', '.');
+  sh('commit', '-q', '-m', 'base');
+  const run = (base) => {
+    const env = { ...process.env, GITHUB_STEP_SUMMARY: '' };
+    delete env.PR_BODY;
+    try {
+      execFileSync(process.execPath, [GATE, 'check', '--root', dir, '--base', base, '--head', 'HEAD'], { encoding: 'utf8', env });
+      return 0;
+    } catch (err) {
+      return err.status;
+    }
+  };
+  const base1 = sh('rev-parse', 'HEAD').trim();
+  const repo = stampedRepo();
+  for (const [rel, text] of repo.store) put(rel, text);
+  put('scripts/gates-engine.js', Array.from({ length: 30 }, (_, i) => `// line ${i}`).join('\n'));
+  sh('add', '.');
+  sh('commit', '-q', '-m', 'cooldown (squash merge, no Design-Doc line)');
+  assert.equal(run(base1), 0);
+  const base2 = sh('rev-parse', 'HEAD').trim();
+  put('docs/designs/2026-12-02-draft.md', '# Draft\n\n## Problem\nx\n');
+  put('scripts/gates-engine.js', Array.from({ length: 30 }, (_, i) => `// changed ${i}`).join('\n'));
+  sh('add', '.');
+  sh('commit', '-q', '-m', 'another change with only a draft doc');
+  assert.equal(run(base2), 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('ship gate treats a red design-review check as failing, so auto-merge waits', () => {
   const { summarizeChecks, loadPolicy: loadShipPolicy } = require(path.join(ROOT, 'scripts', 'ship-policy.js'));
   const shipPolicy = loadShipPolicy();
