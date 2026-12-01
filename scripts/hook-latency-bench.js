@@ -14,6 +14,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { makeSandbox, sandboxEnv, buildInput } = require('./gate-verdict-diff');
+const { waitForDaemon, stopDaemon } = require('./gate-daemon-client');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const CALLS = [
@@ -68,12 +69,22 @@ async function bench({ runs = 30 } = {}) {
     const warmResult = spawnSync(process.execPath, ['-e', warmScript, JSON.stringify(warmReq)], { encoding: 'utf8', env: process.env });
     const warmTimes = JSON.parse(warmResult.stdout || '[]');
 
+    // Opt-in daemon path: a real `thumbgate gate-check` process that hands the call to a warm daemon.
+    const daemonEnv = { ...env, THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
+    const daemonOptions = (call) => ({ ...coldOptions(call), env: daemonEnv });
+    const daemonFirst = timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[0]));
+    await waitForDaemon(daemonEnv);
+    const daemon = [];
+    for (let i = 0; i < runs; i += 1) daemon.push(timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[i % CALLS.length])));
+    await stopDaemon(daemonEnv);
+
     return {
       node: process.version,
       platform: `${process.platform}-${process.arch}`,
       floorMs: summarize(floor, floorFirst),
       coldGateCheckMs: summarize(cold, coldFirst),
       warmGateCheckMs: summarize(warmTimes.slice(1), warmTimes[0] || 0),
+      daemonGateCheckMs: summarize(daemon, daemonFirst),
     };
   } finally {
     fs.rmSync(sandbox.base, { recursive: true, force: true });
@@ -92,6 +103,7 @@ async function main(argv) {
   row('node startup floor', report.floorMs);
   row('gate-check, cold process', report.coldGateCheckMs);
   row('gate-check, warm process', report.warmGateCheckMs);
+  row('gate-check via daemon (opt-in)', report.daemonGateCheckMs);
 }
 
 if (require.main === module) {

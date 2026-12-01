@@ -33,15 +33,20 @@ function safeChdir(dir) {
 let queue = Promise.resolve();
 
 // Runs one request with the caller's env and cwd, then restores the process's own.
+// `afterEvaluate(output)` runs inside the same env and cwd, for bookkeeping such as hook timing.
 // Requests are serialized: env and cwd are process-global, so two evaluations must never overlap.
-function evaluateInContext({ input = {}, env = null, cwd = null } = {}) {
+function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEvaluate = null) {
   const run = async () => {
     const savedEnv = { ...process.env };
     const savedCwd = process.cwd();
     try {
       if (env && typeof env === 'object') replaceEnv(env);
       safeChdir(cwd);
-      return await evaluateGateCheck(input);
+      const output = await evaluateGateCheck(input);
+      if (afterEvaluate) {
+        try { afterEvaluate(output); } catch { /* bookkeeping never changes the verdict */ }
+      }
+      return output;
     } finally {
       replaceEnv(savedEnv);
       safeChdir(savedCwd);

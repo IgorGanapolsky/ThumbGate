@@ -14,7 +14,9 @@
 // Each path gets its own fresh HOME and git project, and replays the corpus in order, so
 // state that builds up across calls (warn budgets, session counters) is compared too.
 //
-// Usage: node scripts/gate-verdict-diff.js [--corpus=path] [--json]
+//   daemon  `thumbgate gate-check` with THUMBGATE_GATE_DAEMON=1 (scripts/gate-daemon.js)
+//
+// Usage: node scripts/gate-verdict-diff.js [--against=warm|daemon] [--corpus=path] [--json]
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -87,8 +89,8 @@ function applyOp(entry, sandbox) {
   return null;
 }
 
-function runCold(corpus, sandbox) {
-  const env = sandboxEnv(sandbox);
+function runCold(corpus, sandbox, extraEnv = {}) {
+  const env = { ...sandboxEnv(sandbox), ...extraEnv };
   return corpus.map((entry) => {
     if (entry.op) return applyOp(entry, sandbox);
     const result = spawnSync(process.execPath, [CLI, 'gate-check'], {
@@ -115,6 +117,20 @@ async function runWarm(corpus, sandbox) {
     outputs.push(normalize(JSON.parse(value).output, sandbox));
   }
   child.stdin.end();
+  return outputs;
+}
+
+// The opt-in daemon path end to end: real `thumbgate gate-check` processes with
+// THUMBGATE_GATE_DAEMON=1, answered by scripts/gate-daemon.js.
+async function runDaemon(corpus, sandbox) {
+  const extraEnv = { THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
+  const env = { ...sandboxEnv(sandbox), ...extraEnv };
+  const { startDaemon, waitForDaemon, stopDaemon } = require('./gate-daemon-client');
+  startDaemon(env);
+  if (!(await waitForDaemon(env))) throw new Error('gate daemon did not start');
+  const outputs = runCold(corpus, sandbox, extraEnv);
+  const stats = await stopDaemon(env);
+  outputs.daemonServed = stats ? stats.served : 0;
   return outputs;
 }
 
@@ -187,14 +203,19 @@ function loadCorpus(file = DEFAULT_CORPUS) {
   return Array.isArray(corpus) ? corpus : corpus.calls;
 }
 
-async function runDiff({ corpusPath = DEFAULT_CORPUS } = {}) {
+async function runDiff({ corpusPath = DEFAULT_CORPUS, against = 'warm' } = {}) {
   const corpus = loadCorpus(corpusPath);
   const coldBox = makeSandbox('cold');
-  const warmBox = makeSandbox('warm');
+  const warmBox = makeSandbox(against);
   try {
     const cold = runCold(corpus, coldBox);
-    const warm = await runWarm(corpus, warmBox);
-    return { ...compare(corpus, cold, warm), decisions: cold.filter((o) => o !== null).map(decisionOf) };
+    const warm = against === 'daemon' ? await runDaemon(corpus, warmBox) : await runWarm(corpus, warmBox);
+    return {
+      against,
+      ...compare(corpus, cold, warm),
+      decisions: cold.filter((o) => o !== null).map(decisionOf),
+      ...(against === 'daemon' ? { daemonServed: warm.daemonServed } : {}),
+    };
   } finally {
     for (const box of [coldBox, warmBox]) fs.rmSync(box.base, { recursive: true, force: true });
   }
@@ -203,11 +224,15 @@ async function runDiff({ corpusPath = DEFAULT_CORPUS } = {}) {
 async function main(argv) {
   if (argv.includes('--warm-worker')) return warmWorker();
   const corpusArg = argv.find((a) => a.startsWith('--corpus='));
-  const report = await runDiff({ corpusPath: corpusArg ? path.resolve(corpusArg.slice(9)) : DEFAULT_CORPUS });
+  const againstArg = argv.find((a) => a.startsWith('--against='));
+  const report = await runDiff({
+    corpusPath: corpusArg ? path.resolve(corpusArg.slice(9)) : DEFAULT_CORPUS,
+    against: againstArg ? againstArg.slice(10) : 'warm',
+  });
   if (argv.includes('--json')) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   } else {
-    console.log(`gate verdicts: ${report.matched}/${report.total} identical (${(report.matchRate * 100).toFixed(1)}%), ${report.decisionMismatches} decision mismatches`);
+    console.log(`gate verdicts, cold vs ${report.against}${report.daemonServed !== undefined ? ` (daemon answered ${report.daemonServed})` : ''}: ${report.matched}/${report.total} identical (${(report.matchRate * 100).toFixed(1)}%), ${report.decisionMismatches} decision mismatches`);
     for (const [key, count] of Object.entries(report.fingerprints)) console.log(`  ${count}x ${key}`);
   }
   process.exitCode = report.matched === report.total ? 0 : 1;
