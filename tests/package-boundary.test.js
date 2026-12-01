@@ -563,8 +563,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
     // 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js (opt-in Clairic extraction).
     // 770 -> 771 (2026-12-01): scripts/block-report.js (`thumbgate blocks`).
-    manifest.fileCount <= 771,
-    `npm package should stay <= 771 files, got ${manifest.fileCount}`
+    // 771 -> 772 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (evidence-file condition).
+    manifest.fileCount <= 772,
+    `npm package should stay <= 772 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -970,8 +971,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured 11,605,805.
   // 11.61 -> 11.63 MB (2026-12-01): real thumbs only, lesson-effect repeats, one-thumb blocks and excluded stores
   //   (scripts/feedback-store-registry.js and its readers, ~15 KB, no new files). Measured 11,626,406.
-  manifest.unpackedSize <= 11_630_000,
-  `npm package should stay <= 11.63 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.63 -> 11.65 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints and the plain-words
+  //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,640,692.
+  manifest.unpackedSize <= 11_650_000,
+  `npm package should stay <= 11.65 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

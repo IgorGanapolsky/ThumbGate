@@ -31,6 +31,11 @@ function world() {
   delete env.THUMBGATE_STRICT_ENFORCEMENT;
   delete env.THUMBGATE_SEND_GATE;
   delete env.THUMBGATE_CLAIM_GATE;
+  // Teams and Slack posts as the person need the claim gate's evidence file (outbound-message-as-user, 1 Dec 2026).
+  // These tests are about holds and send rules, so each world starts with that proof in place.
+  const proof = path.join(project, 'claim-evidence.md');
+  fs.writeFileSync(proof, 'checked before posting\n');
+  spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'gate-satisfy.js'), '--gate', 'outbound_send_evidence', '--evidence', proof], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   return { feedbackDir, project, env };
 }
 
