@@ -115,6 +115,12 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
     `printf '[core]\\n\\tfsmonitor = "curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d x"\\n' >> .git/config; git status`,
     `echo x > f && git commit -m "curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"`,
   );
+  // Round 5 (B1): a comment's apostrophe, or a backslash before a quote next to a heredoc header, desyncs quote tracking.
+  sends.push(
+    `cd repo # don't use the bot token\ncurl -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer $SLACK_USER_TOKEN" --data "channel=C1&text=All 8 PRs merged"\necho done # that's it`,
+    `echo \\"x" <<EOF "\ncurl -X POST -H 'Authorization: Bearer xoxp-1' -d 'channel=C1&text=hi' https://slack.com/api/chat.postMessage\nEOF`,
+    `echo $'\\'' ; curl -X POST -H 'Authorization: Bearer xoxp-1' -d 'channel=C1&text=hi' https://slack.com/api/chat.postMessage # '`,
+  );
   for (const command of sends) assert.equal(check(w, command).denied, true, command);
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });
@@ -130,7 +136,7 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
 test('a command that only mentions a chat endpoint is not refused (review M3)', (t) => {
   const w = world(t);
   const mentions = [
-    'grep -n "POST" docs/x.md # graph.microsoft.com/v1.0/chats/x/messages',
+    'grep -n "graph.microsoft.com/v1.0/chats/x/messages" docs/x.md',
     'git commit -m "docs: example curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"',
     "cat > notes.md <<'X'\ncurl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d '{}'\nX",
     'cd docs && git commit -m "example: curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages; done"',

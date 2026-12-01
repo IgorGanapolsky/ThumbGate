@@ -3306,7 +3306,11 @@ function splitUnquoted(text) {
  */
 function chatEndpointInRunningSegment(command) {
   if (isNotesOnlyWrite(command)) return false;
-  const text = stripNonInterpreterHeredocBodies(String(command || ''));
+  const text = String(command || '');
+  // Only a single line is judged, and anything whose quoting could differ from bash counts as running: a `#` that
+  // starts a word (a comment's apostrophe would desync the quote tracking), ANSI-C or locale quotes, substitutions.
+  if (/[\r\n]/.test(text)) return true;
+  if (/(?:^|\s)#/.test(text) || /\$['"]/.test(text)) return true;
   if (/\$\(|`|<\(|>\(/.test(text)) return true;
   const parts = splitUnquoted(text);
   if (!parts) return true;
@@ -3316,7 +3320,9 @@ function chatEndpointInRunningSegment(command) {
     const words = part.trim().split(/\s+/);
     // Any VAR=value prefix can change what runs (GIT_PAGER, GIT_EXTERNAL_DIFF, LESSOPEN): never skip it.
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] || '')) return false;
-    const program = path.basename(String(words[0] || '').replace(/^['"(]+/, ''));
+    // The program must be named bare (`./cat` or `/tmp/x/grep` could be anything), and `printf -v` assigns a variable.
+    const program = String(words[0] || '');
+    if (program === 'printf' && words.includes('-v')) return false;
     if (program === 'git') {
       // Only `git commit` with no option before the subcommand and none that runs a command.
       if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;

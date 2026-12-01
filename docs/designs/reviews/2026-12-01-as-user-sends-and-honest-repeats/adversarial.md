@@ -2,8 +2,8 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: ce787de60585a912a3abb12f4ff630c459de9ce682b36bbcdf5650625b14327e
-reviewer_run: subagent:a6e46e49ec6331947
+doc_sha256: a9a1b2623423932237d01ea79f31da10f15eed228bdef8a58b69d7a361ced04d
+reviewer_run: subagent:a9e3636d973adf9d4
 verdict: NO-GO
 blockers: 1
 ---
@@ -11,6 +11,17 @@ blockers: 1
 # Adversarial review (Goldfish, design critic)
 
 Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent with no conversation history, given only the doc, the persona, the standard and the repository files the doc names. The front matter records the latest finished round. Earlier rounds are kept below with how each finding was resolved. Reviewer wording is condensed, not changed in meaning.
+
+## Round 5: NO-GO (1 Blocker, 3 Nits) on doc_sha256 a9a1b262… (revision 5, commit 0fd7d0d)
+
+Reviewer run `subagent:a9e3636d973adf9d4` (egm-design). It found all round-4 resolutions hold (NB1, NM1, N-a, N-b, N-c) and that every remaining allowed program has no option that runs a command. It found that the skip's quote tracking can differ from bash's.
+
+| # | Severity | Finding | Resolution (revision 6) |
+| --- | --- | --- | --- |
+| B1 | Blocker | A `#` comment holding an apostrophe, `$'...'`, or a backslash before a quote next to a heredoc header put the splitter out of step with bash, so a multi-line command with a curl send on its own line was skipped. | Only a single line is judged: a newline, a word-initial `#`, `$'` or `$"` counts as running, and the heredoc-stripping step is gone. Deny tests for all three inputs; they fail without the fix. The comment fixture now mentions the endpoint without a comment. |
+| Nit 1 | Nit | `printf -v` assigns a variable; `./cat` or `/tmp/x/grep` passed by base name. | `printf -v` counts as running; the program must be named bare. |
+| Nit 2 | Nit | Pinning needs the exclusion set at record time. | Recorded in Accepted trade-offs with step 10's ordering. |
+| Nit 3 | Nit | Top-blocked and last-promotion can show a learned gate id of an excluded project. | Recorded in Accepted trade-offs (ids are slugs, no incident text). |
 
 ## Round 4: NO-GO (1 Blocker, 1 Major, 3 Nits) on doc_sha256 ce787de6… (revision 4, commit 5d302a7)
 
