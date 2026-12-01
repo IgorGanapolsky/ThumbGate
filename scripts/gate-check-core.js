@@ -28,13 +28,12 @@ async function evaluateGateCheck(input = {}, options = {}) {
   if (input.cwd) require('./feedback-paths').noteActiveProject(input.cwd, { env });
 
   // Token-shunt (whole-file reads) and license findings are not on the default hard-block list
-  // (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS): they warn unless strict enforcement is on.
-  const strict = gatesEngine.isStrictEnforcement(env);
+  // (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS): they warn unless strict enforcement or THUMBGATE_HARD_BLOCK_GATES opts them in.
   const warnings = [];
   const { evaluatePreToolUse } = require('./token-shunt-honesty');
   const shunt = evaluatePreToolUse({ toolName, toolInput, cwd });
   if (shunt && shunt.ok === false) {
-    if (strict) return denyOutput(`token-shunt: ${shunt.reason}`);
+    if (gatesEngine.gateBlocks('token-shunt', env)) return denyOutput(`token-shunt: ${shunt.reason}`);
     gatesEngine.recordWarnOnlyFire('token-shunt');
     warnings.push(`ThumbGate warning (token-shunt, not blocked): ${shunt.reason}`);
   }
@@ -46,7 +45,7 @@ async function evaluateGateCheck(input = {}, options = {}) {
     authorContext: { isAgent: true, cwd },
   });
   if (thirdAuthor && thirdAuthor.permissionDecision === 'deny') {
-    if (strict) {
+    if (gatesEngine.gateBlocks('third-author-license', env)) {
       return denyOutput(thirdAuthor.permissionDecisionReason, {
         findingId: thirdAuthor.findingId,
         alternatives: thirdAuthor.alternatives,

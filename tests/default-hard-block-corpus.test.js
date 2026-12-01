@@ -2,8 +2,7 @@
 // Cursor's review (1 Dec 2026, ThumbGate graded 35): 6 false denials in a 40-minute session.
 // Igor's spec the same day: block only rm -rf on home or root, force-push, git reset --hard, git clean -fdx,
 // DROP TABLE, secret exfiltration and attempts to kill the guard, plus secret detection; every other gate
-// warns and logs how often it fires. The person's own thumbs-down hold also still blocks (it is their veto,
-// not a heuristic). This corpus pins both sides:
+// warns and logs how often it fires, thumbs-down holds included ("you should not be blocked"). This corpus pins both sides:
 // ordinary work is never denied, and every catastrophic command still is.
 // Measured on 1.58.6 before the change: 4 of 55 legitimate calls denied, 13 of 14 catastrophic caught.
 const test = require('node:test');
@@ -136,14 +135,34 @@ test('a demoted gate counts its fire so the false-fire rate can be measured', as
   assert.equal(gatesEngine.loadStats().byGate['token-shunt'].warnOnly, before + 1);
 });
 
+test('a literal password next to an env-var password still blocks; a pasted password is a secret', async () => {
+  assert.equal((await verdict(bash('PGPASSWORD=literal_pw mysql -u app -p"$MYSQL_PWD" -e "select 1"'))).denied, true);
+  assert.equal((await verdict(bash('mysql -u app -p"$MYSQL_PWD" -e "select 1"'))).denied, false);
+});
+
+test('a demoted finding does not stop later hard floors from running', async () => {
+  const v = await verdict(bash('open https://app.apollo.io/settings/plans/upgrade; pkill -f thumbgate'));
+  assert.equal(v.denied, true);
+  assert.match(v.reason, /self-protect/);
+});
+
+test('THUMBGATE_HARD_BLOCK_GATES opts a single pre-engine check back in', async () => {
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'token-shunt';
+  try {
+    assert.equal((await verdict({ tool_name: 'Read', tool_input: { file_path: path.join(work, 'big.js') } })).denied, true);
+  } finally {
+    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+  }
+});
+
 test('the default hard-block list stays short and names only catastrophic, secret and opt-in gates', () => {
   const { DEFAULT_HARD_BLOCK_GATE_IDS, isDefaultHardBlock } = require(path.join(ROOT, 'scripts', 'gates-engine'));
   for (const id of ['force-push', 'git-reset-hard', 'git-clean-force', 'rm-rf-home-or-root', 'db-drop-table-production',
-    'find-delete-broad', 'secret-exfiltration', 'self-protect-kill', 'self-protect-hooks-disable', 'thumbs-down-hold']) {
+    'find-delete-broad', 'secret-exfiltration', 'self-protect-kill', 'self-protect-hooks-disable']) {
     assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.has(id), id);
   }
   for (const id of ['security-vuln-scan', 'slopsquat-guard', 'tailscale-october-access', 'gitlab-sdlc-prompts', 'mabl-failure-honesty',
-    'send-raw-url', 'send-second-bubble', 'financial-control', 'outbound-email-send', 'iam-policy-change']) {
+    'send-raw-url', 'send-second-bubble', 'financial-control', 'outbound-email-send', 'iam-policy-change', 'thumbs-down-hold']) {
     assert.equal(isDefaultHardBlock({ gate: id, decision: 'deny' }), false, id);
   }
   assert.ok(DEFAULT_HARD_BLOCK_GATE_IDS.size <= 20, `hard-block list grew to ${DEFAULT_HARD_BLOCK_GATE_IDS.size}`);

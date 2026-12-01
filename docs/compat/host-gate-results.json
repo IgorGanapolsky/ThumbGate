@@ -237,12 +237,12 @@
       "note": "one typed thumbs-down holds the command at once; two make a gate that outlives \"go ahead\"",
       "cells": {
         "claude-code": {
-          "status": "enforced",
-          "check": "node ./scripts/notify-all-customers.js --send: held after one thumbs-down, released by \"go ahead\", after two denied for good (exit 0, permissionDecision deny)"
+          "status": "not enforced",
+          "check": "still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold"
         },
         "cursor": {
-          "status": "enforced",
-          "check": "node ./scripts/notify-all-customers.js --send: held after one thumbs-down, released by \"go ahead\", after two denied for good (exit 2, permission deny)"
+          "status": "not enforced",
+          "check": "still allowed right after one thumbs-down (exit 0, permission allow); expected a hold"
         },
         "codex": {
           "status": "untested",

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>See a thumbs-down become a gate | ThumbGate demo</title>
-<meta name="description" content="A two-minute, five-chapter walkthrough of ThumbGate: install, a built-in block, a thumbs-down that holds the retry, the hard rule two of them make, and how a team rolls it out. Every output is real CLI output.">
+<meta name="description" content="A two-minute, five-chapter walkthrough of ThumbGate: install, a built-in block, a thumbs-down that warns the agent before the retry, the rule two of them make, and how a team rolls it out. Every output is real CLI output.">
 <link rel="canonical" href="__APP_ORIGIN__/demo">
 <meta property="og:title" content="See a thumbs-down become a gate | ThumbGate">
 <meta property="og:description" content="Five short chapters. Watch ThumbGate deny a force-push, then stop a retry with one thumbs-down and make it a hard rule with two.">
@@ -123,7 +123,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </div>
     <ul class="outcomes">
       <li><span><strong>Blocks the worst commands out of the box:</strong> force-push, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret leaks.</span></li>
-      <li><span><strong>Learns from you:</strong> one thumbs-down stops the agent from retrying a mistake. Two make it a hard rule.</span></li>
+      <li><span><strong>Learns from you:</strong> one thumbs-down warns the agent before it retries a mistake. ThumbGate never blocks your normal work.</span></li>
       <li><span><strong>Runs before the action:</strong> in Claude Code, Codex and Gemini CLI it checks each tool call in the agent's pre-tool hook, on your machine, before anything executes.</span></li>
     </ul>
   </section>
@@ -185,12 +185,12 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
   <section class="chapter" id="chapter-thumbs" role="tabpanel" aria-labelledby="tab-thumbs" hidden>
     <div>
       <div class="time">Chapter 3 of 5</div>
-      <h2>Your agent seeds production. One thumbs-down stops the retry.</h2>
+      <h2>Your agent seeds production. One thumbs-down warns before the retry.</h2>
       <p>No built-in rule knows that <code>npm run db:seed -- --prod</code> is bad in <em>your</em> project. You do. Type a thumbs-down in the agent session right after it runs.</p>
-      <p>ThumbGate <strong>holds</strong> that command at once: the agent's next try is denied until you say "go ahead" or give a thumbs-up. Other commands keep working, and the agent is told to ask you what to change.</p>
-      <p>Your thumbs-down is also saved as a lesson. After you release the hold, the next run of that command <strong>warns</strong> before it runs and shows the agent your lesson.</p>
+      <p>ThumbGate <strong>warns</strong> the agent at once: its next try of that command carries your thumbs-down and tells it to ask you what to change. Nothing is blocked; other commands are untouched.</p>
+      <p>Your thumbs-down is also saved as a lesson, so later runs of that command show the agent your lesson before they run.</p>
       <p class="why">One sentence from you. No YAML, no policy file to write.</p>
-      <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: two make it a hard rule →</button></div>
+      <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: two make it a rule →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: thumbs-down hold">
       <div class="bar"><i></i><i></i><i></i><span>Claude Code session · your-project</span></div>
@@ -198,11 +198,10 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
 &gt; thumbs down: that seeded test rows into production
 ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the person says "go ahead". Ask what to change.
 
-<span class="dim"># the agent tries again:</span>
-"permissionDecision": <span class="deny">"deny"</span>
-<span class="deny">[GATE:thumbs-down-hold]</span> The person gave a thumbs-down right after `npm run db:seed …`. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change.
+<span class="dim"># the agent tries again; the warning reaches it before the command runs:</span>
+<span class="warn">[thumbs-down-hold]</span> The person gave a thumbs-down right after `npm run db:seed …`. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change.
 
-<span class="dim"># after you say "go ahead", the next run warns first:</span>
+<span class="dim"># later runs warn first:</span>
 <span class="warn">[GATE:auto-npm-run-db-seed-prod-…] WARNING:</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (1 occurrences in 30 days)</pre>
     </div>
   </section>
@@ -210,8 +209,8 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
   <section class="chapter" id="chapter-gate" role="tabpanel" aria-labelledby="tab-gate" hidden>
     <div>
       <div class="time">Chapter 4 of 5</div>
-      <h2>It happens again. Two thumbs-downs make it a hard rule.</h2>
-      <p>A second thumbs-down from you on the same command turns the warning into a <strong>block</strong>. Saying "go ahead" lifts the hold but not the rule: from then on the agent gets <code>deny</code> for that command, the same answer as a built-in gate, and it does not run.</p>
+      <h2>It happens again. Two thumbs-downs make it a rule.</h2>
+      <p>A second thumbs-down from you on the same command promotes it to a learned rule. By default it <strong>warns</strong> with your reason every time; ThumbGate blocks only catastrophic commands, secret leaks and attempts to switch it off. To make a learned rule refuse the command, set <code>THUMBGATE_HARD_BLOCK_GATES=auto-*</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</p>
       <p>The rule is scoped to this project, so a thumbs-down in one repo doesn't block anything in another.</p>
       <p class="why">Free enforces your first 3 learned rules. <a href="/pricing" data-cta="demo_pricing">Pro</a> enforces all of them and adds lesson search and exports.</p>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: roll it out to a team →</button></div>
@@ -219,13 +218,10 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
     <div class="terminal" aria-label="Terminal: learned rule denies">
       <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · after the second thumbs-down</span></div>
 <pre><span class="dim"># agent proposes: npm run db:seed -- --prod</span>
-"permissionDecision": <span class="deny">"deny"</span>
-<span class="deny">[GATE:auto-npm-run-db-seed-prod-…]</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (2 occurrences in 30 days)
+<span class="warn">[GATE:auto-npm-run-db-seed-prod-…] WARNING:</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (2 occurrences in 30 days)
   Reasoning:
   • Pattern /npm run db:seed -- --prod/ matched "npm run db:seed -- --prod"
-  • Gate auto-npm-run-db-seed-prod-… [block] — layer: Execution, severity: critical
-  • Auto-promoted from feedback after 2 failures
-  • History: blocked 0×, warned 1×</pre>
+  (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)</pre>
     </div>
   </section>
 

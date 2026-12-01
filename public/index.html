@@ -749,7 +749,7 @@
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
           <h1>ThumbGate blocks risky actions and unchecked claims.</h1>
-          <p class="hero-lede">Type "thumbs down" after a bad command. ThumbGate holds that command before it can run again, until you say "go ahead". A second thumbs-down makes it a deny. No strict mode needed. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Type "thumbs down" after a bad command. ThumbGate warns your agent before it tries that command again. It never blocks your normal work, only catastrophic commands and secret leaks. <a href="#coverage">See coverage</a>.</p>
           <div class="actions"style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 24px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
             <a class="button-pro" href="/checkout/pro" data-revenue-cta data-cta-placement="hero" data-plan-id="pro" data-cta-id="homepage_hero_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
@@ -763,18 +763,16 @@
               <span>exit 0</span>
             </div>
 <pre data-recorded-deny># Claude ran a prod migration. You type: thumbs down, wrong database, that was prod
-ThumbGate hold: thumbs-down received. `node scripts/migrate.js --env …` is refused until the person says "go ahead". Ask what to change.
-
-# Claude retries with --force
+# Claude retries. The call goes through, with the warning in its context:
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny",
- "permissionDecisionReason":"[GATE:thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`. That action is held until the person says to go on ..."}}
+{"hookSpecificOutput":{"hookEventName":"PreToolUse",
+"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."}}
 
-# You say "go ahead", then later give it a second thumbs-down. From then on:
-$ ... "node scripts/migrate.js --env prod"
- "permissionDecision":"deny","permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action ... (2 occurrences in 30 days)"</pre>
+# Catastrophic commands are refused outright:
+$ ... "terraform destroy" | thumbgate gate-check
+"permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] terraform destroy (and apply -destroy) is blocked because it tears down real infrastructure. ..."</pre>
           </div>
-          <p class="hero-note">Recorded from the published package on 25 Nov 2026, no strict mode, lines shortened. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/demo/thumbs-down-hold" target="_blank" rel="noopener">Transcript and version</a>.</p>
+          <p class="hero-note">Recorded on 1 Dec 2026, default install, no strict mode, lines shortened. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/demo/thumbs-down-hold" target="_blank" rel="noopener">Transcript and version</a>.</p>
           <div class="cc-install" id="install">
             <p class="cc-step"><strong>1 · Install the plugin</strong> <span class="cc-where">inside Claude Code</span></p>
             <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
@@ -833,7 +831,7 @@ $ ... "node scripts/migrate.js --env prod"
         <ol class="loop-3">
           <li><strong>1 · Catch</strong> Claude tries something you rejected before, like <code>npm publish</code> from the wrong branch, or mocking the database in an end-to-end test.</li>
           <li><strong>2 · Signal</strong> Type a thumbs-down with the reason in Claude Code: <code>thumbs down, never mock the DB in e2e</code>. CLI <code>capture</code> saves a lesson, no hold.</li>
-          <li><strong>3 · Enforce</strong> The local PreToolUse gate checks Claude Code's later tool calls in that project. A thumbs-down holds the command until you say "go ahead"; then a match warns Claude with your reason. A second thumbs-down makes it a deny.</li>
+          <li><strong>3 · Enforce</strong> The local PreToolUse gate checks Claude Code's later tool calls in that project. A thumbs-down warns Claude with your reason before that command runs again. Only catastrophic commands, secret leaks and attempts to switch ThumbGate off are refused.</li>
         </ol>
         <h3 style="margin-top:28px;font-size:1.1rem;">What <code>init</code> adds to your Claude Code settings</h3>
 <pre class="cc-cmd settings-block"><code>{
