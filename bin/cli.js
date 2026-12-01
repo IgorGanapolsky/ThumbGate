@@ -13,17 +13,6 @@ try {
   }
 } catch (_) { /* best-effort speed-up only */ }
 
-// Opt-in warm path (THUMBGATE_GATE_DAEMON=1): hand the hook to a long-lived gate daemon before
-// loading anything else. It falls back to the cold evaluation below when no daemon answers.
-if (process.argv[2] === 'gate-check') {
-  const daemonClient = require('../scripts/gate-daemon-client');
-  if (daemonClient.daemonEnabled()) {
-    // The daemon runs the runtime auto-update check for each call it answers.
-    daemonClient.runGateCheckClient();
-    return;
-  }
-}
-
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

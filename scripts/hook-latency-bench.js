@@ -14,7 +14,6 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { makeSandbox, sandboxEnv, buildInput } = require('./gate-verdict-diff');
-const { waitForDaemon, stopDaemon } = require('./gate-daemon-client');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const CALLS = [
@@ -80,18 +79,6 @@ async function bench({ runs = 30 } = {}) {
       throw new Error(`warm benchmark returned ${Array.isArray(warmTimes) ? warmTimes.length : 'no'} samples, expected ${runs + 1}`);
     }
 
-    // Opt-in daemon path: a real `thumbgate gate-check` process that hands the call to a warm daemon.
-    const daemonEnv = { ...env, THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
-    const daemonOptions = (call) => ({ ...coldOptions(call), env: daemonEnv });
-    const daemonFirst = timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[0]));
-    if (!(await waitForDaemon(daemonEnv, 10000, sandbox.proj))) throw new Error('daemon did not start');
-    const daemon = [];
-    for (let i = 0; i < runs; i += 1) daemon.push(timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[i % CALLS.length])));
-    const daemonStats = await stopDaemon(daemonEnv, sandbox.proj);
-    // Cold fallbacks must not be reported as daemon numbers.
-    if (!daemonStats || daemonStats.served !== runs) {
-      throw new Error(`daemon answered ${daemonStats ? daemonStats.served : 0} of ${runs} calls`);
-    }
 
     return {
       node: process.version,
@@ -99,7 +86,6 @@ async function bench({ runs = 30 } = {}) {
       floorMs: summarize(floor, floorFirst),
       coldGateCheckMs: summarize(cold, coldFirst),
       warmGateCheckMs: summarize(warmTimes.slice(1), warmTimes[0]),
-      daemonGateCheckMs: summarize(daemon, daemonFirst),
     };
   } finally {
     fs.rmSync(sandbox.base, { recursive: true, force: true });
@@ -118,7 +104,6 @@ async function main(argv) {
   row('node startup floor', report.floorMs);
   row('gate-check, cold process', report.coldGateCheckMs);
   row('gate-check, warm process', report.warmGateCheckMs);
-  row('gate-check via daemon (opt-in)', report.daemonGateCheckMs);
 }
 
 if (require.main === module) {

@@ -2,15 +2,30 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-warm-gate-daemon.md
-doc_sha256: c065f30272c9d1d432ea5a12a5c0a9400185b2ce85fe3c15abee4e1b24d8131e
-reviewer_run: subagent:a090e1778867323bf
-verdict: NO-GO
-blockers: 1
+doc_sha256: 61a94d80970b39d601886c7bfd08d432b965228cc70de95b49f617d3fa5d9fb0
+reviewer_run: subagent:a2c5e3441a65480a0
+verdict: GO
+blockers: 0
 ---
 
 # Adversarial design review (Goldfish)
 
-Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent of type `egm-design`, given the doc, the persona, the standard and the linked code, and told to disregard injected project instructions.
+Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent of type `egm-design`, given the doc, the persona, the standard and the linked code, and told to disregard injected project instructions. The front matter records round 2.
+
+## Round 2: GO (0 Blockers, 5 Majors, 6 Nits) on revision 2 (doc_sha256 61a94d80…)
+
+A new subagent of type `egm-design`, given the doc, persona, standard, the round 1 report and the linked code. On prior findings it judged: B1 resolved for the default run dir, partly for a custom one; M1 partly; M2 partly (the `clearLocalProjectCache` fix is real); M3 mostly; M4 not really; M5 partly; M6 resolved; M7 resolved in wording. It found no realistic path to a looser allow/deny verdict on the default configuration, and checked as sound: same-uid trust under the default run dir, fail-open parity of the error path with the cold path, context-key coverage of the state-dir inputs, `PROVEN_LESSON_GATE_IDS` stricter-only, gate configs re-read per call, non-object replies falling back cold, and the bench/diff served-count assertions.
+
+All five Majors concern the daemon. Because the repository's 1,000-line PR cap also forced a split, the daemon moves to part 2 and these Majors are recorded in revision 3 under "Accepted trade-offs: open for part 2"; part 2 must fix them and pass a fresh round before merging. Part 1 ships no daemon and changes no hook path.
+
+| # | Severity | Finding | Resolution |
+| --- | --- | --- | --- |
+| 1 | Major | Trust check does not cover parent directories; a run dir under a shared non-sticky parent can be swapped between check and connect. | Deferred to part 2 (daemon not in part 1); ancestor walk planned, recorded in revision 3. |
+| 2 | Major | 4.5 s is not above the engine's slowest synchronous waits (gh 5 s, cloud CLI 8 s, Sonar 5+10 s, un-timed git); bursts can double-evaluate; cancellation rarely fires. | Deferred to part 2; recorded with the planned fix. |
+| 3 | Major | A CPU-bound daemon never exits; the cap counts socket files, not live daemons. | Deferred to part 2; recorded with the planned fix. |
+| 4 | Major | Module-state audit misses `cachedSonarInstalled`, out-of-package `readOnlyToolCache`, `project-scope` `CWD_CACHE` and two notice flags. | Deferred to part 2; in part 1 the warm path is used only by the diff harness. Recorded. |
+| 5 | Major | Tests do not interleave different cwd or unkeyed env, and do not cover cancellation. | Deferred to part 2's test file. Recorded. |
+| N1-N6 | Nit | Freshness throttle and load/record order; inode-only comparison; silent run-dir refusal; failed chdir; leftover async callbacks; low-value freshness test. | Folded into part 2. Recorded. |
 
 ## Round 1: NO-GO (1 Blocker, 7 Majors, 8 Nits) on revision 1 (doc_sha256 c065f302…)
 

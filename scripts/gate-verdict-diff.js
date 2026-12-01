@@ -14,9 +14,8 @@
 // Each path gets its own fresh HOME and git project, and replays the corpus in order, so
 // state that builds up across calls (warn budgets, session counters) is compared too.
 //
-//   daemon  `thumbgate gate-check` with THUMBGATE_GATE_DAEMON=1 (scripts/gate-daemon.js)
-//
-// Usage: node scripts/gate-verdict-diff.js [--against=warm|daemon] [--corpus=path] [--json]
+// Usage: node scripts/gate-verdict-diff.js [--corpus=path] [--json]
+// Design: docs/designs/2026-12-01-warm-gate-daemon.md (part 1; the daemon path comes in part 2).
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -125,20 +124,6 @@ async function runWarm(corpus, sandbox) {
   return outputs;
 }
 
-// The opt-in daemon path end to end: real `thumbgate gate-check` processes with
-// THUMBGATE_GATE_DAEMON=1, answered by scripts/gate-daemon.js.
-async function runDaemon(corpus, sandbox) {
-  const extraEnv = { THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
-  const env = { ...sandboxEnv(sandbox), ...extraEnv };
-  const { startDaemon, waitForDaemon, stopDaemon } = require('./gate-daemon-client');
-  startDaemon(env);
-  if (!(await waitForDaemon(env))) throw new Error('gate daemon did not start');
-  const outputs = runCold(corpus, sandbox, extraEnv);
-  const stats = await stopDaemon(env);
-  outputs.daemonServed = stats ? stats.served : 0;
-  return outputs;
-}
-
 async function warmWorker() {
   const { evaluateInContext } = require('./gate-check-warm');
   const lines = readline.createInterface({ input: process.stdin });
@@ -214,12 +199,12 @@ async function runDiff({ corpusPath = DEFAULT_CORPUS, against = 'warm' } = {}) {
   const warmBox = makeSandbox(against);
   try {
     const cold = runCold(corpus, coldBox);
-    const warm = against === 'daemon' ? await runDaemon(corpus, warmBox) : await runWarm(corpus, warmBox);
+    if (against !== 'warm') throw new Error(`unknown path to compare against: ${against}`);
+    const warm = await runWarm(corpus, warmBox);
     return {
       against,
       ...compare(corpus, cold, warm),
       decisions: cold.filter((o) => o !== null).map(decisionOf),
-      ...(against === 'daemon' ? { daemonServed: warm.daemonServed } : {}),
     };
   } finally {
     for (const box of [coldBox, warmBox]) fs.rmSync(box.base, { recursive: true, force: true });
@@ -237,7 +222,7 @@ async function main(argv) {
   if (argv.includes('--json')) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   } else {
-    console.log(`gate verdicts, cold vs ${report.against}${report.daemonServed !== undefined ? ` (daemon answered ${report.daemonServed})` : ''}: ${report.matched}/${report.total} identical (${(report.matchRate * 100).toFixed(1)}%), ${report.decisionMismatches} decision mismatches`);
+    console.log(`gate verdicts, cold vs ${report.against}: ${report.matched}/${report.total} identical (${(report.matchRate * 100).toFixed(1)}%), ${report.decisionMismatches} decision mismatches`);
     for (const [key, count] of Object.entries(report.fingerprints)) console.log(`  ${count}x ${key}`);
   }
   process.exitCode = report.matched === report.total ? 0 : 1;

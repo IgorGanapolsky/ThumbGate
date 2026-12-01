@@ -1,6 +1,6 @@
 # Warm gate-check daemon and cold-vs-warm verdict diff
 
-Status: revision 2, after comprehension round 1 (GO) and adversarial round 1 (NO-GO, 1 Blocker; all findings resolved below and in code). Built in PR #5498. Author: Claude, the "Elephant" (the session with full project context that wrote the design). Reviewers are "Goldfish": fresh subagents with no conversation history (Google's Elephant-Goldfish Model, see `docs/designs/2026-12-01-design-review-gate.md`). Date: 1 Dec 2026.
+Status: revision 3, after comprehension round 1 (GO), adversarial round 1 (NO-GO, 1 Blocker, resolved) and adversarial round 2 (GO, 5 Majors, all on the daemon; see Delivery in two parts). Part 1 ships in PR #5498; part 2 follows in its own PR. Author: Claude, the "Elephant" (the session with full project context that wrote the design). Reviewers are "Goldfish": fresh subagents with no conversation history (Google's Elephant-Goldfish Model, see `docs/designs/2026-12-01-design-review-gate.md`). Date: 1 Dec 2026.
 Brief: [concepts_brief.md](reviews/2026-12-01-warm-gate-daemon/concepts_brief.md). Owner: Igor Ganapolsky (GitHub `IgorGanapolsky`).
 
 Note on order: the first version of the code in PR #5498 was written before the design-review gate landed on `main` the same day. Revision 1 of this doc described that code; the review findings were then fixed in code before merge, and this revision describes the code as it will merge.
@@ -8,6 +8,13 @@ Note on order: the first version of the code in PR #5498 was written before the 
 ## Overview
 
 Every Claude Code PreToolUse hook runs `thumbgate gate-check` (`bin/cli.js`) as a new Node process, which decides whether the agent's tool call is allowed. This design adds (1) a harness that replays a fixed corpus of tool calls through a cold process per call and through a warm path and requires the same verdicts, (2) an opt-in daemon (`THUMBGATE_GATE_DAEMON=1`) that keeps the gate engine loaded and answers hooks over a Unix socket, falling back to today's cold path on any failure, and (3) a latency bench. No gate rule changes, and no line of `scripts/gates-engine.js` or `scripts/gate-check-core.js` changes.
+
+## Delivery in two parts
+
+The repository caps a PR at 1,000 changed lines (`scripts/pr-size-check.js`), and the full change is about 1,500. It ships as two PRs:
+
+- **Part 1 (PR #5498, this change): measurement and verification only.** `scripts/gate-verdict-diff.js` (cold vs warm), `scripts/gate-check-warm.js`, the `clearLocalProjectCache` export in `scripts/project-identity.js`, `scripts/hook-latency-bench.js` (floor, cold and warm rows), the corpus and `tests/gate-verdict-diff.test.js`. No hook path changes: `bin/cli.js` is untouched and none of the new scripts ship in the npm package, so no user's tool call is evaluated differently.
+- **Part 2 (next PR): the opt-in daemon.** `scripts/gate-daemon.js`, `scripts/gate-daemon-client.js`, the `bin/cli.js` fast path, `gate:diff --against=daemon`, the bench's daemon row and `tests/gate-daemon.test.js`, as specified below. It must first resolve adversarial round 2 Majors 1 to 5 (listed under Accepted trade-offs as open for part 2), revise this doc, and pass a fresh comprehension, adversarial and readiness round before it can merge.
 
 ## Background
 
@@ -102,6 +109,17 @@ A cold process starts with empty module state; the daemon does not. Audit of mod
 
 ## Accepted trade-offs
 
+Open for part 2 (from adversarial round 2; none applies to part 1, which ships no daemon and changes no hook path). Part 2 may not merge until each is fixed or re-reviewed as accepted:
+
+- Round 2 Major 1: the client's trust check covers the run dir and socket but not their parent directories; a `THUMBGATE_RUN_DIR` under a shared, non-sticky parent can be swapped between check and connect. Planned: walk every ancestor (owned by root or the user, not group/other-writable unless sticky), refuse otherwise, and test it.
+- Round 2 Major 2: several engine waits are synchronous and exceed 4.5 s (`gh pr view` 5 s, the cloud CLI check 8 s per call, Sonar 5 + 10 s, an un-timed `git rev-parse`), so a burst behind one slow call can time out and be evaluated twice; queued-request cancellation rarely triggers. Planned: list the waits, set the client timeout above the true maximum or tell busy from dead, re-check cancellation after `setImmediate`, and test cancellation.
+- Round 2 Major 3: a CPU-bound daemon never reaches its idle timer, and the cap counts socket files rather than live daemons (dead sockets after a reboot can disable the daemon). Planned: record the pid, kill a quarantined daemon after a uid check, count by probing and remove dead sockets.
+- Round 2 Major 4: unlisted module state: `cachedSonarInstalled` (`scripts/secret-scanner.js`, can be looser when Sonar is removed or `PATH` differs), `readOnlyToolCache` when `THUMBGATE_MCP_POLICY_PATH` points outside the package, `project-scope`'s `CWD_CACHE`, `warnedInvalidGatePatterns`, the legacy-gate notice. Planned: clear or key each per request and derive the audit mechanically in a test. The part 1 warm path is used only by the diff harness, never by a hook.
+- Round 2 Major 5: no test interleaves different cwd and unkeyed env (`GIT_DIR`, `GIT_CONFIG_*`, `PATH`) against one daemon, and none covers cancellation. Planned for part 2's test file.
+- Round 2 Nits 1 to 6 (freshness throttle and load/record order, inode-only comparison, silent run-dir refusal, failed `chdir`, leftover async callbacks under the next request's context, a low-value freshness test) are folded into part 2.
+
+Already accepted:
+
 - `PROVEN_LESSON_GATE_IDS` only grows within one process. A proven check removed while a daemon runs can keep its gate until the daemon restarts. Stricter, never looser; the corpus removes a proven check mid-run with verdicts still matching.
 - One shadow-agent audit event per daemon rather than per call (`AGENT_IDENTITY_WARNED`). Audit-only.
 - If a client gives up on a request the daemon is already evaluating, that evaluation's side effects (block counters, warn budget, a single-use approval) happen once in the daemon and once more on the cold path. The 4.5 s timeout sits above the engine's own 3 s wait to make this rare, and quarantine stops it repeating. A daemon-side deadline would need changes inside the engine.
@@ -111,6 +129,20 @@ A cold process starts with empty module state; the daemon does not. Audit of mod
 - The corpus contains literal force-push and skip-hooks commands because they are what the gates must block. The ship gate (`config/ship-policy.json`, which auto-merges routine PRs) flags such strings and marks the PR `needs-igor`, meaning it waits for the owner; obfuscating them was rejected.
 
 ## Files
+
+Part 1 (this change):
+
+- `scripts/gate-check-warm.js`
+- `scripts/gate-verdict-diff.js`
+- `scripts/hook-latency-bench.js`
+- `scripts/project-identity.js`
+- `tests/fixtures/gate-verdict-corpus.json`
+- `tests/gate-verdict-diff.test.js`
+- `package.json`
+- `.changeset/gate-verdict-diff.md`
+- `docs/designs/2026-12-01-warm-gate-daemon.md` and `docs/designs/reviews/2026-12-01-warm-gate-daemon/*`
+
+Part 2 (next PR):
 
 - `bin/cli.js`
 - `scripts/gate-check-warm.js`
@@ -138,7 +170,7 @@ A cold process starts with empty module state; the daemon does not. Audit of mod
 
 ## Verification
 
-1. `node --test tests/gate-verdict-diff.test.js tests/gate-daemon.test.js` passes (13 tests).
-2. `node scripts/gate-verdict-diff.js` and `node scripts/gate-verdict-diff.js --against=daemon` report 39/39 identical, 0 decision mismatches.
+1. Part 1: `node --test tests/gate-verdict-diff.test.js` passes (5 tests) and `node scripts/gate-verdict-diff.js` reports 39/39 identical, 0 decision mismatches. `bin/cli.js` is unchanged against `main`.
+2. Part 2: `node --test tests/gate-verdict-diff.test.js tests/gate-daemon.test.js` passes and `node scripts/gate-verdict-diff.js --against=daemon` reports 39/39 identical.
 3. `node scripts/hook-latency-bench.js` reproduces the numbers above within noise and asserts the daemon answered every measured call.
 4. Existing CLI gate-check suites (`tests/catastrophic-default-deny.test.js`, `tests/bulk-destroy-gates.test.js`, `tests/audit-decision-line.test.js`) pass unchanged, since the default path is unchanged.

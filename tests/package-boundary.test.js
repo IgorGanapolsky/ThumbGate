@@ -561,10 +561,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 765 -> 766 (2026-12-01): scripts/tool-result-defender.js, report-only prompt-injection flag on WebFetch/WebSearch/MCP results (`thumbgate tool-result-scan`).
     // 766 -> 769 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
     //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
-    // 769 -> 771 (2026-12-01, PR 5498): scripts/gate-check-warm.js, gate-daemon.js and gate-daemon-client.js, the
-    //   opt-in warm gate-check daemon (THUMBGATE_GATE_DAEMON=1).
-    manifest.fileCount <= 771,
-    `npm package should stay <= 771 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 769,
+    `npm package should stay <= 769 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -962,10 +960,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.53 -> 11.56 MB (2026-12-01): `thumbgate cloud-setup` plus the social-post and Teams send checks (~25 KB).
   // 11.56 -> 11.58 MB (2026-12-01): command unwrapping (sh -c, eval, python -c, node -e), push-to-main deny and the
   //   push/PR-step trigger for the review-threads gate. Measured 11,565,519.
-  // 11.58 -> 11.60 MB (2026-12-01, PR 5498): the opt-in warm gate-check daemon (three scripts, ~13 KB).
-  //   Measured 11,583,122.
-  manifest.unpackedSize <= 11_600_000,
-  `npm package should stay <= 11.60 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 11_580_000,
+  `npm package should stay <= 11.58 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
