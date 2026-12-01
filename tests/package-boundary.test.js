@@ -968,8 +968,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   with Cloudflare Clairic (~10 KB, opt-in, no dependencies, +1 file).
   // 11.60 -> 11.61 MB (2026-12-01): scripts/block-report.js for `thumbgate blocks` (~9 KB, +1 file).
   //   Measured 11,605,805.
-  manifest.unpackedSize <= 11_610_000,
-  `npm package should stay <= 11.61 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.61 -> 11.63 MB (2026-12-01): real thumbs only, lesson-effect repeats, one-thumb blocks and excluded stores
+  //   (scripts/feedback-store-registry.js and its readers, ~15 KB, no new files). Measured 11,626,406.
+  manifest.unpackedSize <= 11_630_000,
+  `npm package should stay <= 11.63 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
