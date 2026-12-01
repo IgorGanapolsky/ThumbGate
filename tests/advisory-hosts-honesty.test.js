@@ -94,7 +94,7 @@ test('the home page labels Cline, OpenCode and Amp advisory wherever it names th
   assert.match(html, /Cline, OpenCode, Amp and other MCP-only clients<\/strong>: Advisory/);
   assert.match(html, /Advisory means it does not guarantee a stop/);
   const mentions = html.match(/[^.<>]*\b(?:Cline|OpenCode|Amp)\b[^.]*/g) || [];
-  for (const mention of mentions) assert.match(mention, /Advisory|MCP-only/, mention.slice(0, 160));
+  for (const mention of mentions) assert.match(mention, /Advisory/, mention.slice(0, 160));
 });
 
 test('the Cline rules file calls itself advisory, not enforcement', () => {

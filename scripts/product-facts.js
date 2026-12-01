@@ -243,13 +243,13 @@ function renderHomeFaqJsonLd(facts, c) {
   return `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>`;
 }
 
-// What the buyer pays today and at renewal, side by side. No discount is assumed.
+// What the buyer pays today and at renewal, side by side. No discount is assumed, and the copy says so.
 function renderProCharge(c) {
   const lines = c.templated
-    ? [`<li><strong>Monthly:</strong> $${c.monthly} today, then $${c.monthly} every month.</li>`,
+    ? [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
       `<li><strong>Monthly or yearly:</strong> ${c.label}. Without a promotion, what you pay today is what renews. Cancel any time.</li>`]
-    : [`<li><strong>Monthly:</strong> $${c.monthly} today, then $${c.monthly} every month.</li>`,
-      `<li><strong>Yearly:</strong> $${c.annual} today, then $${c.annual} every year.</li>`];
+    : [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
+      `<li><strong>Yearly:</strong> $${c.annual} today without a promotion code, then $${c.annual} every year.</li>`];
   return ['<ul class="pro-charge">', ...lines, '</ul>'].join('\n');
 }
 

@@ -738,7 +738,8 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverage, /A learned rule matches the command, not its purpose/);
-  assert.ok(landingPage.indexOf('id="preview-app"') < landingPage.indexOf('<section id="coverage">'), 'the in-browser tester comes before the coverage table');
+  const testerIndex = landingPage.indexOf('id="preview-app"');
+  assert.ok(testerIndex !== -1 && testerIndex < landingPage.indexOf('<section id="coverage">'), 'the in-browser tester comes before the coverage table');
 });
 
 test('FAQPage JSON-LD matches the four visible buyer questions', () => {
