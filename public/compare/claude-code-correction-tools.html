@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Claude Code Correction Tools Compared | Native Hooks, Dippy, claude-smart, ThumbGate</title>
+  <meta name="description" content="When Claude Code's own memory, permissions and hooks are enough, what Dippy, claude-smart, Claude Toolkit, Pushary and withHuman do, and the one job ThumbGate adds: a thumbs-down that denies the command next time." />
+  <meta property="og:title" content="Claude Code Correction Tools Compared | Native Hooks, Dippy, claude-smart, ThumbGate" />
+  <meta property="og:description" content="When Claude Code's own memory, permissions and hooks are enough, what Dippy, claude-smart, Claude Toolkit, Pushary and withHuman do, and the one job ThumbGate adds: a thumbs-down that denies the command next time." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/compare/claude-code-correction-tools" />
+  <link rel="canonical" href="https://thumbgate.ai/compare/claude-code-correction-tools" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/svg+xml" href="/thumbgate-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root {
+      --bg: #0a0a0b;
+      --bg-raised: #111113;
+      --bg-card: #161618;
+      --line: #222225;
+      --text: #e8e8ec;
+      --muted: #8b8b96;
+      --cyan: #22d3ee;
+      --green: #4ade80;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      background: rgba(10, 10, 11, 0.88);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar .container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 14px;
+      padding-bottom: 14px;
+    }
+    .brand {
+      font-weight: 700;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+    }
+    .brand .logo-mark { width: 28px; height: 28px; display: block; }
+    .hero { padding: 72px 0 32px; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      background: rgba(34, 211, 238, 0.1);
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    h1 {
+      font-size: clamp(34px, 5vw, 56px);
+      line-height: 1.06;
+      letter-spacing: -0.04em;
+      margin: 16px 0;
+      max-width: 760px;
+    }
+    .hero p {
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 18px;
+    }
+    .signal-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 28px 0 0;
+    }
+    .signal-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--bg-raised);
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .signal-pill.up {
+      border-color: rgba(74, 222, 128, 0.28);
+      color: #b8f7c8;
+      background: rgba(74, 222, 128, 0.1);
+    }
+    .signal-pill.down {
+      border-color: rgba(248, 113, 113, 0.28);
+      color: #ffc0c0;
+      background: rgba(248, 113, 113, 0.1);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+      gap: 24px;
+      padding-bottom: 72px;
+    }
+    .card, .detail-section, .sidebar-card {
+      background: var(--bg-card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+    .card { padding: 24px; }
+    .detail-section { padding: 24px; margin-bottom: 18px; }
+    .detail-section h2 { margin: 0 0 12px; font-size: 24px; letter-spacing: -0.03em; }
+    .detail-section p { color: var(--muted); }
+    .detail-section ul, .card ul { padding-left: 18px; color: var(--muted); }
+    .card h2 { margin-top: 0; }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .sidebar-card {
+      padding: 20px;
+    }
+    /* Only the first sidebar card sticks. Stacking multiple stickies at the
+       same top offset makes them overlap each other on scroll. The related-
+       pages card flows normally below. */
+    .sidebar-card:first-child {
+      position: sticky;
+      top: 84px;
+      max-height: calc(100vh - 104px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .proof-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .cta-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 18px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--cyan);
+      color: #071116;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .faq-item {
+      border-top: 1px solid var(--line);
+      padding: 14px 0;
+    }
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .faq-item p {
+      color: var(--muted);
+    }
+    .related-card {
+      display: block;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg-raised);
+      margin-top: 12px;
+      color: var(--text);
+    }
+    .related-label {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+    @media (max-width: 860px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .sidebar-card:first-child {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
+    }
+    .grid > * { min-width: 0; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; vertical-align: top; padding: 10px 8px; border-top: 1px solid var(--line); }
+    thead th { color: var(--muted); font-weight: 600; }
+    td { color: var(--muted); }
+  </style>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "datePublished": "2026-12-01",
+  "dateModified": "2026-12-01",
+  "headline": "Claude Code correction tools compared: native memory and hooks, Dippy, claude-smart, Claude Toolkit, Pushary, withHuman and ThumbGate",
+  "description": "An honest comparison for one developer on Claude Code: when Claude Code's own memory, permissions and hooks are enough, what Dippy, claude-smart, Claude Toolkit, Pushary and withHuman each do, and the one job ThumbGate adds.",
+  "url": "https://thumbgate.ai/compare/claude-code-correction-tools",
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "mainEntityOfPage": "https://thumbgate.ai/compare/claude-code-correction-tools"
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Do I need ThumbGate if Claude Code already has memory, permissions and hooks?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Often not. Memory and CLAUDE.md carry your corrections as context, and permission rules or a hand-written PreToolUse hook can deny a command. ThumbGate is worth it when you keep correcting the same commands and do not want to write and maintain a hook or rule for each one: a thumbs-down on a command makes a learned rule that denies that command the next time the agent tries it, with your reason." }
+    },
+    {
+      "@type": "Question",
+      "name": "How is ThumbGate different from Dippy?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Dippy is an open-source PreToolUse hook that parses shell commands, auto-approves safe ones and asks about destructive ones, from rules you write in ~/.dippy/config or .dippy. ThumbGate writes the rule for you from a thumbs-down. They solve different halves: Dippy cuts permission prompts for safe commands, ThumbGate denies the specific commands you corrected." }
+    },
+    {
+      "@type": "Question",
+      "name": "How is ThumbGate different from claude-smart?",
+      "acceptedAnswer": { "@type": "Answer", "text": "claude-smart learns from your corrections and turns them into skills the agent follows in later sessions, using a local or managed Reflexio backend. That is guidance the model reads. ThumbGate checks the matching tool call in a PreToolUse hook and denies it, so the command does not run even if the model ignores the guidance." }
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <div class="topbar">
+    <div class="container">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+      <a href="/#coverage">What ThumbGate denies</a>
+    </div>
+  </div>
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">comparison | tools for Claude Code corrections</div>
+      <h1>Claude Code correction tools, compared honestly</h1>
+      <p>You told Claude Code not to run a command, and it ran it again. Six tools touch that problem in different ways. This page says what each one does, when Claude Code's own features are enough, and the one job ThumbGate adds. Facts about other products come from their own READMEs and pricing pages, read on 1 December 2026.</p>
+    </section>
+    <section class="grid">
+      <div>
+        <section class="detail-section">
+          <h2>The short answer</h2>
+          <ul>
+            <li><strong>Start with what Claude Code already has.</strong> CLAUDE.md and memory carry corrections as context. Permission rules and a PreToolUse hook you write can deny a command.</li>
+            <li><strong>Add ThumbGate</strong> when you keep correcting the same commands and don't want to write a rule for each one. A thumbs-down makes a learned rule that denies that command the next time the agent tries it, with your reason (npm 1.64.0).</li>
+            <li><strong>Pick something else</strong> if your problem is permission prompts on safe commands (Dippy), guidance the model should learn (claude-smart), a settings manager (Claude Toolkit), approving from your phone (Pushary) or team approvals (withHuman).</li>
+          </ul>
+        </section>
+
+        <section class="detail-section">
+          <h2>Side by side</h2>
+          <div class="table-wrap">
+          <table>
+            <thead><tr><th>Tool</th><th>What it does with a correction</th><th>Stops the command from running?</th><th>Published price</th></tr></thead>
+            <tbody>
+              <tr><th>Claude Code memory and CLAUDE.md</th><td>Keeps it as context the model reads.</td><td>No. It is guidance.</td><td>Included</td></tr>
+              <tr><th>Claude Code permissions and hooks</th><td>Nothing on its own. You write the deny rule or hook script.</td><td>Yes, once you write it.</td><td>Included</td></tr>
+              <tr><th><a href="https://github.com/ldayton/Dippy" rel="noopener">Dippy</a></th><td>Nothing on its own. You write allow and deny rules, optionally with a message for Claude.</td><td>It asks instead of auto-approving, and denies what your rules deny.</td><td>Free, open source</td></tr>
+              <tr><th><a href="https://github.com/ReflexioAI/claude-smart" rel="noopener">claude-smart</a></th><td>Learns it into a skill the agent follows in later sessions.</td><td>No. It is guidance.</td><td>Free, Apache-2.0; managed Reflexio backend optional</td></tr>
+              <tr><th><a href="https://www.claudetoolkit.com/" rel="noopener">Claude Toolkit</a></th><td>Gives you an interface to edit memory, permissions and hooks.</td><td>Through the permissions and hooks you set.</td><td>Pro $19.99/year, or $5.99/month with AI included</td></tr>
+              <tr><th><a href="https://pushary.com/" rel="noopener">Pushary</a></th><td>Not its job. It sends the agent's approval request to your phone.</td><td>You approve or reject each request.</td><td>From $9.99/month</td></tr>
+              <tr><th><a href="https://withhuman.ai/pricing" rel="noopener">withHuman</a></th><td>Not its job. It routes approvals to a team, with audit.</td><td>A teammate approves or rejects.</td><td>Free hosted plan up to 5 members; Scale $20/user/month</td></tr>
+              <tr><th>ThumbGate</th><td>Turns a thumbs-down on a command into a learned rule, checked in the PreToolUse hook.</td><td>Yes: Denied the next time, with your reason.</td><td>Free: 3 active learned rules, 2 thumbs a day. Pro: $19/month or $149/year</td></tr>
+            </tbody>
+          </table>
+          </div>
+        </section>
+
+        <section class="detail-section">
+          <h2>When Claude Code alone is enough</h2>
+          <p>If you have a handful of commands you never want run, write them as deny rules in your Claude Code permissions or as a short PreToolUse hook. That is free, needs no extra tool, and is the right answer for a fixed list. Claude Code's <a href="https://code.claude.com/docs/en/hooks" rel="noopener">hooks documentation</a> covers it.</p>
+          <p>ThumbGate earns its place when the list keeps growing from real sessions: you correct a command in the chat, and the rule exists without you opening a settings file. You can see every learned rule with <code>npx thumbgate rules</code>, lift one for an hour with <code>npx thumbgate unblock &lt;gate-id&gt; --reason "why you need it"</code>, and, from the next npm release, remove it with <code>npx thumbgate uninstall</code>.</p>
+        </section>
+
+        <section class="detail-section">
+          <h2>What ThumbGate does not do</h2>
+          <ul>
+            <li>It does not cut permission prompts for safe commands. Dippy is built for that.</li>
+            <li>It does not teach the model general preferences. Memory, CLAUDE.md and claude-smart do that.</li>
+            <li>It has no phone or team approval flow. Pushary and withHuman do.</li>
+            <li>A learned rule matches the command, not its purpose. A reworded command that does the same thing can get through.</li>
+            <li>Denied is enforced in Claude Code and for shell commands in Cursor. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.</li>
+          </ul>
+        </section>
+
+        <section class="detail-section">
+          <h2>Try it on your own commands</h2>
+          <p>Paste a few commands into the <a href="/#try">free tester</a> to see which ThumbGate denies by default, or read <a href="/#coverage">the full table of what is Denied and what is a Warning</a>.</p>
+          <a class="cta-button" href="/#try">Test your commands</a>
+        </section>
+      </div>
+      <aside class="sidebar">
+        <div class="sidebar-card">
+          <h2>Terms on this page</h2>
+          <ul>
+            <li><strong>Denied</strong>: the hook stops the command; it does not run.</li>
+            <li><strong>Warning</strong>: the agent sees your reason; the command can still run.</li>
+            <li><strong>Strict mode</strong>: more matching checks become Denied.</li>
+            <li><strong>Advisory</strong>: enforcement depends on the agent calling the check.</li>
+          </ul>
+        </div>
+        <div class="sidebar-card">
+          <span class="related-label">Related</span>
+          <a class="related-card" href="/compare/claude-code-hooks">ThumbGate vs hand-written claude-code-hooks</a>
+          <a class="related-card" href="/guides/claude-code-pretooluse-hook">Claude Code PreToolUse hook guide</a>
+          <a class="related-card" href="/pricing">Free vs Pro</a>
+        </div>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>
