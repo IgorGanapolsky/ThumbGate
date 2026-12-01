@@ -40,3 +40,18 @@ New egm-design subagent, run ac55bc632b17c2db0, read doc sha256 18ab95f0dd5a556e
 Nits: N1 residual shape covers all start separators (doc updated); N2 `=`-leading words in `isProtectedBranchPush` listed as a narrowing; N3 timings are rationale only.
 
 VERDICT: NO-GO (round 2)
+
+# Adversarial re-review (round 3)
+
+New egm-design subagent, run aa4392053e671c2b9, read doc sha256 4f4202873749a384d3f6617142789eaf69e2ba25a9f1bfe29533a885c97f1b7a. Round-1 and round-2 Blockers confirmed resolved.
+
+1. Blocker: the class `[^\s=;&|()]+` still dropped `env 'a)b'=1 git push` (`)` is not a start separator, so no fallback start), a fail-open for the review-threads gate.
+2. Major: the comparison test's exclusion filter was broader than the stated narrowing and hid that case.
+3. Nit: whether `env ==x git push` runs was unverified. Checked: GNU `env ==x echo RAN` prints `RAN`, so `=`-leading words are real assignments after `env`.
+4. Nit (pre-existing): `isProtectedBranchPush` has no env/sudo prefix handling.
+
+## Resolution: design narrowed (third round still found a Blocker)
+
+`PR_THREAD_CHECKPOINT_RE` is reverted to the original `(?:\S+=\S*\s+)*` and left out of this change; its quadratic cases and open alert are recorded under Accepted trade-offs with the deferred split-then-anchored rewrite. The comparison test with the exclusion filter is removed; the env detection cases (including `env 'a)b'=1 ==x git push`) stay as tests of the unchanged regex. Nit 4 recorded under Accepted trade-offs as a follow-up.
+
+VERDICT: NO-GO (round 3)

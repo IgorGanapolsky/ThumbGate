@@ -2484,7 +2484,7 @@ function isReadOnlyObservabilityTool(toolName) {
   return names.has(toolName) || names.has(bareToolName(toolName));
 }
 
-const PR_THREAD_CHECKPOINT_RE = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:[^\s=;&|()]+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
+const PR_THREAD_CHECKPOINT_RE = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:\S+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
 function isPrThreadCheckpointCommand(toolName, toolInput = {}) {
   if (bareToolName(toolName) !== 'Bash' && toolName !== 'Bash') return false;
   const raw = String(toolInput.command || '');

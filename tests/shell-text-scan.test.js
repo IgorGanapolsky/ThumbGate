@@ -53,7 +53,7 @@ test('helpers stay fast on adversarial input', () => {
 test('rewritten gates-engine scans stay fast on adversarial input', () => {
   const gates = require('../scripts/gates-engine');
   const inputs = [
-    ';'.repeat(50000),
+    ';'.repeat(50000), // PR_THREAD_CHECKPOINT_RE is unchanged and not timed here (accepted trade-off in the design doc)
     'a=a='.repeat(12500),
     ' '.repeat(50000) + 'x',
     `curl -s https://example.com/health ${'-I '.repeat(15000)}`,
@@ -63,7 +63,6 @@ test('rewritten gates-engine scans stay fast on adversarial input', () => {
   ];
   const start = Date.now();
   for (const command of inputs) {
-    gates.isPrThreadCheckpointCommand('Bash', { command });
     gates.isProtectedBranchPush(command, process.cwd());
     gates.isPlainHttpRead(command);
     gates.isNotesOnlyWrite(command);
@@ -72,7 +71,7 @@ test('rewritten gates-engine scans stay fast on adversarial input', () => {
   assert.ok(Date.now() - start < 2000, `took ${Date.now() - start}ms`);
 });
 
-test('gates-engine still sees pushes behind env prefixes', () => {
+test('PR_THREAD_CHECKPOINT_RE (unchanged) still sees pushes behind env prefixes', () => {
   const gates = require('../scripts/gates-engine');
   assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: 'GIT_TRACE=1 FOO=a=b git push origin x' }), true);
   assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: 'cd x && GH_TOKEN=t gh pr merge 5' }), true);
@@ -81,17 +80,15 @@ test('gates-engine still sees pushes behind env prefixes', () => {
   // env treats any NAME=value with a non-shell name as an assignment and still runs the push (adversarial re-review).
   assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: 'env a.b=1 git push origin feat' }), true);
   assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: 'env 1X=2 A-B=x gh pr merge 5' }), true);
+  assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: "env 'a)b'=1 ==x git push origin feat" }), true);
 });
 
 // Old patterns from origin/main before this change (docs/designs/2026-12-01-gates-engine-redos.md).
-const OLD_PR_THREAD = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:\S+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
 const OLD_ASSIGN = /(?:^|[;&|\n(]\s*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
 const NEW_ASSIGN = /(?:^|[;&|\n(][^\S\n]*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
 
-test('rewritten gates-engine patterns agree with the old ones on generated input', () => {
-  const gates = require('../scripts/gates-engine');
-  const parts = ['git push', 'gh pr merge 1', 'gh api x/pulls/3/merge', 'env ', 'sudo ', 'command ', 'A=1 ', 'a.b=1 ', '1X=2 ', '==x ', '=x ',
-    'a=b=c ', ' ', '\n', ';', '&&', '||', '|', '(', ')', 'x', '"q;r" ', "'s' "];
+test('SHELL_ASSIGN_RE rewrite captures the same assignments on generated input', () => {
+  const parts = ['git push', 'env ', 'A=1 ', 'a.b=1 ', '==x ', 'a=b=c ', ' ', '\n', ';', '&&', '|', '(', ')', 'x', '"q;r" ', "'s' ", 'export ', 'B="v" ', "C='w' "];
   let seed = 11;
   const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
   const caps = (re, s) => [...s.matchAll(re)].map((m) => m.slice(1).join('\u0000'));
@@ -99,10 +96,6 @@ test('rewritten gates-engine patterns agree with the old ones on generated input
     let s = '';
     const n = 1 + (next() % 10);
     for (let j = 0; j < n; j += 1) s += parts[next() % parts.length];
-    // Never miss a push or PR step the old regex caught, except a prefix word starting with `=` or holding ;&|() (shell splits those).
-    if (OLD_PR_THREAD.test(s) && !/(?:^|\s)=|[^\s=;&|()]*[;&|()][^\s=]*=/.test(s)) {
-      assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: s }), true, JSON.stringify(s));
-    }
     assert.deepEqual(caps(NEW_ASSIGN, s), caps(OLD_ASSIGN, s), JSON.stringify(s));
   }
 });

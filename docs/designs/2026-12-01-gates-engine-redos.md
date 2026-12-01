@@ -1,12 +1,12 @@
 # Gates engine: remove polynomial regexes flagged by CodeQL
 
-Status: proposed, 2026-12-01. Part of the code-scanning cleanup (open alerts went from 55 to 28 after #5525). This change covers the 14 `js/polynomial-redos` alerts in `scripts/gates-engine.js` (alerts 617 and 626-638) and the two in `scripts/delete-equivalence.js` (600, 601), plus the small non-gate fixes listed under Files.
+Status: proposed, 2026-12-01. Part of the code-scanning cleanup (open alerts went from 55 to 28 after #5525). This change covers the `js/polynomial-redos` alerts in `scripts/gates-engine.js` (alerts 617 and 626-638) except the one on `PR_THREAD_CHECKPOINT_RE`, which stays open (see Accepted trade-offs), and the two in `scripts/delete-equivalence.js` (600, 601), plus the small non-gate fixes listed under Files.
 
 ## Problem
 
 CodeQL's `js/polynomial-redos` rule flags regexes whose run time can grow with the square (or worse) of the input length when the regex runs on text the caller controls. `scripts/gates-engine.js` runs on every PreToolUse hook call (the hook Claude Code, Cursor and the other supported agents call before each tool call; see `scripts/hook-pre-tool-use.js`). The text it scans is the agent's own Bash command, which can be megabytes long (a heredoc, a pasted file). A slow regex there stalls every tool call. The hook has a timeout in each agent's settings, and an agent that hits it runs the tool call without the gate's answer, so a stall is also a way past the gates.
 
-Measured before this change: 20,000 `;` characters took 321 ms in `PR_THREAD_CHECKPOINT_RE` alone, and the time grows with the square of the length (about 80 s at 1 MB).
+Measured: 20,000 `;` characters take 321 ms in `PR_THREAD_CHECKPOINT_RE` alone, and the time grows with the square of the length (about 80 s at 1 MB). This change leaves that regex as it is (Plan item 1) and fixes the others.
 
 The patterns CodeQL lists in `scripts/gates-engine.js`, with what each function decides:
 
@@ -24,17 +24,16 @@ In `scripts/delete-equivalence.js` (which finds the targets of Python `os.remove
 
 ## Goals and non-goals
 
-- Goal: each pattern listed above is either linear or bounded as stated under Accepted trade-offs.
-- Goal: no change in what any gate allows, warns on or blocks, except the narrowings stated in Plan item 1 (both env-prefix regexes) and Plan item 7, which only affect text bash or Python would not run as an assignment or a valid call.
+- Goal: each pattern listed above is either linear or left unchanged and stated under Accepted trade-offs.
+- Goal: no change in what any gate allows, warns on or blocks, except the narrowings stated in Plan item 1 (`isProtectedBranchPush` only) and Plan item 7, which only affect text bash or Python would not run as an assignment or a valid call.
 - In scope in the same PR (not gate logic): the non-gate CodeQL fixes listed under Files.
 - Non-goal: the remaining open alerts (CSP checks in `tests/orion.test.js` and `tests/security-headers.test.js`, and a `Math.random` finding in `scripts/transcript-incident.js` whose value only names records). They are dismissed with reasons through `.github/workflows/security-alerts-report.yml` (the workflow that lists and dismisses code-scanning alerts for agents, since the API returns 403 to them).
 
 ## Plan
 
-1. **Env-var prefixes.**
-   - `PR_THREAD_CHECKPOINT_RE`: `(?:\S+=\S*\s+)*` becomes `(?:[^\s=;&|()]+=\S*\s+)*`. The name part can no longer hold `=` (one way to split `a=a=a`) or a start separator `;&|()` (a start position no longer runs over `;;;;`: 20,000 `;` now take under 1 ms). It is deliberately wider than the shell's name rule, because after `env` (and `sudo`, where its policy allows) any `NAME=value` word is an assignment whatever the name: `env a.b=1 git push` runs the push and must still be caught (adversarial re-review).
-   - `isProtectedBranchPush`: `(?:[^=\s]+=\S*\s+)*`. That regex is `^`-anchored on each part, so the only problem was the two-way split inside one word; a name without `=` splits one way.
-   - Behaviour change, both regexes: a prefix word that starts with `=` (`==x`, `=x`) no longer counts, and in `PR_THREAD_CHECKPOINT_RE` neither does a word whose name part holds `;&|()` (`)A=1`, `x(=x`). Bash runs a word starting with `=` as a command, and splits or rejects the others as syntax, so the following `git push` or `gh pr` does not run as that command. Missing them does not let a real push past the review-threads or push-to-main gate. `tests/shell-text-scan.test.js` checks on 40,000 generated commands (with `env`, `sudo`, `command`, non-shell names and quoted `;`) that every other command the old regex caught is still caught.
+1. **Env-var prefixes (`isProtectedBranchPush` only).** `(?:\S+=\S*\s+)*` becomes `(?:[^=\s]+=\S*\s+)*`. That regex is `^`-anchored on each part, so the only problem was the two-way split inside one word; a name without `=` splits one way.
+   - Behaviour change: a prefix word that starts with `=` (`==x git push origin main`) no longer counts. This regex has no `env`/`sudo` slot, so the word is the command bash runs, and `git push` is only its argument.
+   - `PR_THREAD_CHECKPOINT_RE` is **not changed** (narrowed after three adversarial rounds). Its prefix list also follows `env` and `sudo`, and `env` accepts any word with `=` as an assignment, including `==x`, `a.b=1` and `'a)b'=1` (checked with GNU env: `env ==x echo RAN` prints `RAN`). Every narrower name class tried so far let such a push past the review-threads gate. It keeps `(?:\S+=\S*\s+)*` and its quadratic cases are listed under Accepted trade-offs.
 2. **Command splits.** Split on the bare operators (`/&&|\|\||;/` in `shouldQuietMissingTaskScope`; `/&&|\|\||;|\n/` in `isProtectedBranchPush`, where `\n` was already a split point) and trim each part. `shouldQuietMissingTaskScope` then drops empty parts as before; `isProtectedBranchPush` already trims each part before matching. Same parts as before.
 3. **Trailing newlines.** Replace `.replace(/\n+$/, '')` with `trimTrailingNewlines()`, a loop that walks back from the end. Same result.
 4. **`SHELL_ASSIGN_RE`.** `[;&|\n(]\s*` becomes `[;&|\n(][^\S\n]*`. A newline after a separator is now matched by the `\n` alternative itself, so `;\n FOO=1` still finds `FOO`. `expandShellVariables` uses only the captured name and value, not the match position, so the earlier match start does not matter.
@@ -56,13 +55,14 @@ The helpers live outside `gates-engine.js` so they can be tested on their own ag
 
 ## Risks
 
-- A rewrite could change a gate decision. Mitigation: `tests/shell-text-scan.test.js` compares the three helpers with the old regexes on real commands, on two regression cases from the adversarial review (`jq jq '.a=1'` and a multi-line `command -v jq` command whose first filter rebuilds the settings object), and on 40,000 inputs from a fixed-seed generator biased toward `jq` followed by whitespace and another `jq`. The same file checks that env-prefixed pushes (including `env a.b=1 git push`) and `gh pr`/`gh api` merge steps are still caught, compares the old and new `PR_THREAD_CHECKPOINT_RE` and `SHELL_ASSIGN_RE` on 40,000 generated commands, checks `isNotesOnlyWrite` with trailing newlines, and times `isPrThreadCheckpointCommand`, `isProtectedBranchPush`, `isPlainHttpRead`, `isNotesOnlyWrite` and `expandShellVariables` on 50,000-character adversarial inputs (both functions are now exported for that). A separate local run of 300,000 random inputs (not committed; the committed fixed-seed test is the reproducible one) found no difference. The existing gate suites (`gates-engine`, `gate-mask-pending-pr-thread`, `self-protect-*`, `hook-self-protection`, `pr-discipline-gates`, `sandbox-escape-gates`, `gate-golden-set`, `gate-evasion-matrix`, `learned-delete-reworded`) pass unchanged.
+- A rewrite could change a gate decision. Mitigation: `tests/shell-text-scan.test.js` compares the three helpers with the old regexes on real commands, on two regression cases from the adversarial review (`jq jq '.a=1'` and a multi-line `command -v jq` command whose first filter rebuilds the settings object), and on 40,000 inputs from a fixed-seed generator biased toward `jq` followed by whitespace and another `jq`. The same file checks that env-prefixed pushes (`env a.b=1`, `env 1X=2`, `env 'a)b'=1 ==x`) and `gh pr`/`gh api` merge steps are still caught by the unchanged `PR_THREAD_CHECKPOINT_RE`, compares the old and new `SHELL_ASSIGN_RE` captures on 40,000 generated commands, checks `isNotesOnlyWrite` with trailing newlines, and times `isProtectedBranchPush`, `isPlainHttpRead`, `isNotesOnlyWrite` and `expandShellVariables` on 50,000-character adversarial inputs (both functions are now exported for that). A separate local run of 300,000 random inputs (not committed; the committed fixed-seed test is the reproducible one) found no difference. The existing gate suites (`gates-engine`, `gate-mask-pending-pr-thread`, `self-protect-*`, `hook-self-protection`, `pr-discipline-gates`, `sandbox-escape-gates`, `gate-golden-set`, `gate-evasion-matrix`, `learned-delete-reworded`) pass unchanged.
 - `quotedStrings()` was compared with the old regex on 200,000 generated argument lists that match `PY_RM_LIST`'s grammar (local run), with no difference.
 - CodeQL may still flag a rewritten pattern. The follow-up rescan shows it.
 
 ## Accepted trade-offs
 
-- `PR_THREAD_CHECKPOINT_RE` is still quadratic in two shapes: many `NAME=` words glued by any start separator `;&|(` with no whitespace (`a=;a=;a=;...`, `(a=(a=...`; 80 ms at 20,000 characters), and many `(gh api ` repeats in one line (45 ms at 24,000 characters). Both need the agent to write that text on purpose, and both were as slow before. Fixing them needs the split-then-anchored rewrite above; the hourly zero-backlog routine tracks it if CodeQL keeps an alert open.
+- `PR_THREAD_CHECKPOINT_RE` is unchanged and still quadratic: 20,000 `;` take about 320 ms, `NAME=` words glued by `;&|(` and repeated `(gh api ` are similar. They need the agent to write that text on purpose, and the time is the same as before this change. Its CodeQL alert stays open until the split-then-anchored rewrite (see Alternatives), which must keep every `env`/`sudo` assignment word the current regex accepts; the hourly zero-backlog routine tracks it.
+- `isProtectedBranchPush` has no `env`/`sudo`/`command` prefix handling, before or after this change (`env X=1 git push origin main` is not matched). Pre-existing, out of scope, tracked as a follow-up.
 
 ## Files
 
@@ -76,9 +76,9 @@ The helpers live outside `gates-engine.js` so they can be tested on their own ag
 ## Detailed Implementation Plan
 
 1. Add `scripts/shell-text-scan.js` as described in Plan item 6 and export the three functions. List it in `package.json` `files` and raise the three bundle ceilings by one file and 10 KB with notes.
-2. In `scripts/gates-engine.js`: add `const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');` after the `project-identity` require; apply Plan items 1-5 at `PR_THREAD_CHECKPOINT_RE`, `shouldQuietMissingTaskScope`, `isNotesOnlyWrite` (with `trimTrailingNewlines` defined just above it), `SHELL_ASSIGN_RE`, `isPlainHttpRead` and `isProtectedBranchPush`; replace the three regex lines in `bashSettingsEditKeepsGuard` with the helper calls.
+2. In `scripts/gates-engine.js`: add `const { jqFilterOf, isPlainAssignmentFilter, settingsPathsIn } = require('./shell-text-scan');` after the `project-identity` require; apply Plan items 1-5 at `shouldQuietMissingTaskScope`, `isNotesOnlyWrite` (with `trimTrailingNewlines` defined just above it), `SHELL_ASSIGN_RE`, `isPlainHttpRead` and `isProtectedBranchPush`; replace the three regex lines in `bashSettingsEditKeepsGuard` with the helper calls.
 3. In `scripts/delete-equivalence.js`: apply Plan item 7.
-4. Add `tests/shell-text-scan.test.js`: fixed and regression cases, 40,000 fixed-seed generated inputs, a 1-second budget for the helpers on 50,000-character adversarial inputs, a 2-second budget for `isPrThreadCheckpointCommand`, `isProtectedBranchPush`, `isPlainHttpRead`, `isNotesOnlyWrite` and `expandShellVariables` on 50,000-character adversarial runs, push/`gh pr`/`gh api` detection behind env prefixes (including `env a.b=1`), an old-vs-new comparison of `PR_THREAD_CHECKPOINT_RE` and `SHELL_ASSIGN_RE` on 40,000 generated commands, and a trailing-newline heredoc case.
+4. Add `tests/shell-text-scan.test.js`: fixed and regression cases, 40,000 fixed-seed generated inputs, a 1-second budget for the helpers on 50,000-character adversarial inputs, a 2-second budget for `isProtectedBranchPush`, `isPlainHttpRead`, `isNotesOnlyWrite` and `expandShellVariables` on 50,000-character adversarial runs, push/`gh pr`/`gh api` detection behind env prefixes by the unchanged `PR_THREAD_CHECKPOINT_RE`, an old-vs-new comparison of `SHELL_ASSIGN_RE` captures on 40,000 generated commands, and a trailing-newline heredoc case.
 5. Verify: the new test, the gate suites under Risks and the three bundle tests pass.
 6. After merge, dispatch `codeql.yml`, then `security-alerts-report.yml`, and confirm the listed alerts are closed.
 7. Rollback: `git revert` the merge commit; nothing else to undo.
