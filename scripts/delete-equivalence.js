@@ -31,11 +31,48 @@ function normalizePath(raw) {
   return value;
 }
 
+// Commands and scripts longer than this are cut before parsing, so a huge input cannot slow the hook.
+const MAX_SCAN_CHARS = 64 * 1024;
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+// Splits shell text into words: "double quoted" (escapes kept), 'single quoted', or a run of non-space.
+// Same words as the old regex /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g, in one linear pass (no ReDoS).
 function shellWords(text) {
+  const s = String(text || '').slice(0, MAX_SCAN_CHARS);
+  const n = s.length;
   const words = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(text))) words.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+  let i = 0;
+  while (i < n) {
+    while (i < n && /\s/.test(s[i])) i += 1;
+    if (i >= n) break;
+    if (s[i] === '"') {
+      let j = i + 1;
+      while (j < n && s[j] !== '"') {
+        if (s[j] === '\\') {
+          if (j + 1 >= n || LINE_BREAK.test(s[j + 1])) break;
+          j += 2;
+        } else {
+          j += 1;
+        }
+      }
+      if (j < n && s[j] === '"') {
+        words.push(s.slice(i + 1, j));
+        i = j + 1;
+        continue;
+      }
+    } else if (s[i] === "'") {
+      const j = s.indexOf("'", i + 1);
+      if (j !== -1) {
+        words.push(s.slice(i + 1, j));
+        i = j + 1;
+        continue;
+      }
+    }
+    let j = i;
+    while (j < n && !/\s/.test(s[j])) j += 1;
+    words.push(s.slice(i, j));
+    i = j;
+  }
   return words;
 }
 
@@ -58,7 +95,7 @@ function shellDeleteTargets(command) {
 }
 
 function pythonDeleteTargets(text) {
-  const source = String(text || '');
+  const source = String(text || '').slice(0, MAX_SCAN_CHARS);
   const targets = [];
   const take = (re, group) => {
     re.lastIndex = 0;
@@ -120,4 +157,4 @@ function isReworkedLearnedDelete(gate, toolName, toolInput) {
   return learned.some((target) => attempted.has(target));
 }
 
-module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, pythonDeleteTargets, shellDeleteTargets, normalizePath };
+module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, pythonDeleteTargets, shellDeleteTargets, shellWords, normalizePath };

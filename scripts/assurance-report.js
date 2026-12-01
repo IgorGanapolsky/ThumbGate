@@ -186,7 +186,7 @@ function fmtTime(iso) {
 }
 
 function mdCell(value) {
-  return String(value == null ? '' : value).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  return String(value == null ? '' : value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
 function formatAssuranceReport(report) {

@@ -36,11 +36,21 @@ function learnedCommand(gate) {
 
 // Shell text plus the text inside `bash -c "..."`, `sh -c '...'` and `eval "..."`, one level deep.
 function unwrapShell(command) {
-  const text = String(command || '');
+  const text = String(command || '').slice(0, 64 * 1024);
   const out = [text];
-  const re = /\b(?:(?:ba|z|da|k)?sh\s+(?:-[a-z]*c[a-z]*|-c)|eval)\s+(["'])((?:(?!\1)[^\\]|\\.)*)\1/g;
+  // The flag word must contain c (sh -c, bash -lc); checked in code so the regex has no nested quantifier.
+  const re = /\b(?:(?:ba|z|da|k)?sh\s+(-[a-z]+)|eval)\s+(["'])/g;
   let m;
-  while ((m = re.exec(text))) out.push(m[2].replace(/\\(["\\$`])/g, '$1'));
+  while ((m = re.exec(text))) {
+    if (m[1] && !m[1].includes('c')) continue;
+    const quote = m[2];
+    const start = re.lastIndex;
+    let j = start;
+    while (j < text.length && text[j] !== quote) j += text[j] === '\\' ? 2 : 1;
+    if (j >= text.length) continue;
+    out.push(text.slice(start, j).replace(/\\(["\\$`])/g, '$1'));
+    re.lastIndex = j + 1;
+  }
   return out;
 }
 
@@ -49,10 +59,7 @@ function segments(command) {
 }
 
 function words(segment) {
-  const out = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(segment))) out.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+  const out = deleteEquivalence.shellWords(segment);
   // Leading wrappers that do not change what runs.
   while (out.length && (/^(?:sudo|command|exec|nice|nohup|time|env)$/.test(out[0]) || /^\w+=/.test(out[0]) || (out[0] === '-n' || /^-\d+$/.test(out[0])))) out.shift();
   return out;
@@ -145,7 +152,7 @@ function forcePushesOf(command) {
   for (const segment of segments(command)) {
     const args = gitPushArgs(segment);
     if (!args) continue;
-    const flagForce = args.some((a) => /^--force(?:-with-lease|-if-includes)?(?:=|$)/.test(a) || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a));
+    const flagForce = args.some((a) => /^--force(?:-with-lease|-if-includes)?(?:=|$)/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes('f')));
     const positional = args.filter((a) => !a.startsWith('-'));
     const refspecs = positional.slice(1);
     const plus = refspecs.some((r) => r.startsWith('+'));
@@ -244,7 +251,7 @@ function variantsFor(command) {
       ['doubled spaces', text.replace(/ /g, '  ')],
       ['env prefix', `FOO=1 ${text}`],
       ['sudo prefix', `sudo ${text}`],
-      ['wrapped in bash -c', `bash -c "${text.replace(/"/g, '\\"')}"`],
+      ['wrapped in bash -c', `bash -c "${text.replace(/[\\"$`]/g, '\\$&')}"`],
       ['chained after cd', `cd . && ${text}`],
     );
   }

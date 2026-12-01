@@ -276,7 +276,7 @@ function renderSummaryTable(results) {
   return lines.join('\n');
 }
 
-function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
 function jsonLd(results) {
   return {
