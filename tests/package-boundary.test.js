@@ -559,8 +559,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 762 -> 763 (2026-12-01): scripts/slack-gate-alert.js, optional Slack alert on gate blocks and approval holds.
     // 763 -> 765 (2026-12-01): scripts/pax-hook-gate.js and adapters/pax/README.md, the Pydantic AI Pax before_tool hook (`thumbgate pax-gate`, `init --agent pax`) (+2).
     // 765 -> 766 (2026-12-01): scripts/tool-result-defender.js, report-only prompt-injection flag on WebFetch/WebSearch/MCP results (`thumbgate tool-result-scan`).
-    manifest.fileCount <= 766,
-    `npm package should stay <= 766 files, got ${manifest.fileCount}`
+    // 766 -> 768 (2026-12-01, PR 5498): scripts/gate-check-warm.js, gate-daemon.js and gate-daemon-client.js, the
+    //   opt-in warm gate-check daemon (THUMBGATE_GATE_DAEMON=1). Exact measured artifact, no headroom.
+    manifest.fileCount <= 768,
+    `npm package should stay <= 768 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -952,8 +954,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   self-protect-kill pattern (~5 KB, no new files). Measured 11,504,467.
   // 11.51 -> 11.52 MB (2026-12-01, PR 5497): each typed thumb records the turn it rates (ratedTurn in
   //   scripts/thumbs-up-pattern.js, ~3 KB, no new files). Measured 11,512,451.
-  manifest.unpackedSize <= 11_520_000,
-  `npm package should stay <= 11.52 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.52 -> 11.53 MB (2026-12-01, PR 5498): the opt-in warm gate-check daemon (three scripts, ~13 KB).
+  //   Measured 11,528,777.
+  manifest.unpackedSize <= 11_530_000,
+  `npm package should stay <= 11.53 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
