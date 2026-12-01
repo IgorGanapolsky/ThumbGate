@@ -113,3 +113,19 @@ test('nothing listed as not shipped is described as available on buyer pages', (
   const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf8');
   assert.doesNotMatch(pricing, /<td>Coming<\/td>/, 'pricing does not sell the roadmap as table rows');
 });
+
+test('the pricing page shows the same first-charge block as the homepage, inside the Pro card', () => {
+  assert.ok(facts.SURFACES['public/pricing.html'].includes('pro-charge'));
+  const block = (rel) => {
+    const html = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const m = html.match(/<!-- product-facts:pro-charge:start -->([\s\S]*?)<!-- product-facts:pro-charge:end -->/);
+    assert.ok(m, `${rel} has a pro-charge block`);
+    return { html, inner: m[1], at: m.index };
+  };
+  const home = block('public/index.html');
+  const pricing = block('public/pricing.html');
+  assert.equal(pricing.inner, home.inner);
+  assert.match(pricing.inner, /today without a promotion code, then/);
+  const card = pricing.html.indexOf('id="enterprise-gate"');
+  assert.ok(card !== -1 && card < pricing.at && pricing.at < pricing.html.indexOf('</aside>', card), 'the block sits inside the Pro card');
+});
