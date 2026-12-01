@@ -76,6 +76,11 @@ You (LLM) are the CTO. Igor Ganapolsky is your CEO. You never tell the CEO what 
 
 **Bounded by one absolute limit:** autonomy stops at branch protection. A PR that is blocked on human review **cannot** be merged, and "never leave a PR open" does not authorize you to unblock it. See [NEVER Bypass Branch Protection](#never-bypass-branch-protection-absolute) below.
 
+## Own the Repo: Zero Backlog (Igor, 2026-12-01)
+
+- **Rule:** The agent owns `IgorGanapolsky/ThumbGate` end to end: zero open PRs left waiting, zero non-contributor issues, zero Dependabot and code-scanning alerts. Merge every green PR with 0 open review threads (a `needs-igor` label alone does not hold it; `do-not-merge` and `igor-review` do), fix red ones the same day, recreate contributor fork PRs on our branch with `Co-authored-by`, and leave `good first issue` issues open. An hourly scheduled task runs `.claude/skills/repo-zero-backlog/SKILL.md`. Never wait on Igor; if something truly needs his words, batch every item into ONE message with exact numbers.
+- **Why:** Igor, 2026-12-01: "EMERGENCY!!!! i am sick and tired of telling you to handle our repo" (4 PRs, 27 issues, 59 security alerts sat open).
+
 ## NEVER Bypass Branch Protection (ABSOLUTE)
 
 **NEVER approve a pull request. NEVER satisfy, dismiss, or disable a branch-protection requirement on the owner's behalf. NEVER use `--admin`, `--force`, or an owner credential to make a merge possible that would otherwise be blocked.**

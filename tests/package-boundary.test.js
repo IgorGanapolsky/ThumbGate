@@ -561,8 +561,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 765 -> 766 (2026-12-01): scripts/tool-result-defender.js, report-only prompt-injection flag on WebFetch/WebSearch/MCP results (`thumbgate tool-result-scan`).
     // 766 -> 769 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
     //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
-    manifest.fileCount <= 769,
-    `npm package should stay <= 769 files, got ${manifest.fileCount}`
+    // 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js (opt-in Clairic extraction).
+    // 770 -> 771 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (evidence-file condition).
+    manifest.fileCount <= 771,
+    `npm package should stay <= 771 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -960,11 +962,15 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.53 -> 11.56 MB (2026-12-01): `thumbgate cloud-setup` plus the social-post and Teams send checks (~25 KB).
   // 11.56 -> 11.58 MB (2026-12-01): command unwrapping (sh -c, eval, python -c, node -e), push-to-main deny and the
   //   push/PR-step trigger for the review-threads gate. Measured 11,565,519.
-  // 11.58 -> 11.60 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints, excluded stores and
-  //   honest repeat counting (~20 KB), and scripts/gate-satisfy.js now ships for `thumbgate satisfy`. Measured 11,593,870.
-  // 11.60 -> 11.61 MB (2026-12-01): the plain-words mention-only check from design-review rounds 4-7. Measured 11,600,629.
-  manifest.unpackedSize <= 11_610_000,
-  `npm package should stay <= 11.61 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.58 -> 11.59 MB (2026-12-01): public/blog/downloads-are-not-users.html (~9 KB lessons post, +1 file,
+  //   769 files). Measured 11,580,570.
+  // 11.59 -> 11.60 MB (2026-12-01): scripts/clairic-lesson-extract.js reads the command out of prose thumbs-downs
+  //   with Cloudflare Clairic (~10 KB, opt-in, no dependencies, +1 file).
+  // 11.60 -> 11.64 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints, excluded stores,
+  //   honest repeat counting and the plain-words mention-only check (~35 KB), and scripts/gate-satisfy.js now ships
+  //   for `thumbgate satisfy` (+1 file). Measured 11,629,272.
+  manifest.unpackedSize <= 11_640_000,
+  `npm package should stay <= 11.64 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -56,6 +56,12 @@ function git(cwd, args) {
   try { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return ''; } // NOSONAR: read-only git lookup with fixed argv and no shell; git comes from PATH on purpose
 }
 const localProjectCache = new Map();
+// A long-lived process (scripts/gate-check-warm.js) calls this before each request: the in-memory
+// stamp covers only the repository's own config, while a new process would also re-check global
+// git config and GIT_CONFIG_* through the disk cache's stamp.
+function clearLocalProjectCache() {
+  localProjectCache.clear();
+}
 // Fingerprint of the git config that decides identity (remotes, worktree link). A changed remote changes the stamp, so a stale entry is never served.
 function gitConfigStamp(cwd) {
   let dir = path.resolve(cwd);
@@ -291,4 +297,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };

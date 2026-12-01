@@ -122,3 +122,15 @@ Filled in when the work is done.
 | REQ-06 | | | | |
 | REQ-07 | | | | |
 | REQ-08 | | | | |
+
+## Amendment (2026-12-01, after the retroactive Goldfish review)
+
+The [review](2026-11-20-owner-console-action-queue.review.md) found one blocker and six majors. Changes to the design (still not built):
+
+- **How agents write (blocker).** Agents call the queue with a ThumbGate API key that carries the `owner-queue` scope, issued by the owner on the board. `readSessionState` today treats every API-key session as non-owner (403); the build adds a scope check so a key with `owner-queue` may read the queue and claim, release or record results, and nothing else. The server sets `claim.by` from the key's name; any `by` the caller sends is ignored. Owner browser sessions keep full access.
+- **`windowStart`.** The start of the UTC day (00:00Z) when the finding was raised, as an ISO date (`2026-12-01`). One window is one UTC day.
+- **`measuredResult.before`.** Read and stored when the claim is taken; `after` is read when the result is recorded.
+- **`Idempotency-Key`.** Stored beside the record in the queue file with the response it produced, kept for 24 hours, then dropped.
+- **One writer.** The compare-and-set relies on one app instance with one disk. The build must confirm the deployment runs a single instance; with more than one, the queue refuses writes and says why rather than risk two winners.
+- **Origin check.** Cookie-authenticated POSTs must carry an `Origin` equal to the admin's own host, or get 403. API-key calls need no Origin.
+- **Size cap.** 5,000 records. Beyond that, new findings are refused with a visible "queue full" error until done records older than 30 days are pruned.

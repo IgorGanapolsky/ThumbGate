@@ -31,11 +31,47 @@ function normalizePath(raw) {
   return value;
 }
 
+// Inputs are never truncated: an unread suffix would let a delete slip past a learned gate (fail open).
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
+// Splits shell text into words: "double quoted" (escapes kept), 'single quoted', or a run of non-space.
+// Same words as the old regex /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g, in one linear pass (no ReDoS).
 function shellWords(text) {
+  const s = String(text || '');
+  const n = s.length;
   const words = [];
-  const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
-  let m;
-  while ((m = re.exec(text))) words.push(m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : m[3]));
+  let i = 0;
+  while (i < n) {
+    while (i < n && /\s/.test(s[i])) i += 1;
+    if (i >= n) break;
+    if (s[i] === '"') {
+      let j = i + 1;
+      while (j < n && s[j] !== '"') {
+        if (s[j] === '\\') {
+          if (j + 1 >= n || LINE_BREAK.test(s[j + 1])) break;
+          j += 2;
+        } else {
+          j += 1;
+        }
+      }
+      if (j < n && s[j] === '"') {
+        words.push(s.slice(i + 1, j));
+        i = j + 1;
+        continue;
+      }
+    } else if (s[i] === "'") {
+      const j = s.indexOf("'", i + 1);
+      if (j !== -1) {
+        words.push(s.slice(i + 1, j));
+        i = j + 1;
+        continue;
+      }
+    }
+    let j = i;
+    while (j < n && !/\s/.test(s[j])) j += 1;
+    words.push(s.slice(i, j));
+    i = j;
+  }
   return words;
 }
 
@@ -120,4 +156,4 @@ function isReworkedLearnedDelete(gate, toolName, toolInput) {
   return learned.some((target) => attempted.has(target));
 }
 
-module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, pythonDeleteTargets, shellDeleteTargets, normalizePath };
+module.exports = { isReworkedLearnedDelete, learnedDeleteTargets, pythonDeleteTargets, shellDeleteTargets, shellWords, normalizePath };

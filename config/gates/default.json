@@ -509,7 +509,7 @@
       "id": "env-file-edit",
       "layer": "Cloud",
       "trigger": "Edit:env_file",
-      "pattern": "(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])",
+      "pattern": "(?<![\\w.$-])\\.env(?!\\.(?:example|sample|template|dist|defaults|tpl)(?![\\w.-]))(?:\\.[\\w-]+)?(?![\\w])",
       "action": "warn",
       "message": "Editing .env file — verify you are not deleting existing tokens",
       "severity": "medium",
