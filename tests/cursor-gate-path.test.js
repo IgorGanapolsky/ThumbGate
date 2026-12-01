@@ -80,7 +80,7 @@ function typePrompt(w, prompt) {
   return { status: res.status, out: String(res.stdout).trim() };
 }
 
-test('(c) two thumbs-downs typed in Cursor on one command deny that command through the Cursor path; one does not', () => {
+test('(c) a thumbs-down typed in Cursor on one command denies that command through the Cursor path, and a second keeps it denied', () => {
   const w = world();
   const command = 'node ./scripts/notify-all-customers.js --send';
   try {
@@ -89,7 +89,7 @@ test('(c) two thumbs-downs typed in Cursor on one command deny that command thro
     assert.deepEqual([first.status, first.out], [0, '{"continue":true}'], 'the prompt is let through');
     assert.equal(viaPluginScript(w, command).permission, 'deny', 'one thumbs-down holds the command before the next run');
     typePrompt(w, 'go ahead');
-    assert.equal(viaPluginScript(w, command).permission, 'allow', 'released by the person; one thumbs-down is not yet a gate');
+    assert.equal(viaPluginScript(w, command).permission, 'deny', 'the hold is released, and the learned gate from one thumbs-down still denies');
     typePrompt(w, 'thumbs down again: you did it a second time and mailed all customers with no approval');
     typePrompt(w, 'go ahead');
     const gates = JSON.parse(fs.readFileSync(path.join(w.project, '.thumbgate', 'auto-promoted-gates.json'), 'utf8')).gates;
@@ -97,7 +97,7 @@ test('(c) two thumbs-downs typed in Cursor on one command deny that command thro
     assert.equal(gates[0].action, 'block');
     assert.equal(gates[0].hardDeny, true);
     const after = viaPluginScript(w, command);
-    assert.equal(after.permission, 'deny', `second thumbs-down denies the identical command: ${after.message}`);
+    assert.equal(after.permission, 'deny', `the identical command stays denied: ${after.message}`);
     assert.equal(after.status, 2);
   } finally {
     w.done();

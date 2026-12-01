@@ -36,11 +36,11 @@ test('force-push chapter matches the real built-in gate', () => {
   assert.match(html, /\[GATE:force-push\] Force push blocked\./);
 });
 
-test('one thumbs-down warns and a second from a person blocks, as the page says', () => {
+test('one thumbs-down from a person on a command blocks its next run, as the page says', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts', 'auto-promote-gates.js'), 'utf8');
   assert.match(src, /const WARN_THRESHOLD = 1;/);
-  assert.match(src, /const HUMAN_BLOCK_THRESHOLD = 2;/);
-  assert.match(html, /second thumbs-down from you on the same command promotes it to a learned rule\. By default it <strong>warns<\/strong>/);
+  assert.match(src, /const HUMAN_BLOCK_THRESHOLD = 1;/);
+  assert.match(html, /Your thumbs-down on a command makes it a learned rule that <strong>refuses<\/strong> the next run of that command/);
 });
 
 test('chapter 3 hold copy matches scripts/send-gate.js (one thumbs-down holds the retry until "go ahead")', () => {
@@ -48,7 +48,7 @@ test('chapter 3 hold copy matches scripts/send-gate.js (one thumbs-down holds th
   assert.match(sendGate, /deny\('thumbs-down-hold'/);
   assert.match(sendGate, /That action is held until the person says to go on \(a thumbs-up or "go ahead"\)\. Do not retry it or route around it with another tool; ask what to change\./);
   assert.match(html, /That action is held until the person says to go on \(a thumbs-up or "go ahead"\)\. Do not retry it or route around it with another tool; ask what to change\./);
-  assert.match(html, /one thumbs-down warns the agent before it retries a mistake\. ThumbGate never blocks your normal work\./);
+  assert.match(html, /your thumbs-down on a command refuses its next run\. Everything else you do runs as before\./);
 });
 
 test('free-tier copy matches the learned-rule cap', () => {
