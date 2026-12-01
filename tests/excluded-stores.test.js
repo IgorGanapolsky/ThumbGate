@@ -186,6 +186,8 @@ test('the all-projects status line and the project catalog never open a file in 
   fs.writeFileSync(path.join(workStore, 'memory-log.jsonl'), `${JSON.stringify({ id: 'l1', title: 'payroll lesson' })}\n`);
   fs.writeFileSync(path.join(tg, 'cache', 'project-origins.json'), JSON.stringify({ [MINE]: [mine], [ECI]: [work, path.join(home, 'elsewhere', 'payroll')] }));
   fs.writeFileSync(path.join(tg, 'excluded-stores.txt'), '~/workspace/projects\n');
+  // A learned gate of the excluded project kept in the shared root store (round 4, NM1).
+  fs.writeFileSync(path.join(tg, 'auto-promoted-gates.json'), JSON.stringify({ gates: [{ id: 'payroll-gate', projectKey: ECI, action: 'block', pattern: 'x', incidentContexts: ['payroll incident'] }] }));
   const env = { HOME: home, USERPROFILE: home };
   const prev = process.env.HOME;
   process.env.HOME = home;
@@ -195,9 +197,15 @@ test('the all-projects status line and the project catalog never open a file in 
   const opened = [];
   const spy = (name) => { const original = fs[name]; fs[name] = function wrapped(file, ...rest) { opened.push(path.resolve(String(file))); return original.call(this, file, ...rest); }; return () => { fs[name] = original; }; };
   const restore = [spy('openSync'), spy('readFileSync'), spy('readdirSync')];
+  let catalog;
   try {
     require('../scripts/statusline-human-counts').computeAllProjectsCounts({ env });
-    require('../scripts/project-catalog').buildProjectCatalog(tg);
+    catalog = require('../scripts/project-catalog').buildProjectCatalog(tg);
   } finally { restore.forEach((r) => r()); }
+  assert.ok(!catalog.projects.some((p) => p.projectKey === ECI), 'the excluded project is not in the catalog');
+  // An origin under the excluded root is never pushed out by 16 later outside folders (round 4, N-b).
+  const registry = require('../scripts/feedback-store-registry');
+  for (let i = 0; i < 20; i += 1) registry.recordProjectOrigin(ECI, path.join(home, 'clone', String(i)), env);
+  assert.equal(registry.projectKeyFilter(env)(ECI), true, 'still excluded after 20 outside clones');
   assert.ok(!opened.some((f) => f === workStore || f.startsWith(workStore + path.sep)), `opened inside the excluded store: ${opened.filter((f) => f.includes('payroll'))}`);
 });

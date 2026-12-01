@@ -195,6 +195,8 @@ function readProjectGates(root, options = {}) {
   const defaultFile = path.join(__dirname, '..', 'config', 'gates', 'default.json');
   // The primary policy file is the operator's configured safety policy: always global, never re-attributed to a project.
   const primaryFile = tenantDataScope() ? defaultFile : (process.env.THUMBGATE_GATES_CONFIG || defaultFile);
+  let skipKey = () => false;
+  try { skipKey = require('./feedback-store-registry').projectKeyFilter(); } catch { /* registry optional */ }
   const files = [primaryFile, ...accountDirectories(root).flatMap((dir) => ['auto-promoted-gates.json', 'custom-gates.json'].map((name) => path.join(dir, name)))];
   const gates = new Map();
   for (const file of files) {
@@ -208,6 +210,8 @@ function readProjectGates(root, options = {}) {
         if (gate.projectKey === 'unassigned') gate.active = false;
       } else gate.scope = gate.scope || (gate.projectKey ? 'project' : 'global');
       if (options.projectKey != null && !gateAppliesToProject(gate, options.projectKey)) continue;
+      // A learned gate of an excluded project (kept in a shared store) is never shown: it carries the incident text.
+      if (file !== primaryFile && gate.projectKey && skipKey(gate.projectKey)) continue;
       gates.set(`${gate.projectKey || 'global'}\0${gate.id}`, gate);
     }
   }

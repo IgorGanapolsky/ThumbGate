@@ -2,15 +2,29 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: 8969e7b168f0e75e2d42d5275986276f4f86635769f3d7984beaa1f74de9e456
-reviewer_run: subagent:a28a0b8d175318432
+doc_sha256: ce787de60585a912a3abb12f4ff630c459de9ce682b36bbcdf5650625b14327e
+reviewer_run: subagent:a6e46e49ec6331947
 verdict: NO-GO
-blockers: 2
+blockers: 1
 ---
 
 # Adversarial review (Goldfish, design critic)
 
 Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent with no conversation history, given only the doc, the persona, the standard and the repository files the doc names. The front matter records the latest finished round. Earlier rounds are kept below with how each finding was resolved. Reviewer wording is condensed, not changed in meaning.
+
+## Round 4: NO-GO (1 Blocker, 1 Major, 3 Nits) on doc_sha256 ce787de6… (revision 4, commit 5d302a7)
+
+Reviewer run `subagent:a6e46e49ec6331947` (egm-design), scoped as a final re-audit. It traced code by hand and found every round-3 resolution holds as written (B1, B2, M1-M4, N1-N6, with file and line evidence), and the round 1 and 2 spot checks still hold. It found one new instance of the round 2 and 3 Blocker class and recommended narrowing the skip rather than patching it again.
+
+Decision: the design was narrowed, as the skill asks after a third round with Blockers. The mention-only list no longer grows by patching; it shrank to programs with no option that runs a command, git to `commit` only, and any redirect counts as running. The narrowing removes entries and adds a refusal, so it cannot widen what is skipped, and each round-4 input is now a deny test that fails without the fix. Round 5 checks only the narrowed skip and these resolutions.
+
+| # | Severity | Finding | Resolution (revision 5) |
+| --- | --- | --- | --- |
+| NB1 | Blocker | `git grep -O`/`--open-files-in-pager` and `rg --pre` run a program; an `echo`/`printf` redirect into `.git/config` (`core.fsmonitor`, a textconv, a clean filter) is run by a later `git status`/`show`/`add`. | `rg` and `jq` removed; git allowed only as `git commit`; any part with `<` or `>` outside quotes counts as running. Deny tests for all three inputs plus `echo x > f && git commit`; they fail without the fix. |
+| NM1 | Major | `readProjectGates` showed an excluded project's learned gates kept in the shared root store (with incident text) in `/v1/projects`. | Gates whose `projectKey` the filter rejects are dropped (generated stores only); the spy test asserts the project is absent from the catalog. |
+| N-a | Nit | Dashboard feedback entries and the gate audit series read excluded rows. | Feedback entries filtered; the audit series (counts only) recorded under Accepted trade-offs. |
+| N-b | Nit | The 16-folder cap could push out the inside origin. | Origins under an excluded root are pinned; test records 20 outside clones and the key stays excluded. |
+| N-c | Nit | The self-protect tests run with a custom state dir. | Accepted: the assertions target the default and XDG paths directly; noted here. |
 
 ## Round 3: NO-GO (2 Blockers, 4 Majors, 6 Nits) on doc_sha256 8969e7b1… (revision 3, commit 246d8c5)
 

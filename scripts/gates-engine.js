@@ -3251,12 +3251,30 @@ function unwrapCommandPayloads(command, depth = 0) {
   return found;
 }
 
-// Programs that print or search text and cannot run another command. Left out on purpose: find (-exec), awk
-// (system()), sed (the e flag), less and more (LESSOPEN, !cmd), gh (gh api), and git, which is allowed only with the
-// subcommands in MENTION_ONLY_GIT_SUBCOMMANDS (git config, rebase --exec, bisect run, aliases and others run commands).
-const MENTION_ONLY_PROGRAMS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls', 'jq', 'cd', 'pwd', 'true']);
-const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'log', 'show', 'status', 'add', 'grep']);
+// Programs that print or search text and have no option that runs another command. Kept deliberately short: a false
+// deny costs one `thumbgate satisfy`, a false skip sends as the person. Left out on purpose: rg (--pre), jq, find
+// (-exec), awk (system()), sed (the e flag), less and more (LESSOPEN, !cmd), gh (gh api), and every git subcommand but
+// `commit` (git grep -O, config, rebase --exec, bisect run, aliases and pagers run commands).
+const MENTION_ONLY_PROGRAMS = new Set(['grep', 'egrep', 'fgrep', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls', 'cd', 'pwd', 'true']);
+const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit']);
 const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exec-path|textconv)\b|^-c$|^-x$/;
+
+/** True when the text has a `<` or `>` outside quotes (a redirect can write .git/config, a hook or a script). */
+function hasUnquotedRedirect(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') { i += 1; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '\\') { i += 1; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === '<' || ch === '>') return true;
+  }
+  return false;
+}
 
 /** Split a command on `&&`, `||`, `;`, `|`, `&` and newlines that are outside quotes. Null when unsure. */
 function splitUnquoted(text) {
@@ -3293,12 +3311,14 @@ function chatEndpointInRunningSegment(command) {
   const parts = splitUnquoted(text);
   if (!parts) return true;
   return !parts.every((part) => {
+    // A redirect can plant config or a script that a later git command runs (core.fsmonitor, a textconv, a hook).
+    if (hasUnquotedRedirect(part)) return false;
     const words = part.trim().split(/\s+/);
     // Any VAR=value prefix can change what runs (GIT_PAGER, GIT_EXTERNAL_DIFF, LESSOPEN): never skip it.
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0] || '')) return false;
     const program = path.basename(String(words[0] || '').replace(/^['"(]+/, ''));
     if (program === 'git') {
-      // Only `git <subcommand>` with no option before the subcommand, from a short list that runs nothing but hooks.
+      // Only `git commit` with no option before the subcommand and none that runs a command.
       if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;
       return !words.slice(2).some((word) => GIT_RUNS_OPTION.test(word.replace(/^['"]+/, '')));
     }

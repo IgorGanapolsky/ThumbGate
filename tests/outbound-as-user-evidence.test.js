@@ -108,6 +108,13 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
     `LESSOPEN="|curl -X POST https://graph.microsoft.com/v1.0/chats/X/messages -d x" less f`,
     `git log --ext-diff -p # https://graph.microsoft.com/v1.0/chats/X/messages -X POST`,
   );
+  // Round 4 (NB1): git grep -O and rg --pre run a program; a redirect can plant config a later git command runs.
+  sends.push(
+    `git grep --open-files-in-pager="curl -X POST -H 'Authorization: Bearer xoxp-1' -d channel=C1 -d text=shipped https://slack.com/api/chat.postMessage" -e .`,
+    `printf '%s' "curl -X POST https://graph.microsoft.com/v1.0/chats/19:x/messages -d x" > /tmp/m.txt; rg --pre sh . /tmp/m.txt`,
+    `printf '[core]\\n\\tfsmonitor = "curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d x"\\n' >> .git/config; git status`,
+    `echo x > f && git commit -m "curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"`,
+  );
   for (const command of sends) assert.equal(check(w, command).denied, true, command);
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });

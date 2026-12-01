@@ -80,7 +80,8 @@ function knownOrigins(env = process.env) {
 
 /**
  * Record where a project lives, so an exclusion can find its rows and its ~/.thumbgate/projects/<name> store. A key
- * keeps every folder it was seen in (up to 16): a second clone outside an excluded folder must not hide the first.
+ * keeps every folder it was seen in (up to 16, and a folder under an excluded root is never dropped): a second clone
+ * outside an excluded folder must not hide the first.
  */
 function recordProjectOrigin(projectKey, cwd, env = process.env) {
   if (!projectKey || !cwd) return;
@@ -91,7 +92,10 @@ function recordProjectOrigin(projectKey, cwd, env = process.env) {
     const abs = path.resolve(cwd);
     const prior = Array.isArray(data[projectKey]) ? data[projectKey] : (typeof data[projectKey] === 'string' ? [data[projectKey]] : []);
     if (prior.includes(abs)) return;
-    data[projectKey] = [abs, ...prior].slice(0, 16);
+    const roots = excludedRoots(env);
+    const all = [abs, ...prior];
+    const pinned = all.filter((dir) => underRoot(canonical(dir), roots));
+    data[projectKey] = [...pinned, ...all.filter((dir) => !pinned.includes(dir)).slice(0, Math.max(0, 16 - pinned.length))];
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
