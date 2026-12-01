@@ -328,8 +328,9 @@ const path = require('node:path');
 // 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js
 // 770 -> 771 (2026-12-01): scripts/shell-text-scan.js, linear-time jq/settings scans for gates-engine (CodeQL ReDoS fix)
 // 771 -> 772 (2026-12-01): scripts/block-report.js (`thumbgate blocks`), which landed without this bump.
-// 772 -> 773 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`)
-const BASELINE_FILE_COUNT = 773;
+// 772 -> 773 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (outbound-message-as-user evidence files).
+// 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`)
+const BASELINE_FILE_COUNT = 774;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
