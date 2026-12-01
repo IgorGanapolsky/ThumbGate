@@ -68,7 +68,7 @@ function walk(dir, exts, out = []) {
 
 function sentences(file) {
   let text = fs.readFileSync(file, 'utf8');
-  if (file.endsWith('.html')) text = text.replace(/<script\b[\s\S]*?<\/script\s*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&mdash;/g, '-').replace(/&amp;/g, '&');
+  if (file.endsWith('.html')) text = text.replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&mdash;/g, '-').replace(/&amp;/g, '&');
   return text.split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 }
 

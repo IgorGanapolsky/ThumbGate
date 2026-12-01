@@ -100,7 +100,9 @@ export default {
       const used = await settleTokens(env, quota, reserved, Number(result.usage && result.usage.input_tokens));
       return json({ model: env.MODEL, answers: result.answers, usage: result.usage, quota: { usedTokens: used, capTokens: quota.cap } });
     } catch (err) {
-      return json({ error: 'extraction failed', detail: String(err && err.message || err).slice(0, 300) }, 502);
+      // The error text stays in the Worker log; callers get no internal detail.
+      console.error('clairic extraction failed:', String(err && err.message || err).slice(0, 300));
+      return json({ error: 'extraction failed' }, 502);
     }
   },
 };
