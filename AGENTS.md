@@ -338,3 +338,10 @@ Per Igor (10:28 AM Nov 12, 2026: `"use this. steal their ideas. take care of thi
 
 Igor / ThumbGate **NEVER** spends money (`$0` outbound cash spend, forever). Never offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$499` Managed Workflow / Partner Integration Diagnostic** or **`$19/mo` Pro**, or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
 
+## Design workflow (Elephant-Goldfish)
+
+Design before code with Google's Elephant-Goldfish Model. Follow the [`egm-run` skill](.claude/skills/egm-run/SKILL.md); it holds the rules (which track, how to review, the PR line). The plugin `egm@egm` is enabled and pinned in `.claude/settings.json`.
+
+EGM artifact directory: docs/designs
+
+In short: a new feature, a schema/API/money/privacy/security change, or 400+ lines of code gets a spec in `docs/designs/<YYYY-MM-DD-slug>/`, reviewed by fresh-context Goldfish subagents before any code. The PR then says `Design: docs/designs/<slug>/` or `EGM: skip - <category>: <reason>`, and the `EGM design gate / gate` check enforces it. Never merge over a red EGM check.

@@ -59,9 +59,9 @@ function getEgmGuidance(taskType, prompt) {
 `,
     feature: `
 ## EGM Phase Guidance — Feature
-**Elephant**: Draft a design doc under \`docs/designs/\` BEFORE writing code. Include: Problem, Technical Plan, Block Diagram, Success Criteria, Failure Modes, Budget, Rollout.
-**Goldfish**: Strip the design doc of all implicit context. A fresh engineer should reconstruct intent in <30 seconds.
-**Engineer**: Implement from the verified spec. Stage explicit paths only. Open PR with evidence.
+**Elephant**: Follow \`.claude/skills/egm-run/SKILL.md\` (Google's Elephant-Goldfish plugin, pinned): write the spec in \`docs/designs/<YYYY-MM-DD-slug>/\` BEFORE writing code.
+**Goldfish**: Review it in fresh subagents (\`/egm:egm-review\`). A same-session self-check is not a Goldfish review.
+**Engineer**: Implement from \`design.md\` once the review report says \`EGM verdict: GO (open blockers: 0)\`. Stage explicit paths only. Open the PR with a \`Design:\` line and evidence.
 `,
     review: `
 ## EGM Phase Guidance — Review

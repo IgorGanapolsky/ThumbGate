@@ -1,0 +1,70 @@
+# Elephant-Goldfish design gate. A PR that changes 400+ lines of code needs a
+# Goldfish-reviewed design (Design: docs/designs/<slug>/) or an
+# "EGM: skip - <category>: <reason>" line. The gate script lives in
+# IgorGanapolsky/aplus-loop and is pinned here by commit and sha256.
+# Rules: .claude/skills/egm-run/SKILL.md. Undo: delete this file.
+name: EGM design gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "0 14 * * 1"   # Mondays 9 AM Eastern: weekly scoreboard issue
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  EGM_GATE_COMMIT: 8e42a92e0c3697c6c068d7adc4f475201b53b184
+  EGM_GATE_SHA256: 6a61047d3bf20e18976bff12acfc0616f27c4125cd18fe7d567533de27acafd7
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: docs/designs
+      - name: Fetch pinned gate script
+        run: |
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/IgorGanapolsky/aplus-loop/${EGM_GATE_COMMIT}/scripts/egm_design_gate.py" -o "$RUNNER_TEMP/egm_design_gate.py" \
+            || { echo "::error::EGM gate infrastructure error: could not fetch the gate script. Re-run this job; it is not a design failure."; exit 1; }
+          echo "${EGM_GATE_SHA256}  $RUNNER_TEMP/egm_design_gate.py" | sha256sum -c - \
+            || { echo "::error::EGM gate script hash mismatch. Bump EGM_GATE_COMMIT and EGM_GATE_SHA256 together."; exit 1; }
+      - name: List changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files?per_page=100" \
+            --jq '[.[] | {filename, additions, deletions}]' | jq -s 'add // []' > "$RUNNER_TEMP/files.json"
+      - name: Check design
+        run: python3 "$RUNNER_TEMP/egm_design_gate.py" check --event "$GITHUB_EVENT_PATH" --files "$RUNNER_TEMP/files.json"
+
+  scoreboard:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - name: Fetch pinned gate script
+        run: |
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/IgorGanapolsky/aplus-loop/${EGM_GATE_COMMIT}/scripts/egm_design_gate.py" -o "$RUNNER_TEMP/egm_design_gate.py" \
+            || { echo "::error::EGM gate infrastructure error: could not fetch the gate script. Re-run this job; it is not a design failure."; exit 1; }
+          echo "${EGM_GATE_SHA256}  $RUNNER_TEMP/egm_design_gate.py" | sha256sum -c - \
+            || { echo "::error::EGM gate script hash mismatch. Bump EGM_GATE_COMMIT and EGM_GATE_SHA256 together."; exit 1; }
+      - name: Update the EGM scoreboard issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EGM_GATE_COMMIT: ${{ env.EGM_GATE_COMMIT }}
+        run: python3 "$RUNNER_TEMP/egm_design_gate.py" scoreboard --days 7 --issue-title "EGM scoreboard"

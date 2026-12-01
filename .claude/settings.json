@@ -183,5 +183,17 @@
   "statusLine": {
     "type": "command",
     "command": "node bin/cli.js statusline-render"
+  },
+  "extraKnownMarketplaces": {
+    "egm": {
+      "source": {
+        "source": "github",
+        "repo": "google/elephant-goldfish-model",
+        "ref": "d306fb1fe813115d2ee5da11abb3fc949f4962ee"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "egm@egm": true
   }
 }
