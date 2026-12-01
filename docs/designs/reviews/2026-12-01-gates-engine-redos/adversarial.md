@@ -30,3 +30,13 @@ Nits: dead lastIndex guard in `jqFilterOf`; module header overclaimed "exact mat
 Nits: dead guard removed; header now points at the equivalence test; residual patterns named.
 
 VERDICT: NO-GO
+
+# Adversarial re-review (round 2)
+
+New egm-design subagent, run ac55bc632b17c2db0, read doc sha256 18ab95f0dd5a556e7513e0556ea546af656979771abc9a633403aad5f5bb3d7e. Round-1 Blocker confirmed resolved (lookbehind lead, regression cases); round-1 Major 2 resolved for `;;;;`.
+
+1. Blocker: the shell name class `[A-Za-z_][A-Za-z0-9_]*` in `PR_THREAD_CHECKPOINT_RE` missed `env a.b=1 git push`, `env 1X=2 gh pr merge 5`: env treats any `NAME=value` as an assignment and runs the push, so the review-threads gate was skipped. Resolved: class is `[^\s=;&|()]+`, still linear for `;;;;`; `env a.b=1` and `env 1X=2 A-B=x` cases added.
+2. Major: no old-vs-new comparison for items 1, 2 and 4; items 3 and 4 untested; the heredoc and curl timing inputs never reached the new code. Resolved: 40,000-command comparison of `PR_THREAD_CHECKPOINT_RE` (never miss an old catch except the stated narrowings) and `SHELL_ASSIGN_RE` captures; quoted-tag heredoc and real curl timing inputs; `isNotesOnlyWrite`/`expandShellVariables` exported and tested.
+Nits: N1 residual shape covers all start separators (doc updated); N2 `=`-leading words in `isProtectedBranchPush` listed as a narrowing; N3 timings are rationale only.
+
+VERDICT: NO-GO (round 2)
