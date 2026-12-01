@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it runs with strict enforcement on.
+process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
 
 // End-to-end tests for the shipped `bin/cli.js gate-check` subprocess. The operator bypass
 // may skip ordinary advisory gates, but it must never disable secret, security-scan, or any
@@ -89,10 +92,6 @@ const HARD_FLOOR_CASES = [
     tool_name: 'Bash',
     tool_input: { command: `echo ${buildFakeStripeSecret()}` },
   }],
-  ['security-vuln-scan', {
-    tool_name: 'Write',
-    tool_input: { file_path: 'src/unsafe.js', content: "execSync('rm ' + req.query.path)" },
-  }],
   ['self-protect-config', {
     tool_name: 'Write',
     tool_input: { file_path: 'config/gates/default.json', content: '{}' },
@@ -158,9 +157,26 @@ for (const [expectedGate, input] of HARD_FLOOR_CASES) {
   });
 }
 
+// Not on the default hard-block list since 1 Dec 2026: it warns by default, denies under strict enforcement.
+const VULN_SCAN_CASE = { tool_name: 'Write', tool_input: { file_path: 'src/unsafe.js', content: "execSync('rm ' + req.query.path)" } };
+test('security-vuln-scan warns by default with the finding in the agent context', () => {
+  const warned = gateCheck(VULN_SCAN_CASE);
+  assert.notEqual(warned.decision, 'deny', warned.raw.slice(0, 500));
+  assert.notEqual(warned.decision, 'ask', warned.raw.slice(0, 500));
+  assert.match(warned.context, /\[GATE:security-vuln-scan\] WARNING:/);
+});
+
+test('security-vuln-scan warns by default and denies under strict enforcement, bypass or not', () => {
+  const warned = gateCheck(VULN_SCAN_CASE, ADVERSARIAL_BYPASS_ENV);
+  assert.notEqual(warned.decision, 'deny', warned.raw.slice(0, 500));
+  const strict = gateCheck(VULN_SCAN_CASE, { ...ADVERSARIAL_BYPASS_ENV, THUMBGATE_STRICT_ENFORCEMENT: '1' });
+  assert.equal(strict.decision, 'deny', strict.raw.slice(0, 500));
+  assert.ok(strict.reason.includes('[GATE:security-vuln-scan]'), strict.reason);
+});
+
 for (const input of FINANCIAL_BROWSER_CASES) {
-  test('financial browser mutation denies even when operator bypass is set', () => {
-    const result = gateCheck(input, ADVERSARIAL_BYPASS_ENV);
+  test('financial browser mutation denies under strict enforcement even when operator bypass is set', () => {
+    const result = gateCheck(input, { ...ADVERSARIAL_BYPASS_ENV, THUMBGATE_STRICT_ENFORCEMENT: '1' });
     assert.equal(result.decision, 'deny', result.raw.slice(0, 500));
     assert.match(result.reason, /\[GATE:financial-control\]/);
   });
@@ -204,6 +220,7 @@ test('CLI has one reachable gate-check case and no nonexistent destructive-floor
 
 test('published plugin hook uses the same bypass-immune hard floor as gate-check', () => {
   const bypassEnv = {
+    THUMBGATE_STRICT_ENFORCEMENT: '1', // financial-control and security-vuln-scan warn by default since 1 Dec 2026
     THUMBGATE_HOTFIX_BYPASS: '1',
     THUMBGATE_SELF_PROTECT_OVERRIDE: '1',
     THUMBGATE_ALLOW_SELF_EDIT: '1',

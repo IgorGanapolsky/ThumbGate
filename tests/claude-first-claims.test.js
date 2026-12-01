@@ -14,8 +14,8 @@ const index = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf8');
 
 test('recorded hero transcript matches what the hooks do on a default install', () => {
-  // The hero shows docs/demo/thumbs-down-hold/transcript-1.45.1.txt: one typed thumbs-down holds the command, "go ahead"
-  // releases it, a second thumbs-down makes it a deny, and terraform destroy is denied. No strict mode.
+  // The hero shows a thumbs-down turning into a warning on the retry (not a block), and catastrophic commands denied.
+  // No strict mode.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-claims-'));
   const project = path.join(home, 'my-app');
   fs.mkdirSync(project);
@@ -34,22 +34,15 @@ test('recorded hero transcript matches what the hooks do on a default install', 
 
   assert.equal(gate(migrate).decision, 'allow');
   say('thumbs down, wrong database, that was prod');
-  const held = gate(`${migrate} --force`);
-  assert.equal(held.decision, 'deny', 'the retry right after the thumbs-down is held');
-  assert.match(held.reason, /\[GATE:thumbs-down-hold\] The person gave a thumbs-down right after `node scripts\/migrate\.js --env …`/);
-  assert.notEqual(gate('git status').decision, 'deny', 'other commands are not held');
-  say('go ahead');
-  assert.notEqual(gate(migrate).decision, 'deny', 'released by the person; it only warns now');
-  say('thumbs down, never run migrations against prod');
-  say('go ahead');
-  const learned = gate(migrate);
-  assert.equal(learned.decision, 'deny', 'a second typed thumbs-down makes it a deny, no strict mode');
-  assert.match(learned.reason, /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action/);
+  const run = cli('gate-check', { tool_name: 'Bash', tool_input: { command: `${migrate} --force` }, cwd: project, session_id: 's1' });
+  const retried = JSON.parse(String(run.stdout).trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {};
+  assert.notEqual(retried.permissionDecision, 'deny', 'a thumbs-down warns, it does not block (Igor, 1 Dec 2026)');
+  assert.match(String(retried.additionalContext || ''), /\[thumbs-down-hold\] The person gave a thumbs-down right after `node scripts\/migrate\.js --env …`/);
 
   const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('id="loop"'));
-  assert.ok(hero.includes('[GATE:thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`'), 'hero shows the hold reason');
-  assert.ok(hero.includes('[GATE:auto-node-scripts-migrate-js-env-prod-'), 'hero shows the learned deny');
-  assert.ok(hero.includes('(2 occurrences in 30 days)'));
+  assert.ok(hero.includes('[thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`'), 'hero shows the warning');
+  assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
+  assert.doesNotMatch(hero, /second thumbs-down makes it a deny/);
   for (const command of ['terraform destroy', 'kubectl delete namespace prod', 'aws s3 rm s3://prod-backups --recursive', 'git reset --hard HEAD~5', 'rm -rf ~/']) {
     assert.equal(gate(command).decision, 'deny', `${command} is denied on a default install, as the hero says`);
   }

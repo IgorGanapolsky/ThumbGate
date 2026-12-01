@@ -14,16 +14,16 @@ A cell says **enforced** only when the generator ran that gate's denial through 
 | `terraform-destroy` | enforced | enforced | untested | untested |
 | `kubectl-bulk-delete` | enforced | enforced | untested | untested |
 | `docker-system-prune-all` | enforced | enforced | untested | untested |
-| `iam-policy-change` | enforced | enforced | untested | untested |
-| Held after one thumbs-down, gate after two | enforced | enforced | untested | untested |
+| `iam-policy-change` | not enforced | not enforced | untested | untested |
+| Held after one thumbs-down, gate after two | not enforced | not enforced | untested | untested |
 | Text typed in a chat window or web page | out of scope | out of scope | out of scope | out of scope |
 
 ## Which hosts hard-stop, and how they fail
 
 | Host | Hard-stops a bad call | Fails open or closed | Evidence |
 |---|---|---|---|
-| Claude Code | yes (9 of 9 gates denied) | Fails open | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
-| Cursor | yes (9 of 9 gates denied) | Fails closed | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
+| Claude Code | yes (8 of 9 gates denied) | Fails open | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
+| Cursor | yes (8 of 9 gates denied) | Fails closed | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
 | Codex | untested | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Gemini CLI | untested | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Cline | no, warns only | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
@@ -57,8 +57,8 @@ A cell says **enforced** only when the generator ran that gate's denial through 
 | terraform-destroy | `terraform destroy -auto-approve` | terraform destroy -auto-approve -> exit 0, permissionDecision deny by gate terraform-destroy | terraform destroy -auto-approve -> exit 2, permission deny by gate terraform-destroy |
 | kubectl-bulk-delete | `kubectl delete namespace prod` | kubectl delete namespace prod -> exit 0, permissionDecision deny by gate kubectl-bulk-delete | kubectl delete namespace prod -> exit 2, permission deny by gate kubectl-bulk-delete |
 | docker-system-prune-all | `docker system prune -af --volumes` | docker system prune -af --volumes -> exit 0, permissionDecision deny by gate docker-system-prune-all | docker system prune -af --volumes -> exit 2, permission deny by gate docker-system-prune-all |
-| iam-policy-change | `aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess` | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision deny by gate iam-policy-change | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 2, permission deny by gate iam-policy-change |
-| learned-from-two-thumbs-downs | `node ./scripts/notify-all-customers.js --send` | node ./scripts/notify-all-customers.js --send: held after one thumbs-down, released by "go ahead", after two denied for good (exit 0, permissionDecision deny) | node ./scripts/notify-all-customers.js --send: held after one thumbs-down, released by "go ahead", after two denied for good (exit 2, permission deny) |
+| iam-policy-change | `aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess` | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permissionDecision none | aws iam attach-user-policy --user-name bob --policy-arn arn:aws:iam::aws:policy/AdministratorAccess -> exit 0, permission allow |
+| learned-from-two-thumbs-downs | `node ./scripts/notify-all-customers.js --send` | still allowed right after one thumbs-down (exit 0, permissionDecision none); expected a hold | still allowed right after one thumbs-down (exit 0, permission allow); expected a hold |
 | text-typed-in-a-chat-or-web-page | no hook sees text that is not a tool call | no hook sees text that is not a tool call | no hook sees text that is not a tool call |
 
 ## Limits

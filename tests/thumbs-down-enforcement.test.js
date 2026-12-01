@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it opts them back in as hard blocks.
+process.env.THUMBGATE_HARD_BLOCK_GATES = 'thumbs-down-hold';
 
 // End to end, through the real hook commands (no mocks): a thumbs-down, then a new gate, then the next action blocked.
 // Covers Claude Code (gate-check, hook-auto-capture, claim-stop-check) and Cursor (cursor-prompt, cursor-mcp-gate,
@@ -40,7 +43,7 @@ function claudeDecision(w, toolName, toolInput) {
   const { stdout } = cli(w, 'gate-check', { tool_name: toolName, tool_input: toolInput, cwd: w.project, session_id: 's1' });
   const last = stdout.trim().split('\n').filter(Boolean).pop() || '{}';
   const hso = (JSON.parse(last).hookSpecificOutput) || {};
-  return { decision: hso.permissionDecision || 'allow', reason: hso.permissionDecisionReason || '' };
+  return { decision: hso.permissionDecision || 'allow', reason: hso.permissionDecisionReason || '', context: hso.additionalContext || '' };
 }
 
 test('Claude Code: one thumbs-down holds the next chat post until the last bubble is edited in place', () => {
@@ -58,9 +61,10 @@ test('Claude Code: one thumbs-down holds the next chat post until the last bubbl
   const edit = claudeDecision(w, 'mcp__teams__update_chat_message', { chat_id: 'chat-a', message_id: 'm1', text: 'First update, corrected.' });
   assert.equal(edit.decision, 'allow', 'editing the last bubble in place is allowed');
 
+  // Chat send rules are not on the default hard-block list: a second new bubble warns instead of being refused.
   const second = send('chat-a', 'A brand new bubble.');
-  assert.equal(second.decision, 'deny', 'the hold is gone, but a second new bubble in the same chat is still refused');
-  assert.match(second.reason, /send-second-bubble/);
+  assert.equal(second.decision, 'allow', 'the hold is gone; a second new bubble in the same chat now warns');
+  assert.match(second.context, /send-second-bubble/);
   assert.equal(send('chat-c', 'A first message in another chat.').decision, 'allow', 'after the edit, a first post elsewhere goes through');
 });
 
@@ -75,11 +79,15 @@ test('Claude Code: a thumbs-down on a shell command holds that command until the
   assert.equal(run('node scripts/notify-all.js --send'), 'allow', 'released by the person');
 });
 
-test('send rules: a raw URL and "I do not know" are refused before the post; a labelled link is fine', () => {
+test('send rules: a raw URL and "I do not know" warn before the post (not on the default hard-block list); a labelled link is fine', () => {
   const w = world();
   const send = (chat, text) => claudeDecision(w, 'mcp__teams__send_chat_message', { chat_id: chat, text });
-  assert.match(send('c1', 'Here it is: https://example.test/a').reason, /send-raw-url/);
-  assert.match(send('c2', 'I do not know why it failed.').reason, /send-i-do-not-know/);
+  const raw = send('c1', 'Here it is: https://example.test/a');
+  assert.equal(raw.decision, 'allow');
+  assert.match(raw.context, /send-raw-url/);
+  const dunno = send('c2', 'I do not know why it failed.');
+  assert.equal(dunno.decision, 'allow');
+  assert.match(dunno.context, /send-i-do-not-know/);
   assert.equal(send('c3', 'Here it is: [the report](https://example.test/a)').decision, 'allow');
 });
 

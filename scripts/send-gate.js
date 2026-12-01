@@ -157,7 +157,11 @@ function normalizeInline(words) {
 }
 const signPart = (words) => firstWords(normalizeInline(words));
 // A hold saved before this change carries `python3 -`: read it the same way.
-const normalizeSignature = (sig) => String(sig || '').split('\n').map((part) => signPart(part.split(' ').filter(Boolean))).join('\n');
+const normalizeSignature = (sig) => String(sig || '').split('\n').map((part) => {
+  const words = part.split(' ').filter(Boolean);
+  const print = words.length && /^#[0-9a-f]{10}$/.test(words[words.length - 1]) ? ` ${words.pop()}` : '';
+  return `${signPart(words)}${print}`;
+}).join('\n');
 
 /** The word lists of the parts of a command that act, including inside `$(…)`; null when it cannot be parsed. */
 // A heredoc body is data, not commands: drop the operator and the body, keep the rest of the line.
@@ -209,10 +213,43 @@ function fallbackSignature(command) {
   return chosen.length ? [...new Set(chosen.map(signPart))].join('\n') : '';
 }
 
+// Claude's review (1 Dec 2026): a thumbs-down on one inline script held every later `python3 -` run, related or
+// not. An inline-code part now carries a fingerprint of the code itself, so the hold lands on the script the person
+// disliked whatever form feeds it (`-c '…'`, `- <<EOF`, a pipe), and other inline scripts are left alone.
+function inlineCodeText(command) {
+  const text = String(command || '');
+  const bodies = [];
+  const lines = text.split('\n');
+  let terminator = null;
+  let body = [];
+  for (const line of lines) {
+    if (terminator) {
+      if (line.replace(/^\t+/, '') === terminator) { bodies.push(body.join('\n')); terminator = null; body = []; } else body.push(line);
+      continue;
+    }
+    const m = /<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/.exec(line);
+    if (m) terminator = m[2];
+  }
+  if (terminator && body.length) bodies.push(body.join('\n'));
+  const quoted = /(?:^|\s)(?:-c|-e|--eval|-p|--print|-r)\s+(['"])([\s\S]*?)\1(?=\s|$)/.exec(text);
+  if (quoted) bodies.push(quoted[2]);
+  const piped = /(?:^|[;&]\s*)(?:echo|printf)\s+(['"])([\s\S]*?)\1\s*\|/.exec(text);
+  if (piped) bodies.push(piped[2]);
+  return bodies.join('\n').replace(/\s+/g, ' ').trim();
+}
+function withInlineFingerprint(part, command) {
+  if (!/ <inline-code>$/.test(part)) return part;
+  const code = inlineCodeText(command);
+  if (!code) return part;
+  return `${part} #${require('crypto').createHash('sha256').update(code).digest('hex').slice(0, 10)}`;
+}
+
 function shellSignature(command) {
   const acting = actingSegments(command);
-  if (!acting || !acting.length) return fallbackSignature(command) || signPart(String(command || '').trim().split(/\s+/));
-  return [...new Set(acting.map(signPart))].join('\n');
+  const parts = (!acting || !acting.length)
+    ? (fallbackSignature(command) || signPart(String(command || '').trim().split(/\s+/))).split('\n')
+    : [...new Set(acting.map(signPart))];
+  return parts.map((part) => withInlineFingerprint(part, command)).join('\n');
 }
 
 // Same action when one part's words start the other's: a hold on `git push origin` also holds `git push`, while

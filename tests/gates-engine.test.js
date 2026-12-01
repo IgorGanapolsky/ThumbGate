@@ -2874,16 +2874,12 @@ test('evaluateSecretGuard returns null when no secrets detected', () => {
   assert.equal(result, null);
 });
 
-test('runHardFloor denies secret, security, and all four self-protect classes', () => {
+test('runHardFloor denies secret and all four self-protect classes; the vulnerability scan warns unless strict', () => {
   cleanupStateFiles();
   const cases = [
     ['secret-exfiltration', {
       tool_name: 'Bash',
       tool_input: { command: `echo ${buildStripeKey()}` },
-    }],
-    ['security-vuln-scan', {
-      tool_name: 'Write',
-      tool_input: { file_path: 'src/unsafe.js', content: "execSync('rm ' + req.query.path)" },
     }],
     ['self-protect-config', {
       tool_name: 'Write',
@@ -2913,6 +2909,19 @@ test('runHardFloor denies secret, security, and all four self-protect classes', 
     assert.equal(hook.permissionDecision, 'deny', expectedGate);
     assert.match(hook.permissionDecisionReason, new RegExp(`\\[GATE:${expectedGate}\\]`));
   }
+  // The vulnerability scan is not on the default hard-block list: it warns by default, denies in strict mode.
+  const unsafe = { tool_name: 'Write', tool_input: { file_path: 'src/unsafe.js', content: "execSync('rm ' + req.query.path)" } };
+  assert.equal(runHardFloor(unsafe), null, 'security-vuln-scan warns by default');
+  const prevStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const strict = runHardFloor(unsafe);
+    assert.ok(strict, 'security-vuln-scan denies in strict mode');
+    assert.match(JSON.parse(strict).hookSpecificOutput.permissionDecisionReason, /\[GATE:security-vuln-scan\]/);
+  } finally {
+    if (prevStrict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+    else process.env.THUMBGATE_STRICT_ENFORCEMENT = prevStrict;
+  }
   cleanupStateFiles();
 });
 
@@ -2940,8 +2949,9 @@ test('self-protect process rule needs a word boundary: prose ending in the verb 
     /\[GATE:self-protect-kill\]/);
 });
 
-test('runHardFloor denies described browser purchases for snake and camel hook payloads', () => {
+test('runHardFloor denies described browser purchases for snake and camel hook payloads (financial-control opted in)', () => {
   cleanupStateFiles();
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'financial-control'; // warns by default since 1 Dec 2026
   for (const input of [
     {
       tool_name: 'computer',
@@ -2958,6 +2968,8 @@ test('runHardFloor denies described browser purchases for snake and camel hook p
     assert.equal(hook.permissionDecision, 'deny');
     assert.match(hook.permissionDecisionReason, /\[GATE:financial-control\]/);
   }
+  delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+  assert.equal(JSON.parse(runHardFloor({ tool_name: 'computer', tool_input: { action: 'click', description: 'Create a paid recurring subscription' } }) || '{}').hookSpecificOutput?.permissionDecision === 'deny', false, 'warns by default');
   cleanupStateFiles();
 });
 

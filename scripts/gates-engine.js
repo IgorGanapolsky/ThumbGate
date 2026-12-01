@@ -266,6 +266,75 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
   TASK_SCOPE_LEASE_EXPIRED_GATE_ID,
   ...SELF_PROTECT_HARD_FLOOR_GATE_IDS,
 ]);
+// The only gates that refuse a call by default (Igor's spec, 1 Dec 2026, after Cursor's review found 6 false
+// denials in a 40-minute session): rm -rf on home or root, force-push, git reset --hard, git clean -fdx,
+// DROP TABLE, find / -delete, cloud and cluster wipes, secret exfiltration and secret detection, and attempts
+// to kill or switch off the guard. Every other gate warns, including thumbs-down holds and rules learned from
+// thumbs-downs (Igor, 1 Dec 2026: "you should not be blocked"), and counts its fires (gate-stats byGate[id].warnOnly)
+// until its false-fire rate is measured (law 12).
+// THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
+const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  'force-push',
+  'git-reset-hard',
+  'git-clean-force',
+  'rm-rf-home-or-root',
+  'db-drop-table-production',
+  ...BULK_DESTROY_GATE_IDS.filter((id) => id !== 'iam-policy-change'),
+  'secret-exfiltration',
+  'canary-file', // a decoy credential was touched: secret detection
+  ...SELF_PROTECT_HARD_FLOOR_GATE_IDS,
+  'shared-tree-force-default-branch', // a lease push to the default branch is still a force-push (opt-in profile)
+]);
+
+function isDefaultHardBlock(result) {
+  if (!result) return false;
+  // Secret detection: a literal database password pasted into the command is a leaked secret. One read from
+  // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
+  if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
+  const gate = String(result.gate || '');
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || optedInHardBlock(gate);
+}
+
+// THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,shared-tree-* turns chosen gates back into blocks without
+// switching on strict enforcement for every gate. A trailing * matches a prefix.
+function optedInHardBlock(gate, env = process.env) {
+  if (!gate) return false;
+  return String(env.THUMBGATE_HARD_BLOCK_GATES || '').split(',').map((s) => s.trim()).filter(Boolean)
+    .some((entry) => (entry.endsWith('*') ? gate.startsWith(entry.slice(0, -1)) : gate === entry));
+}
+
+function isStrictEnforcement(env = process.env) {
+  return resolveGovernanceMode(env) === 'live';
+}
+
+// True when a deny from this gate refuses the call: strict mode, the default list, or THUMBGATE_HARD_BLOCK_GATES.
+function gateBlocks(gateId, env = process.env) {
+  return isStrictEnforcement(env) || DEFAULT_HARD_BLOCK_GATE_IDS.has(String(gateId || '')) || optedInHardBlock(String(gateId || ''), env);
+}
+
+// Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
+function recordWarnOnlyFire(gateId) {
+  if (!gateId || process.env.THUMBGATE_SANDBOX_EVAL === '1') return;
+  try {
+    const stats = loadStats();
+    stats.byGate ||= {};
+    const bucket = stats.byGate[gateId] ||= { blocked: 0, warned: 0, pendingApproval: 0, logged: 0 };
+    bucket.warnOnly = (bucket.warnOnly || 0) + 1;
+    stats.warnOnly = (stats.warnOnly || 0) + 1;
+    saveStats(stats);
+  } catch { /* counting never blocks the agent */ }
+}
+
+// A deny from a gate outside the default hard-block list, turned into a logged warning.
+function warnOnlyResult(result) {
+  recordWarnOnlyFire(result && result.gate);
+  return {
+    ...result,
+    decision: 'warn',
+    warnByDefault: true,
+    message: `${describeAsFlagged(result.message)} (warn-only until this gate's false-fire rate is measured; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`,
+  };
+}
 // Catastrophic, effectively irreversible commands (issue #2782): `rm -rf ~`, a
 // force push, `git reset --hard`, `git clean -f`, spend paths. These are
 // evaluated before posture and are never downgraded to a warning, regardless
@@ -368,8 +437,8 @@ function applyEnforcementPosture(result) {
   if (!result || (result.decision !== 'deny' && result.decision !== 'approve')) return result;
   const mode = resolveGovernanceMode();
   const alignmentLayer = alignmentLayerForResult(result);
-  // Defensive backstop: hard-floor results must never be posture-downgraded.
-  if (UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(result.gate) || result.hardDeny === true) {
+  // Defensive backstop: the default hard blocks are never posture-downgraded.
+  if (isDefaultHardBlock(result)) {
     return { ...result, governanceMode: mode, alignmentLayer };
   }
   // Simulation/batch shadow live traffic: record, do not block (except floors).
@@ -398,6 +467,7 @@ function applyEnforcementPosture(result) {
   }
   // Sidecar / warn-by-default: the gate still fired and is recorded; the action is allowed through
   // with the warning surfaced instead of hard-blocked, so legitimate work is never blocked.
+  if (result.decision === 'deny') recordWarnOnlyFire(result.gate);
   return {
     ...result,
     decision: 'warn',
@@ -3688,6 +3758,54 @@ function doesBashCommandMutateProtectedTarget(command, commandTargetPattern, dep
   return segments.some((segment) => doesSegmentMutateProtectedTarget(segment, commandTargetPattern, depth));
 }
 
+// Claude's review (1 Dec 2026): guard what a settings change does, not which file it names. An edit to a Claude
+// Code settings file that leaves the hooks, disableAllHooks and every THUMBGATE_* env entry exactly as they were
+// (a model or theme change) is not a hook change, so it passes.
+const GUARD_KEYS_RE = /\bhooks\b|disableAllHooks|THUMBGATE_|PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|\bStop\b|\bto_entries\b|\bwith_entries\b|\bdel\(\s*\.\s*\)|^\s*\.\s*=|=\s*\{\s*\}/;
+function guardSectionOf(settings) {
+  const env = settings && typeof settings.env === 'object' && settings.env ? settings.env : {};
+  return {
+    hooks: settings && settings.hooks !== undefined ? settings.hooks : null,
+    disableAllHooks: settings ? settings.disableAllHooks : undefined,
+    env: Object.fromEntries(Object.entries(env).filter(([k]) => /^THUMBGATE_/i.test(k))),
+  };
+}
+function settingsEditKeepsGuard(toolName, toolInput = {}) {
+  const file = String(toolInput.file_path || toolInput.notebook_path || '');
+  if (!path.isAbsolute(file) || path.normalize(file) !== file || !/[\\/]\.claude[\\/]settings(?:\.local)?\.json$/.test(file)) return false;
+  try {
+    const exists = fs.existsSync(file);
+    const current = exists ? fs.readFileSync(file, 'utf8') : '{}';
+    let next = current;
+    if (toolName === 'Write') next = String(toolInput.content ?? '');
+    else if (toolName === 'Edit' || toolName === 'MultiEdit') {
+      if (!exists) return false;
+      for (const edit of toolName === 'Edit' ? [toolInput] : (toolInput.edits || [])) {
+        const parts = next.split(edit.old_string);
+        if (!edit.old_string || parts.length < 2 || (parts.length > 2 && !edit.replace_all)) return false;
+        next = parts.join(edit.new_string);
+      }
+    } else return false;
+    return isDeepStrictEqual(guardSectionOf(JSON.parse(current)), guardSectionOf(JSON.parse(next)));
+  } catch {
+    return false; // unreadable or invalid JSON: keep the guard
+  }
+}
+// A Bash edit of a settings file through jq that reads the file itself and never names the guard keys
+// (jq '.model = "opus"' ~/.claude/settings.json > tmp && mv tmp ~/.claude/settings.json).
+function bashSettingsEditKeepsGuard(command) {
+  const text = String(command || '');
+  if (GUARD_KEYS_RE.test(text)) return false;
+  if (!/(?:^|[\s;&|(])jq\s/.test(text)) return false;
+  if (/(?:^|[\s;&|])(?:rm|truncate|echo|printf|cat\s*<<|cp|tee)\b/.test(text)) return false;
+  // The filter must be plain assignments to non-guard keys (.model = "opus"), so it cannot rebuild the object.
+  const filter = (text.match(/(?:^|[\s;&|(])jq\s+(?:-[A-Za-z]+\s+)*(['"])([\s\S]*?)\1/) || [])[2];
+  if (!filter || !/^\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*(?:\|\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*)*$/.test(filter)) return false;
+  const files = text.match(/\S*\.claude\/settings(?:\.local)?\.json/g) || [];
+  // jq must read the same settings file it writes back.
+  return files.length >= 2 && new Set(files).size === 1;
+}
+
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affected = extractAffectedFiles(toolName, toolInput);
   const affectedFiles = affected.files;
@@ -3703,6 +3821,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
       if (!targetPattern.test(matchText)) return null;
+      if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
@@ -3713,6 +3832,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       }
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
       if (gate.id === 'self-protect-hooks-disable' && isBreakGlassSettingsCommand(command)) return null;
+      if (gate.id === 'self-protect-hooks-disable' && bashSettingsEditKeepsGuard(command)) return null;
     } else {
       return null;
     }
@@ -5599,38 +5719,84 @@ function rememberDeniedCall(rawInput, output) {
   } catch { /* recording a deny is best effort */ }
 }
 
+// A floor finding outside the default hard-block list warns instead of refusing (see DEFAULT_HARD_BLOCK_GATE_IDS).
+// -p"$MYSQL_PWD", -p$MYSQL_PWD, --password=$X, or user:$PASS@ in a connection URL.
+const DB_PASSWORD_FROM_ENV_RE = /(?:\s-p\s*["']?\$\{?[A-Za-z_]\w*\}?["']?(?=\s|$)|--password=["']?\$\{?[A-Za-z_]\w*\}?["']?(?=\s|$)|:\/\/[^\s:@/]+:\$\{?[A-Za-z_]\w*\}?@)/g;
+
+// A shared-password finding where every password is read from an environment variable: with those references
+// removed, the credential check no longer finds a password. A literal anywhere in the command keeps the finding.
+function passwordOnlyFromEnv(input) {
+  const toolInput = input.tool_input || {};
+  const command = String(toolInput.command || '');
+  DB_PASSWORD_FROM_ENV_RE.lastIndex = 0;
+  if (!DB_PASSWORD_FROM_ENV_RE.test(command)) return false;
+  const stripped = command.replace(DB_PASSWORD_FROM_ENV_RE, ' ');
+  try {
+    const { evaluateTailscaleOctoberAccess } = require('./tailscale-october-access');
+    const again = evaluateTailscaleOctoberAccess(repeatedMistakeView({ ...input, tool_input: { ...toolInput, command: stripped } }));
+    return !again || (again.denyFailureReason || again.failureReason) !== 'shared_db_password';
+  } catch {
+    return false;
+  }
+}
+
+// A floor deny that is not a default hard block, with strict mode off, becomes a counted warning and the
+// remaining floors still run (a later catastrophic or self-protect finding must not be skipped).
+function demotedFloor(result, input) {
+  if (!result || result.decision !== 'deny' || isStrictEnforcement()) return null;
+  const candidate = result.failureReason === 'shared_db_password' && passwordOnlyFromEnv(input)
+    ? { ...result, passwordFromEnv: true }
+    : result;
+  return isDefaultHardBlock(candidate) ? null : warnOnlyResult(candidate);
+}
+
 function evaluateUnconditionalHardFloor(rawInput = {}, options = {}) {
+  return evaluateUnconditionalHardFloorRaw(rawInput, options);
+}
+
+function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const input = canonicalizeHookInput(rawInput);
+  const advisories = [];
+  // Returns the finding when it refuses the call; otherwise records it as a warning and lets checking go on.
+  const refuses = (result) => {
+    if (!result) return null;
+    const demoted = demotedFloor(result, input);
+    if (demoted) { advisories.push(demoted); return null; }
+    return result;
+  };
+
   const secretGuard = evaluateSecretGuard(input);
   if (secretGuard && secretGuard.decision === 'deny') return { hardFloor: secretGuard, securityScan: null, advisories: [] };
-  const advisories = secretGuard ? [secretGuard] : [];
+  if (secretGuard) advisories.push(secretGuard);
 
   // Opt-in canary file: off unless the user named a decoy credential path (scripts/canary-gate.js).
   const canary = require('./canary-gate').evaluateCanaryGate(input);
   if (canary) return { hardFloor: canary, securityScan: null, advisories };
 
-  const securityScan = evaluateSecurityScan(input);
+  let securityScan = evaluateSecurityScan(input);
   if (securityScan && securityScan.decision === 'deny') {
-    return { hardFloor: securityScan, securityScan, advisories };
+    const demoted = demotedFloor(securityScan, input);
+    if (!demoted) return { hardFloor: securityScan, securityScan, advisories };
+    securityScan = demoted;
   }
 
-  const financialHardFloor = evaluateFinancialHardFloor(input, false, options);
+  const financialHardFloor = refuses(evaluateFinancialHardFloor(input, false, options));
   if (financialHardFloor) return { hardFloor: financialHardFloor, securityScan, advisories };
 
   const selfProtect = evaluateSelfProtectHardFloor(input);
   // An "ask" does not end the floor: a later rule that refuses this call still wins.
   const ask = selfProtect && selfProtect.decision === 'ask' ? selfProtect : null;
-  if (selfProtect && !ask) return { hardFloor: selfProtect, securityScan, advisories };
+  if (selfProtect && !ask && refuses(selfProtect)) return { hardFloor: selfProtect, securityScan, advisories };
 
   // A person's thumbs-down holds the action that drew it, and chat posts pass the send rules (raw URL, "I do not
   // know", a second new bubble). Runs before the tool call on every host path (scripts/send-gate.js).
-  const sendGate = evaluateSendGate(input);
+  const sendGate = refuses(evaluateSendGate(input));
   if (sendGate) return { hardFloor: sendGate, securityScan, advisories };
 
-  const retried = evaluateRepeatAfterDeny(input);
+  const retried = refuses(evaluateRepeatAfterDeny(input));
   if (retried) return { hardFloor: retried, securityScan, advisories };
 
-  const repeated = evaluateRepeatedMistakeGates(input);
+  const repeated = refuses(evaluateRepeatedMistakeGates(input));
   if (repeated) return { hardFloor: repeated, securityScan, advisories };
 
   const view = repeatedMistakeView(input);
@@ -5649,12 +5815,15 @@ function evaluateUnconditionalHardFloor(rawInput = {}, options = {}) {
       securityScan,
       advisories,
     };
-  } else if (october) return { hardFloor: denyRepeatedMistake(view, october), securityScan, advisories };
+  } else if (october) {
+    const denied = refuses(denyRepeatedMistake(view, october));
+    if (denied) return { hardFloor: denied, securityScan, advisories };
+  }
 
   const { evaluateGitLabSdlcPrompts } = require('./gitlab-sdlc-prompts');
   const sdlc = evaluateGitLabSdlcPrompts(view);
   return {
-    hardFloor: sdlc ? denyRepeatedMistake(view, sdlc) : ask,
+    hardFloor: (sdlc && refuses(denyRepeatedMistake(view, sdlc))) || ask,
     securityScan,
     advisories,
   };
@@ -6248,7 +6417,11 @@ async function runAsyncCore(rawInput) {
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);
-  if (financialAuthorization) return formatOutput(financialAuthorization);
+  if (financialAuthorization) {
+    const demoted = demotedFloor(financialAuthorization, input);
+    if (!demoted) return formatOutput(financialAuthorization);
+    advisories.push(demoted);
+  }
   
   const recentContext = buildRecentCorrectiveActionsContext();
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
@@ -6304,7 +6477,11 @@ function runCore(rawInput) {
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);
-  if (financialAuthorization) return formatOutput(financialAuthorization);
+  if (financialAuthorization) {
+    const demoted = demotedFloor(financialAuthorization, input);
+    if (!demoted) return formatOutput(financialAuthorization);
+    advisories.push(demoted);
+  }
   
   const recentContext = buildRecentCorrectiveActionsContext();
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
@@ -6808,6 +6985,12 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  DEFAULT_HARD_BLOCK_GATE_IDS,
+  isDefaultHardBlock,
+  isStrictEnforcement,
+  gateBlocks,
+  evaluateSelfProtectHardFloor,
+  recordWarnOnlyFire,
   isPlainHttpRead,
   formatNegativeLessonContext,
   evaluateUnconditionalHardFloor,

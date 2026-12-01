@@ -1,4 +1,7 @@
 'use strict';
+// These gates warn by default since 1 Dec 2026 (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS); this file tests their
+// enforcement logic, so it opts them back in as hard blocks.
+process.env.THUMBGATE_HARD_BLOCK_GATES = 'thumbs-down-hold,repeat-after-deny*,auto-*';
 
 // AGENT-3667 item M: Cursor reported ThumbGate did not stop aws s3 rm, terraform destroy or kubectl delete, and that its
 // thumbs-downs added no gate. Causes found: the Cursor plugin hooks file only ran the hook for a few keywords, the
@@ -21,7 +24,8 @@ function world() {
   fs.mkdirSync(project);
   cp.execFileSync('git', ['init', '-q'], { cwd: project });
   const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1', PWD: project };
-  for (const n of ['THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI']) delete env[n];
+  for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI']) delete env[n];
+  delete env.THUMBGATE_STRICT_ENFORCEMENT;
   return { home, project, env, done: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
