@@ -530,6 +530,13 @@ function isOwnerEmailAlias(addr, baseLocal, domain) {
   return false;
 }
 
+function isOwnerEmailRecipient(value) {
+  const addr = extractEmailAddress(value).toLowerCase();
+  if (!addr || !VALID_RECIPIENT_RE.test(addr)) return false;
+  const at = addr.lastIndexOf('@');
+  return isOwnerEmailAlias(addr, addr.slice(0, at).split('+')[0], getEmailDomain(addr));
+}
+
 function hasBlockedTokenPrefix(segment, prefixes) {
   for (const prefix of prefixes) {
     if (segment === prefix) return true;
@@ -565,7 +572,7 @@ function resolvePublicOrigin(appOrigin) {
 function renderSignupWelcomeBodies({ customerName, appOrigin } = {}) {
   const origin = resolvePublicOrigin(appOrigin);
   const installUrl = `${origin}/#install`;
-  const diagnosticUrl = `${origin}/diagnostic`;
+  const pilotUrl = `${origin}/pilot`;
   const greeting = firstName(customerName) ? `Hi ${firstName(customerName)},` : 'Hi there,';
   const footer = getFooterContext();
   const { unsubscribeEmail, businessName, businessAddress } = footer;
@@ -573,18 +580,18 @@ function renderSignupWelcomeBodies({ customerName, appOrigin } = {}) {
   const text = [
     greeting, '', 'Welcome to ThumbGate.', intro, '',
     `1. Install free in 30 seconds (npx thumbgate init): ${installUrl}`,
-    `2. Want one workflow wired with you? Book the $499 diagnostic: ${diagnosticUrl}`, '',
+    `2. Rolling it out to a team? Request the 30-day team pilot: ${pilotUrl}`, '',
     '— Igor, founder of ThumbGate', '', '---',
     `You signed up on thumbgate.ai. Don't want these emails? Unsubscribe: ${unsubscribeEmail}`,
     `${businessName} · ${businessAddress}`,
   ].join('\n');
   const html = renderEmailShell({
     headline: 'Welcome to ThumbGate.',
-    bodyRowsHtml: `<tr><td style="padding:24px 28px 18px;"><p style="margin:0 0 12px;font-size:15px;">${escapeHtml(greeting)}</p><p style="margin:0 0 20px;font-size:15px;color:#344451;">${escapeHtml(intro)} Run <code>npx thumbgate init</code> locally, or have us wire one workflow end-to-end with you.</p><p style="margin:0 0 22px;"><a href="${escapeHtml(installUrl)}" style="${PRIMARY_CTA_STYLE}margin:0 10px 8px 0;">Install ThumbGate free</a><a href="${escapeHtml(diagnosticUrl)}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:6px;font-size:14px;margin:0 0 8px 0;">Book the $499 diagnostic</a></p><p style="margin:0;font-size:14px;">— Igor, founder of ThumbGate</p></td></tr>`,
+    bodyRowsHtml: `<tr><td style="padding:24px 28px 18px;"><p style="margin:0 0 12px;font-size:15px;">${escapeHtml(greeting)}</p><p style="margin:0 0 20px;font-size:15px;color:#344451;">${escapeHtml(intro)} Run <code>npx thumbgate init</code> locally. Rolling it out to a team? Ask for the 30-day team pilot.</p><p style="margin:0 0 22px;"><a href="${escapeHtml(installUrl)}" style="${PRIMARY_CTA_STYLE}margin:0 10px 8px 0;">Install ThumbGate free</a><a href="${escapeHtml(pilotUrl)}" style="display:inline-block;background:#0f172a;color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:6px;font-size:14px;margin:0 0 8px 0;">Request a team pilot</a></p><p style="margin:0;font-size:14px;">— Igor, founder of ThumbGate</p></td></tr>`,
     footerReason: 'You signed up on thumbgate.ai.',
     footer,
   });
-  return { html, text, installUrl, diagnosticUrl, unsubscribeEmail, businessName, businessAddress };
+  return { html, text, installUrl, pilotUrl, unsubscribeEmail, businessName, businessAddress };
 }
 
 async function sendSignupWelcomeEmail({ to, customerName, appOrigin, idempotencyKey, fetchImpl, dnsResolver } = {}) {
@@ -660,6 +667,7 @@ module.exports = {
   sendSignupWelcomeEmail,
   dispatchSignupWelcomeEmail,
   isBlockedSignupWelcomeRecipient,
+  isOwnerEmailRecipient,
   renderTrialWelcomeBodies,
   renderNewsletterWelcomeBodies,
   renderSignupWelcomeBodies,

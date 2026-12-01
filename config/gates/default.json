@@ -249,9 +249,9 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|~(?:/[^\\s]*)?|\\$HOME(?:/[^\\s]*)?)(?:\\s|$)",
+      "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|(?:~|\\$HOME|\\$\\{HOME\\})(?:/(?:\\*|\\.\\*|[^\\s/]+)?/?)?)(?:\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/(?:[^\\s]*/)?\\.\\.(?:/|\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/[^\\s/]+/\\*",
       "action": "block",
-      "message": "Broad rm -rf against root or home is blocked. Use a narrow, reviewed path and explicit approval for destructive deletes.",
+      "message": "Broad rm -rf against root, home or a top-level home folder is blocked. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).",
       "severity": "critical",
       "compliance": [
         "NIST-CM-5",

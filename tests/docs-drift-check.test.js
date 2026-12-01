@@ -1,0 +1,62 @@
+'use strict';
+// scripts/docs-drift-check.js: docs and site copy must match the gate code, link thumbgate.ai and name
+// current releases. Added 1 Dec 2026 after the homepage, /guide, README and llm-context kept describing
+// the pre-1.59.0 posture on release day.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { buildRules, hardBlockGates, scanText, checkRepo, toMarkdown, OLD_HOST } = require('../scripts/docs-drift-check');
+
+const rules = buildRules('1.60.0');
+const ids = (text) => scanText(text, 'fixture', rules).map((f) => f.rule);
+
+test('reads the default hard-block list from the gate code', () => {
+  const gates = hardBlockGates();
+  assert.ok(gates.has('force-push'));
+  assert.ok(gates.has('secret-exfiltration'));
+  assert.ok(!gates.has('thumbs-down-hold'), 'thumbs-down holds warn by default since 1.59.0');
+});
+
+test('flags pre-1.59.0 thumbs-down claims', () => {
+  assert.deepEqual(ids('One thumbs-down holds it; a second one makes it a hard deny.'), ['thumbs-down-blocks-claim']);
+  assert.deepEqual(ids('A second 👎 from you on the same command blocks it, with or without strict mode.'), ['thumbs-down-blocks-claim']);
+  assert.deepEqual(ids('it is then denied even after "go ahead".'), ['thumbs-down-blocks-claim']);
+  assert.deepEqual(ids('A second thumbs-down makes it a learned rule that warns every time.'), []);
+});
+
+test('the thumbs-down rule switches off if the code makes holds block again', () => {
+  const blocking = buildRules('1.60.0', new Set(['force-push', 'thumbs-down-hold']));
+  assert.equal(blocking.some((r) => r.id === 'thumbs-down-blocks-claim'), false);
+});
+
+test('flags copy that says catastrophic commands only warn', () => {
+  assert.deepEqual(ids('(destructive deletes, force-push, and supply-chain warn by default)'), ['catastrophic-warn-claim']);
+  assert.deepEqual(ids('while downgrading everything else to a warning'), ['catastrophic-warn-claim']);
+  assert.deepEqual(ids('force-push and git reset --hard are denied by default; supply-chain risks warn by default.'), []);
+});
+
+test('flags the retired host, removed features and stale release labels', () => {
+  assert.deepEqual(ids(`curl https://${OLD_HOST}/health`), ['old-host']);
+  assert.deepEqual(ids('Run the HALO trace optimizer nightly.'), ['removed-feature']);
+  assert.deepEqual(ids('New in 1.43.1 · Claude Code'), ['stale-new-in-label']);
+  assert.deepEqual(ids('New in 1.59.0'), []);
+  assert.deepEqual(ids('Latest Marketplace version is `1.28.1`, behind npm.'), ['stale-latest-version']);
+  assert.deepEqual(ids('Latest version is `1.60.0`.'), []);
+});
+
+test('repo docs and site copy have no drift', () => {
+  const findings = checkRepo();
+  assert.deepEqual(findings, [], toMarkdown({ findings, version: require('../package.json').version }));
+});
+
+test('a live crawl that cannot reach the site still produces a report', async () => {
+  const { checkLive } = require('../scripts/docs-drift-check');
+  const realFetch = global.fetch;
+  global.fetch = async () => { throw new Error('ECONNRESET'); };
+  try {
+    const result = await checkLive({ version: '1.60.0' });
+    assert.ok(result.findings.some((f) => f.rule === 'sitemap'), 'unreachable sitemap is a finding');
+    assert.ok(result.findings.some((f) => f.rule === 'listing-version'), 'unreachable listings are findings');
+  } finally {
+    global.fetch = realFetch;
+  }
+});
