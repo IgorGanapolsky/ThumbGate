@@ -2434,7 +2434,7 @@ function isThreadResolutionEvidenceAction(toolName, toolInput = {}) {
 // file is unreadable at runtime.
 const READ_ONLY_TOOL_FALLBACK = new Set([
   'get_business_metrics', 'describe_semantic_entity', 'describe_reliability_entity',
-  'get_reliability_rules', 'dashboard', 'org_dashboard', 'gate_stats', 'feedback_stats',
+  'get_reliability_rules', 'dashboard', 'org_dashboard', 'gate_stats', 'feedback_stats', 'proof_scorecard',
   'feedback_summary', 'session_report', 'generate_operator_artifact', 'settings_status',
   'get_scope_state', 'get_branch_governance', 'context_provenance', 'native_messaging_audit',
   'list_harnesses', 'list_intents', 'list_imported_documents', 'get_imported_document',

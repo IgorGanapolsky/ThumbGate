@@ -1341,6 +1341,10 @@ async function callToolInner(name, args) {
         }],
       };
     }
+    case 'proof_scorecard': {
+      const scorecard = require('../../scripts/proof-scorecard');
+      return toTextResult({ ...scorecard.buildScorecard(), lastWeek: scorecard.lastWeek() });
+    }
     case 'feedback_stats': {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
       let allProjects = null;
