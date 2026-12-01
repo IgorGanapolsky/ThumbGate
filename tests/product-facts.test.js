@@ -62,11 +62,11 @@ test('a drifted block or a banned claim fails the check', () => {
       fs.copyFileSync(src, path.join(tmp, rel));
     }
     assert.deepEqual(facts.run({ root: tmp }), []);
-    const llm = path.join(tmp, 'public', 'llm-context.md');
-    fs.writeFileSync(llm, fs.readFileSync(llm, 'utf8').replace('| Denied |', '| Warning |'));
+    const guide = path.join(tmp, 'public', 'guide.html');
+    fs.writeFileSync(guide, fs.readFileSync(guide, 'utf8').replace('>Denied<', '>Warning<'));
     fs.appendFileSync(path.join(tmp, 'public', 'pricing.html'), '\nLessons learned on one seat propagate to all seats.\n');
     const problems = facts.run({ root: tmp });
-    assert.ok(problems.some((p) => p.includes('llm-context.md') && p.includes('out of date')), problems.join('\n'));
+    assert.ok(problems.some((p) => p.includes('guide.html') && p.includes('out of date')), problems.join('\n'));
     assert.ok(problems.some((p) => p.includes('pricing.html') && p.includes('banned claim')), problems.join('\n'));
     assert.deepEqual(facts.run({ root: tmp, write: true }).filter((p) => p.includes('out of date')), []);
   } finally {

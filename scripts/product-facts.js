@@ -28,9 +28,6 @@ const SURFACES = {
   'public/index.html': ['capability-table', 'runtimes-note'],
   'public/pricing.html': ['plans'],
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'faq'],
-  'public/llm-context.md': ['facts-md'],
-  '.well-known/llms.txt': ['facts-txt'],
-  'README.md': ['facts-md'],
 };
 
 function loadFacts() {

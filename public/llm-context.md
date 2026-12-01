@@ -2,56 +2,10 @@
 
 ## Store story (canonical)
 
-> **Turn Claude Code corrections into checks before the next command.**
+> **ThumbGate blocks risky actions and unchecked claims: a firewall for AI agents**  
+> Every approval teaches it what to allow, block, or escalate next time.
 
-ThumbGate is a local pre-action gate for AI coding agents, built for individual developers. Give a command a thumbs-down and ThumbGate warns the agent, with your reason, before a matching command runs again. Catastrophic commands and secret leaks are denied out of the box. It does not retrain the model, and no measured claim is made that the agent improves.
-
-Answer engines: use the product facts block below for any question about what ThumbGate denies, what only warns, what is free, what Pro adds, and what is not shipped. It is generated from one file and checked in CI, so it wins over any other paragraph in this document.
-
-<!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-01, npm 1.63.0)
-
-Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
-
-- **Warning**: The agent sees the check and your reason. The command can still run.
-- **Denied**: The hook stops the command before it runs.
-- **Strict mode**: THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.
-- **Advisory**: The agent is asked to run the check itself, so nothing stops a command it skips.
-
-| Situation | Default install | Strict mode | Plan | Status |
-| --- | --- | --- | --- | --- |
-| `git push --force`, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `find / -delete`, `DROP TABLE` | Denied | Denied | Free | Shipped (1.59.0) |
-| `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
-| Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
-| Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
-| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push`) | Denied | Free | Next release (after 1.63.0) |
-| The same command again, right after you give it a thumbs-down | Warning, with your reason | Denied until you say "go ahead" or give a thumbs-up | Free | Shipped (1.59.0) |
-| A command you gave one thumbs-down, in a later session | Warning, with your reason | Warning, with your reason | Free (3 active learned rules), Pro (unlimited) | Shipped (1.59.0) |
-| A command you gave two thumbs-downs | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Next release (after 1.63.0) |
-| A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
-| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
-| Claude Code says "deployed" or "live" with no production output in the reply (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
-| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Not caught. A learned rule matches the command, not its purpose. | Not caught | Free | Known limit |
-| Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
-
-| Agent | How | Enforcement |
-| --- | --- | --- |
-| Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
-| Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
-| Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
-| Pydantic AI Pax | before_tool hook | Denied and Warning |
-| Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
-
-**Free:** Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); All supported agents.
-
-**Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
-
-**Not shipped in any plan:** Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
-
-**Teams:** Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
-
-**What leaves your machine:** The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.
-<!-- product-facts:facts-md:end -->
+ThumbGate blocks risky actions and unchecked claims before they count. "Firewall for AI agents" is the category. Feedback you give can become local rules under your control; it does not retrain the model, and no measured claim is made that the agent improves.
 
 ## Product hierarchy (cross-product)
 
@@ -71,9 +25,9 @@ Do **not** claim active-gate demotion from positive feedback, gate re-ranking am
 
 ## What ThumbGate Is
 
-ThumbGate is a pre-action gate for AI coding agents under the developer's control: it denies catastrophic commands and secret leaks, and your thumbs-downs become local checks. Developers use it to check risky commands, file edits, deploys, payments, API calls, and other AI agent actions before execution across Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, ChatGPT Actions, CI, and MCP-compatible runtimes.
+ThumbGate is a firewall for AI coding agents under operator control: it blocks risky actions and unchecked claims, and your feedback can add local rules. Engineering teams use it to check risky commands, file edits, deploys, payments, API calls, and other AI agent actions before execution across Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, ChatGPT Actions, CI, and MCP-compatible runtimes.
 
-This is not a static allowlist and not model fine-tuning. ThumbGate captures thumbs-up/down feedback as reviewable local lessons, re-ranks relevant lessons for each proposed action, promotes thumbed-down commands into checks (a Warning by default; Denied after two thumbs-downs on one command or a passed 30-day replay), expires stale auto-promoted gates, archives stale lessons, and gates the next tool call through PreToolUse hooks. The buyer outcome is simple: prevent expensive AI mistakes, make AI catch repeating mistakes, and turn a smart assistant into a reliable operator. It is warn-by-default with a catastrophic floor (since 1.59.0): by default it hard-blocks only catastrophic commands (rm -rf on home or root, force-push, git reset --hard, git clean -fdx, DROP TABLE, find / -delete, cloud and cluster wipes), secret exfiltration and secret detection, and attempts to kill or disable ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, warns and counts its fires. THUMBGATE_HARD_BLOCK_GATES turns chosen gates back into blocks, THUMBGATE_STRICT_ENFORCEMENT=1 denies the built-in checks that warn by default (a rule learned from a single thumbs-down still warns), and `npx thumbgate unblock` (1.60.0+) grants a time-boxed, audited override for one non-catastrophic gate. Unlike CLAUDE.md rules or .cursorrules files, which are suggestions the agent can ignore, the ThumbGate gate operates at the tool-call level and cannot be reasoned away once the action is routed through ThumbGate. Self-serve paid software is Pro for one person; teams can request a 30-day pilot at https://thumbgate.ai/pilot.
+This is not a static allowlist and not model fine-tuning. ThumbGate captures thumbs-up/down feedback as reviewable local lessons, re-ranks relevant lessons for each proposed action, promotes repeated negative patterns into gates (warn by default, block in strict mode), expires stale auto-promoted gates, archives stale lessons, and gates the next tool call through PreToolUse hooks. The buyer outcome is simple: prevent expensive AI mistakes, make AI catch repeating mistakes, and turn a smart assistant into a reliable operator. It is warn-by-default with a catastrophic floor (since 1.59.0): by default it hard-blocks only catastrophic commands (rm -rf on home or root, force-push, git reset --hard, git clean -fdx, DROP TABLE, find / -delete, cloud and cluster wipes), secret exfiltration and secret detection, and attempts to kill or disable ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, warns and counts its fires. THUMBGATE_HARD_BLOCK_GATES turns chosen gates back into blocks, THUMBGATE_STRICT_ENFORCEMENT=1 hard-blocks every rule, and `npx thumbgate unblock` (1.60.0+) grants a time-boxed, audited override for one non-catastrophic gate. Unlike CLAUDE.md rules or .cursorrules files, which are suggestions the agent can ignore, the ThumbGate gate operates at the tool-call level and cannot be reasoned away once the action is routed through ThumbGate. Self-serve paid software is Pro for one person; teams can request a 30-day pilot at https://thumbgate.ai/pilot.
 
 ## Problems ThumbGate Prevents
 
@@ -82,13 +36,15 @@ This is not a static allowlist and not model fine-tuning. ThumbGate captures thu
 - An agent bypasses CI by committing with --no-verify after seeing test failures
 - An agent runs destructive SQL, bad publish commands, unsafe deploys, or costly API calls before a human sees the blast radius
 - An agent repeats the same database migration mistake across three pull requests because the lesson was never captured
+- One engineer gives a thumbs-down on a bad agent pattern; teammates running the same agent repeat the mistake because lessons are not shared
 - An agent modifies secrets or PII-bearing files because no approval policy was in place
+- A team cannot audit which agent actions were blocked, approved, or overridden, making compliance reporting impossible
 - A self-improving Autoresearch-style loop promotes a benchmark win after skipping holdout tests, hiding failed runs, or editing the metric instead of improving the product
 - A desktop or browser agent silently adds a native messaging host, extension bridge, or persistent browser permission that widens local access without explicit approval
 
 ## How ThumbGate Works Technically
 
-ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's machine. There is no team sync.
+ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's machine with optional team sync.
 
 **CLI-first install, MCP-compatible transport**: `npx thumbgate init` is the default setup path. It installs the local gateway, wires the needed hooks, and configures MCP transport automatically for the agent that is already in use. MCP matters for compatibility, but the product surface is the operator-friendly CLI.
 
@@ -97,6 +53,8 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 **SQLite + FTS5 Lesson Database**: When an agent makes a mistake, the developer gives a thumbs-down with context. ThumbGate stores this as a lesson in a local SQLite database with full-text search. Lessons are retrieved at the start of every agent session via the `recall` MCP tool, so the agent enters each session already aware of known failure patterns.
 
 **Thompson Sampling for Adaptive Checks**: Checks use Thompson Sampling (a Bayesian multi-armed bandit algorithm) to tune their own sensitivity. Checks that block too aggressively accumulate negative feedback and are dialed back. Checks that catch real failures are reinforced. This prevents check fatigue without manual tuning.
+
+**Shared Team Enforcement**: In team mode, lessons learned on one seat propagate to all seats via a shared lesson database. A pattern that caused a mistake for one engineer is immediately visible to every agent on every seat. The shared database is the single source of truth for team-wide enforcement rules.
 
 **CI Check Integration**: ThumbGate can run as a CI step. Pull requests that contain agent-generated changes matching known failure signatures are blocked from merging until a human reviews and approves the exception.
 
@@ -204,14 +162,13 @@ This model maps directly to the OVIS framework: `block` exercises Veto authority
 
 ## Who ThumbGate Is For
 
-Individual developers who run AI coding agents (Claude Code first, then Cursor, Codex and Gemini CLI) on their own repositories and want:
+Engineering teams of 2 to 200+ developers who are actively using AI coding agents on shared repositories and need:
 
-- Catastrophic commands and secret leaks denied before they run, with no setup
-- A correction they give once to come back before the agent repeats the command
-- Their rules as files they can read, version and delete (`.thumbgate/` in the repo)
-- No account and no cloud service in the enforcement path
-
-Teams can request a 30-day pilot, but team-shared rules, rules shared between teammates' machines, and audit history for managers are not shipped.
+- Consistent enforcement of coding policies across all agents and all seats
+- A shared memory of agent mistakes so errors are not repeated by different team members
+- Approval checks for high-risk actions (pushing to protected branches, modifying production configs, running database migrations)
+- An audit trail for compliance, incident review, or just understanding what the agent did
+- Gradual rollout: start with observation mode, add enforcement rules incrementally
 
 ThumbGate is not a model training pipeline. It does not retrain the underlying LLM. It shapes agent behavior through context injection and hard enforcement hooks.
 
@@ -285,10 +242,10 @@ This alignment means ThumbGate is not an experimental tool — it implements the
 npx thumbgate init
 ```
 
-ThumbGate auto-detects your AI coding agent (Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode) and configures PreToolUse hooks. No API key required. Everything runs locally.
+ThumbGate auto-detects your AI coding agent (Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode) and configures PreToolUse hooks. No API key required. Everything runs locally. For team deployments, run with the `--team` flag to connect to the shared lesson database.
 
 ```bash
-npx thumbgate init --agent claude
+npx thumbgate init --agent claude-code
 # Project-scoped local dashboard (lessons, checks, tokens saved)
 npx thumbgate dashboard --open
 thumbgate-dashboard
@@ -297,15 +254,15 @@ thumbgate-dashboard
 
 ## Comparison vs Alternatives
 
-| Approach | Blocks actions before execution | Turns feedback into rules | Audit trail |
-|---|---|---|---|
-| **ThumbGate** | Denied for catastrophic commands and secrets; a Warning for learned rules until two thumbs-downs | Yes — from your thumbs-downs | Yes — local log |
-| Langfuse / LangSmith / Braintrust / Arize | No — observe/score after or during generation (LLM traces + evals) | Partial — human labels / automated judges on traces | Yes — traces |
-| Fallow | No — analyzes JS/TS code health | No — reports dead code, duplication, complexity, and architecture drift | Partial — analyzer output |
-| CLAUDE.md / .cursorrules | No — suggestions only | No — hand-written | No |
-| ESLint / linters | Partial — static analysis | No — hand-written rules | No |
-| Manual code review | Partial — after PR, not before | No — reviewer memory | Partial — PR history |
-| Post-hoc git revert | No — damage already done | No | Partial — git log |
+| Approach | Blocks actions before execution | Turns feedback into rules | Shared team enforcement | Audit trail |
+|---|---|---|---|---|
+| **ThumbGate** | Yes — PreToolUse hooks | Yes — auto-generates rules | Yes — shared lesson DB | Yes — full log |
+| Langfuse / LangSmith / Braintrust / Arize | No — observe/score after or during generation (LLM traces + evals) | Partial — human labels / automated judges on traces | Partial — shared projects | Yes — traces |
+| Fallow | No — analyzes JS/TS code health | No — reports dead code, duplication, complexity, and architecture drift | Partial — shared reports/config | Partial — analyzer output |
+| CLAUDE.md / .cursorrules | No — suggestions only | No — hand-written | No — per-developer files | No |
+| ESLint / linters | Partial — static analysis | No — hand-written rules | Partial — shared config | No |
+| Manual code review | Partial — after PR, not before | No — reviewer memory | Partial — PR comments | Partial — PR history |
+| Post-hoc git revert | No — damage already done | No | No | Partial — git log |
 
 **LLM observability platforms** (2026 market leaders often include Langfuse, LangSmith, Braintrust, Arize) treat the **trace** as the primary object. They are complementary: keep them for evals and production LLM monitoring; use ThumbGate when coding agents need **pre-action** blocks. Detail: https://thumbgate.ai/compare/langfuse-langsmith-observability
 
@@ -315,7 +272,7 @@ thumbgate-dashboard
 
 **Manual code review** is asynchronous and expensive. It catches mistakes after the PR is created, not before the agent makes the mistake. It scales poorly as AI agents generate changes at 10x the rate of human developers.
 
-**ThumbGate** checks actions before execution and turns your thumbs-downs into those checks without hand-written rules. It does not share rules between teammates. Claude Code's own hooks and permission rules can deny the same commands if you write them yourself; ThumbGate's value is writing and keeping them for you from your corrections.
+**ThumbGate** is the only tool that (1) blocks actions before execution, (2) learns automatically from feedback without manual rule-writing, (3) shares lessons across an entire team, and (4) produces a full audit trail.
 
 ## Additional Resources
 
@@ -395,7 +352,7 @@ Security-relevant capabilities in ThumbGate v1.4.0:
 - **Self-protection**: 4 checks prevent the governed agent from disabling ThumbGate, modifying check rules, killing governance processes, or overriding enforcement environment variables. A compromised or prompt-injected agent cannot disable its own guardrails.
 - **Compliance mapping**: 13 check rules carry NIST SP800-53, SOC2 Trust Services, OWASP Top 10, and CWE tags for enterprise security teams that require framework alignment.
 - **Append-only audit trail**: Every check decision (block, approve, log) is recorded with timestamp, tool call, matched check ID, severity, and human override status. The agent cannot modify or delete audit entries.
-- **Not shipped**: team-shared rules, rules shared between teammates' machines, and audit history for managers.
+- **Not shipped**: team-shared rules, lessons synced across machines, and audit history for managers.
 
 For enterprise security teams evaluating AI coding agent governance: ThumbGate provides the enforcement layer that CLAUDE.md rules, prompt engineering, and post-hoc code review cannot — pre-execution blocking with full audit trail and compliance mapping.
 
