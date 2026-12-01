@@ -1,0 +1,19 @@
+# ThumbGate lesson extraction on Cloudflare Workers AI (Clairic).
+# Deploy: cd workers/clairic-extract && npx wrangler deploy && npx wrangler secret put EXTRACT_TOKEN
+name = "thumbgate-clairic"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[ai]
+binding = "AI"
+
+# Daily call counter. DAILY_CAP keeps usage under the Workers AI free allocation
+# (10,000 Neurons/day): clairic-flash is 9,091 Neurons per million input tokens,
+# and one extraction is under 1,000 tokens, so 800 calls stay under ~7,300 Neurons.
+[[kv_namespaces]]
+binding = "QUOTA"
+id = "5e68adfed2a742a39810f95b646b19a2"
+
+[vars]
+DAILY_CAP = "800"
+MODEL = "@cf/cloudflare/clairic-flash"

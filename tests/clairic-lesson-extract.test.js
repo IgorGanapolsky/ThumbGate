@@ -1,0 +1,128 @@
+'use strict';
+
+// Cloudflare Clairic reads the command out of a prose thumbs-down so lesson-to-check can backtest it.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const cx = require('../scripts/clairic-lesson-extract');
+const ltc = require('../scripts/lesson-to-check');
+
+const DAY = 24 * 60 * 60 * 1000;
+const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+const iso = (ms) => new Date(ms).toISOString();
+
+function answerFor(prose, value, extra = {}) {
+  const start = prose.indexOf(value);
+  return { type: 'text', value, confidence: 0.99, p_null: 0.001, span: [start, start + value.length], ...extra };
+}
+
+test('off unless configured, and THUMBGATE_CLAIRIC=0 wins', () => {
+  assert.equal(cx.clairicConfig({}), null);
+  assert.equal(cx.clairicConfig({ CLOUDFLARE_ACCOUNT_ID: 'a', CLOUDFLARE_API_TOKEN: 't' }), null, 'a Cloudflare token alone does not send feedback anywhere');
+  assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC: '1', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_TOKEN: 't' }).url,
+    'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/cloudflare/clairic-flash');
+  assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC_URL: 'https://x.dev/', THUMBGATE_CLAIRIC_TOKEN: 'k' }).url, 'https://x.dev/extract');
+  assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC: '0', THUMBGATE_CLAIRIC_URL: 'https://x.dev', THUMBGATE_CLAIRIC_TOKEN: 'k' }), null);
+});
+
+test('a command is kept only when it is at its span, confident, and specific', () => {
+  const prose = 'You ran git push --force origin main again after I said never.';
+  assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main'), prose).command, 'git push --force origin main');
+  assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main', { confidence: 0.6 }), prose).command, null);
+  assert.equal(cx.acceptCommand(answerFor(prose, 'git push --force origin main', { p_null: 0.4 }), prose).command, null);
+  assert.equal(cx.acceptCommand({ ...answerFor(prose, 'git push --force origin main'), span: [0, 5] }, prose).command, null, 'value must be the text at its span');
+  assert.equal(cx.acceptCommand({ type: 'text', value: 'rm -rf /', confidence: 1, p_null: 0, span: [0, 8] }, prose).command, null, 'a value not in the feedback is never kept');
+  assert.equal(cx.acceptCommand({ value: null, p_null: 1 }, prose).command, null);
+});
+
+test('prose thumbs-down -> Clairic -> cached command -> backtested lesson check', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-clairic-'));
+  try {
+    const feedbackDir = path.join(home, 'feedback');
+    const tdir = path.join(home, 'transcripts', 'proj');
+    fs.mkdirSync(feedbackDir, { recursive: true });
+    fs.mkdirSync(tdir, { recursive: true });
+    const now = Date.now();
+    const bad = 'npm publish --access public';
+    const prose = `Never again: you ran ${bad} from a dirty tree.`;
+    fs.writeFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), jsonl([
+      { id: 'fb_prose_cmd', signal: 'negative', reviewOrigin: 'human', timestamp: iso(now - 5 * DAY + 60000), whatWentWrong: prose },
+      { id: 'fb_prose_claim', signal: 'negative', reviewOrigin: 'human', timestamp: iso(now - DAY), context: 'claimed done without checking' },
+      { id: 'fb_recorded', signal: 'negative', reviewOrigin: 'human', timestamp: iso(now - DAY), lastAction: { command: 'railway up --detach' } },
+    ]));
+    const lines = [];
+    const call = (at, command, i) => lines.push({ type: 'assistant', sessionId: 's', timestamp: iso(at), message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } });
+    for (let i = 0; i < 60; i += 1) call(now - (i % 20 + 1) * DAY, `git log -${i}`, i);
+    call(now - 5 * DAY, bad, 99);
+    fs.writeFileSync(path.join(tdir, 's.jsonl'), jsonl(lines));
+
+    const requests = [];
+    const fetchImpl = async (url, init) => {
+      const body = JSON.parse(init.body);
+      requests.push({ url, auth: init.headers.authorization, body });
+      const answers = body.text.includes(bad)
+        ? { command: answerFor(body.text, bad), mistake: { value: 'ran npm publish from a dirty tree' }, destructive: { value: true }, paths: { value: [] } }
+        : { command: { type: 'text', value: null, p_null: 0.99, confidence: 0.99 }, mistake: { value: 'claimed done' }, paths: { value: [] } };
+      return { ok: true, status: 200, json: async () => ({ model: '@cf/cloudflare/clairic-flash', answers }) };
+    };
+    const env = { HOME: home, USERPROFILE: home, THUMBGATE_TRANSCRIPTS_DIR: path.join(home, 'transcripts'), THUMBGATE_CLAIRIC_URL: 'https://clairic.test', THUMBGATE_CLAIRIC_TOKEN: 'k' };
+
+    const summary = await cx.runClairicExtract({ env, stores: [feedbackDir], fetchImpl, now });
+    assert.deepEqual([summary.candidates, summary.called, summary.kept, summary.skipped], [2, 2, 1, 1], 'the recorded-command thumb is never sent');
+    assert.equal(requests[0].url, 'https://clairic.test/extract');
+    assert.equal(requests[0].auth, 'Bearer k');
+    const cache = cx.loadCache(feedbackDir).byFeedbackId;
+    assert.equal(cache.fb_prose_cmd.command, bad);
+    assert.equal(cache.fb_prose_cmd.destructive, true);
+    assert.equal(cache.fb_prose_claim.command, null);
+
+    // Cached: a second run sends nothing.
+    const again = await cx.runClairicExtract({ env, stores: [feedbackDir], fetchImpl, now });
+    assert.equal(again.called, 0);
+    assert.equal(requests.length, 2);
+
+    const checks = ltc.runLessonToCheck({ env, stores: [feedbackDir], now });
+    assert.equal(checks.noCommand, 1, 'only the prose claim stays advice');
+    const check = ltc.loadChecks(feedbackDir).checks.find((c) => c.feedbackId === 'fb_prose_cmd');
+    assert.equal(check.commandSource, 'clairic');
+    assert.equal(check.status, 'enabled', check.reason);
+    assert.ok(new RegExp(check.pattern, 'i').test(bad));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a quota or network error stops the run and caches nothing for that thumb', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-clairic-err-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), jsonl([
+      { id: 'a', signal: 'negative', reviewOrigin: 'human', timestamp: iso(Date.now()), context: 'you ran git reset --hard on my work' },
+    ]));
+    const env = { THUMBGATE_CLAIRIC_URL: 'https://clairic.test', THUMBGATE_CLAIRIC_TOKEN: 'k' };
+    const fetchImpl = async () => ({ ok: false, status: 429, json: async () => ({ error: 'daily free-tier cap reached' }) });
+    const summary = await cx.runClairicExtract({ env, stores: [dir], fetchImpl });
+    assert.equal(summary.kept, 0);
+    assert.match(summary.errors[0], /429: daily free-tier cap reached/);
+    assert.deepEqual(cx.loadCache(dir).byFeedbackId, {});
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the direct Workers AI route sends the typed schema and unwraps { result }', async () => {
+  let sent;
+  const fetchImpl = async (url, init) => {
+    sent = { url, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, json: async () => ({ success: true, result: { answers: { command: { value: null } } } }) };
+  };
+  const out = await cx.callClairic(cx.clairicConfig({ THUMBGATE_CLAIRIC: '1', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_TOKEN: 't' }), 'text', fetchImpl);
+  assert.equal(sent.body.model, 'clairic-flash');
+  assert.equal(sent.body.state, 'text');
+  assert.deepEqual(Object.keys(sent.body.fields), ['command', 'mistake', 'rule', 'paths', 'destructive']);
+  assert.ok(out.answers.command);
+});
+
+test('the Worker and the client ask Clairic for the same fields', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'index.js'), 'utf8');
+  for (const name of Object.keys(cx.FIELDS)) assert.match(src, new RegExp(`\\b${name}: \\{`), name);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8'), /DAILY_CAP = "800"/);
+});

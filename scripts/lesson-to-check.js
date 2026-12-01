@@ -33,6 +33,16 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const sc = require('./proof-scorecard');
+const { extractedCommand } = require('./clairic-lesson-extract');
+
+/**
+ * The command a thumbs-down is about: the one it recorded, else the one Cloudflare Clairic read out of its
+ * prose (scripts/clairic-lesson-extract.js, cached, opt-in). An extracted command goes through the same
+ * backtest, so it can only block once 30 days of real calls back it.
+ */
+function commandOf(down) {
+  return sc.recordedCommand(down) || extractedCommand(down);
+}
 
 const FILE = 'lesson-checks.json';
 const MAX_FALSE_PCT = 2;
@@ -90,7 +100,7 @@ function backtest(pattern, { calls, downs }) {
   let regex;
   try { regex = new RegExp(pattern, 'i'); } catch { return null; }
   const badAt = downs
-    .filter((d) => { const c = sc.recordedCommand(d); return c && regex.test(c); })
+    .filter((d) => { const c = commandOf(d); return c && regex.test(c); })
     .map((d) => d.at);
   let matches = 0;
   let caught = 0;
@@ -192,7 +202,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
   const nowIso = new Date(now).toISOString();
 
   for (const down of downs) {
-    const command = sc.recordedCommand(down);
+    const command = commandOf(down);
     const pattern = command ? draftPattern(command) : null;
     if (!pattern) { summary.noCommand += 1; continue; }
     const dir = down.store;
@@ -202,7 +212,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
     const id = checkId(down.id, key);
     let check = data.checks.find((c) => c.id === id);
     if (!check) {
-      check = { id, feedbackId: down.id, projectKey: down.projectKey || null, key, pattern, action: 'block', status: 'warn', createdAt: nowIso, source: 'lesson-to-check', message: `ThumbGate lesson: the person thumbed down \`${key} …\` on ${new Date(down.at).toISOString().slice(0, 10)}.` };
+      check = { id, feedbackId: down.id, ...(sc.recordedCommand(down) ? {} : { commandSource: 'clairic' }), projectKey: down.projectKey || null, key, pattern, action: 'block', status: 'warn', createdAt: nowIso, source: 'lesson-to-check', message: `ThumbGate lesson: the person thumbed down \`${key} …\` on ${new Date(down.at).toISOString().slice(0, 10)}.` };
       data.checks.push(check);
       summary.drafted += 1;
     }
@@ -272,6 +282,6 @@ function gatesFromChecks(feedbackDir) {
 }
 
 module.exports = {
-  FILE, MAX_FALSE_PCT, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
+  FILE, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
   decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks,
 };
