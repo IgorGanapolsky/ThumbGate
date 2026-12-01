@@ -164,6 +164,34 @@ test('Cursor preToolUse gates hosted MCP calls and leaves other tools to their o
   assert.equal(viaPreTool.decision, viaMcp.permission === 'deny' ? 'deny' : 'allow');
 });
 
+test('Cursor preToolUse hard-denies a catastrophic Shell call, like Claude Code PreToolUse', async () => {
+  const { runCursorPreToolGate } = require('../scripts/cursor-shell-gate');
+  const { proj } = sandbox();
+  const denied = await runCursorPreToolGate(JSON.stringify({ tool_name: 'Shell', tool_input: { command: 'rm -rf ~/tg-cloud-proof-does-not-exist' }, workspace_roots: [proj] }));
+  assert.equal(denied.permission, 'deny');
+  assert.equal(denied.decision, 'deny');
+  assert.match(denied.reason, /rm-rf-home-or-root/);
+  // --shell-only (the desktop install) leaves MCP calls to beforeMCPExecution.
+  const mcp = await runCursorPreToolGate(JSON.stringify({ tool_name: 'MCP:get_status', tool_input: {} }), { shellOnly: true });
+  assert.deepEqual(mcp, { permission: 'allow', decision: 'allow' });
+});
+
+test('the desktop Cursor install and self-heal add the preToolUse deny hook', () => {
+  const { CURSOR_LOOP_HOOKS } = require('../scripts/auto-wire-hooks');
+  const spec = CURSOR_LOOP_HOOKS.find((s) => s.lifecycle === 'preToolUse');
+  assert.equal(spec.subcommand, 'cursor-pretool');
+  assert.match(spec.args, /--shell-only/);
+  const { repairCursorHooks } = require('../scripts/cursor-self-heal');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cursor-heal-'));
+  fs.mkdirSync(path.join(home, '.cursor'));
+  fs.writeFileSync(path.join(home, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'thumbgate cursor-gate', failClosed: true }] } }));
+  const healed = repairCursorHooks({ homeDir: home, env: {} });
+  assert.equal(healed.changed, true);
+  const doc = JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'hooks.json'), 'utf8'));
+  assert.match(doc.hooks.preToolUse[0].command, /cursor-pretool --shell-only$/);
+  assert.equal(repairCursorHooks({ homeDir: home, env: {} }).changed, false);
+});
+
 test('remote capture retries only network errors, 429 and 5xx', () => {
   const { isRetryable } = require('../scripts/remote-feedback-capture');
   assert.equal(isRetryable({ error: 'remote_capture_network_error' }), true);
