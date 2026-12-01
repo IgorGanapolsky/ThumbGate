@@ -1439,9 +1439,9 @@ function capture() {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
       if (capLimit.remaining === 0) {
-        console.log('  ⚠️  That was your last free thumb. See your options: npx thumbgate upgrade');
+        console.log(`  ⚠️  That was your last free thumb${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
       } else if (capLimit.remaining === 1) {
-        console.log('  ⚠️  1 free thumb left. See your options: npx thumbgate upgrade');
+        console.log(`  ⚠️  1 free thumb left${capLimit.limitType === 'daily' ? ' today' : ''}. See your options: npx thumbgate upgrade`);
       }
     }
     console.log('');
@@ -1786,7 +1786,9 @@ function upgradeLines() {
     lines.push(`Your ${rl.TRIAL_DAYS}-day Pro trial has ${days} day${days === 1 ? '' : 's'} left. Everything below is unlocked until then.`, '');
   }
   lines.push('Free plan limits on this machine:');
-  lines.push(`  Thumbs recorded : ${total} of ${caps.lifetime} in total, ${today} of ${caps.daily} today`);
+  lines.push(Number.isFinite(caps.lifetime)
+    ? `  Thumbs recorded : ${total} of ${caps.lifetime} in total, ${today} of ${caps.daily} today`
+    : `  Thumbs recorded : ${today} of ${caps.daily} today (${total} so far, no total cap)`);
   lines.push(`  Learned rules   : ${rl.FREE_TIER_MAX_GATES} stay active; a later one is saved but not checked`);
   lines.push('  Recall, lesson search and exports: Pro only');
   lines.push('');
@@ -1826,7 +1828,7 @@ function pro() {
     console.log('Self-serve side lane today: Pro ($19/mo or $149/yr).');
     console.log('Every licensed Pro user gets a personal local dashboard on localhost.');
     console.log('\nWhat is available:');
-    console.log('  - Every learned rule stays active (free keeps 3); unlimited thumbs (free: 2 a day, 10 in total)');
+    console.log('  - Every learned rule stays active (free keeps 3); unlimited thumbs (free: 2 a day)');
     console.log('  - Recall and lesson search: ask what the agent got wrong before');
     console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, npx thumbgate dashboard, is free)');
     console.log('\nSeparate from Pro:');

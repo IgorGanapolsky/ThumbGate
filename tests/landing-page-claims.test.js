@@ -32,11 +32,13 @@ test('free-tier limits shown on the site match the code', () => {
   const { FREE_TIER_LIMITS, FREE_TIER_MAX_GATES } = require('../scripts/rate-limiter');
 
   assert.equal(FREE_TIER_LIMITS.capture_feedback.daily, 2);
-  assert.equal(FREE_TIER_LIMITS.capture_feedback.lifetime, 10);
+  // No total cap since 2026-12-01: the 3 active learned rules are the paywall.
+  assert.equal(FREE_TIER_LIMITS.capture_feedback.lifetime, Infinity);
   assert.equal(FREE_TIER_MAX_GATES, 3);
-  // The capture cap is disclosed, not hidden (honesty pass, 24 Nov 2026).
+  // The daily capture cap is disclosed, not hidden (honesty pass, 24 Nov 2026), and no page still claims a total cap.
   for (const html of [HOME_HTML, PRICING_HTML]) {
-    assert.match(html, new RegExp(`${FREE_TIER_LIMITS.capture_feedback.daily}(?: thumbs)? a day[^<]*${FREE_TIER_LIMITS.capture_feedback.lifetime} in total`));
+    assert.match(html, new RegExp(`${FREE_TIER_LIMITS.capture_feedback.daily}(?: thumbs)? a day`));
+    assert.doesNotMatch(html, /\b10 in total\b|\(10 total\)/);
   }
   assert.match(HOME_HTML, new RegExp(`Free keeps your first ${FREE_TIER_MAX_GATES}`));
 });

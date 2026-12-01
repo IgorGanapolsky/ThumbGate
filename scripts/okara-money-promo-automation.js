@@ -236,7 +236,7 @@ function buildAutomationPack({
       evidence: 'Every daily run must refresh production health, checkout route, pipeline byStage, and Stripe/live-payment status before making money claims.',
     },
     commercialTruth: {
-      free: 'Free local CLI: 2 captures/day, 10 total, 3 active rules.',
+      free: 'Free local CLI: 2 captures/day, 3 active rules.',
       pro: 'Pro: $19/mo or $149/yr via hosted checkout.',
       enterprise: 'Setup Sprint and Enterprise are intake-led, scoped after one real repeated workflow failure.',
       revenueClaim: 'Do not claim new revenue unless Stripe/payment evidence proves it in the current run.',

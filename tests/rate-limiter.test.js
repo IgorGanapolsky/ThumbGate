@@ -66,7 +66,7 @@ describe('rate-limiter', () => {
 
   it('allows 2 capture_feedback events per day on free tier, then nudges Pro', () => {
     assert.equal(rateLimiter.FREE_TIER_LIMITS.capture_feedback.daily, 2);
-    assert.equal(rateLimiter.FREE_TIER_LIMITS.capture_feedback.lifetime, 10);
+    assert.equal(rateLimiter.FREE_TIER_LIMITS.capture_feedback.lifetime, Infinity, 'no total cap: the 3 active rules are the paywall');
     for (let i = 0; i < 2; i++) {
       const result = rateLimiter.checkLimit('capture_feedback');
       assert.equal(result.allowed, true, `call ${i + 1} should be allowed`);
@@ -75,8 +75,18 @@ describe('rate-limiter', () => {
     assert.equal(blocked.allowed, false, 'call 3 should be blocked on the free daily limit');
     assert.equal(blocked.limitType, 'daily');
     assert.match(blocked.message, /Daily limit reached/i);
-    assert.match(blocked.message, /2 captures\/day \(10 total\)/i);
+    assert.match(blocked.message, /2 captures\/day\./i);
     assert.match(blocked.message, /Upgrade|Pro/i);
+  });
+
+  it('keeps recording thumbs past the old 10-thumb total, within 2 a day', () => {
+    rateLimiter.saveUsage({ date: '2000-01-01', counts: {}, lifetime: { capture_feedback: 50 } });
+    const first = rateLimiter.checkLimit('capture_feedback');
+    assert.equal(first.allowed, true, 'a 51st thumb is recorded on a new day');
+    assert.equal(first.limitType, 'daily');
+    assert.equal(first.remaining, 1);
+    assert.equal(rateLimiter.checkLimit('capture_feedback').allowed, true);
+    assert.equal(rateLimiter.checkLimit('capture_feedback').allowed, false, 'the daily cap still applies');
   });
 
   it('blocks recall on free tier (Pro-only)', () => {
