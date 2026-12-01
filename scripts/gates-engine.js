@@ -298,9 +298,18 @@ function isDefaultHardBlock(result) {
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
 // (catastrophic commands, secrets, attempts to kill the guard) can never be overridden this way.
+// Gates an owner override never touches: the default hard blocks plus the money, outbound-send and
+// catastrophic floors that are never demoted (financial-control, outbound-email-send, ...).
+function isNeverUnblockable(gate) {
+  const id = String(gate || '');
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
+    || UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(id)
+    || CATASTROPHIC_DECLARATIVE_GATE_IDS.has(id);
+}
+
 function overriddenByOwner(gate) {
   const id = String(gate || '');
-  if (!id || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return false;
+  if (!id || isNeverUnblockable(id)) return false;
   try {
     return require('./admin-override').isOverrideActive(id);
   } catch {
@@ -7021,6 +7030,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 
 module.exports = {
   DEFAULT_HARD_BLOCK_GATE_IDS,
+  isNeverUnblockable,
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,
