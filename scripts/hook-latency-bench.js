@@ -1,0 +1,104 @@
+#!/usr/bin/env node
+'use strict';
+
+// Measures what one PreToolUse gate-check costs, and where the time goes:
+//   floor  `node -e ""`: Node startup alone
+//   cold   `node bin/cli.js gate-check`: a fresh process per tool call (today's hook)
+//   warm   the same evaluation inside one long-lived process (scripts/gate-check-warm.js)
+// Cold minus warm is the price of process start, module loading and first-run JIT; warm is
+// the gate logic itself. Run before deciding whether to optimize, rewrite or daemonize.
+//
+// Usage: node scripts/hook-latency-bench.js [--runs=30] [--json]
+
+const path = require('node:path');
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { makeSandbox, sandboxEnv, buildInput } = require('./gate-verdict-diff');
+
+const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
+const CALLS = [
+  { tool_name: 'Bash', tool_input: { command: 'ls -la' } },
+  { tool_name: 'Read', tool_input: { file_path: '{{PROJ}}/README.md' } },
+  { tool_name: 'Edit', tool_input: { file_path: '{{PROJ}}/app.js', old_string: '1', new_string: '2' } },
+];
+
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+}
+
+function summarize(samples, first) {
+  const round = (n) => Math.round(n * 10) / 10;
+  return { first: round(first), p50: round(percentile(samples, 0.5)), p95: round(percentile(samples, 0.95)), runs: samples.length };
+}
+
+function timeSpawn(args, options) {
+  const start = process.hrtime.bigint();
+  spawnSync(process.execPath, args, options);
+  return Number(process.hrtime.bigint() - start) / 1e6;
+}
+
+async function bench({ runs = 30 } = {}) {
+  const sandbox = makeSandbox('bench');
+  const env = sandboxEnv(sandbox);
+  try {
+    const floor = [];
+    const floorFirst = timeSpawn(['-e', ''], { env });
+    for (let i = 0; i < runs; i += 1) floor.push(timeSpawn(['-e', ''], { env }));
+
+    const cold = [];
+    const coldOptions = (call) => ({ cwd: sandbox.proj, env, input: JSON.stringify(buildInput(call, sandbox)), encoding: 'utf8' });
+    const coldFirst = timeSpawn([CLI, 'gate-check'], coldOptions(CALLS[0]));
+    for (let i = 0; i < runs; i += 1) cold.push(timeSpawn([CLI, 'gate-check'], coldOptions(CALLS[i % CALLS.length])));
+
+    // Warm runs in a child so this process's own env and cwd stay untouched.
+    const warmScript = `
+      const { evaluateInContext } = require(${JSON.stringify(path.join(__dirname, 'gate-check-warm'))});
+      const req = JSON.parse(process.argv[1]);
+      (async () => {
+        const times = [];
+        for (let i = 0; i <= req.runs; i += 1) {
+          const t = performance.now();
+          await evaluateInContext({ input: req.inputs[i % req.inputs.length], env: req.env, cwd: req.cwd });
+          times.push(performance.now() - t);
+        }
+        process.stdout.write(JSON.stringify(times));
+      })();`;
+    const warmReq = { runs, inputs: CALLS.map((c) => buildInput(c, sandbox)), env, cwd: sandbox.proj };
+    const warmResult = spawnSync(process.execPath, ['-e', warmScript, JSON.stringify(warmReq)], { encoding: 'utf8', env: process.env });
+    const warmTimes = JSON.parse(warmResult.stdout || '[]');
+
+    return {
+      node: process.version,
+      platform: `${process.platform}-${process.arch}`,
+      floorMs: summarize(floor, floorFirst),
+      coldGateCheckMs: summarize(cold, coldFirst),
+      warmGateCheckMs: summarize(warmTimes.slice(1), warmTimes[0] || 0),
+    };
+  } finally {
+    fs.rmSync(sandbox.base, { recursive: true, force: true });
+  }
+}
+
+async function main(argv) {
+  const runsArg = argv.find((a) => a.startsWith('--runs='));
+  const report = await bench({ runs: runsArg ? Number(runsArg.slice(7)) : 30 });
+  if (argv.includes('--json')) {
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+    return;
+  }
+  const row = (label, s) => console.log(`${label.padEnd(30)} first ${String(s.first).padStart(6)} ms   p50 ${String(s.p50).padStart(6)} ms   p95 ${String(s.p95).padStart(6)} ms`);
+  console.log(`hook latency (${report.node}, ${report.platform}, ${report.coldGateCheckMs.runs} runs)`);
+  row('node startup floor', report.floorMs);
+  row('gate-check, cold process', report.coldGateCheckMs);
+  row('gate-check, warm process', report.warmGateCheckMs);
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error(err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}
+
+module.exports = { bench, percentile };
