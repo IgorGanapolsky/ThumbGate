@@ -155,3 +155,9 @@ test('pro landing page keeps the team pilot separate from the Pro subscription',
   // the old pilot link landed on the homepage Pro card, not an intake form
   assert.doesNotMatch(proPage, /href="\/#workflow-sprint-intake/);
 });
+
+test('pro landing page free path goes to /install like the other free CTAs', () => {
+  const proPage = readProPage();
+  assert.match(proPage, /class="btn-ghost btn-free-path" href="\/install\?[^"]*">Stay on Free/);
+  assert.doesNotMatch(proPage, /href="\/guide\?[^"]*">Stay on Free/);
+});
