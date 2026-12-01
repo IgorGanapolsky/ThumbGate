@@ -10,7 +10,7 @@
     "color": "#0f172a",
     "theme": "dark"
   },
-  "homepage": "https://thumbgate-production.up.railway.app/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
+  "homepage": "https://thumbgate.ai/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
   "repository": {
     "type": "git",
     "url": "https://github.com/IgorGanapolsky/ThumbGate.git",

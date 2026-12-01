@@ -23,7 +23,7 @@ This skill governs the automated logging, tab orchestration, and visual tracking
 |---------|------------|-------------------|
 | **Pull Requests** | `https://github.com/IgorGanapolsky/ThumbGate/pull/<NUM>` | After creating or advancing a PR |
 | **CI / Checks** | `https://github.com/IgorGanapolsky/ThumbGate/actions` | During workflow verification |
-| **Production Health** | `https://thumbgate-production.up.railway.app/health` | After deployment gate verification |
+| **Production Health** | `https://thumbgate.ai/health` | After deployment gate verification |
 | **Railway Console** | `https://railway.com/project/thumbgate-production` | When inspecting infrastructure |
 | **CoderLegion** | `https://coderlegion.com/import-post` | When onboarding or syndicating articles |
 | **Dev.to Dashboard** | `https://dev.to/dashboard` | When tracking article reach & analytics |

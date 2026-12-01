@@ -6,9 +6,9 @@ const cp = require('node:child_process');
 const vscode = require('vscode');
 
 const SERVER_NAME = 'thumbgate';
-const DASHBOARD_URL = 'https://thumbgate-production.up.railway.app/dashboard?utm_source=vscode&utm_medium=extension&utm_campaign=dashboard';
+const DASHBOARD_URL = 'https://thumbgate.ai/dashboard?utm_source=vscode&utm_medium=extension&utm_campaign=dashboard';
 const PRO_URL = 'https://thumbgate.ai/checkout/pro?utm_source=vscode&utm_medium=extension&utm_campaign=pro_follow_on&plan_id=pro';
-const GUIDE_URL = 'https://thumbgate-production.up.railway.app/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
+const GUIDE_URL = 'https://thumbgate.ai/guide?utm_source=vscode&utm_medium=extension&utm_campaign=setup';
 
 function thumbgateMcpServerConfig() {
   return {
