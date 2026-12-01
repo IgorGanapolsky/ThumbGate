@@ -366,7 +366,7 @@ Spec-driven agent frameworks like **GSD** (get-shit-done) and **GitHub Spec Kit*
 | **JetBrains** | [plugins/jetbrains-plugin/README.md](plugins/jetbrains-plugin/README.md) · JetBrains Marketplace path for the same runtime |
 | ChatGPT App / GPT Action | [thumbgate.ai/chatgpt-app](https://thumbgate.ai/chatgpt-app) |
 | **Slack alerts** | Set `THUMBGATE_SLACK_WEBHOOK_URL` to a Slack incoming webhook (`https://hooks.slack.com/...`, free on every Slack plan). Each block or approval hold posts the gate, tool and project to your channel, at most once per gate per 10 minutes, never the tool input. `THUMBGATE_SLACK_ALERT_WARN=1` adds warnings. |
-| ThumbGate-Core (staging) | [https://github.com/IgorGanapolsky/ThumbGate-Core](https://github.com/IgorGanapolsky/ThumbGate-Core) — pre-release staging + a few internal cache scripts; **not** the product moat |
+| ThumbGate-Core (staging) | https://github.com/IgorGanapolsky/ThumbGate-Core (private) — pre-release staging + a few internal cache scripts; **not** the product moat |
 
 <!-- host-gate-matrix:start -->
 ## Gate coverage by host

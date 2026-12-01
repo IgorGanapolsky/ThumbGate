@@ -86,8 +86,8 @@ const SECRET_REDACTION_PATTERNS = [
   {
     id: 'bearer_token',
     label: 'Bearer token',
-    // Plain (`Authorization: Bearer x`) or quoted JSON (`"Authorization": "Bearer x"`).
-    regex: /\b(Authorization["']?\s*:\s*["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}/gi,
+    // Plain (`Authorization: Bearer x`), quoted JSON (`"Authorization": "Bearer x"`) or JSON escaped inside a string.
+    regex: /\b(Authorization\\?["']?\s*:\s*\\?["']?(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}/gi,
     replace: (_m, header) => `${header} ${REDACTED('bearer_token')}`,
   },
 

@@ -325,7 +325,8 @@ const path = require('node:path');
 // 764 -> 765 (2026-12-01): scripts/tool-result-defender.js (#5467) landed with a package-boundary bump only; recorded here.
 // 765 -> 768 (2026-12-01): scripts/cloud-setup.js, social-post-check.js and teams-send-check.js (#5441) landed with a package-boundary bump only; recorded here.
 // 768 -> 769 (2026-12-01): public/blog/downloads-are-not-users.html, lessons post (marketing).
-const BASELINE_FILE_COUNT = 769;
+// 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js
+const BASELINE_FILE_COUNT = 770;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
