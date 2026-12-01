@@ -1485,10 +1485,21 @@ function captureFeedback(params, options = {}) {
     projectKey: project.projectKey,
   });
 
+  // The turn a typed thumb rates (request + reply, from the transcript). An empty side means the thumb cannot be
+  // tied to what it rates: it is still logged and counted, but it makes no lesson (Igor, 1 Dec 2026).
+  const ratedTurn = params.ratedTurn && typeof params.ratedTurn === 'object'
+    ? { request: redactSecrets(String(params.ratedTurn.request || '')).trim().slice(0, 300), reply: redactSecrets(String(params.ratedTurn.reply || '')).trim().slice(0, 400) }
+    : null;
+  const unratedTurn = Boolean(ratedTurn && (!ratedTurn.request || !ratedTurn.reply));
   const shouldUseDistilledContext = !submittedContext || isGenericFeedbackText(submittedContext, signal);
-  const context = shouldUseDistilledContext && distillation.inferredFields.context
-    ? distillation.inferredFields.context
-    : submittedContext;
+  const ratedContext = ratedTurn && !unratedTurn
+    ? `${signal === 'negative' ? 'Thumbs-down' : 'Thumbs-up'} on the reply to "${ratedTurn.request}": ${ratedTurn.reply}`
+    : null;
+  const context = shouldUseDistilledContext && ratedContext
+    ? ratedContext
+    : shouldUseDistilledContext && !ratedTurn && distillation.inferredFields.context
+      ? distillation.inferredFields.context
+      : submittedContext;
   const whatWentWrong = params.whatWentWrong || distillation.inferredFields.whatWentWrong || null;
   let whatToChange = params.whatToChange || distillation.inferredFields.whatToChange || null;
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
@@ -1560,7 +1571,7 @@ function captureFeedback(params, options = {}) {
     };
   }
 
-  const action = resolveFeedbackAction({
+  const resolvedAction = resolveFeedbackAction({
     signal,
     context,
     whatWentWrong,
@@ -1571,6 +1582,9 @@ function captureFeedback(params, options = {}) {
     tags,
     rubricEvaluation,
   });
+  const action = unratedTurn
+    ? { type: 'no-action', reason: 'No lesson: the thumb has no rated turn (the request or the reply it rates is empty). The thumb is still counted.' }
+    : resolvedAction;
 
   // The caller rarely sends the action or the turns before it; read them from the transcript that proves this session.
   const hasAction = Object.keys(actionContentFields(params.lastAction)).length > 0;
@@ -1677,6 +1691,7 @@ function captureFeedback(params, options = {}) {
     ...(typeof params.failedCommand === 'string' && params.failedCommand.trim()
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
+    ...(ratedTurn ? { ratedTurn } : {}),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'

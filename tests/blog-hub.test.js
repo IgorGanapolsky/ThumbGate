@@ -74,3 +74,16 @@ test('server maps /blog/* posts like learn and guides', () => {
   assert.match(server, /pathname\.startsWith\('\/blog\/'\)/);
   assert.match(server, /dir: 'blog', route: '\/blog'/);
 });
+
+test('the long-form article template follows the blog style guide', () => {
+  const guide = read('docs', 'BLOG_STYLE_GUIDE.md');
+  assert.match(guide, /approaches only/i);
+  assert.match(guide, /What this does not do/);
+  const css = read('public', 'assets', 'blog-article.css');
+  assert.match(css, /--measure: 40rem/);
+  assert.match(css, /\.figure-wide/);
+  // Borrow approaches, not branding: no third-party web fonts or another company's type names.
+  assert.doesNotMatch(css, /@import|@font-face|anthropic/i);
+  const js = read('public', 'assets', 'blog-article.js');
+  assert.match(js, /requestAnimationFrame/);
+});
