@@ -3345,7 +3345,7 @@ function splitUnquoted(text) {
 
 /**
  * True unless the command only mentions a chat endpoint: every part of it runs a program that prints, searches or
- * records text (git commit -m "...", grep, echo), or it only writes a notes file. Quote-aware, and any command or
+ * records text (git commit -m "...", grep, echo). Quote-aware, and any command or
  * process substitution, unknown program or unbalanced quote counts as running, so an unsure case stays checked.
  */
 function chatEndpointInRunningSegment(command) {
@@ -3586,7 +3586,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
     if (isNotesOnlyWrite(written)) return { matched: false };
   }
-  // A command that only mentions a chat endpoint (grep, a commit message, notes) sends nothing.
+  // A command that only mentions a chat endpoint (grep, a commit message) sends nothing.
   // originalCommand is trusted only when it agrees with the command being judged (round 3 review, M1).
   if (gate.id === 'outbound-message-as-user' && toolInput.command && !chatEndpointInRunningSegment(
     toolInput.originalCommand && canonicalizeCommandForGates(toolInput.originalCommand) === toolInput.command ? toolInput.originalCommand : toolInput.command,
