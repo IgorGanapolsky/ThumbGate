@@ -16,6 +16,7 @@
 // Off unless configured (feedback text never leaves the machine by default):
 //   THUMBGATE_CLAIRIC_URL + THUMBGATE_CLAIRIC_TOKEN   ThumbGate's hosted Worker (workers/clairic-extract)
 //   THUMBGATE_CLAIRIC=1 + CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN   your own Workers AI free tier
+//   ~/.thumbgate/clairic.json { "url": "...", "token": "..." }   same as the first, written once (mode 600)
 //
 // CLI: node scripts/clairic-lesson-extract.js [--limit=N] [--json]   (extracts, then runs lesson-to-check)
 
@@ -38,11 +39,24 @@ const FIELDS = {
   destructive: { type: 'boolean', instructions: 'True if the objected action deletes, overwrites, force-pushes, publishes, or spends money.' },
 };
 
+function savedWorkerConfig(env) {
+  const home = env.HOME || env.USERPROFILE;
+  if (!home) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(home, '.thumbgate', 'clairic.json'), 'utf8'));
+    return data && typeof data.url === 'string' && /^https:\/\//.test(data.url) && typeof data.token === 'string' && data.token ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 function clairicConfig(env = process.env) {
   if (env.THUMBGATE_CLAIRIC === '0') return null;
   if (env.THUMBGATE_CLAIRIC_URL && env.THUMBGATE_CLAIRIC_TOKEN) {
     return { mode: 'worker', url: `${String(env.THUMBGATE_CLAIRIC_URL).replace(/\/+$/, '')}/extract`, token: env.THUMBGATE_CLAIRIC_TOKEN };
   }
+  const saved = savedWorkerConfig(env);
+  if (saved) return { mode: 'worker', url: `${saved.url.replace(/\/+$/, '')}/extract`, token: saved.token };
   if (env.THUMBGATE_CLAIRIC === '1' && env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN) {
     const model = env.THUMBGATE_CLAIRIC_MODEL || DEFAULT_MODEL;
     return {

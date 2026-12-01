@@ -25,6 +25,13 @@ test('off unless configured, and THUMBGATE_CLAIRIC=0 wins', () => {
   assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC: '1', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_TOKEN: 't' }).url,
     'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/cloudflare/clairic-flash');
   assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC_URL: 'https://x.dev/', THUMBGATE_CLAIRIC_TOKEN: 'k' }).url, 'https://x.dev/extract');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-clairic-cfg-'));
+  try {
+    fs.mkdirSync(path.join(home, '.thumbgate'));
+    fs.writeFileSync(path.join(home, '.thumbgate', 'clairic.json'), JSON.stringify({ url: 'https://w.dev', token: 'k' }));
+    assert.equal(cx.clairicConfig({ HOME: home }).url, 'https://w.dev/extract');
+    assert.equal(cx.clairicConfig({ HOME: home, THUMBGATE_CLAIRIC: '0' }), null);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
   assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC: '0', THUMBGATE_CLAIRIC_URL: 'https://x.dev', THUMBGATE_CLAIRIC_TOKEN: 'k' }), null);
 });
 
