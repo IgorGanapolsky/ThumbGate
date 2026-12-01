@@ -320,7 +320,8 @@ const path = require('node:path');
 // 756 -> 757 (2026-12-01): scripts/secret-allow.js, per-line secret-scan false-positive allow.
 // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI (9-bar proof that ThumbGate prevents repeat mistakes).
 // 758 -> 761 (2026-12-01): scripts/lesson-to-check.js, warn-budget.js and feedback-store-registry.js: the proof-scorecard loop (backtested lesson checks, warn budget, all-projects counter).
-const BASELINE_FILE_COUNT = 761;
+// 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples.
+const BASELINE_FILE_COUNT = 762;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
