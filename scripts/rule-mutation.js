@@ -36,18 +36,20 @@ function learnedCommand(gate) {
 
 // Shell text plus the text inside `bash -c "..."`, `sh -c '...'` and `eval "..."`, one level deep.
 function unwrapShell(command) {
-  const text = String(command || '').slice(0, 64 * 1024);
+  const text = String(command || '');
   const out = [text];
   // The flag word must contain c (sh -c, bash -lc); checked in code so the regex has no nested quantifier.
   const re = /\b(?:(?:ba|z|da|k)?sh\s+(-[a-z]+)|eval)\s+(["'])/g;
+  const unclosed = new Set(); // a quote type with no closing mark left: later bodies can't close either
   let m;
   while ((m = re.exec(text))) {
     if (m[1] && !m[1].includes('c')) continue;
     const quote = m[2];
+    if (unclosed.has(quote)) continue;
     const start = re.lastIndex;
     let j = start;
     while (j < text.length && text[j] !== quote) j += text[j] === '\\' ? 2 : 1;
-    if (j >= text.length) continue;
+    if (j >= text.length) { unclosed.add(quote); continue; }
     out.push(text.slice(start, j).replace(/\\(["\\$`])/g, '$1'));
     re.lastIndex = j + 1;
   }

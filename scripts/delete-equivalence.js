@@ -31,14 +31,13 @@ function normalizePath(raw) {
   return value;
 }
 
-// Commands and scripts longer than this are cut before parsing, so a huge input cannot slow the hook.
-const MAX_SCAN_CHARS = 64 * 1024;
+// Inputs are never truncated: an unread suffix would let a delete slip past a learned gate (fail open).
 const LINE_BREAK = /[\n\r\u2028\u2029]/;
 
 // Splits shell text into words: "double quoted" (escapes kept), 'single quoted', or a run of non-space.
 // Same words as the old regex /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g, in one linear pass (no ReDoS).
 function shellWords(text) {
-  const s = String(text || '').slice(0, MAX_SCAN_CHARS);
+  const s = String(text || '');
   const n = s.length;
   const words = [];
   let i = 0;
@@ -95,7 +94,7 @@ function shellDeleteTargets(command) {
 }
 
 function pythonDeleteTargets(text) {
-  const source = String(text || '').slice(0, MAX_SCAN_CHARS);
+  const source = String(text || '');
   const targets = [];
   const take = (re, group) => {
     re.lastIndex = 0;
