@@ -413,6 +413,19 @@ const oauthStore = mcpOauth.createStore({
 const pendingOauthAuthorizeRequests = new Map();
 const OAUTH_AUTHORIZE_REQUEST_TTL_MS = 10 * 60 * 1000;
 const resendMailer = require('../../scripts/mailer/resend-mailer');
+const { syncSignupToSendPulse } = require('../../scripts/mailer/sendpulse-sync');
+
+// Best-effort: add a signup to the SendPulse list that runs the onboarding
+// and upgrade sequence. No-op unless SENDPULSE_* env vars are set.
+function queueSendPulseSync(address, source) {
+  Promise.resolve()
+    .then(() => syncSignupToSendPulse({
+      email: address,
+      source,
+      isBlocked: resendMailer.isBlockedSignupWelcomeRecipient,
+    }))
+    .catch(() => { /* best-effort list sync */ });
+}
 const {
   fingerprintProKey,
   sendProActivationAlert,
@@ -6942,6 +6955,7 @@ async function completeSsoSessionAndRedirect(res, { provider, email, ssoName = n
         feedbackDir: getFeedbackPaths().FEEDBACK_DIR,
       }))
       .catch(() => { /* best-effort welcome dispatch */ });
+    queueSendPulseSync(email, `sso_${provider}`);
   }
   const setCookie = serializeCookie(PAID_AUTH_COOKIE_NAME, sessionToken, {
     maxAge: PAID_AUTH_SESSION_TTL_SECONDS,
@@ -8353,6 +8367,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               .catch((err) => {
                 console.warn('[newsletter] welcome email threw:', email, err?.message);
               });
+            queueSendPulseSync(email, attribution.source || 'newsletter');
           }
           const journeyState = resolveJourneyState(req, parsed);
           appendBestEffortTelemetry(getFeedbackPaths().FEEDBACK_DIR, {
@@ -11096,6 +11111,8 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         } catch (err) {
           mailerResult = { sent: false, reason: `mailer_error:${err.message || 'unknown'}` };
         }
+
+        queueSendPulseSync(rawEmail, source || 'npm_postinstall');
 
         sendJson(res, 200, {
           ok: true,
