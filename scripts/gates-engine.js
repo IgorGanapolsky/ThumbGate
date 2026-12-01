@@ -344,14 +344,39 @@ function isStrictEnforcement(env = process.env) {
 }
 
 // True when a result is stronger than a warning already found for the same call, so it replaces that warning: a deny
-// that stays a deny after the warn-by-default posture (strict mode, a default or opted-in hard block, a proven lesson),
-// or an approval prompt under strict mode with approval gates on. Anything the posture would turn into a warning
-// anyway is not stronger, so the first warning (and its gate id) stands.
+// or approve that applyEnforcementPosture would leave blocking. It mirrors that function's branches without its side
+// effects (stats, owner-override lookups aside): default hard blocks; in simulation or batch mode only an approve;
+// in strict/live mode anything not under an owner override; the strict knowledge-conflict opt-in. An approve with
+// approval gates off is only a warning. Anything posture would turn into a warning is not stronger.
 function outranksWarn(result, env = process.env) {
-  if (!result) return false;
-  if (result.decision === 'deny') return isStrictEnforcement(env) || isDefaultHardBlock(result);
-  if (result.decision === 'approve') return isStrictEnforcement(env) && env.THUMBGATE_APPROVAL_GATES !== '0';
-  return false;
+  if (!result || (result.decision !== 'deny' && result.decision !== 'approve')) return false;
+  if (result.decision === 'approve' && env.THUMBGATE_APPROVAL_GATES === '0') return false;
+  if (isDefaultHardBlock(result)) return true;
+  const mode = resolveGovernanceMode(env);
+  if (mode === 'simulation' || mode === 'batch') return result.decision === 'approve';
+  if (mode === 'live' || env.THUMBGATE_STRICT_ENFORCEMENT === '1') return !overriddenByOwner(result.gate);
+  return env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' && result.gate === 'knowledge-conflict-gate';
+}
+
+// After a warning has been found, a later gate or check that is not stronger still counts: its stat, its would-have-
+// blocked fire and its audit row are recorded exactly as if it had decided, and its message is added to the warning,
+// so one early warning never hides the evidence or the advice of the checks after it.
+const MAX_ALSO_FLAGGED_MESSAGES = 5;
+function addAlsoFlagged(pending, gateId, message) {
+  pending.alsoFlagged = [...(pending.alsoFlagged || []), gateId];
+  if (pending.alsoFlagged.length <= MAX_ALSO_FLAGGED_MESSAGES) {
+    pending.message = `${pending.message}\n\nAlso flagged [GATE:${gateId}]: ${message}`;
+  } else if (pending.alsoFlagged.length === MAX_ALSO_FLAGGED_MESSAGES + 1) {
+    pending.message = `${pending.message}\n\n(More checks also flagged this call; see the audit log.)`;
+  }
+  return pending;
+}
+function recordAlsoFlaggedGate(pending, gate, message, context) {
+  const decision = gate.action === 'block' ? 'deny' : gate.action;
+  recordStat(gate.id, gate.action, gate, context);
+  if (decision === 'deny') recordWarnOnlyFire(gate.id);
+  recordAuditEvent({ ...context, decision, gateId: gate.id, message, severity: gate.severity, source: 'gates-engine', alsoFlagged: true });
+  return addAlsoFlagged(pending, gate.id, message);
 }
 
 // True when a deny from this gate refuses the call: strict mode, the default list, or THUMBGATE_HARD_BLOCK_GATES.
@@ -4037,21 +4062,31 @@ function settingsEditKeepsGuard(toolName, toolInput = {}) {
 const ADDABLE_GATE_ACTIONS = new Set(['warn']);
 const LOOSENING_GATE_KEY_RE = /allow|bypass|exempt|skip|unless|override|disable|ignore|except/i;
 const NEW_GATE_FILE_KEYS = new Set(['version', 'gates']);
+// Ids that auto-promotion and lesson checks generate (auto-promote-gates.js, lesson-to-check.js); a hand-added check
+// must never share stats, overrides or verdicts with one of them.
+const GENERATED_GATE_ID_RE = /^(?:auto|lesson)-/;
 const MAX_ADDED_PATTERN_LENGTH = 400;
 // A group with a quantifier inside it that is itself repeated, like (a+)+ or (\w*)*: the classic catastrophic shape.
 const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)[+*{]/;
-function addedGatePatternIsNarrow(pattern) {
+// Everyday calls an added check must not match: if it does, it is too broad to be a targeted check.
+const EVERYDAY_CALL_SAMPLES = ['', ' ', 'Bash', 'Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'WebFetch', 'Task',
+  'ls', 'ls -la', 'pwd', 'cd src', 'echo hi', 'cat README.md', 'git status', 'git diff', 'git log --oneline',
+  'npm test', 'npm install', 'node index.js', 'src/index.js', '/home/user/project/src/app.ts', 'a', 'x', '1', '.', '/'];
+function addedGateIsTargeted(gate) {
+  const { pattern, toolNames } = gate;
+  if (!Array.isArray(toolNames) || !toolNames.length || !toolNames.every((t) => typeof t === 'string' && t)) return false;
   if (typeof pattern !== 'string' || !pattern.trim() || pattern.length > MAX_ADDED_PATTERN_LENGTH) return false;
   if (NESTED_QUANTIFIER_RE.test(pattern)) return false;
   let regex;
   try { regex = compileGatePattern({ id: 'additive-check', pattern }); } catch { return false; }
-  // A pattern that matches nothing at all matches every call.
-  return !regex.test('') && !regex.test(' ');
+  return !EVERYDAY_CALL_SAMPLES.some((sample) => regex.test(sample));
 }
 function gateIdsInUse(gatesDir) {
   const ids = new Set([...DEFAULT_HARD_BLOCK_GATE_IDS, ...DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS,
     ...UNCONDITIONAL_HARD_FLOOR_GATE_IDS, ...CATASTROPHIC_DECLARATIVE_GATE_IDS, ...SELF_PROTECT_HARD_FLOOR_GATE_IDS]);
-  for (const dir of [gatesDir, path.join(gatesDir, 'profiles')]) {
+  // The edited repo's gate files and ThumbGate's packaged ones (read only; no loader side effects).
+  const packaged = path.join(__dirname, '..', 'config', 'gates');
+  for (const dir of [gatesDir, path.join(gatesDir, 'profiles'), packaged, path.join(packaged, 'profiles')]) {
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')); } catch { continue; }
     for (const name of names) {
@@ -4061,7 +4096,6 @@ function gateIdsInUse(gatesDir) {
       } catch { /* unreadable sibling: its ids cannot be reused by accident either way */ }
     }
   }
-  try { for (const g of loadGatesConfig().gates || []) if (g && g.id) ids.add(g.id); } catch { /* best effort */ }
   return ids;
 }
 function gateConfigEditOnlyAddsChecks(toolName, toolInput = {}) {
@@ -4103,8 +4137,9 @@ function gateConfigEditOnlyAddsChecks(toolName, toolInput = {}) {
     for (const g of beforeGates) if (g && g.id) taken.add(g.id);
     return after.gates.slice(beforeGates.length).every((gate) => gate && typeof gate === 'object' && !Array.isArray(gate)
       && typeof gate.id === 'string' && gate.id && !taken.has(gate.id) && (taken.add(gate.id), true)
+      && !GENERATED_GATE_ID_RE.test(gate.id)
       && ADDABLE_GATE_ACTIONS.has(gate.action)
-      && addedGatePatternIsNarrow(gate.pattern)
+      && addedGateIsTargeted(gate)
       && !Object.keys(gate).some((key) => LOOSENING_GATE_KEY_RE.test(key)));
   } catch {
     return false; // unreadable or invalid JSON: keep the guard
@@ -4709,9 +4744,6 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
-    // After a warning, a later gate decides only when its result is stronger than that warning (outranksWarn). A
-    // block or approval the warn-by-default posture would turn into a warning anyway leaves the first warning in place.
-    if (pendingWarn && !outranksWarn({ decision: gate.action === 'block' ? 'deny' : gate.action, gate: gate.id })) continue;
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
       recordWarnOnlyFire(gate.id);
       recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
@@ -4741,6 +4773,17 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     // Check unless condition
     if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
       continue;
+    }
+
+    // After a warning, a later gate decides only when its result is stronger (outranksWarn). Any other later match
+    // (warn, demotable block or approve) is recorded and added to the warning instead (recordAlsoFlaggedGate); a
+    // log gate runs as usual below.
+    if (pendingWarn && gate.action !== 'log') {
+      const laterDecision = gate.action === 'block' || (gate.action === 'approve' && isAutonomousRun()) ? 'deny' : gate.action;
+      if (!outranksWarn({ decision: laterDecision, gate: gate.id })) {
+        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput });
+        continue;
+      }
     }
 
     const message = buildGateMessage(gate, matchDetails);
@@ -4846,8 +4889,9 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       continue;
     }
   }
-  // The checks after the gate list still run after a warning: one decides only when it is stronger (outranksWarn).
-  const decides = (result) => !pendingWarn || outranksWarn(result);
+  // The checks after the gate list still run after a warning and record as usual. One that is stronger
+  // (outranksWarn) replaces the warning; any other is added to it.
+  const settle = (result) => (!pendingWarn || outranksWarn(result) ? result : addAlsoFlagged(pendingWarn, result.gate, result.message));
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
   const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
@@ -4855,7 +4899,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
   const memoryGuard = evaluateMemoryGuard(toolName, toolInput, execution);
-  if (memoryGuard && decides(memoryGuard)) {
+  if (memoryGuard) {
     const enrichedMemoryGuard = enrichResultWithSentinel(memoryGuard, sentinelReport);
     recordStat(enrichedMemoryGuard.gate, 'block', null, { ...execution, toolName, toolInput });
     recordMemoryGuardDecision(sentinelDecision, enrichedMemoryGuard, execution);
@@ -4869,11 +4913,10 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       source: 'gates-engine',
     });
     auditToFeedback(auditRecord, execution);
-    return enrichedMemoryGuard;
+    return settle(enrichedMemoryGuard);
   }
 
-  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)
-    && decides(buildSentinelGateResult(sentinelReport))) {
+  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)) {
     const sentinelResult = buildSentinelGateResult(sentinelReport);
     recordStat(sentinelResult.gate, sentinelResult.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
     recordSentinelBlockDecision(sentinelDecision, sentinelResult, execution);
@@ -4887,11 +4930,11 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       source: 'workflow-sentinel',
     });
     auditToFeedback(auditRecord, execution);
-    return sentinelResult;
+    return settle(sentinelResult);
   }
 
   const brokerReceiptResultAsync = evaluateBrokerReceiptGate(toolName, toolInput);
-  if (brokerReceiptResultAsync && brokerReceiptResultAsync.decision === 'deny' && decides(brokerReceiptResultAsync)) {
+  if (brokerReceiptResultAsync && brokerReceiptResultAsync.decision === 'deny') {
     recordStat(brokerReceiptResultAsync.gate, 'block', null, { ...execution, toolName, toolInput });
     const auditRecord = recordAuditEvent({ ...execution,
       toolName,
@@ -4903,7 +4946,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       source: 'broker-execution-receipts',
     });
     auditToFeedback(auditRecord, execution);
-    return brokerReceiptResultAsync;
+    return settle(brokerReceiptResultAsync);
   }
 
   if (pendingWarn) return pendingWarn;
@@ -5078,9 +5121,6 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
-    // After a warning, a later gate decides only when its result is stronger than that warning (outranksWarn). A
-    // block or approval the warn-by-default posture would turn into a warning anyway leaves the first warning in place.
-    if (pendingWarn && !outranksWarn({ decision: gate.action === 'block' ? 'deny' : gate.action, gate: gate.id })) continue;
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
       recordWarnOnlyFire(gate.id);
       recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
@@ -5090,6 +5130,17 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     // Check unless condition
     if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
       continue;
+    }
+
+    // After a warning, a later gate decides only when its result is stronger (outranksWarn). Any other later match
+    // (warn, demotable block or approve) is recorded and added to the warning instead (recordAlsoFlaggedGate); a
+    // log gate runs as usual below.
+    if (pendingWarn && gate.action !== 'log') {
+      const laterDecision = gate.action === 'block' || (gate.action === 'approve' && isAutonomousRun()) ? 'deny' : gate.action;
+      if (!outranksWarn({ decision: laterDecision, gate: gate.id })) {
+        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput });
+        continue;
+      }
     }
 
     const message = buildGateMessage(gate, matchDetails);
@@ -5192,8 +5243,9 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
   }
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return pendingWarn;
-  // The checks after the gate list still run after a warning: one decides only when it is stronger (outranksWarn).
-  const decides = (result) => !pendingWarn || outranksWarn(result);
+  // The checks after the gate list still run after a warning and record as usual. One that is stronger
+  // (outranksWarn) replaces the warning; any other is added to it.
+  const settle = (result) => (!pendingWarn || outranksWarn(result) ? result : addAlsoFlagged(pendingWarn, result.gate, result.message));
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
   const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
@@ -5201,7 +5253,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
   const memoryGuard = evaluateMemoryGuard(toolName, toolInput, execution);
-  if (memoryGuard && decides(memoryGuard)) {
+  if (memoryGuard) {
     const enrichedMemoryGuard = enrichResultWithSentinel(memoryGuard, sentinelReport);
     recordStat(enrichedMemoryGuard.gate, 'block', null, { ...execution, toolName, toolInput });
     recordMemoryGuardDecision(sentinelDecision, enrichedMemoryGuard, execution);
@@ -5215,11 +5267,10 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       source: 'gates-engine',
     });
     auditToFeedback(auditRecord, execution);
-    return enrichedMemoryGuard;
+    return settle(enrichedMemoryGuard);
   }
 
-  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)
-    && decides(buildSentinelGateResult(sentinelReport))) {
+  if (sentinelReport && sentinelReport.decision !== 'allow' && !isQuietSentinelWarn(sentinelReport)) {
     const sentinelResult = buildSentinelGateResult(sentinelReport);
     recordStat(sentinelResult.gate, sentinelResult.decision === 'deny' ? 'block' : 'warn', null, { ...execution, toolName, toolInput });
     recordSentinelBlockDecision(sentinelDecision, sentinelResult, execution);
@@ -5233,13 +5284,13 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       source: 'workflow-sentinel',
     });
     auditToFeedback(auditRecord, execution);
-    return sentinelResult;
+    return settle(sentinelResult);
   }
 
   // Broker-signed execution receipts: verify attached proof; optionally require
   // for high-risk provider side effects (THUMBGATE_BROKER_RECEIPT_MODE=enforce).
   const brokerReceiptResult = evaluateBrokerReceiptGate(toolName, toolInput);
-  if (brokerReceiptResult && brokerReceiptResult.decision === 'deny' && decides(brokerReceiptResult)) {
+  if (brokerReceiptResult && brokerReceiptResult.decision === 'deny') {
     recordStat(brokerReceiptResult.gate, 'block', null, { ...execution, toolName, toolInput });
     const auditRecord = recordAuditEvent({ ...execution,
       toolName,
@@ -5251,7 +5302,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       source: 'broker-execution-receipts',
     });
     auditToFeedback(auditRecord, execution);
-    return brokerReceiptResult;
+    return settle(brokerReceiptResult);
   }
 
   if (pendingWarn) return pendingWarn;
@@ -7001,30 +7052,38 @@ async function evaluateGatesAsync(toolName, toolInput, configPath, options = {})
   const oneshot = applyOneShotPretool(toolName, toolInput);
   if (oneshot) return oneshot;
   const direct = await evaluateGatesAsyncInner(toolName, toolInput, configPath, options);
-  // A warning does not end evaluation: the brand-standards hook and the canonical-form pass still run, and a result
-  // stronger than the warning (outranksWarn) replaces it.
   if (direct && direct.decision !== 'warn') return direct;
+  // After a warning the brand-standards hook still runs: a stronger result replaces the warning, any other is added.
   const brandStandards = applyBrandStandardsHook(toolName, toolInput);
-  if (brandStandards && (!direct || outranksWarn(brandStandards))) return brandStandards;
+  if (brandStandards) {
+    if (!direct || outranksWarn(brandStandards)) return brandStandards;
+    if (brandStandards.gate && brandStandards.message) addAlsoFlagged(direct, brandStandards.gate, brandStandards.message);
+  }
+  // The canonical-form pass runs only when nothing matched (as before), so no stat is recorded twice. Gate patterns
+  // already match the canonical form of a command (gateMatchCandidates), and the hard floor unwraps wrappers.
+  if (direct) return direct;
   const retry = canonicalRetryInput(toolName, toolInput);
-  if (!retry) return direct;
-  const second = await evaluateGatesAsyncInner(toolName, retry, configPath, options);
-  return direct && !outranksWarn(second) ? direct : second;
+  if (!retry) return null;
+  return evaluateGatesAsyncInner(toolName, retry, configPath, options);
 }
 
 function evaluateGates(toolName, toolInput, configPath, options = {}) {
   const oneshot = applyOneShotPretool(toolName, toolInput);
   if (oneshot) return oneshot;
   const direct = evaluateGatesInner(toolName, toolInput, configPath, options);
-  // A warning does not end evaluation: the brand-standards hook and the canonical-form pass still run, and a result
-  // stronger than the warning (outranksWarn) replaces it.
   if (direct && direct.decision !== 'warn') return direct;
+  // After a warning the brand-standards hook still runs: a stronger result replaces the warning, any other is added.
   const brandStandards = applyBrandStandardsHook(toolName, toolInput);
-  if (brandStandards && (!direct || outranksWarn(brandStandards))) return brandStandards;
+  if (brandStandards) {
+    if (!direct || outranksWarn(brandStandards)) return brandStandards;
+    if (brandStandards.gate && brandStandards.message) addAlsoFlagged(direct, brandStandards.gate, brandStandards.message);
+  }
+  // The canonical-form pass runs only when nothing matched (as before), so no stat is recorded twice. Gate patterns
+  // already match the canonical form of a command (gateMatchCandidates), and the hard floor unwraps wrappers.
+  if (direct) return direct;
   const retry = canonicalRetryInput(toolName, toolInput);
-  if (!retry) return direct;
-  const second = evaluateGatesInner(toolName, retry, configPath, options);
-  return direct && !outranksWarn(second) ? direct : second;
+  if (!retry) return null;
+  return evaluateGatesInner(toolName, retry, configPath, options);
 }
 
 // ---------------------------------------------------------------------------

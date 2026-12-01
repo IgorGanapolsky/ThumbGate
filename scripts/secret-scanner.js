@@ -28,7 +28,7 @@ const SECRET_PATTERNS = [
 ];
 
 const SECRET_FILE_PATTERNS = [
-  { id: 'env_file', label: 'environment file', regex: /(^|\/)\.env(?!\.(?:example|sample|template|dist|defaults|tpl)$)(?:\.[^/]+)?$/i },
+  { id: 'env_file', label: 'environment file', regex: /(^|\/)\.env(?:\.[^/]+)?$/i },
   { id: 'netrc_file', label: 'netrc credentials file', regex: /(^|\/)\.netrc$/i },
   { id: 'npmrc_file', label: 'npm credentials file', regex: /(^|\/)\.npmrc$/i },
   { id: 'pypirc_file', label: 'Python package credentials file', regex: /(^|\/)\.pypirc$/i },
@@ -354,9 +354,23 @@ function heuristicScanText(text, source = 'text') {
   };
 }
 
-function classifySecretPath(filePath) {
+// Committed env templates (.env.example and friends) hold placeholders. They are exempt only for a local read
+// (classifySecretPath(path, { allowTemplateEnv: true })), never for an upload, pipe or transfer, and never
+// when the template is a symlink (it could point at the real .env).
+const TEMPLATE_ENV_FILE_RE = /(^|\/)\.env\.(?:example|sample|template|dist|defaults|tpl)$/i;
+function isPlainTemplateEnvFile(filePath) {
+  if (!TEMPLATE_ENV_FILE_RE.test(filePath)) return false;
+  try {
+    return !fs.lstatSync(filePath).isSymbolicLink();
+  } catch {
+    return true; // a missing template has nothing to read
+  }
+}
+
+function classifySecretPath(filePath, options = {}) {
   const normalized = String(filePath || '').trim();
   if (!normalized) return null;
+  if (options.allowTemplateEnv && isPlainTemplateEnvFile(normalized)) return null;
   // Public keys are not secret material (id_ed25519.pub, id_rsa.pub, …).
   if (/\.pub$/i.test(normalized)) return null;
   for (const pattern of SECRET_FILE_PATTERNS) {
@@ -403,7 +417,7 @@ function scanText(text, options = {}) {
 }
 
 function scanFile(filePath, options = {}) {
-  const pathFinding = options.includePathFinding === false ? null : classifySecretPath(filePath);
+  const pathFinding = options.includePathFinding === false ? null : classifySecretPath(filePath, { allowTemplateEnv: options.allowTemplateEnv === true });
   const provider = resolveProvider(options.provider);
   const findings = [];
   if (pathFinding) findings.push(pathFinding);
@@ -727,9 +741,9 @@ function scanCommandReadFiles(command, cwd, provider) {
   for (const token of tokens.slice(1)) {
     if (!looksLikePath(token)) continue;
     const resolved = resolvePathToken(token, cwd);
-    const fileScan = scanFile(resolved, { provider });
-    if (!fileScan.detected) continue;
     const local = commandStaysLocal(command);
+    const fileScan = scanFile(resolved, { provider, allowTemplateEnv: local });
+    if (!fileScan.detected) continue;
     findings.push(...fileScan.findings.map((finding) => {
       const tagged = { ...finding, source: 'command_file' };
       return local ? markLocalReadHeuristic(tagged) : tagged;
@@ -1283,7 +1297,7 @@ function detectArchivePipeExfil(command, cwd) {
 // (a credential file or a secret-named variable, not any os.environ/process.env read), and a call to a
 // non-local host. Local scripts, localhost calls and plain environment reads pass.
 const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
-const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?!\.(?:example|sample|template|dist|defaults|tpl)(?=['"\s)]|$))(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
+const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 
@@ -1370,7 +1384,7 @@ function getToolInputContent(toolInput) {
 function scanHookPaths(state, toolName, toolInput, cwd) {
   if (EDIT_LIKE_TOOLS.has(toolName)) return;
   for (const filePath of getToolInputPaths(toolInput, cwd)) {
-    const result = scanFile(filePath, { provider: state.provider });
+    const result = scanFile(filePath, { provider: state.provider, allowTemplateEnv: READ_ONLY_FILE_TOOLS.has(toolName) });
     if (!result.detected) continue;
     state.provider = result.provider;
     state.fileHashes.push(result.fileHash);
