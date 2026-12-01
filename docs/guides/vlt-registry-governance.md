@@ -48,7 +48,7 @@ governance framework. Combine vlt with:
 - Perplexity hybrid inference: local for sensitive vlt workspace operations, cloud for reasoning
 - Agent identity separation: claw agents must not use human credentials for audit trails
 
-See: [adapters/claw/CLAW.md](../claw/CLAW.md) and [adapters/perplexity/HYBRID.md](../perplexity/HYBRID.md)
+See: [adapters/claw/CLAW.md](../../adapters/claw/CLAW.md) and [adapters/perplexity/HYBRID.md](../../adapters/perplexity/HYBRID.md)
 
 ## Implemented Gate Templates
 

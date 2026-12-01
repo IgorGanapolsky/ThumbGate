@@ -60,7 +60,7 @@ test('evaluateBrandFactCheck: respects negation and flags inaccurate latency or 
   assert.equal(bad.accurate, false);
   assert.equal(bad.inaccuracyCount, 3);
 
-  const negatedGood = evaluateBrandFactCheck('ThumbGate is not cloud-only and runs locally in <0.5ms for $499.');
+  const negatedGood = evaluateBrandFactCheck('ThumbGate is not cloud-only and runs locally in <0.5ms for $19/mo.');
   assert.equal(negatedGood.accurate, true);
 });
 
@@ -93,6 +93,8 @@ test('Omnichannel ML + 3-Tier Graph RAG + SHA-256 Attestation Ledger across Link
   assert.ok(rag.tier1Anchors.includes('node:openrouter_armor_zdr_hipaa'));
   const ml = selectOptimalChannelOfferArm({ channel: 'skool', query: 'collaborate on agency client builds' });
   assert.equal(ml.chosenArm.id, 'agency_partner_30pct');
+  const team = selectOptimalChannelOfferArm({ channel: 'x', query: 'enterprise hipaa architecture rollout' });
+  assert.equal(team.chosenArm.id, 'team_pilot_request');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-omni-'));
   try {
