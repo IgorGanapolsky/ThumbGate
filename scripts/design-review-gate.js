@@ -364,7 +364,7 @@ function evaluate({ files = [], body = '', read, policy, revisions = null, readB
 /* ------------------------------ git + CLI ------------------------------ */
 
 function git(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 function resolveBase(base, head, cwd) {
@@ -516,7 +516,7 @@ function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (cmd === 'verify') {
-    const result = verifyDoc(args[0], { read: fsReader(root), policy, revisionHashes: revisionHashesAt('HEAD', root) });
+    const result = verifyDoc(args[0], { read: fsReader(root), policy, revisionHashes: revisionHashesAt('HEAD', root)(args[0]) });
     if (result.problems.length) {
       console.error(`- ${result.problems.join('\n- ')}`);
       return 1;

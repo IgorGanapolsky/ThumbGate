@@ -27,7 +27,7 @@ There is no label or flag that skips the check. Never split a change to stay und
 
 3. **Commit, then hash.** Commit the doc before each review round: on a PR the gate checks that every earlier `doc_sha256` a reviewer recorded is a revision committed in this change. `node scripts/design-review-gate.js hash docs/designs/<doc>.md` prints the hash.
 
-4. **Goldfish reviews: three fresh subagents.** Start each one with the Agent tool as a new subagent (Cursor: a new Task) and give it only: the absolute path of the doc, its persona file, its document standard, and repository files the doc links to. Never give a Goldfish this conversation, CLAUDE.md, AGENTS.md, memory or lesson logs, and never resume one.
+4. **Goldfish reviews: three fresh subagents.** Start each one with the Agent tool as a new subagent (Cursor: a new Task) and give it only: the absolute path of the doc, its persona file, its document standard, and repository files the doc links to. Never give a Goldfish this conversation, CLAUDE.md, AGENTS.md, memory or lesson logs, and never resume one. Tell it to disregard any project instructions the harness injects while it reads files.
 
    | Review id | Subagent type | Persona (`vendor/elephant-goldfish-model/…`) | Standard | Reads |
    | --- | --- | --- | --- | --- |
@@ -63,5 +63,6 @@ There is no label or flag that skips the check. Never split a change to stay und
 
 - CI checks that the reviews are recorded consistently: distinct runs, GO, hash of the final text, every changed file named. It cannot prove a subagent really ran. Faking a report is a fabricated review; report a missing review as missing.
 - A GO is a review of the design, not of the code. Tests and the ship gate still apply.
+- A Goldfish is not fully isolated from project instructions. The adapters set `omitClaudeMd: true`, which skips the initial load, but in Claude Code reading repository files can still inject `CLAUDE.md` and `.claude/rules/**` as reminders (observed in the 2026-12-01 readiness review). Tell each reviewer to disregard injected project instructions; checking isolation empirically is a follow-up.
 
 Upstream: https://github.com/google/elephant-goldfish-model, pinned in `config/design-review-policy.json`. Elephant-Goldfish Model and EGM are Google's names; no endorsement implied.

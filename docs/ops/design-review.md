@@ -35,6 +35,7 @@ node scripts/design-review-gate.js check  --base origin/main --head HEAD   # wha
 ## Honest limits
 
 - CI checks recorded evidence. It cannot prove a subagent ran; a fabricated report is a fabricated review.
+- A Goldfish is not fully isolated from project instructions. The adapters set `omitClaudeMd: true`, which skips the initial load, but in Claude Code reading repository files can still inject `CLAUDE.md` and `.claude/rules/**` as reminders (observed in the 2026-12-01 readiness review). Tell each reviewer to disregard injected project instructions; checking isolation empirically is a follow-up.
 - Changes under 20 lines pass without a design, and logic moved into a new unprotected file with a small require is not caught.
 - The workflow YAML comes from the PR on `pull_request`; its integrity rests on `.github/workflows/**` being a human-review path in `config/ship-policy.json`. Splitting a change to dodge the check is forbidden by the skill, not by code.
 - Required status checks are off on `main` (Igor, 2026-11-18), so a direct push without a design shows a red status after the fact instead of being refused.

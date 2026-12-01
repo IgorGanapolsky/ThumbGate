@@ -471,6 +471,9 @@ test('CLI check on a push (no PR body) links docs from the range and refuses an 
   sh('add', '.');
   sh('commit', '-q', '-m', 'another change with only a draft doc');
   assert.equal(run(base2), 1);
+  // The verify CLI checks a stamped doc in a git checkout without crashing.
+  const out = execFileSync(process.execPath, [GATE, 'verify', DOC, '--root', dir], { encoding: 'utf8' });
+  assert.match(out, /GO, doc_sha256/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

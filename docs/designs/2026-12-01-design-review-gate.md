@@ -358,3 +358,17 @@ The gate requires each protected file this change edits to be named here by exac
 3. Locally, `PR_BODY='' node scripts/design-review-gate.js check --base origin/main --head HEAD` fails and the same with the `Design-Doc:` line passes.
 4. On the PR, `design-review` runs the PR's copy (bootstrap notice): red while the body lacks the link, green after the body is edited (the `edited` event re-runs it).
 5. After merge, the push run on `main` passes because the merged range adds this doc.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 29566b591fc5ddb13da55c0ada4cabb704182f10c19f14c33a5fedc680702c14
+author_run: session_01XTbxEaDoN1o2Dd8sWpo3Mf
+stamped_at: 2026-12-01T19:21:10Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-01-design-review-gate/comprehension.md
+report_sha256 comprehension: 79ca90b3284609a23b2cc749baf2720bf092fb0799fe5c46a9bf0c876fa53d51
+review adversarial: docs/designs/reviews/2026-12-01-design-review-gate/adversarial.md
+report_sha256 adversarial: 4f8ae9573a01f5a4848f42f51ea9bfef7bbf19bb34d0309bc3626a3632fdb61e
+review readiness: docs/designs/reviews/2026-12-01-design-review-gate/readiness.md
+report_sha256 readiness: 0fa6301748784696abbdc3d66005c19a2ae6d982e445c8e9b34a43cdf974fd42
+-->
