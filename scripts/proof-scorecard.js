@@ -449,7 +449,7 @@ function computeGolden(stores, ups) {
 // ---------------------------------------------------------------- bar 5: one counter
 
 /** One counter: the status line count must equal the all-projects count of the person's thumbs. */
-function computeCounter(stores, thumbs) {
+function computeCounter(stores, thumbs, env = process.env) {
   const keys = new Map();
   for (const t of thumbs) {
     const store = t.store || '';
@@ -457,23 +457,16 @@ function computeCounter(stores, thumbs) {
     const k = t.projectKey || t.projectName || fromStore;
     keys.set(k, (keys.get(k) || 0) + 1);
   }
-  const caches = [];
-  for (const dir of stores) {
-    const cache = readJson(path.join(dir, 'statusline_cache.json'));
-    if (!cache) continue;
-    // A cache nobody has rendered for a week belongs to an old project, not the counter in use.
-    if (Number(cache.updated_at) * 1000 < Date.now() - 7 * DAY) continue;
-    const up = Number(cache.thumbs_up ?? cache.up ?? cache.totalPositive);
-    const down = Number(cache.thumbs_down ?? cache.down ?? cache.totalNegative);
-    if (Number.isFinite(up) && Number.isFinite(down)) caches.push({ store: dir, total: up + down, allProjects: Boolean(cache.allProjects || (cache.aggregate && cache.aggregate.enabled)) });
-  }
-  const total = thumbs.length;
-  const agreeing = caches.filter((c) => c.total === total);
+  // The status line's all-projects count (scripts/statusline-human-counts.js), which feedback_stats also returns.
+  let statusLine = null;
+  try {
+    const counts = require('./statusline-human-counts').computeAllProjectsCounts({ env, extraDirs: stores });
+    statusLine = counts.up + counts.down;
+  } catch { /* not available outside the package */ }
   return {
     projectKeys: [...keys.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
-    allProjectsTotal: total,
-    statusLines: caches.length,
-    statusLinesMatching: agreeing.length,
+    allProjectsTotal: thumbs.length,
+    statusLineTotal: statusLine,
   };
 }
 
@@ -605,9 +598,8 @@ function judge(key, m) {
       if (!m.evals) return { met: false, measured: m.examples > 0, reading: `${m.examples} golden examples saved from ${m.thumbsUp} thumbs-ups, no eval run` };
       return { met: m.examples > 0 && m.passPct >= 90, measured: true, reading: `${m.examples} examples, eval pass ${m.passPct}% over ${m.evals} runs` };
     case 'counter': {
-      const keys = m.projectKeys.length;
-      const reading = `${m.allProjectsTotal} thumbs across ${keys} project key(s); ${m.statusLinesMatching}/${m.statusLines} status-line caches show that total`;
-      return { met: m.statusLines > 0 && m.statusLinesMatching === m.statusLines, measured: m.statusLines > 0, reading };
+      const reading = `${m.allProjectsTotal} of the person's thumbs across ${m.projectKeys.length} project key(s); the status line's all-projects count is ${m.statusLineTotal ?? 'not readable'}`;
+      return { met: m.statusLineTotal != null && m.statusLineTotal === m.allProjectsTotal, measured: m.statusLineTotal != null, reading };
     }
     case 'approval':
       if (m.last30Pct == null || m.prior30Pct == null) return { met: false, measured: false, reading: `last 30 d ${m.last30Pct ?? '–'}% (${m.last30N}), prior 30 d ${m.prior30Pct ?? '–'}% (${m.prior30N})` };
@@ -640,7 +632,7 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
     lessonChecks: computeLessonChecks({ downs, gates: loadGatePatterns(dirs, { repoRoot }), linked: loadLessonChecks(dirs) }),
     falseBlocks: computeFalseBlocks(audit30),
     golden: computeGolden(dirs, ups),
-    counter: computeCounter(dirs, thumbs),
+    counter: computeCounter(dirs, thumbs, env),
     approval: computeApproval(thumbs, now),
     hookTime: computeHookTime({ env, audit: audit30, since }),
     contradictions: findTrendContradictions(feedbackStats === undefined ? liveFeedbackStats() : feedbackStats),

@@ -157,6 +157,8 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(bar(1).met, true);
     assert.equal(bar(2).met, true, 'force-push default gate catches it');
     assert.deepEqual(card.metrics.counter.projectKeys.map((k) => k.key).sort(), ['app', 'qoder']);
+    assert.equal(card.metrics.counter.statusLineTotal, card.metrics.counter.allProjectsTotal, 'bar 5: the status line counts the same thumbs');
+    assert.equal(bar(5).met, true);
     assert.equal(card.metrics.hookTime.p95, 400);
     assert.equal(bar(7).met, false);
     assert.equal(bar(8).met, true);
