@@ -27,8 +27,7 @@ const path = require('node:path');
 const sc = require('./proof-scorecard');
 
 const FILE = 'clairic-extractions.json';
-// Live answers for correct commands scored 0.78-0.98 (2026-12-01). A kept command only warns until its
-// 30-day backtest earns a block, so a looser cut here costs a warning at most.
+// Correct live commands scored 0.78-0.98.
 const MIN_CONFIDENCE = 0.75;
 const MAX_P_NULL = 0.25;
 const MAX_TEXT = 2000;
