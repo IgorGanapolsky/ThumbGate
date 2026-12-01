@@ -389,6 +389,11 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 </table>
 <!-- product-facts:capability-table:end -->
 
+<h2 id="telemetry">What the CLI sends</h2>
+<!-- product-facts:telemetry:start -->
+<p class="hero-note">The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<!-- product-facts:telemetry:end -->
+
 <h2 id="holds">Holds, and how to release or remove a gate</h2>
 <div class="stuck-box" role="note" style="border:2px solid #f59e0b;border-radius:8px;padding:12px 16px;margin:0 0 16px;background:rgba(245,158,11,.10)">
 <p style="margin:0 0 6px"><strong>Stuck? Do this.</strong></p>

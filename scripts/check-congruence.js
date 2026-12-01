@@ -237,7 +237,7 @@ async function main() {
 
   // --- FAQPage schema must exist for rich results ---
   check(
-    landingHtml.includes('"@type": "FAQPage"'),
+    /"@type":\s*"FAQPage"/.test(landingHtml),
     'public/index.html missing FAQPage JSON-LD schema (needed for Google rich results)'
   );
 

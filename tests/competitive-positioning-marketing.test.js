@@ -19,7 +19,7 @@ const regulatedHtml = read('public', 'use-cases', 'regulated-workflows.html');
 const deploymentReadinessHtml = read('public', 'guides', 'ai-deployment-readiness.html');
 
 test('homepage explains the enforcement point without an orchestration essay', () => {
-  assert.match(indexHtml, /What happens under the hood/i);
+  assert.match(indexHtml, /id="how-it-works"/);
   assert.match(indexHtml, /Turn Claude Code corrections into checks before the next command\./i);
   assert.match(indexHtml, /Capture feedback/i);
   assert.match(indexHtml, /Remember locally/i);

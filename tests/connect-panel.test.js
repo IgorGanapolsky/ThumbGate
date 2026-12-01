@@ -97,7 +97,7 @@ test('starter prompts install through the init command and ask for a first block
 });
 
 test('pages mount the panel and the preview, and pricing shows the annual saving from the offer constants', () => {
-  assert.ok(read('public', 'index.html').includes('id="connect-panel"'));
+  assert.ok(read('public', 'index.html').includes('id="preview-app"'), 'the homepage leads with the in-browser tester');
   assert.ok(read('public', 'index.html').includes('/js/connect-panel.js'));
   const pricing = read('public', 'pricing.html');
   assert.ok(pricing.includes('id="connect-panel"'));

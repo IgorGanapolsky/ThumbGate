@@ -36,7 +36,7 @@ test('free-tier limits shown on the site match the code', () => {
   assert.equal(FREE_TIER_MAX_GATES, 3);
   // The capture cap is disclosed, not hidden (honesty pass, 24 Nov 2026).
   for (const html of [HOME_HTML, PRICING_HTML]) {
-    assert.match(html, new RegExp(`${FREE_TIER_LIMITS.capture_feedback.daily} a day[^<]*${FREE_TIER_LIMITS.capture_feedback.lifetime} in total`));
+    assert.match(html, new RegExp(`${FREE_TIER_LIMITS.capture_feedback.daily}(?: thumbs)? a day[^<]*${FREE_TIER_LIMITS.capture_feedback.lifetime} in total`));
   }
   assert.match(HOME_HTML, new RegExp(`Free keeps your first ${FREE_TIER_MAX_GATES}`));
 });

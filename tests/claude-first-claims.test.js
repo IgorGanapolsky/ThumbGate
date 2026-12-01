@@ -41,7 +41,7 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   assert.equal(retried.permissionDecision, 'deny', 'the repo code denies the retry after one thumbs-down');
   assert.match(String(retried.permissionDecisionReason || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action/);
 
-  const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('id="loop"'));
+  const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="try">'));
   assert.ok(hero.includes('[thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`'), 'hero shows the 1.63.0 warning');
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
   assert.match(hero, /# From the next release the retry is denied:\n"permissionDecision":"deny","permissionDecisionReason":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] Auto-promoted repeated executable action/);
@@ -84,11 +84,15 @@ test('catastrophic gates are hard floors in the engine, as the pricing table say
   }
 });
 
-test('adoption numbers are fetched live, never typed into the page', () => {
-  assert.match(index, /<p class="hero-note" id="adoption-line" hidden><\/p>/);
-  assert.match(index, /api\.github\.com\/repos\/IgorGanapolsky\/ThumbGate/);
-  assert.match(index, /api\.npmjs\.org\/downloads\/point\/last-week\/thumbgate/);
-  assert.doesNotMatch(index, /\d[\d,]* (GitHub )?stars/i);
+test('social proof counts people who ran the CLI, never downloads or stars', () => {
+  // Igor's third review (1 Dec 2026): 9.6k weekly downloads were mostly our own releases and CI; about 41 real users.
+  const line = (index.match(/<p class="hero-note" id="adoption-line">([\s\S]*?)<\/p>/) || [])[1] || '';
+  assert.match(line, /41 CLI installs reported in, and 30 of them reached a real gated tool call/);
+  assert.match(line, /href="\/blog\/downloads-are-not-users"/);
+  const blog = fs.readFileSync(path.join(ROOT, 'public', 'blog', 'downloads-are-not-users.html'), 'utf8');
+  assert.match(blog, /41 CLI installs/);
+  assert.match(blog, /30<\/strong> of those 41 hit a real gated tool call/);
+  assert.doesNotMatch(index, /api\.npmjs\.org\/downloads|\d[\d,.]*k? (?:weekly |npm )?downloads|\d[\d,]* (GitHub )?stars/i);
 });
 
 test('the top nav carries no SSO provider badge', () => {
