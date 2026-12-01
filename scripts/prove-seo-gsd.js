@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const seoIndexPolicy = require('./seo-index-policy');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -145,9 +146,16 @@ async function run() {
           '/guides/autoresearch-agent-safety',
           '/guides/govern-claude-for-legal-agents',
           '/guides/claude-code-pretooluse-hook',
+          '/guides/stop-repeated-ai-agent-mistakes',
+          '/guides/local-ai-agent-guardrails',
           '/compare/cycode',
           '/compare/claude-code-hooks-mastery',
         ]) {
+          // Pages pruned from search (config/seo-index-policy.json) must stay out of the sitemap.
+          if (seoIndexPolicy.isNoindexPath(pathname)) {
+            if (sitemap.includes(`<loc>https://app.example.com${pathname}</loc>`)) throw new Error(`Sitemap lists noindex page ${pathname}`);
+            continue;
+          }
           const loc = pathname === '/'
             ? '<loc>https://app.example.com/</loc>'
             : `<loc>https://app.example.com${pathname}</loc>`;

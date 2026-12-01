@@ -47,3 +47,31 @@ test('the sitemap lists no pruned page', async () => {
   }
   assert.match(sitemap, /\/guides\/claude-code-feedback<\/loc>/);
 });
+
+function rawRequest(method, pathAndQuery, host) {
+  const http = require('node:http');
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: handle.port, method, path: pathAndQuery, headers: { host } }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+    });
+    req.on('error', reject);
+    req.end(method === 'POST' ? '{}' : undefined);
+  });
+}
+
+test('www.thumbgate.ai redirects to the bare domain, keeping path and query', async () => {
+  const get = await rawRequest('GET', '/pricing?utm_source=x', 'www.thumbgate.ai');
+  assert.equal(get.status, 301);
+  assert.equal(get.location, 'https://thumbgate.ai/pricing?utm_source=x');
+  const wwwPost = await rawRequest('POST', '/v1/feedback/capture', 'WWW.thumbgate.ai:443');
+  const barePost = await rawRequest('POST', '/v1/feedback/capture', 'thumbgate.ai');
+  assert.ok(wwwPost.status < 300 || wwwPost.status >= 400, `a POST to www is served, not redirected (got ${wwwPost.status})`);
+  assert.equal(wwwPost.status, barePost.status, 'a POST is handled the same on www and the bare host');
+  const doubleSlash = await rawRequest('GET', '//pricing?utm_source=x', 'www.thumbgate.ai');
+  assert.equal(doubleSlash.location, 'https://thumbgate.ai//pricing?utm_source=x');
+  const api = await rawRequest('GET', '/v1/billing/session?sessionId=x', 'www.thumbgate.ai');
+  assert.ok(api.status < 300 || api.status >= 400, `API GETs on www are served, not redirected (got ${api.status})`);
+  const bare = await rawRequest('GET', '/pricing', 'thumbgate.ai');
+  assert.equal(bare.status, 200);
+});

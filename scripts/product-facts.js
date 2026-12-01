@@ -28,6 +28,8 @@ const SURFACES = {
   'public/index.html': ['capability-table-home', 'runtimes-note', 'telemetry-short', 'pro-charge', 'home-faq', 'home-faq-jsonld'],
   'public/pricing.html': ['plans', 'pro-charge'],
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
+  // Static guides are not server templates, so their prices are written in as numbers.
+  'public/guides/thumbgate-questions-answered.html': ['faq-jsonld', 'faq', 'terms', 'capability-table'],
   'README.md': ['facts-md'],
   'public/llm-context.md': ['facts-md'],
   '.well-known/llms.txt': ['facts-txt'],
@@ -153,7 +155,7 @@ function thumbsDownAnswer(facts) {
 }
 
 function faqEntries(facts, c) {
-  const denied = facts.capabilities.filter((r) => r.default === 'Denied' && r.status === 'Shipped').map((r) => toPlain(r.situation));
+  const denied = facts.capabilities.filter((r) => /^Denied\b/.test(r.default) && r.status === 'Shipped').map((r) => toPlain(r.situation));
   const advisory = facts.runtimes.filter((r) => r.level === 'Advisory').map((r) => r.name);
   return [
     {
@@ -163,6 +165,10 @@ function faqEntries(facts, c) {
     {
       q: 'Does a thumbs-down block the command next time?',
       a: thumbsDownAnswer(facts),
+    },
+    {
+      q: 'What only warns?',
+      a: `${facts.capabilities.filter((r) => r.default === 'Warning' && r.status === 'Shipped').map((r) => toPlain(r.situation)).join('; ')}: a Warning by default. ${facts.terms.find((t) => t.id === 'warning').meaning} Strict mode denies these instead.`,
     },
     {
       q: 'What does strict mode change?',
@@ -179,6 +185,10 @@ function faqEntries(facts, c) {
     {
       q: 'What leaves my machine?',
       a: facts.telemetry,
+    },
+    {
+      q: 'Can my team share rules?',
+      a: `Not yet. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}. ${facts.teamOffer}`,
     },
   ];
 }
@@ -411,7 +421,7 @@ function run({ write = false, root = ROOT } = {}) {
     if (text == null) { problems.push(`${rel}: file missing`); continue; }
     const before = text;
     // HTML pages carry the price placeholders the server fills (THUMBGATE_PRO_PRICE_DOLLARS); Markdown carries numbers.
-    const priced = rel.endsWith('.html') ? { ...c, templated: true, monthly: '__PRO_PRICE_DOLLARS__', label: '__PRO_PRICE_LABEL__' } : c;
+    const priced = rel.endsWith('.html') && !rel.startsWith('public/guides/') ? { ...c, templated: true, monthly: '__PRO_PRICE_DOLLARS__', label: '__PRO_PRICE_LABEL__' } : c;
     for (const name of blocks) {
       const next = applyBlock(text, name, renderBlock(name, facts, priced));
       if (next == null) { problems.push(`${rel}: missing ${markers(name).start} ... ${markers(name).end}`); continue; }

@@ -58,7 +58,7 @@
     {
       "id": "push-default-branch",
       "situation": "<code>git push origin main</code> (a push to the default branch)",
-      "default": "Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)",
+      "default": "Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push --reason \"why you need it\"</code>)",
       "strict": "Denied",
       "plan": "Free",
       "status": "Shipped",

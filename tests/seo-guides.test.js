@@ -504,7 +504,8 @@ describe('SEO guide and comparison pages', () => {
 
     assert.ok(topicalPresence.includes('Topical presence'), 'topical presence guide should mention topical presence');
     assert.ok(topicalPresence.includes('Verification evidence'), 'topical presence guide should link proof assets');
-    assert.ok(productionListicle.includes('AEO fuel'), 'production listicle should explain the answer-engine citation angle');
+    assert.ok(productionListicle.includes('a note in memory can only ask the model not to run a command'), 'production listicle should say why a check beats a note');
+    assert.ok(!productionListicle.includes('AEO fuel'), 'production listicle should not show internal SEO notes to readers');
     assert.ok(productionListicle.includes('Parallel branch budgets'), 'production listicle should mention parallel branch budgets');
     assert.ok(productionListicle.includes('Environment inspection requirements'), 'production listicle should mention environment inspection');
     assert.ok(relationalKnowledge.includes('Relational knowledge'), 'relational knowledge guide should mention relational knowledge');

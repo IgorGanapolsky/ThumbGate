@@ -67,3 +67,23 @@ test('the honest comparison page names each alternative, its price and what Thum
   assert.match(html, /from the next npm release, remove it with <code>npx thumbgate uninstall<\/code>/);
   assert.equal(isNoindexPath('/compare/claude-code-correction-tools'), false);
 });
+
+test('Q&A page answers the buyer questions from the product facts, in markup and on the page', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'guides', 'thumbgate-questions-answered.html'), 'utf8');
+  const jsonLd = JSON.parse(page.match(/<script type="application\/ld\+json">\n([\s\S]*?)\n<\/script>/)[1]);
+  const asked = jsonLd.mainEntity.map((q) => q.name);
+  for (const q of ['What does ThumbGate deny on a fresh install?', 'What only warns?', 'Which agents does ThumbGate enforce in?', 'What is free and what does Pro add?', 'What leaves my machine?', 'Can my team share rules?']) {
+    assert.ok(asked.includes(q), `markup asks: ${q}`);
+    assert.ok(page.includes(`<h3>${q.replace(/'/g, '&#39;')}</h3>`) || page.includes(`<h3>${q}</h3>`), `page shows: ${q}`);
+  }
+  const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  for (const entry of jsonLd.mainEntity) {
+    const text = entry.acceptedAnswer && entry.acceptedAnswer.text;
+    assert.ok(text && text.length > 20, `markup answers: ${entry.name}`);
+    assert.ok(page.includes(`<h3>${esc(entry.name)}</h3>\n<p>${esc(text)}</p>`), `visible answer matches markup: ${entry.name}`);
+  }
+  assert.match(jsonLd.mainEntity.find((q) => q.name === 'Can my team share rules?').acceptedAnswer.text, /^Not yet\./);
+  assert.match(jsonLd.mainEntity.find((q) => q.name === 'What does ThumbGate deny on a fresh install?').acceptedAnswer.text, /git push origin main/);
+  assert.doesNotMatch(page, /__PRO_PRICE/, 'static guide has real prices, not server placeholders');
+  assert.match(page, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/guides\/thumbgate-questions-answered"/);
+});

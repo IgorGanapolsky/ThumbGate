@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>How to Stop AI Coding Agents From Repeating Mistakes | ThumbGate</title>
-  <meta name="description" content="If your agent keeps repeating the same bad move, the fix is not more memory alone. The fix is a feedback loop that turns repeated failures into pre-action ch..." />
-  <meta property="og:title" content="How to Stop AI Coding Agents From Repeating Mistakes | ThumbGate" />
-  <meta property="og:description" content="If your agent keeps repeating the same bad move, the fix is not more memory alone. The fix is a feedback loop that turns repeated failures into pre-action ch..." />
+  <title>How to Stop an AI Coding Agent From Repeating a Mistake | ThumbGate</title>
+  <meta name="description" content="You corrected the agent, and the next session it ran the same command again. Memory and CLAUDE.md are notes the model reads; it can still run the command. A..." />
+  <meta property="og:title" content="How to Stop an AI Coding Agent From Repeating a Mistake | ThumbGate" />
+  <meta property="og:description" content="You corrected the agent, and the next session it ran the same command again. Memory and CLAUDE.md are notes the model reads; it can still run the command. A..." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://thumbgate.ai/guides/stop-repeated-ai-agent-mistakes" />
   <link rel="canonical" href="https://thumbgate.ai/guides/stop-repeated-ai-agent-mistakes" />
@@ -131,6 +131,7 @@
     .detail-section h2 { margin: 0 0 12px; font-size: 24px; letter-spacing: -0.03em; }
     .detail-section p { color: var(--muted); }
     .detail-section ul, .card ul { padding-left: 18px; color: var(--muted); }
+    .detail-section li, .detail-section p, .card li { overflow-wrap: anywhere; }
     .card h2 { margin-top: 0; }
     .sidebar {
       display: flex;
@@ -165,6 +166,48 @@
       border-radius: 10px;
       background: var(--cyan);
       color: #071116;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .paid-sprint-card {
+      border-color: rgba(74, 222, 128, 0.32);
+      background: linear-gradient(180deg, rgba(17, 17, 19, 0.98), rgba(10, 20, 14, 0.96));
+    }
+    .paid-sprint-card p {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .paid-offers {
+      display: grid;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .paid-offer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px;
+      border: 1px solid rgba(74, 222, 128, 0.28);
+      border-radius: 10px;
+      color: var(--fg);
+      text-decoration: none;
+      background: rgba(0, 0, 0, 0.22);
+    }
+    .paid-offer strong {
+      color: #9af5b0;
+      white-space: nowrap;
+    }
+    .paid-offer:hover, .paid-offer:focus-visible {
+      border-color: rgba(74, 222, 128, 0.62);
+      outline: none;
+    }
+    .secondary-cta {
+      display: inline-flex;
+      margin-top: 12px;
+      color: var(--cyan);
+      font-size: 14px;
       font-weight: 700;
       text-decoration: none;
     }
@@ -211,10 +254,8 @@
 {
   "@context": "https://schema.org",
   "@type": "TechArticle",
-  "datePublished": "2026-04-09",
-  "dateModified": "2026-11-25",
-  "headline": "How to Stop AI Coding Agents From Repeating Mistakes",
-  "description": "If your agent keeps repeating the same bad move, the fix is not more memory alone. The fix is a feedback loop that turns repeated failures into pre-action ch...",
+  "headline": "How to stop an AI coding agent from repeating a mistake",
+  "description": "You corrected the agent, and the next session it ran the same command again. Memory and CLAUDE.md are notes the model reads; it can still run the command. A...",
   "about": [
     "claude code masterclass guardrails",
     "cursor prevent repeated mistakes",
@@ -237,18 +278,26 @@
   "mainEntity": [
     {
       "@type": "Question",
-      "name": "Is memory alone enough to catch repeated mistakes?",
+      "name": "Is memory alone enough to stop repeated mistakes?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Usually no. Memory helps retrieval, but ThumbGate adds pre-action checks so the same risky move can be blocked before the next command executes."
+        "text": "Often it helps, but it cannot stop a command. Memory and CLAUDE.md are guidance the model reads. A PreToolUse check runs before the command and can deny it."
       }
     },
     {
       "@type": "Question",
-      "name": "Does ThumbGate only punish bad behavior?",
+      "name": "Which agents does this work in?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. A thumbs-up with one sentence of context is saved as a success lesson, so the record shows what worked as well as what failed. Only thumbs-downs become checks."
+        "text": "Claude Code is tested end to end, and so are shell commands in Cursor. Codex and Gemini CLI are wired but not yet tested end to end. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does a thumbs-up do?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It saves what worked as a lesson, so the record shows good runs too. It does not loosen or remove any check."
       }
     }
   ]
@@ -266,8 +315,8 @@
   <main class="container">
     <section class="hero">
       <div class="eyebrow">guide | stop ai coding agents from repeating mistakes</div>
-      <h1>How to Stop AI Coding Agents From Repeating Mistakes</h1>
-      <p>If your agent keeps repeating the same bad move, the fix is not more memory alone. The fix is a feedback loop that turns repeated failures into pre-action checks before the next tool call executes.</p>
+      <h1>How to stop an AI coding agent from repeating a mistake</h1>
+      <p>You corrected the agent, and the next session it ran the same command again. Memory and CLAUDE.md are notes the model reads; it can still run the command. A check in the PreToolUse hook runs before the command and can deny it. ThumbGate makes that check from your thumbs-down.</p>
       <div class="signal-row">
         <div class="signal-pill up">👍 Thumbs up saves what worked as a lesson</div>
         <div class="signal-pill down">👎 Thumbs down catches repeated mistakes</div>
@@ -277,35 +326,44 @@
     <section class="grid">
       <div>
         <div class="card">
-          <h2>Why this page exists</h2>
-          <ul><li>Repeated mistakes are a workflow problem, not just a context-window problem.</li><li>ThumbGate turns thumbs-down feedback into prevention rules and runtime gates.</li><li>This page is meant to move problem-aware buyers into the Pro path or a concrete install.</li></ul>
+          <h2>In short</h2>
+          <ul><li>A correction in the chat or in memory is guidance. The model can read it and still run the command.</li><li>A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.</li><li>ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).</li></ul>
         </div>
 
       <section class="detail-section">
-        <h2>Why repeated mistakes keep happening</h2>
-        <p>AI coding agents are fast, but they forget operational pain surprisingly easily. One bad deployment, force-push, or skipped verification step often turns into another because the system remembered the transcript but never enforced the lesson.</p><p>That is why teams feel stuck in a correction loop. They keep teaching the same rule, but the next session still allows the same risky action.</p>
+        <h2>Why the same mistake comes back</h2>
+        <p>A new session starts with a fresh context. Your correction survives only if it is in CLAUDE.md or memory, and even then it is text the model weighs against everything else in the prompt. Long sessions and compaction make that weaker.</p><p>So the fix that holds is not more notes. It is a check outside the model that sees the command before it runs.</p>
 
       </section>
       <section class="detail-section">
-        <h2>What changes when feedback becomes enforcement</h2>
+        <h2>Three ways to stop it, from simplest</h2>
 
-        <ul><li>Thumbs down captures the exact failure you do not want repeated.</li><li>Repeated failures promote into linked prevention rules.</li><li>Pre-action gates intercept the risky tool call before execution.</li><li>Thumbs up saves the safe path as a success lesson, so the record shows what good looks like too.</li></ul>
+        <ul><li>One or two commands you never want run: add a deny rule to your Claude Code permissions.</li><li>A short, stable list: write a PreToolUse hook that denies them.</li><li>A list that keeps growing from real sessions: give the command a thumbs-down and let ThumbGate write the rule.</li></ul>
       </section>
       <section class="detail-section">
-        <h2>What a buyer should do next</h2>
-        <p>If the pain is already real, do not start with a long architecture project. Start by wiring ThumbGate into the workflow where the agent has already burned time or trust, then watch the next repeat attempt get blocked before damage lands.</p>
+        <h2>What happens after a thumbs-down in ThumbGate</h2>
+
+        <ul><li>ThumbGate saves your reason and the command as a lesson in .thumbgate/ in your repo.</li><li>It makes a learned rule that matches that command.</li><li>The next time the agent tries it, the PreToolUse hook denies it and shows your reason. npx thumbgate rules lists the rule, and npx thumbgate unblock &lt;gate-id&gt; --reason &quot;why you need it&quot; lifts it for an hour.</li><li>If the rule would also have blocked commands you let through before, it stays a Warning instead, so one thumbs-down cannot lock you out of normal work.</li></ul>
+      </section>
+      <section class="detail-section">
+        <h2>What it does not catch</h2>
+        <p>A learned rule matches the command, not its purpose. If the agent rewrites the same action another way, for example deleting a folder from Python after you gave rm -rf a thumbs-down, the rule does not catch it. Give the new form a thumbs-down too. ThumbGate is not a sandbox.</p>
 
       </section>
         <div class="detail-section">
           <h2>FAQ</h2>
 
       <details class="faq-item">
-        <summary>Is memory alone enough to catch repeated mistakes?</summary>
-        <p>Usually no. Memory helps retrieval, but ThumbGate adds pre-action checks so the same risky move can be blocked before the next command executes.</p>
+        <summary>Is memory alone enough to stop repeated mistakes?</summary>
+        <p>Often it helps, but it cannot stop a command. Memory and CLAUDE.md are guidance the model reads. A PreToolUse check runs before the command and can deny it.</p>
       </details>
       <details class="faq-item">
-        <summary>Does ThumbGate only punish bad behavior?</summary>
-        <p>No. A thumbs-up with one sentence of context is saved as a success lesson, so the record shows what worked as well as what failed. Only thumbs-downs become checks.</p>
+        <summary>Which agents does this work in?</summary>
+        <p>Claude Code is tested end to end, and so are shell commands in Cursor. Codex and Gemini CLI are wired but not yet tested end to end. In MCP-only clients such as Cline and OpenCode it is Advisory: the agent has to call the check.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What does a thumbs-up do?</summary>
+        <p>It saves what worked as a lesson, so the record shows good runs too. It does not loosen or remove any check.</p>
       </details>
         </div>
       </div>
@@ -315,22 +373,25 @@
 
 
 
+
         <div class="sidebar-card">
-          <h2>GSD execution brief</h2>
-          <p>This page was prioritized because it captures high-intent demand around stop ai coding agents from repeating mistakes and feeds directly into ThumbGate's proof-led conversion path.</p>
-          <p><strong>Opportunity score:</strong> 83</p>
-          <p><strong>Primary persona:</strong> ai-engineer</p>
-          <p><strong>Keyword cluster:</strong> claude code masterclass guardrails, cursor prevent repeated mistakes, claude code prevent repeated mistakes, codex cli guardrails</p>
-          <p><strong>Pricing:</strong> Free CLI, optional Pro. Teams can request a 30-day pilot.</p>
+          <h2>Try it on your commands</h2>
+          <p>Paste a few commands into the free tester to see which ThumbGate denies by default.</p>
+          <a class="cta-button" href="/#try">Test your commands</a>
+          <p><strong>Free:</strong> every default Denied check, 3 active learned rules, 2 thumbs a day. <strong>Pro:</strong> $19/month or $149/year. Teams can ask for a <a href="/pilot">30-day pilot</a>.</p>
           <div class="proof-links"><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener">Verification evidence</a><a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub repository</a></div>
-          <a class="cta-button" href="/pilot?utm_source=website&amp;utm_medium=seo_page&amp;utm_campaign=guides_stop-repeated-ai-agent-mistakes&amp;cta_placement=seo_brief" target="_blank" rel="noopener">Request a team pilot</a>
+          <a class="secondary-cta" href="/checkout/pro?utm_source=website&amp;utm_medium=seo_page&amp;utm_campaign=guides_stop-repeated-ai-agent-mistakes&amp;cta_placement=seo_brief&amp;plan_id=pro" rel="noopener">Go Pro — $19/mo</a>
         </div>
         <div class="sidebar-card">
           <h2>Related pages</h2>
 
-        <a class="related-card" href="/guides/pre-action-checks">
+        <a class="related-card" href="/guides/claude-code-pretooluse-hook">
           <span class="related-label">Related page</span>
-          <strong>What Are Pre-Action Checks?</strong>
+          <strong>Claude Code PreToolUse hook: deny a command before it runs</strong>
+        </a>
+        <a class="related-card" href="/guides/local-ai-agent-guardrails">
+          <span class="related-label">Related page</span>
+          <strong>Local guardrails for AI coding agents</strong>
         </a>
         <a class="related-card" href="/guides/claude-code-feedback">
           <span class="related-label">Related page</span>
