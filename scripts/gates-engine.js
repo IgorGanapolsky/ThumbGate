@@ -3348,7 +3348,8 @@ function chatEndpointInRunningSegment(command) {
     if (program === 'git') {
       // Only `git commit` with no option before the subcommand and none that runs a command.
       if (!MENTION_ONLY_GIT_SUBCOMMANDS.has(words[1] || '')) return false;
-      return !words.slice(2).some((word) => GIT_RUNS_OPTION.test(word.replace(/^['"]+/, '')));
+      // Defence in depth: words[1] === 'commit' already rules out global options; quotes are dropped as bash does.
+      return !words.slice(2).some((word) => GIT_RUNS_OPTION.test(word.replace(/['"]/g, '')));
     }
     return MENTION_ONLY_PROGRAMS.has(program);
   });

@@ -2,15 +2,26 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: 07ea0dfdab509d25c7fd51bca51ed5775713d863271fcdd82a5249ed7a784055
-reviewer_run: subagent:ac237faa8dde62799
-verdict: NO-GO
-blockers: 1
+doc_sha256: a9ba719daa6a1abf91f898f65e21d5f6ca2f50531eb51da176d89232b7accbd9
+reviewer_run: subagent:abd9bd4fb145b4ab7
+verdict: GO
+blockers: 0
 ---
 
 # Adversarial review (Goldfish, design critic)
 
 Persona `vendor/elephant-goldfish-model/agents/design_critic.md`, standard `resources/document_standards/feature-spec-standard.md`. Each round is a new subagent with no conversation history, given only the doc, the persona, the standard and the repository files the doc names. The front matter records the latest finished round. Earlier rounds are kept below with how each finding was resolved. Reviewer wording is condensed, not changed in meaning.
+
+## Round 7: GO (0 Blockers, 4 Nits) on doc_sha256 a9ba719d… (revision 7, commit 76f6d18)
+
+Reviewer run `subagent:abd9bd4fb145b4ab7` (egm-design), scoped to the round-6 resolutions. B1, M1 and N1 hold. It searched for a remaining single-line skip (quoted program names, every `git commit` option, `=`, `@`, `%`, `+`, splitting, surrogate pairs and NUL, the notes-only path, `originalCommand`) and found none: every route left runs only config, hooks or binaries already on disk, which is the recorded script-file trade-off.
+
+| # | Severity | Finding | Resolution (revision 8) |
+| --- | --- | --- | --- |
+| N1 | Nit | `GIT_RUNS_OPTION` after `commit` is mostly global options, and only leading quotes were stripped (`-"c"`). | All quotes removed before the test; the doc calls the list defence in depth. |
+| N2 | Nit | Files and plan lists did not name `isPlainShellText` or `hasUnquotedRedirect`. | Both lists name them. |
+| N3 | Nit | "printf with any option" understates the rule. | Now "any argument starting with `-`". |
+| N4 | Nit | A tree unpacked earlier can bring its own `.git` config, hooks or a PATH shadow. | Already covered by the script-file trade-off; the skip does not widen it. |
 
 ## Round 6: NO-GO (1 Blocker, 1 Major, 1 Nit) on doc_sha256 07ea0dfd… (revision 6, commit ed32e25)
 

@@ -1,6 +1,6 @@
 # Refuse unproven sends as a person, block on one thumbs-down, and count repeats honestly
 
-Status: revision 7, after comprehension round 1 (GO: 5 Major, 6 Nit) and adversarial rounds 1 (NO-GO: 4 Blockers), 2 (NO-GO: 3 Blockers), 3 (NO-GO: 2 Blockers), 4 (NO-GO: 1 Blocker), 5 (NO-GO: 1 Blocker, 3 Nit) and 6 (NO-GO: 1 Blocker, 1 Major, 1 Nit). Revisions 5 to 7 narrow the mention-only skip instead of extending its list. Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
+Status: revision 8, after comprehension round 1 (GO: 5 Major, 6 Nit) and adversarial rounds 1 (NO-GO: 4 Blockers), 2 (NO-GO: 3 Blockers), 3 (NO-GO: 2 Blockers), 4 (NO-GO: 1 Blocker), 5 (NO-GO: 1 Blocker, 3 Nit) 6 (NO-GO: 1 Blocker, 1 Major, 1 Nit) and 7 (GO: 4 Nit). Revisions 5 to 7 narrow the mention-only skip instead of extending its list. Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
 Brief: [concepts_brief.md](reviews/2026-12-01-as-user-sends-and-honest-repeats/concepts_brief.md). Owner of the repository and of every policy decision cited here: Igor Ganapolsky. The policy change in part 2 is recorded in [docs/decisions/2026-12-01-one-thumb-blocks.md](../decisions/2026-12-01-one-thumb-blocks.md).
 
 Pull requests cited: #5424 (1 Dec 2026, only catastrophic gates block by default), #5497 (1 Dec 2026, a thumb attaches only to a command its rated turn ran), #5513 (1 Dec 2026, two thumbs-downs on one command make a tenant-scoped `hardDeny` gate).
@@ -143,7 +143,7 @@ Changes in `scripts/gates-engine.js`:
   5. any part that starts with a `VAR=value` prefix returns true (`GIT_PAGER`, `GIT_EXTERNAL_DIFF`, `LESSOPEN` change what runs);
   6. any part with a `<` or `>` outside quotes returns true (a redirect can write `.git/config`, a hook or a script that a later git command runs, such as `core.fsmonitor` on `git status`);
   7. any part with a character outside quotes other than letters, digits, space, tab and `-_./=:,@%+`, or with `$`, a backtick or a backslash inside double quotes, returns true (`isPlainShellText`): this is a positive list, so a function definition (`echo () ( curl ... ); echo hi`), a glob, a brace or an expansion is never skipped;
-  8. it returns false only if every part's program is named bare (not `./cat` or `/tmp/x/grep`) and is in `MENTION_ONLY_PROGRAMS` (with `printf` and any option, such as `-v` or `-vNAME`, which assigns a variable, counted as running) (grep, egrep, fgrep, echo, printf, cat, head, tail, wc, ls, cd, pwd, true), or is `git` followed directly by `commit` (`MENTION_ONLY_GIT_SUBCOMMANDS`) with no argument matching `GIT_RUNS_OPTION` (`--ext-diff`, `--exec`, `--upload-pack`, `--receive-pack`, `--config`, `--exec-path`, `--textconv`, `-c`, `-x`).
+  8. it returns false only if every part's program is named bare (not `./cat` or `/tmp/x/grep`) and is in `MENTION_ONLY_PROGRAMS` (with `printf` and any argument starting with `-`, such as `-v` or `-vNAME`, which assigns a variable, counted as running) (grep, egrep, fgrep, echo, printf, cat, head, tail, wc, ls, cd, pwd, true), or is `git` followed directly by `commit` (`MENTION_ONLY_GIT_SUBCOMMANDS`) with no argument (quotes removed) matching `GIT_RUNS_OPTION`, which is defence in depth since only `-c` is a `git commit` option there (`--ext-diff`, `--exec`, `--upload-pack`, `--receive-pack`, `--config`, `--exec-path`, `--textconv`, `-c`, `-x`).
 
   `rg`, `jq`, `find`, `awk`, `sed`, `less`, `more` and `gh` are not in the list (`--pre`, `-exec`, `system()`, the `e` flag, `LESSOPEN` and `!cmd`, `gh api`), and any other git subcommand (`grep -O`, `log`, `status`, `config`, `rebase --exec`, `bisect run`, `submodule foreach`, `difftool -x`, an alias) counts as running. The list is kept short on purpose: four review rounds found a program on a longer list that could run a command, and a false refusal costs only one `thumbgate satisfy`. Because the decision is about the command as a whole, a send hidden behind a variable host (`H=graph.microsoft.com; curl ... https://$H/...`), base64 piped to a shell, or `find -exec curl` is never skipped, and the surfaces `buildMatchSurfaces` adds for this gate (expanded variables, decoded base64, unwrapped `sh -c`) are still matched.
 - **Which command is judged.** On a retry pass the engine judges a flattened command and keeps the written one in `originalCommand`. The skip reads `originalCommand` only when `canonicalizeCommandForGates(originalCommand) === command`, the same agreement check `outbound-email-send` uses, so a tool input cannot carry its own harmless `originalCommand`.
@@ -269,7 +269,7 @@ Protected files (gate-logic area):
 - `scripts/gates-engine.js`: the changes below.
   - four id sets;
   - `evidenceFileFingerprint`, `satisfiedEntry`, `gateUnlessSatisfied` and `satisfyCondition`;
-  - `buildMatchSurfaces`, `MENTION_ONLY_PROGRAMS` and `chatEndpointInRunningSegment`;
+  - `buildMatchSurfaces`, `MENTION_ONLY_PROGRAMS`, `MENTION_ONLY_GIT_SUBCOMMANDS`, `GIT_RUNS_OPTION`, `splitUnquoted`, `hasUnquotedRedirect`, `isPlainShellText` and `chatEndpointInRunningSegment`;
   - three call sites;
   - the comment above `DEFAULT_HARD_BLOCK_GATE_IDS`.
 
@@ -293,7 +293,7 @@ Other files:
    - add the id to the four sets;
    - add the fingerprint, entry and unless helpers next to `isConditionSatisfied`, and switch the three call sites;
    - extend `buildMatchSurfaces`;
-   - add the mention-only skip (`splitUnquoted`, `chatEndpointInRunningSegment`) in `matchGate`;
+   - add the mention-only skip (`splitUnquoted`, `hasUnquotedRedirect`, `isPlainShellText`, `chatEndpointInRunningSegment`) in `matchGate`;
    - add `gate-state.json` to `LEARNED_RULE_STORE_FILE`.
    
    In `adapters/mcp/server-stdio.js`, pass `cwd` to `satisfyCondition`. Add `runCli` to `scripts/gate-satisfy.js`, the `satisfy` case to `bin/cli.js`, and `scripts/gate-satisfy.js` to the package files.
