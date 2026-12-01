@@ -292,8 +292,12 @@ function isDefaultHardBlock(result) {
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
-  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || (optedInHardBlock(gate) && !overriddenByOwner(gate));
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate)
+    || ((optedInHardBlock(gate) || PROVEN_LESSON_GATE_IDS.has(gate)) && !overriddenByOwner(gate));
 }
+
+// Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
+const PROVEN_LESSON_GATE_IDS = new Set();
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
@@ -333,7 +337,7 @@ function isStrictEnforcement(env = process.env) {
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
   if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return true;
-  return (isStrictEnforcement(env) || optedInHardBlock(id, env)) && !overriddenByOwner(id);
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || PROVEN_LESSON_GATE_IDS.has(id)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -650,6 +654,27 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       ? autoGates
       : autoGates.slice(0, FREE_TIER_MAX_GATES);
     mergedConfig.gates.push(...limitedAutoGates);
+  }
+
+  // Checks drafted from thumbs-downs (scripts/lesson-to-check.js). One whose 30-day backtest showed under 2%
+  // false blocks is `proven` and blocks; the rest warn. They share the free-tier cap with auto-promoted gates.
+  if (!configPath) {
+    try {
+      const lessonGates = require('./lesson-to-check').gatesFromChecks(path.dirname(autoConfigPath))
+        // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
+        .map((g) => ({ ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' }));
+      const room = isProTier() ? lessonGates.length : Math.max(0, FREE_TIER_MAX_GATES - mergedConfig.gates.filter((g) => g.scope === 'project').length);
+      // The first matching gate decides, so a proven check goes first: a warn-only gate on the same command
+      // (branch governance, say) must not hide the one check the person's thumbs-down earned.
+      for (const gate of lessonGates.slice(0, room)) {
+        if (gate.proven) {
+          PROVEN_LESSON_GATE_IDS.add(gate.id);
+          mergedConfig.gates.unshift(gate);
+        } else {
+          mergedConfig.gates.push(gate);
+        }
+      }
+    } catch { /* lesson checks are optional */ }
   }
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.

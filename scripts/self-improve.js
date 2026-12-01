@@ -216,6 +216,17 @@ function runSelfImprovement(options = {}) {
     if (applied.length) autoGates.saveAutoGates(result.data, gateOpts);
   }
 
+  // Proof loop (Igor, 1 Dec 2026): turn each new thumbs-down into a backtested check, then record the
+  // 9-bar scorecard so the weekly report can compare against last week. THUMBGATE_PROOF_LOOP=0 turns it off.
+  let lessonChecks = null;
+  if (env.THUMBGATE_PROOF_LOOP !== '0') {
+    lessonChecks = safe(() => require('./lesson-to-check').runLessonToCheck({ env }), null);
+    safe(() => {
+      const scorecard = require('./proof-scorecard');
+      scorecard.recordHistory(scorecard.buildScorecard({ env }), env);
+    }, null);
+  }
+
   const count = (verdict) => verdicts.filter((v) => v.verdict === verdict).length;
   const effect = (human && human.lessonEffect) || {};
   const snapshot = {
@@ -234,6 +245,7 @@ function runSelfImprovement(options = {}) {
     lessonInjections: typeof effect.injections === 'number' ? effect.injections : null,
     repeatMisses: typeof effect.repeatMisses === 'number' ? effect.repeatMisses : null,
     repeatMissesPer100: typeof effect.repeatMissesPer100 === 'number' ? effect.repeatMissesPer100 : null,
+    lessonChecks: lessonChecks ? { thumbsDown: lessonChecks.thumbsDown, enabled: lessonChecks.enabled, warn: lessonChecks.warn, noCommand: lessonChecks.noCommand, demoted: lessonChecks.demoted } : null,
     changes: verdicts.filter((v) => v.verdict !== 'keep').slice(0, 20)
       .map((v) => ({ gateId: v.gateId, from: v.action, to: v.to, applied: applied.some((a) => a.gateId === v.gateId) })),
   };
