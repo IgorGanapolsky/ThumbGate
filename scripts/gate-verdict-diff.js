@@ -43,8 +43,9 @@ function makeSandbox(label) {
 
 function sandboxEnv(sandbox) {
   const env = { ...process.env, HOME: sandbox.home, USERPROFILE: sandbox.home, CLAUDE_PROJECT_DIR: sandbox.proj };
+  // Anything that can move ThumbGate state outside the sandbox goes (gates-engine prefers these to HOME).
   for (const key of Object.keys(env)) {
-    if (key.startsWith('THUMBGATE_')) delete env[key];
+    if (key.startsWith('THUMBGATE_') || key.startsWith('XDG_') || key === 'CODEX_SANDBOX') delete env[key];
   }
   env.THUMBGATE_NO_UPDATE_CHECK = '1';
   env.THUMBGATE_AUTO_UPDATE = '0';

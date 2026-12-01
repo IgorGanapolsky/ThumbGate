@@ -44,24 +44,37 @@ function runDir(env = process.env) {
   return env.THUMBGATE_RUN_DIR || path.join(os.homedir(), '.thumbgate', 'run');
 }
 
-function socketPath(env = process.env) {
-  return path.join(runDir(env), `gate-${codeStamp()}.sock`);
+// Some modules fix paths from the environment once, when first loaded (gates-engine's state dir
+// comes from THUMBGATE_STATE_DIR, XDG_STATE_HOME, CODEX_SANDBOX or HOME). A daemon therefore only
+// serves calls whose path-deciding env and project match the ones it started with: they are part
+// of its socket name, and the daemon refuses any request that maps to another socket.
+const CONTEXT_ENV_KEYS = ['HOME', 'USERPROFILE', 'CODEX_SANDBOX', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CLAUDE_PROJECT_DIR'];
+
+function contextKey(env = process.env, cwd = process.cwd()) {
+  const parts = CONTEXT_ENV_KEYS.map((key) => `${key}=${env[key] || ''}`);
+  for (const key of Object.keys(env).filter((k) => k.startsWith('THUMBGATE_')).sort()) parts.push(`${key}=${env[key]}`);
+  parts.push(`project=${env.CLAUDE_PROJECT_DIR || cwd || ''}`);
+  return crypto.createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12);
 }
 
-function startDaemon(env = process.env) {
+function socketPath(env = process.env, cwd = process.cwd()) {
+  return path.join(runDir(env), `gate-${codeStamp()}-${contextKey(env, cwd)}.sock`);
+}
+
+function startDaemon(env = process.env, cwd = process.cwd()) {
   try {
     const { spawn } = require('node:child_process');
-    const child = spawn(process.execPath, [path.join(__dirname, 'gate-daemon.js')], {
+    const child = spawn(process.execPath, [path.join(__dirname, 'gate-daemon.js'), `--socket=${socketPath(env, cwd)}`], {
       detached: true,
       stdio: 'ignore',
-      env: { ...env, THUMBGATE_RUN_DIR: runDir(env) },
+      env,
       cwd: os.homedir(),
     });
     child.unref();
   } catch { /* the cold path already answered this call */ }
 }
 
-function askDaemon(request, sock = socketPath()) {
+function askDaemon(request, sock = socketPath(request.env || process.env, request.cwd || process.cwd())) {
   return new Promise((resolve) => {
     const net = require('node:net');
     let settled = false;
@@ -117,8 +130,8 @@ function recordTiming(input, output, ms) {
 }
 
 // For tests and the bench: wait until a daemon answers, read its counters, stop it.
-async function waitForDaemon(env, timeoutMs = 10000) {
-  const sock = socketPath(env);
+async function waitForDaemon(env, timeoutMs = 10000, cwd = process.cwd()) {
+  const sock = socketPath(env, cwd);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (fs.existsSync(sock) && (await askStats(sock))) return true;
@@ -139,8 +152,8 @@ function askStats(sock) {
   });
 }
 
-async function stopDaemon(env) {
-  const stats = await askStats(socketPath(env));
+async function stopDaemon(env, cwd = process.cwd()) {
+  const stats = await askStats(socketPath(env, cwd));
   if (stats && stats.pid) {
     try { process.kill(stats.pid, 'SIGTERM'); } catch { /* already gone */ }
   }
@@ -171,4 +184,4 @@ async function runGateCheckClient() {
   process.stdout.write(output + '\n');
 }
 
-module.exports = { daemonEnabled, socketPath, runDir, codeStamp, askDaemon, startDaemon, runGateCheckClient, waitForDaemon, askStats, stopDaemon };
+module.exports = { daemonEnabled, contextKey, socketPath, runDir, codeStamp, askDaemon, startDaemon, runGateCheckClient, waitForDaemon, askStats, stopDaemon };

@@ -17,7 +17,8 @@ try {
 
 const fs = require('node:fs');
 const net = require('node:net');
-const { socketPath, runDir } = require('./gate-daemon-client');
+const path = require('node:path');
+const { socketPath } = require('./gate-daemon-client');
 const { evaluateInContext } = require('./gate-check-warm');
 
 const IDLE_EXIT_MS = Number(process.env.THUMBGATE_GATE_DAEMON_IDLE_MS) || 10 * 60 * 1000;
@@ -43,8 +44,8 @@ function recordTiming(request, output, startedAt) {
   });
 }
 
-function startServer({ sock = socketPath(), idleMs = IDLE_EXIT_MS } = {}) {
-  const stats = { served: 0, errors: 0, startedAt: new Date().toISOString(), pid: process.pid };
+function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
+  const stats = { served: 0, errors: 0, refused: 0, startedAt: new Date().toISOString(), pid: process.pid };
   let idleTimer = null;
   const server = net.createServer((conn) => {
     let buffer = '';
@@ -62,6 +63,10 @@ function startServer({ sock = socketPath(), idleMs = IDLE_EXIT_MS } = {}) {
         const request = JSON.parse(line);
         if (request.op === 'stats') {
           reply = { stats };
+        } else if (socketPath(request.env || {}, request.cwd) !== sock) {
+          // Another project or state dir: this process's module-level paths would be wrong for it.
+          stats.refused += 1;
+          reply = { error: 'context mismatch' };
         } else {
           const startedAt = performance.now();
           const output = await evaluateInContext(request, (out) => {
@@ -114,19 +119,21 @@ function startServer({ sock = socketPath(), idleMs = IDLE_EXIT_MS } = {}) {
 
 if (require.main === module) {
   process.title = 'thumbgate-gate-daemon';
+  const socketArg = process.argv.find((a) => a.startsWith('--socket='));
+  const sock = socketArg ? socketArg.slice(9) : socketPath();
   try {
-    prepareRunDir(runDir());
+    prepareRunDir(path.dirname(sock));
   } catch (err) {
     process.stderr.write(`[thumbgate] gate daemon not started: ${err.message}\n`);
     process.exit(1);
   }
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.on(signal, () => {
-      try { fs.unlinkSync(socketPath()); } catch { /* already gone */ }
+      try { fs.unlinkSync(sock); } catch { /* already gone */ }
       process.exit(0);
     });
   }
-  startServer().catch((err) => {
+  startServer({ sock }).catch((err) => {
     process.exit(err && err.code === 'ALREADY_RUNNING' ? 0 : 1);
   });
 }

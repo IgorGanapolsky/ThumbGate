@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { runDiff, makeSandbox, sandboxEnv, buildInput } = require('../scripts/gate-verdict-diff');
-const { daemonEnabled, socketPath, waitForDaemon, stopDaemon } = require('../scripts/gate-daemon-client');
+const { daemonEnabled, socketPath, askDaemon, contextKey, waitForDaemon, stopDaemon } = require('../scripts/gate-daemon-client');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const skipWindows = process.platform === 'win32' ? 'Unix sockets only; the daemon is off on Windows' : false;
@@ -44,10 +44,26 @@ test('with no daemon running, gate-check answers cold, then starts a private dae
     // Same verdict; the reason now also counts the first block, as a second cold call would.
     assert.match(second.stdout, /"permissionDecision":"deny"/);
     assert.match(second.stdout, /blocked 1×/);
+    // A call from another HOME (so another state dir) must not be answered by this daemon.
+    const otherEnv = { ...env, HOME: path.join(box.base, 'other-home') };
+    const refused = await askDaemon({ input: buildInput(call, box), env: otherEnv, cwd: box.proj }, socketPath(env));
+    assert.equal(refused, null);
+
     const stats = await stopDaemon(env);
     assert.equal(stats.served, 1);
+    assert.equal(stats.refused, 1);
   } finally {
     await stopDaemon(env);
     fs.rmSync(box.base, { recursive: true, force: true });
   }
+});
+
+test('daemon context key follows HOME, state dirs, project and ThumbGate settings', () => {
+  const base = { HOME: '/h', CLAUDE_PROJECT_DIR: '/p' };
+  assert.equal(contextKey(base, '/x'), contextKey({ ...base }, '/y'));
+  assert.notEqual(contextKey(base), contextKey({ ...base, HOME: '/h2' }));
+  assert.notEqual(contextKey(base), contextKey({ ...base, XDG_STATE_HOME: '/s' }));
+  assert.notEqual(contextKey(base), contextKey({ ...base, CLAUDE_PROJECT_DIR: '/q' }));
+  assert.notEqual(contextKey(base), contextKey({ ...base, THUMBGATE_HOOKS_ENFORCE: '1' }));
+  assert.notEqual(contextKey({ HOME: '/h' }, '/a'), contextKey({ HOME: '/h' }, '/b'));
 });
