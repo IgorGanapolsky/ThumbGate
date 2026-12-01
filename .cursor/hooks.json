@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "node bin/cli.js cursor-gate",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "beforeMCPExecution": [
+      {
+        "command": "node bin/cli.js cursor-mcp-gate",
+        "timeout": 20,
+        "failClosed": true
+      }
+    ],
+    "beforeSubmitPrompt": [
+      {
+        "command": "node bin/cli.js cursor-prompt",
+        "timeout": 20
+      }
+    ],
+    "afterShellExecution": [
+      {
+        "command": "node bin/cli.js cursor-record",
+        "timeout": 10
+      }
+    ],
+    "afterMCPExecution": [
+      {
+        "command": "node bin/cli.js cursor-record",
+        "timeout": 10
+      }
+    ],
+    "afterAgentResponse": [
+      {
+        "command": "node bin/cli.js cursor-record",
+        "timeout": 10
+      }
+    ],
+    "stop": [
+      {
+        "command": "node bin/cli.js cursor-stop",
+        "timeout": 15,
+        "loop_limit": 1
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "node bin/cli.js cursor-pretool",
+        "timeout": 20
+      }
+    ]
+  }
+}

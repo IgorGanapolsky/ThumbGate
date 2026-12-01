@@ -114,10 +114,14 @@ describe('auto-wire-hooks', () => {
     test('returns null when no agent config found', () => {
       const tmpDir = makeTmpDir();
       const origHome = process.env.HOME;
+      const origCwd = process.cwd();
       process.env.HOME = tmpDir;
+      // This repo ships .cursor/hooks.json (Cursor cloud agents), so detect from an empty folder.
+      process.chdir(tmpDir);
       try {
         assert.equal(detectAgent(undefined), null);
       } finally {
+        process.chdir(origCwd);
         process.env.HOME = origHome;
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
@@ -548,12 +552,15 @@ describe('auto-wire-hooks', () => {
     test('returns error when no agent detected', () => {
       const tmpDir = makeTmpDir();
       const origHome = process.env.HOME;
+      const origCwd = process.cwd();
       process.env.HOME = tmpDir;
+      process.chdir(tmpDir);
       try {
         const result = wireHooks({});
         assert.ok(result.error);
         assert.equal(result.changed, false);
       } finally {
+        process.chdir(origCwd);
         process.env.HOME = origHome;
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
