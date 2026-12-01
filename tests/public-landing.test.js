@@ -757,8 +757,8 @@ test('paid plan describes self-serve Pro features truthfully', () => {
 test('enforcement promise distinguishes default denies from strict-mode blocks', () => {
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
   assert.match(coverage, /<code>git push --force<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
-  assert.match(coverage, /The command right after you type a thumbs-down<\/th><td colspan="2">Held until you say "go ahead"/);
-  assert.match(coverage, /A command you gave a thumbs-down, later<\/th><td colspan="2">Warns, with your reason\. Denied from the second thumbs-down/);
+  assert.match(coverage, /The command right after you type a thumbs-down<\/th><td>Warns, held until you say "go ahead"[^<]*<\/td><td>Denied until you say "go ahead"<\/td>/);
+  assert.match(coverage, /A command you gave a thumbs-down, later<\/th><td>Warns, with your reason<\/td><td>Denied<\/td>/);
   assert.match(coverage, /<code>terraform destroy<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
   assert.match(coverage, /Other flagged actions[\s\S]*?<td>Warns<\/td><td>Denied<\/td>/);
   assert.match(coverage, /python3 shutil\.rmtree<\/code> only gets a warning/);

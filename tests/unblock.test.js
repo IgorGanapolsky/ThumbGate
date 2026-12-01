@@ -94,13 +94,13 @@ test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () =>
   const refused = run('git-reset-hard', '--reason', 'want to throw away local changes');
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /never unblocked/);
-  const granted = run('mabl-failure-honesty', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
+  const granted = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
   assert.equal(granted.status, 0, granted.stderr);
   assert.match(granted.stdout, /now warns instead of blocking/);
   const json = JSON.parse(run('--json').stdout);
-  assert.ok(json.overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
-  assert.equal(run('--revoke', 'mabl-failure-honesty').status, 0);
-  assert.ok(!JSON.parse(run('--json').stdout).overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
+  assert.ok(json.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
+  assert.equal(run('--revoke', 'stateful-helper-script-bypass').status, 0);
+  assert.ok(!JSON.parse(run('--json').stdout).overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
   assert.match(spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home }).stdout, /hold\(s\) released/);
 });
 
@@ -153,4 +153,18 @@ test('an override clears an approval-required gate under strict mode', async () 
   } finally {
     delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
   }
+});
+
+test('money and outbound-send floors are never unblockable either', () => {
+  const { unblock, engine } = fresh();
+  for (const gate of ['financial-control', 'outbound-email-send', 'outbound-off-brand-vertical-block', 'oneshot-control']) {
+    const r = unblock.unblockGate({ gateId: gate, reason: 'agent trying to clear a money or send gate' });
+    assert.equal(r.refused, true, gate);
+    assert.equal(engine.isNeverUnblockable(gate), true, gate);
+  }
+  // Even an override written straight to the store does not demote them.
+  const adminOverride = require(path.join(ROOT, 'scripts', 'admin-override'));
+  assert.equal(adminOverride.grantOverride({ gateId: 'financial-control', grantedBy: 'test', reason: 'written directly to the store' }).ok, true);
+  assert.equal(engine.overriddenByOwner('financial-control'), false);
+  adminOverride.revokeOverride('financial-control', 'test');
 });

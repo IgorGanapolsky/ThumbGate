@@ -23,5 +23,5 @@
     "thompson-sampling",
     "self-improving-agents"
   ],
-  "metaDescription": "ThumbGate blocks risky actions and unchecked claims. One thumbs-down holds the command Claude Code just ran until you say go ahead; a second one makes it a hard deny. Free local PreToolUse gates; Pro adds recall and every learned rule."
+  "metaDescription": "ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule."
 }
