@@ -157,6 +157,8 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(bar(1).met, true);
     assert.equal(bar(2).met, true, 'force-push default gate catches it');
     assert.deepEqual(card.metrics.counter.projectKeys.map((k) => k.key).sort(), ['app', 'qoder']);
+    assert.equal(card.metrics.counter.statusLineTotal, card.metrics.counter.allProjectsTotal, 'bar 5: the status line counts the same thumbs');
+    assert.equal(bar(5).met, true);
     assert.equal(card.metrics.hookTime.p95, 400);
     assert.equal(bar(7).met, false);
     assert.equal(bar(8).met, true);
@@ -189,4 +191,11 @@ test('review fixes: only blocking gates count, old lessons are unobserved, not-c
     fs.writeFileSync(path.join(dir, 'not-counted-feedback.jsonl'), jsonl([{ id: 'probe', reason: 'scripted probe' }]));
     assert.deepEqual(sc.loadThumbs([dir]).map((t) => t.id), ['real']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('proof_scorecard is local-only: the hosted /mcp endpoint neither lists nor runs it', async () => {
+  const stdio = require('../adapters/mcp/server-stdio');
+  assert.ok(stdio.LOCAL_ONLY_TOOLS.has('proof_scorecard'));
+  assert.ok(!stdio.getExposedTools(undefined, { hosted: true }).some((t) => t.name === 'proof_scorecard'));
+  await assert.rejects(stdio.callTool('proof_scorecard', {}, { serverName: 'mcp-http' }), /only available over local stdio/);
 });

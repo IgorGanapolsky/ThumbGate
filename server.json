@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.IgorGanapolsky/thumbgate",
-  "description": "Pre-action gates for AI coding agents: thumbs-down feedback becomes rules that block bad tool calls.",
+  "description": "Pre-action gates for AI coding agents: blocks catastrophic commands; thumbs-downs add warning rules.",
   "title": "ThumbGate",
   "websiteUrl": "https://thumbgate.ai",
   "repository": {
