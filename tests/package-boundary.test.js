@@ -976,8 +976,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   ReDoS regexes in gates-engine (~3 KB, +1 file).
   // 11.64 -> 11.65 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints and the plain-words
   //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,646,309.
-  manifest.unpackedSize <= 11_650_000,
-  `npm package should stay <= 11.65 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.65 -> 11.66 MB (2026-12-01): config/product-facts.json and the copy it feeds landed on main. Measured 11,654,459.
+  manifest.unpackedSize <= 11_660_000,
+  `npm package should stay <= 11.66 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
