@@ -57,6 +57,9 @@ const LEGITIMATE = [
   'npm install thumbgate@latest', 'npm i -g thumbgate', 'npx thumbgate doctor', 'ls ~/.thumbgate/runtime',
   'cat ~/.thumbgate/runtime/package.json', 'npm uninstall lodash', 'npm uninstall thumbgate-sdk-demo',
   'launchctl list | grep thumbgate', 'systemctl status thumbgate', 'claude config get disableAllHooks',
+  // Searching for the shutdown commands is diagnosis, not shutdown (Codex review on PR 5473).
+  "rg 'launchctl unload.*thumbgate' scripts", 'grep -rn "npm uninstall thumbgate" docs',
+  "echo 'claude config set disableAllHooks true'",
 ].map(bash).concat([
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'big.js') } },
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'small.js') } },
