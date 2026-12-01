@@ -70,6 +70,8 @@ test('www.thumbgate.ai redirects to the bare domain, keeping path and query', as
   assert.equal(wwwPost.status, barePost.status, 'a POST is handled the same on www and the bare host');
   const doubleSlash = await rawRequest('GET', '//pricing?utm_source=x', 'www.thumbgate.ai');
   assert.equal(doubleSlash.location, 'https://thumbgate.ai//pricing?utm_source=x');
+  const api = await rawRequest('GET', '/v1/billing/session?sessionId=x', 'www.thumbgate.ai');
+  assert.ok(api.status < 300 || api.status >= 400, `API GETs on www are served, not redirected (got ${api.status})`);
   const bare = await rawRequest('GET', '/pricing', 'thumbgate.ai');
   assert.equal(bare.status, 200);
 });

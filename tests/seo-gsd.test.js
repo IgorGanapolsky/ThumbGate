@@ -629,7 +629,13 @@ test('landing pages for PreToolUse, repeated mistakes and local guardrails are h
     const page = find(pagePath);
     assert.ok(page, `${pagePath} is a page`);
     const html = render(page, { appOrigin: 'https://thumbgate.ai' });
-    assert.match(html, /Denied/, pagePath);
+    // The page's own text (not the shared sidebar) must tie the default-denied commands to Denied.
+    const body = html.slice(html.indexOf('<h2>In short</h2>'), html.indexOf('<aside'));
+    if (pagePath === '/guides/stop-repeated-ai-agent-mistakes') {
+      assert.match(body, /hook denies it and shows your reason/, pagePath);
+    } else {
+      assert.match(body, /<h2>What (?:ThumbGate|it) denies by default \(npm 1\.64\.0\)<\/h2>\s*<ul><li>git push --force/, pagePath);
+    }
     assert.match(html, /\$19\/month or \$149\/year/, pagePath);
     assert.match(html, /href="\/#try"/, `${pagePath} leads with the tester`);
     assert.match(html, /matches the command, not its purpose/, `${pagePath} names the known limit`);

@@ -327,7 +327,7 @@
       <div>
         <div class="card">
           <h2>In short</h2>
-          <ul><li>A correction in the chat or in memory is guidance. The model can read it and still run the command.</li><li>A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.</li><li>ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason.</li></ul>
+          <ul><li>A correction in the chat or in memory is guidance. The model can read it and still run the command.</li><li>A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.</li><li>ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).</li></ul>
         </div>
 
       <section class="detail-section">

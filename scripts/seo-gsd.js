@@ -536,7 +536,7 @@ const PRETOOLUSE_HOOK_GUIDE_SPEC = Object.freeze({
   takeaways: [
     'PreToolUse runs before the tool call, and a hook that returns a deny decision stops it. PostToolUse runs after the call, too late to stop it.',
     'For a few commands you never want run, a deny rule in your Claude Code permissions or a hook you write is enough, and free.',
-    'ThumbGate adds the rules you would otherwise write by hand: give a command a thumbs-down and it is Denied the next time the agent tries it, with your reason.',
+    'ThumbGate adds the rules you would otherwise write by hand: give a command a thumbs-down and it is Denied the next time the agent tries it, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).',
   ],
   sections: [
     ['paragraphs', 'What the PreToolUse hook does', [
@@ -2197,7 +2197,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'A correction in the chat or in memory is guidance. The model can read it and still run the command.',
       'A check that runs before the tool call can stop the command. In Claude Code that is a PreToolUse hook.',
-      'ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason.',
+      'ThumbGate turns a thumbs-down on a command into that check: the next time the agent tries the command it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).',
     ],
     sections: [
       {
@@ -2258,7 +2258,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'The check runs in the hook process on your machine, before the command, so it works offline and adds no network round trip.',
       'Rules and lessons are files in .thumbgate/ in your repo. You can read them, commit them or delete them.',
-      'Catastrophic commands and secret leaks are Denied by default; a command you gave a thumbs-down is Denied the next time.',
+      'Catastrophic commands and secret leaks are Denied by default; a command you gave a thumbs-down is Denied the next time (if that rule would also have blocked commands you allowed before, it warns instead).',
     ],
     sections: [
       {
@@ -2323,7 +2323,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'Claude Code users usually feel the pain as repeated mistakes across sessions.',
       'ThumbGate captures the thumbs-up/down signal and turns it into memory, rules, and gates.',
-      'Give a command a thumbs-down and the next time Claude Code tries it, it is Denied, with your reason.',
+      'Give a command a thumbs-down and the next time Claude Code tries it, it is Denied, with your reason (if that rule would also have blocked commands you allowed before, it warns instead).',
     ],
     sections: [
       {
@@ -2371,7 +2371,7 @@ const PAGE_BLUEPRINTS = [
     takeaways: [
       'Cursor users want speed without trusting the agent blindly.',
       'ThumbGate adds enforcement without forcing a platform switch.',
-      'Cursor runs ThumbGate in its beforeShellExecution hook, so a shell command you gave a thumbs-down is Denied the next time. Other Cursor tools are Advisory.',
+      'Cursor runs ThumbGate in its beforeShellExecution hook, so a shell command you gave a thumbs-down is Denied the next time (if that rule would also have blocked commands you allowed before, it warns instead). Other Cursor tools are Advisory.',
     ],
     sections: [
       {

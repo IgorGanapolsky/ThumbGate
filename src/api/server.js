@@ -7780,7 +7780,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const pathname = parsed.pathname;
     // www.thumbgate.ai serves the same site. Send page loads to the bare domain so search engines see one host
     // (site review 2026-12-01). Other methods are served as before, so a webhook pointed at www keeps working.
-    if ((req.method === 'GET' || req.method === 'HEAD')
+    // API paths are left alone so cross-origin API calls (billing session lookup) never meet a redirect.
+    if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
       && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
       res.writeHead(301, {
         // Keep the raw request target: new URL() reads a leading // as a host and would drop the path.
