@@ -174,3 +174,17 @@ Part 2 (next PR):
 2. Part 2: `node --test tests/gate-verdict-diff.test.js tests/gate-daemon.test.js` passes and `node scripts/gate-verdict-diff.js --against=daemon` reports 39/39 identical.
 3. `node scripts/hook-latency-bench.js` reproduces the numbers above within noise and asserts the daemon answered every measured call.
 4. Existing CLI gate-check suites (`tests/catastrophic-default-deny.test.js`, `tests/bulk-destroy-gates.test.js`, `tests/audit-decision-line.test.js`) pass unchanged, since the default path is unchanged.
+
+<!-- design-review
+verdict: GO
+doc_sha256: a0bc842fa1c3d0968ccc048bcbc44d757cb4e4ffef30f694d0047f99c5771d90
+author_run: session_01XTbxEWPokzz7fYpciLPqCS
+stamped_at: 2026-12-01T19:50:10Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-01-warm-gate-daemon/comprehension.md
+report_sha256 comprehension: bdbd6f18a00b940756537ba4e9ab55a39fd56e731f747b5eb5a6db3a0bbfd58b
+review adversarial: docs/designs/reviews/2026-12-01-warm-gate-daemon/adversarial.md
+report_sha256 adversarial: e8256d0c6e48381fdff642107845f21bb5def34c4fb8134e948b2a40b73e92b7
+review readiness: docs/designs/reviews/2026-12-01-warm-gate-daemon/readiness.md
+report_sha256 readiness: 80b84ac1c376855d4334bec77a9d2077b2ca55fee912b250f05aa612ad52b1b3
+-->
