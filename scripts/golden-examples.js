@@ -43,18 +43,23 @@ function exampleFrom(up) {
   };
 }
 
-/** Check later similar calls against each command example. Returns one row per similar call. */
+/**
+ * Check later similar calls against the approved forms. One row per call: a call passes when it follows
+ * any form approved for its family before it was made (two approved forms are both fine).
+ */
 function evaluate(examples, calls, { now = Date.now(), days = EVAL_DAYS } = {}) {
+  const approved = examples.filter((ex) => ex.kind === 'command' && ex.family).map((ex) => ({ ex, from: Date.parse(ex.at) }));
   const rows = [];
-  for (const ex of examples) {
-    if (ex.kind !== 'command' || !ex.family) continue;
-    const from = Date.parse(ex.at);
-    for (const call of calls) {
-      if (call.at <= from + 60 * 1000 || call.at > Math.min(now, from + days * DAY)) continue;
-      const key = sc.commandKey(call.command);
-      if (!key || familyOf(key) !== ex.family) continue;
-      rows.push({ exampleId: ex.id, at: new Date(call.at).toISOString(), pass: sc.commandMatchesKey(call.command, ex.key), command: call.command.slice(0, 160) });
-    }
+  for (const call of calls) {
+    if (call.at > now) continue;
+    const key = sc.commandKey(call.command);
+    const family = key && familyOf(key);
+    if (!family) continue;
+    const live = approved.filter(({ ex, from }) => ex.family === family && call.at > from + 60 * 1000 && call.at <= from + days * DAY);
+    if (!live.length) continue;
+    const hit = live.find(({ ex }) => sc.commandMatchesKey(call.command, ex.key));
+    const ex = (hit || live[live.length - 1]).ex;
+    rows.push({ exampleId: ex.id, at: new Date(call.at).toISOString(), pass: Boolean(hit), command: call.command.slice(0, 160) });
   }
   return rows;
 }

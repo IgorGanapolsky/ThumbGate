@@ -35,6 +35,14 @@ test('later calls in the same family pass when they follow the approved form', (
   assert.equal(golden.goldenHint('npm test -- --runInBand', [ex]), null);
 });
 
+test('two approved forms in one family: a call following either one passes once', () => {
+  const now = Date.now();
+  const a = golden.exampleFrom({ id: 'a', at: now - 10 * DAY, lastAction: { command: 'git status --short' } });
+  const b = golden.exampleFrom({ id: 'b', at: now - 9 * DAY, lastAction: { command: 'git status --porcelain' } });
+  const rows = golden.evaluate([a, b], [{ at: now - 2 * DAY, command: 'git status --porcelain' }], { now });
+  assert.deepEqual(rows.map((r) => [r.exampleId, r.pass]), [['b', true]]);
+});
+
 test('end to end: the eval files feed bar 4 of the scorecard', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-golden-'));
   try {
