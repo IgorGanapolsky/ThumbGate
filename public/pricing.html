@@ -125,6 +125,10 @@
     .footer-inner { display:flex; flex-wrap:wrap; justify-content:space-between; gap:24px; }
     .footer-links { display:flex; flex-wrap:wrap; min-width:0; gap:12px 18px; }
     @media (max-width:820px) { .hero,.steps,.fit,.segment-grid,.chapter-rail { grid-template-columns:1fr; } .value-equation { grid-template-columns:1fr; } .value-operator { min-height:24px; } .hero { gap:34px; } .nav-links a:not(.nav-buy) { display:none; } }
+    /* Desktop: plan card at the top of the right column, connect panel under it, instead of the card wrapping below the left column. */
+    @media (min-width:821px) { .hero > div:first-child { grid-column:1; grid-row:1 / span 2; } .hero > #buy { grid-column:2; grid-row:1; } .hero > #connect-panel { grid-column:2; grid-row:2; } }
+    /* Phone order: headline, audience, then the plan card, then picker, demo and proof. CSS only, so every data-cta-id and the DOM order stay. Designed in Claude Design, 2026-12-01. */
+    @media (max-width:820px) { .hero { display:flex; flex-direction:column; gap:0; } .hero > div:first-child { display:contents; } .hero > #buy { order:1; min-width:0; margin:6px 0 30px; } .hero .stage-picker,.hero .gate-demo,.hero .outcome { order:2; } .hero > #connect-panel { order:3; margin-top:28px; } .hero .lede { margin-bottom:18px; } }
   </style>
 
 
@@ -203,15 +207,15 @@
         </div>
 
         <figure class="gate-demo" id="gate-demo">
-          <video id="gate-demo-video" width="960" height="722" controls autoplay muted loop playsinline preload="auto" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording: ThumbGate's built-in deny rules block a destructive Claude Code command before it runs. The denial comes from built-in rules, not from rules learned from a thumbs-down.">
+          <video id="gate-demo-video" width="960" height="722" controls autoplay muted loop playsinline preload="auto" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Recording: after three thumbs-downs on rm -rf ../old-notes, a learned rule denies the fourth attempt before it runs. Recorded before 1.59.0; learned rules now warn by default and deny in strict mode.">
             <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
           </video>
-          <figcaption>Recorded output of built-in deny rules, not rules learned from a thumbs-down. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
+          <figcaption>Real output, recorded before 1.59.0: a rule learned from three thumbs-downs denies <code>rm -rf ../old-notes</code>. Since 1.59.0 learned rules warn by default; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) makes them deny as shown. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
         </figure>
 
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
-          <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> <code>npx thumbgate init</code>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -f, rm -rf on home or root, DROP TABLE) are denied from the start; other flagged actions warn.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> <code>npx thumbgate init</code>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span>Team and enterprise subscriptions are not available through self-serve checkout. Compare the free CLI and individual Pro software features before choosing.</span></div>
         </div>
       </div>

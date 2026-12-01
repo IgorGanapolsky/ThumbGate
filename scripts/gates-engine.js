@@ -298,9 +298,18 @@ function isDefaultHardBlock(result) {
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
 // (catastrophic commands, secrets, attempts to kill the guard) can never be overridden this way.
+// Gates an owner override never touches: the default hard blocks plus the money, outbound-send and
+// catastrophic floors that are never demoted (financial-control, outbound-email-send, ...).
+function isNeverUnblockable(gate) {
+  const id = String(gate || '');
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(id)
+    || UNCONDITIONAL_HARD_FLOOR_GATE_IDS.has(id)
+    || CATASTROPHIC_DECLARATIVE_GATE_IDS.has(id);
+}
+
 function overriddenByOwner(gate) {
   const id = String(gate || '');
-  if (!id || DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return false;
+  if (!id || isNeverUnblockable(id)) return false;
   try {
     return require('./admin-override').isOverrideActive(id);
   } catch {
@@ -4129,11 +4138,18 @@ function isQuietSentinelWarn(report) {
   return files === 0 && !(report.taskScopeViolation) && !(report.operationalIntegrity && report.operationalIntegrity.blockers && report.operationalIntegrity.blockers.length);
 }
 
+// Name the top reasons in the warning itself, so a person can tell why without opening the gate log.
+function sentinelWhy(report) {
+  const drivers = Array.isArray(report && report.drivers) ? report.drivers : [];
+  const top = drivers.slice().sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, 2).map((d) => d.key).filter(Boolean);
+  return top.length ? ` Why: ${top.join(', ')}.` : '';
+}
+
 function buildSentinelGateResult(report) {
   return {
     decision: report.decision,
     gate: 'workflow-sentinel',
-    message: `${report.summary} ${report.blastRadius.summary}`,
+    message: `${report.summary}${sentinelWhy(report)} ${report.blastRadius.summary}`,
     severity: report.decision === 'deny' ? 'critical' : 'high',
     reasoning: Array.isArray(report.reasoning) ? report.reasoning.slice() : [],
     sentinel: report,
@@ -7021,6 +7037,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 
 module.exports = {
   DEFAULT_HARD_BLOCK_GATE_IDS,
+  isNeverUnblockable,
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,

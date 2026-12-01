@@ -177,17 +177,17 @@ npx -y thumbgate serve
 
 | You give | What ThumbGate does |
 |----------|---------------------|
-| 👎 typed in the agent session right after a command | Turns that command into a check. The first one warns on the next run. A second 👎 from you on the same command blocks it, with or without strict mode. |
+| 👎 typed in the agent session right after a command | Puts a hold on that command: the agent gets a warning with your reason before it tries it again. A second 👎 on the same command makes it a learned rule that warns every time. Since 1.59.0 neither refuses the command by default; `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*` or `THUMBGATE_STRICT_ENFORCEMENT=1` makes them deny. |
 | 👎 from the CLI with only a sentence of context (no command attached) | Saves a lesson the agent sees before a matching action. On the third matching 👎, a check fires: a warning by default, a block with `THUMBGATE_STRICT_ENFORCEMENT=1`. |
 | 👍 with one sentence of context | Saves a success lesson and counts it in your stats. It does not create, loosen or lift a check. |
 | 👍 or 👎 with no context and no command | Logged only. Nothing is stored or promoted. |
 | 👍 right after a command, with auto-approve on (opt-in) | The next call with the same pattern (for example `npm test`, `git status`) skips Claude Code's permission prompt. Hard blocks still win, a later 👎 on the pattern revokes it, and chained commands, `sudo`, `rm`, force-push, `curl -k` and `Write` are never auto-approved. In Claude Code auto mode the approval also skips the auto-mode classifier (tested on 2.1.332), so git commands that can discard work (`checkout`, `restore`, `reset`, `stash`, `rebase`, `commit --amend`) only match the exact command you gave 👍. Turn on with `npx thumbgate auto-approve on`; see what it learned with `npx thumbgate auto-approve status`. |
 
-Example: the agent runs `npm run deploy:staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `npm run deploy:staging` gets a warning before it runs. You thumbs-down it a second time, and the next run is denied. A later 👍 on the same command is saved as a success lesson, and the block stays in place.
+Example: the agent runs `npm run deploy:staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `npm run deploy:staging` gets a warning, with your reason, before it runs. You thumbs-down it a second time, and it becomes a learned rule that warns on every later run (and denies in strict mode). A later 👍 on the same command is saved as a success lesson, and the rule stays in place.
 
 ### Holds, and how to release or remove a gate
 
-A **hold** is a pause. When you type a 👎 right after the agent ran something, ThumbGate refuses that same action (the same tool; for a shell command, the same first three words) until you say to go on. After a chat post, new posts are refused until the last message is edited in place. It exists so the agent cannot repeat what you just marked wrong. A hold lasts up to 24 hours, and several 👎 on the same action count as one hold.
+A **hold** is a pause. When you type a 👎 right after the agent ran something, ThumbGate warns the agent, with your reason, before that same action (the same tool; for a shell command, the same first three words) until you say to go on. With `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold` or strict mode the hold refuses it instead. A hold on inline code (`python3 -c`, a heredoc, a pipe into Python) covers that script in any form, not every later `python3` run. It exists so the agent cannot repeat what you just marked wrong. A hold lasts up to 24 hours, and several 👎 on the same action count as one hold.
 
 Three ways out:
 
@@ -198,6 +198,17 @@ Three ways out:
 Turning the hold off keeps every other gate: the denied-by-default commands (force-push, secrets sent out, `rm -rf` on home and the like) and the chat send rules stay on. `THUMBGATE_SEND_GATE=0` is the switch for the whole chat send gate, holds included. `npx thumbgate break-glass` does not lift a hold.
 
 Limits: a hold matches the same tool or the same first three words, so a reworded command is not held, and ThumbGate is not a sandbox.
+
+### Unblock a gate
+
+`npx thumbgate unblock` (1.60.0+) shows which gate or hold refused a call and the exact command that clears it.
+
+- `npx thumbgate unblock holds` releases thumbs-down holds.
+- `npx thumbgate unblock <gate> --reason "why" --ttl 1h` grants a time-boxed, audited override for that one gate (24 hours at most; `--revoke` ends it early). The override turns the gate into a warning even in strict mode or under `THUMBGATE_HARD_BLOCK_GATES`.
+- Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead.
+- From 1.61.0 the local dashboard (`npx thumbgate dashboard --open`) has an Unblock panel that does the same with buttons.
+
+Agents can use the `thumbgate-unblock` skill (`skills/thumbgate-unblock/SKILL.md`) instead of asking a person.
 
 ---
 
@@ -216,15 +227,15 @@ Pro operators can invoke `search_lessons` through MCP and use `npx thumbgate les
 
 ### How enforcement works
 
-It **hard-blocks detected secret leaks and two direct self-disable command classes by default** — commands that terminate the ThumbGate gate process or enable its bypass environment override. It also denies catastrophic commands by default: force-push, `git reset --hard`, `git clean -f`, `rm -rf` on home or root, and `DROP TABLE`. Other high-risk classes (fetch-and-run, direct guardrail edits, other matching rules) **warn and log by default**. Set `THUMBGATE_STRICT_ENFORCEMENT=1` for strict enforcement (warnings become hard denies).
+It **hard-blocks detected secret leaks and two direct self-disable command classes by default** — commands that terminate the ThumbGate gate process or enable its bypass environment override. It also denies catastrophic commands by default: force-push, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `DROP TABLE`, `find / -delete`, and cloud or cluster wipes (`terraform destroy`, `kubectl delete`, `aws s3 rm`). Since 1.59.0 every other gate, including 👎 holds and rules learned from 👎, **warns and counts its fires** (`npx thumbgate gate-stats`). `THUMBGATE_HARD_BLOCK_GATES=<gate,gate>` turns chosen gates back into blocks. Set `THUMBGATE_STRICT_ENFORCEMENT=1` for strict enforcement (warnings become hard denies).
 
 | Verdict | Default behavior |
 |---------|------------------|
-| ⛔ **Hard-block** | Detected secret leaks; process-kill/environment-override self-disable; catastrophic commands (force-push, `git reset --hard`, `git clean -f`, `rm -rf` on home or root, `DROP TABLE`) |
-| 👎 **Warn + log** | fetch-and-run, direct guardrail edits, other matching rules (become hard denies with `THUMBGATE_STRICT_ENFORCEMENT=1`) |
+| ⛔ **Hard-block** | Detected secret leaks; process-kill/environment-override self-disable; changes to the `hooks` section of Claude settings; catastrophic commands (force-push, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `DROP TABLE`, `find / -delete`, cloud and cluster wipes) |
+| 👎 **Warn + log** | 👎 holds, rules learned from 👎, fetch-and-run, spend and email sends, vulnerability and license findings, other matching rules (become hard denies with `THUMBGATE_STRICT_ENFORCEMENT=1`) |
 | 👍 **Allow** | Everything else |
 
-**Accepted feedback is stored as local lessons.** Repeated concrete failures can become prevention rules that promote from warnings to blocking gates. The model is not retrained. Prompt evaluation (`npx thumbgate eval`) turns accepted feedback into reusable eval cases and local proof reports.
+**Accepted feedback is stored as local lessons.** Repeated concrete failures become prevention rules that warn by default and block in strict mode. The model is not retrained. Prompt evaluation (`npx thumbgate eval`) turns accepted feedback into reusable eval cases and local proof reports.
 
 **Honest disclaimer:** ThumbGate does not update model weights. It intercepts tool calls at runtime. Local-first — no cloud required for the enforcement path.
 
@@ -270,11 +281,15 @@ flowchart LR
 ```
 ⛔ secret-exfiltration → hard-block (default)
 ⛔ self-protect-kill   → hard-block (default)
-⛔ self-protect-env    → hard-block (default)
+⛔ self-protect-env-override → hard-block (default)
+⛔ self-protect-hooks-disable → hard-block (default)
 ⛔ force-push          → hard-block (default)
 ⛔ git-reset-hard      → hard-block (default)
 ⛔ git-clean-force     → hard-block (default)
 ⛔ rm-rf-home-or-root  → hard-block (default)
+⛔ db-drop-table-production → hard-block (default)
+⚠️ thumbs-down-hold    → warn; hard-block under strict
+⚠️ auto-* (learned)    → warn; hard-block under strict
 ⚠️ protected-branch    → warn; hard-block under strict
 ⚠️ unresolved-threads  → warn; hard-block under strict
 ⚠️ package-lock-reset  → warn; hard-block under strict

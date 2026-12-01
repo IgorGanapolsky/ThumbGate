@@ -40,9 +40,9 @@ const DEFAULT_STRIPE_REVENUE_CATALOG = Object.freeze([
     currency: 'usd',
     cadence: 'one_time',
     intervalCount: null,
-    status: 'current',
+    status: 'retired_existing_contracts_only',
     expectedPriceActive: true,
-    expectedProductActive: true,
+    expectedProductActive: false,
   }),
   // Operator Framework $499 Sprint Diagnostic Payment Link (separate price on
   // the "ThumbGate — Sprint Diagnostic" product), verified in Stripe 2026-10-16.
@@ -54,9 +54,9 @@ const DEFAULT_STRIPE_REVENUE_CATALOG = Object.freeze([
     currency: 'usd',
     cadence: 'one_time',
     intervalCount: null,
-    status: 'current',
+    status: 'retired_existing_contracts_only',
     expectedPriceActive: true,
-    expectedProductActive: true,
+    expectedProductActive: false,
   }),
   // Operator Framework service rails (/operator-framework), verified in Stripe
   // 2026-10-15: Turnkey Setup $2,500 once and Managed Retainer $500/mo.
@@ -68,9 +68,9 @@ const DEFAULT_STRIPE_REVENUE_CATALOG = Object.freeze([
     currency: 'usd',
     cadence: 'one_time',
     intervalCount: null,
-    status: 'current',
+    status: 'retired_existing_contracts_only',
     expectedPriceActive: true,
-    expectedProductActive: true,
+    expectedProductActive: false,
   }),
   Object.freeze({
     offerId: 'operator_managed_retainer',

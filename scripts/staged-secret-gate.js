@@ -22,7 +22,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const { SECRET_PATTERNS } = require('./secret-scanner');
+
+const lineFingerprint = (text) => crypto.createHash('sha256').update(String(text).trim()).digest('hex');
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const DIFF_FLAGS = ['-U0', '--no-color', '--text', '--no-ext-diff', '--no-textconv'];
@@ -267,10 +270,11 @@ function matchLines(lines) {
       if (pattern.id === 'generic_assignment' || pattern.id === 'pem_private_key') continue;
       pattern.regex.lastIndex = 0;
       if (pattern.regex.test(text)) {
-        const key = `${pattern.id}:${file}`;
+        // Keyed by line too, so a line marked safe cannot hide a new key of the same kind in the same file.
+        const key = `${pattern.id}:${file}:${lineFingerprint(text)}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, reason: `${pattern.label} staged in ${file}` });
+        findings.push({ id: pattern.id, label: pattern.label, source: 'staged-commit', path: file, fingerprint: lineFingerprint(text), reason: `${pattern.label} staged in ${file}` });
       }
     }
     if (/-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/.test(text)) {
@@ -289,7 +293,8 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   const invocations = commitInvocations(command, cwd);
   if (!invocations.length) return null;
 
-  const lines = [];
+  const findings = [];
+  const seenFindings = new Set();
   let incomplete = false;
   // A lone commit into a folder that does not exist fails by itself; a chained command could create it first.
   const lone = !/[;&|\n`]|\$\(/.test(command);
@@ -298,18 +303,36 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
     if (lone && dir && !dir.includes('$') && !fs.existsSync(dir)) continue;
     const diffs = diffArgsFor(flags, dir);
     if (!diffs) continue;
+    let root = null;
+    try { root = require('./secret-allow').repoRootFor(dir); } catch { /* no allow list */ }
+    const lines = [];
     for (const args of diffs) {
       const res = git(args, dir);
       if (res.incomplete) incomplete = true;
-      lines.push(...addedLines(res.out));
+      lines.push(...addedLines(res.out)); // git diff names files from the repository root
     }
     if (staged.length) {
       const extra = stagedByCommandLines(dir, staged);
       if (extra.incomplete) incomplete = true;
-      lines.push(...extra.lines);
+      // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
+      // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
+      for (const line of extra.lines) {
+        const file = root ? path.relative(root, path.resolve(dir || '.', line.file)).split(path.sep).join('/') : line.file;
+        lines.push({ file, text: line.text });
+      }
+    }
+    // Lines an owner marked safe with `thumbgate unblock secret-path <file>` (exact line hashes, never private keys),
+    // checked only against this commit's own repository.
+    for (const f of matchLines(lines)) {
+      let allowed = false;
+      try { allowed = Boolean(root) && require('./secret-allow').isAllowed(root, f); } catch { allowed = false; }
+      if (allowed) continue;
+      const key = `${root || dir}:${f.id}:${f.path}:${f.fingerprint || ''}`;
+      if (seenFindings.has(key)) continue;
+      seenFindings.add(key);
+      findings.push(f);
     }
   }
-  const findings = matchLines(lines);
   if (incomplete) {
     findings.push({ id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null,
       reason: 'the commit is too large or slow to scan for secrets; commit it in smaller parts' });
@@ -318,4 +341,4 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };
 }
 
-module.exports = { scanStagedForCommit, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
+module.exports = { scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
