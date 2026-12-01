@@ -30,7 +30,7 @@ const FREE_TIER_LIMITS = {
 
 const FREE_TIER_MAX_GATES = 3; // 3 active prevention rules on free; Pro is unlimited
 
-const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — unlimited rules, recall, lesson search, dashboard, and exports: ${PRO_MONTHLY_PAYMENT_LINK}\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
+const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
 const PAYWALL_MESSAGES = {
   capture_feedback: 'Free tier: 2 captures/day (10 total). Your feedback is stored locally — upgrade to capture unlimited.',
@@ -73,7 +73,10 @@ function trialDaysRemaining() {
   return Math.max(0, Math.ceil(TRIAL_DAYS - age));
 }
 
-function isProTier(authContext) {
+// Paid Pro (or the maintainer's own machine), not counting the 7-day trial. Callers that word
+// "you already have Pro" vs "your trial ends" need this, because a key activated during the
+// trial still leaves isInTrialPeriod() true.
+function isPaidPro(authContext) {
   if (authContext && authContext.tier === 'pro') return true;
   if (process.env.THUMBGATE_API_KEY) return true;
   if (process.env.THUMBGATE_NO_RATE_LIMIT === '1') return true;
@@ -92,6 +95,11 @@ function isProTier(authContext) {
     const { isProLicensed } = require('./license');
     if (isProLicensed()) return true;
   } catch (_) {}
+  return false;
+}
+
+function isProTier(authContext) {
+  if (isPaidPro(authContext)) return true;
   // 7-day reverse trial: new installs get full Pro access, then hit a clear
   // hosted-sync/unlimited-rules pay moment while the product is still fresh.
   if (isInTrialPeriod()) return true;
@@ -152,7 +160,7 @@ function checkLimit(action, authContext) {
   const dailyCurrent = usage.counts[action] || 0;
   const lifetimeCurrent = usage.lifetime[action] || 0;
 
-  const upgradeMessage = `Pro: ${PRO_PRICE_LABEL} — unlimited rules, recall, lesson search, dashboard, and exports: ${PRO_MONTHLY_PAYMENT_LINK}\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
+  const upgradeMessage = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
   // Check lifetime limit first (the hard wall)
   if (lifetimeLimit !== Infinity && lifetimeCurrent >= lifetimeLimit) {
@@ -263,6 +271,7 @@ function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATE
 }
 
 module.exports = {
+  isPaidPro,
   checkLimit,
   getUsage,
   getInstallAgeDays,
