@@ -67,10 +67,20 @@ function readEntries(transcriptPath) {
  * transcript has no answered turn before the thumb, which the capture refuses to turn into a lesson.
  * @returns {{request: string, reply: string, calls: Array<{name: string, summary: string}>}|null}
  */
-function ratedTurn(transcriptPath, { before = null } = {}) {
+function lastAnsweredTurn(entries, before = null) {
+  const cutoff = Number.isFinite(before) ? before : null;
+  const turns = collectTurns(entries)
+    .filter((t) => t.text.length || t.calls.length)
+    .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
+  const turn = turns[turns.length - 1];
+  return turn ? { ...turn, asked: turn.prompt } : null;
+}
+
+function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
   const entries = readEntries(transcriptPath);
   if (!entries) return null;
-  const turn = approvedTurn(entries, before);
+  // A 👎 rates the reply right before it, even an acknowledgment; only a 👍 looks past those for a reusable pattern.
+  const turn = signal === 'down' ? lastAnsweredTurn(entries, before) : approvedTurn(entries, before);
   if (!turn) return { request: '', reply: '', calls: [] };
   const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
   return {

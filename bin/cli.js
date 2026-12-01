@@ -3774,7 +3774,7 @@ function hookAutoCapture() {
   try {
     transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
       || thumbsUpPattern.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
-    rated = thumbsUpPattern.ratedTurn(transcriptPath);
+    rated = thumbsUpPattern.ratedTurn(transcriptPath, { signal });
   } catch { /* no transcript: the thumb is still logged */ }
   // A thumbs-down is about the shell command the agent just ran. Attach it so repeated thumbs-downs on one command
   // can become a gate (without it the entry names no action and auto-promotion has nothing to match).

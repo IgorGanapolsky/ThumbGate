@@ -85,3 +85,10 @@ test('a thumb with no rated turn is counted but makes no lesson', (t) => {
   assert.match(row.actionReason, /no rated turn/);
   assert.deepEqual(row.ratedTurn, { request: '', reply: '' });
 });
+
+test('a 👎 after an acknowledgment rates the acknowledgment, not the older task and its command', (t) => {
+  const f = setup(t, [user('run the ADO script'), ran('Bash', { command: OLD_COMMAND }), said('Done.'), user('ok'), said('Understood.'), user('thumbs down')]);
+  const row = thumb(f, 'thumbs down');
+  assert.deepEqual(row.ratedTurn, { request: 'ok', reply: 'Understood.' });
+  assert.equal(row.failedCommand, undefined);
+});
