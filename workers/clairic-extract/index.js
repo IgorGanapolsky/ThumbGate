@@ -6,10 +6,15 @@
 // POST /extract  { "text": "<feedback prose>" }   Authorization: Bearer <EXTRACT_TOKEN>
 // GET  /health
 //
-// A daily cap (DAILY_CAP, KV counter) keeps usage inside the free Workers AI allocation, so this Worker
-// never needs the paid plan. Over the cap it answers 429 and the client falls back to no extraction.
+// A daily token budget keeps usage inside the free Workers AI allocation (10,000 Neurons/day; clairic-flash
+// is 9,091 Neurons per million input tokens, so ~1.1M tokens). Clairic reads the whole state once per pass
+// (one pass per text field plus one for the rest), so each request reserves a worst-case estimate BEFORE the
+// model runs. KV is eventually consistent, so concurrent requests can undercount; the budget (DAILY_TOKENS,
+// default 400k = ~3,600 Neurons) is set to about a third of the allocation so even a large undercount stays
+// free. Over budget it answers 429 and the client falls back to no extraction.
 
-const MAX_TEXT = 4000;
+const MAX_TEXT = 2000;
+const SCHEMA_TOKENS = 600;
 
 const FIELDS = {
   command: {
@@ -46,14 +51,20 @@ function sameToken(a, b) {
   return diff === 0;
 }
 
-async function takeQuota(env) {
+/** Worst-case input tokens for one request: every pass re-reads the state and the schema. */
+function estimateTokens(text) {
+  const passes = Object.values(FIELDS).filter((f) => f.type === 'text').length + 1;
+  return passes * (Math.ceil(text.length / 3) + SCHEMA_TOKENS);
+}
+
+async function reserveTokens(env, tokens) {
   const day = new Date().toISOString().slice(0, 10);
-  const key = `calls:${day}`;
+  const key = `tokens:${day}`;
   const used = Number(await env.QUOTA.get(key)) || 0;
-  const cap = Number(env.DAILY_CAP) || 800;
-  if (used >= cap) return { ok: false, used, cap };
-  await env.QUOTA.put(key, String(used + 1), { expirationTtl: 3 * 86400 });
-  return { ok: true, used: used + 1, cap };
+  const cap = Number(env.DAILY_TOKENS) || 400000;
+  if (used + tokens > cap) return { ok: false, used, cap };
+  await env.QUOTA.put(key, String(used + tokens), { expirationTtl: 3 * 86400 });
+  return { ok: true, used: used + tokens, cap };
 }
 
 export default {
@@ -72,7 +83,7 @@ export default {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
     if (!text) return json({ error: 'text is required' }, 400);
 
-    const quota = await takeQuota(env);
+    const quota = await reserveTokens(env, estimateTokens(text));
     if (!quota.ok) return json({ error: 'daily free-tier cap reached', cap: quota.cap }, 429);
 
     try {
@@ -88,4 +99,4 @@ export default {
   },
 };
 
-export { FIELDS };
+export { FIELDS, estimateTokens };

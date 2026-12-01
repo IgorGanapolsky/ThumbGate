@@ -133,5 +133,28 @@ test('the direct Workers AI route sends the typed schema and unwraps { result }'
 test('the Worker and the client ask Clairic for the same fields', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'index.js'), 'utf8');
   for (const name of Object.keys(cx.FIELDS)) assert.match(src, new RegExp(`\\b${name}: \\{`), name);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8'), /DAILY_CAP = "800"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8'), /DAILY_TOKENS = "400000"/);
+});
+
+test('the Worker needs its token, reserves a worst-case token estimate first, and stops at the budget', async () => {
+  const worker = (await import('../workers/clairic-extract/index.js')).default;
+  const { estimateTokens } = await import('../workers/clairic-extract/index.js');
+  const store = new Map();
+  let aiCalls = 0;
+  const env = {
+    EXTRACT_TOKEN: 'secret-token', MODEL: '@cf/cloudflare/clairic-flash', DAILY_TOKENS: String(estimateTokens('hello there') * 2),
+    QUOTA: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } },
+    AI: { run: async (model, input) => { aiCalls += 1; return { answers: { command: { value: null } }, usage: { input_tokens: 10 }, echo: input.model }; } },
+  };
+  const req = (token, text = 'hello there') => new Request('https://w.dev/extract', {
+    method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ text }),
+  });
+  assert.equal((await worker.fetch(req(null), env)).status, 401);
+  assert.equal((await worker.fetch(req('wrong-token!'), env)).status, 401);
+  assert.equal((await worker.fetch(req('secret-token'), env)).status, 200);
+  assert.equal((await worker.fetch(req('secret-token'), env)).status, 200);
+  const over = await worker.fetch(req('secret-token'), env);
+  assert.equal(over.status, 429, 'the third call would pass the budget, so the model is never called');
+  assert.equal(aiCalls, 2);
+  assert.equal((await worker.fetch(new Request('https://w.dev/health'), env)).status, 200);
 });

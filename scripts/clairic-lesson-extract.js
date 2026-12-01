@@ -29,7 +29,7 @@ const sc = require('./proof-scorecard');
 const FILE = 'clairic-extractions.json';
 const MIN_CONFIDENCE = 0.9;
 const MAX_P_NULL = 0.1;
-const MAX_TEXT = 4000;
+const MAX_TEXT = 2000;
 const DEFAULT_MODEL = '@cf/cloudflare/clairic-flash';
 
 // Same schema as workers/clairic-extract/index.js, for the direct Workers AI route.
