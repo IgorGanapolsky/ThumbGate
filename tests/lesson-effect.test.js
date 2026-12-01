@@ -92,3 +92,22 @@ test('a word match links one thumbs-down to at most one lesson, injected in the 
   const late = { at: T0 + 10 * day, tags: [], text: 'Claimed shipped to Jason again with no evidence' };
   assert.equal(computeLessonEffect(injections.slice(0, 1), [late]).repeatMisses, 0, 'older than 7 days is not linked by words');
 });
+
+test('a thumbs-down whose rated reply quotes the lesson is not a repeat unless the person said the same thing (round 2, M3)', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-effect-reply-')));
+  try {
+    const project = path.join(home, 'proj');
+    const store = path.join(project, '.thumbgate');
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, 'lesson-injections.jsonl'), `${JSON.stringify({ injectedAt: new Date(T0).toISOString(), sessionId: 'a', lessonId: 'mem_h', tags: [], terms: ['claim', 'evidence', 'jason', 'shipped'] })}\n`);
+    fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify({
+      id: 'd1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], projectKey: 'unassigned', whatWentWrong: 'The table columns are misaligned',
+      ratedTurn: { request: 'tell Jason what shipped', reply: 'Jason, the claim is shipped with evidence attached' },
+      timestamp: new Date(T0 + 60000).toISOString(),
+    })}\n`);
+    const { computeHumanCounts } = require('../scripts/statusline-human-counts');
+    const counts = computeHumanCounts({ cwd: project, projectDir: project, env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_PROJECT_DIR: project } });
+    assert.equal(counts.down, 1);
+    assert.equal(counts.lessonEffect.repeatMisses, 0, 'the reply\'s words do not make it a repeat');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

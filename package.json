@@ -272,6 +272,7 @@
     "scripts/find-dormant-requires.js",
     "scripts/financial-control-plane.js",
     "scripts/fs-utils.js",
+    "scripts/gate-satisfy.js",
     "scripts/gate-stats.js",
     "scripts/gate-templates.js",
     "scripts/gates-engine.js",

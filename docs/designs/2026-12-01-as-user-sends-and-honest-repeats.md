@@ -1,6 +1,6 @@
 # Refuse unproven sends as a person, block on one thumbs-down, and count repeats honestly
 
-Status: revision 2, after comprehension round 1 (GO: 5 Major, 6 Nit) and adversarial round 1 (NO-GO: 4 Blockers, 6 Major, 5 Nit). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
+Status: revision 3, after comprehension round 1 (GO: 5 Major, 6 Nit), adversarial round 1 (NO-GO: 4 Blockers, 6 Major, 5 Nit) and adversarial round 2 (NO-GO: 3 Blockers, 6 Major, 7 Nit). Author: Claude (Elephant). Date: 1 Dec 2026. Base: origin/main 9fd2267 (the squash merge of PR #5513).
 Brief: [concepts_brief.md](reviews/2026-12-01-as-user-sends-and-honest-repeats/concepts_brief.md). Owner of the repository and of every policy decision cited here: Igor Ganapolsky. The policy change in part 2 is recorded in [docs/decisions/2026-12-01-one-thumb-blocks.md](../decisions/2026-12-01-one-thumb-blocks.md).
 
 Pull requests cited: #5424 (1 Dec 2026, only catastrophic gates block by default), #5497 (1 Dec 2026, a thumb attaches only to a command its rated turn ran), #5513 (1 Dec 2026, two thumbs-downs on one command make a tenant-scoped `hardDeny` gate).
@@ -85,14 +85,15 @@ ThumbGate's proof scorecard (`scripts/proof-scorecard.js`, `thumbgate scorecard`
 - The deny is lifted only when, for the same project, `outbound_send_evidence` was satisfied in the last 5 minutes with `--evidence` naming a file that, at check time, has the same real path and SHA-256 as when it was satisfied.
 - `thumbgate unblock outbound-message-as-user` is refused, like the other floors.
 - Bot webhooks (Slack incoming webhooks, Teams connectors, Discord webhooks) keep today's warn-only behaviour.
-- A command that only mentions an endpoint is not flagged. That covers a command whose program is `git`, `grep`, `echo`, `cat` or similar, an endpoint after `#`, and an endpoint in a heredoc body written to a file.
+- A command that only mentions an endpoint is not flagged: every part of it (split on `&&`, `||`, `;`, `|`, `&` and newlines outside quotes) runs `git`, `grep`, `echo`, `cat` or a similar program that cannot run another command, or it only writes a notes file. Text inside a message body (`#general`, `PR #5513`, `done; git log is clean`) never makes a send look like a mention.
+- The condition can be satisfied in any install, hook-only ones included, with `thumbgate satisfy --gate outbound_send_evidence --evidence <path>`, and an agent cannot satisfy it by writing `gate-state.json` itself.
 - After one typed thumbs-down on a command, the next PreToolUse check of that command is denied in a clean install. This holds after the person says "go ahead" to release the hold.
 - A guessed thumbs-down alone creates no `hardDeny` gate.
 - `analyzeFeedback(..., { humanOnly: true })` counts only typed thumbs unless the caller passes `strictHuman: false`, and it returns `guessedThumbs`.
 - In the lesson-effect metric:
   - a later typed thumbs-down counts as a repeat of the nearest lesson injected in the 7 days before it, when they share at least 3 specific words;
   - an agent `store-mistake` row also counts, unless it is within 90 seconds of another one.
-- A store under an excluded folder is never listed, read or registered by the registry, the scorecard, golden examples, lesson checks or the all-projects status line. This covers stores found by scan, by the registry or through a symlink, and a `~/.thumbgate/projects/<key>` store whose project is under the folder.
+- A store under an excluded folder is never listed, read or registered by the registry, the scorecard, golden examples, lesson checks, the all-projects status line, the dashboard or the global feedback aggregator (`scripts/feedback-aggregate.js`). This covers stores found by scan, by the registry or through a symlink, a `~/.thumbgate/projects/<name>` store whose project is under the folder, and rows a shared store keeps for such a project. While any exclusion is set, a project store or row whose folder is unknown is skipped too (fails closed).
 - Success measures:
   - Bar 1 on the owner's machine falls from 44.4% towards its 5% target within 30 days of release. Read it only once 20 or more thumbed-down commands fall in the window (today: 18).
   - Bar 3 stays under 2% (baseline 0.6%, 10 of 10 points, 1 Dec 2026).
@@ -105,6 +106,7 @@ ThumbGate's proof scorecard (`scripts/proof-scorecard.js`, `thumbgate scorecard`
 - Changing how agent-written lessons promote: they still need three occurrences (`BLOCK_THRESHOLD`).
 - Deleting guessed thumbs. They stay in the log and in distillation.
 - Making human provenance unforgeable (see Accepted trade-offs).
+- Reads of a project's own store while working inside an excluded folder (its own status line, capture and lesson injection). The exclusion governs all-projects reads, which are what read the employer folder on 1 Dec.
 
 ## Proposed design
 
@@ -132,20 +134,24 @@ Changes in `scripts/gates-engine.js`:
 
 - **Id sets.** The id joins `DEFAULT_HARD_BLOCK_GATE_IDS`, `UNCONDITIONAL_HARD_FLOOR_GATE_IDS` and `CATASTROPHIC_DECLARATIVE_GATE_IDS` (Glossary: default hard block, floor, never-unblockable).
 - **Request bodies.** The id joins `REQUEST_BODY_GATE_IDS`. For those gates, `buildMatchSurfaces` also builds one string, `"<tool name> <method> <url> <headers>"`. So an HTTP-request tool still matches when the method, the URL and an `Authorization: Bearer xoxp-` header are in separate fields.
-- **Mention-only skip.** Before matching this gate on a shell command, `chatEndpointInRunningSegment(command)` must be true. It:
-  1. returns false for a notes-only write (`isNotesOnlyWrite`);
-  2. removes heredoc bodies fed to non-interpreters (`stripNonInterpreterHeredocBodies`);
-  3. splits the command on `&&`, `||`, `;`, `|` and newlines;
-  4. returns true only for a segment whose program is not in `MENTION_ONLY_PROGRAMS` (git, grep, rg, echo, printf, cat, sed, awk, head, tail, less, more, wc, ls, find, jq, gh and similar) and whose endpoint comes before any `#`.
+- **Mention-only skip.** Before matching this gate on a shell command, `chatEndpointInRunningSegment(command)` must be true. It returns false (skip) only when the command cannot run anything that sends:
+  1. a notes-only write (`isNotesOnlyWrite`) returns false;
+  2. heredoc bodies fed to non-interpreters are removed (`stripNonInterpreterHeredocBodies`);
+  3. any `$(`, backtick, `<(` or `>(` returns true (it can run a command);
+  4. `splitUnquoted` splits on `&&`, `||`, `;`, `|`, `&` and newlines outside single or double quotes; an unbalanced quote returns true;
+  5. it returns false only if every part's program is in `MENTION_ONLY_PROGRAMS` (git, grep, egrep, fgrep, rg, ag, echo, printf, cat, head, tail, less, more, wc, ls, jq, cd, pwd, true) and no `git` part has `-c` or `--config` (an alias can run a command).
+
+  `find`, `awk`, `sed` and `gh` are not in the list (`-exec`, `system()`, the `e` flag, `gh api`). Because the decision is about the command as a whole, a send hidden behind a variable host (`H=graph.microsoft.com; curl ... https://$H/...`), base64 piped to a shell, or `find -exec curl` is never skipped, and the surfaces `buildMatchSurfaces` adds for this gate (expanded variables, decoded base64, unwrapped `sh -c`) are still matched.
 - **Fingerprint at satisfy time.** `satisfyCondition` stores, for any evidence text, `evidenceFile = evidenceFileFingerprint(evidence, cwd)`.
   - The fingerprint is `{ path: realpath, size, sha256 }` when the evidence is a single-line path to a regular, non-empty file of at most 10 MB. A relative path resolves against the satisfy call's `cwd`.
   - Otherwise the fingerprint is `null`.
-  - The MCP `satisfy_gate` passes `cwd: resolveWorkspaceCwd(args.cwd)`. `gate-satisfy.js` passes `process.cwd()`.
+  - The MCP `satisfy_gate` passes `cwd: resolveWorkspaceCwd(args.cwd)`. `thumbgate satisfy` (a new `satisfy` case in `bin/cli.js`, calling `runCli` in `scripts/gate-satisfy.js`, which now ships in the npm package) passes the CLI's cwd.
 - **Check at send time.** `gateUnlessSatisfied(gate, options)` replaces the three `gate.unless && isConditionSatisfied(...)` checks, in `evaluateCatastrophicDeclarativeGate`, `evaluateGatesAsyncInner` and `evaluateGatesInner`.
   - Without `unlessEvidenceFile`, it returns exactly what `isConditionSatisfied` returned.
   - With it, `satisfiedEntry` reads the state once and checks the TTL. The gate opens only when `entry.evidenceFile` is present and the file at that real path still has the same SHA-256.
   - Any error returns false, which denies the call.
   - The entry is not consumed (Glossary: canonical-retry pass).
+- **State is self-protected.** `gate-state.json` joins `LEARNED_RULE_STORE_FILE`, so the self-protect floor refuses an agent's Write, Edit or shell write to it. A condition is only satisfied through `satisfyCondition`, which records the override in the audit trail.
 
 ### 2. One typed thumbs-down blocks
 
@@ -160,6 +166,7 @@ Changes in `scripts/auto-promote-gates.js`:
 
 - `HUMAN_BLOCK_THRESHOLD` goes from 2 to 1.
 - `humanCount` counts a row only when `reviewOrigin === "human"` and `isCountedHumanFeedback(entry)` is true.
+- A gate written or upgraded with `hardDeny` stores `humanCount`, and every later promotion pass refreshes it next to `occurrences`, so a rollback can tell one-thumb gates from two-thumb ones.
 
 An earlier code comment says that learned rules should warn ("you should not be blocked"); it sits in `scripts/gates-engine.js` near `DEFAULT_HARD_BLOCK_GATE_IDS`. It now names the `hardDeny` exception and links the decision record.
 
@@ -167,7 +174,9 @@ An earlier code comment says that learned rules should warn ("you should not be 
 
 - `analyzeFeedback` with `humanOnly` filters with `isCountedHumanFeedback` unless `strictHuman === false`.
 - It returns `guessedThumbs` (human rows minus counted rows), and `normalizeAnalysisShape` defaults it to 0.
-- `selectDashboardFeedback` in `scripts/dashboard.js` applies the same filter.
+- `guessedThumbs` is computed against the typed filter even when `strictHuman: false` keeps the guesses in the counts.
+- `selectDashboardFeedback` in `scripts/dashboard.js` and `computeAggregateFeedbackStats` in `scripts/feedback-aggregate.js` (dashboard and global status line) apply the same filter.
+- The status-line cache that `statusline-render` and `session-start` refresh after syncing missed thumbs from Claude history therefore no longer counts those synced rows; they stay in the log.
 
 ### 4. Honest lesson-effect metric
 
@@ -176,8 +185,9 @@ An earlier code comment says that learned rules should warn ("you should not be 
   - needs `MIN_SHARED_TERMS = 3` shared words;
   - looks back only `WORD_MATCH_WINDOW_MS` (7 days);
   - marks only the nearest earlier injection, so one thumbs-down marks at most one injection by words.
-- `scripts/statusline-human-counts.js` builds each thumbs-down's text from what went wrong, what to change and the rated reply.
-  - The rated request is left out, because the lesson was chosen for sharing words with the request.
+- `scripts/statusline-human-counts.js` builds each thumbs-down's text only from what the person said went wrong and what to change (or a context the person wrote).
+  - The rated request and the rated reply are left out: the lesson was chosen for sharing words with the request, and the reply answers that request, so either would make almost every thumbs-down on a turn with a lesson look like a repeat. A bare thumbs-down with no words can only match by tag.
+  - The injected `terms` come from `promptTerms` (`scripts/prompt-lessons.js`) and the down text from `textTerms`; both keep words of 4 or more letters, with slightly different stop lists. The extra stop words in `TEXT_STOP` only remove matches, so the asymmetry can only under-count.
   - It also passes the agent's `store-mistake` rows from the current project's feedback directory. They are deduplicated within `CORROBORATION_MS` (90 s), and any within 90 s of a typed thumbs-down is dropped.
   - Those rows never enter thumb counts.
 
@@ -185,18 +195,18 @@ An earlier code comment says that learned rules should warn ("you should not be 
 
 Changes in `scripts/feedback-store-registry.js`:
 
-- `excludedRoots(env)` reads roots from `~/.thumbgate/excluded-stores.txt` (one per line, `#` comments, `~` and `~/` expanded) and from `THUMBGATE_EXCLUDED_STORES` (comma-separated).
-- `isExcludedStore(dir)` compares canonical paths: the realpath, lower-cased on darwin and win32. It is true in two cases:
-  - the dir is under a root;
-  - the dir is `~/.thumbgate/projects/<key>`, and `~/.thumbgate/cache/project-identity.json` maps that key to a cwd under a root (`excludedProjectKeys`).
+- `excludedRoots(env)` reads roots from `~/.thumbgate/excluded-stores.txt` (one per line, `#` comments, `~` and `~/` expanded) and from `THUMBGATE_EXCLUDED_STORES` (comma-separated). Roots are compared as canonical paths: the realpath, lower-cased on darwin and win32.
+- **Project origins.** `knownOrigins(env)` lists `{ projectKey, cwd }` pairs from two sources: the project-identity cache, and a new `~/.thumbgate/cache/project-origins.json`. `projectForCapture` (`scripts/project-identity.js`) calls `recordProjectOrigin` on every capture, so the origin is known even when the identity cache is full, disabled, or skipped because git config uses `include` or `includeIf`.
+- `isExcludedStore(dir)` is true when the dir is under a root, or when it is a `~/.thumbgate/projects/<name>` store (named by the project folder's base name in `getGlobalFeedbackDir`, or by project key in older stores) whose known origins include one under a root, or whose origin is unknown while an exclusion is set (fails closed).
+- `projectKeyFilter(env)` returns a predicate for rows in shared stores: a row's `projectKey` is skipped when its origin is under a root, or unknown while an exclusion is set. `unassigned` rows are kept.
 - `listStores` drops excluded stores, and `registerStore` refuses them. Each write prunes excluded entries already in the registry file.
-- `isExcludedTranscriptDir` matches a Claude transcript folder whose encoded name is, or starts with, an excluded root's encoding.
+- `isExcludedTranscriptDir` matches a Claude transcript folder whose encoded name is, or starts with, the encoding of a root, in both its as-written and real forms (a session's folder name comes from its logical cwd, which may run through a symlink).
 
-Every reader uses these:
+Every all-projects reader uses these:
 
-- `scripts/proof-scorecard.js` `listStores` skips excluded real paths found by any route, including `THUMBGATE_AGGREGATE_ROOTS`. It also feeds `scripts/golden-examples.js` and `scripts/lesson-to-check.js`.
-- The scorecard's thumb and audit loaders skip rows whose `projectKey` is excluded, and its transcript reader skips excluded transcript folders.
-- `computeAllProjectsCounts` drops excluded dirs from `extraDirs` and filters rows by excluded project keys.
+- `scripts/proof-scorecard.js` `listStores` skips excluded real paths found by any route, including `THUMBGATE_AGGREGATE_ROOTS`, and its home scan never lists the inside of an excluded folder (it checks each root and repo before reading it). It also feeds `scripts/golden-examples.js` and `scripts/lesson-to-check.js`. Its thumb and audit loaders skip rows `projectKeyFilter` rejects, and its transcript reader skips excluded transcript folders.
+- `computeAllProjectsCounts` (`scripts/statusline-human-counts.js`) drops excluded dirs from `extraDirs` and filters rows with `projectKeyFilter`.
+- `listFeedbackStoreDirs` and `collectAggregateLogEntries` (`scripts/feedback-aggregate.js`, used by the dashboard, the global status line and the cache updater) drop excluded stores and rejected rows, and the dashboard's legacy `projects/` loop (`collectLegacyFeedbackEntries` in `scripts/dashboard.js`) skips excluded stores.
 
 ## Alternatives considered
 
@@ -220,16 +230,20 @@ Every reader uses these:
   - writing a script to a file and then running it (`python send.py`);
   - a Slack user token in a variable with another name (`$TOKEN`), which falls through to the warn-only `outbound-chat-send`;
   - Slack `files.upload` or `files.completeUploadExternal` with an `initial_comment`.
-- **`mcp__Slack__slack_send_message` is caught first by `outbound-email-send`**, because its name contains `_send_message`. That gate needs an admin approval, and an evidence file cannot open it. This is stricter than this design asks for, and it was already the behaviour before this change.
+- **`mcp__Slack__slack_send_message` needs both floors.** Its name matches this gate's MCP branch and also `outbound-email-send` (it contains `_send_message`). The catastrophic pre-pass checks this gate first, so the first deny names `outbound-message-as-user`; after an evidence file satisfies it, `outbound-email-send` still asks for an admin approval. That is stricter than this design asks for, and the second floor was already there before this change.
+- **Some sends with no recognised marker are not caught:** a Slack `chat.postMessage` sent as a GET with the text in the query string and no POST marker, and an HTTP-request tool call with a body but no `method`. Both fall through to the warn-only `outbound-chat-send`.
 - **Human provenance can be forged through MCP.**
   - `adapters/mcp/server-stdio.js` stores `reviewOrigin: "human"` when the caller passes it together with the `user-prompt-thumbs` tag, so an agent could plant a typed thumb.
   - This design does not change that.
   - A hook-written nonce on the UserPromptSubmit path is a follow-up.
+- **An agent can lift a learned block itself.** The owner's standing rule (CLAUDE.md, "When ThumbGate Blocks You", 1 Dec 2026) tells agents to run `thumbgate unblock <gate>` instead of stopping to ask, and learned `hardDeny` gates are not floors. So a deny can be followed by an unblock and a retry. This design keeps that rule. The metrics stay honest about it: bar 1 counts the retry as a repeat and bar 3 counts the override, which is exactly the signal the decision record uses to revert to two thumbs.
+- **Excluding fails closed.** While an exclusion is set, older rows and `projects/<name>` stores whose project folder was never recorded are left out of all-projects reads until that project captures again (which records its origin). The scorecard can under-count for a while; reading excluded work is the worse error.
+- **The agent's own mistake record can count twice.** A `store-mistake` row is dropped only within 90 seconds of a typed thumbs-down; the agent often writes it later, after its reply. Then one mistake adds two repeats. Linking the two by session and turn is a follow-up.
 - **One typed thumbs-down can block a command the person meant only as a style remark.**
   - Stage 3, `thumbgate unblock` and bar 3 bound the cost.
   - If bar 3 rises above 2% without bar 1 improving, the owner's decision record says the threshold goes back to 2. That is a manual follow-up PR, not an automatic per-project switch.
 - **Three shared words can link two unrelated thumbs-downs** on the same topic.
-  - The window, the nearest-injection rule and leaving out the rated request limit this.
+  - The window, the nearest-injection rule and leaving out the rated request and reply limit this.
   - What remains overstates repeats, which errs towards the honest side.
 
 ## Files
@@ -247,13 +261,14 @@ Protected files (gate-logic area):
 Other files:
 
 - `adapters/mcp/server-stdio.js`: `satisfy_gate` passes `cwd`.
+- `bin/cli.js`: a new `satisfy` case. `scripts/gate-satisfy.js`: `runCli`. `package.json`: ships `scripts/gate-satisfy.js`.
 - `scripts/auto-promote-gates.js`: `HUMAN_BLOCK_THRESHOLD = 1`, `humanCount` counts typed thumbs only, and a `hardDeny` gate records its `humanCount`.
-- `scripts/feedback-loop.js`, `scripts/dashboard.js`: real thumbs only, `guessedThumbs`.
+- `scripts/feedback-loop.js`, `scripts/dashboard.js`: real thumbs only, `guessedThumbs`; `scripts/dashboard.js` also skips excluded `projects/` stores.
 - `scripts/prompt-lessons.js`, `scripts/lesson-effect.js`, `scripts/statusline-human-counts.js`: the lesson-effect metric.
-- `scripts/feedback-store-registry.js`, `scripts/proof-scorecard.js`: excluded stores.
+- `scripts/feedback-store-registry.js`, `scripts/proof-scorecard.js`, `scripts/feedback-aggregate.js`, `scripts/project-identity.js` (records origins): excluded stores. `scripts/feedback-aggregate.js` also counts typed thumbs only.
 - `docs/decisions/2026-12-01-one-thumb-blocks.md`: the owner's decision for part 2.
 - Copy that said two thumbs-downs: `public/demo.html`, `public/guide.html`, `public/learn/claude-ship-agent-pr-rules.html`, `docs/demo/thumbs-down-hold/README.md`.
-- Tests: `tests/outbound-as-user-evidence.test.js`, `tests/real-thumbs-only.test.js`, `tests/excluded-stores.test.js`, `tests/lesson-effect.test.js`, `tests/dashboard.test.js`, `tests/thumbs-down-loop-e2e.test.js`, `tests/cursor-gate-path.test.js`, `tests/demo-page.test.js`, `tests/bulk-destroy-gates.test.js`, `tests/thumbs-down-enforcement.test.js`, `tests/teams-send-check.test.js`, `tests/trust8-false-blocks.test.js`, `tests/package-boundary.test.js`, and `package.json` (test lists).
+- Tests: `tests/outbound-as-user-evidence.test.js`, `tests/real-thumbs-only.test.js`, `tests/excluded-stores.test.js`, `tests/lesson-effect.test.js`, `tests/dashboard.test.js`, `tests/thumbs-down-loop-e2e.test.js`, `tests/cursor-gate-path.test.js`, `tests/demo-page.test.js`, `tests/bulk-destroy-gates.test.js`, `tests/thumbs-down-enforcement.test.js`, `tests/teams-send-check.test.js`, `tests/trust8-false-blocks.test.js`, `tests/package-boundary.test.js`, `tests/cli.test.js` (two history-sync tests now expect synced rows to be logged but not counted), and `package.json` (test lists).
 - `.changeset/honest-numbers-and-as-user-sends.md`, `.changeset/one-thumb-blocks.md`.
 
 ## Detailed Implementation Plan
@@ -263,46 +278,55 @@ Other files:
    - add the id to the four sets;
    - add the fingerprint, entry and unless helpers next to `isConditionSatisfied`, and switch the three call sites;
    - extend `buildMatchSurfaces`;
-   - add the mention-only skip in `matchGate`.
+   - add the mention-only skip (`splitUnquoted`, `chatEndpointInRunningSegment`) in `matchGate`;
+   - add `gate-state.json` to `LEARNED_RULE_STORE_FILE`.
    
-   In `adapters/mcp/server-stdio.js`, pass `cwd` to `satisfyCondition`.
+   In `adapters/mcp/server-stdio.js`, pass `cwd` to `satisfyCondition`. Add `runCli` to `scripts/gate-satisfy.js`, the `satisfy` case to `bin/cli.js`, and `scripts/gate-satisfy.js` to the package files.
 3. Write `tests/outbound-as-user-evidence.test.js`. It runs the real `gate-check` hook in a temporary git project with default settings and a private state dir, and checks:
    - Denied, naming the gate: Teams Graph from curl, `az rest`, `Invoke-RestMethod` and a `node -e` fetch; `$batch`; `New-MgChatMessage`; Slack with the token before or after the URL; `-F token=xoxp-`; `xoxc-` in a query string; the Slack SDK `chat_postMessage`; an HTTP-request tool with the URL in a field and with a header token; a Teams MCP tool.
+   - Denied, from adversarial round 2: a Slack body containing `#general`, a Graph body containing `PR #5513`, a body containing `; git log`, a host in a shell variable, base64 piped to `sh`, `find -exec curl`, and `awk 'BEGIN{system("curl ...")}'`.
+   - Denied: an agent Write, or a shell write, to `.thumbgate/gate-state.json`.
    - Still denied: a satisfy with free text, or with a missing file.
-   - Allowed: a satisfy with a file, and a relative path resolved at satisfy time.
+   - Allowed: a satisfy with a file, and a relative path resolved at satisfy time. Every satisfy in this file runs `thumbgate satisfy` (the path the gate's message names) from a project outside the repository.
    - Denied again: the file was edited after the satisfy.
    - Only warns: a Slack incoming webhook.
-   - Not flagged: `git commit -m` with a curl example, `grep ... # graph...`, and a `cat > notes.md` heredoc.
+   - Not flagged: `git commit -m` with a curl example, `cd docs && git commit -m "...; done"`, `grep ... # graph...`, and a `cat > notes.md` heredoc.
    - Floor: `isNeverUnblockable` and the default hard block are true for the id.
    
    Update `tests/teams-send-check.test.js`, `tests/trust8-false-blocks.test.js` and `tests/thumbs-down-enforcement.test.js`. Their Teams sends satisfy the condition with a file first, and `trust8` asserts the deny without it.
 4. Set `HUMAN_BLOCK_THRESHOLD = 1` and the typed-only `humanCount`. Then:
-   - Rewrite `tests/thumbs-down-loop-e2e.test.js`: one thumbs-down then "go ahead" leaves one `hardDeny` block gate and denies three later runs; a second thumbs-down keeps one gate.
+   - Rewrite `tests/thumbs-down-loop-e2e.test.js`: one thumbs-down then "go ahead" leaves one `hardDeny` block gate with `humanCount` 1 and denies three later runs; a second thumbs-down keeps one gate, now with `humanCount` 2.
    - In `tests/real-thumbs-only.test.js`, a guessed thumbs-down alone gives `humanCount` 0 and no `hardDeny`.
    - Update `tests/cursor-gate-path.test.js` (c), `tests/demo-page.test.js`, `tests/bulk-destroy-gates.test.js` and the four copy files.
    - Add the decision record and the code comment.
-5. Change `analyzeFeedback` and `selectDashboardFeedback`. In `tests/real-thumbs-only.test.js`, 1 up and 2 down typed plus 2 guessed ups gives 33% approval and `guessedThumbs: 2`, and gives 3 ups with `strictHuman: false`.
+5. Change `analyzeFeedback`, `selectDashboardFeedback` and `computeAggregateFeedbackStats`. In `tests/real-thumbs-only.test.js`, 1 up and 2 down typed plus 2 guessed ups gives 33% approval and `guessedThumbs: 2`, and gives 3 ups and still `guessedThumbs: 2` with `strictHuman: false`. Update the two history-sync tests in `tests/cli.test.js`: the synced row is in the log, and the cache does not count it.
 6. Change the lesson-effect pieces. `tests/lesson-effect.test.js` covers:
    - a word-matched repeat with no shared tag;
    - an agent-recorded mistake that counts as a repeat but not as a thumb;
    - a thumbs-down matching three injections, which marks only the nearest one;
-   - a thumbs-down 10 days after the only injection, which marks none.
+   - a thumbs-down 10 days after the only injection, which marks none;
+   - a typed thumbs-down whose rated reply quotes the lesson's words but whose own words are unrelated, which is not a repeat.
 7. Add excluded stores. `tests/excluded-stores.test.js` covers:
    - a `~/` file entry with a `#` comment;
    - a sibling folder with the same prefix staying listed;
    - a nested store not registered;
    - a store listed before the exclusion and dropped after it;
    - the scorecard's `listStores` dropping a store found by its home scan, and a `projects/<key>` store mapped to an excluded cwd;
-   - `loadThumbs` skipping rows with an excluded `projectKey`, the transcript-folder check, and `computeAllProjectsCounts` given the excluded dir in `extraDirs`.
-8. Run every gate test file (`tests/gate*`, `tests/gates-*`, `tests/catastrophic-*`, `tests/default-*`, `tests/claim-gate-*`), plus the promotion, feedback, status-line and package-boundary suites. The PR body quotes the run on this branch. Failures already red on main in a container without `better-sqlite3` (the SQLite fast-path and lesson-db tests) are listed there, not hidden.
-9. Raise the package size limit in `tests/package-boundary.test.js` from 11.58 MB to 11.60 MB with a dated comment (measured 11,585,712 bytes).
+   - `loadThumbs` skipping rows with an excluded `projectKey`, the transcript-folder check, and `computeAllProjectsCounts` given the excluded dir in `extraDirs`;
+   - with an exclusion set: a known outside project kept, a known inside project and an unknown project skipped, `unassigned` kept, and `projects/<base name>` stores for a known outside, known inside and unknown folder;
+   - a capture in a repo under a fake HOME whose `.gitconfig` uses `includeIf` records its origin, so its rows are skipped;
+   - `listFeedbackStoreDirs`, `collectAggregateLogEntries` and `computeAggregateFeedbackStats` skip the excluded store, the excluded project's rows in the shared store, and a guessed thumb;
+   - the scorecard's home scan never calls `readdir` on an excluded folder directly under home;
+   - a transcript folder named through a symlinked root, in both forms.
+8. Run every gate test file (`tests/gate*`, `tests/gates-*`, `tests/catastrophic-*`, `tests/default-*`, `tests/claim-gate-*`), plus the promotion, feedback, status-line, aggregate, dashboard, self-protect, CLI, project-identity and package-boundary suites. The PR body quotes the run on this branch. Failures already red on main in a container without `better-sqlite3` (the SQLite fast-path and lesson-db tests) are listed there, not hidden.
+9. Raise the package size limit in `tests/package-boundary.test.js` from 11.58 MB to 11.60 MB with a dated comment (measured 11,585,712 bytes before `gate-satisfy.js` shipped; 11,593,870 after).
 10. Release as a minor version. Only after step 7 passes, write `~/workspace/projects` into `~/.thumbgate/excluded-stores.txt` on the owner's Mac without reading that folder. Then re-run `thumbgate scorecard` there.
 
 ## Rollback
 
-Revert the PR. These parts need nothing more: `guessedThumbs` is a new field, and older versions ignore both the excluded-stores file and the `evidenceFile` entry in `gate-state.json`.
+Revert the PR. These parts need nothing more: `guessedThumbs` is a new field, and older versions ignore the excluded-stores file, `project-origins.json`, and the `evidenceFile` entry in `gate-state.json`.
 
-One thing does not revert by itself. Learned gates written with `hardDeny: true` from a single thumbs-down stay in `auto-promoted-gates.json` and keep blocking. To tell them apart, this change also stores `humanCount` on every gate it writes with `hardDeny` (`buildGate` and the warn-to-block upgrade in `scripts/auto-promote-gates.js`; `tests/thumbs-down-loop-e2e.test.js` asserts it is 1). Gates written before this change carry no `humanCount` and are left alone. To return to two-thumb behaviour, also run this for each feedback directory:
+One thing does not revert by itself. Learned gates written with `hardDeny: true` from a single thumbs-down stay in `auto-promoted-gates.json` and keep blocking. To tell them apart, this change also stores `humanCount` on every gate it writes with `hardDeny` (`buildGateRule`, the warn-to-block upgrade, and a refresh on every later pass in `scripts/auto-promote-gates.js`; `tests/thumbs-down-loop-e2e.test.js` asserts 1 after one thumb and 2 after two). Gates written before this change carry no `humanCount` and are left alone. To return to two-thumb behaviour, also run this for each feedback directory:
 
 ```
 node -e "const f=process.argv[1],fs=require('fs');const j=JSON.parse(fs.readFileSync(f,'utf8'));for(const g of j.gates||[])if(g.hardDeny&&g.humanCount===1){delete g.hardDeny;g.action='warn';}fs.writeFileSync(f,JSON.stringify(j,null,2))" <dir>/auto-promoted-gates.json

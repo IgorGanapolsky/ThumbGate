@@ -913,6 +913,8 @@ function promote(feedbackLogPath, options) {
       }
       // Update occurrence count even if no action change
       data.gates[existingIdx].occurrences = group.count;
+      // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
+      if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);
       data.gates[existingIdx].incidentContexts = keepIncidentContexts(incidentContexts);
       // The deny text quotes the count; keep it in step so a block does not say "1 occurrences".
       if (String(data.gates[existingIdx].message || '').startsWith('Auto-promoted ')) {

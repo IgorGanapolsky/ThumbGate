@@ -2585,8 +2585,9 @@ function analyzeFeedback(logPath, options = {}) {
     // stored as reviewOrigin "human" but were never typed as a thumb, so they are left out unless strictHuman: false.
     const { isCountedHumanFeedback } = require('./human-feedback');
     const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human');
-    entries = options.strictHuman === false ? human : human.filter((entry) => isCountedHumanFeedback(entry));
-    guessedThumbs = human.length - entries.length;
+    const counted = human.filter((entry) => isCountedHumanFeedback(entry));
+    guessedThumbs = human.length - counted.length;
+    entries = options.strictHuman === false ? human : counted;
   }
   const fallback = getSQLiteFallback(useSQLite, entries);
   if (fallback) return fallback;

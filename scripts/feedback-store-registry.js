@@ -33,38 +33,97 @@ function canonical(p) {
   return CASE_INSENSITIVE_FS ? abs.toLowerCase() : abs;
 }
 
-function excludedRoots(env = process.env) {
+// Roots as written (with ~ expanded), before realpath.
+function excludedRootsAsWritten(env = process.env) {
   const home = homeOf(env);
   const roots = String(env.THUMBGATE_EXCLUDED_STORES || '').split(',');
   try { roots.push(...fs.readFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), 'utf8').split('\n')); } catch { /* none */ }
   return roots.map((r) => r.trim()).filter((r) => r && !r.startsWith('#'))
-    .map((r) => canonical(r === '~' ? home : r.startsWith('~/') ? path.join(home, r.slice(2)) : r));
+    .map((r) => path.resolve(r === '~' ? home : r.startsWith('~/') ? path.join(home, r.slice(2)) : r));
+}
+
+function excludedRoots(env = process.env) {
+  return excludedRootsAsWritten(env).map(canonical);
 }
 
 function underRoot(abs, roots) {
   return roots.some((root) => abs === root || abs.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 }
 
-/** Project keys whose folder (as recorded by the project-identity cache) is inside an excluded root. */
-function excludedProjectKeys(env = process.env, roots = excludedRoots(env)) {
-  const keys = new Set();
-  if (!roots.length) return keys;
+function originsPath(env = process.env) {
+  return path.join(homeOf(env), '.thumbgate', 'cache', 'project-origins.json');
+}
+
+/**
+ * Every known project: { projectKey -> cwd }. Two sources: the project-identity cache (capped and sometimes not
+ * written, e.g. when git config uses includeIf) and project-origins.json, which every feedback capture writes.
+ */
+function knownOrigins(env = process.env) {
+  const origins = [];
   try {
     const cache = JSON.parse(fs.readFileSync(path.join(homeOf(env), '.thumbgate', 'cache', 'project-identity.json'), 'utf8'));
     for (const [entryKey, entry] of Object.entries(cache || {})) {
       const cwd = String(entryKey).split('\0')[0];
       const projectKey = entry && entry.value && entry.value.projectKey;
-      if (projectKey && cwd && underRoot(canonical(cwd), roots)) keys.add(projectKey);
+      if (projectKey && cwd) origins.push({ projectKey, cwd });
     }
   } catch { /* no cache yet */ }
+  try {
+    const recorded = JSON.parse(fs.readFileSync(originsPath(env), 'utf8'));
+    for (const [projectKey, cwd] of Object.entries(recorded || {})) if (projectKey && typeof cwd === 'string') origins.push({ projectKey, cwd });
+  } catch { /* none recorded yet */ }
+  return origins;
+}
+
+/** Record where a project lives, so an exclusion can find its rows and its ~/.thumbgate/projects/<name> store. */
+function recordProjectOrigin(projectKey, cwd, env = process.env) {
+  if (!projectKey || !cwd) return;
+  try {
+    const file = originsPath(env);
+    let data = {};
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* first write */ }
+    const abs = path.resolve(cwd);
+    if (data[projectKey] === abs) return;
+    data[projectKey] = abs;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  } catch { /* never fails a capture */ }
+}
+
+/** Project keys whose folder is inside an excluded root. */
+function excludedProjectKeys(env = process.env, roots = excludedRoots(env)) {
+  const keys = new Set();
+  if (!roots.length) return keys;
+  for (const { projectKey, cwd } of knownOrigins(env)) if (underRoot(canonical(cwd), roots)) keys.add(projectKey);
   return keys;
+}
+
+/**
+ * Should a row with this projectKey be skipped? Yes when its project is under an excluded root, and also when an
+ * exclusion is set and the project's folder is unknown: unknown fails closed (round 2 review, B3).
+ */
+function isExcludedProjectKey(projectKey, env = process.env, roots = excludedRoots(env), origins = knownOrigins(env)) {
+  if (!roots.length || !projectKey || projectKey === 'unassigned') return false;
+  const mine = origins.filter((o) => o.projectKey === projectKey);
+  return mine.length === 0 || mine.some((o) => underRoot(canonical(o.cwd), roots));
+}
+
+/** A fast `(projectKey) => boolean` for filtering many rows: one read of the roots and origins. */
+function projectKeyFilter(env = process.env) {
+  const roots = excludedRoots(env);
+  if (!roots.length) return () => false;
+  const origins = knownOrigins(env);
+  return (projectKey) => isExcludedProjectKey(projectKey, env, roots, origins);
 }
 
 // Claude Code keeps each session under ~/.claude/projects/<cwd with every non-alphanumeric character as "-">.
 // A transcript folder for a session started inside an excluded root is skipped (a sibling whose name only
 // extends the prefix is skipped too: excluding too much is the safe side).
 function isExcludedTranscriptDir(dirName, env = process.env) {
-  const roots = excludedRoots(env);
+  // A session's folder name comes from its logical cwd, which may run through a symlink: check both forms.
+  const roots = [...new Set([...excludedRoots(env), ...excludedRootsAsWritten(env).map((r) => (CASE_INSENSITIVE_FS ? r.toLowerCase() : r))])];
   if (!roots.length) return false;
   const name = String(path.basename(String(dirName || '')));
   const norm = CASE_INSENSITIVE_FS ? name.toLowerCase() : name;
@@ -79,12 +138,14 @@ function isExcludedStore(dir, env = process.env) {
   if (!roots.length || !dir) return false;
   const abs = canonical(dir);
   if (underRoot(abs, roots)) return true;
-  // ~/.thumbgate/projects/<key>[/...] holds one project's rows away from its folder.
+  // ~/.thumbgate/projects/<name>[/...] holds one project's rows away from its folder. <name> is the folder's base
+  // name (feedback-paths getGlobalFeedbackDir) or, in older stores, its project key. Unknown origin fails closed.
   const projectsDir = canonical(path.join(homeOf(env), '.thumbgate', 'projects'));
   if (abs.startsWith(projectsDir + path.sep)) {
-    const key = abs.slice(projectsDir.length + 1).split(path.sep)[0];
-    const keys = excludedProjectKeys(env, roots);
-    if ([...keys].some((k) => (CASE_INSENSITIVE_FS ? k.toLowerCase() : k) === key)) return true;
+    const name = abs.slice(projectsDir.length + 1).split(path.sep)[0];
+    const fold = (v) => (CASE_INSENSITIVE_FS ? String(v).toLowerCase() : String(v));
+    const mine = knownOrigins(env).filter((o) => fold(o.projectKey) === name || fold(path.basename(o.cwd)) === name);
+    return mine.length === 0 || mine.some((o) => underRoot(canonical(o.cwd), roots));
   }
   return false;
 }
@@ -115,4 +176,7 @@ function registerStore(dir, env = process.env) {
   } catch { /* the registry is a convenience; capture and rendering never fail over it */ }
 }
 
-module.exports = { registerStore, listStores, registryPath, isExcludedStore, excludedProjectKeys, isExcludedTranscriptDir };
+module.exports = {
+  registerStore, listStores, registryPath, isExcludedStore, excludedProjectKeys, isExcludedProjectKey, projectKeyFilter, isExcludedTranscriptDir,
+  recordProjectOrigin, knownOrigins,
+};

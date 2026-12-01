@@ -43,6 +43,8 @@ test('the scorecard never lists, reads or counts an excluded folder, however it 
   fs.writeFileSync(path.join(tg, 'projects', ECI, 'feedback-log.jsonl'), row('w2', ECI));
   fs.writeFileSync(path.join(tg, 'feedback-log.jsonl'), row('w3', ECI) + row('g1', MINE));
   fs.writeFileSync(path.join(tg, 'cache', 'project-identity.json'), JSON.stringify({ [`${path.join(work, 'repo')}\u0000\u0000`]: { stamp: 's', value: { projectKey: ECI } } }));
+  // Every capture records where its project lives (project-origins.json); the owner's own project has captured before.
+  fs.writeFileSync(path.join(tg, 'cache', 'project-origins.json'), JSON.stringify({ [MINE]: mine }));
   const transcripts = path.join(home, '.claude', 'projects');
   const encode = (p) => p.replace(/[^a-zA-Z0-9]/g, '-');
   fs.mkdirSync(path.join(transcripts, encode(path.join(work, 'repo'))), { recursive: true });
@@ -66,4 +68,105 @@ test('the scorecard never lists, reads or counts an excluded folder, however it 
   assert.equal(isExcludedTranscriptDir(encode(mine), env), false);
   const counts = require('../scripts/statusline-human-counts').computeAllProjectsCounts({ env, extraDirs: [path.join(work, '.thumbgate'), path.join(mine, '.thumbgate')] });
   assert.equal(counts.down, 2, `only m1 and g1 are counted: ${JSON.stringify(counts)}`);
+});
+
+test('with an exclusion set, a store or row whose project folder is unknown is skipped (fails closed)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-fc-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const env = { HOME: home };
+  const tg = path.join(home, '.thumbgate');
+  fs.mkdirSync(path.join(tg, 'cache'), { recursive: true });
+  const registry = require('../scripts/feedback-store-registry');
+  const mineDir = path.join(home, 'code', 'ThumbGate');
+  const workDir = path.join(home, 'workspace', 'projects', 'payroll');
+  // No exclusion: nothing is skipped, known or not.
+  assert.equal(registry.isExcludedStore(path.join(tg, 'projects', 'payroll'), env), false);
+  assert.equal(registry.projectKeyFilter(env)(ECI), false);
+  fs.writeFileSync(path.join(tg, 'excluded-stores.txt'), '~/workspace/projects\n');
+  registry.recordProjectOrigin(MINE, mineDir, env);
+  registry.recordProjectOrigin(ECI, workDir, env);
+  const skip = registry.projectKeyFilter(env);
+  assert.equal(skip(MINE), false, 'a project known to be outside stays');
+  assert.equal(skip(ECI), true, 'a project known to be inside is skipped');
+  assert.equal(skip(`local_${'c'.repeat(64)}`), true, 'an unknown project is skipped while an exclusion is set');
+  assert.equal(skip('unassigned'), false);
+  assert.equal(registry.isExcludedStore(path.join(tg, 'projects', 'ThumbGate'), env), false, 'projects/<base name> of a known outside folder');
+  assert.equal(registry.isExcludedStore(path.join(tg, 'projects', 'payroll'), env), true, 'projects/<base name> of an excluded folder');
+  assert.equal(registry.isExcludedStore(path.join(tg, 'projects', 'mystery'), env), true, 'projects/<name> of an unknown folder');
+});
+
+test('a capture records its project folder even when git config uses includeIf (no identity cache)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-inc-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const repo = path.join(home, 'workspace', 'projects', 'payroll');
+  fs.mkdirSync(repo, { recursive: true });
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[includeIf "gitdir:~/workspace/projects/"]\n\tpath = ~/.gitconfig-work\n');
+  const { execFileSync } = require('node:child_process');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_NOSYSTEM: '1' };
+  execFileSync('git', ['init', '-q'], { cwd: repo, env });
+  const prev = { HOME: process.env.HOME, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.HOME = home; process.env.GIT_CONFIG_NOSYSTEM = '1';
+  t.after(() => { process.env.HOME = prev.HOME; if (prev.GIT_CONFIG_NOSYSTEM === undefined) delete process.env.GIT_CONFIG_NOSYSTEM; else process.env.GIT_CONFIG_NOSYSTEM = prev.GIT_CONFIG_NOSYSTEM; });
+  const project = require('../scripts/project-identity').projectForCapture({ cwd: repo }, { env });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), '~/workspace/projects\n');
+  const registry = require('../scripts/feedback-store-registry');
+  assert.equal(registry.projectKeyFilter(env)(project.projectKey), true, 'rows keyed to the excluded repo are skipped');
+  assert.ok(registry.excludedProjectKeys(env).has(project.projectKey));
+});
+
+test('the dashboard and global status-line aggregator skip excluded stores and guessed thumbs (round 2 review, B2)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-agg-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const tg = path.join(home, '.thumbgate');
+  const mine = path.join(home, 'code', 'ThumbGate');
+  const work = path.join(home, 'workspace', 'projects', 'payroll');
+  for (const dir of [path.join(tg, 'projects', 'ThumbGate'), path.join(tg, 'projects', 'payroll'), path.join(tg, 'cache'), mine]) fs.mkdirSync(dir, { recursive: true });
+  const row = (id, signal, extra = {}) => `${JSON.stringify({ id, signal, reviewOrigin: 'human', timestamp: new Date().toISOString(), context: 'x', ...extra })}\n`;
+  fs.writeFileSync(path.join(tg, 'projects', 'ThumbGate', 'feedback-log.jsonl'), row('m1', 'positive', { projectKey: MINE }) + row('g1', 'positive', { projectKey: MINE, tags: ['auto-capture-fallback'] }));
+  fs.writeFileSync(path.join(tg, 'projects', 'payroll', 'feedback-log.jsonl'), row('w1', 'negative', { projectKey: ECI }));
+  fs.writeFileSync(path.join(tg, 'feedback-log.jsonl'), row('w2', 'negative', { projectKey: ECI }) + row('m2', 'negative', { projectKey: MINE }));
+  fs.writeFileSync(path.join(tg, 'cache', 'project-origins.json'), JSON.stringify({ [MINE]: mine, [ECI]: work }));
+  fs.writeFileSync(path.join(tg, 'excluded-stores.txt'), '~/workspace/projects\n');
+  const env = { HOME: home, THUMBGATE_PROJECT_DIR: mine };
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = prev; });
+  const agg = require('../scripts/feedback-aggregate');
+  const stores = agg.listFeedbackStoreDirs({ env, cwd: mine });
+  assert.ok(!stores.some((d) => d.endsWith(`${path.sep}payroll`)), `no excluded store: ${stores}`);
+  const ids = agg.collectAggregateLogEntries('feedback-log.jsonl', { env, cwd: mine }).entries.map((e) => e.id).sort();
+  assert.deepEqual(ids, ['g1', 'm1', 'm2']);
+  const stats = agg.computeAggregateFeedbackStats({ env, cwd: mine });
+  assert.equal(stats.totalPositive, 1, 'the guessed thumb is not counted');
+  assert.equal(stats.totalNegative, 1);
+});
+
+test('the scorecard home scan never lists the inside of an excluded folder under home (round 2 review, M6)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-scan-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const employer = path.join(home, 'employer');
+  fs.mkdirSync(path.join(employer, 'repo', '.thumbgate'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), '~/employer\n');
+  const listed = [];
+  const original = fs.readdirSync;
+  fs.readdirSync = function spy(dir, ...rest) { listed.push(path.resolve(String(dir))); return original.call(this, dir, ...rest); };
+  t.after(() => { fs.readdirSync = original; });
+  require('../scripts/proof-scorecard').listStores({ env: { HOME: home } });
+  fs.readdirSync = original;
+  assert.ok(!listed.some((d) => d === employer || d.startsWith(employer + path.sep)), `listed inside the excluded folder: ${listed}`);
+});
+
+test('a transcript folder named through a symlinked root is still excluded (round 2 review, N6)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-link-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const real = path.join(home, 'disk', 'work');
+  fs.mkdirSync(real, { recursive: true });
+  fs.symlinkSync(real, path.join(home, 'work'));
+  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), '~/work\n');
+  const encode = (p) => p.replace(/[^a-zA-Z0-9]/g, '-');
+  const { isExcludedTranscriptDir } = require('../scripts/feedback-store-registry');
+  assert.equal(isExcludedTranscriptDir(encode(path.join(home, 'work', 'repo')), { HOME: home }), true, 'logical path');
+  assert.equal(isExcludedTranscriptDir(encode(path.join(real, 'repo')), { HOME: home }), true, 'real path');
 });

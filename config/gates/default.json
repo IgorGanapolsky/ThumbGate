@@ -215,7 +215,7 @@
       "action": "block",
       "unless": "outbound_send_evidence",
       "unlessEvidenceFile": true,
-      "message": "This posts a chat message as a person (their own Teams or Slack account). It is refused until the claims in it have proof: write the proof to a file, then satisfy `outbound_send_evidence` with that file's path as evidence (the satisfy_gate tool, or `node scripts/gate-satisfy.js --gate outbound_send_evidence --evidence <absolute path>`) and send within 5 minutes. The file is fingerprinted when you satisfy, so it must not change before the send. Free text or a missing file does not count, and `thumbgate unblock` cannot lift this gate.",
+      "message": "This posts a chat message as a person (their own Teams or Slack account). It is refused until the claims in it have proof: write the proof to a file, then satisfy `outbound_send_evidence` with that file's path as evidence (the satisfy_gate tool, or `npx thumbgate satisfy --gate outbound_send_evidence --evidence <absolute path>`) and send within 5 minutes. The file is fingerprinted when you satisfy, so it must not change before the send. Free text or a missing file does not count, and `thumbgate unblock` cannot lift this gate.",
       "severity": "critical",
       "compliance": [
         "SOC2-CC6.1",

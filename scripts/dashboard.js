@@ -2185,7 +2185,9 @@ function collectLegacyFeedbackEntries(feedbackDir) {
   const projectsDir = path.join(feedbackDir, 'projects');
   if (fs.existsSync(projectsDir)) {
     try {
+      const { isExcludedStore } = require('./feedback-store-registry');
       for (const project of fs.readdirSync(projectsDir)) {
+        if (isExcludedStore(path.join(projectsDir, project))) continue;
         mergeFrom(path.join(projectsDir, project, 'feedback-log.jsonl'));
       }
     } catch {  }

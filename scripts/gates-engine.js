@@ -416,7 +416,7 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$',
@@ -3242,29 +3242,55 @@ function unwrapCommandPayloads(command, depth = 0) {
   return found;
 }
 
-// True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
-// it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
-// Programs that print, search or record text: a chat endpoint inside their segment is only mentioned.
-const MENTION_ONLY_PROGRAMS = new Set(['git', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'echo', 'printf', 'cat', 'sed', 'awk', 'head', 'tail', 'less', 'more', 'wc', 'ls', 'find', 'jq', 'gh']);
-const CHAT_ENDPOINT_RE = /graph\.microsoft\.com\/|slack\.com\/api\/chat\.|\bchat_(?:postMessage|scheduleMessage|postEphemeral|update|meMessage)\b|\bchat\.(?:postMessage|scheduleMessage|postEphemeral)\s*\(|\bNew-Mg\w*ChatMessage\b|\bmgc\s+(?:chats|teams)\b/i;
+// Programs that print, search or record text and cannot run another command. find, awk and sed are left out
+// (-exec, system(), the e flag), and so is anything that can run a command.
+const MENTION_ONLY_PROGRAMS = new Set(['git', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'echo', 'printf', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'ls', 'jq', 'cd', 'pwd', 'true']);
 
-/** True when a chat endpoint appears in a part of the command that runs it (not a grep, commit message or note). */
+/** Split a command on `&&`, `||`, `;`, `|`, `&` and newlines that are outside quotes. Null when unsure. */
+function splitUnquoted(text) {
+  const parts = [];
+  let current = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') { current += ch + (text[i + 1] || ''); i += 1; continue; }
+      if (ch === quote) quote = null;
+      current += ch;
+      continue;
+    }
+    if (ch === '\\') { current += ch + (text[i + 1] || ''); i += 1; continue; }
+    if (ch === "'" || ch === '"') { quote = ch; current += ch; continue; }
+    if (ch === ';' || ch === '|' || ch === '&' || ch === '\n') { parts.push(current); current = ''; continue; }
+    current += ch;
+  }
+  if (quote) return null;
+  parts.push(current);
+  return parts.filter((part) => part.trim());
+}
+
+/**
+ * True unless the command only mentions a chat endpoint: every part of it runs a program that prints, searches or
+ * records text (git commit -m "...", grep, echo), or it only writes a notes file. Quote-aware, and any command or
+ * process substitution, unknown program or unbalanced quote counts as running, so an unsure case stays checked.
+ */
 function chatEndpointInRunningSegment(command) {
   if (isNotesOnlyWrite(command)) return false;
   const text = stripNonInterpreterHeredocBodies(String(command || ''));
-  const segments = text.split(/&&|\|\||;|\||\n/);
-  return segments.some((segment) => {
-    if (!CHAT_ENDPOINT_RE.test(segment)) return false;
-    const words = segment.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '').split(/\s+/);
+  if (/\$\(|`|<\(|>\(/.test(text)) return true;
+  const parts = splitUnquoted(text);
+  if (!parts) return true;
+  return !parts.every((part) => {
+    const words = part.trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '').split(/\s+/);
     const program = path.basename(String(words[0] || '').replace(/^['"(]+/, ''));
-    if (MENTION_ONLY_PROGRAMS.has(program)) return false;
-    // A shell comment that holds the endpoint is not run either.
-    const hash = segment.search(/(?:^|\s)#/);
-    const endpoint = segment.search(CHAT_ENDPOINT_RE);
-    return hash === -1 || endpoint < hash;
+    // `git -c alias.x='!sh ...'` can run a command.
+    if (program === 'git' && words.some((word) => word === '-c' || word.startsWith('--config'))) return false;
+    return MENTION_ONLY_PROGRAMS.has(program);
   });
 }
 
+// True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
+// it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
 function isNotesOnlyWrite(command) {
   const text = String(command || '');
   // `cat >> notes.md <<'TAG'` with a quoted tag and nothing after the closing line: the body is only data.

@@ -29,6 +29,7 @@ test('human-only analysis leaves guessed thumbs out of the counts and the approv
     assert.equal(Math.round(stats.approvalRate * 100), 33);
     const loose = analyzeFeedback(log, { humanOnly: true, strictHuman: false });
     assert.equal(loose.totalPositive, 3, 'strictHuman: false keeps the old reviewOrigin-only count for callers that ask');
+    assert.equal(loose.guessedThumbs, 2, 'guessed thumbs are reported even when they are counted (round 2, N2)');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

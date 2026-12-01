@@ -120,6 +120,7 @@ test('a second thumbs-down on the same command keeps one gate, still denying', (
     userTypes(w, 'thumbs down', 'p3');
     userTypes(w, 'go ahead', 'p4');
     assert.equal(gates(w).filter((g) => g.action === 'block').length, 1, JSON.stringify(gates(w).map((g) => [g.id, g.action, g.hardDeny, g.occurrences, g.tunedBy])));
+    assert.equal(gates(w).find((g) => g.action === 'block').humanCount, 2, 'the second typed thumb is recorded, so a rollback keeps this gate');
     assert.equal(preToolUse(w).denied, true);
   } finally {
     w.done();
