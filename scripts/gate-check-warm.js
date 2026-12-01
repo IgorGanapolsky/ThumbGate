@@ -20,8 +20,9 @@ function replaceEnv(next) {
     if (!Object.prototype.hasOwnProperty.call(next, key)) delete process.env[key];
   }
   for (const [key, value] of Object.entries(next)) {
-    if (value === undefined || value === null) continue;
-    process.env[key] = String(value);
+    // A null or undefined value means "not set" for this request, never "keep the process's own".
+    if (value === undefined || value === null) delete process.env[key];
+    else process.env[key] = String(value);
   }
 }
 
@@ -42,7 +43,7 @@ const PROCESS_CACHE_RESETS = [
   ['./project-identity', 'clearLocalProjectCache'],
   ['./project-scope', 'clearMemoryCache'],
   ['./secret-scanner', 'resetSonarInstallCache'],
-  ['./gates-engine', 'resetReadOnlyToolCache'],
+  ['./gates-engine', 'resetProcessCaches'],
 ];
 
 function clearProcessCaches() {

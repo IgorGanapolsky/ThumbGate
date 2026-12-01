@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { makeSandbox, sandboxEnv, buildInput } = require('../scripts/gate-verdict-diff');
+const { makeSandbox, sandboxEnv, buildInput, loadCorpus } = require('../scripts/gate-verdict-diff');
 
 // Every piece of module-level mutable state the hook path loads, and why reusing it across
 // requests gives the verdict a new process would. A new entry fails this test until it is
@@ -23,9 +23,9 @@ const MODULE_STATE = {
   'scripts/gates-engine.js:readOnlyToolCache': 'reset per request',
   'scripts/gates-engine.js:crossReviewLookup': 'test hook, never set on the hook path',
   'scripts/gates-engine.js:executableHashCache': 'keyed by path and file stamp',
-  'scripts/gates-engine.js:PROVEN_LESSON_GATE_IDS': 'grows only from the gate files, which the freshness check watches',
-  'scripts/gates-engine.js:HARD_DENY_GATE_KEYS': 'grows only from the gate files, which the freshness check watches',
-  'scripts/gates-engine.js:gitToplevelCache': 'keyed by cwd and git stamp',
+  'scripts/gates-engine.js:PROVEN_LESSON_GATE_IDS': 'only grows (lesson checks, gate files): stricter, never looser',
+  'scripts/gates-engine.js:HARD_DENY_GATE_KEYS': 'only grows (lesson checks, gate files): stricter, never looser',
+  'scripts/gates-engine.js:gitToplevelCache': 'reset per request',
   'scripts/gates-engine.js:warnedInvalidGatePatterns': 'warn-once text on stderr, never in the verdict',
   'scripts/gates-engine.js:AGENT_IDENTITY_WARNED': 'audit-once note, never in the verdict',
   'scripts/hybrid-feedback-context.js:GUARD_NORM_TEXT_CACHE': 'WeakMap keyed by the object it describes',
@@ -54,25 +54,37 @@ test('every piece of module-level state on the hook path is classified', async (
   const box = makeSandbox('state');
   try {
     const env = sandboxEnv(box);
-    for (const c of [{ tool_name: 'Bash', tool_input: { command: 'ls' } }, { tool_name: 'Read', tool_input: { file_path: path.join(box.proj, 'README.md') } }]) {
+    // Every corpus call (deny, allow, warn, secrets, self-protection, MCP), so lazily required
+    // modules on those paths are loaded and scanned too.
+    for (const c of loadCorpus().filter((entry) => !entry.op)) {
       await evaluateInContext({ input: buildInput(c, box), env, cwd: box.proj });
     }
   } finally {
     fs.rmSync(box.base, { recursive: true, force: true });
   }
-  const found = [];
+  // What the scan matches (a static scan, so it has limits; see the design doc, "Module state"):
+  // every top-level `let`/`var` name, and every top-level `const` holding a Map, Set, WeakMap,
+  // object or array literal that the file mutates (a mutating method call, an index or property
+  // assignment, `++`/`--`, or Object.assign onto it).
+  const found = new Set();
   for (const file of Object.keys(require.cache)) {
     const rel = path.relative(root, file);
     if (!/^(scripts|src)\//.test(rel) || /gate-verdict-diff|gate-check-warm/.test(rel)) continue;
     const src = fs.readFileSync(file, 'utf8');
-    for (const m of src.matchAll(/^(?:let|var)\s+([A-Za-z_$][\w$]*)/gm)) found.push(`${rel}:${m[1]}`);
-    for (const m of src.matchAll(/^const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:new\s+(?:Map|Set|WeakMap)\b|\{\s*\}\s*;|\[\s*\]\s*;)/gm)) {
+    for (const m of src.matchAll(/^(?:let|var)\s+([^;=]+?)\s*(?:=|;|$)/gm)) {
+      for (const name of m[1].split(',')) if (/^[A-Za-z_$][\w$]*$/.test(name.trim())) found.add(`${rel}:${name.trim()}`);
+    }
+    for (const m of src.matchAll(/^const\s+([A-Za-z_$][\w$]*)\s*=\s*(?:new\s+(?:Map|Set|WeakMap)\b|\{|\[)/gm)) {
       const name = m[1].replace(/\$/g, '\\$');
-      if (new RegExp(`\\b${name}\\s*(?:\\.(?:add|set|clear|delete|push)\\(|\\[[^\\]]+\\]\\s*=[^=])`).test(src)) found.push(`${rel}:${m[1]}`);
+      const mutated = new RegExp(`(?:\\b${name}\\s*(?:\\.(?:add|set|clear|delete|push|pop|shift|unshift|splice)\\(|(?:\\[[^\\]]+\\]|\\.[\\w$]+)\\s*(?:=[^=>]|\\+\\+|--|[-+*|&]=))|Object\\.assign\\(\\s*${name}\\b)`);
+      if (mutated.test(src)) found.add(`${rel}:${m[1]}`);
     }
   }
-  const unclassified = found.filter((k) => !(k in MODULE_STATE));
+  const unclassified = [...found].filter((k) => !(k in MODULE_STATE));
   assert.deepEqual(unclassified, [], 'classify new module state in tests/gate-warm-state.test.js MODULE_STATE');
+  // And the list holds nothing that no longer exists, so it cannot drift into a stale allowlist.
+  const gone = Object.keys(MODULE_STATE).filter((k) => !found.has(k));
+  assert.deepEqual(gone, [], 'remove entries that no longer exist from MODULE_STATE');
   // Everything marked "reset per request" really is reset by the warm evaluator.
   const resetModules = new Set(PROCESS_CACHE_RESETS.map(([mod]) => `scripts/${mod.slice(2)}.js`));
   for (const [key, why] of Object.entries(MODULE_STATE)) {
