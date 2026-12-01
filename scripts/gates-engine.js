@@ -653,6 +653,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     const limitedAutoGates = isProTier()
       ? autoGates
       : autoGates.slice(0, FREE_TIER_MAX_GATES);
+    // Two thumbs-downs from the person on one command (hardDeny) earn a real block by default, like a proven lesson
+    // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
+    for (const gate of limitedAutoGates) if (gate && gate.hardDeny === true && gate.action === 'block' && gate.id) PROVEN_LESSON_GATE_IDS.add(gate.id);
     mergedConfig.gates.push(...limitedAutoGates);
   }
 
