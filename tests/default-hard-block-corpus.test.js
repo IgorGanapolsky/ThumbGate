@@ -30,7 +30,7 @@ function setup() {
     THUMBGATE_NO_TELEMETRY: '1',
   });
   for (const key of Object.keys(process.env)) {
-    if (/^THUMBGATE_(STRICT|GOVERNANCE|HOOKS_ENFORCE|HOTFIX)/.test(key)) delete process.env[key];
+    if (/^THUMBGATE_(STRICT|GOVERNANCE|HOOKS_ENFORCE|HOTFIX|HARD_BLOCK)/.test(key)) delete process.env[key];
   }
   process.chdir(work);
 }

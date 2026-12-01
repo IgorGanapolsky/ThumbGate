@@ -283,6 +283,7 @@ const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   'secret-exfiltration',
   'canary-file', // a decoy credential was touched: secret detection
   ...SELF_PROTECT_HARD_FLOOR_GATE_IDS,
+  'shared-tree-force-default-branch', // a lease push to the default branch is still a force-push (opt-in profile)
 ]);
 
 function isDefaultHardBlock(result) {

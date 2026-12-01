@@ -159,6 +159,12 @@ for (const [expectedGate, input] of HARD_FLOOR_CASES) {
 
 // Not on the default hard-block list since 1 Dec 2026: it warns by default, denies under strict enforcement.
 const VULN_SCAN_CASE = { tool_name: 'Write', tool_input: { file_path: 'src/unsafe.js', content: "execSync('rm ' + req.query.path)" } };
+test('security-vuln-scan warns by default with the finding in the agent context', () => {
+  const warned = gateCheck(VULN_SCAN_CASE);
+  assert.notEqual(warned.decision, 'deny', warned.raw.slice(0, 500));
+  assert.match(warned.raw, /security-vuln-scan/);
+});
+
 test('security-vuln-scan warns by default and denies under strict enforcement, bypass or not', () => {
   const warned = gateCheck(VULN_SCAN_CASE, ADVERSARIAL_BYPASS_ENV);
   assert.notEqual(warned.decision, 'deny', warned.raw.slice(0, 500));
