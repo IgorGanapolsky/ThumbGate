@@ -117,4 +117,4 @@ curl -sf https://igorganapolsky.github.io/applyops/sample-truth-snapshot.html | 
 
 - The `.github.io` repo uses HTTPS credential helper, not SSH. Use the `GH_TOKEN` push pattern above.
 - Resume repo is private. Never make it public — it has personal application data.
-- Plausible domain is `igorganapolsky.github.io`, NOT `thumbgate-production.up.railway.app`.
+- Plausible domain is `igorganapolsky.github.io`, NOT `thumbgate.ai`.
