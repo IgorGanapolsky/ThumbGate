@@ -132,5 +132,14 @@
         "/guides/cursor-prevent-repeated-mistakes"
       ]
     }
-  ]
+  ],
+  "aliases": {
+    "$comment": "Other URLs the server answers with a pruned page's content (src/api/server.js). They get the same noindex.",
+    "/gov": "/federal",
+    "/government": "/federal",
+    "/gaming": "/gaming-playbook",
+    "/industry-playbook": "/gaming-playbook",
+    "/industry-playbook/gaming": "/gaming-playbook",
+    "/aias-registration-yt": "/yt"
+  }
 }

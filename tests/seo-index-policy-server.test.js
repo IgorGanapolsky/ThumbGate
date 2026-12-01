@@ -28,7 +28,7 @@ test.after(async () => {
 });
 
 test('pruned pages of every kind carry noindex; kept pages do not', async () => {
-  for (const page of ['/compare/arcade', '/guides/vllm-serving-guardrails', '/learn/mellum-instruct-no-thinking-routing', '/blog/inside-your-boundary', '/federal']) {
+  for (const page of ['/compare/arcade', '/guides/vllm-serving-guardrails', '/learn/mellum-instruct-no-thinking-routing', '/blog/inside-your-boundary', '/federal', '/gov', '/gaming', '/aias-registration-yt']) {
     const res = await fetch(`${origin}${page}`);
     assert.equal(res.status, 200, page);
     assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow', page);

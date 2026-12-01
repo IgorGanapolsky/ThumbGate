@@ -19,6 +19,12 @@ function loadPolicy(policyPath = POLICY_PATH) {
   for (const group of policy.groups || []) {
     for (const p of group.paths || []) reasons.set(normalizePagePath(p), group.reason);
   }
+  // An alias serves a pruned page's content under another URL, so it carries the same noindex.
+  for (const [alias, target] of Object.entries(policy.aliases || {})) {
+    if (alias.startsWith('$')) continue;
+    const reason = reasons.get(normalizePagePath(target));
+    if (reason) reasons.set(normalizePagePath(alias), `${reason} (alias of ${target})`);
+  }
   return reasons;
 }
 

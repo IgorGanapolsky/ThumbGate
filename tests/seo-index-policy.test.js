@@ -15,7 +15,8 @@ const generated = new Set(THUMBGATE_SEO_SITEMAP_ENTRIES.map((entry) => entry.pat
 test('every pruned path is a page the site serves', () => {
   const reasons = loadPolicy();
   assert.ok(reasons.size > 50);
-  for (const page of reasons.keys()) {
+  for (const [page, reason] of reasons) {
+    if (/\(alias of /.test(reason)) continue;
     const file = path.join(ROOT, 'public', `${page}.html`);
     assert.ok(fs.existsSync(file) || generated.has(page), `${page} is neither a public/*.html file nor a seo-gsd page`);
   }
@@ -37,4 +38,15 @@ test('path matching ignores a trailing slash, .html and case', () => {
   assert.equal(normalizePagePath('/compare/arcade/'), '/compare/arcade');
   assert.equal(isNoindexPath('/compare/arcade.html'), true);
   assert.equal(normalizePagePath('/'), '/');
+});
+
+test('aliases of a pruned page carry the same noindex', () => {
+  for (const alias of ['/gov', '/government', '/gaming', '/industry-playbook/gaming', '/aias-registration-yt']) {
+    assert.equal(isNoindexPath(alias), true, alias);
+  }
+  const policy = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'seo-index-policy.json'), 'utf8'));
+  for (const [alias, target] of Object.entries(policy.aliases)) {
+    if (alias.startsWith('$')) continue;
+    assert.equal(isNoindexPath(target), true, `${alias} points at ${target}, which must be pruned`);
+  }
 });
