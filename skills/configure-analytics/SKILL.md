@@ -38,7 +38,7 @@ in both local `.env` and Railway production environment variables.
 Write/update `repo/.env` with:
 ```
 PLAUSIBLE_API_KEY=<key>
-PLAUSIBLE_SITE_ID=thumbgate-production.up.railway.app
+PLAUSIBLE_SITE_ID=thumbgate.ai
 POSTHOG_API_KEY=<phc_key>
 THUMBGATE_GA_MEASUREMENT_ID=<G-ID or leave commented>
 ```
@@ -76,6 +76,6 @@ curl -fsS https://thumbgate.ai/checkout/pro | grep -E 'plausible|posthog|G-[A-Z0
 
 ## Current values (last updated 2026-05-26)
 
-- Plausible site: `thumbgate-production.up.railway.app`
+- Plausible site: `thumbgate.ai`
 - PostHog project: US Cloud, project ID 299775
 - GA4: use `THUMBGATE_GA_MEASUREMENT_ID` when present; do not assume the dashboard is export-ready without provider credentials.
