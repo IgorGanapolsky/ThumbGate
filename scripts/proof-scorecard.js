@@ -30,7 +30,7 @@ const HOOK_TIMING_LOG = 'hook-timing.jsonl';
 const HISTORY_LOG = 'scorecard-history.jsonl';
 const GOLDEN_LOG = 'golden-examples.jsonl';
 const GOLDEN_EVAL_LOG = 'golden-eval-results.jsonl';
-const LESSON_CHECKS_LOG = 'lesson-checks.jsonl';
+const LESSON_CHECKS_LOG = 'lesson-tests.jsonl'; // a thumbs-down linked to a test: { feedbackId, status: 'test', test }
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 const NON_HUMAN_TAGS = new Set(['claude-history-sync', 'auto-capture-fallback', 'auto-capture', 'auto-hook', 'automated']);
 const GENERIC_TAGS = new Set([
@@ -139,14 +139,16 @@ function signalOf(entry) {
   return null;
 }
 
-/** The person's thumbs from every store, deduped by id, oldest first. */
+/** The person's thumbs from every store, deduped by id, oldest first. Rows marked in any store's
+ * not-counted-feedback.jsonl (scripts/not-a-thumb.js) are left out, as the status line does. */
 function loadThumbs(stores) {
   const byId = new Map();
+  const notCounted = new Set(stores.flatMap((dir) => readJsonl(path.join(dir, 'not-counted-feedback.jsonl')).map((r) => r && r.id).filter(Boolean).map(String)));
   for (const dir of stores) {
     for (const row of readJsonl(path.join(dir, 'feedback-log.jsonl'))) {
       const signal = signalOf(row);
       const at = ts(row);
-      if (!signal || at == null || !isHumanThumb(row)) continue;
+      if (!signal || at == null || !isHumanThumb(row) || (row.id && notCounted.has(String(row.id)))) continue;
       const id = row.id || `${at}:${signal}:${String(row.context || '').slice(0, 80)}`;
       if (!byId.has(id)) byId.set(id, { ...row, id, at, sig: signal, store: dir });
     }
@@ -270,12 +272,16 @@ function withAt(rows) {
   return (rows || []).map((r) => (Number.isFinite(r.at) ? r : { ...r, at: ts(r) })).filter((r) => Number.isFinite(r.at));
 }
 
-function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], now = Date.now(), windowDays = WINDOW_DAYS }) {
+function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], now = Date.now(), windowDays = WINDOW_DAYS, evidenceSince = -Infinity }) {
   const windowMs = windowDays * DAY;
   const downs = withAt(rawDowns);
   const audit = withAt(rawAudit);
   const lessons = [];
+  let unobserved = 0;
   for (const down of downs) {
+    // A lesson whose 30-day window starts before the loaded transcripts and audit rows cannot be checked:
+    // counting it as "did not come back" would dilute the rate. It is reported, not scored.
+    if (down.at < evidenceSince) { unobserved += 1; continue; }
     const command = recordedCommand(down);
     const key = command ? commandKey(command) : null;
     const tags = specificTags(down.tags);
@@ -317,6 +323,7 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
   const pct = matchable.length ? Math.round((repeated.length / matchable.length) * 1000) / 10 : null;
   return {
     lessons: lessons.length,
+    unobserved,
     matchable: matchable.length,
     unmatchable: lessons.length - matchable.length,
     repeated: repeated.length,
@@ -328,31 +335,36 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
 
 // ---------------------------------------------------------------- bar 2: lesson -> check
 
-function loadGatePatterns(stores, { repoRoot } = {}) {
+// Gates that refuse the call by default (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS). Since 1 Dec 2026 every
+// other default, auto-promoted or custom gate only warns, and a warning is not a blocking check.
+const HARD_BLOCK_FALLBACK = ['force-push', 'git-reset-hard', 'git-clean-force', 'rm-rf-home-or-root', 'db-drop-table-production', 'secret-exfiltration'];
+
+function hardBlockIds() {
+  try { return new Set(require('./gates-engine').DEFAULT_HARD_BLOCK_GATE_IDS); } catch { return new Set(HARD_BLOCK_FALLBACK); }
+}
+
+function loadGatePatterns(stores, { repoRoot, blocking = hardBlockIds() } = {}) {
   const gates = [];
-  const push = (gate, source) => {
-    if (!gate || typeof gate.pattern !== 'string') return;
-    try { gates.push({ id: gate.id || '?', regex: new RegExp(gate.pattern, 'i'), action: gate.action || 'block', source, createdAt: Date.parse(gate.promotedAt || gate.createdAt || '') || null }); } catch { /* bad pattern */ }
-  };
   const root = repoRoot || path.join(__dirname, '..');
-  for (const name of ['default.json']) {
-    const cfg = readJson(path.join(root, 'config', 'gates', name));
-    for (const gate of (cfg && cfg.gates) || []) push(gate, `config/${name}`);
-  }
-  for (const dir of stores) {
-    const auto = readJson(path.join(dir, 'auto-promoted-gates.json'));
-    for (const gate of (auto && auto.gates) || []) push(gate, 'auto-promoted');
-    const custom = readJson(path.join(dir, 'gates.json')) || readJson(path.join(dir, 'custom-gates.json'));
-    for (const gate of (custom && custom.gates) || []) push(gate, 'custom');
+  const cfg = readJson(path.join(root, 'config', 'gates', 'default.json'));
+  for (const gate of (cfg && cfg.gates) || []) {
+    if (!gate || typeof gate.pattern !== 'string' || !blocking.has(gate.id) || gate.when) continue;
+    if (Array.isArray(gate.toolNames) && !gate.toolNames.includes('Bash')) continue;
+    try { gates.push({ id: gate.id, regex: new RegExp(gate.pattern, 'i'), source: 'config/default.json', createdAt: null }); } catch { /* bad pattern */ }
   }
   return gates;
 }
 
+/** Checks drafted from thumbs-downs (lesson-checks.json) that earned a block, keyed by feedback id. */
 function loadLessonChecks(stores) {
   const byFeedback = new Map();
   for (const dir of stores) {
+    const data = readJson(path.join(dir, 'lesson-checks.json'));
+    for (const check of (data && data.checks) || []) {
+      if (check && check.feedbackId && check.status === 'enabled') byFeedback.set(check.feedbackId, { ...check, timestamp: check.enabledAt });
+    }
     for (const row of readJsonl(path.join(dir, LESSON_CHECKS_LOG))) {
-      if (row && row.feedbackId && ['enabled', 'test'].includes(row.status)) byFeedback.set(row.feedbackId, row);
+      if (row && row.feedbackId && row.status === 'test') byFeedback.set(row.feedbackId, row);
     }
   }
   return byFeedback;
@@ -563,7 +575,7 @@ function judge(key, m) {
   switch (key) {
     case 'repeatRate':
       if (m.matchable === 0) return { met: false, measured: false, reading: `No matchable thumbs-down (${m.lessons} total, ${m.unmatchable} without a command or specific tag)` };
-      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}` };
+      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}` };
     case 'lessonChecks':
       if (!m.thumbsDown) return { met: false, measured: false, reading: 'No thumbs-down yet' };
       return { met: m.enforced === m.thumbsDown && m.within24h === m.thumbsDown, measured: true, reading: `${m.enforced}/${m.thumbsDown} have a check (${m.enforcedPct}%), ${m.within24h} within 24 h, ${m.withCommand} had a recorded command` };
@@ -605,7 +617,7 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
   const audit30 = audit.filter((r) => r.at >= since);
   const transcripts = loadTranscriptCommands({ env, since: now - 60 * DAY });
   const metrics = {
-    repeatRate: computeRepeatRate({ downs, calls: transcripts.calls, audit, now }),
+    repeatRate: computeRepeatRate({ downs, calls: transcripts.calls, audit, now, evidenceSince: now - 60 * DAY }),
     lessonChecks: computeLessonChecks({ downs, gates: loadGatePatterns(dirs, { repoRoot }), linked: loadLessonChecks(dirs) }),
     falseBlocks: computeFalseBlocks(audit30),
     golden: computeGolden(dirs, ups),

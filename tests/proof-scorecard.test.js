@@ -173,3 +173,20 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('review fixes: only blocking gates count, old lessons are unobserved, not-counted rows are left out', () => {
+  const gates = sc.loadGatePatterns([]);
+  assert.ok(gates.length > 0 && gates.every((g) => g.id !== 'task-scope-edit-boundary'), 'a .* Edit-only or warn-only gate never counts');
+  const r = sc.computeLessonChecks({ downs: [down('x', 1, { lastAction: { command: 'frobnicate --broken' } })], gates });
+  assert.equal(r.enforced, 0);
+
+  const old = sc.computeRepeatRate({ downs: [down('ancient', 120, { tags: ['dotloop'] }), down('later', 100, { tags: ['dotloop'] })], now: NOW, evidenceSince: NOW - 60 * DAY });
+  assert.deepEqual([old.unobserved, old.matchable], [2, 0]);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proof-nc-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), jsonl([down('probe', 1), down('real', 1)]));
+    fs.writeFileSync(path.join(dir, 'not-counted-feedback.jsonl'), jsonl([{ id: 'probe', reason: 'scripted probe' }]));
+    assert.deepEqual(sc.loadThumbs([dir]).map((t) => t.id), ['real']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
