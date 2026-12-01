@@ -275,20 +275,7 @@ function buildLatestReleaseUrl(platform, content) {
 function buildPaidSprintCheckoutUrls(platform, content) {
   const source = platform || 'direct';
   const baseContent = content || `paid_sprint_${source}`;
-  return {
-    diagnostic: buildUTMLink(PAID_SPRINT_DIAGNOSTIC_PAYMENT_URL, {
-      source,
-      medium: 'organic_social',
-      campaign: PAID_SPRINT_CAMPAIGN,
-      content: `${baseContent}_diagnostic`,
-    }),
-    sprint: buildUTMLink(PAID_SPRINT_IMPLEMENTATION_PAYMENT_URL, {
-      source,
-      medium: 'organic_social',
-      campaign: PAID_SPRINT_CAMPAIGN,
-      content: `${baseContent}_sprint`,
-    }),
-  };
+  return { pilot: buildTeamPilotUrl(source, `${baseContent}_pilot`) };
 }
 
 function mediumForOffer(offer) {
@@ -428,120 +415,65 @@ function buildOperatorLabPost(platform) {
   }, fallbackKey, buildOperatorLabUrl);
 }
 
-function buildPaidSprintPost(platform) {
+// The $499 diagnostic, the $1500 sprint and the $499 voice-agent diagnostic
+// were retired on 2026-11-25 (their routes answer 410). The 'paid-sprint' and
+// 'voice-agent-diagnostic' offers now post the request-only 30-day team pilot
+// so an old schedule or command can never advertise a retired price again.
+function buildTeamPilotUrl(platform, content, campaign = PAID_SPRINT_CAMPAIGN, medium = 'organic_social') {
+  return buildUTMLink('https://thumbgate.ai/pilot', {
+    source: platform,
+    medium,
+    campaign,
+    content,
+  });
+}
+
+function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
   const normalized = String(platform || '').trim().toLowerCase();
   const key = normalized === 'x' ? 'twitter' : normalized;
-  const links = buildPaidSprintCheckoutUrls(key || 'direct', `paid_sprint_${key || 'generic'}`);
-  const compact = [
-    'Paid ThumbGate hardening is open.',
-    '$499 diagnostic maps one repeated Claude/Codex/Cursor failure into prevention rules.',
-    links.diagnostic,
-    '$1500 sprint implements the first guardrails.',
-    links.sprint,
-  ];
+  const url = buildTeamPilotUrl(key || 'direct', `${contentPrefix}_${key || 'generic'}`, campaign, medium);
 
   if (key === 'linkedin') {
     return [
-      'I opened a paid ThumbGate workflow-hardening lane for teams running Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, or MCP agents in real repos.',
+      'Running Claude Code, Codex, Cursor or MCP agents across a team?',
       '',
-      'The offer is intentionally narrow:',
+      'ThumbGate has a 30-day team pilot: one repo, one repeated agent failure, and the accepted result agreed before we start. It is request only. There is no price on the page and no checkout. A person reads every request and replies by email.',
       '',
-      '- $499 diagnostic: one risky AI-agent workflow, failure-pattern review, prevention-rule map, and concrete hardening plan',
-      '- $1500 sprint: implement the first guardrails and prove the same failure gets blocked',
-      '',
-      'This is for teams seeing repeated agent mistakes: unsafe file edits, bad deploy steps, ignored repo rules, or risky tool calls that keep coming back across sessions.',
-      '',
-      `Book the $499 diagnostic: ${links.diagnostic}`,
-      `Start the $1500 sprint: ${links.sprint}`,
+      `Request a team pilot: ${url}`,
     ].join('\n');
-  }
-
-  if (key === 'twitter') {
-    return [
-      'Paid ThumbGate hardening:',
-      '$499 diagnostic for repeated Claude/Codex/Cursor failures.',
-      links.diagnostic,
-    ].join(' ');
   }
 
   if (key === 'instagram') {
     return [
-      'Stop repeated AI-agent mistakes.',
+      'Stop repeated AI-agent mistakes across your team.',
       '',
-      '$499 diagnostic: map one risky workflow.',
-      '$1500 sprint: implement the first guardrails.',
+      '30-day team pilot: one repo, one repeated failure, result agreed first.',
+      'Request only. No checkout.',
       '',
-      'For Claude Code, Codex, Cursor, Gemini, Amp, OpenCode, and MCP teams.',
-      '',
-      `Diagnostic: ${links.diagnostic}`,
-      `Sprint: ${links.sprint}`,
+      `Request: ${url}`,
     ].join('\n');
-  }
-
-  if (key === 'bluesky') {
-    return [
-      'Paid ThumbGate workflow hardening is open.',
-      '$499 diagnostic. $1500 implementation sprint.',
-      'For repeated Claude/Codex/Cursor failures.',
-      links.diagnostic,
-    ].join(' ');
-  }
-
-  if (key === 'threads') {
-    return [
-      'Paid ThumbGate hardening: $499 diagnostic for one repeated AI-agent workflow failure.',
-      'Scope the first gate set after the diagnostic.',
-      links.diagnostic,
-    ].join(' ');
-  }
-
-  return compact.join(' ');
-}
-
-function buildVoiceAgentDiagnosticPost(platform) {
-  const normalized = String(platform || '').trim().toLowerCase();
-  const key = normalized === 'x' ? 'twitter' : normalized;
-  const intakeUrl = buildVoiceAgentDiagnosticUrl(key || 'direct', `voice_agent_diagnostic_${key || 'generic'}`);
-
-  if (key === 'linkedin') {
-    return [
-      'I have 3 paid voice-agent reliability diagnostics open this week.',
-      '',
-      'This is for teams shipping phone, support, or sales agents where missed intents, brittle handoffs, latency, tool failures, or unclear escalation paths are already costing real calls.',
-      '',
-      '$499 diagnostic: I review one agent flow, logs/transcripts if available, and the current eval or monitoring setup. You get a concrete failure map, prevention-rule plan, and first-fix checklist.',
-      '',
-      `Checkout: ${DIAGNOSTIC_CHECKOUT_URL}`,
-      `Intake: ${intakeUrl}`,
-    ].join('\n');
-  }
-
-  if (key === 'threads') {
-    return [
-      'Opening 3 paid voice-agent reliability diagnostics this week.',
-      '',
-      '$499: one live phone/support/sales agent flow, failure map, eval gaps, escalation risks, and first-fix checklist.',
-      '',
-      `Checkout: ${DIAGNOSTIC_CHECKOUT_URL}`,
-      `Intake: ${intakeUrl}`,
-    ].join('\n');
-  }
-
-  if (key === 'bluesky') {
-    return [
-      'Voice-agent reliability diagnostic: $499.',
-      'One flow, failure map, eval gaps, first-fix checklist.',
-      'Checkout:',
-      DIAGNOSTIC_CHECKOUT_URL,
-    ].join(' ');
   }
 
   return [
-    'Paid voice-agent reliability diagnostic is open.',
-    '$499 for one flow: failure map, eval gaps, escalation risks, first-fix checklist.',
-    DIAGNOSTIC_CHECKOUT_URL,
-    intakeUrl,
+    'ThumbGate 30-day team pilot: one repo, one repeated AI-agent failure, result agreed first. Request only, no checkout.',
+    url,
   ].join(' ');
+}
+
+function buildPaidSprintPost(platform) {
+  return buildTeamPilotPost(platform, {
+    campaign: PAID_SPRINT_CAMPAIGN,
+    medium: 'organic_social',
+    contentPrefix: 'team_pilot',
+  });
+}
+
+function buildVoiceAgentDiagnosticPost(platform) {
+  return buildTeamPilotPost(platform, {
+    campaign: VOICE_AGENT_DIAGNOSTIC_CAMPAIGN,
+    medium: 'paid_service',
+    contentPrefix: 'voice_agent_team_pilot',
+  });
 }
 
 function buildPlatformPost(platform, offer = 'launch') {

@@ -67,7 +67,7 @@
       "name": "How does ThumbGate differ from Claude Code CLAUDE.md rules?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "CLAUDE.md rules are advisory and can be overridden by context overflow or chain-of-thought reasoning. ThumbGate pre-action checks intercept tool calls at the hook layer, flag and log every decision by default, and hard-block secret exfiltration and guardrail-tampering by default (rm -rf, force-push, and supply-chain warn by default) before execution. Set THUMBGATE_STRICT_ENFORCEMENT=1 to hard-block every rule."
+        "text": "CLAUDE.md rules are advisory and can be overridden by context overflow or chain-of-thought reasoning. ThumbGate pre-action checks intercept tool calls at the hook layer, flag and log every decision by default, and hard-block catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering by default before execution; everything else warns by default. Set THUMBGATE_STRICT_ENFORCEMENT=1 to hard-block every rule."
       }
     },
     {
@@ -132,7 +132,7 @@
   <p>Because the record should show what worked, not only what failed. A thumbs-up is saved as a success lesson; it does not change any check.</p>
 
   <h3>How does ThumbGate differ from Claude Code CLAUDE.md rules?</h3>
-  <p>CLAUDE.md rules are advisory and can be overridden by context overflow or chain-of-thought reasoning. ThumbGate pre-action checks intercept tool calls at the hook layer, flag and log every decision by default, and hard-block secret exfiltration and guardrail-tampering by default (rm -rf, force-push, and supply-chain warn by default) before execution. Set THUMBGATE_STRICT_ENFORCEMENT=1 to hard-block every rule.</p>
+  <p>CLAUDE.md rules are advisory and can be overridden by context overflow or chain-of-thought reasoning. ThumbGate pre-action checks intercept tool calls at the hook layer, flag and log every decision by default, and hard-block catastrophic commands (force-push, git reset --hard, rm -rf on home or root, DROP TABLE, cloud wipes), secret exfiltration and guardrail-tampering by default before execution; everything else warns by default. Set THUMBGATE_STRICT_ENFORCEMENT=1 to hard-block every rule.</p>
 
   <h3>Can ThumbGate prevent Claude Code from repeating the same mistake across sessions?</h3>
   <p>Yes. ThumbGate persists lessons and prevention rules in a local SQLite+FTS5 database, so checks survive across sessions and prevent repeat failures even when the conversation context resets.</p>

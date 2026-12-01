@@ -451,7 +451,7 @@ function buildIntakeQualificationCard(lead = {}, {
     route = 'nurture';
     recommendedNextStep = `Ask for the missing qualification evidence: ${coreMissing.join(', ')}.`;
   } else if (lead.status === 'qualified' && recommendedOfferId === 'workflow_hardening_diagnostic') {
-    recommendedNextStep = 'Prepare a transparent $499 diagnostic offer and exact draft for action-time approval; do not send automatically.';
+    recommendedNextStep = 'Point the lead at the request-only 30-day team pilot (https://thumbgate.ai/pilot); the $499 diagnostic was retired on 2026-11-25. Do not send automatically.';
   } else if (lead.status === 'qualified' && recommendedOfferId === 'workflow_hardening_sprint') {
     recommendedNextStep = 'Prepare the fixed one-workflow sprint scope questions; send no checkout until scope is accepted.';
   } else {

@@ -516,6 +516,22 @@ function syncVersion(opts) {
     targets.push(publicIndexPath);
   }
 
+  // 13b. public/install.html — JSON-LD softwareVersion. The page sat at 1.40.10 while npm reached 1.60.0
+  // (docs grade, 2026-12-01) because only the npx pins were swept. Listing versions (VS Code, Open VSX,
+  // MCP Registry) are not printed on the page: each publishes on its own and can lag, so
+  // scripts/docs-drift-check.js --live compares them with npm daily instead.
+  const installPath = 'public/install.html';
+  if (fs.existsSync(path.join(PROJECT_ROOT, installPath))) {
+    const installFile = path.join(PROJECT_ROOT, installPath);
+    const installContent = fs.readFileSync(installFile, 'utf-8');
+    const softwareVersion = new RegExp(`("softwareVersion": ")(${VERSION_PATTERN})(")`);
+    const found = softwareVersion.exec(installContent);
+    if (found && found[2] !== version) {
+      drifted.push({ file: installPath, field: 'softwareVersion', current: found[2] });
+      if (!checkOnly) fs.writeFileSync(installFile, installContent.replace(softwareVersion, `$1${version}$3`));
+    }
+  }
+
   // 14. public/numbers.html — generated proof snapshot version markers
   const publicNumbersPath = 'public/numbers.html';
   if (fs.existsSync(path.join(PROJECT_ROOT, publicNumbersPath))) {
