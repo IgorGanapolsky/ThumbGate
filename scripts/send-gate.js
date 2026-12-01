@@ -55,7 +55,8 @@ function baseToolName(toolName) {
   return parts.length >= 3 && parts[0] === 'mcp' ? parts.slice(2).join('__') : name;
 }
 
-const NOT_A_POST_RE = /draft|schedul|delete|remove|reaction|react|unreact|read|list|search|get|fetch|history|mark|close|resolve|subscribe|status|widget|checklist|progress|label|rename/;
+// no_reply / no_reply_needed ends a turn without posting anything (seen live in a cloud project thread, 2026-12-01).
+const NOT_A_POST_RE = /no[_-]?reply|draft|schedul|delete|remove|reaction|react|unreact|read|list|search|get|fetch|history|mark|close|resolve|subscribe|status|widget|checklist|progress|label|rename/;
 const EDIT_RE = /(?:^|[_.-])(?:edit|update|patch)[_.-]?(?:chat[_.-]?)?(?:message|msg|post|bubble|reply)s?(?:$|[_.-])|^chat[_.-]update$|(?:message|msg|post)[_.-]?(?:edit|update)(?:$|[_.-])/;
 const POST_RE = /(?:^|[_.-])(?:send|post|reply)(?:[_.-]?(?:to[_.-]?)?(?:chat[_.-]?|channel[_.-]?|thread[_.-]?|direct[_.-]?|dm[_.-]?)?(?:message|msg|reply|text|dm|chat|bubble)s?)?(?:$|[_.-])|postmessage|sendmessage/;
 
