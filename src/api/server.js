@@ -7783,7 +7783,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if ((req.method === 'GET' || req.method === 'HEAD')
       && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
       res.writeHead(301, {
-        Location: `https://thumbgate.ai${pathname}${parsed.search}`,
+        // Keep the raw request target: new URL() reads a leading // as a host and would drop the path.
+        Location: `https://thumbgate.ai${req.url.startsWith('/') ? req.url : `${pathname}${parsed.search}`}`,
         'Cache-Control': 'public, max-age=3600',
       });
       res.end();

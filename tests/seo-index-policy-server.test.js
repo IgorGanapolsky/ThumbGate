@@ -64,9 +64,12 @@ test('www.thumbgate.ai redirects to the bare domain, keeping path and query', as
   const get = await rawRequest('GET', '/pricing?utm_source=x', 'www.thumbgate.ai');
   assert.equal(get.status, 301);
   assert.equal(get.location, 'https://thumbgate.ai/pricing?utm_source=x');
-  const post = await rawRequest('POST', '/v1/feedback', 'WWW.thumbgate.ai:443');
-  assert.notEqual(post.status, 301, 'a POST to www is served, not redirected');
-  assert.notEqual(post.status, 308);
+  const wwwPost = await rawRequest('POST', '/v1/feedback/capture', 'WWW.thumbgate.ai:443');
+  const barePost = await rawRequest('POST', '/v1/feedback/capture', 'thumbgate.ai');
+  assert.ok(wwwPost.status < 300 || wwwPost.status >= 400, `a POST to www is served, not redirected (got ${wwwPost.status})`);
+  assert.equal(wwwPost.status, barePost.status, 'a POST is handled the same on www and the bare host');
+  const doubleSlash = await rawRequest('GET', '//pricing?utm_source=x', 'www.thumbgate.ai');
+  assert.equal(doubleSlash.location, 'https://thumbgate.ai//pricing?utm_source=x');
   const bare = await rawRequest('GET', '/pricing', 'thumbgate.ai');
   assert.equal(bare.status, 200);
 });

@@ -225,7 +225,7 @@
       "name": "What does ThumbGate deny on a fresh install?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
+        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
       }
     },
     {
@@ -309,7 +309,7 @@
 <section id="facts-faq">
 <h2>Questions, answered from the product facts</h2>
 <h3>What does ThumbGate deny on a fresh install?</h3>
-<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
+<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
 <h3>Does a thumbs-down block the command next time?</h3>
 <p>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
 <h3>What only warns?</h3>

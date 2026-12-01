@@ -155,7 +155,7 @@ function thumbsDownAnswer(facts) {
 }
 
 function faqEntries(facts, c) {
-  const denied = facts.capabilities.filter((r) => r.default === 'Denied' && r.status === 'Shipped').map((r) => toPlain(r.situation));
+  const denied = facts.capabilities.filter((r) => /^Denied\b/.test(r.default) && r.status === 'Shipped').map((r) => toPlain(r.situation));
   const advisory = facts.runtimes.filter((r) => r.level === 'Advisory').map((r) => r.name);
   return [
     {

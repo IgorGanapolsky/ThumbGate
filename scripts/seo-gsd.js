@@ -549,7 +549,7 @@ const PRETOOLUSE_HOOK_GUIDE_SPEC = Object.freeze({
       'Sending a secret out, for example curl -d @.env.',
       'git push origin main. Lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it".',
       'Switching ThumbGate off from inside the agent, for example pkill -f thumbgate.',
-      'Any command you gave a thumbs-down, the next time it runs.',
+      'Any command you gave a thumbs-down, the next time it runs. If that rule would also have blocked commands you let through before, it stays a Warning.',
     ]],
     ['paragraphs', 'What is only a Warning, and what it does not catch', [
       'Other flagged actions, such as npm publish or git commit --no-verify, are a Warning by default: the agent sees the reason and the command can still run. Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1) denies them instead.',
@@ -2277,7 +2277,7 @@ const PAGE_BLUEPRINTS = [
           'Cloud and cluster wipes such as terraform destroy, kubectl delete and aws s3 rm.',
           'Sending a secret out, for example curl -d @.env.',
           'git push origin main, until you lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it".',
-          'Any command you gave a thumbs-down, the next time it runs.',
+          'Any command you gave a thumbs-down, the next time it runs. If that rule would also have blocked commands you let through before, it stays a Warning.',
         ],
       },
       {
