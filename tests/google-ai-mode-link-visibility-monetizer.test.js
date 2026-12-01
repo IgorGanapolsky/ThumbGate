@@ -27,3 +27,11 @@ test('scoreSectionForGoogleAiModeLinks: penalizes dangling pointers and missing 
   assert.equal(weak.checks.selfContainedNoDanglingPointers, false);
   assert.equal(weak.readyForTopInlineLink, false);
 });
+
+test('monetized article never sells the retired $499 / turnkey / retainer offers', () => {
+  const { buildGoogleAiModeMonetizedArticle } = require('../scripts/google-ai-mode-link-visibility-monetizer');
+  const article = buildGoogleAiModeMonetizedArticle();
+  const all = JSON.stringify(article);
+  assert.doesNotMatch(all, /\$499|499\.00|\$2,500|2500\.00|\$500\/mo|Diagnostic|Turnkey|Retainer/);
+  assert.match(all, /thumbgate\.ai\/pilot/);
+});
