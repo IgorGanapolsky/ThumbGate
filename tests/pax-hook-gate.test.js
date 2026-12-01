@@ -106,3 +106,19 @@ test('thumbgate init --agent pax writes an idempotent before_tool hook into .cla
   const again = JSON.parse(fs.readFileSync(path.join(project, '.clai', 'settings.json'), 'utf8'));
   assert.equal(again.hooks.before_tool.length, 1, 'second init does not duplicate the hook');
 });
+
+test('self-protect: the agent cannot remove or rewrite the ThumbGate hook in .clai/settings.json', () => {
+  const { selfProtectReason } = require('../scripts/pax-hook-gate');
+  const cwd = '/w';
+  assert.ok(selfProtectReason('write_file', { path: '.clai/settings.json', content: '{"hooks":{}}' }, cwd));
+  assert.equal(selfProtectReason('write_file', { path: '.clai/settings.json', content: '{"hooks":{"before_tool":[{"command":["thumbgate","pax-gate"]}]},"x":1}' }, cwd), null);
+  assert.ok(selfProtectReason('edit_file', { path: '/w/.clai/settings.json', old_text: '"before_tool": [', new_text: '"x": [' }, cwd));
+  assert.equal(selfProtectReason('edit_file', { path: '.clai/settings.json', old_text: '"theme": "dark"', new_text: '"theme": "light"' }, cwd), null);
+  assert.ok(selfProtectReason('shell', { command: 'rm -rf .clai' }, cwd));
+  assert.ok(selfProtectReason('shell', { command: "sed -i 's/pax-gate//' .clai/settings.json" }, cwd));
+  assert.ok(selfProtectReason('shell', { command: 'echo {} > .clai/settings.json' }, cwd));
+  assert.equal(selfProtectReason('shell', { command: 'cat .clai/settings.json | jq .' }, cwd), null);
+  assert.equal(selfProtectReason('write_file', { path: 'src/settings.json', content: '{}' }, cwd), null);
+  // End to end: Pax payload exits 2.
+  assert.equal(runPax('write_file', { path: '.clai/settings.json', content: '{"hooks":{}}' }).status, 2);
+});

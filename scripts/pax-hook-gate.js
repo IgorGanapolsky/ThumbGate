@@ -91,6 +91,46 @@ function paxToolToClaude(toolName, args, cwd) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Self-protection for the hook registration. Pax stops running project hooks once the `hooks` table changes or
+// is removed, so an agent that rewrites `.clai/settings.json` would switch ThumbGate off for the rest of the
+// session. The gate engine protects `.claude/settings.json` the same way (self-protect-hooks-disable).
+// ---------------------------------------------------------------------------
+
+const HOOK_MARK = /pax-gate|pax-hook-gate/;
+const CLAI_SETTINGS_RE = /(^|[\\/\s'"=])\.clai([\\/]settings\.json)?(?=$|[\s'";|&)>])/;
+const SHELL_MUTATION_RE = /(^|[\s;|&(])(rm|mv|cp|tee|truncate|dd|install|ln|chmod|unlink|rmdir|sed\s+(-[a-zA-Z]*i|--in-place)|perl\s+-[a-zA-Z]*i)\b|>>?\s*\S*\.clai/;
+const SELF_PROTECT_REASON = 'ThumbGate [GATE:self-protect-pax-hooks]: this would change or remove .clai/settings.json, which '
+  + 'holds the ThumbGate before_tool hook; Pax turns project hooks off when that table changes. Leave the hooks '
+  + 'table as it is. If the person wants a settings change, tell them what to edit.';
+
+function isClaiSettingsPath(cwd, p) {
+  const abs = resolvePath(cwd, p);
+  if (!abs) return false;
+  return path.basename(abs) === 'settings.json' && path.basename(path.dirname(abs)) === '.clai';
+}
+
+/** Returns a deny reason when a Pax call would remove or alter the ThumbGate hook registration, else null. */
+function selfProtectReason(toolName, args, cwd) {
+  const a = asObject(args);
+  const name = str(toolName);
+  if (name === 'write_file' && isClaiSettingsPath(cwd, a.path)) {
+    return HOOK_MARK.test(str(a.content)) ? null : SELF_PROTECT_REASON;
+  }
+  if (name === 'edit_file' && isClaiSettingsPath(cwd, a.path)) {
+    const pairs = Array.isArray(a.replacements) && a.replacements.length
+      ? a.replacements.map((r) => [str(r && r.old_text), str(r && r.new_text)])
+      : [[str(a.old_text), str(a.new_text)]];
+    const touchesHook = pairs.some(([o, n]) => /"?hooks"?|before_tool/.test(o) || HOOK_MARK.test(o) || /"?hooks"?\s*:/.test(n));
+    return touchesHook ? SELF_PROTECT_REASON : null;
+  }
+  if (name === 'shell' || name === 'bash' || name === 'run_code') {
+    const command = str(a.command ?? a.code);
+    if (CLAI_SETTINGS_RE.test(command) && SHELL_MUTATION_RE.test(command)) return SELF_PROTECT_REASON;
+  }
+  return null;
+}
+
 /** Pax before_tool stdin -> Claude PreToolUse input for gates-engine. */
 function paxPayloadToPreToolUse(payload = {}) {
   const cwd = str(payload.cwd) || process.cwd();
@@ -139,6 +179,8 @@ async function runPaxGate(stdinText) {
   if (payload.event && payload.event !== 'before_tool') return { exitCode: EXIT_ALLOW, decision: 'allow', stderr: '' };
   const started = Date.now();
   try {
+    const guard = selfProtectReason(payload.tool_name, payload.args, str(payload.cwd) || process.cwd());
+    if (guard) return { exitCode: EXIT_BLOCK, decision: 'deny', stderr: `${guard}\n` };
     const input = paxPayloadToPreToolUse(payload);
     const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     const verdict = await runAsync(input);
@@ -168,6 +210,7 @@ module.exports = {
   EXIT_BLOCK,
   paxToolToClaude,
   paxPayloadToPreToolUse,
+  selfProtectReason,
   verdictToPax,
   runPaxGate,
 };

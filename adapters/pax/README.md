@@ -46,6 +46,8 @@ Manual config (same as `settings.json` in this folder):
 
 Default policy is unchanged: catastrophic commands and secrets exit `2`, everything else warns and runs.
 If ThumbGate itself cannot decide (bad input, engine error) it exits `2` and says why: it fails closed.
+The agent also cannot switch ThumbGate off: a `write_file`, `edit_file` or shell call that would remove or rewrite the
+hooks table in `.clai/settings.json` is blocked (`self-protect-pax-hooks`), the same way `.claude/settings.json` is protected.
 Every checked call lands in `npx thumbgate scorecard`, the same proof of value Claude Code users get.
 
 Thumbs-down feedback works the same as elsewhere: `npx thumbgate capture --feedback=down --context "..."`
