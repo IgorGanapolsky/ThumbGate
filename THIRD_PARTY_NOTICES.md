@@ -43,6 +43,19 @@ npm install -g license-checker
 license-checker --direct 0 --out licenses.json
 ```
 
+## Vendored Source
+
+| Component | License | Publisher / Source |
+| --- | --- | --- |
+| Elephant-Goldfish Model (EGM) skills, reviewer personas and document standards, `vendor/elephant-goldfish-model/` (commit `d306fb1`) | Apache-2.0 | Google LLC, https://github.com/google/elephant-goldfish-model |
+
+The vendored files are unmodified; the full license text is in
+`vendor/elephant-goldfish-model/LICENSE` and the pinned commit and file list in
+`vendor/elephant-goldfish-model/VENDORED.md`. ThumbGate's adapters
+(`.claude/agents/egm-*.md`, `.cursor/agents/egm-*.md`, `.cursor/rules/egm.mdc`)
+are adapted from the upstream Claude and Cursor adapters under the same license.
+They are not included in the npm package.
+
 ## Trademarks and Brand Attribution
 
 ThumbGate® is an independent product. The following trademarks and brands are
