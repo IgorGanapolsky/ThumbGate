@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThumbGate Questions Answered: What It Denies, What Warns, What Pro Adds</title>
+  <meta name="description" content="Short answers from ThumbGate's product facts: what is denied on a fresh install, what only warns, what a thumbs-down does, which agents enforce, what Free and Pro include, what leaves your machine, and whether teams can share rules." />
+  <meta property="og:title" content="ThumbGate Questions Answered: What It Denies, What Warns, What Pro Adds" />
+  <meta property="og:description" content="Short answers from ThumbGate's product facts: what is denied on a fresh install, what only warns, what a thumbs-down does, which agents enforce, what Free and Pro include, what leaves your machine, and whether teams can share rules." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://thumbgate.ai/guides/thumbgate-questions-answered" />
+  <link rel="canonical" href="https://thumbgate.ai/guides/thumbgate-questions-answered" />
+  <link rel="llm-context" href="/llm-context.md" type="text/markdown" />
+  <link rel="icon" type="image/svg+xml" href="/thumbgate-icon.png" />
+  <link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg" />
+  <meta property="og:image" content="/og.png" />
+  <style>
+    :root {
+      --bg: #0a0a0b;
+      --bg-raised: #111113;
+      --bg-card: #161618;
+      --line: #222225;
+      --text: #e8e8ec;
+      --muted: #8b8b96;
+      --cyan: #22d3ee;
+      --green: #4ade80;
+      --red: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(12px);
+      background: rgba(10, 10, 11, 0.88);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar .container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 14px;
+      padding-bottom: 14px;
+    }
+    .brand {
+      font-weight: 700;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-decoration: none;
+    }
+    .brand .logo-mark { width: 28px; height: 28px; display: block; }
+    .hero { padding: 72px 0 32px; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      background: rgba(34, 211, 238, 0.1);
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    h1 {
+      font-size: clamp(34px, 5vw, 56px);
+      line-height: 1.06;
+      letter-spacing: -0.04em;
+      margin: 16px 0;
+      max-width: 760px;
+    }
+    .hero p {
+      max-width: 720px;
+      color: var(--muted);
+      font-size: 18px;
+    }
+    .signal-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 28px 0 0;
+    }
+    .signal-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--bg-raised);
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .signal-pill.up {
+      border-color: rgba(74, 222, 128, 0.28);
+      color: #b8f7c8;
+      background: rgba(74, 222, 128, 0.1);
+    }
+    .signal-pill.down {
+      border-color: rgba(248, 113, 113, 0.28);
+      color: #ffc0c0;
+      background: rgba(248, 113, 113, 0.1);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+      gap: 24px;
+      padding-bottom: 72px;
+    }
+    .card, .detail-section, .sidebar-card {
+      background: var(--bg-card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+    }
+    .card { padding: 24px; }
+    .detail-section { padding: 24px; margin-bottom: 18px; }
+    .detail-section h2 { margin: 0 0 12px; font-size: 24px; letter-spacing: -0.03em; }
+    .detail-section p { color: var(--muted); }
+    .detail-section ul, .card ul { padding-left: 18px; color: var(--muted); }
+    .card h2 { margin-top: 0; }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .sidebar-card {
+      padding: 20px;
+    }
+    /* Only the first sidebar card sticks. Stacking multiple stickies at the
+       same top offset makes them overlap each other on scroll. The related-
+       pages card flows normally below. */
+    .sidebar-card:first-child {
+      position: sticky;
+      top: 84px;
+      max-height: calc(100vh - 104px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .proof-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    .cta-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 18px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: var(--cyan);
+      color: #071116;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .faq-item {
+      border-top: 1px solid var(--line);
+      padding: 14px 0;
+    }
+    .faq-item summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .faq-item p {
+      color: var(--muted);
+    }
+    .related-card {
+      display: block;
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg-raised);
+      margin-top: 12px;
+      color: var(--text);
+    }
+    .related-label {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 4px;
+    }
+    @media (max-width: 860px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+      .sidebar-card:first-child {
+        position: static;
+        max-height: none;
+        overflow: visible;
+      }
+    }
+    .grid > * { min-width: 0; }
+    .table-wrap { overflow-x: auto; max-width: 100%; }
+    th, td, dd, dt, .detail-section p { overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; vertical-align: top; padding: 10px 8px; border-top: 1px solid var(--line); }
+    thead th { color: var(--muted); font-weight: 600; }
+    td { color: var(--muted); }
+  </style>
+<!-- product-facts:faq-jsonld:start -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate deny on a fresh install?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does a thumbs-down block the command next time?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What only warns?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees the check and your reason. The command can still run. Strict mode denies these instead."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does strict mode change?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which agents does ThumbGate enforce in?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What is free and what does Pro add?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $19/month or $149/year for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What leaves my machine?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can my team share rules?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout."
+      }
+    }
+  ]
+}
+</script>
+<!-- product-facts:faq-jsonld:end -->
+</head>
+<body>
+  <div class="topbar">
+    <div class="container">
+      <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+      <a href="/#try">Test your commands</a>
+    </div>
+  </div>
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">questions | answered from the product facts</div>
+      <h1>ThumbGate questions, answered</h1>
+      <p>Each answer below is generated from the same facts file as the homepage, pricing page and guide, and a check fails the build when they disagree. Facts are for the published npm version.</p>
+    </section>
+    <section class="grid">
+      <div>
+        <div class="detail-section">
+<!-- product-facts:faq:start -->
+<section id="facts-faq">
+<h2>Questions, answered from the product facts</h2>
+<h3>What does ThumbGate deny on a fresh install?</h3>
+<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
+<h3>Does a thumbs-down block the command next time?</h3>
+<p>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
+<h3>What only warns?</h3>
+<p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees the check and your reason. The command can still run. Strict mode denies these instead.</p>
+<h3>What does strict mode change?</h3>
+<p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
+<h3>Which agents does ThumbGate enforce in?</h3>
+<p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
+<h3>What is free and what does Pro add?</h3>
+<p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $19/month or $149/year for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
+<h3>What leaves my machine?</h3>
+<p>The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<h3>Can my team share rules?</h3>
+<p>Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
+</section>
+<!-- product-facts:faq:end -->
+        </div>
+        <div class="detail-section">
+          <h2>Every check, by default and in Strict mode</h2>
+          <div class="table-wrap">
+<!-- product-facts:capability-table:start -->
+<table class="compare">
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.64.0.</caption>
+<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
+<tbody>
+<tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push --reason "why you need it"</code>)</td><td>Denied</td></tr>
+<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning)</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
+<tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>
+<tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
+</tbody>
+</table>
+<!-- product-facts:capability-table:end -->
+          </div>
+        </div>
+      </div>
+      <aside class="sidebar">
+        <div class="sidebar-card">
+          <h2>Terms</h2>
+<!-- product-facts:terms:start -->
+<dl class="product-terms">
+<dt>Warning</dt><dd>The agent sees the check and your reason. The command can still run.</dd>
+<dt>Denied</dt><dd>The hook stops the command before it runs.</dd>
+<dt>Strict mode</dt><dd>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.</dd>
+<dt>Advisory</dt><dd>The agent is asked to run the check itself, so nothing stops a command it skips.</dd>
+</dl>
+<!-- product-facts:terms:end -->
+        </div>
+        <div class="sidebar-card">
+          <span class="related-label">Try it</span>
+          <p>Paste a few commands into the free tester to see which ThumbGate denies by default. Teams can ask for a <a href="/pilot">30-day pilot</a>.</p>
+          <a class="cta-button" href="/#try">Test your commands</a>
+          <a class="related-card" href="/compare/claude-code-correction-tools">Claude Code correction tools, compared</a>
+          <a class="related-card" href="/guides/claude-code-pretooluse-hook">Claude Code PreToolUse hook guide</a>
+          <a class="related-card" href="/pricing">Free vs Pro</a>
+        </div>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>
