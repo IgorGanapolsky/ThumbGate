@@ -25,12 +25,6 @@ reviews:
     - "!.agents/skills/**"
     - "!.changeset/**"
   path_instructions:
-    - path: "docs/designs/**"
-      instructions: >-
-        Elephant-Goldfish design doc (rules: .claude/skills/egm-run/SKILL.md).
-        Flag an implementation plan that does not name the files, data
-        structures and function signatures to change, and requirements with no
-        acceptance check.
     - path: "**/*.js"
       instructions: >-
         Flag only bugs, security problems (injection, secret leaks, unsafe

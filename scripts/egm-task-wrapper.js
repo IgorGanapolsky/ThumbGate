@@ -59,9 +59,9 @@ function getEgmGuidance(taskType, prompt) {
 `,
     feature: `
 ## EGM Phase Guidance — Feature
-**Elephant**: Follow \`.claude/skills/egm-run/SKILL.md\` (Google's Elephant-Goldfish plugin, pinned): write the spec in \`docs/designs/<YYYY-MM-DD-slug>/\` BEFORE writing code.
-**Goldfish**: Review it in fresh subagents (\`/egm:egm-review\`). A same-session self-check is not a Goldfish review.
-**Engineer**: Implement from \`design.md\` once the review report says \`EGM verdict: GO (open blockers: 0)\`. Stage explicit paths only. Open the PR with a \`Design:\` line and evidence.
+**Elephant**: Follow \`.claude/skills/design-review/SKILL.md\` (\`/design-review\`): brainstorm with no code, then a design doc under \`docs/designs/\` BEFORE writing code.
+**Goldfish**: Review it in three fresh subagents (comprehension, adversarial, readiness). A same-session self-check is not a Goldfish review.
+**Engineer**: Implement from the doc once it carries a GO stamp. Stage explicit paths only. Open the PR with a \`Design-Doc:\` line and evidence.
 `,
     review: `
 ## EGM Phase Guidance — Review
