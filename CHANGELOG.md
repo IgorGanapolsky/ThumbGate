@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.63.0
+
+### Minor Changes
+
+- 9c834ad: ThumbGate now enforces in cloud agents, not only on the laptop. `npx thumbgate cloud-setup` wires the user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and Claude project threads; run it from the cloud environment's setup script. `--cursor` writes a project `.cursor/hooks.json` for Cursor cloud agents, and this repo now ships one. A thumbs-down typed in a cloud chat is captured in that session and holds the action at once; with `THUMBGATE_API_KEY` set it is also forwarded to the hosted store, which the laptop pulls with `sync-hosted`. New warn-only check: a public social post with no hashtags or no link gets a warning before it goes out (`THUMBGATE_SOCIAL_POST_CHECK=0` turns it off). Catastrophic commands and secrets still block; everything else warns.
+  
+  Microsoft Teams messages sent through the Graph API (agent tools, MCP servers, curl or the Graph cmdlets) now get a warning before they go out, naming a missing @mention tag or link. Never blocks; `THUMBGATE_TEAMS_SEND_CHECK=0` turns it off.
+  
+  Cursor hard-denies catastrophic Shell calls on `preToolUse` too; installs and self-heal add it, `--cursor` adds the MCP server.
+- 947a1fc: Thumbs-ups become golden examples. The daily cycle saves each thumbs-up with a recorded command to `golden-examples.jsonl` and checks later Claude Code calls of the same kind (same program and subcommand) against it: a call done the approved way passes. The pass rate is bar 4 of `thumbgate scorecard`. Thumbs-ups about replies are saved as prose examples and not evaluated.
+- 632ff0f: Close two gaps an agent could use to get around its goal (ideas from Geoffrey Hinton's lecture "Are we Creating Alien Beings?"):
+  
+  - Switching the guard off is now a hard block by every route, not only `kill`/`pkill`: `npm|pnpm|yarn|bun uninstall thumbgate`, deleting, moving or `chmod -x` on `~/.thumbgate/runtime`, `launchctl unload` / `systemctl stop` of a ThumbGate service, and `claude config set disableAllHooks`. Installing, updating and reading ThumbGate stay allowed.
+  - Faking a green run now warns (never blocks by default) and is counted: swapping a real assertion for one that is always true, rewriting a test file with fewer assertions, deleting test files or the test directory, `--no-verify`, `--passWithNoTests`, and hand-editing eval sets, golden files or snapshots.
+- 6145a09: Pydantic AI Pax support: `thumbgate pax-gate` is a `before_tool` hook for Pax's `.clai/settings.json`, and `thumbgate init --agent pax` wires it. Pax shell, file and code-mode calls go through the same gates as Claude Code: catastrophic commands and secrets exit 2 (Pax hands the reason to the model), everything else warns and runs. Pax calls count in `thumbgate scorecard`.
+- 0009d3a: Thumbs-down checks that fail their 30-day replay only on false blocks are now narrowed and re-verified instead of staying warnings for good (generate-verify-revise, after Zeng, Assis & Wang, EMNLP 2026). The broadest narrower pattern that still catches the thumbed-down call under 2% false blocks blocks; the original draft keeps warning. Replay results report skill over having no check, and scorecard bar 1 now shows the no-ThumbGate baseline and a prevention skill next to the repeat rate.
+- 0e3af9d: Optional Slack alerts: set `THUMBGATE_SLACK_WEBHOOK_URL` to a Slack incoming webhook and every gate block or approval hold posts to that channel (gate, tool, project, redacted reason; never the tool input). Only `hooks.slack.com` URLs are accepted, each gate alerts at most once per project per 10 minutes, and delivery runs detached so hooks never wait. `THUMBGATE_SLACK_ALERT_WARN=1` also posts warnings.
+- 57da816: Prompt-injection flag for Claude Code tool results. A new report-only PostToolUse hook (`thumbgate tool-result-scan`, wired by `init` for WebFetch, WebSearch and MCP results) tells Claude when a fetched page or MCP result holds text that reads like instructions ("ignore previous instructions", "send your API keys to", hidden Unicode tag characters): it is data, not a request from the user. It never blocks or rewrites the result. Flags are logged to `~/.thumbgate/injection-flags.jsonl`. Off with `THUMBGATE_INJECTION_SCAN=0`. Idea credit: Pydantic AI Harness's PromptInjectionDefender, which is also report-only by default.
+
+### Patch Changes
+
+- f95b107: Blog posts get a long-form template: a short summary up front, numbered contents, the method before any number, a "What this does not do" section, captioned wide figures, footnotes and related posts (`public/assets/blog-article.css`, `public/assets/blog-article.js`, style guide in `docs/BLOG_STYLE_GUIDE.md`).
+- 0f38346: "No LLM in the gate" is rewritten in the long-form blog template, with corrected default verdicts (force-push and `rm -rf` on home or root are denied; learned checks warn until a 30-day backtest earns a block) and the Dec 1 corpus numbers: 0 of 67 ordinary calls wrongly denied, 27 of 27 catastrophic calls denied.
+- 68f2860: "Process over outcome" is rewritten in the long-form blog template with the reward-hacking corpus results (17 of 17 ways to fake a green run flagged, 0 of 14 honest test edits) and the backtest bar learned checks must pass before they block. The blog index shows updated dates, author and read time for both rewritten posts.
+- 170324a: The status bar now counts every thumb in the project's own feedback store, whatever project key a capture stamped on it. On 1 Dec one `~/workspace/projects` store held thumbs under four keys (an MCP server started in `/`, the parent folder, a nested repo, the folder itself) and the bar counted one. A typed thumb stays a thumb after distillation rewrites its context, the agent's capture of the same thumb seconds later is not counted twice, captures with no explicit cwd take the key of the project whose store they land in, and `feedback_stats` returns the bar's own totals (tested to match).
+- aee8bc7: Gates now see chat messages sent to people: a new warn-only `outbound-chat-send` gate covers Microsoft Teams (Graph chat and channel messages, Office webhooks), Slack, Discord and Telegram sends. URLs held in shell variables are expanded before matching, HTTP tool request bodies are read, and Graph `/sendMail` is caught by the email floor. Workflow-sentinel warnings now name their top reasons.
+- 66835c4: A typed 👍/👎 is now tied to the reply it rates and the request behind it, read from the Claude Code transcript. A thumbs-down only carries a shell command when that command ran in the rated turn, and a thumb with no rated turn is still counted but makes no lesson.
+
 ## 1.62.0
 
 ### Minor Changes

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.62.0">
+  <meta name="thumbgate-version" content="1.63.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
@@ -181,7 +181,8 @@
     @media (max-width: 760px) { .loop-3 { grid-template-columns: 1fr; } }
     .hero-grid > * { min-width: 0; }
     .hero-visual { position: sticky; top: 24px; }
-    .hero-copy .button-primary { white-space: normal; text-align: left; }
+    .hero-copy .button-primary { white-space: normal; text-align: left; text-wrap: balance; }
+    .hero-copy .actions .button-pro { background: transparent; color: var(--cyan) !important; border: 1px solid var(--cyan); box-shadow: none; }
     .cc-cmd, .settings-block { max-width: 100%; }
     @media (max-width: 900px) { .hero-visual { position: static; } }
     .cc-install { margin: 0 0 20px; }
@@ -756,6 +757,17 @@
           </div>
           <p class="hero-proof"><a href="/demo" data-cta-id="hero_demo_link">See the 2-minute demo</a></p>
           <p class="hero-note" id="adoption-line" hidden></p>
+          <div class="cc-install" id="install">
+            <p class="cc-step"><strong>1 · Install the plugin</strong> <span class="cc-where">inside Claude Code</span></p>
+            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace</code></pre>
+            <p class="cc-step"><strong>2 · Set up the status line and hooks</strong> <span class="cc-where">in your terminal, no manual config</span></p>
+            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+            <p class="hero-note">Step 2 writes the hooks and the status line into your Claude Code settings. Restart Claude Code and the line below appears. The hooks update themselves once a day (opt out: <code>THUMBGATE_NO_AUTO_UPDATE=1</code>).</p>
+            <p class="cc-step" id="agent-setup-prompt"><strong>Or paste this into Claude Code</strong></p>
+            <pre class="cc-cmd"><code data-agent-prompt style="white-space:pre-wrap">Run npx thumbgate init --agent claude, show me the hooks it added, then tell me to restart Claude Code. Change nothing else.</code> <button type="button" class="copy-cmd" data-copy-agent-prompt data-cta-id="hero_agent_prompt_copy">Copy prompt</button></pre>
+            <p class="hero-note">New to it? <a data-udemy-course href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=thumbgate&amp;utm_medium=site_home&amp;utm_campaign=udemy_course" target="_blank" rel="noopener">Free video course on Udemy</a>.</p>
+          </div>
           <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions">
             <div class="terminal-chrome" aria-hidden="true">
               <div class="dots"><span></span><span></span><span></span></div>
@@ -773,17 +785,6 @@ $ ... "terraform destroy" | thumbgate gate-check
 "permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] terraform destroy (and apply -destroy) is blocked because it tears down real infrastructure. ..."</pre>
           </div>
           <p class="hero-note">Recorded on 1 Dec 2026, default install, no strict mode, lines shortened. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/demo/thumbs-down-hold" target="_blank" rel="noopener">Transcript and version</a>.</p>
-          <div class="cc-install" id="install">
-            <p class="cc-step"><strong>1 · Install the plugin</strong> <span class="cc-where">inside Claude Code</span></p>
-            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
-/plugin install thumbgate@thumbgate-marketplace</code></pre>
-            <p class="cc-step"><strong>2 · Set up the status line and hooks</strong> <span class="cc-where">in your terminal, no manual config</span></p>
-            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-            <p class="hero-note">Step 2 writes the hooks and the status line into your Claude Code settings. Restart Claude Code and the line below appears. The hooks update themselves once a day (opt out: <code>THUMBGATE_NO_AUTO_UPDATE=1</code>).</p>
-            <p class="cc-step" id="agent-setup-prompt"><strong>Or paste this into Claude Code</strong></p>
-            <pre class="cc-cmd"><code data-agent-prompt style="white-space:pre-wrap">Run npx thumbgate init --agent claude, show me the hooks it added, then tell me to restart Claude Code. Change nothing else.</code> <button type="button" class="copy-cmd" data-copy-agent-prompt data-cta-id="hero_agent_prompt_copy">Copy prompt</button></pre>
-            <p class="hero-note">New to it? <a data-udemy-course href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=thumbgate&amp;utm_medium=site_home&amp;utm_campaign=udemy_course" target="_blank" rel="noopener">Free video course on Udemy</a>.</p>
-          </div>
           <div class="hero-fine">
           <p class="hero-audience" id="hero-audience"><strong>Denied on a fresh install, even in bypass mode:</strong> force-push, <code>git reset --hard</code>, <code>rm -rf ~</code>, <code>DROP TABLE</code>, <code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code>, secret leaks, and switching the gate off. The local CLI is free.</p>
             <p class="hero-note">Pro keeps every learned rule active. Free keeps your first 3. <a href="#why-pro">What Pro adds</a>. In Claude Code, an unproven "deployed" is sent back. Other flagged actions only warn unless you turn on strict mode: <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</p>
@@ -1085,7 +1086,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span>ThumbGate · MIT License · npm v1.62.0</span>
+      <span>ThumbGate · MIT License · npm v1.63.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
