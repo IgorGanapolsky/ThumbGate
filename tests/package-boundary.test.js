@@ -559,8 +559,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 762 -> 763 (2026-12-01): scripts/slack-gate-alert.js, optional Slack alert on gate blocks and approval holds.
     // 763 -> 765 (2026-12-01): scripts/pax-hook-gate.js and adapters/pax/README.md, the Pydantic AI Pax before_tool hook (`thumbgate pax-gate`, `init --agent pax`) (+2).
     // 765 -> 766 (2026-12-01): scripts/tool-result-defender.js, report-only prompt-injection flag on WebFetch/WebSearch/MCP results (`thumbgate tool-result-scan`).
-    manifest.fileCount <= 766,
-    `npm package should stay <= 766 files, got ${manifest.fileCount}`
+    // 766 -> 769 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
+    //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
+    manifest.fileCount <= 769,
+    `npm package should stay <= 769 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -952,8 +954,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   self-protect-kill pattern (~5 KB, no new files). Measured 11,504,467.
   // 11.51 -> 11.52 MB (2026-12-01, PR 5497): each typed thumb records the turn it rates (ratedTurn in
   //   scripts/thumbs-up-pattern.js, ~3 KB, no new files). Measured 11,512,451.
-  manifest.unpackedSize <= 11_520_000,
-  `npm package should stay <= 11.52 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.52 -> 11.53 MB (2026-12-01): no-llm-in-the-gate rewritten in the long-form template (summary, method,
+  //   limits, inline SVG figure, footnotes; docs/BLOG_STYLE_GUIDE.md), ~8 KB, no new files. Measured 11,520,735.
+  //   The process-over-outcome rewrite that follows adds ~4 KB more.
+  // 11.53 -> 11.56 MB (2026-12-01): `thumbgate cloud-setup` plus the social-post and Teams send checks (~25 KB).
+  manifest.unpackedSize <= 11_560_000,
+  `npm package should stay <= 11.56 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

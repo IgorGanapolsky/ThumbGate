@@ -74,3 +74,41 @@ test('server maps /blog/* posts like learn and guides', () => {
   assert.match(server, /pathname\.startsWith\('\/blog\/'\)/);
   assert.match(server, /dir: 'blog', route: '\/blog'/);
 });
+
+test('the long-form article template follows the blog style guide', () => {
+  const guide = read('docs', 'BLOG_STYLE_GUIDE.md');
+  assert.match(guide, /approaches only/i);
+  assert.match(guide, /What this does not do/);
+  const css = read('public', 'assets', 'blog-article.css');
+  assert.match(css, /--measure: 40rem/);
+  assert.match(css, /\.figure-wide/);
+  // Borrow approaches, not branding: no third-party web fonts or another company's type names.
+  assert.doesNotMatch(css, /@import|@font-face|anthropic/i);
+  const js = read('public', 'assets', 'blog-article.js');
+  assert.match(js, /requestAnimationFrame/);
+});
+
+test('no-llm-in-the-gate uses the long-form template with method and limits', () => {
+  const post = read('public', 'blog', 'no-llm-in-the-gate.html');
+  assert.match(post, /href="\/assets\/blog-article\.css"/);
+  for (const part of [/The short version/, /class="toc"/, /How we measured/, /What this does not do/, /class="footnotes/, /Related posts/, /<figcaption>/]) {
+    assert.match(post, part);
+  }
+  assert.match(post, /"dateModified": "2026-12-01"/);
+  assert.doesNotMatch(post, /<style>/);
+  assert.match(post, /0 of 67/);
+  assert.match(post, /27 of 27/);
+  // Force-push and rm -rf on home or root are default denies; never describe them as warn-only again.
+  assert.doesNotMatch(post, /Warn \+ log<\/td><td><code>rm -rf/);
+});
+
+test('process-over-outcome-gates uses the long-form template with method and limits', () => {
+  const post = read('public', 'blog', 'process-over-outcome-gates.html');
+  assert.match(post, /href="\/assets\/blog-article\.css"/);
+  for (const part of [/The short version/, /class="toc"/, /How we measured/, /What this does not do/, /class="footnotes/, /Related posts/, /<figcaption>/]) {
+    assert.match(post, part);
+  }
+  assert.match(post, /"dateModified": "2026-12-01"/);
+  assert.doesNotMatch(post, /<style>/);
+  assert.match(post, /17 ways to fake a green run/);
+});
