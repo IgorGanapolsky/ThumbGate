@@ -516,23 +516,19 @@ function syncVersion(opts) {
     targets.push(publicIndexPath);
   }
 
-  // 13b. public/install.html — listing versions (VS Code, Open VSX, MCP Registry) and the JSON-LD
-  // softwareVersion. They sat at 1.28.1 / 1.40.10 / 1.39.1 while npm reached 1.60.0 (docs grade,
-  // 2026-12-01) because only the npx pins were swept. Each listing is republished by its own
-  // workflow after the npm release; scripts/docs-drift-check.js checks the live listings daily.
+  // 13b. public/install.html — JSON-LD softwareVersion. The page sat at 1.40.10 while npm reached 1.60.0
+  // (docs grade, 2026-12-01) because only the npx pins were swept. Listing versions (VS Code, Open VSX,
+  // MCP Registry) are not printed on the page: each publishes on its own and can lag, so
+  // scripts/docs-drift-check.js --live compares them with npm daily instead.
   const installPath = 'public/install.html';
   if (fs.existsSync(path.join(PROJECT_ROOT, installPath))) {
     const installFile = path.join(PROJECT_ROOT, installPath);
     const installContent = fs.readFileSync(installFile, 'utf-8');
-    const releaseMarker = new RegExp(`(<(?:span|code)[^>]*\\bdata-release-version\\b[^>]*>)(${VERSION_PATTERN})(<)`, 'g');
-    const softwareVersion = new RegExp(`("softwareVersion": ")(${VERSION_PATTERN})(")`, 'g');
-    const stale = [];
-    const nextInstall = installContent
-      .replace(releaseMarker, (m, open, v, close) => { if (v !== version) stale.push(v); return `${open}${version}${close}`; })
-      .replace(softwareVersion, (m, open, v, close) => { if (v !== version) stale.push(v); return `${open}${version}${close}`; });
-    if (stale.length) {
-      drifted.push({ file: installPath, field: 'listing-versions', current: stale.join(', ') });
-      if (!checkOnly) fs.writeFileSync(installFile, nextInstall);
+    const softwareVersion = new RegExp(`("softwareVersion": ")(${VERSION_PATTERN})(")`);
+    const found = softwareVersion.exec(installContent);
+    if (found && found[2] !== version) {
+      drifted.push({ file: installPath, field: 'softwareVersion', current: found[2] });
+      if (!checkOnly) fs.writeFileSync(installFile, installContent.replace(softwareVersion, `$1${version}$3`));
     }
   }
 
