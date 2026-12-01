@@ -935,8 +935,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 6.9 KB footer logo (public/assets/partners/sendpulse-logo.svg) so packaged installs serve it too.
   // 11.38 -> 11.39 MB (2026-12-01): `thumbgate unblock` (scripts/unblock.js, ~6 KB) and the owner-override wiring
   // in scripts/gates-engine.js. Measured 11,381,416.
-  manifest.unpackedSize <= 11_390_000,
-  `npm package should stay <= 11.39 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.39 -> 11.40 MB (2026-12-01): main was already at 11,390,800 (over the cap) after the
+  //   unblock refusals (#5432); the README and guide gained the warn-only and Unblock sections, and learn.css
+  //   link colors (~1.3 KB on top). Measured 11,391,345 on the merged tree.
+  manifest.unpackedSize <= 11_400_000,
+  `npm package should stay <= 11.40 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
