@@ -1,0 +1,82 @@
+name: Design review
+
+# A PR or push that changes 20+ lines of gate logic, release or billing code (config/design-review-policy.json)
+# must add or edit a design doc that passed Elephant-Goldfish review with GO, linked by a
+# `Design-Doc: docs/designs/<doc>.md` line in the PR body (on a push: a commit message, or the doc itself in the range).
+# The gate script and policy run from the base commit (PR base, or `before` on a push), so a change cannot loosen
+# the rules that judge it. This YAML itself is a human-review path in config/ship-policy.json.
+# config/ship-policy.json lists design-review in expectedChecks: the ship gate will not merge while it is red or missing.
+# A red push to main opens (or updates) one issue labelled design-review.
+# How to pass: .claude/skills/design-review/SKILL.md. Design: docs/designs/2026-12-01-design-review-gate.md.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: design-review-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  design-review:
+    name: design-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Check for a linked design doc with a GO verdict
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.event.pull_request.base.ref || 'main' }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Untrusted text goes through env, never into the script.
+          PR_BODY_IN: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then export PR_BODY="$PR_BODY_IN"; fi
+          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "${BASE:-}" ] || [ -z "${BASE//0/}" ]; then
+            BASE="$(git rev-parse "$HEAD~1")"
+          fi
+          if git cat-file -e "$BASE:scripts/design-review-gate.js" 2>/dev/null \
+            && git cat-file -e "$BASE:config/design-review-policy.json" 2>/dev/null; then
+            git show "$BASE:scripts/design-review-gate.js" > "$RUNNER_TEMP/design-review-gate.js"
+            git show "$BASE:config/design-review-policy.json" > "$RUNNER_TEMP/design-review-policy.json"
+            gate="$RUNNER_TEMP/design-review-gate.js"
+            policy="$RUNNER_TEMP/design-review-policy.json"
+          else
+            # Only the change that installs the gate (or a PR into a branch cut before it) gets here.
+            echo "::notice::The base commit ($BASE_REF) has no design-review gate; running this change's copy."
+            gate=scripts/design-review-gate.js
+            policy=config/design-review-policy.json
+          fi
+          node "$gate" check --root "$GITHUB_WORKSPACE" --policy "$policy" --base "$BASE" --head "$HEAD"
+      - name: Open or update an issue for a red push to main
+        if: failure() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create design-review --color 5319E7 --description "Gate, release or billing change on main without a GO design review" 2>/dev/null || true
+          body="Commit $SHA reached main without a design doc that passed Elephant-Goldfish review. Run: $RUN_URL. Fix: write the design (.claude/skills/design-review/SKILL.md) in a follow-up PR, or revert."
+          num="$(gh issue list --label design-review --state open --json number --jq '.[0].number' || true)"
+          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "Design review missing on main" --label design-review --body "$body"; fi

@@ -28,6 +28,7 @@
     { "id": "adapter:nvidia", "purpose": "Nemotron adapter" },
     { "id": "adapter:opencode", "purpose": "OpenCode adapter" },
     { "id": "adapter:openmono", "purpose": "OpenMono adapter" },
+    { "id": "adapter:pax", "purpose": "Pydantic AI Pax before_tool hook adapter" },
     { "id": "adapter:perplexity", "purpose": "Perplexity hybrid adapter" },
     { "id": "adapter:policy-engine", "purpose": "Policy-engine adapter" },
     { "id": "adapter:poolside", "purpose": "Poolside Pool MCP adapter (fail-open host hooks; ThumbGate MCP is the gate)" },

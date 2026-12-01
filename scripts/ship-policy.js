@@ -256,6 +256,38 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
       failing.push(name);
     }
   }
+  // A check the policy expects but GitHub has not reported yet (disabled
+  // workflow, outage, deleted YAML) is pending, never green.
+  // Only a check run counts for an expected check. A commit status with the
+  // same name is a forgery route (anyone with a token can post one), so it fails.
+  const expected = new Set(policy.expectedChecks || []);
+  const seen = new Set();
+  const workflows = policy.expectedCheckWorkflows || {};
+  const fail = (name) => {
+    if (!failing.includes(name)) failing.push(name);
+    const i = pending.indexOf(name);
+    if (i >= 0) pending.splice(i, 1);
+  };
+  for (const check of checks) {
+    const name = check.name || check.context || '';
+    if (!expected.has(name)) continue;
+    seen.add(name);
+    // Must be a check run from the named workflow: a commit status, or a
+    // same-named job in another workflow, fails instead of standing in for it.
+    if (check.context && !check.name) fail(name);
+    else if (workflows[name] && check.workflowName !== workflows[name]) fail(name);
+  }
+  for (const name of expected) {
+    const entry = newest.get(name);
+    if (!entry || failing.includes(name)) continue;
+    const conclusion = String(entry.check.conclusion || '').toUpperCase();
+    const status = String(entry.check.status || '').toUpperCase();
+    // Skipped or neutral is not a pass for an expected check.
+    if (status === 'COMPLETED' && conclusion !== 'SUCCESS') fail(name);
+  }
+  for (const name of expected) {
+    if (!seen.has(name)) pending.push(name);
+  }
   const state = failing.length ? 'red' : pending.length ? 'pending' : 'green';
   return { state, failing, pending };
 }
