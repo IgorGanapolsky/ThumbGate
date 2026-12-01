@@ -115,7 +115,7 @@ function listFeedbackStoreDirs(options = {}) {
     normalizedExplicitFeedbackDir.startsWith(normalizePath(os.tmpdir()) + path.sep) &&
     explicitRoots.length === 0
   ) {
-    return uniquePaths([explicitFeedbackDir])
+    return uniquePaths([explicitFeedbackDir]).filter((dir) => !isExcludedDir(dir, env))
       .filter((dir) => safeExists(path.join(dir, FEEDBACK_LOG)) || safeExists(path.join(dir, MEMORY_LOG)) || safeExists(path.join(dir, STATUSLINE_CACHE)));
   }
 

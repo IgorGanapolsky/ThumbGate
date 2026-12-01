@@ -914,10 +914,17 @@ function promote(feedbackLogPath, options) {
       // Update occurrence count even if no action change
       data.gates[existingIdx].occurrences = group.count;
       // A gate already at block from agent rows becomes the person's own block once they thumb it down (round 3, M4).
+      // It passes the same regression check as a warn -> block upgrade first: a hard deny on a gate that would refuse
+      // earlier safe actions stays a warning-level block.
       if (data.gates[existingIdx].action === 'block' && !data.gates[existingIdx].hardDeny && !heldBySelfTune
         && Number(group.humanCount || 0) >= HUMAN_BLOCK_THRESHOLD) {
-        data.gates[existingIdx].hardDeny = true;
-        promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
+        const regression = opts.skipRegression ? null : safeRegressionCheck(buildGateRule(group, 'block'), regressionOpts);
+        if (regression && regression.falseBlocks > REGRESSION_FALSE_BLOCK_LIMIT) {
+          promotions.push({ type: 'hard-deny-quarantined', gateId, humanCount: Number(group.humanCount), falseBlocks: regression.falseBlocks });
+        } else {
+          data.gates[existingIdx].hardDeny = true;
+          promotions.push({ type: 'hard-deny', gateId, humanCount: Number(group.humanCount) });
+        }
       }
       // Keep the typed-thumb count current on a person's block, so a rollback can tell one-thumb gates from two-thumb ones.
       if (data.gates[existingIdx].hardDeny && Number(group.humanCount || 0) > 0) data.gates[existingIdx].humanCount = Number(group.humanCount);

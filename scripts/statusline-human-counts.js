@@ -280,11 +280,15 @@ function computeHumanCounts(options = {}) {
       if (at !== null && (!latestDown || at > latestDown.at)) latestDown = { at, row };
     }
   }
-  // The agent's record of the same thumb seconds later is that thumb again, not a second repeat.
+  // The agent's record of the same thumb seconds later is that thumb again, not a second repeat; its tags and words
+  // still explain a bare thumb, so they are merged into it rather than dropped.
   for (const row of recordedMistakes) {
     const at = rowTime(row);
-    if (at === null || downs.some((d) => Math.abs(d.at - at) <= CORROBORATION_MS)) continue;
-    downs.push({ at, tags: row.tags, text: downText(row) });
+    if (at === null) continue;
+    const same = downs.find((d) => Math.abs(d.at - at) <= CORROBORATION_MS);
+    if (!same) { downs.push({ at, tags: row.tags, text: downText(row) }); continue; }
+    same.tags = [...new Set([...(Array.isArray(same.tags) ? same.tags : []), ...(Array.isArray(row.tags) ? row.tags : [])])];
+    same.text = [same.text, downText(row)].filter(Boolean).join(' ');
   }
   const lessonEffect = computeLessonEffect(readInjections(injectionDirs), downs);
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.

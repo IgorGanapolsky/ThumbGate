@@ -66,3 +66,29 @@ test('a gate already blocking from agent mistakes becomes the person\'s block af
     assert.equal(after.humanCount, 1);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('an agent-earned block gets hardDeny only if it passes the regression check (PR 5530 review)', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-m4r-')));
+  try {
+    const { promote, loadAutoGates } = require('../scripts/auto-promote-gates');
+    const log = path.join(dir, 'feedback-log.jsonl');
+    const audit = path.join(dir, 'audit-trail.jsonl');
+    const at = (i) => new Date(Date.now() - (10 - i) * 60000).toISOString();
+    const key = `local_${'b'.repeat(64)}`;
+    const base = { projectKey: key, signal: 'negative', context: 'ran node ./scripts/notify-all-customers.js --send', failedCommand: 'node ./scripts/notify-all-customers.js --send' };
+    fs.writeFileSync(log, [0, 1, 2].map((i) => JSON.stringify({ ...base, id: `a${i}`, reviewOrigin: 'automated', timestamp: at(i) })).join('\n') + '\n');
+    promote(log, { skipRegression: true });
+    const before = loadAutoGates({ feedbackDir: dir }).gates.find((g) => g.action === 'block');
+    assert.ok(before, 'three agent rows make a block');
+    // Earlier safe actions the gate would now refuse.
+    const safe = (i) => JSON.stringify({ decision: 'allow', toolName: 'Bash', projectKey: key, toolInput: { command: `node ./scripts/notify-all-customers.js --send --dry-run --batch ${i}` }, timestamp: at(i) });
+    fs.writeFileSync(audit, [1, 2, 3, 4, 5, 6].map(safe).join('\n') + '\n');
+    fs.appendFileSync(log, `${JSON.stringify({ ...base, id: 't1', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], timestamp: at(5) })}\n`);
+    const result = promote(log, { auditTrailPath: audit });
+    const after = loadAutoGates({ feedbackDir: dir }).gates.find((g) => g.id === before.id);
+    assert.notEqual(after.hardDeny, true, `a gate that would refuse earlier safe actions is not hard-denied: ${JSON.stringify(result && result.promotions)}`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -209,3 +209,15 @@ test('the all-projects status line and the project catalog never open a file in 
   assert.equal(registry.projectKeyFilter(env)(ECI), true, 'still excluded after 20 outside clones');
   assert.ok(!opened.some((f) => f === workStore || f.startsWith(workStore + path.sep)), `opened inside the excluded store: ${opened.filter((f) => f.includes('payroll'))}`);
 });
+
+test('an excluded store named as the feedback dir under the temp folder is not read (PR 5530 review)', (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-excl-tmp-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const store = path.join(home, 'employer', '.thumbgate');
+  fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'p1', signal: 'negative', reviewOrigin: 'human', timestamp: new Date().toISOString(), context: 'private' })}\n`);
+  const env = { HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_EXCLUDED_STORES: path.join(home, 'employer') };
+  const agg = require('../scripts/feedback-aggregate');
+  assert.deepEqual(agg.listFeedbackStoreDirs({ env, feedbackDir: store }), []);
+  assert.deepEqual(agg.collectAggregateLogEntries('feedback-log.jsonl', { env, feedbackDir: store }).entries.map((e) => e.id), []);
+});

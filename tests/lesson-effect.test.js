@@ -111,3 +111,23 @@ test('a thumbs-down whose rated reply quotes the lesson is not a repeat unless t
     assert.equal(counts.lessonEffect.repeatMisses, 0, 'the reply\'s words do not make it a repeat');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+test('an agent record seconds after a bare typed thumbs-down explains it instead of being dropped (PR 5530 review)', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-effect-merge-')));
+  try {
+    const project = path.join(home, 'proj');
+    const store = path.join(project, '.thumbgate');
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, 'lesson-injections.jsonl'), `${JSON.stringify({ injectedAt: new Date(T0).toISOString(), sessionId: 'a', lessonId: 'mem_h', tags: [], terms: ['claim', 'evidence', 'jason', 'shipped'] })}\n`);
+    const at = T0 + 3600000;
+    fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), [
+      { id: 't1', signal: 'negative', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], projectKey: 'unassigned', timestamp: new Date(at).toISOString() },
+      { id: 'm1', signal: 'negative', reviewOrigin: 'automated', actionType: 'store-mistake', projectKey: 'unassigned',
+        context: 'Told Jason it was shipped again with no evidence for the claim', timestamp: new Date(at + 5000).toISOString() },
+    ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const { computeHumanCounts } = require('../scripts/statusline-human-counts');
+    const counts = computeHumanCounts({ cwd: project, projectDir: project, env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_PROJECT_DIR: project } });
+    assert.equal(counts.down, 1, 'one thumb, not two');
+    assert.equal(counts.lessonEffect.repeatMisses, 1, 'the record\'s words explain the bare thumb');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
