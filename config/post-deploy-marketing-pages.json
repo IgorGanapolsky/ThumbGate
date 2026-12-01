@@ -4,7 +4,7 @@
   "pages": [
     {
       "route": "/",
-      "sentinel": "ThumbGate blocks risky actions and unchecked claims.",
+      "sentinel": "Turn Claude Code corrections into checks before the next command.",
       "description": "Home page hero (lifeblood \u2014 never regress)"
     },
     {

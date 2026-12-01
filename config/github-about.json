@@ -2,7 +2,7 @@
   "repo": "IgorGanapolsky/ThumbGate",
   "repositoryUrl": "https://github.com/IgorGanapolsky/ThumbGate",
   "homepageUrl": "https://thumbgate.ai",
-  "githubDescription": "ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks and catastrophic commands, and block all in strict mode.",
+  "githubDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.",
   "topics": [
     "thumbgate",
     "pre-action-checks",
@@ -23,5 +23,5 @@
     "thompson-sampling",
     "self-improving-agents"
   ],
-  "metaDescription": "ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule."
+  "metaDescription": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule."
 }
