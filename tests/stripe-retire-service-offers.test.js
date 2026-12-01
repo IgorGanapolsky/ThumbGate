@@ -66,9 +66,10 @@ test('dry-run writes nothing; apply deactivates links and archives their product
   assert.equal(writes.length, 0);
 
   await planAndApply(stripe, { apply: true });
+  // Products are archived before links are deactivated, so a failed run can be rerun.
   assert.deepEqual(writes, [
-    ['link', 'plink_diag', { active: false }],
     ['product', 'prod_diag', { active: false }],
+    ['link', 'plink_diag', { active: false }],
   ]);
 });
 
@@ -96,4 +97,32 @@ test('does not archive a product another kept link still uses, or another projec
   assert.deepEqual(plan.retiredLinks.map((l) => l.id), ['plink_old', 'plink_gate']);
   assert.deepEqual(plan.archivedProducts, []);
   assert.deepEqual(writes.filter((w) => w[0] === 'product'), []);
+});
+
+test('a failed product write leaves the links active so a rerun finishes the job, and the plan is reported first', async () => {
+  const state = { linkActive: true, productActive: true, failProduct: true };
+  const planned = [];
+  const stripe = {
+    paymentLinks: {
+      list: async () => ({ data: state.linkActive ? [{ id: 'plink_diag', url: 'https://buy.stripe.com/diag' }] : [], has_more: false }),
+      listLineItems: async () => ({ data: [{ price: { id: 'p', unit_amount: 49900, recurring: null, product: { id: 'prod_diag', name: 'ThumbGate — Sprint Diagnostic', active: state.productActive } } }], has_more: false }),
+      update: async () => { state.linkActive = false; },
+    },
+    products: {
+      update: async () => {
+        if (state.failProduct) throw new Error('stripe 500');
+        state.productActive = false;
+      },
+    },
+  };
+  await assert.rejects(planAndApply(stripe, { apply: true, onPlan: (p) => planned.push(p) }), /stripe 500/);
+  assert.equal(planned.length, 1);
+  assert.equal(planned[0].retiredLinks[0].id, 'plink_diag');
+  assert.equal(state.linkActive, true);
+
+  state.failProduct = false;
+  const plan = await planAndApply(stripe, { apply: true });
+  assert.deepEqual(plan.archivedProducts.map((p) => p.id), ['prod_diag']);
+  assert.equal(state.productActive, false);
+  assert.equal(state.linkActive, false);
 });

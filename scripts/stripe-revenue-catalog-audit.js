@@ -16,6 +16,7 @@ const {
 } = require('./stripe-revenue-catalog');
 
 const SCHEMA_VERSION = 1;
+const RETIRED_RAIL_OFFER_IDS = new Set(['operator_sprint_diagnostic', 'operator_turnkey_setup']);
 const DEFAULT_STRIPE_PUBLIC_PAYMENT_RAILS = Object.freeze([
   Object.freeze({
     offerId: 'pro_monthly',
@@ -29,7 +30,7 @@ const DEFAULT_STRIPE_PUBLIC_PAYMENT_RAILS = Object.freeze([
     paymentLinkId: 'plink_1TsO6lGGBpd520QYsFToXuRC',
     url: 'https://buy.stripe.com/9B69ATbmI4r4aK5eOD3sI3k',
     priceId: 'price_1TsO6kGGBpd520QYbbEgThb3',
-    expectedActive: true,
+    expectedActive: false, // retired 2026-11-25; link deactivated by stripe-retire-service-offers
   }),
   // Operator Framework rails served via /go/operator-* (verified 2026-10-16).
   ...[
@@ -41,7 +42,9 @@ const DEFAULT_STRIPE_PUBLIC_PAYMENT_RAILS = Object.freeze([
     paymentLinkId,
     url: `https://buy.stripe.com/${slug}`,
     priceId,
-    expectedActive: true,
+    // The diagnostic and turnkey offers were retired 2026-11-25 and their links
+    // deactivated by scripts/stripe-retire-service-offers.js.
+    expectedActive: !RETIRED_RAIL_OFFER_IDS.has(offerId),
   })),
 ]);
 

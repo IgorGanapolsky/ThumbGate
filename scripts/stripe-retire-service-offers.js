@@ -100,9 +100,9 @@ async function listAll(listFn, params) {
   return out;
 }
 
-async function planAndApply(stripe, { apply = false } = {}) {
+async function buildPlan(stripe) {
   const links = await listAll((p) => stripe.paymentLinks.list(p), { active: true });
-  const plan = { checkedLinks: links.length, retiredLinks: [], archivedProducts: [], kept: 0, applied: apply };
+  const plan = { checkedLinks: links.length, retiredLinks: [], archivedProducts: [], kept: 0 };
   const productsToArchive = new Map();
   const keptProductIds = new Set();
 
@@ -111,13 +111,13 @@ async function planAndApply(stripe, { apply = false } = {}) {
       (p) => stripe.paymentLinks.listLineItems(link.id, { ...p, expand: ['data.price.product'] }),
       {},
     );
+    const described = items.map(describeItem);
     const verdict = classifyPaymentLink(link, items);
     if (!verdict.retire) {
       plan.kept += 1;
-      for (const item of items.map(describeItem)) if (item.productId) keptProductIds.add(item.productId);
+      for (const item of described) if (item.productId) keptProductIds.add(item.productId);
       continue;
     }
-    const described = items.map(describeItem);
     plan.retiredLinks.push({
       id: link.id,
       url: link.url,
@@ -132,13 +132,30 @@ async function planAndApply(stripe, { apply = false } = {}) {
         productsToArchive.set(item.productId, item.productName);
       }
     }
-    if (apply) await stripe.paymentLinks.update(link.id, { active: false });
   }
-
   for (const [productId, name] of productsToArchive) {
-    if (keptProductIds.has(productId)) continue;
-    plan.archivedProducts.push({ id: productId, name });
-    if (apply) await stripe.products.update(productId, { active: false });
+    if (!keptProductIds.has(productId)) plan.archivedProducts.push({ id: productId, name });
+  }
+  return plan;
+}
+
+/**
+ * Two phases so a failed run can always be finished by running it again:
+ * the whole plan is built (and reported through onPlan) before any write, then
+ * products are archived BEFORE their links are deactivated. Discovery reads
+ * active links only, so if a product write fails the links are still active and
+ * a rerun finds them again.
+ */
+async function planAndApply(stripe, { apply = false, onPlan = () => {} } = {}) {
+  const plan = await buildPlan(stripe);
+  plan.applied = apply;
+  onPlan(plan);
+  if (!apply) return plan;
+  for (const product of plan.archivedProducts) {
+    await stripe.products.update(product.id, { active: false });
+  }
+  for (const link of plan.retiredLinks) {
+    await stripe.paymentLinks.update(link.id, { active: false });
   }
   return plan;
 }
@@ -152,8 +169,10 @@ async function main(argv = process.argv.slice(2)) {
     return;
   }
   const stripe = require('stripe')(key);
-  const plan = await planAndApply(stripe, { apply });
-  console.log(JSON.stringify(plan, null, 2));
+  const plan = await planAndApply(stripe, {
+    apply,
+    onPlan: (planned) => console.log(JSON.stringify(planned, null, 2)),
+  });
   console.log(`${apply ? 'Deactivated' : 'Would deactivate'} ${plan.retiredLinks.length} payment link(s) and ${apply ? 'archived' : 'would archive'} ${plan.archivedProducts.length} product(s); kept ${plan.kept}.`);
   if (apply) console.log('Undo: set active=true on the ids above (Stripe dashboard or API).');
 }
