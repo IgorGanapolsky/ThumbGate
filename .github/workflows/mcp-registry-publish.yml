@@ -3,6 +3,13 @@ name: Publish to MCP Registry
 on:
   release:
     types: [published]
+  # Releases are created by publish-npm.yml with GITHUB_TOKEN, and GitHub does not start other
+  # workflows from GITHUB_TOKEN events, so the release trigger above never fires for them. The
+  # registry stayed on 1.39.1 while npm moved to 1.58.6 (checked 2026-12-01). Follow the npm
+  # publish run directly instead.
+  workflow_run:
+    workflows: ["Publish to NPM"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -11,9 +18,20 @@ permissions:
 
 jobs:
   publish:
+    # workflow_run (zizmor dangerous-triggers): "Publish to NPM" has no pull_request trigger, and this
+    # job only follows its successful runs from this repository's own main branch, never fork code.
+    if: >-
+      github.event_name != 'workflow_run' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # workflow_run checks out the newest main by default; publish the commit npm just released.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
 
       - name: Download mcp-publisher
         # v1.7.9: v1.5.0 requested the old OIDC audience ("mcp-registry"); the
@@ -24,7 +42,17 @@ jobs:
           chmod +x mcp-publisher
           ./mcp-publisher --version || true
 
+      - name: Skip if the registry already lists this version
+        id: current
+        run: |
+          VER="$(node -p "require('./server.json').version")"
+          NAME="$(node -p "require('./server.json').name")"
+          LATEST="$(curl -sf "https://registry.modelcontextprotocol.io/v0/servers?search=${NAME}&version=latest" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const e=(j.servers||[])[0];console.log((e&&(e.server||e).version)||"")}catch{console.log("")}})')"
+          echo "registry latest: ${LATEST:-none}, server.json: ${VER}"
+          if [ "$LATEST" = "$VER" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Wait for the npm package version to be live on npm
+        if: steps.current.outputs.skip != 'true'
         # The registry validates that the npm package+version in server.json
         # already exists on npmjs.org. On release the npm publish can lag, and a
         # version bump can land before npm has it — both 404 the registry publish.
@@ -42,10 +70,13 @@ jobs:
           echo "✗ ${NAME}@${VER} never appeared on npm after 10 min — aborting"; exit 1
 
       - name: Validate server.json
+        if: steps.current.outputs.skip != 'true'
         run: ./mcp-publisher validate
 
       - name: Login via GitHub OIDC
+        if: steps.current.outputs.skip != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to registry
+        if: steps.current.outputs.skip != 'true'
         run: ./mcp-publisher publish
