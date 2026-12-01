@@ -53,7 +53,9 @@ function savedWorkerConfig(env) {
 
 function clairicConfig(env = process.env) {
   if (env.THUMBGATE_CLAIRIC === '0') return null;
-  if (env.THUMBGATE_CLAIRIC_URL && env.THUMBGATE_CLAIRIC_TOKEN) {
+  // Bearer token travels with the request: HTTPS only, plain HTTP just for loopback dev.
+  if (env.THUMBGATE_CLAIRIC_URL && env.THUMBGATE_CLAIRIC_TOKEN
+    && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$))/.test(env.THUMBGATE_CLAIRIC_URL)) {
     return { mode: 'worker', url: `${String(env.THUMBGATE_CLAIRIC_URL).replace(/\/+$/, '')}/extract`, token: env.THUMBGATE_CLAIRIC_TOKEN };
   }
   const saved = savedWorkerConfig(env);
@@ -200,7 +202,9 @@ async function runClairicExtract({ env = process.env, stores, fetchImpl = global
 
 async function main(argv = process.argv.slice(2)) {
   const limitArg = argv.find((a) => a.startsWith('--limit='));
-  const extract = await runClairicExtract({ limit: limitArg ? Number(limitArg.split('=')[1]) || 50 : 50 });
+  const limit = limitArg ? Number(limitArg.split('=')[1]) : 50;
+  if (!Number.isInteger(limit) || limit < 0) throw new Error('--limit must be a whole number, 0 or more');
+  const extract = await runClairicExtract({ limit });
   const checks = extract.kept ? require('./lesson-to-check').runLessonToCheck({}) : null;
   const report = { extract, lessonChecks: checks && { drafted: checks.drafted, enabled: checks.enabled, warn: checks.warn, noCommand: checks.noCommand } };
   if (argv.includes('--json')) {

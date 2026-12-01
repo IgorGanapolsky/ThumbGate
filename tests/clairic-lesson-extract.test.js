@@ -25,6 +25,8 @@ test('off unless configured, and THUMBGATE_CLAIRIC=0 wins', () => {
   assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC: '1', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_TOKEN: 't' }).url,
     'https://api.cloudflare.com/client/v4/accounts/acc/ai/run/@cf/cloudflare/clairic-flash');
   assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC_URL: 'https://x.dev/', THUMBGATE_CLAIRIC_TOKEN: 'k' }).url, 'https://x.dev/extract');
+  assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC_URL: 'http://x.dev', THUMBGATE_CLAIRIC_TOKEN: 'k' }), null, 'no bearer token over plain HTTP');
+  assert.equal(cx.clairicConfig({ THUMBGATE_CLAIRIC_URL: 'http://localhost:8787', THUMBGATE_CLAIRIC_TOKEN: 'k' }).url, 'http://localhost:8787/extract');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-clairic-cfg-'));
   try {
     fs.mkdirSync(path.join(home, '.thumbgate'));
@@ -135,9 +137,8 @@ test('the direct Workers AI route sends the typed schema and unwraps { result }'
   assert.ok(out.answers.command);
 });
 
-test('the Worker and the client ask Clairic for the same fields', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'index.js'), 'utf8');
-  for (const name of Object.keys(cx.FIELDS)) assert.match(src, new RegExp(`\\b${name}: \\{`), name);
+test('the Worker and the client ask Clairic for the same fields', async () => {
+  assert.deepEqual((await import('../workers/clairic-extract/index.js')).FIELDS, cx.FIELDS);
   const toml = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8');
   assert.match(toml, /DAILY_TOKENS = "400000"/);
   assert.match(toml, /^preview_urls = false$/m, 'preview URLs stay off');
@@ -181,6 +182,8 @@ test('the Worker settles each call to what the model reported', async () => {
   env.AI.run = async () => ({ answers: {}, usage: { input_tokens: 100 } });
   const res2 = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
   assert.equal((await res2.json()).quota.usedTokens, reserved + 600, 'the unused part of the reservation is refunded');
+  const resNull = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: 'null' }), env);
+  assert.equal(resNull.status, 400, 'a JSON null body is a bad request, not a crash');
   env.AI.run = async () => ({ answers: {}, usage: null });
   const res3 = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
   assert.equal((await res3.json()).quota.usedTokens, 2 * reserved + 600, 'missing usage keeps the whole reservation');

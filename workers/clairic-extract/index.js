@@ -84,7 +84,7 @@ export default {
 
     let body;
     try { body = await request.json(); } catch { return json({ error: 'body must be JSON' }, 400); }
-    const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
+    const text = body && typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
     if (!text) return json({ error: 'text is required' }, 400);
 
     const reserved = estimateTokens(text);
