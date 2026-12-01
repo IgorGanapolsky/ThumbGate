@@ -21,7 +21,7 @@ function autoGateLimit(options = {}) {
 // escalation still requires 3 captures (BLOCK_THRESHOLD) so noise doesn't auto-hard-block.
 const WARN_THRESHOLD = 1;
 const BLOCK_THRESHOLD = 3; // 3+ repeated failures hard-block the action
-const HUMAN_BLOCK_THRESHOLD = 2; // AGENT-3667: two thumbs-downs from a person on one command hard-block it
+const HUMAN_BLOCK_THRESHOLD = 1; // One person's thumbs-down on the command its rated turn ran blocks the next run (bar 1, Igor 1 Dec 2026: 100/100). Was 2 (AGENT-3667).
 const WINDOW_DAYS = 30;
 
 // Default TTL on auto-promoted gates. Reddit reviewer @MomSausageandPeppers

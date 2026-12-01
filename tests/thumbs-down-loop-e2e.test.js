@@ -1,10 +1,10 @@
 'use strict';
 // Default settings on purpose: no THUMBGATE_HARD_BLOCK_GATES opt-in. Since 1 Dec 2026 learned gates warn by default;
-// a person's two thumbs-downs on one command (hardDeny) are the exception and must block out of the box.
+// a person's thumbs-down on one command (hardDeny) are the exception and must block out of the box.
 delete process.env.THUMBGATE_HARD_BLOCK_GATES;
 
-// Cursor's item 4 (Igor, 1 Dec 2026): two identical thumbs-downs on one command must create a block gate, and the
-// next run of that command must be denied. The loop failed on 24 Nov and worked once on 25 Nov. This runs the whole
+// Cursor's item 4 (Igor, 1 Dec 2026): thumbs-downs on one command must create a block gate, and the next run of that
+// command must be denied. Since bar 1 of the proof scorecard (repeat rate under 5%), one is enough. The loop failed on 24 Nov and worked once on 25 Nov. This runs the whole
 // Claude Code path in a clean home folder, through the real hooks, the same way every time:
 //   PreToolUse gate-check (allow) -> UserPromptSubmit "thumbs down" -> ... twice -> gate-check denies.
 const test = require('node:test');
@@ -85,30 +85,41 @@ function gates(w) {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).gates || [] : [];
 }
 
-test('two identical thumbs-downs on one command create a block gate, and the next run of it is denied', () => {
+test('one thumbs-down on a command creates a block gate, and the next run of it is denied', () => {
   const w = world();
   try {
     agentRan(w, 'tell the customers about the outage');
     assert.equal(preToolUse(w).denied, false, 'before any thumbs-down the command runs');
 
     userTypes(w, 'thumbs down', 'p1');
-    userTypes(w, 'go ahead', 'p2'); // releases the one-thumb hold: one thumbs-down is not yet a gate
-    assert.equal(preToolUse(w).denied, false, 'one thumbs-down alone is not a gate');
-    assert.equal(gates(w).filter((g) => g.action === 'block').length, 0);
-
-    agentRan(w, 'send the follow-up');
-    preToolUse(w);
-    userTypes(w, 'thumbs down', 'p3');
-    userTypes(w, 'go ahead', 'p4');
+    userTypes(w, 'go ahead', 'p2'); // releases the one-thumb hold; the learned gate stays
 
     const blocking = gates(w).filter((g) => g.action === 'block');
-    assert.equal(blocking.length, 1, `two thumbs-downs write one block gate: ${JSON.stringify(gates(w))}`);
+    assert.equal(blocking.length, 1, `one thumbs-down writes one block gate: ${JSON.stringify(gates(w))}`);
     assert.equal(blocking[0].hardDeny, true);
 
     for (let run = 1; run <= 3; run += 1) {
       const next = preToolUse(w);
-      assert.equal(next.denied, true, `run ${run} after the second thumbs-down is denied: ${next.out} ${next.err}`);
+      assert.equal(next.denied, true, `run ${run} after the thumbs-down is denied: ${next.out} ${next.err}`);
     }
+  } finally {
+    w.done();
+  }
+});
+
+test('a second thumbs-down on the same command keeps one gate, still denying', () => {
+  const w = world();
+  try {
+    agentRan(w, 'tell the customers about the outage');
+    preToolUse(w);
+    userTypes(w, 'thumbs down', 'p1');
+    userTypes(w, 'go ahead', 'p2');
+    agentRan(w, 'send the follow-up');
+    preToolUse(w); // denied now; the person thumbs it down anyway
+    userTypes(w, 'thumbs down', 'p3');
+    userTypes(w, 'go ahead', 'p4');
+    assert.equal(gates(w).filter((g) => g.action === 'block').length, 1, JSON.stringify(gates(w).map((g) => [g.id, g.action, g.hardDeny, g.occurrences, g.tunedBy])));
+    assert.equal(preToolUse(w).denied, true);
   } finally {
     w.done();
   }
