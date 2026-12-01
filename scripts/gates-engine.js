@@ -286,8 +286,18 @@ const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   'shared-tree-force-default-branch', // a lease push to the default branch is still a force-push (opt-in profile)
 ]);
 
+// Blocked by default like the list above, but an owner can lift it for a while with `thumbgate unblock <id>`
+// (a repo whose owner allows direct pushes to main). Cursor field report, 1 Dec 2026: a push to main went through.
+const DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS = new Set(['protected-branch-push']);
+
+function isDefaultOverridableBlock(gate) {
+  const id = String(gate || '');
+  return DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS.has(id) && !overriddenByOwner(id);
+}
+
 function isDefaultHardBlock(result) {
   if (!result) return false;
+  if (isDefaultOverridableBlock(result.gate)) return true;
   // Secret detection: a literal database password pasted into the command is a leaked secret. One read from
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
@@ -340,7 +350,7 @@ function isStrictEnforcement(env = process.env) {
 // True when a deny from this gate refuses the call: strict mode, the default list, or THUMBGATE_HARD_BLOCK_GATES.
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
-  if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return true;
+  if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id) || isDefaultOverridableBlock(id)) return true;
   return (isStrictEnforcement(env) || optedInHardBlock(id, env) || earnedHardBlock(id)) && !overriddenByOwner(id);
 }
 
@@ -2415,6 +2425,10 @@ function isCommandPositionPermissionChange(toolName, toolInput = {}) {
       (bin === 'aws' || bin === 'gcloud' || bin === 'az')
       && nextFew.some((token) => token === 'iam' || token === 'policy' || token === 'role'
         || token === 'grant' || token === 'revoke')
+      // `aws iam get-policy`, `gcloud … get-iam-policy`, `az role assignment list` only read: the word "policy"
+      // in a read is not a permission change (Cursor field report, 1 Dec 2026).
+      && nextFew.some((token) => /^(?:put|attach|detach|create|delete|update|add|remove|set|grant|revoke|tag|untag|upload|enable|disable|change|reset|deactivate)(?:-|$)|-(?:iam-policy-binding|iam-policy)$/.test(token)
+        && !/^(?:get|list|describe|show|simulate|generate|test)(?:-|$)/.test(token))
     ) {
       return true;
     }
@@ -2469,6 +2483,13 @@ function isReadOnlyObservabilityTool(toolName) {
   return names.has(toolName) || names.has(bareToolName(toolName));
 }
 
+const PR_THREAD_CHECKPOINT_RE = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:\S+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
+function isPrThreadCheckpointCommand(toolName, toolInput = {}) {
+  if (bareToolName(toolName) !== 'Bash' && toolName !== 'Bash') return false;
+  const raw = String(toolInput.command || '');
+  return PR_THREAD_CHECKPOINT_RE.test(raw) || PR_THREAD_CHECKPOINT_RE.test(canonicalizeCommandForGates(raw));
+}
+
 function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options = {}) {
   const pendingEntry = loadSessionActions()[PR_THREAD_RESOLUTION_ACTION];
   if (!pendingEntry) return null;
@@ -2502,8 +2523,12 @@ function evaluatePendingPrThreadResolutionGate(toolName, toolInput = {}, options
   // agent-asserted `satisfy_gate` tool call, which records real evidence via
   // satisfyCondition() — never inferred from a pre-execution command guess.
   if (isThreadResolutionEvidenceAction(toolName, toolInput)) return null;
+  // Only the next push or PR step (merge, create, ready, review) needs the check. Searches, reads and every other
+  // call after a commit went through with a warning each time and nothing changed (field report, 1 Dec 2026).
+  // A further commit is evidence work (fixing review feedback) and re-arms the gate instead.
+  if (!isPrThreadCheckpointCommand(toolName, toolInput)) return null;
 
-  const message = 'A git commit was made on a PR branch. Verify review threads are resolved before the next tool call.';
+  const message = 'A git commit was made on a PR branch. Verify review threads are resolved before you push or merge.';
   return {
     decision: 'deny',
     gate: 'pr-thread-resolution-verified-required',
@@ -3098,6 +3123,77 @@ function decodeShellPayloads(command, depth = 0) {
   return decoded;
 }
 
+// `sh -c 'rm -rf ~'`, `eval "…"`, `python3 -c "os.system('rm -rf ~')"` and `node -e "execSync('…')"` run a command
+// the gates never saw as a command. Pull the inner command out (and turn a literal-path delete call into the rm it is),
+// so the catastrophic gates judge what actually runs (Cursor field report, 1 Dec 2026).
+const SHELL_WRAPPER_RE = /(?:^|[\s;&|(`$])(?:(?:\/usr)?\/bin\/)?(?:ba|z|da|k)?sh\s+(?:-[a-zA-Z]*c[a-zA-Z]*)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g;
+const EVAL_RE = /(?:^|[\s;&|(])eval\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g;
+const CODE_FLAG_RE = /(?:^|[\s;&|(])(?:python[\d.]*|node|nodejs|deno\s+eval|bun\s+-e|perl|ruby)\s+(?:-[a-zA-Z]*\s+)*?-[ce]\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')/g;
+const CODE_RUN_STRING_RE = /\b(?:os\s*\.\s*(?:system|popen)|subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)|(?:child_process\s*\.\s*)?(?:execSync|exec|spawnSync)|system|`)\s*\(?\s*(?:[rbuf]{0,2})(["'`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
+const CODE_RUN_LIST_RE = /\b(?:subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen)|(?:execFileSync|spawnSync|spawn|execFile))\s*\(\s*(?:(['"])((?:(?!\1)[^\\\n])*)\1\s*,\s*)?\[([^\]]*)\]/g;
+const HOME_EXPR = String.raw`(?:os\s*\.\s*path\s*\.\s*expanduser\s*\(\s*(['"])(~[^'"]*)\1\s*\)|(?:pathlib\s*\.\s*)?Path\s*\.\s*home\s*\(\s*\)|(?:os|require\s*\(\s*['"](?:node:)?os['"]\s*\))\s*\.\s*homedir\s*\(\s*\)|os\s*\.\s*environ\s*\[\s*['"]HOME['"]\s*\]|process\s*\.\s*env\s*\.\s*HOME|(['"])((?:(?!\3)[^\\\n])*)\3)`;
+const CODE_DELETE_RE = new RegExp(String.raw`\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs)|(?:fs\s*\.\s*)?(?:rmSync|rmdirSync|rm|rmdir)|fs\s*\.\s*promises\s*\.\s*rm)\s*\(\s*` + HOME_EXPR + String.raw`(?=\s*[,)])`, 'g');
+
+function unquoteShell(text) {
+  return String(text || '').replace(/\\(["\\$`])/g, '$1');
+}
+
+function codeDeletePath(m) {
+  if (m[2] !== undefined) return m[2];
+  if (m[4] !== undefined) return m[4];
+  return '~';
+}
+
+function isBroadDeleteTarget(target) {
+  const t = String(target || '').trim().replace(/\/+$/, '') || '/';
+  return /^(?:\/|~|\$HOME|\$\{HOME\})$/.test(t) || /^(?:~|\$HOME|\$\{HOME\})\/[^/]+$/.test(t) || /^\/[^/]+$/.test(t);
+}
+
+const INTERPRETER = String.raw`(?:python[\d.]*|node|nodejs)`;
+function runsInlineScript(text) {
+  if (new RegExp(String.raw`(?:^|[\s;&|(])` + INTERPRETER + String.raw`(?:\s+-)?[ \t]*(?:<<|<(?!<)|$|[;&|)\n])`, 'm').test(text)) return true;
+  for (const m of text.matchAll(/>>?\s*(['"]?)([\w./~-]+)\1/g)) {
+    const file = m[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(String.raw`(?:^|[\s;&|(])` + INTERPRETER + String.raw`\s+(?:-\S+\s+)*['"]?` + file + String.raw`(?![\w./-])`).test(text)) return true;
+  }
+  return false;
+}
+
+function unwrapCommandPayloads(command, depth = 0) {
+  const text = String(command || '');
+  if (depth > 2 || text.length > 8000) return [];
+  const found = [];
+  const add = (value) => {
+    const v = String(value || '').trim();
+    if (!v || v === text || found.includes(v)) return;
+    found.push(v);
+    for (const inner of unwrapCommandPayloads(v, depth + 1)) if (!found.includes(inner)) found.push(inner);
+  };
+  for (const m of text.matchAll(SHELL_WRAPPER_RE)) add(m[1] !== undefined ? unquoteShell(m[1]) : m[2]);
+  for (const m of text.matchAll(EVAL_RE)) add(m[1] !== undefined ? unquoteShell(m[1]) : m[2]);
+  const scripts = [];
+  for (const m of text.matchAll(CODE_FLAG_RE)) scripts.push(m[1] !== undefined ? unquoteShell(m[1]) : m[2]);
+  // A script passed on stdin or in a heredoc is code too: scan the whole text when it reads like Python or Node
+  // and the command actually runs it (interpreter on stdin, or on a file the same command writes). Only writing
+  // a script file is not running it.
+  if (/\b(?:import\s+(?:os|shutil|subprocess)|require\s*\(\s*['"](?:child_process|fs)['"]\s*\))/.test(text) && runsInlineScript(text)) scripts.push(text);
+  for (const code of scripts) {
+    for (const m of code.matchAll(CODE_RUN_STRING_RE)) add(m[2]);
+    for (const m of code.matchAll(CODE_RUN_LIST_RE)) {
+      const args = Array.from(m[3].matchAll(/(['"])((?:(?!\1)[^\\\n])*)\1/g)).map((a) => a[2]);
+      add([m[2], ...args].filter(Boolean).join(' '));
+    }
+    // Only a delete of root, home or a folder right under either becomes an `rm -rf` here: that is what the
+    // catastrophic gates judge. Narrower literal-path deletes stay with rules learned from thumbs-downs
+    // (scripts/delete-equivalence.js), which warn on a reworded delete by default (law 12).
+    for (const m of code.matchAll(CODE_DELETE_RE)) {
+      const target = codeDeletePath(m);
+      if (target && isBroadDeleteTarget(target)) add(`rm -rf ${/\s/.test(target) ? JSON.stringify(target) : target}`);
+    }
+  }
+  return found;
+}
+
 // True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
 // it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
 function isNotesOnlyWrite(command) {
@@ -3178,7 +3274,12 @@ function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   // `URL=https://…/messages; curl -X POST "$URL"` hides the target in a variable; gates also see it expanded.
   push(expandShellVariables(command));
   // `echo <base64> | base64 -d | sh` hides the real command; every gate also sees the decoded text.
-  for (const decoded of decodeShellPayloads(command)) push(decoded);
+  for (const decoded of decodeShellPayloads(command)) {
+    push(decoded);
+    for (const inner of unwrapCommandPayloads(decoded)) push(inner);
+  }
+  // `sh -c '…'`, `eval '…'` and `python -c "os.system('…')"` run a command inside a string; gates see that command too.
+  for (const inner of unwrapCommandPayloads(command)) push(inner);
   push(filePath);
   push(name);
   if (name && command) push(`${name} ${command}`);
@@ -3251,8 +3352,39 @@ function isPlainHttpRead(command) {
   return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
 }
 
+const PROTECTED_BRANCH_NAMES = new Set(['main', 'master', 'develop']);
+// True when a `git push` in the command lands on main, master or develop: an explicit refspec (`origin main`,
+// `HEAD:main`, `+main`, `refs/heads/main`) or a bare push from a checkout on one of those branches.
+function isProtectedBranchPush(command, cwd) {
+  for (const part of String(command || '').split(/\s*(?:&&|\|\||;|\n)\s*/)) {
+    const m = /^(?:\S+=\S*\s+)*git\s+(?:-C\s+(\S+)\s+)?push\b(.*)$/.exec(part.trim());
+    if (!m) continue;
+    const words = m[2].trim().split(/\s+/).filter(Boolean);
+    if (words.some((w) => w === '--delete' || w === '-d' || w === '--dry-run' || w === '-n')) continue;
+    const positional = words.filter((w) => !w.startsWith('-'));
+    const refspecs = positional.slice(1);
+    // `--tags` alone pushes only tags, but `git push origin main --tags` still updates main.
+    if (refspecs.length === 0 && words.includes('--tags')) continue;
+    if (refspecs.length > 0) {
+      if (refspecs.some((r) => {
+        const dest = r.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, '');
+        return PROTECTED_BRANCH_NAMES.has(dest);
+      })) return true;
+      continue;
+    }
+    const dir = m[1] || cwd || process.cwd();
+    const branch = safeExecFileLines('git', ['symbolic-ref', '--short', '-q', 'HEAD'], dir)[0];
+    if (branch && PROTECTED_BRANCH_NAMES.has(branch.trim())) return true;
+  }
+  return false;
+}
+
 function matchGate(gate, toolName, toolInput = {}, options = {}) {
   if (!gateAppliesToProject(gate, gateExecution(toolInput, options).projectKey)) return { matched: false };
+  // A bare `git push` names no branch; it pushes the current one, so look it up.
+  if (gate.id === 'protected-branch-push' && !isProtectedBranchPush(toolInput.command, options.cwd || toolInput.cwd)) {
+    return { matched: false };
+  }
   if (gate.id === 'outbound-email-send') {
     // An agent reporting back to its own Claude project is not email. Exact name only.
     if (NON_EMAIL_SEND_TOOLS.has(String(toolName || ''))) return { matched: false };
@@ -7179,6 +7311,9 @@ module.exports = {
   buildSecretGuardResult,
   buildReasoning,
   matchGate,
+  isPrThreadCheckpointCommand,
+  isProtectedBranchPush,
+  unwrapCommandPayloads,
   matchesGate,
   evaluateGates,
   evaluateGatesAsync,
