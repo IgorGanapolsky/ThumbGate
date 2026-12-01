@@ -7778,6 +7778,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     applySecurityHeaders(res);
     const parsed = new URL(req.url, 'http://localhost');
     const pathname = parsed.pathname;
+    // www.thumbgate.ai serves the same site. Send page loads to the bare domain so search engines see one host
+    // (site review 2026-12-01). Other methods are served as before, so a webhook pointed at www keeps working.
+    if ((req.method === 'GET' || req.method === 'HEAD')
+      && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
+      res.writeHead(301, {
+        Location: `https://thumbgate.ai${pathname}${parsed.search}`,
+        'Cache-Control': 'public, max-age=3600',
+      });
+      res.end();
+      return;
+    }
     const retiredOfferPages = new Set([
       '/diagnostic', '/workflow-diagnostic', '/sprint', '/workflow-hardening',
       '/workflow-hardening-sprint', '/workflow-sprint',
