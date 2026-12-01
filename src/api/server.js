@@ -417,10 +417,11 @@ const { syncSignupToSendPulse } = require('../../scripts/mailer/sendpulse-sync')
 
 // Best-effort: add a signup to the SendPulse list that runs the onboarding
 // and upgrade sequence (REST API when keys are set, else the list's public
-// form on hosted deployments). Owner/test addresses are skipped, except a
-// "+sendpulse" tagged owner alias used for live end-to-end checks.
+// form on hosted deployments). Owner/test addresses are skipped, except the
+// owner's own Gmail alias tagged "+sendpulse", used for live end-to-end checks.
 function isBlockedSendPulseRecipient(address) {
-  if (/\+sendpulse[^@]*@/i.test(String(address || ''))) return false;
+  const value = String(address || '');
+  if (/\+sendpulse[^@]*@/i.test(value) && resendMailer.isOwnerEmailRecipient(value)) return false;
   return resendMailer.isBlockedSignupWelcomeRecipient(address);
 }
 function queueSendPulseSync(address, source) {

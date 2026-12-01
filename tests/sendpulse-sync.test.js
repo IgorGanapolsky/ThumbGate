@@ -158,3 +158,17 @@ test('API keys take precedence over the form path', async () => {
   assert.deepEqual(result, { synced: true, reason: null });
   assert.equal(fetchImpl.calls[0].url, 'https://api.sendpulse.com/oauth/access_token');
 });
+
+test('owner check only matches the owner Gmail alias, so +sendpulse is not a general bypass', () => {
+  const prev = process.env.THUMBGATE_OWNER_EMAILS;
+  const ownerLocal = ['site', 'owner'].join('.');
+  process.env.THUMBGATE_OWNER_EMAILS = `${ownerLocal}@gmail.com`;
+  try {
+    const { isOwnerEmailRecipient } = require('../scripts/mailer/resend-mailer');
+    assert.equal(isOwnerEmailRecipient(`siteowner+sendpulse-live@gmail.com`), true);
+    assert.equal(isOwnerEmailRecipient('colleague+sendpulse@corp.example'), false);
+    assert.equal(isOwnerEmailRecipient('test+sendpulse@acmedev.io'), false);
+  } finally {
+    if (prev === undefined) delete process.env.THUMBGATE_OWNER_EMAILS; else process.env.THUMBGATE_OWNER_EMAILS = prev;
+  }
+});
