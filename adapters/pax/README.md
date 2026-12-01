@@ -22,7 +22,7 @@ Pax turns project hooks off again whenever the table changes, so run it again af
 To use ThumbGate in every repository instead, save the same entry as your own `hooks` plugin settings:
 `/plugins add hooks pydantic_ai_pax.builtin_plugins.hooks '{"before_tool": [...]}'`.
 
-Manual config (same as `settings.json` in this folder):
+Manual config (also in `settings.json` next to this file in the repository):
 
 ```json
 {

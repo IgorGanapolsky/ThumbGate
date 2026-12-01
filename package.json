@@ -50,7 +50,6 @@
     "adapters/mcp/server-stdio.js",
     "adapters/opencode/opencode.json",
     "adapters/pax/README.md",
-    "adapters/pax/settings.json",
     "adapters/policy-engine/README.md",
     "adapters/policy-engine/ethicore-guardian-client.js",
     "adapters/policy-engine/thumbgate-policy-engine-adapter.js",
