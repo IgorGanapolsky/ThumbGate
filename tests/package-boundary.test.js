@@ -565,8 +565,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 770 -> 771 (2026-12-01): scripts/block-report.js (`thumbgate blocks`).
     // 771 -> 772 (2026-12-01): scripts/shell-text-scan.js, linear-time jq/settings scans for gates-engine (CodeQL ReDoS fix).
     // 772 -> 773 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (evidence-file condition).
-    manifest.fileCount <= 773,
-    `npm package should stay <= 773 files, got ${manifest.fileCount}`
+    // 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`, the documented removal step).
+    manifest.fileCount <= 774,
+    `npm package should stay <= 774 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -978,8 +979,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   .well-known/llms.txt, plus their Markdown and text renderers (~6 KB, no new files). Measured 11,646,151.
   // 11.65 -> 11.67 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints and the plain-words
   //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,662,495.
-  manifest.unpackedSize <= 11_670_000,
-  `npm package should stay <= 11.67 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.67 -> 11.68 MB (2026-12-01): scripts/uninstall.js for `npx thumbgate uninstall` (~6 KB, +1 file).
+  manifest.unpackedSize <= 11_680_000,
+  `npm package should stay <= 11.68 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
