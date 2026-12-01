@@ -1296,6 +1296,17 @@ function recordStat(gateId, action, gate, options = {}) {
   bucket[metric]++;
   const gateBucket = bucket.byGate[gateId] ||= { blocked: 0, warned: 0, passed: 0 };
   gateBucket[metric]++;
+  if (action === 'block' || action === 'approve' || action === 'warn') {
+    try {
+      require('./slack-gate-alert').notifyGateEvent({
+        gateId,
+        action,
+        toolName: options.toolName || options.tool_name || '',
+        projectKey: options.projectKey,
+        message: gate?.message || gate?.description || '',
+      });
+    } catch { /* Slack alert is optional and best-effort */ }
+  }
   if (action === 'block') {
     stats.blocked = (stats.blocked || 0) + 1;
     try {

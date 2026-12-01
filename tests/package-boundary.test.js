@@ -554,8 +554,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
     // 755 -> 757 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) and public/assets/partners/sendpulse-logo.svg (footer credit on / and /pricing) (+2).
     // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI.
-    manifest.fileCount <= 758,
-    `npm package should stay <= 758 files, got ${manifest.fileCount}`
+    // 758 -> 759 (2026-12-01): scripts/slack-gate-alert.js, optional Slack alert on gate blocks and approval holds.
+    manifest.fileCount <= 759,
+    `npm package should stay <= 759 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

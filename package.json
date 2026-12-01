@@ -440,6 +440,7 @@
     "scripts/schedule-manager.js",
     "scripts/secret-fixture-tokens.js",
     "scripts/secret-redaction.js",
+    "scripts/slack-gate-alert.js",
     "scripts/secret-scanner.js",
     "scripts/staged-secret-gate.js",
     "scripts/secret-allow.js",
