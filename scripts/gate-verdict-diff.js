@@ -49,11 +49,15 @@ function sandboxEnv(sandbox) {
   }
   env.THUMBGATE_NO_UPDATE_CHECK = '1';
   env.THUMBGATE_AUTO_UPDATE = '0';
+  // Checked before XDG_STATE_HOME, CODEX_SANDBOX and HOME, so state never leaves the sandbox.
+  env.THUMBGATE_STATE_DIR = path.join(sandbox.base, 'state');
   return env;
 }
 
 function expand(value, sandbox) {
-  return JSON.parse(JSON.stringify(value).split('{{PROJ}}').join(sandbox.proj).split('{{HOME}}').join(sandbox.home));
+  // Escaped for JSON, so a path with a backslash (Windows) or quote still parses.
+  const escape = (text) => JSON.stringify(text).slice(1, -1);
+  return JSON.parse(JSON.stringify(value).split('{{PROJ}}').join(escape(sandbox.proj)).split('{{HOME}}').join(escape(sandbox.home)));
 }
 
 function buildInput(entry, sandbox) {

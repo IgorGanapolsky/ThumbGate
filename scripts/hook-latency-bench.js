@@ -35,8 +35,12 @@ function summarize(samples, first) {
 
 function timeSpawn(args, options) {
   const start = process.hrtime.bigint();
-  spawnSync(process.execPath, args, options);
-  return Number(process.hrtime.bigint() - start) / 1e6;
+  const result = spawnSync(process.execPath, args, options);
+  const ms = Number(process.hrtime.bigint() - start) / 1e6;
+  if (result.error || result.status !== 0 || result.signal) {
+    throw new Error(`benchmark child failed (status ${result.status}, signal ${result.signal}): ${result.error ? result.error.message : String(result.stderr || '').slice(0, 300)}`);
+  }
+  return ms;
 }
 
 async function bench({ runs = 30 } = {}) {
@@ -58,16 +62,23 @@ async function bench({ runs = 30 } = {}) {
       const req = JSON.parse(process.argv[1]);
       (async () => {
         const times = [];
-        for (let i = 0; i <= req.runs; i += 1) {
+        // times[0] is the warm-up on inputs[0]; measured calls then start at inputs[0], like the cold loop.
+        for (let i = -1; i < req.runs; i += 1) {
           const t = performance.now();
-          await evaluateInContext({ input: req.inputs[i % req.inputs.length], env: req.env, cwd: req.cwd });
+          await evaluateInContext({ input: req.inputs[Math.max(i, 0) % req.inputs.length], env: req.env, cwd: req.cwd });
           times.push(performance.now() - t);
         }
         process.stdout.write(JSON.stringify(times));
       })();`;
     const warmReq = { runs, inputs: CALLS.map((c) => buildInput(c, sandbox)), env, cwd: sandbox.proj };
     const warmResult = spawnSync(process.execPath, ['-e', warmScript, JSON.stringify(warmReq)], { encoding: 'utf8', env: process.env });
-    const warmTimes = JSON.parse(warmResult.stdout || '[]');
+    if (warmResult.error || warmResult.status !== 0 || warmResult.signal) {
+      throw new Error(`warm benchmark failed (status ${warmResult.status}, signal ${warmResult.signal}): ${String(warmResult.stderr || '').slice(0, 300)}`);
+    }
+    const warmTimes = JSON.parse(warmResult.stdout);
+    if (!Array.isArray(warmTimes) || warmTimes.length !== runs + 1 || !warmTimes.every(Number.isFinite)) {
+      throw new Error(`warm benchmark returned ${Array.isArray(warmTimes) ? warmTimes.length : 'no'} samples, expected ${runs + 1}`);
+    }
 
     // Opt-in daemon path: a real `thumbgate gate-check` process that hands the call to a warm daemon.
     const daemonEnv = { ...env, THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
@@ -83,7 +94,7 @@ async function bench({ runs = 30 } = {}) {
       platform: `${process.platform}-${process.arch}`,
       floorMs: summarize(floor, floorFirst),
       coldGateCheckMs: summarize(cold, coldFirst),
-      warmGateCheckMs: summarize(warmTimes.slice(1), warmTimes[0] || 0),
+      warmGateCheckMs: summarize(warmTimes.slice(1), warmTimes[0]),
       daemonGateCheckMs: summarize(daemon, daemonFirst),
     };
   } finally {
