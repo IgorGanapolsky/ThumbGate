@@ -775,10 +775,12 @@
               <span>exit 0</span>
             </div>
 <pre data-recorded-deny># Claude ran a prod migration. You type: thumbs down, wrong database, that was prod
-# Claude retries. The call goes through, with the warning in its context:
+# Claude retries. In 1.63.0 (on npm now) the call goes through, with the warning in its context:
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
 {"hookSpecificOutput":{"hookEventName":"PreToolUse",
 "additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ... [thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …` ..."}}
+# From the next release the retry is denied:
+"permissionDecision":"deny","permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action ..."
 
 # Catastrophic commands are refused outright:
 $ ... "terraform destroy" | thumbgate gate-check
@@ -1014,9 +1016,9 @@ $ ... "terraform destroy" | thumbgate gate-check
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch) <small>(next release)</small></th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
-<tr data-capability="right-after-thumbs-down"><th>The same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
-<tr data-capability="thumbed-down-once"><th>A command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
-<tr data-capability="thumbed-down-twice"><th>A command you gave two thumbs-downs <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="right-after-thumbs-down"><th>In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
+<tr data-capability="thumbed-down-once"><th>In 1.63.0: a command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
+<tr data-capability="thumbed-down-next"><th>From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>

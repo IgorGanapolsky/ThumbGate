@@ -95,7 +95,7 @@
       "name": "Does a thumbs-down block the command next time?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "One thumbs-down gives the agent a Warning with your reason the next time it tries a matching command; the command can still run. A command you thumbed down twice is Denied (from the release after 1.63.0). A learned check that passes its 30-day replay is Denied. A reworded command is not caught."
+        "text": "In 1.63.0: a command you gave one thumbs-down, in a later session: Warning, with your reason (strict mode: Warning, with your reason). From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied (from the release after 1.63.0). A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose."
       }
     },
     {
@@ -119,7 +119,7 @@
       "name": "What is free and what does Pro add?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is $19/month or $149/year for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, dPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."
+        "text": "Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is __PRO_PRICE_LABEL__ for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."
       }
     },
     {
@@ -270,7 +270,7 @@ npx thumbgate init --agent gemini</code></pre>
 npx thumbgate doctor    # look for: Overall: READY</code></pre>
 <p>Pick one command your agent has run when it should not have.</p>
 <h3>Day 2: gate it and trigger it once</h3>
-<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: the agent gets a warning with your reason before it runs, because the command is now <a href="#holds">held</a>. Say "go ahead" to release the hold. A second thumbs-down on the same command makes it a learned rule that warns every time. To have holds and learned rules refuse the command instead, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
+<p>Right after the agent runs that command, type <code>thumbs down:</code> and the reason. Ask it to run the command again: the agent gets a warning with your reason before it runs, because the command is now <a href="#holds">held</a>. Say "go ahead" to release the hold. The thumbs-down also makes a learned rule that refuses the next run of that command, even after the hold is released (<code>thumbgate unblock &lt;gate&gt;</code> turns it into a timed, logged warning). To have holds refuse the command instead of warning, set <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> to make every warning a deny.</p>
 <h3>Days 3 to 7: count real blocks and false blocks</h3>
 <pre><code>npx thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
 npx thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>
@@ -343,7 +343,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
   <tr><td>Auto-generates rules</td><td>Auto-promotes a warning rule from repeated thumbs-downs</td><td>Not compared</td><td>No</td></tr>
   <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Cursor, OpenCode</td><td>Claude Code, Cursor, Windsurf, Cline</td><td>Claude, Cursor</td></tr>
   <tr><td>Install</td><td><code>npx thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
-<tr><td>Cost</td><td>Free local CLI; Pro $19/month or $149/year</td><td>Free</td><td>Free tier + paid</td></tr>
+<tr><td>Cost</td><td>Free local CLI; Pro __PRO_PRICE_LABEL__</td><td>Free</td><td>Free tier + paid</td></tr>
 </table>
 
 <h2>Common Scenarios</h2>
@@ -377,9 +377,9 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch) <small>(next release)</small></th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
-<tr data-capability="right-after-thumbs-down"><th>The same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
-<tr data-capability="thumbed-down-once"><th>A command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
-<tr data-capability="thumbed-down-twice"><th>A command you gave two thumbs-downs <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="right-after-thumbs-down"><th>In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
+<tr data-capability="thumbed-down-once"><th>In 1.63.0: a command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
+<tr data-capability="thumbed-down-next"><th>From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
@@ -430,13 +430,13 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h3>What does ThumbGate deny on a fresh install?</h3>
 <p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
 <h3>Does a thumbs-down block the command next time?</h3>
-<p>One thumbs-down gives the agent a Warning with your reason the next time it tries a matching command; the command can still run. A command you thumbed down twice is Denied (from the release after 1.63.0). A learned check that passes its 30-day replay is Denied. A reworded command is not caught.</p>
+<p>In 1.63.0: a command you gave one thumbs-down, in a later session: Warning, with your reason (strict mode: Warning, with your reason). From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied (from the release after 1.63.0). A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
 <h3>What does strict mode change?</h3>
 <p>THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down. Built-in checks that warn by default, such as npm publish, are Denied.</p>
 <h3>Which agents does ThumbGate enforce in?</h3>
 <p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
 <h3>What is free and what does Pro add?</h3>
-<p>Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is $19/month or $149/year for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, dPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
+<p>Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is __PRO_PRICE_LABEL__ for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
 <h3>What leaves my machine?</h3>
 <p>The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 </section>

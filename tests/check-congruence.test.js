@@ -42,6 +42,17 @@ function gateCheck(command, env = {}) {
   };
 }
 
+
+// One table row by its label, so a verdict check never reads a later row.
+function coverageRow(html, label) {
+  const at = html.indexOf(label);
+  assert.ok(at >= 0, `row "${label}" is on the page`);
+  const start = html.lastIndexOf('<tr', at);
+  const end = html.indexOf('</tr>', at);
+  assert.ok(start >= 0 && end > at, `row "${label}" is inside a table row`);
+  return html.slice(start, end + 5);
+}
+
 test('check-congruence exits 0 on current codebase', () => {
   const result = execSync('node scripts/check-congruence.js', { cwd: ROOT, encoding: 'utf-8' });
   assert.match(result, /Congruence check passed/);
@@ -137,8 +148,8 @@ test('public enforcement copy matches observed CLI decisions', () => {
   );
 
   // The landing coverage table is generated from config/product-facts.json (tests/product-facts.test.js).
-  assert.match(landing, /Sending a secret out[\s\S]*?<td>Denied<\/td>/);
-  assert.match(landing, /Switching ThumbGate off[\s\S]*?<td>Denied<\/td>/);
+  assert.match(coverageRow(landing, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(coverageRow(landing, 'Switching ThumbGate off'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(readme, /detected secret (?:exfiltration|leaks?)/i);
   assert.match(readme, /gate (?:process|kill\/bypass)|process-kill\/environment-override/i);
   for (const surface of [landing, readme]) {

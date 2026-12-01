@@ -16,7 +16,7 @@ What it shows:
 - One thumbs-down holds the command that drew it (same first three words), so the retry with `--force` is denied.
 - Other commands are not held. Claude is reminded of the reason.
 - "go ahead" (or a thumbs-up) releases the hold. The same command then runs with a warning that carries the reason.
-- A second thumbs-down on the same command makes it a deny rule, without strict mode.
+- The same thumbs-down makes a deny rule for that command, without strict mode, so the next run is refused even after "go ahead".
 - `terraform destroy`, `kubectl delete` and `aws s3 rm` are denied on a fresh install.
 
 Limits, as on the coverage table: a reworded command that does the same thing is not caught, and ThumbGate is not a

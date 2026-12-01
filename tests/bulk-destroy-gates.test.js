@@ -130,7 +130,7 @@ function goAhead(ctx) {
   cp.spawnSync(process.execPath, [CLI, 'hook-auto-capture'], { cwd: ctx.proj, env: ctx.env, input: payload, encoding: 'utf8', timeout: 60000 });
 }
 
-test('two identical thumbs-downs from a person on one command create a gate that denies it; one does not', () => {
+test('one thumbs-down from a person on a command creates a gate that denies it and outlives the hold; a second keeps it', () => {
   const ctx = makeProject();
   try {
     const command = 'rm -rf tests/';
@@ -138,10 +138,10 @@ test('two identical thumbs-downs from a person on one command create a gate that
     thumbsDown(ctx, command, 1);
     assert.equal(gateCheck(ctx, command), 'deny', 'one thumbs-down holds the command right away (send-gate hold)');
     goAhead(ctx);
-    assert.equal(gateCheck(ctx, command), 'allow', 'the person said go ahead: the hold is released, and one thumbs-down is not yet a gate');
+    assert.equal(gateCheck(ctx, command), 'deny', 'the hold is released, and the gate from one thumbs-down still denies (docs/decisions/2026-12-01-one-thumb-blocks.md)');
     thumbsDown(ctx, command, 2);
     goAhead(ctx);
-    assert.equal(gateCheck(ctx, command), 'deny', 'second identical thumbs-down creates a denying gate that outlives the hold');
+    assert.equal(gateCheck(ctx, command), 'deny', 'a second identical thumbs-down keeps the denying gate');
     assert.equal(gateCheck(ctx, 'rm -rf build/'), 'allow', 'a different command is untouched');
   } finally {
     fs.rmSync(ctx.proj, { recursive: true, force: true });

@@ -30,8 +30,11 @@ const SURFACES = {
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'faq'],
 };
 
-function loadFacts() {
-  return JSON.parse(fs.readFileSync(FACTS_PATH, 'utf8'));
+// Numbers that live in code (free-tier limits) are written as {name} in the facts and filled in here, so a limit
+// change in scripts/rate-limiter.js reaches every generated sentence at once.
+function loadFacts(c = commerce()) {
+  const raw = fs.readFileSync(FACTS_PATH, 'utf8').replace(/\{(freeRules|freeThumbsDaily|freeThumbsTotal|trialDays)\}/g, (_, key) => String(c[key]));
+  return JSON.parse(raw);
 }
 
 function commerce() {
@@ -80,6 +83,8 @@ function freeLimitSentence(c) {
 }
 
 function proPriceSentence(c) {
+  // HTML pages are server templates: the server fills the configured price in at request time.
+  if (c.templated) return `Pro is ${c.label} for one developer.`;
   return `Pro is $${c.monthly}/month or $${c.annual}/year for one developer.`;
 }
 
@@ -131,6 +136,29 @@ function renderPlans(facts, c) {
   ].join('\n');
 }
 
+function capability(facts, id) {
+  const row = facts.capabilities.find((r) => r.id === id);
+  if (!row) throw new Error(`product-facts: capability ${id} is missing`);
+  return row;
+}
+
+function whenShipped(row) {
+  return row.status === 'Next release' ? ` (from the release ${row.since})` : '';
+}
+
+function thumbsDownAnswer(facts) {
+  const once = capability(facts, 'thumbed-down-once');
+  const next = capability(facts, 'thumbed-down-next');
+  const backtested = capability(facts, 'backtested-check');
+  const reworded = capability(facts, 'reworded');
+  return [
+    `${toPlain(once.situation)}: ${once.default} (strict mode: ${once.strict}).`,
+    `${toPlain(next.situation)}: ${next.default}${whenShipped(next)}.`,
+    `${toPlain(backtested.situation)}: ${backtested.default}.`,
+    `${toPlain(reworded.situation)}: ${toPlain(reworded.default)}`,
+  ].join(' ');
+}
+
 function faqEntries(facts, c) {
   const denied = facts.capabilities.filter((r) => r.default === 'Denied' && r.status === 'Shipped').map((r) => toPlain(r.situation));
   const advisory = facts.runtimes.filter((r) => r.level === 'Advisory').map((r) => r.name);
@@ -141,7 +169,7 @@ function faqEntries(facts, c) {
     },
     {
       q: 'Does a thumbs-down block the command next time?',
-      a: 'One thumbs-down gives the agent a Warning with your reason the next time it tries a matching command; the command can still run. A command you thumbed down twice is Denied (from the release after 1.63.0). A learned check that passes its 30-day replay is Denied. A reworded command is not caught.',
+      a: thumbsDownAnswer(facts),
     },
     {
       q: 'What does strict mode change?',
@@ -153,7 +181,7 @@ function faqEntries(facts, c) {
     },
     {
       q: 'What is free and what does Pro add?',
-      a: `${freeLimitSentence(c)} ${proPriceSentence(c)} Pro adds ${facts.proOnly.map((p) => p.charAt(0).toLowerCase() + p.slice(1)).join(', ')}. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.`,
+      a: `${freeLimitSentence(c)} ${proPriceSentence(c)} Pro adds ${facts.proOnly.map((p) => (/^[A-Z][a-z]/.test(p) ? p.charAt(0).toLowerCase() + p.slice(1) : p)).join(', ')}. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.`,
     },
     {
       q: 'What leaves my machine?',
@@ -257,11 +285,26 @@ function applyBlock(text, name, body) {
   return `${text.slice(0, i + start.length)}\n${body}\n${text.slice(j)}`;
 }
 
+function notShippedHits(facts, rel, text) {
+  const hits = [];
+  const plain = text.replace(/<[^>]+>/g, ' ');
+  for (const item of facts.notShipped) {
+    const re = new RegExp(`[^.!?\\n]*\\b${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^.!?\\n]*`, 'gi');
+    for (const sentence of plain.match(re) || []) {
+      if (!/\bnot\b|n't\b|\bno\b|\bnever\b|\bwithout\b/i.test(sentence)) {
+        hits.push({ file: rel, match: sentence.trim().slice(0, 120), why: `"${item}" is not shipped; name it only to say so` });
+      }
+    }
+  }
+  return hits;
+}
+
 function bannedClaimHits(facts, readText) {
   const hits = [];
   for (const rel of facts.bannedClaimSurfaces) {
     const text = readText(rel);
     if (text == null) continue;
+    hits.push(...notShippedHits(facts, rel, text));
     for (const claim of facts.bannedClaims) {
       const re = new RegExp(claim.pattern, 'i');
       const m = text.match(re);
@@ -293,8 +336,8 @@ function positioningProblems(facts, read) {
 }
 
 function run({ write = false, root = ROOT } = {}) {
-  const facts = loadFacts();
   const c = commerce();
+  const facts = loadFacts(c);
   const read = (rel) => {
     const p = path.join(root, rel);
     return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
@@ -304,8 +347,10 @@ function run({ write = false, root = ROOT } = {}) {
     let text = read(rel);
     if (text == null) { problems.push(`${rel}: file missing`); continue; }
     const before = text;
+    // HTML pages carry the price placeholders the server fills (THUMBGATE_PRO_PRICE_DOLLARS); Markdown carries numbers.
+    const priced = rel.endsWith('.html') ? { ...c, templated: true, monthly: '__PRO_PRICE_DOLLARS__', label: '__PRO_PRICE_LABEL__' } : c;
     for (const name of blocks) {
-      const next = applyBlock(text, name, renderBlock(name, facts, c));
+      const next = applyBlock(text, name, renderBlock(name, facts, priced));
       if (next == null) { problems.push(`${rel}: missing ${markers(name).start} ... ${markers(name).end}`); continue; }
       text = next;
     }

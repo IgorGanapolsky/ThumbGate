@@ -82,7 +82,7 @@
     },
     {
       "id": "right-after-thumbs-down",
-      "situation": "The same command again, right after you give it a thumbs-down",
+      "situation": "In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down",
       "default": "Warning, with your reason",
       "strict": "Denied until you say \"go ahead\" or give a thumbs-up",
       "plan": "Free",
@@ -91,19 +91,19 @@
     },
     {
       "id": "thumbed-down-once",
-      "situation": "A command you gave one thumbs-down, in a later session",
+      "situation": "In 1.63.0: a command you gave one thumbs-down, in a later session",
       "default": "Warning, with your reason",
       "strict": "Warning, with your reason",
-      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
       "status": "Shipped",
       "since": "1.59.0"
     },
     {
-      "id": "thumbed-down-twice",
-      "situation": "A command you gave two thumbs-downs",
+      "id": "thumbed-down-next",
+      "situation": "From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning)",
       "default": "Denied",
       "strict": "Denied",
-      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
       "status": "Next release",
       "since": "after 1.63.0"
     },
@@ -112,7 +112,7 @@
       "situation": "A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)",
       "default": "Denied",
       "strict": "Denied",
-      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
       "status": "Shipped",
       "since": "1.62.0"
     },
@@ -181,7 +181,7 @@
     }
   ],
   "proOnly": [
-    "Unlimited active learned rules (free keeps 3)",
+    "Unlimited active learned rules (free keeps {freeRules})",
     "Unlimited thumbs-up and thumbs-down captures",
     "Recall and lesson search across everything you have taught it",
     "DPO and training-data exports"

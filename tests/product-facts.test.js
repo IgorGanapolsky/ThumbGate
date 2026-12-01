@@ -68,15 +68,34 @@ test('a drifted block or a banned claim fails the check', () => {
     const problems = facts.run({ root: tmp });
     assert.ok(problems.some((p) => p.includes('guide.html') && p.includes('out of date')), problems.join('\n'));
     assert.ok(problems.some((p) => p.includes('pricing.html') && p.includes('banned claim')), problems.join('\n'));
-    assert.deepEqual(facts.run({ root: tmp, write: true }).filter((p) => p.includes('out of date')), []);
+    facts.run({ root: tmp, write: true });
+    const after = facts.run({ root: tmp });
+    assert.ok(!after.some((p) => p.includes('out of date')), `--write repairs the drift on disk:\n${after.join('\n')}`);
+    assert.ok(after.some((p) => p.includes('pricing.html') && p.includes('banned claim')), '--write never hides a banned claim');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
 
 test('nothing listed as not shipped is described as available on buyer pages', () => {
-  for (const item of data.notShipped) {
-    assert.ok(item.length > 5);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-facts-ns-'));
+  try {
+    for (const rel of new Set([...Object.keys(facts.SURFACES), ...data.bannedClaimSurfaces, 'package.json'])) {
+      const src = path.join(ROOT, rel);
+      if (!fs.existsSync(src)) continue;
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.copyFileSync(src, path.join(tmp, rel));
+    }
+    assert.deepEqual(facts.run({ root: tmp }), [], 'the real pages name not-shipped items only to say so');
+    for (const item of data.notShipped) {
+      const page = path.join(tmp, 'public', 'pricing.html');
+      const original = fs.readFileSync(page, 'utf8');
+      fs.appendFileSync(page, `\n<p>${item[0].toUpperCase()}${item.slice(1)} are available on Pro.</p>\n`);
+      assert.ok(facts.run({ root: tmp }).some((p) => p.includes('pricing.html') && p.includes(item)), `a page selling "${item}" fails the check`);
+      fs.writeFileSync(page, original);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
   const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf8');
   assert.doesNotMatch(pricing, /<td>Coming<\/td>/, 'pricing does not sell the roadmap as table rows');

@@ -123,7 +123,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </div>
     <ul class="outcomes">
       <li><span><strong>Blocks the worst commands out of the box:</strong> force-push, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret leaks.</span></li>
-      <li><span><strong>Learns from you:</strong> one thumbs-down warns the agent before it retries a mistake. ThumbGate never blocks your normal work.</span></li>
+      <li><span><strong>Learns from you:</strong> your thumbs-down on a command refuses its next run. Everything else you do runs as before.</span></li>
       <li><span><strong>Runs before the action:</strong> in Claude Code, Codex and Gemini CLI it checks each tool call in the agent's pre-tool hook, on your machine, before anything executes.</span></li>
     </ul>
   </section>
@@ -209,8 +209,8 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
   <section class="chapter" id="chapter-gate" role="tabpanel" aria-labelledby="tab-gate" hidden>
     <div>
       <div class="time">Chapter 4 of 5</div>
-      <h2>It happens again. Two thumbs-downs make it a rule.</h2>
-      <p>A second thumbs-down from you on the same command promotes it to a learned rule. By default it <strong>warns</strong> with your reason every time; ThumbGate blocks only catastrophic commands, secret leaks and attempts to switch it off. To make a learned rule refuse the command, set <code>THUMBGATE_HARD_BLOCK_GATES=auto-*</code> or <code>THUMBGATE_STRICT_ENFORCEMENT=1</code>.</p>
+      <h2>It tries again. Your thumbs-down already made it a rule.</h2>
+      <p>Your thumbs-down on a command makes it a learned rule that <strong>refuses</strong> the next run of that command, with your reason. Rules learned any other way only warn. If a learned rule is wrong, <code>thumbgate unblock &lt;gate&gt;</code> turns it back into a warning for a set time, and the override is logged.</p>
       <p>The rule is scoped to this project, so a thumbs-down in one repo doesn't block anything in another.</p>
       <p class="why">Free enforces your first 3 learned rules. <a href="/pricing" data-cta="demo_pricing">Pro</a> enforces all of them and adds lesson search and exports.</p>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: roll it out to a team →</button></div>

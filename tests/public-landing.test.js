@@ -52,6 +52,17 @@ function visibleFaqAnswers(html) {
   ]));
 }
 
+
+// One table row by its label, so a verdict check never reads a later row.
+function coverageRow(html, label) {
+  const at = html.indexOf(label);
+  assert.ok(at >= 0, `row "${label}" is on the page`);
+  const start = html.lastIndexOf('<tr', at);
+  const end = html.indexOf('</tr>', at);
+  assert.ok(start >= 0 && end > at, `row "${label}" is inside a table row`);
+  return html.slice(start, end + 5);
+}
+
 test('homepage exposes configured Pro checkout and the free installer', () => {
   assert.match(landingPage, /href="\/checkout\/pro"/);
   assert.match(landingPage, /__PRO_PRICE_DOLLARS__/);
@@ -652,8 +663,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1810: one sentence says checks after the agent finishes find the damage late while ThumbGate decides before the command runs, with the limits kept (26 Nov 2026).
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
-  // 2120: the coverage table and agent note are generated from config/product-facts.json with the standard terms; the next PR halves the page (1 Dec 2026).
-  assert.ok(words.length <= 2120,`visible homepage is ${words.length} words`);
+  // 2170: the coverage table, agent note and the 1.63.0-vs-next-release thumbs-down rows are generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
+  assert.ok(words.length <= 2170,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -758,12 +769,14 @@ test('paid plan describes self-serve Pro features truthfully', () => {
 
 test('enforcement promise distinguishes default denies from strict-mode blocks', () => {
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
-  assert.match(coverage, /<code>git push --force<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
+  assert.match(coverageRow(coverage, '<code>git push --force</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   // Verdict rows are generated from config/product-facts.json (scripts/product-facts.js); pin the ones buyers ask about.
-  assert.match(coverage, /The same command again, right after you give it a thumbs-down<\/th><td>Warning, with your reason<\/td><td>Denied until you say "go ahead"[^<]*<\/td>/);
-  assert.match(coverage, /A command you gave one thumbs-down, in a later session<\/th><td>Warning, with your reason<\/td><td>Warning, with your reason<\/td>/);
-  assert.match(coverage, /<code>terraform destroy<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
-  assert.match(coverage, /Other flagged actions[\s\S]*?<td>Warning<\/td><td>Denied<\/td>/);
+  assert.match(coverage, /In 1\.63\.0 \(on npm now\): the same command again, right after you give it a thumbs-down<\/th><td>Warning, with your reason<\/td><td>Denied until you say "go ahead"[^<]*<\/td>/);
+  assert.match(coverage, /In 1\.63\.0: a command you gave one thumbs-down, in a later session<\/th><td>Warning, with your reason<\/td><td>Warning, with your reason<\/td>/);
+  // #5530 (unreleased after 1.63.0): one typed thumbs-down makes the next run of that command Denied.
+  assert.match(coverageRow(coverage, 'From the next release: a command you gave a thumbs-down'), /\(next release\)<\/small><\/th><td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverage, /A learned rule matches the command, not its purpose/);
   assert.match(coverage, /id="preview-app"/, 'the in-browser preview is on the homepage');
 });
