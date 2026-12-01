@@ -10,9 +10,9 @@
  * repo-committed workflow gate + CI regression test" at submit while its
  * confirmation message said the purchase was a review only.
  *
- * Scope. Only active Payment Links whose items are ONE-TIME prices and look
- * like a retired service offer (by amount or by product name/description) are
- * touched. Recurring prices (Pro $19/mo, $149/yr) are never touched.
+ * Scope. Only active Payment Links whose items are ONE-TIME prices and whose
+ * product names a retired ThumbGate service offer (or a known retired slug) are
+ * touched. Other projects in the same Stripe account are never touched. Recurring prices (Pro $19/mo, $149/yr) are never touched.
  *
  * Reversible. Deactivating a Payment Link and archiving a Product can both be
  * undone in Stripe (set active=true again). The script prints every id it
@@ -35,10 +35,14 @@ const ALWAYS_RETIRE_URL_SLUGS = new Set([
   '14A8wP62o0aOcSd35V3sJ0Q', // operator turnkey setup
 ]);
 
-// One-time amounts (cents) that only ever belonged to the retired service offers.
-const RETIRED_ONE_TIME_AMOUNTS = new Set([49900, 150000, 250000, 399700]);
-
-const RETIRED_NAME_PATTERN = /\b(diagnostic|workflow gate|setup sprint|hardening sprint|sprint|turnkey|managed gate|done[- ]for[- ]you)\b/i;
+// The Stripe account is shared with other projects (AdPulse, ApplyOps, Mac YOLO
+// and more), so amount alone is not enough: a product must name ThumbGate's
+// retired service offer. Paid pilots are left alone on purpose.
+const RETIRED_NAME_PATTERNS = [
+  /thumbgate\b.*\b(diagnostic|setup sprint|hardening sprint|turnkey)\b/i,
+  /\bworkflow gate\b/i,
+  /\bagent hardening sprint\b/i,
+];
 
 function slugFromUrl(url) {
   const match = /buy\.stripe\.com\/(?:test_)?([A-Za-z0-9]+)/.exec(String(url || ''));
@@ -74,11 +78,8 @@ function classifyPaymentLink(link, items) {
   }
   const submitText = (link.custom_text && link.custom_text.submit && link.custom_text.submit.message) || '';
   for (const item of described) {
-    if (item.unitAmount !== null && RETIRED_ONE_TIME_AMOUNTS.has(item.unitAmount)) {
-      return { retire: true, reason: `one-time ${item.unitAmount / 100} USD service price` };
-    }
-    if (RETIRED_NAME_PATTERN.test(`${item.productName} ${item.productDescription}`)) {
-      return { retire: true, reason: `product "${item.productName}" names a retired service offer` };
+    if (RETIRED_NAME_PATTERNS.some((re) => re.test(item.productName))) {
+      return { retire: true, reason: `product "${item.productName}" is a retired ThumbGate service offer` };
     }
   }
   if (/configured .*workflow gate/i.test(submitText)) {

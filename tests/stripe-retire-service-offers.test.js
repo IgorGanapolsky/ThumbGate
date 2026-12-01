@@ -25,10 +25,16 @@ test('retires the link that promised a configured workflow gate', () => {
   assert.equal(verdict.retire, true);
 });
 
-test('retires one-time $499 and $1,500 service prices and diagnostic products', () => {
-  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/a' }, [item(49900, 'Anything')]).retire, true);
-  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/b' }, [item(150000, 'Anything')]).retire, true);
-  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/c' }, [item(9900, 'Workflow Diagnostic')]).retire, true);
+test('retires ThumbGate diagnostic, sprint, turnkey and workflow gate products', () => {
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/a' }, [item(49900, 'ThumbGate — Sprint Diagnostic')]).retire, true);
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/b' }, [item(150000, 'ThumbGate Workflow Hardening Sprint')]).retire, true);
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/c' }, [item(49900, 'Managed AI Agent Workflow Gate')]).retire, true);
+});
+
+test('never touches other projects or paid pilots in the shared account', () => {
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/e' }, [item(49900, 'AdPulse Ad Account Diagnostic')]).retire, false);
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/f' }, [item(150000, 'ApplyOps Partner Paid Pilot')]).retire, false);
+  assert.equal(classifyPaymentLink({ url: 'https://buy.stripe.com/g' }, [item(150000, 'ThumbGate x Stract Joint Governance Pilot (2 weeks)')]).retire, false);
 });
 
 test('keeps an unrelated one-time digital kit', () => {
@@ -43,7 +49,7 @@ test('dry-run writes nothing; apply deactivates links and archives their product
   ];
   const lineItems = {
     plink_pro: [item(1900, 'ThumbGate Pro', { recurring: true, productId: 'prod_pro' })],
-    plink_diag: [item(49900, 'Sprint Diagnostic', { productId: 'prod_diag' })],
+    plink_diag: [item(49900, 'ThumbGate — Sprint Diagnostic', { productId: 'prod_diag' })],
   };
   const stripe = {
     paymentLinks: {
