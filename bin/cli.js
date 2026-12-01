@@ -221,7 +221,8 @@ function limitNudge(action, limitResult = {}) {
     `\n  🔒 ${reason}\n` +
     usageLine +
     `     Upgrade to Pro (${PRO_PRICE_LABEL}) to continue ${action.replace(/_/g, ' ')}:\n` +
-    `     ${checkoutUrl}\n\n`
+    `     ${checkoutUrl}\n` +
+    `     What Pro adds and how to activate it: npx thumbgate upgrade\n\n`
   );
 }
 
@@ -1437,8 +1438,10 @@ function capture() {
     if (capLimit.used != null && capLimit.limit != null && capLimit.limit !== Infinity) {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
-      if (capLimit.remaining <= 1) {
-        console.log(`  ⚠️  Free tier limit reached. Upgrade to Pro for unlimited: https://thumbgate.ai/pro`);
+      if (capLimit.remaining === 0) {
+        console.log('  ⚠️  That was your last free thumb. See your options: npx thumbgate upgrade');
+      } else if (capLimit.remaining === 1) {
+        console.log('  ⚠️  1 free thumb left. See your options: npx thumbgate upgrade');
       }
     }
     console.log('');
@@ -1761,6 +1764,48 @@ function northStar() {
       console.error(err && err.message ? err.message : err);
       process.exit(1);
     });
+}
+
+// `npx thumbgate upgrade`: the one place a free install sees where it stands against the caps,
+// what Pro adds, and the two steps to get it. Every cap message points here.
+function upgradeLines() {
+  const rl = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
+  const lines = ['', 'ThumbGate Pro', '─'.repeat(50)];
+  const inTrial = rl.isInTrialPeriod();
+  if (!inTrial && rl.isProTier()) {
+    lines.push('This install already has Pro: every learned rule stays active, with recall, lesson search and exports.');
+    lines.push('Manage billing: https://thumbgate.ai/portal', '');
+    return lines;
+  }
+  const caps = rl.FREE_TIER_LIMITS.capture_feedback;
+  const usage = rl.loadUsage();
+  const today = usage.date === rl.todayKey() ? ((usage.counts || {}).capture_feedback || 0) : 0;
+  const total = (usage.lifetime || {}).capture_feedback || 0;
+  if (inTrial) {
+    const days = rl.trialDaysRemaining();
+    lines.push(`Your ${rl.TRIAL_DAYS}-day Pro trial has ${days} day${days === 1 ? '' : 's'} left. Everything below is unlocked until then.`, '');
+  }
+  lines.push('Free plan limits on this machine:');
+  lines.push(`  Thumbs recorded : ${total} of ${caps.lifetime} in total, ${today} of ${caps.daily} today`);
+  lines.push(`  Learned rules   : ${rl.FREE_TIER_MAX_GATES} stay active; a later one is saved but not checked`);
+  lines.push('  Recall, lesson search and exports: Pro only');
+  lines.push('');
+  lines.push(`Pro (${PRO_PRICE_LABEL}, one developer) adds:`);
+  lines.push('  - every learned rule stays active');
+  lines.push('  - unlimited thumbs-up and thumbs-down');
+  lines.push('  - recall and lesson search across everything you have taught it');
+  lines.push('  - DPO and training-data exports');
+  lines.push('Denying catastrophic commands and secret leaks stays free.');
+  lines.push('');
+  lines.push(`1. Buy: ${checkoutUrlFor('cli_upgrade', inTrial ? 'upgrade_trial' : 'upgrade_free')}`);
+  lines.push('2. Activate the key from your receipt: npx thumbgate activate <key>');
+  lines.push('');
+  return lines;
+}
+
+function upgradeCmd() {
+  trackEvent('cli_upgrade_view', { command: 'upgrade' });
+  console.log(upgradeLines().join('\n'));
 }
 
 function pro() {
@@ -4262,6 +4307,7 @@ function help() {
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
     console.log('  brain [--write]                                   Build the agent-readable context brain (lessons + rules + gates)');
+    console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
     console.log('  diagnostic                                        Request a 30-day team pilot');
     console.log('  subscribe <email>                                 Get the 5-min setup guide + weekly tips by email');
@@ -5754,6 +5800,9 @@ switch (COMMAND) {
   }
   case 'pro':
     pro();
+    break;
+  case 'upgrade':
+    upgradeCmd();
     break;
   case 'diagnostic':
   case 'workflow-diagnostic':
