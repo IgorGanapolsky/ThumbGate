@@ -731,9 +731,9 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s+.*(?:thumbgate|gates-engine|budget-enforcer)",
+      "pattern": "(?:(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s+.*(?:thumbgate|gates-engine|budget-enforcer))|(?:\\b(?:npm|pnpm|yarn|bun)\\s+(?:[^;&|\\n]*\\s)?(?:uninstall|remove|rm|un)\\s+(?:[^;&|\\n]*\\s)?(?:@[\\w.-]+\\/)?thumbgate(?:@[^\\s;&|]*)?(?=$|[\\s;&|]))|(?:\\b(?:rm|mv|unlink|truncate|shred)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:\\bchmod\\s+(?:-\\w+\\s+)*(?:[ugoa]*-[rwxX]+|0[0-7]*)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:\\b(?:launchctl\\s+(?:unload|bootout|disable|remove|kill)|systemctl\\s+(?:--user\\s+)?(?:stop|disable|kill|mask))\\b[^;&|\\n]*thumbgate)|(?:\\bclaude\\s+config\\s+set\\b[^;&|\\n]*\\bdisableAllHooks\\b)",
       "action": "block",
-      "message": "Self-protection: agent cannot terminate ThumbGate processes.",
+      "message": "Self-protection: agent cannot terminate, uninstall or switch off ThumbGate (kill, npm uninstall, deleting its hook runtime, stopping its service, disableAllHooks).",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",
