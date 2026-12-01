@@ -423,7 +423,7 @@ Free tier: **2 feedback captures/day (10 total)** and **up to 3 active auto-prom
 
 **Paid path for individual operators:** [ThumbGate Pro](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme&utm_campaign=pro_page) is the self-serve side lane for a personal dashboard and export-ready evidence.
 
-[**Start free**](https://thumbgate.ai/?utm_source=github&utm_medium=readme) · [**Pro $19/mo**](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme) · [**Live Dashboard**](https://thumbgate.ai/dashboard?utm_source=github&utm_medium=readme) · [**30-day team pilot**](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=top_cta) · [**First Dollar Playbook**](docs/FIRST_DOLLAR_PLAYBOOK.md)
+[**Start free**](https://thumbgate.ai/?utm_source=github&utm_medium=readme) · [**Pro $19/mo**](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme) · [**Live Dashboard**](https://thumbgate.ai/dashboard?utm_source=github&utm_medium=readme) · [**30-day team pilot**](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=top_cta) · [**First Dollar Playbook**](docs/business/FIRST_DOLLAR_PLAYBOOK.md)
 
 <details>
 <summary><b>More guides: popular buyer questions</b></summary>
@@ -467,7 +467,7 @@ Full index: **[docs/INDEX.md](docs/INDEX.md)**
 | Verification Evidence | [docs/VERIFICATION_EVIDENCE.md](docs/VERIFICATION_EVIDENCE.md) |
 | Release Confidence | [docs/RELEASE_CONFIDENCE.md](docs/RELEASE_CONFIDENCE.md) |
 | Changeset strategy | [docs/CHANGESET_STRATEGY.md](docs/CHANGESET_STRATEGY.md) |
-| First Dollar Playbook | [docs/FIRST_DOLLAR_PLAYBOOK.md](docs/FIRST_DOLLAR_PLAYBOOK.md) |
+| First Dollar Playbook | [docs/business/FIRST_DOLLAR_PLAYBOOK.md](docs/business/FIRST_DOLLAR_PLAYBOOK.md) |
 | Security policy | [SECURITY.md](SECURITY.md) |
 | Threat model | [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Federal / regulated | [docs/FEDERAL.md](docs/FEDERAL.md) |

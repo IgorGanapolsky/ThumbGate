@@ -3,7 +3,7 @@
 Status: current  
 Updated: March 17, 2026
 
-Use [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md) for live pricing and traction claims. Use [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) plus the machine-readable proof reports for engineering proof.
+Use [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md) for live pricing and traction claims. Use [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) plus the machine-readable proof reports for engineering proof.
 
 ## Operating Goal
 
@@ -33,7 +33,7 @@ The product remains broad enough to work with Codex, Gemini, Amp, and Cursor, bu
 ## Primary 30-Day Motion
 
 - Primary channel: founder-led outbound
-- Front-line offer: [Setup Sprint](WORKFLOW_HARDENING_SPRINT.md)
+- Front-line offer: [Setup Sprint](../WORKFLOW_HARDENING_SPRINT.md)
 - Support assets: landing page, proof pack, pitch, and outreach sequence
 - Target accounts: Claude-first consultancies, platform engineering leaders, and AI product teams with one workflow owner
 
@@ -141,11 +141,11 @@ Do not say:
 
 Always include:
 
-1. [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-2. [../proof/compatibility/report.md](../proof/compatibility/report.md)
-3. [../proof/compatibility/report.json](../proof/compatibility/report.json)
-4. [../proof/automation/report.md](../proof/automation/report.md)
-5. [../proof/automation/report.json](../proof/automation/report.json)
+1. [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md)
+2. [../proof/compatibility/report.md](../../proof/compatibility/report.md)
+3. [../proof/compatibility/report.json](../../proof/compatibility/report.json)
+4. [../proof/automation/report.md](../../proof/automation/report.md)
+5. [../proof/automation/report.json](../../proof/automation/report.json)
 
 ## Recommended Distribution Sequence
 
@@ -166,4 +166,4 @@ Recent SaaS GTM research reinforced four moves that fit this product:
 
 ## Operating Constraint
 
-If a claim cannot be backed by [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md) or [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md), it does not go into the pitch.
+If a claim cannot be backed by [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md) or [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md), it does not go into the pitch.

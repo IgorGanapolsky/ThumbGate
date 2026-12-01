@@ -107,8 +107,8 @@ Current note:
 
 ## Proof Links
 
-1. Verification log: [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-2. Compatibility proof (human): [../proof/compatibility/report.md](../proof/compatibility/report.md)
-3. Compatibility proof (machine): [../proof/compatibility/report.json](../proof/compatibility/report.json)
-4. Automation proof (human): [../proof/automation/report.md](../proof/automation/report.md)
-5. Automation proof (machine): [../proof/automation/report.json](../proof/automation/report.json)
+1. Verification log: [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md)
+2. Compatibility proof (human): [../proof/compatibility/report.md](../../proof/compatibility/report.md)
+3. Compatibility proof (machine): [../proof/compatibility/report.json](../../proof/compatibility/report.json)
+4. Automation proof (human): [../proof/automation/report.md](../../proof/automation/report.md)
+5. Automation proof (machine): [../proof/automation/report.json](../../proof/automation/report.json)
