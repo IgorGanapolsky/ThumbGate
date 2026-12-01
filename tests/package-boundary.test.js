@@ -562,8 +562,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 766 -> 769 (2026-12-01): scripts/cloud-setup.js (`thumbgate cloud-setup`, gates in cloud agents),
     //   scripts/social-post-check.js and scripts/teams-send-check.js (warn-only checks required by gates-engine) (+3).
     // 769 -> 770 (2026-12-01): scripts/clairic-lesson-extract.js (opt-in Clairic extraction).
-    manifest.fileCount <= 770,
-    `npm package should stay <= 770 files, got ${manifest.fileCount}`
+    // 770 -> 771 (2026-12-01): scripts/block-report.js (`thumbgate blocks`).
+    manifest.fileCount <= 771,
+    `npm package should stay <= 771 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -965,8 +966,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   769 files). Measured 11,580,570.
   // 11.59 -> 11.60 MB (2026-12-01): scripts/clairic-lesson-extract.js reads the command out of prose thumbs-downs
   //   with Cloudflare Clairic (~10 KB, opt-in, no dependencies, +1 file).
-  manifest.unpackedSize <= 11_600_000,
-  `npm package should stay <= 11.60 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.60 -> 11.61 MB (2026-12-01): scripts/block-report.js for `thumbgate blocks` (~9 KB, +1 file).
+  //   Measured 11,605,805.
+  manifest.unpackedSize <= 11_610_000,
+  `npm package should stay <= 11.61 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
