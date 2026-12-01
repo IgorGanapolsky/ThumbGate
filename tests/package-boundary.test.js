@@ -960,10 +960,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   limits, inline SVG figure, footnotes; docs/BLOG_STYLE_GUIDE.md), ~8 KB, no new files. Measured 11,520,735.
   //   The process-over-outcome rewrite that follows adds ~4 KB more.
   // 11.53 -> 11.56 MB (2026-12-01): `thumbgate cloud-setup` plus the social-post and Teams send checks (~25 KB).
-  // 11.56 -> 11.58 MB (2026-12-01, PR 5498): the opt-in warm gate-check daemon (three scripts, ~13 KB).
-  //   Measured 11,573,239.
-  manifest.unpackedSize <= 11_580_000,
-  `npm package should stay <= 11.58 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.56 -> 11.58 MB (2026-12-01): command unwrapping (sh -c, eval, python -c, node -e), push-to-main deny and the
+  //   push/PR-step trigger for the review-threads gate. Measured 11,565,519.
+  // 11.58 -> 11.60 MB (2026-12-01, PR 5498): the opt-in warm gate-check daemon (three scripts, ~13 KB).
+  //   Measured 11,583,122.
+  manifest.unpackedSize <= 11_600_000,
+  `npm package should stay <= 11.60 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
