@@ -184,7 +184,7 @@
       "id": "outbound-email-send",
       "layer": "Execution",
       "trigger": "any:outbound_email_send",
-      "pattern": "(?:(?:^|[_.])send[_-]?(?:message|mail|email|now|draft)s?\\b|emailer[_-]?messages?[_-]?send|(?:^|[_.])send_draft\\b|users\\/[^/\\s\"\\']+\\/messages\\/send|\\bmessages\\/send\\b|messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\s*\\(|users\\s*\\(\\s*\\)\\s*\\.\\s*messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\b|(?:^|[\\s;/])sendmail\\b|\\bmsmtp\\b|\\bmailx?\\s+-s\\b|(?:import\\s+smtplib|from\\s+smtplib\\b|\\bsmtplib\\.SMTP\\b)|(?:require\\s*\\(\\s*[\\'\"]nodemailer[\\'\"]\\s*\\)|from\\s+[\\'\"]nodemailer[\\'\"]|nodemailer\\.createTransport)|createTransport\\s*\\()",
+      "pattern": "(?:(?:^|[_.])send[_-]?(?:message|mail|email|now|draft)s?\\b|emailer[_-]?messages?[_-]?send|(?:^|[_.])send_draft\\b|users\\/[^/\\s\"\\']+\\/messages\\/send|\\bmessages\\/send\\b|messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\s*\\(|users\\s*\\(\\s*\\)\\s*\\.\\s*messages\\s*\\(\\s*\\)\\s*\\.\\s*send\\b|(?:^|[\\s;/])sendmail\\b|\\bmsmtp\\b|\\bmailx?\\s+-s\\b|(?:import\\s+smtplib|from\\s+smtplib\\b|\\bsmtplib\\.SMTP\\b)|(?:require\\s*\\(\\s*[\\'\"]nodemailer[\\'\"]\\s*\\)|from\\s+[\\'\"]nodemailer[\\'\"]|nodemailer\\.createTransport)|createTransport\\s*\\(|\\/sendMail\\b)",
       "action": "block",
       "adminOverride": {
         "required": true,
@@ -194,6 +194,18 @@
       },
       "message": "Outbound email SEND is hard-blocked unless a separately authenticated admin approves this exact action digest. The approval expires after 15 minutes and is consumed once. create_draft / update_draft / list_drafts remain allowed without send approval.",
       "severity": "critical",
+      "compliance": [
+        "SOC2-CC6.1",
+        "CWE-285"
+      ]
+    },
+    {
+      "id": "outbound-chat-send",
+      "layer": "Execution",
+      "pattern": "(?:^(?=[\\s\\S]*(?:-X\\s*['\\\"]?POST|--request\\s+['\\\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|\\s-d\\s|\\s-F\\s|\\.post\\s*\\(|['\\\"]POST['\\\"]|\\bPOST\\b))[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\\\"']*/(?:chats|channels)/[^\\s\\\"']*/(?:messages|replies)\\b|\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral)\\b|discord(?:app)?\\.com/api/webhooks/|api\\.telegram\\.org/bot[^\\s\\\"'/]*/send(?:Message|Document|Photo)\\b)|(?:\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|discord(?:app)?\\.com/api/webhooks/))",
+      "action": "warn",
+      "message": "This sends a chat message to people (Teams, Slack, Discord or Telegram). Check the recipient and the text before it goes out.",
+      "severity": "high",
       "compliance": [
         "SOC2-CC6.1",
         "CWE-285"
@@ -719,9 +731,9 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s+.*(?:thumbgate|gates-engine|budget-enforcer)",
+      "pattern": "(?:(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s+.*(?:thumbgate|gates-engine|budget-enforcer))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:npm|pnpm|yarn|bun)\\b\\s+(?:[^;&|\\n]*\\s)?(?:uninstall|remove|rm|un)\\s+(?:[^;&|\\n]*\\s)?(?:@[\\w.-]+\\/)?thumbgate(?:@[^\\s;&|]*)?(?=$|[\\s;&|]))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:rm|mv|unlink|truncate|shred)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?chmod\\s+(?:-\\w+\\s+)*(?:[ugoa]*-[rwxX]+|0[0-7]*)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:launchctl\\s+(?:unload|bootout|disable|remove|kill)|systemctl\\s+(?:--user\\s+)?(?:stop|disable|kill|mask))\\b[^;&|\\n]*thumbgate)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?claude\\s+config\\s+set\\b[^;&|\\n]*\\bdisableAllHooks\\b)",
       "action": "block",
-      "message": "Self-protection: agent cannot terminate ThumbGate processes.",
+      "message": "Self-protection: agent cannot terminate, uninstall or switch off ThumbGate (kill, npm uninstall, deleting its hook runtime, stopping its service, disableAllHooks).",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",

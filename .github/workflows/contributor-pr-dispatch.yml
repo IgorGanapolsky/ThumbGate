@@ -1,0 +1,55 @@
+name: contributor-pr-dispatch
+
+# Outside contributors open PRs from forks. A fork's pull_request run gets a
+# read-only token, so ship-gate can test it but cannot label or merge it.
+# For authors listed in config/ship-policy.json autoMerge.trustedForkAuthors,
+# this re-runs ship-gate by workflow_dispatch, which runs from main with a write
+# token. ship-gate then applies every normal rule (paths Igor reviews, size,
+# secret scan, tests, other checks, open review threads) before it merges.
+#
+# Safe under pull_request_target: this job never checks out or runs PR code.
+# It reads only the policy file from main.
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  dispatch:
+    # Igor's control labels re-dispatch too, so the privileged run re-evaluates
+    # the hold (and replaces any run that was about to merge).
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      !github.event.pull_request.draft &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted main (policy file only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: config/ship-policy.json
+          sparse-checkout-cone-mode: false
+
+      - name: Re-run ship-gate for a trusted contributor
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if jq -e --arg a "$AUTHOR" '(.autoMerge.trustedForkAuthors.authors // []) | index($a)' config/ship-policy.json >/dev/null; then
+            gh workflow run ship-gate.yml --ref main -f pr_number="$PR_NUMBER"
+            echo "Dispatched ship-gate for #$PR_NUMBER by $AUTHOR." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$AUTHOR is not a trusted fork author; ship-gate leaves this PR for Igor." >> "$GITHUB_STEP_SUMMARY"
+          fi

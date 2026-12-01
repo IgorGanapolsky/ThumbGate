@@ -880,6 +880,18 @@ const CLI_COMMANDS = [
     flags: [],
   },
   {
+    name: 'pax-gate',
+    description: 'Pydantic AI Pax before_tool hook: map Pax tool calls to the gate pipeline; exit 2 blocks with the reason on stderr',
+    group: 'gates',
+    flags: [],
+  },
+  {
+    name: 'tool-result-scan',
+    description: 'PostToolUse hook: flag instruction-like text (prompt injection) in WebFetch, WebSearch and MCP results; report-only',
+    group: 'gates',
+    flags: [],
+  },
+  {
     name: 'force-gate',
     description: 'Immediately create a blocking gate from a pattern string',
     group: 'gates',
