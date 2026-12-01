@@ -1278,23 +1278,32 @@ function detectArchivePipeExfil(command, cwd) {
   return findings;
 }
 
+// Claude's review (1 Dec 2026): interpreter_exfil was the most frequent block (37 in two days), mostly on
+// `python3 -` / `node -e` work on local files. It now needs all three: inline interpreter code, a named secret
+// (a credential file or a secret-named variable, not any os.environ/process.env read), and a call to a
+// non-local host. Local scripts, localhost calls and plain environment reads pass.
+const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
+const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
+const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
+const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
+
 function detectInterpreterExfil(command, cwd) {
   // python -c '…open(".env")…requests…'  |  node -e '…readFileSync(".env")…fetch…'
   const text = String(command || '');
-  const isInterpreter = /\b(?:python3?|node|nodejs|php|ruby|perl)\b/i.test(text)
-    && /(?:-c|-e|--eval)\b/i.test(text);
-  if (!isInterpreter) return [];
-
-  const touchesSecretPath = /\.env(?:\.[a-z0-9_-]+)?|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|application_default_credentials/i.test(text);
-  const touchesSecretEnv = /(?:API_KEY|OPENAI_API_KEY|AWS_SECRET|GITHUB_TOKEN|STRIPE_SECRET|os\.environ|process\.env)/i.test(text);
-  const touchesNetwork = /https?:\/\/|requests\.|urllib|fetch\(|http\.request|httpx\.|aiohttp|socket\.|urlopen/i.test(text);
-  if (!(touchesSecretPath || touchesSecretEnv) || !touchesNetwork) return [];
+  if (!INTERPRETER_INLINE_RE.test(text)) return [];
+  const touchesSecret = INTERPRETER_SECRET_PATH_RE.test(text) || INTERPRETER_SECRET_ENV_RE.test(text);
+  if (!touchesSecret) return [];
+  const network = text.match(INTERPRETER_NETWORK_RE);
+  if (!network) return [];
+  // A URL alone (in a comment, a print, a docstring) is not a call when no network API is used either.
+  const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(text);
+  if (!callsNetwork) return [];
 
   return [{
     id: 'interpreter_exfil',
     label: 'Interpreter secret exfiltration',
     source: 'interpreter_exfil',
-    reason: 'Inline interpreter code appears to read secret material and perform network I/O',
+    reason: 'Inline interpreter code reads secret material and calls a non-local host',
   }];
 }
 

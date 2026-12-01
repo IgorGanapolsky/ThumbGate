@@ -3757,6 +3757,54 @@ function doesBashCommandMutateProtectedTarget(command, commandTargetPattern, dep
   return segments.some((segment) => doesSegmentMutateProtectedTarget(segment, commandTargetPattern, depth));
 }
 
+// Claude's review (1 Dec 2026): guard what a settings change does, not which file it names. An edit to a Claude
+// Code settings file that leaves the hooks, disableAllHooks and every THUMBGATE_* env entry exactly as they were
+// (a model or theme change) is not a hook change, so it passes.
+const GUARD_KEYS_RE = /\bhooks\b|disableAllHooks|THUMBGATE_|PreToolUse|PostToolUse|UserPromptSubmit|SessionStart|\bStop\b|\bto_entries\b|\bwith_entries\b|\bdel\(\s*\.\s*\)|^\s*\.\s*=|=\s*\{\s*\}/;
+function guardSectionOf(settings) {
+  const env = settings && typeof settings.env === 'object' && settings.env ? settings.env : {};
+  return {
+    hooks: settings && settings.hooks !== undefined ? settings.hooks : null,
+    disableAllHooks: settings ? settings.disableAllHooks : undefined,
+    env: Object.fromEntries(Object.entries(env).filter(([k]) => /^THUMBGATE_/i.test(k))),
+  };
+}
+function settingsEditKeepsGuard(toolName, toolInput = {}) {
+  const file = String(toolInput.file_path || toolInput.notebook_path || '');
+  if (!path.isAbsolute(file) || path.normalize(file) !== file || !/[\\/]\.claude[\\/]settings(?:\.local)?\.json$/.test(file)) return false;
+  try {
+    const exists = fs.existsSync(file);
+    const current = exists ? fs.readFileSync(file, 'utf8') : '{}';
+    let next = current;
+    if (toolName === 'Write') next = String(toolInput.content ?? '');
+    else if (toolName === 'Edit' || toolName === 'MultiEdit') {
+      if (!exists) return false;
+      for (const edit of toolName === 'Edit' ? [toolInput] : (toolInput.edits || [])) {
+        const parts = next.split(edit.old_string);
+        if (!edit.old_string || parts.length < 2 || (parts.length > 2 && !edit.replace_all)) return false;
+        next = parts.join(edit.new_string);
+      }
+    } else return false;
+    return isDeepStrictEqual(guardSectionOf(JSON.parse(current)), guardSectionOf(JSON.parse(next)));
+  } catch {
+    return false; // unreadable or invalid JSON: keep the guard
+  }
+}
+// A Bash edit of a settings file through jq that reads the file itself and never names the guard keys
+// (jq '.model = "opus"' ~/.claude/settings.json > tmp && mv tmp ~/.claude/settings.json).
+function bashSettingsEditKeepsGuard(command) {
+  const text = String(command || '');
+  if (GUARD_KEYS_RE.test(text)) return false;
+  if (!/(?:^|[\s;&|(])jq\s/.test(text)) return false;
+  if (/(?:^|[\s;&|])(?:rm|truncate|echo|printf|cat\s*<<|cp|tee)\b/.test(text)) return false;
+  // The filter must be plain assignments to non-guard keys (.model = "opus"), so it cannot rebuild the object.
+  const filter = (text.match(/(?:^|[\s;&|(])jq\s+(?:-[A-Za-z]+\s+)*(['"])([\s\S]*?)\1/) || [])[2];
+  if (!filter || !/^\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*(?:\|\s*\.[A-Za-z_][\w.]*\s*\|?=\s*[^{}|;]*)*$/.test(filter)) return false;
+  const files = text.match(/\S*\.claude\/settings(?:\.local)?\.json/g) || [];
+  // jq must read the same settings file it writes back.
+  return files.length >= 2 && new Set(files).size === 1;
+}
+
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affected = extractAffectedFiles(toolName, toolInput);
   const affectedFiles = affected.files;
@@ -3772,6 +3820,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     if (EDIT_LIKE_TOOLS.has(toolName)) {
       matchText = affectedFiles.join(' ');
       if (!targetPattern.test(matchText)) return null;
+      if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
@@ -3782,6 +3831,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       }
       // Break-glass covers the agent's settings files however they are written (jq > file, cp, node -e), not only Edit.
       if (gate.id === 'self-protect-hooks-disable' && isBreakGlassSettingsCommand(command)) return null;
+      if (gate.id === 'self-protect-hooks-disable' && bashSettingsEditKeepsGuard(command)) return null;
     } else {
       return null;
     }
@@ -6938,6 +6988,7 @@ module.exports = {
   isDefaultHardBlock,
   isStrictEnforcement,
   gateBlocks,
+  evaluateSelfProtectHardFloor,
   recordWarnOnlyFire,
   isPlainHttpRead,
   formatNegativeLessonContext,
