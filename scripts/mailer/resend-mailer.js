@@ -530,6 +530,13 @@ function isOwnerEmailAlias(addr, baseLocal, domain) {
   return false;
 }
 
+function isOwnerEmailRecipient(value) {
+  const addr = extractEmailAddress(value).toLowerCase();
+  if (!addr || !VALID_RECIPIENT_RE.test(addr)) return false;
+  const at = addr.lastIndexOf('@');
+  return isOwnerEmailAlias(addr, addr.slice(0, at).split('+')[0], getEmailDomain(addr));
+}
+
 function hasBlockedTokenPrefix(segment, prefixes) {
   for (const prefix of prefixes) {
     if (segment === prefix) return true;
@@ -660,6 +667,7 @@ module.exports = {
   sendSignupWelcomeEmail,
   dispatchSignupWelcomeEmail,
   isBlockedSignupWelcomeRecipient,
+  isOwnerEmailRecipient,
   renderTrialWelcomeBodies,
   renderNewsletterWelcomeBodies,
   renderSignupWelcomeBodies,
