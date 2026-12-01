@@ -25,9 +25,28 @@ function replaceEnv(next) {
   }
 }
 
-function safeChdir(dir) {
-  if (!dir) return;
-  try { process.chdir(dir); } catch { /* missing cwd: evaluate from the current one, as a cold process started elsewhere would */ }
+// A request's cwd that cannot be entered throws: a cold hook process could not start there either,
+// so evaluating from the warm process's own cwd would answer for the wrong directory.
+function enterCwd(dir) {
+  if (dir) process.chdir(dir);
+}
+
+function restoreCwd(dir) {
+  try { process.chdir(dir); } catch { /* the process's own cwd was removed; stay where we are */ }
+}
+
+// Module-level caches whose keys do not cover every input a new process would re-check.
+// tests/gate-warm-state.test.js lists every piece of module-level mutable state the hook path loads,
+// so a new one fails the test until it is classified here or in the design doc.
+const PROCESS_CACHE_RESETS = [
+  ['./project-identity', 'clearLocalProjectCache'],
+  ['./project-scope', 'clearMemoryCache'],
+  ['./secret-scanner', 'resetSonarInstallCache'],
+  ['./gates-engine', 'resetReadOnlyToolCache'],
+];
+
+function clearProcessCaches() {
+  for (const [mod, fn] of PROCESS_CACHE_RESETS) require(mod)[fn]();
 }
 
 let queue = Promise.resolve();
@@ -39,15 +58,19 @@ let queue = Promise.resolve();
 // request nobody is waiting for any more (it resolves to null and runs nothing).
 function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEvaluate = null, isCancelled = null) {
   const run = async () => {
-    if (isCancelled && isCancelled()) return null;
+    if (isCancelled) {
+      // Let a pending close event for this request's connection arrive first.
+      await new Promise((resolve) => setImmediate(resolve));
+      if (isCancelled()) return null;
+    }
     const savedEnv = { ...process.env };
     const savedCwd = process.cwd();
     try {
       if (env && typeof env === 'object') replaceEnv(env);
-      safeChdir(cwd);
+      enterCwd(cwd);
       // In-process caches a cold process would start without and whose keys do not cover every
       // input (docs/designs/2026-12-01-warm-gate-daemon.md, "Module state").
-      require('./project-identity').clearLocalProjectCache();
+      clearProcessCaches();
       const output = await evaluateGateCheck(input);
       if (afterEvaluate) {
         try { afterEvaluate(output); } catch { /* bookkeeping never changes the verdict */ }
@@ -55,7 +78,7 @@ function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEva
       return output;
     } finally {
       replaceEnv(savedEnv);
-      safeChdir(savedCwd);
+      restoreCwd(savedCwd);
     }
   };
   const result = queue.then(run, run);
@@ -63,4 +86,4 @@ function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEva
   return result;
 }
 
-module.exports = { evaluateInContext, replaceEnv };
+module.exports = { evaluateInContext, replaceEnv, PROCESS_CACHE_RESETS };

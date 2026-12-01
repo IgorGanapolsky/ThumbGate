@@ -64,6 +64,14 @@ function saveDiskCache() {
   }
 }
 
+// For a long-lived process (scripts/gate-check-warm.js): forget what this process cached so the
+// next lookup reads the shared disk cache again, as a new process would. Leaves the disk cache alone.
+function clearMemoryCache() {
+  CWD_CACHE.clear();
+  diskCache = {};
+  diskCacheLoaded = false;
+}
+
 function clearCwdCache() {
   CWD_CACHE.clear();
   diskCache = {};
@@ -382,5 +390,6 @@ module.exports = {
   isLessonRelevantForProject,
   backfillLessonScopes,
   clearCwdCache,
+  clearMemoryCache,
   getDiskCachePath,
 };

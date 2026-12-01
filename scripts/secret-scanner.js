@@ -1432,7 +1432,14 @@ function buildSafeSummary(findings, prefix) {
   return `${prefix}: ${labels.join(', ')}`;
 }
 
+// For a long-lived process (scripts/gate-check-warm.js): look Sonar up again on the next scan, as a
+// new process would (it may have been removed, or PATH may differ).
+function resetSonarInstallCache() {
+  cachedSonarInstalled = undefined;
+}
+
 module.exports = {
+  resetSonarInstallCache,
   SECRET_PATTERNS,
   SECRET_FILE_PATTERNS,
   SAFE_SECRET_STORAGE_DIRS,

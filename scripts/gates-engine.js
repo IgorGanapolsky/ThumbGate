@@ -2477,6 +2477,12 @@ function getReadOnlyToolNames() {
   readOnlyToolCache = names;
   return names;
 }
+// For a long-lived process (scripts/gate-check-warm.js): re-read the MCP read-only list on the next
+// call, as a new process would (the policy file can live outside the package).
+function resetReadOnlyToolCache() {
+  readOnlyToolCache = null;
+}
+
 function isReadOnlyObservabilityTool(toolName) {
   if (!toolName) return false;
   const names = getReadOnlyToolNames();
@@ -7267,6 +7273,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  resetReadOnlyToolCache,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
   isDefaultHardBlock,

@@ -1028,7 +1028,7 @@
     "test:redteam": "node --test tests/redteam-5-attacks.test.js",
     "test:mcp-writeguard": "node --test tests/mcp-writeguard.test.js",
     "test:latency-budget": "node --test tests/latency-budget.test.js tests/hook-latency-caches.test.js",
-    "test:gate-verdict-diff": "node --test tests/gate-verdict-diff.test.js",
+    "test:gate-verdict-diff": "node --test tests/gate-verdict-diff.test.js tests/gate-warm-state.test.js",
     "bench:hooks": "node scripts/hook-latency-bench.js",
     "gate:diff": "node scripts/gate-verdict-diff.js",
     "test:perf-budget": "node --test tests/perf-budget.test.js",
