@@ -1,0 +1,95 @@
+name: Docs drift
+
+# Fails a PR when docs or site copy contradict the gate code, link the retired Railway host or show a stale
+# release, and crawls thumbgate.ai plus the public listings every morning. A daily finding opens (or updates)
+# one issue labelled docs-drift; a clean run closes it. Igor, 2026-12-01: "we need routines on this in our
+# CI/cd, so that I don't have to keep reminding you".
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - 'GUIDE.md'
+      - 'SKILL.md'
+      - 'AGENTS.md'
+      - 'CLAUDE.md'
+      - 'public/**'
+      - 'docs/**'
+      - 'skills/**'
+      - 'plugins/**'
+      - 'adapters/**'
+      - '.well-known/**'
+      - 'scripts/gates-engine.js'
+      - 'scripts/docs-drift-check.js'
+      - '.github/workflows/docs-drift.yml'
+  schedule:
+    - cron: '17 11 * * *' # 6:17 AM ET, after the hourly production deploy at :21 has settled overnight
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-drift-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Check docs against gate code, hosts and versions
+        run: node scripts/docs-drift-check.js
+
+  live:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Crawl thumbgate.ai, listings and repo docs
+        id: crawl
+        run: |
+          set +e
+          node scripts/docs-drift-check.js --live --report=drift.md
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+      - name: Open, update or close the docs-drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EXIT_CODE: ${{ steps.crawl.outputs.exit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh label create docs-drift --repo "$REPO" --color d93f0b --description "Docs or site copy drifted from shipped behavior" 2>/dev/null || true
+          existing=$(gh api "repos/$REPO/issues?labels=docs-drift&state=open&per_page=1" --jq '.[0].number // empty')
+          if [ "$EXIT_CODE" = "0" ]; then
+            if [ -n "$existing" ]; then
+              gh api -X POST "repos/$REPO/issues/$existing/comments" -f body="Clean run: no drift found. Closing. $RUN_URL" >/dev/null
+              gh api -X PATCH "repos/$REPO/issues/$existing" -f state=closed -f state_reason=completed >/dev/null
+            fi
+            exit 0
+          fi
+          [ -s drift.md ] || echo "The drift check exited with code $EXIT_CODE before writing a report. See the run log." > drift.md
+          { cat drift.md; echo; echo "Run: $RUN_URL"; echo; echo "Fix the same day: edit the copy or link, then re-run this workflow (it closes the issue when clean). \`node scripts/docs-drift-check.js\` runs the repo half locally."; } > body.md
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/$REPO/issues/$existing" -F body=@body.md >/dev/null
+            gh api -X POST "repos/$REPO/issues/$existing/comments" -f body="Still drifting on $(date -u +%F). $RUN_URL" >/dev/null
+          else
+            gh api -X POST "repos/$REPO/issues" -f title="Docs drift: site, listings or docs out of date" -F body=@body.md -f "labels[]=docs-drift" >/dev/null
+          fi
+          exit 1

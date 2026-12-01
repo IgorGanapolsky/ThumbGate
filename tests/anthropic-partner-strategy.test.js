@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const strategyPath = path.join(__dirname, '..', 'docs', 'ANTHROPIC_MARKETPLACE_STRATEGY.md');
+const strategyPath = path.join(__dirname, '..', 'docs', 'business', 'ANTHROPIC_MARKETPLACE_STRATEGY.md');
 // xThreadPath retired 2026-06-06: docs/marketing/x-launch-thread.md was deleted
 // in the post-Reddit credibility cleanup. The strategy-doc check below still
 // pins the workflow-hardening positioning that the X thread test duplicated.

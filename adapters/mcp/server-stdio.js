@@ -271,9 +271,14 @@ function getToolCapability(toolName, options = {}) {
   return { available: true, availability: privateKeys.length > 0 ? 'private_core' : 'public', missingModules: [] };
 }
 
+// Tools that read this machine's own feedback stores and transcripts (HOME-wide). Served over stdio
+// to the local operator only; the hosted /mcp endpoint neither lists nor runs them.
+const LOCAL_ONLY_TOOLS = new Set(['proof_scorecard']);
+
 function getExposedTools(profileName = getActiveMcpProfile(), options = {}) {
   const allowed = new Set(getAllowedTools(profileName));
-  return TOOLS.filter((tool) => allowed.has(tool.name) && getToolCapability(tool.name, options).available);
+  return TOOLS.filter((tool) => allowed.has(tool.name) && getToolCapability(tool.name, options).available
+    && !(options.hosted && LOCAL_ONLY_TOOLS.has(tool.name)));
 }
 
 const PRIVATE_MCP_TOOL_REQUIREMENTS = PRIVATE_TOOL_MODULE_KEYS;
@@ -334,7 +339,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.61.0' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.62.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -844,6 +849,11 @@ async function callTool(name, args = {}, options = {}) {
   });
   try {
     assertToolAllowed(name, activeProfile);
+    if (attribution.serverName === 'mcp-http' && LOCAL_ONLY_TOOLS.has(name)) {
+      const error = new Error(`Tool '${name}' reads this machine's local data and is only available over local stdio.`);
+      error.code = 'THUMBGATE_LOCAL_ONLY_TOOL';
+      throw error;
+    }
   } catch (error) {
     trace({
       success: false,
@@ -1341,8 +1351,16 @@ async function callToolInner(name, args) {
         }],
       };
     }
-    case 'feedback_stats':
-      return toTextResult(analyzeFeedback(undefined, { humanOnly: true }));
+    case 'proof_scorecard': {
+      const scorecard = require('../../scripts/proof-scorecard');
+      return toTextResult({ ...scorecard.buildScorecard(), lastWeek: scorecard.lastWeek() });
+    }
+    case 'feedback_stats': {
+      // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
+      let allProjects = null;
+      try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
+      return toTextResult({ ...analyzeFeedback(undefined, { humanOnly: true }), allProjects });
+    }
     case 'gold_gate_check': {
       const cudaGateBatch = require(path.join(__dirname, '..', '..', 'scripts', 'cuda-gate-batch'));
       const result = await cudaGateBatch.runGatePipeline({
@@ -2245,6 +2263,7 @@ function startStdioServer() {
 if (require.main === module) startStdioServer();
 
 module.exports = {
+  LOCAL_ONLY_TOOLS,
   TOOLS,
   getExposedTools,
   getToolCapability,

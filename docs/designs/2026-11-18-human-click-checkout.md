@@ -4,7 +4,7 @@ Status: proposed, revised after one goldfish review, 2026-11-18. Owner: plugin-e
 
 ## Problem
 
-Read-only Stripe pull on 18 Nov 2026 (`docs/checkout-leak-2026-11-18.md`, re-pulled with `payment_link` and `after_expiration` fields):
+Read-only Stripe pull on 18 Nov 2026 (`docs/audit/checkout-leak-2026-11-18.md`, re-pulled with `payment_link` and `after_expiration` fields):
 
 - 575 live sessions in 30 days, 0 paid by anyone outside the owner. 400 came from the website.
 - 141 of the 400 were created in same-minute bursts.

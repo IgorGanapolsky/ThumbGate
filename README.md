@@ -205,7 +205,7 @@ Limits: a hold matches the same tool or the same first three words, so a reworde
 
 - `npx thumbgate unblock holds` releases thumbs-down holds.
 - `npx thumbgate unblock <gate> --reason "why" --ttl 1h` grants a time-boxed, audited override for that one gate (24 hours at most; `--revoke` ends it early). The override turns the gate into a warning even in strict mode or under `THUMBGATE_HARD_BLOCK_GATES`.
-- Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead.
+- Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead. From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
 - From 1.61.0 the local dashboard (`npx thumbgate dashboard --open`) has an Unblock panel that does the same with buttons.
 
 Agents can use the `thumbgate-unblock` skill (`skills/thumbgate-unblock/SKILL.md`) instead of asking a person.
@@ -365,6 +365,7 @@ Spec-driven agent frameworks like **GSD** (get-shit-done) and **GitHub Spec Kit*
 | **Antigravity-compatible** | [plugins/antigravity-extension/INSTALL.md](plugins/antigravity-extension/INSTALL.md) |
 | **JetBrains** | [plugins/jetbrains-plugin/README.md](plugins/jetbrains-plugin/README.md) · JetBrains Marketplace path for the same runtime |
 | ChatGPT App / GPT Action | [thumbgate.ai/chatgpt-app](https://thumbgate.ai/chatgpt-app) |
+| **Slack alerts** | Set `THUMBGATE_SLACK_WEBHOOK_URL` to a Slack incoming webhook (`https://hooks.slack.com/...`, free on every Slack plan). Each block or approval hold posts the gate, tool and project to your channel, at most once per gate per 10 minutes, never the tool input. `THUMBGATE_SLACK_ALERT_WARN=1` adds warnings. |
 | ThumbGate-Core (staging) | [https://github.com/IgorGanapolsky/ThumbGate-Core](https://github.com/IgorGanapolsky/ThumbGate-Core) — pre-release staging + a few internal cache scripts; **not** the product moat |
 
 <!-- host-gate-matrix:start -->
@@ -423,7 +424,7 @@ Free tier: **2 feedback captures/day (10 total)** and **up to 3 active auto-prom
 
 **Paid path for individual operators:** [ThumbGate Pro](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme&utm_campaign=pro_page) is the self-serve side lane for a personal dashboard and export-ready evidence.
 
-[**Start free**](https://thumbgate.ai/?utm_source=github&utm_medium=readme) · [**Pro $19/mo**](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme) · [**Live Dashboard**](https://thumbgate.ai/dashboard?utm_source=github&utm_medium=readme) · [**30-day team pilot**](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=top_cta) · [**First Dollar Playbook**](docs/FIRST_DOLLAR_PLAYBOOK.md)
+[**Start free**](https://thumbgate.ai/?utm_source=github&utm_medium=readme) · [**Pro $19/mo**](https://thumbgate.ai/go/pro-direct?utm_source=github&utm_medium=readme) · [**Live Dashboard**](https://thumbgate.ai/dashboard?utm_source=github&utm_medium=readme) · [**30-day team pilot**](https://thumbgate.ai/pilot?utm_source=github&utm_medium=readme&utm_campaign=top_cta) · [**First Dollar Playbook**](docs/business/FIRST_DOLLAR_PLAYBOOK.md)
 
 <details>
 <summary><b>More guides: popular buyer questions</b></summary>
@@ -467,7 +468,7 @@ Full index: **[docs/INDEX.md](docs/INDEX.md)**
 | Verification Evidence | [docs/VERIFICATION_EVIDENCE.md](docs/VERIFICATION_EVIDENCE.md) |
 | Release Confidence | [docs/RELEASE_CONFIDENCE.md](docs/RELEASE_CONFIDENCE.md) |
 | Changeset strategy | [docs/CHANGESET_STRATEGY.md](docs/CHANGESET_STRATEGY.md) |
-| First Dollar Playbook | [docs/FIRST_DOLLAR_PLAYBOOK.md](docs/FIRST_DOLLAR_PLAYBOOK.md) |
+| First Dollar Playbook | [docs/business/FIRST_DOLLAR_PLAYBOOK.md](docs/business/FIRST_DOLLAR_PLAYBOOK.md) |
 | Security policy | [SECURITY.md](SECURITY.md) |
 | Threat model | [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Federal / regulated | [docs/FEDERAL.md](docs/FEDERAL.md) |

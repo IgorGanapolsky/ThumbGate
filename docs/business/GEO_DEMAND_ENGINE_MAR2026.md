@@ -7,8 +7,8 @@ This document turns the current AI-search playbook into a repeatable demand engi
 
 Commercial guardrails:
 
-- Use [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md) for pricing and traction claims.
-- Use [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) and machine-readable proof reports for authority evidence.
+- Use [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md) for pricing and traction claims.
+- Use [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) and machine-readable proof reports for authority evidence.
 - Do not present stars, installs, or search impressions as revenue proof.
 
 ## Brand Set
@@ -79,7 +79,7 @@ Pitch angle:
 
 - Do not pitch “another memory tool.”
 - Pitch one workflow, one owner, one repeated blocker, and one proof pack.
-- Offer the `Workflow Hardening Fit Checker`, the hosted landing page, and [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) as the differentiator.
+- Offer the `Workflow Hardening Fit Checker`, the hosted landing page, and [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) as the differentiator.
 - For Claude-first buyers, pitch the local install path and extension packet before you pitch directory inclusion.
 
 ## Action Query Matrix
@@ -128,9 +128,9 @@ For each priority cluster, maintain all of these:
 Current canonical assets:
 
 - Hosted landing page: `https://thumbgate-production.up.railway.app`
-- Proof pack: [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md)
-- Sprint brief: [WORKFLOW_HARDENING_SPRINT.md](WORKFLOW_HARDENING_SPRINT.md)
-- Commercial truth: [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md)
+- Proof pack: [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md)
+- Sprint brief: [WORKFLOW_HARDENING_SPRINT.md](../WORKFLOW_HARDENING_SPRINT.md)
+- Commercial truth: [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md)
 
 ## Outreach Operating Rules
 
@@ -157,8 +157,8 @@ Quarterly:
 Continuous:
 
 - Keep brand names stable: `thumbgate`, `Setup Sprint`, `Reliability Studio`.
-- Link authority claims back to [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md).
-- Keep pricing and traction aligned with [COMMERCIAL_TRUTH.md](COMMERCIAL_TRUTH.md).
+- Link authority claims back to [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md).
+- Keep pricing and traction aligned with [COMMERCIAL_TRUTH.md](../COMMERCIAL_TRUTH.md).
 
 ## Source Links
 

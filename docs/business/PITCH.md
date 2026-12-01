@@ -46,7 +46,7 @@ Start with one workflow, not a platform migration or generic "AI employee" pitch
 - Keep the local CLI free as the adoption wedge and proof surface.
 - Expand into Team seats when the buyer needs synced memory, shared rules, approval boundaries, auditability, and usage analytics across operators.
 - Keep Pro as the solo self-serve side lane, not the headline offer.
-- Use [WORKFLOW_HARDENING_SPRINT.md](WORKFLOW_HARDENING_SPRINT.md), [FIRST_DOLLAR_PLAYBOOK.md](FIRST_DOLLAR_PLAYBOOK.md), and [VERIFICATION_EVIDENCE.md](VERIFICATION_EVIDENCE.md) in every sales conversation.
+- Use [WORKFLOW_HARDENING_SPRINT.md](../WORKFLOW_HARDENING_SPRINT.md), [FIRST_DOLLAR_PLAYBOOK.md](FIRST_DOLLAR_PLAYBOOK.md), and [VERIFICATION_EVIDENCE.md](../VERIFICATION_EVIDENCE.md) in every sales conversation.
 
 # Academic Validation
 

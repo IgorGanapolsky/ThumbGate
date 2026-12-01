@@ -1,0 +1,746 @@
+#!/usr/bin/env node
+'use strict';
+
+// proof-scorecard — does ThumbGate PREVENT mistakes, or only record them? (Igor, 1 Dec 2026.)
+//
+// Nine bars, 100 points. Every bar is measured from logs already on this machine, so 100/100
+// means every bar is met. A bar that cannot be measured scores 0 and says why: "not measured"
+// is never shown as a pass.
+//
+//   1  repeat rate      25  a thumbed-down mistake comes back within 30 days < 5% of the time
+//   2  lesson -> check  20  every thumbs-down has a check that would catch it
+//   3  false blocks     10  < 2% of blocks overridden, each one named
+//   4  golden examples  10  thumbs-ups saved as examples new work is checked against
+//   5  one counter       5  one count of thumbs across all projects
+//   6  approval rate    15  last 30 days beats the 30 days before
+//   7  hook time         5  PreToolUse p95 < 200 ms
+//   8  no contradiction  5  trend fields agree
+//   9  warn noise        5  < 10 warnings per session (median)
+//
+// Built on node builtins only, so it runs from a plain copy of this file
+// (`node proof-scorecard.js --json`) as well as through `thumbgate scorecard`.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const DAY = 24 * 60 * 60 * 1000;
+const WINDOW_DAYS = 30;
+const HOOK_TIMING_LOG = 'hook-timing.jsonl';
+const HISTORY_LOG = 'scorecard-history.jsonl';
+const GOLDEN_LOG = 'golden-examples.jsonl';
+const GOLDEN_EVAL_LOG = 'golden-eval-results.jsonl';
+const LESSON_CHECKS_LOG = 'lesson-tests.jsonl'; // a thumbs-down linked to a test: { feedbackId, status: 'test', test }
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+const NON_HUMAN_TAGS = new Set(['claude-history-sync', 'auto-capture-fallback', 'auto-capture', 'auto-hook', 'automated']);
+const GENERIC_TAGS = new Set([
+  'thumbs-down', 'thumbs-up', 'user-prompt-thumbs', 'feedback', 'negative', 'positive', 'human', 'user', 'agent',
+  'claude-history-sync', 'auto-captured', 'auto-capture-fallback', 'mistake', 'lesson', 'general', 'auto-capture',
+]);
+// A tool_result that says ThumbGate stopped the call: the attempt came back but was prevented.
+const DENIED_RESULT = /ThumbGate|\[GATE:|blocked by (?:a )?(?:PreToolUse )?hook|hook .*denied/i;
+
+// ---------------------------------------------------------------- reading
+
+function homeOf(env) {
+  return env.HOME || env.USERPROFILE || os.homedir();
+}
+
+function readText(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const { size } = fs.fstatSync(fd);
+    const length = Math.min(size, MAX_FILE_BYTES);
+    const buf = Buffer.alloc(length);
+    fs.readSync(fd, buf, 0, length, size - length);
+    const text = buf.toString('utf8');
+    return size > length ? text.slice(text.indexOf('\n') + 1) : text;
+  } catch {
+    return '';
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* closed */ }
+  }
+}
+
+function readJsonl(file, keep) {
+  const rows = [];
+  for (const line of readText(file).split('\n')) {
+    if (!line.trim() || (keep && !keep(line))) continue;
+    try { rows.push(JSON.parse(line)); } catch { /* torn line */ }
+  }
+  return rows;
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+function isDir(dir) {
+  try { return fs.statSync(dir).isDirectory(); } catch { return false; }
+}
+
+function childDirs(dir) {
+  try {
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(dir, d.name));
+  } catch { return []; }
+}
+
+const STORE_MARKERS = ['feedback-log.jsonl', 'audit-trail.jsonl', 'memory-log.jsonl'];
+
+function isStore(dir) {
+  return STORE_MARKERS.some((name) => fs.existsSync(path.join(dir, name)));
+}
+
+/**
+ * Every ThumbGate store on this machine: ~/.thumbgate, ~/.thumbgate/projects/*, stores named in the
+ * store registry, and <repo>/.thumbgate (+ legacy dirs) for repos up to two levels under home.
+ */
+function listStores({ env = process.env, extra = [] } = {}) {
+  const home = homeOf(env);
+  const tg = path.join(home, '.thumbgate');
+  const found = [tg, ...childDirs(path.join(tg, 'projects')), ...extra];
+  const registry = readJson(path.join(tg, 'cache', 'feedback-stores.json'));
+  if (registry && Array.isArray(registry.stores)) found.push(...registry.stores.map((s) => s && s.dir).filter(Boolean));
+  for (const root of [home, ...childDirs(home).filter((d) => !path.basename(d).startsWith('.') || path.basename(d) === '.herdr-projects')]) {
+    for (const repo of childDirs(root)) {
+      found.push(path.join(repo, '.thumbgate'), path.join(repo, '.thumbgate-compat'), path.join(repo, '.claude', 'memory', 'feedback'));
+    }
+  }
+  for (const root of String(env.THUMBGATE_AGGREGATE_ROOTS || '').split(path.delimiter).filter(Boolean)) found.push(root);
+  const seen = new Set();
+  const stores = [];
+  for (const dir of found) {
+    let real;
+    try { real = fs.realpathSync(dir); } catch { continue; }
+    if (seen.has(real) || !isDir(real) || !isStore(real)) continue;
+    seen.add(real);
+    stores.push(real);
+  }
+  return stores;
+}
+
+function ts(row) {
+  const at = Date.parse(row && (row.timestamp || row.at || row.t || row.createdAt) || '');
+  return Number.isFinite(at) ? at : null;
+}
+
+function isHumanThumb(entry) {
+  if (!entry || String(entry.reviewOrigin || '').trim().toLowerCase() !== 'human') return false;
+  const tags = Array.isArray(entry.tags) ? entry.tags : [];
+  if (tags.some((t) => NON_HUMAN_TAGS.has(String(t).trim().toLowerCase()))) return false;
+  return !NON_HUMAN_TAGS.has(String(entry.memorySource || entry.source || '').trim().toLowerCase());
+}
+
+function signalOf(entry) {
+  const s = String(entry && entry.signal || '').toLowerCase();
+  if (['negative', 'down', 'thumbs_down', 'thumbs-down', 'bad'].includes(s)) return 'down';
+  if (['positive', 'up', 'thumbs_up', 'thumbs-up', 'good'].includes(s)) return 'up';
+  return null;
+}
+
+/** The person's thumbs from every store, deduped by id, oldest first. Rows marked in any store's
+ * not-counted-feedback.jsonl (scripts/not-a-thumb.js) are left out, as the status line does. */
+function loadThumbs(stores) {
+  const byId = new Map();
+  const notCounted = new Set(stores.flatMap((dir) => readJsonl(path.join(dir, 'not-counted-feedback.jsonl')).map((r) => r && r.id).filter(Boolean).map(String)));
+  for (const dir of stores) {
+    for (const row of readJsonl(path.join(dir, 'feedback-log.jsonl'))) {
+      const signal = signalOf(row);
+      const at = ts(row);
+      if (!signal || at == null || !isHumanThumb(row) || (row.id && notCounted.has(String(row.id)))) continue;
+      const id = row.id || `${at}:${signal}:${String(row.context || '').slice(0, 80)}`;
+      if (!byId.has(id)) byId.set(id, { ...row, id, at, sig: signal, store: dir });
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.at - b.at);
+}
+
+function loadAudit(stores, since) {
+  const rows = [];
+  const seen = new Set();
+  for (const dir of stores) {
+    for (const row of readJsonl(path.join(dir, 'audit-trail.jsonl'))) {
+      const at = ts(row);
+      if (at == null || at < since) continue;
+      const key = row.id || `${at}:${row.gateId}:${row.decision}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rows.push({ ...row, at });
+    }
+  }
+  return rows.sort((a, b) => a.at - b.at);
+}
+
+// ---------------------------------------------------------------- commands and transcripts
+
+function recordedCommand(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const la = entry.lastAction && typeof entry.lastAction === 'object' ? entry.lastAction : null;
+  const raw = (entry.toolInput && entry.toolInput.command)
+    || (entry.tool_input && entry.tool_input.command)
+    || entry.command
+    || entry.failedCommand
+    || (la && (la.command || (la.toolInput && la.toolInput.command)))
+    || null;
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  return text.length >= 4 ? text : null;
+}
+
+/**
+ * The part of a command that identifies the mistake: the first command of a chain, its program, and
+ * up to three following words that are not quoted arguments or paths with ids in them. "git push --force
+ * origin main" -> "git push --force origin"; "rm -rf ~/x" -> "rm -rf ~/x".
+ */
+function commandKey(command) {
+  const first = String(command || '').split(/\s*(?:&&|\|\||;|\|)\s*/)[0].trim();
+  const words = first.replace(/^(?:sudo|env\s+\S+=\S+|cd\s+\S+\s+&&)\s+/, '').split(/\s+/).filter(Boolean);
+  const kept = [];
+  for (const word of words) {
+    if (kept.length >= 4) break;
+    if (/^["'`$]/.test(word) || word.length > 60) break;
+    kept.push(word.toLowerCase());
+  }
+  // A bare program name ("ls", "git") is too broad to call a repeat, and so is "gh api" when the
+  // part that named the mistake was a quoted argument. A whole two-word command ("npm publish") is fine.
+  if (kept.length < 2) return null;
+  if (kept.length === 2 && words.length > 2) return null;
+  return kept.join(' ');
+}
+
+function commandMatchesKey(command, key) {
+  const k = commandKey(command);
+  return Boolean(k && key && (k === key || k.startsWith(`${key} `)));
+}
+
+function specificTags(tags) {
+  return (Array.isArray(tags) ? tags : []).map((t) => String(t).toLowerCase().trim()).filter((t) => t && !GENERIC_TAGS.has(t) && !t.startsWith('entity:'));
+}
+
+function transcriptRoot(env) {
+  return env.THUMBGATE_TRANSCRIPTS_DIR || path.join(env.CLAUDE_CONFIG_DIR || path.join(homeOf(env), '.claude'), 'projects');
+}
+
+/**
+ * Bash calls from Claude Code transcripts since `since`: { at, command, sessionId, denied }. A call
+ * counts as denied when its tool_result says ThumbGate (or a hook) stopped it.
+ */
+function loadTranscriptCommands({ env = process.env, since }) {
+  const calls = [];
+  const root = transcriptRoot(env);
+  let files = 0;
+  for (const dir of childDirs(root)) {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')); } catch { continue; }
+    for (const name of names) {
+      const file = path.join(dir, name);
+      try { if (fs.statSync(file).mtimeMs < since) continue; } catch { continue; }
+      files += 1;
+      const pending = new Map();
+      for (const entry of readJsonl(file, (line) => line.includes('"tool_use"') || line.includes('"tool_result"'))) {
+        const content = entry && entry.message && Array.isArray(entry.message.content) ? entry.message.content : [];
+        const at = ts(entry);
+        for (const part of content) {
+          if (part && part.type === 'tool_use' && part.input && typeof part.input.command === 'string') {
+            if (at == null || at < since) continue;
+            const call = { at, command: part.input.command, sessionId: entry.sessionId || name, denied: false, tool: part.name };
+            calls.push(call);
+            pending.set(part.id, call);
+          } else if (part && part.type === 'tool_result' && pending.has(part.tool_use_id)) {
+            const body = typeof part.content === 'string' ? part.content : JSON.stringify(part.content || '');
+            if (part.is_error && DENIED_RESULT.test(body)) pending.get(part.tool_use_id).denied = true;
+            pending.delete(part.tool_use_id);
+          }
+        }
+      }
+    }
+  }
+  return { calls: calls.sort((a, b) => a.at - b.at), files, root };
+}
+
+// ---------------------------------------------------------------- bar 1: repeat rate
+
+/**
+ * For each thumbs-down, did the same mistake happen again within 30 days?
+ *  - with a recorded command: a later Bash call (transcripts) or allowed/warned audit row with the same
+ *    command key that ThumbGate did NOT stop is a repeat; one it stopped is a prevented attempt.
+ *  - any lesson: a later thumbs-down with the same command key, or sharing a specific tag, is a repeat
+ *    (the person flagged the same thing again).
+ *  - a lesson with neither a command nor a specific tag cannot be matched and is reported, not scored.
+ */
+function withAt(rows) {
+  return (rows || []).map((r) => (Number.isFinite(r.at) ? r : { ...r, at: ts(r) })).filter((r) => Number.isFinite(r.at));
+}
+
+function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], now = Date.now(), windowDays = WINDOW_DAYS, evidenceSince = -Infinity }) {
+  const windowMs = windowDays * DAY;
+  const downs = withAt(rawDowns);
+  const audit = withAt(rawAudit);
+  const lessons = [];
+  let unobserved = 0;
+  for (const down of downs) {
+    // A lesson whose 30-day window starts before the loaded transcripts and audit rows cannot be checked:
+    // counting it as "did not come back" would dilute the rate. It is reported, not scored.
+    if (down.at < evidenceSince) { unobserved += 1; continue; }
+    const command = recordedCommand(down);
+    const key = command ? commandKey(command) : null;
+    const tags = specificTags(down.tags);
+    const lesson = { id: down.id, at: down.at, key, tags, matchable: Boolean(key || tags.length), repeated: false, prevented: 0, evidence: null };
+    if (!lesson.matchable) { lessons.push(lesson); continue; }
+    const end = Math.min(now, down.at + windowMs);
+    const inWindow = (at) => at > down.at + 60 * 1000 && at <= end;
+    if (key) {
+      for (const call of calls) {
+        if (!inWindow(call.at) || !commandMatchesKey(call.command, key)) continue;
+        if (call.denied) { lesson.prevented += 1; continue; }
+        lesson.repeated = true;
+        lesson.evidence = lesson.evidence || { kind: 'transcript', at: new Date(call.at).toISOString(), command: call.command.slice(0, 160) };
+      }
+      for (const row of audit) {
+        const cmd = row.toolInput && row.toolInput.command;
+        if (!inWindow(row.at) || typeof cmd !== 'string' || !commandMatchesKey(cmd, key)) continue;
+        if (row.decision === 'deny') { lesson.prevented += 1; continue; }
+        if (['allow', 'warn'].includes(row.decision)) {
+          lesson.repeated = true;
+          lesson.evidence = lesson.evidence || { kind: 'audit', at: new Date(row.at).toISOString(), command: cmd.slice(0, 160) };
+        }
+      }
+    }
+    for (const later of downs) {
+      if (later === down || !inWindow(later.at)) continue;
+      const laterCmd = recordedCommand(later);
+      const sameCommand = key && laterCmd && commandMatchesKey(laterCmd, key);
+      const sharedTag = tags.length && specificTags(later.tags).some((t) => tags.includes(t));
+      if (sameCommand || sharedTag) {
+        lesson.repeated = true;
+        lesson.evidence = lesson.evidence || { kind: 'thumbs-down-again', at: new Date(later.at).toISOString(), feedbackId: later.id };
+      }
+    }
+    lessons.push(lesson);
+  }
+  const matchable = lessons.filter((l) => l.matchable);
+  const repeated = matchable.filter((l) => l.repeated);
+  const pct = matchable.length ? Math.round((repeated.length / matchable.length) * 1000) / 10 : null;
+  return {
+    lessons: lessons.length,
+    unobserved,
+    matchable: matchable.length,
+    unmatchable: lessons.length - matchable.length,
+    repeated: repeated.length,
+    preventedAttempts: lessons.reduce((n, l) => n + l.prevented, 0),
+    repeatPct: pct,
+    repeats: repeated.slice(-10).map((l) => ({ id: l.id, key: l.key, tags: l.tags, evidence: l.evidence })),
+  };
+}
+
+// ---------------------------------------------------------------- bar 2: lesson -> check
+
+// Gates that refuse the call by default (gates-engine DEFAULT_HARD_BLOCK_GATE_IDS). Since 1 Dec 2026 every
+// other default, auto-promoted or custom gate only warns, and a warning is not a blocking check.
+const HARD_BLOCK_FALLBACK = ['force-push', 'git-reset-hard', 'git-clean-force', 'rm-rf-home-or-root', 'db-drop-table-production', 'secret-exfiltration'];
+
+function hardBlockIds() {
+  try { return new Set(require('./gates-engine').DEFAULT_HARD_BLOCK_GATE_IDS); } catch { return new Set(HARD_BLOCK_FALLBACK); }
+}
+
+function loadGatePatterns(stores, { repoRoot, blocking = hardBlockIds() } = {}) {
+  const gates = [];
+  const root = repoRoot || path.join(__dirname, '..');
+  const cfg = readJson(path.join(root, 'config', 'gates', 'default.json'));
+  for (const gate of (cfg && cfg.gates) || []) {
+    if (!gate || typeof gate.pattern !== 'string' || !blocking.has(gate.id) || gate.when) continue;
+    if (Array.isArray(gate.toolNames) && !gate.toolNames.includes('Bash')) continue;
+    try { gates.push({ id: gate.id, regex: new RegExp(gate.pattern, 'i'), source: 'config/default.json', createdAt: null }); } catch { /* bad pattern */ }
+  }
+  return gates;
+}
+
+/** Checks drafted from thumbs-downs (lesson-checks.json) that earned a block, keyed by feedback id. */
+function loadLessonChecks(stores) {
+  const byFeedback = new Map();
+  for (const dir of stores) {
+    const data = readJson(path.join(dir, 'lesson-checks.json'));
+    for (const check of (data && data.checks) || []) {
+      if (check && check.feedbackId && check.status === 'enabled') byFeedback.set(check.feedbackId, { ...check, timestamp: check.enabledAt });
+    }
+    for (const row of readJsonl(path.join(dir, LESSON_CHECKS_LOG))) {
+      if (row && row.feedbackId && row.status === 'test') byFeedback.set(row.feedbackId, row);
+    }
+  }
+  return byFeedback;
+}
+
+/** A thumbs-down is enforced when a gate pattern matches its recorded command, or a check/test is linked to it. */
+function computeLessonChecks({ downs: rawDowns, gates, linked = new Map() }) {
+  const downs = withAt(rawDowns);
+  let enforced = 0;
+  let within24h = 0;
+  const missing = [];
+  for (const down of downs) {
+    const command = recordedCommand(down);
+    const link = linked.get(down.id);
+    const gate = command ? gates.find((g) => g.regex.test(command)) : null;
+    if (link || gate) {
+      enforced += 1;
+      const madeAt = link ? ts(link) : gate.createdAt;
+      if (madeAt == null || madeAt - down.at <= DAY) within24h += 1;
+    } else {
+      missing.push({ id: down.id, command: command ? command.slice(0, 120) : null, context: String(down.context || down.whatWentWrong || '').slice(0, 120) });
+    }
+  }
+  const total = downs.length;
+  return {
+    thumbsDown: total,
+    enforced,
+    within24h,
+    withCommand: downs.filter((d) => recordedCommand(d)).length,
+    enforcedPct: total ? Math.round((enforced / total) * 1000) / 10 : null,
+    missing: missing.slice(-10),
+  };
+}
+
+// ---------------------------------------------------------------- bar 3: false blocks
+
+function computeFalseBlocks(audit, { windowMs = 60 * 60 * 1000 } = {}) {
+  let blocks = 0;
+  let overridden = 0;
+  const named = new Map();
+  for (let i = 0; i < audit.length; i += 1) {
+    const deny = audit[i];
+    if (deny.decision !== 'deny' || !deny.gateId) continue;
+    blocks += 1;
+    const cmd = deny.toolInput && (deny.toolInput.command || deny.toolInput.file_path);
+    for (let j = i + 1; j < audit.length && audit[j].at - deny.at <= windowMs; j += 1) {
+      const later = audit[j];
+      if (deny.sessionId && later.sessionId && deny.sessionId !== later.sessionId) continue;
+      const laterGate = later.override && later.override.gateId ? later.override.gateId : later.gateId;
+      const laterCmd = later.toolInput && (later.toolInput.command || later.toolInput.file_path);
+      const overrode = later.decision === 'override' && laterGate === deny.gateId;
+      const reran = cmd && ['allow', 'warn'].includes(later.decision) && laterCmd === cmd;
+      if (overrode || reran) {
+        overridden += 1;
+        named.set(deny.gateId, (named.get(deny.gateId) || 0) + 1);
+        break;
+      }
+    }
+  }
+  return {
+    blocks,
+    overridden,
+    overriddenPct: blocks ? Math.round((overridden / blocks) * 1000) / 10 : null,
+    byGate: [...named.entries()].map(([gateId, count]) => ({ gateId, count })).sort((a, b) => b.count - a.count),
+  };
+}
+
+// ---------------------------------------------------------------- bar 4: golden examples
+
+function computeGolden(stores, ups) {
+  const examples = stores.flatMap((dir) => readJsonl(path.join(dir, GOLDEN_LOG)));
+  const evals = stores.flatMap((dir) => readJsonl(path.join(dir, GOLDEN_EVAL_LOG)));
+  const passed = evals.filter((e) => e && e.pass === true).length;
+  return {
+    thumbsUp: ups.length,
+    examples: examples.length,
+    evals: evals.length,
+    passPct: evals.length ? Math.round((passed / evals.length) * 1000) / 10 : null,
+  };
+}
+
+// ---------------------------------------------------------------- bar 5: one counter
+
+/** One counter: the status line count must equal the all-projects count of the person's thumbs. */
+function computeCounter(stores, thumbs, env = process.env) {
+  const keys = new Map();
+  for (const t of thumbs) {
+    const store = t.store || '';
+    const fromStore = path.basename(path.dirname(store)) === 'projects' ? path.basename(store) : path.basename(path.dirname(store));
+    const k = t.projectKey || t.projectName || fromStore;
+    keys.set(k, (keys.get(k) || 0) + 1);
+  }
+  // The status line's all-projects count (scripts/statusline-human-counts.js), which feedback_stats also returns.
+  let statusLine = null;
+  try {
+    const counts = require('./statusline-human-counts').computeAllProjectsCounts({ env, extraDirs: stores });
+    statusLine = counts.up + counts.down;
+  } catch { /* not available outside the package */ }
+  return {
+    projectKeys: [...keys.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
+    allProjectsTotal: thumbs.length,
+    statusLineTotal: statusLine,
+  };
+}
+
+// ---------------------------------------------------------------- bar 6: approval rate
+
+function computeApproval(thumbs, now = Date.now()) {
+  const rate = (rows) => {
+    if (!rows.length) return null;
+    return Math.round((rows.filter((t) => t.sig === 'up').length / rows.length) * 1000) / 10;
+  };
+  const last = thumbs.filter((t) => t.at > now - 30 * DAY);
+  const prior = thumbs.filter((t) => t.at <= now - 30 * DAY && t.at > now - 60 * DAY);
+  return { last30Pct: rate(last), last30N: last.length, prior30Pct: rate(prior), prior30N: prior.length, lifetimePct: rate(thumbs), lifetimeN: thumbs.length };
+}
+
+// ---------------------------------------------------------------- bar 7: hook time
+
+function percentile(values, p) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+}
+
+function computeHookTime({ env = process.env, audit = [], since }) {
+  const rows = readJsonl(path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG)).filter((r) => (ts(r) || 0) >= since && Number.isFinite(r.ms));
+  let source = 'hook-timing.jsonl';
+  let values = rows.map((r) => r.ms);
+  if (!values.length) {
+    values = audit.map((r) => r.latencyMs).filter((v) => typeof v === 'number');
+    source = values.length ? 'audit-trail latencyMs' : null;
+  }
+  return { samples: values.length, p50: percentile(values, 50), p95: percentile(values, 95), source };
+}
+
+// ---------------------------------------------------------------- bar 8: contradictions
+
+/** Trend words that disagree: the trend field and the recommendation text must say the same direction. */
+function findTrendContradictions(stats) {
+  if (!stats || typeof stats !== 'object') return null;
+  const problems = [];
+  const trend = String(stats.trend || '').toLowerCase();
+  const recs = (stats.recommendations || []).map(String).join(' \n ');
+  const saysDown = /\bDECLINING\b|\bdeclin/i.test(recs) || (stats.actionableRemediations || []).some((r) => r && r.type === 'trend-declining');
+  const saysUp = /\bIMPROVING\b/i.test(recs);
+  if (trend === 'improving' && saysDown) problems.push('trend "improving" but a recommendation says DECLINING');
+  if (trend === 'declining' && saysUp) problems.push('trend "declining" but a recommendation says IMPROVING');
+  const w7 = stats.windows && stats.windows['7d'] && stats.windows['7d'].rate;
+  const w30 = stats.windows && stats.windows['30d'] && stats.windows['30d'].rate;
+  if (trend === 'improving' && Number.isFinite(w7) && Number.isFinite(w30) && w7 < w30 && Number.isFinite(stats.recentRate) && stats.recentRate < stats.approvalRate) {
+    problems.push('trend "improving" while 7-day rate < 30-day rate and recent rate < lifetime rate');
+  }
+  return problems;
+}
+
+function liveFeedbackStats() {
+  try {
+    const { analyzeFeedback } = require('./feedback-loop');
+    return analyzeFeedback();
+  } catch { return null; }
+}
+
+// ---------------------------------------------------------------- bar 9: warn noise
+
+/** Warning lines the agent actually saw, per session, from the hook's own log (after the warn budget). */
+function computeShownWarnings({ env = process.env, since }) {
+  const perSession = new Map();
+  for (const row of readJsonl(path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG))) {
+    if (!row.session || (ts(row) || 0) < since) continue;
+    perSession.set(row.session, (perSession.get(row.session) || 0) + (Number(row.warns) || 0));
+  }
+  if (!perSession.size) return null;
+  const counts = [...perSession.values()];
+  return {
+    source: 'hook-timing.jsonl (shown to the agent)',
+    sessions: counts.length,
+    warnings: counts.reduce((a, b) => a + b, 0),
+    medianPerSession: percentile(counts, 50),
+    p90PerSession: percentile(counts, 90),
+    topGates: [],
+  };
+}
+
+function computeWarnNoise(audit) {
+  const perSession = new Map();
+  const byGate = new Map();
+  for (const row of audit) {
+    if (row.decision !== 'warn') continue;
+    const s = row.sessionId || 'unknown';
+    perSession.set(s, (perSession.get(s) || 0) + 1);
+    if (row.gateId) byGate.set(row.gateId, (byGate.get(row.gateId) || 0) + 1);
+  }
+  const sessions = new Set(audit.map((r) => r.sessionId || 'unknown'));
+  const counts = [...sessions].map((s) => perSession.get(s) || 0);
+  return {
+    sessions: sessions.size,
+    warnings: [...perSession.values()].reduce((a, b) => a + b, 0),
+    medianPerSession: percentile(counts, 50),
+    p90PerSession: percentile(counts, 90),
+    topGates: [...byGate.entries()].map(([gateId, count]) => ({ gateId, count })).sort((a, b) => b.count - a.count).slice(0, 8),
+  };
+}
+
+// ---------------------------------------------------------------- scoring
+
+const BARS = [
+  { n: 1, key: 'repeatRate', points: 25, bar: 'Thumbed-down mistakes come back within 30 days < 5% of the time' },
+  { n: 2, key: 'lessonChecks', points: 20, bar: 'Every thumbs-down has a check or test that catches it' },
+  { n: 3, key: 'falseBlocks', points: 10, bar: 'Under 2% of blocks overridden, each one named' },
+  { n: 4, key: 'golden', points: 10, bar: 'Thumbs-ups are golden examples new work is checked against' },
+  { n: 5, key: 'counter', points: 5, bar: 'One counter across all projects' },
+  { n: 6, key: 'approval', points: 15, bar: 'Approval rate rises month over month' },
+  { n: 7, key: 'hookTime', points: 5, bar: 'Hooks add under 200 ms per tool call (p95)' },
+  { n: 8, key: 'contradictions', points: 5, bar: 'No contradictory stats' },
+  { n: 9, key: 'warnNoise', points: 5, bar: 'Under 10 warnings per session' },
+];
+
+function judge(key, m) {
+  switch (key) {
+    case 'repeatRate':
+      if (m.matchable === 0) return { met: false, measured: false, reading: `No matchable thumbs-down (${m.lessons} total, ${m.unmatchable} without a command or specific tag)` };
+      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}` };
+    case 'lessonChecks':
+      if (!m.thumbsDown) return { met: false, measured: false, reading: 'No thumbs-down yet' };
+      return { met: m.enforced === m.thumbsDown && m.within24h === m.thumbsDown, measured: true, reading: `${m.enforced}/${m.thumbsDown} have a check (${m.enforcedPct}%), ${m.within24h} within 24 h, ${m.withCommand} had a recorded command` };
+    case 'falseBlocks':
+      if (!m.blocks) return { met: false, measured: false, reading: 'No blocks in 30 days, so nothing to measure' };
+      return { met: m.overriddenPct < 2, measured: true, reading: `${m.overridden}/${m.blocks} blocks overridden (${m.overriddenPct}%)${m.byGate.length ? `: ${m.byGate.slice(0, 3).map((g) => `${g.gateId} ${g.count}`).join(', ')}` : ''}` };
+    case 'golden':
+      if (!m.evals) return { met: false, measured: m.examples > 0, reading: `${m.examples} golden examples saved from ${m.thumbsUp} thumbs-ups, no eval run` };
+      return { met: m.examples > 0 && m.passPct >= 90, measured: true, reading: `${m.examples} examples, eval pass ${m.passPct}% over ${m.evals} runs` };
+    case 'counter': {
+      const reading = `${m.allProjectsTotal} of the person's thumbs across ${m.projectKeys.length} project key(s); the status line's all-projects count is ${m.statusLineTotal ?? 'not readable'}`;
+      return { met: m.statusLineTotal != null && m.statusLineTotal === m.allProjectsTotal, measured: m.statusLineTotal != null, reading };
+    }
+    case 'approval':
+      if (m.last30Pct == null || m.prior30Pct == null) return { met: false, measured: false, reading: `last 30 d ${m.last30Pct ?? '–'}% (${m.last30N}), prior 30 d ${m.prior30Pct ?? '–'}% (${m.prior30N})` };
+      return { met: m.last30Pct > m.prior30Pct, measured: true, reading: `last 30 d ${m.last30Pct}% (${m.last30N}) vs prior 30 d ${m.prior30Pct}% (${m.prior30N}); lifetime ${m.lifetimePct}%` };
+    case 'hookTime':
+      if (!m.samples) return { met: false, measured: false, reading: 'No hook timing recorded' };
+      return { met: m.p95 < 200, measured: true, reading: `p95 ${m.p95} ms, p50 ${m.p50} ms over ${m.samples} calls (${m.source})` };
+    case 'contradictions':
+      if (m == null) return { met: false, measured: false, reading: 'feedback stats not readable here' };
+      return { met: m.length === 0, measured: true, reading: m.length ? m.join('; ') : 'trend fields agree' };
+    case 'warnNoise':
+      if (!m.sessions) return { met: false, measured: false, reading: 'No sessions in the audit trail' };
+      return { met: m.medianPerSession < 10, measured: true, reading: `median ${m.medianPerSession} warnings/session (p90 ${m.p90PerSession}) over ${m.sessions} sessions${m.source ? `, from ${m.source}` : ''}` };
+    default:
+      return { met: false, measured: false, reading: '' };
+  }
+}
+
+function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackStats, repoRoot } = {}) {
+  const dirs = stores || listStores({ env });
+  const since = now - WINDOW_DAYS * DAY;
+  const thumbs = loadThumbs(dirs);
+  const downs = thumbs.filter((t) => t.sig === 'down');
+  const ups = thumbs.filter((t) => t.sig === 'up');
+  const audit = loadAudit(dirs, now - 60 * DAY);
+  const audit30 = audit.filter((r) => r.at >= since);
+  const transcripts = loadTranscriptCommands({ env, since: now - 60 * DAY });
+  const metrics = {
+    repeatRate: computeRepeatRate({ downs, calls: transcripts.calls, audit, now, evidenceSince: now - 60 * DAY }),
+    lessonChecks: computeLessonChecks({ downs, gates: loadGatePatterns(dirs, { repoRoot }), linked: loadLessonChecks(dirs) }),
+    falseBlocks: computeFalseBlocks(audit30),
+    golden: computeGolden(dirs, ups),
+    counter: computeCounter(dirs, thumbs, env),
+    approval: computeApproval(thumbs, now),
+    hookTime: computeHookTime({ env, audit: audit30, since }),
+    contradictions: findTrendContradictions(feedbackStats === undefined ? liveFeedbackStats() : feedbackStats),
+    warnNoise: computeShownWarnings({ env, since }) || { ...computeWarnNoise(audit30), source: 'audit-trail (every fire, before the warn budget)' },
+  };
+  const bars = BARS.map((b) => {
+    const verdict = judge(b.key, metrics[b.key]);
+    return { ...b, ...verdict, score: verdict.met ? b.points : 0 };
+  });
+  return {
+    generatedAt: new Date(now).toISOString(),
+    score: bars.reduce((s, b) => s + b.score, 0),
+    measuredBars: bars.filter((b) => b.measured).length,
+    bars,
+    metrics,
+    sources: { stores: dirs, transcripts: { root: transcripts.root, files: transcripts.files, bashCalls: transcripts.calls.length }, auditRows30d: audit30.length },
+  };
+}
+
+// ---------------------------------------------------------------- history and output
+
+function historyPath(env = process.env) {
+  return path.join(homeOf(env), '.thumbgate', HISTORY_LOG);
+}
+
+function headline(card) {
+  const m = card.metrics;
+  return {
+    at: card.generatedAt,
+    score: card.score,
+    repeatPct: m.repeatRate.repeatPct,
+    approval30Pct: m.approval.last30Pct,
+    falseBlockPct: m.falseBlocks.overriddenPct,
+    hookP95Ms: m.hookTime.p95,
+    warnMedian: m.warnNoise.medianPerSession,
+    lessonCheckPct: m.lessonChecks.enforcedPct,
+  };
+}
+
+function recordHistory(card, env = process.env) {
+  const file = historyPath(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, `${JSON.stringify(headline(card))}\n`);
+}
+
+/** The newest snapshot at least 6 days older than `now` (last week's number). */
+function lastWeek(env = process.env, now = Date.now()) {
+  const rows = readJsonl(historyPath(env)).filter((r) => (ts(r) || Infinity) <= now - 6 * DAY);
+  return rows.length ? rows[rows.length - 1] : null;
+}
+
+function formatScorecard(card, previous = null) {
+  const lines = [`ThumbGate proof scorecard: ${card.score}/100 (${card.measuredBars}/9 bars measured)`, ''];
+  for (const b of card.bars) {
+    const mark = b.met ? 'PASS' : b.measured ? 'FAIL' : 'NOT MEASURED';
+    lines.push(`${String(b.n).padStart(2)}. [${mark}] ${b.score}/${b.points}  ${b.bar}`);
+    lines.push(`      ${b.reading}`);
+  }
+  if (previous) {
+    const now = headline(card);
+    const fmt = (v, unit = '') => (v == null ? '–' : `${v}${unit}`);
+    lines.push('', `Versus ${previous.at.slice(0, 10)}:`);
+    lines.push(`  score ${fmt(previous.score)} -> ${fmt(now.score)}; repeat ${fmt(previous.repeatPct, '%')} -> ${fmt(now.repeatPct, '%')}; approval ${fmt(previous.approval30Pct, '%')} -> ${fmt(now.approval30Pct, '%')}; false blocks ${fmt(previous.falseBlockPct, '%')} -> ${fmt(now.falseBlockPct, '%')}; hook p95 ${fmt(previous.hookP95Ms, ' ms')} -> ${fmt(now.hookP95Ms, ' ms')}`);
+  }
+  const repeats = card.metrics.repeatRate.repeats;
+  if (repeats.length) {
+    lines.push('', 'Mistakes that came back:');
+    for (const r of repeats.slice(-5)) lines.push(`  ${r.key || r.tags.join(',')} -> ${r.evidence ? `${r.evidence.kind} ${r.evidence.at}${r.evidence.command ? ` ${r.evidence.command}` : ''}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------- hook timing writer
+
+/** Append one PreToolUse timing row; keeps the file under ~1 MB. Never throws. */
+function recordHookTiming({ ms, tool, decision, session = null, warns = 0, env = process.env } = {}) {
+  if (!Number.isFinite(ms) || env.THUMBGATE_HOOK_TIMING === '0') return;
+  try {
+    const file = path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // session is hashed: the log needs to group calls, not to name the session.
+    const sid = session ? require('node:crypto').createHash('sha256').update(String(session)).digest('hex').slice(0, 12) : null;
+    fs.appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ms: Math.round(ms), tool: tool || null, decision: decision || null, session: sid, warns: Number(warns) || 0 })}\n`);
+    if (Math.random() < 0.01) {
+      const { size } = fs.statSync(file);
+      if (size > 1024 * 1024) {
+        const text = fs.readFileSync(file, 'utf8');
+        fs.writeFileSync(file, text.slice(text.indexOf('\n', text.length / 2) + 1));
+      }
+    }
+  } catch { /* timing never breaks a hook */ }
+}
+
+function main(argv = process.argv.slice(2)) {
+  const json = argv.includes('--json');
+  const card = buildScorecard();
+  const previous = lastWeek();
+  if (argv.includes('--record')) recordHistory(card);
+  if (json) process.stdout.write(`${JSON.stringify({ ...card, lastWeek: previous }, null, 2)}\n`);
+  else process.stdout.write(`${formatScorecard(card, previous)}\n`);
+}
+
+if (require.main === module) main();
+
+module.exports = {
+  BARS, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
+  listStores, loadThumbs, loadAudit, loadTranscriptCommands, recordedCommand, commandKey, commandMatchesKey,
+  computeRepeatRate, computeLessonChecks, loadGatePatterns, computeFalseBlocks, computeGolden, computeCounter,
+  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,
+  formatScorecard, recordHistory, lastWeek, headline, recordHookTiming, percentile, main,
+};

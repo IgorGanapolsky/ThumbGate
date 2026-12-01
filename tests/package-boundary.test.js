@@ -517,7 +517,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // and scripts/cap-hit-counter.js (required by scripts/auto-promote-gates.js; it was missing from `files`) (+2).
     // 693 -> 695 (2026-11-19): public/preview.html and public/js/connect-panel.js (free preview, connect panel) (+2).
     // 695 -> 696 (2026-11-19): scripts/first-block-upsell.js (required by scripts/gates-engine.js, first-block upgrade line) (+1).
-    // 696 -> 700 (2026-11-19): scripts/owner-telemetry.js, ops-log.js, ops-report.js, checkout-session-count.js (required by owner-admin.js and server.js) (+4).
+    // 696 -> 700 (2026-11-19): scripts/owner-telemetry.js, ops-log.js, ops-report.js, checkout-session-count.js (required by owner-admin.js and server.js) (+3).
     // 700 -> 701 (2026-11-24): scripts/owner-alerts.js (required by the packaged scripts/owner-admin.js).
     // 701 -> 704 (2026-11-24): scripts/cost-meter.js (required by src/api/server.js), scripts/unit-economics.js
     // and config/unit-costs.json (its rate card), for the owner console's unit economics (+3).
@@ -553,8 +553,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
     // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
     // 755 -> 757 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) and public/assets/partners/sendpulse-logo.svg (footer credit on / and /pricing) (+2).
-    manifest.fileCount <= 757,
-    `npm package should stay <= 757 files, got ${manifest.fileCount}`
+    // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI.
+    // 758 -> 761 (2026-12-01): scripts/lesson-to-check.js, warn-budget.js and feedback-store-registry.js: the proof-scorecard loop (backtested lesson checks, warn budget, all-projects counter) (+3).
+    // 761 -> 762 (2026-12-01): scripts/golden-examples.js, thumbs-ups saved as golden examples new work is checked against.
+    // 762 -> 763 (2026-12-01): scripts/slack-gate-alert.js, optional Slack alert on gate blocks and approval holds.
+    manifest.fileCount <= 763,
+    `npm package should stay <= 763 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -939,10 +943,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   unblock refusals (#5432); the README and guide gained the warn-only and Unblock sections, and learn.css
   //   link colors (~1.3 KB on top). Measured 11,391,345 on the merged tree. Then scripts/secret-allow.js
   //   (secret-scan false-positive allow) and the rm -rf scope.
-  // 11.40 -> 11.41 MB (2026-12-01): outbound-chat-send gate, shell-variable expansion and the per-session
-  //   warning budget in gates-engine.js. Measured 11,404,064.
-  manifest.unpackedSize <= 11_410_000,
-  `npm package should stay <= 11.41 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.40 -> 11.45 MB (2026-12-01): `thumbgate scorecard` (scripts/proof-scorecard.js, ~36 KB).
+  // 11.45 -> 11.49 MB (2026-12-01): the proof-scorecard loop (lesson checks, warn budget, golden examples, all-projects counter). Measured 11,464,191.
+  manifest.unpackedSize <= 11_490_000,
+  `npm package should stay <= 11.49 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

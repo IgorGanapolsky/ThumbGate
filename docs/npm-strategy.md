@@ -49,7 +49,7 @@ CI gate already in place: `publish-npm.yml` "Verify published npm runtime smoke"
 
 ## 4. Discoverability (wording proposals only; README homepage text is owned by the site lane)
 
-Current `description`: "ThumbGate Pre-Action Checks self-improve from ranked lessons and repeated failures, hard-block detected secret leaks, and block matches in strict mode." It names no agent and no outcome.
+Current `description`: "ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks and catastrophic commands, and block all in strict mode." It names no agent and no outcome.
 
 Proposed, narrower than the code (the code blocks matched tool calls; it does not make agents "safe"):
 

@@ -31,7 +31,7 @@
  * only real, un-bypassable protection for the crown-jewel intelligence is to run
  * it SERVER-SIDE (client sends inputs, gets outputs, never sees the code/weights),
  * with these tokens as the auth. Client-side gating is a speed bump, not a wall.
- * See docs/COMMERCIALIZATION_STRATEGY.md.
+ * See docs/business/COMMERCIALIZATION_STRATEGY.md.
  */
 
 const crypto = require('node:crypto');
