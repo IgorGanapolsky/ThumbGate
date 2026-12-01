@@ -94,6 +94,11 @@ On 2026-07-10, during diagnosis of blocked Dependabot PRs, an agent approved #27
 
 An agent holding an owner's credential can do anything the owner can. That is precisely when it must not.
 
+## When ThumbGate Blocks You (Igor, 2026-12-01)
+
+- **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` (or `npx thumbgate unblock holds` for a thumbs-down hold), then retry. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
+- **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
+
 ## North Star Mandate
 
 **Target: Earn $100/day after-tax profit.**

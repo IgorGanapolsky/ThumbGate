@@ -933,8 +933,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // telemetry forwarder (folded into scripts/telemetry-analytics.js). Measured 11,362,747.
   // 11.37 -> 11.38 MB (2026-12-01): SendPulse list sync (scripts/mailer/sendpulse-sync.js) and the
   // 6.9 KB footer logo (public/assets/partners/sendpulse-logo.svg) so packaged installs serve it too.
-  manifest.unpackedSize <= 11_380_000,
-  `npm package should stay <= 11.38 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.38 -> 11.39 MB (2026-12-01): `thumbgate unblock` (scripts/unblock.js, ~6 KB) and the owner-override wiring
+  // in scripts/gates-engine.js. Measured 11,381,416.
+  manifest.unpackedSize <= 11_390_000,
+  `npm package should stay <= 11.39 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

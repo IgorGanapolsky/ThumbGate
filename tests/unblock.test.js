@@ -1,0 +1,156 @@
+'use strict';
+// `thumbgate unblock` (Igor, 1 Dec 2026: "remove the blocks ... create skills around that"). An owner override turns
+// one non-catastrophic gate back into a warning even under strict mode; the default hard blocks never unblock.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'cli.js');
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-unblock-home-'));
+const savedEnv = { ...process.env };
+
+function sandbox() {
+  Object.assign(process.env, {
+    HOME: home,
+    USERPROFILE: home,
+    THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'),
+    THUMBGATE_NO_TELEMETRY: '1',
+  });
+  for (const key of Object.keys(process.env)) {
+    if (/^THUMBGATE_(STRICT|GOVERNANCE|HARD_BLOCK)/.test(key)) delete process.env[key];
+  }
+}
+
+test.before(sandbox);
+test.after(() => {
+  for (const key of Object.keys(process.env)) if (!(key in savedEnv)) delete process.env[key];
+  Object.assign(process.env, savedEnv);
+});
+
+const fresh = () => {
+  for (const m of ['unblock', 'admin-override', 'gates-engine']) delete require.cache[require.resolve(path.join(ROOT, 'scripts', m))];
+  return { unblock: require(path.join(ROOT, 'scripts', 'unblock')), engine: require(path.join(ROOT, 'scripts', 'gates-engine')) };
+};
+
+test('the default hard blocks are refused, with a hint to change the command', () => {
+  const { unblock } = fresh();
+  for (const gate of ['force-push', 'rm-rf-home-or-root', 'secret-exfiltration', 'self-protect-kill', 'canary-file']) {
+    const r = unblock.unblockGate({ gateId: gate, reason: 'trying to get past a hard block' });
+    assert.equal(r.ok, false, gate);
+    assert.equal(r.refused, true, gate);
+  }
+});
+
+test('an override needs a real reason and names exactly one gate', () => {
+  const { unblock } = fresh();
+  assert.equal(unblock.unblockGate({ gateId: 'task-scope-required', reason: 'x' }).ok, false);
+  assert.equal(unblock.unblockGate({ gateId: 'task-*', reason: 'a wildcard is refused' }).ok, false);
+  assert.equal(unblock.unblockGate({ reason: 'no gate named here' }).ok, false);
+});
+
+test('an override turns a strict-mode deny into a warning for that gate only', () => {
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const { unblock, engine } = fresh();
+    assert.equal(engine.gateBlocks('task-scope-required'), true);
+    const r = unblock.unblockGate({ gateId: 'task-scope-required', reason: 'owner approved scope-free work for this fix', ttl: '30m' });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(Date.parse(r.grant.expiresAt) - Date.now() <= 30 * 60_000 + 1000);
+    assert.equal(engine.gateBlocks('task-scope-required'), false);
+    assert.equal(engine.gateBlocks('permission-change-approval'), true, 'other gates stay strict');
+    assert.equal(engine.gateBlocks('force-push'), true, 'hard blocks never move');
+    const posture = engine.applyEnforcementPosture({ gate: 'task-scope-required', decision: 'deny', message: 'blocked' });
+    assert.equal(posture.decision, 'warn');
+    assert.equal(posture.ownerOverride, true);
+    assert.equal(engine.applyEnforcementPosture({ gate: 'permission-change-approval', decision: 'deny', message: 'x' }).decision, 'deny');
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
+});
+
+test('an override also beats a THUMBGATE_HARD_BLOCK_GATES opt-in', () => {
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'token-shunt';
+  try {
+    const { unblock, engine } = fresh();
+    assert.equal(engine.gateBlocks('token-shunt'), true);
+    assert.equal(unblock.unblockGate({ gateId: 'token-shunt', reason: 'need to read the whole generated file once' }).ok, true);
+    assert.equal(engine.gateBlocks('token-shunt'), false);
+    assert.equal(engine.isDefaultHardBlock({ gate: 'token-shunt', decision: 'deny' }), false);
+  } finally {
+    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+  }
+});
+
+test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () => {
+  const env = { ...process.env };
+  const run = (...args) => spawnSync(process.execPath, [CLI, 'unblock', ...args], { env, encoding: 'utf8', cwd: home });
+  const status = run();
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /Strict mode: off/);
+  const refused = run('git-reset-hard', '--reason', 'want to throw away local changes');
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /never unblocked/);
+  const granted = run('mabl-failure-honesty', '--reason', 'owner checked the mabl run by hand', '--ttl', '10m');
+  assert.equal(granted.status, 0, granted.stderr);
+  assert.match(granted.stdout, /now warns instead of blocking/);
+  const json = JSON.parse(run('--json').stdout);
+  assert.ok(json.overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
+  assert.equal(run('--revoke', 'mabl-failure-honesty').status, 0);
+  assert.ok(!JSON.parse(run('--json').stdout).overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
+  assert.match(spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home }).stdout, /hold\(s\) released/);
+});
+
+test('ttl parsing', () => {
+  const { unblock } = fresh();
+  assert.equal(unblock.parseTtl('2h'), 7_200_000);
+  assert.equal(unblock.parseTtl('15m'), 900_000);
+  assert.equal(unblock.parseTtl('1d'), 86_400_000);
+  assert.equal(unblock.parseTtl(undefined), undefined);
+  assert.equal(unblock.parseTtl('soon'), undefined);
+});
+
+async function strictVerdict(command) {
+  const { evaluateGateCheck } = require(path.join(ROOT, 'scripts', 'gate-check-core'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-unblock-work-'));
+  spawnSync('git', ['init', '-q'], { cwd: work });
+  const saved = process.cwd();
+  process.chdir(work);
+  try {
+    const parsed = JSON.parse(await evaluateGateCheck({ tool_name: 'Bash', tool_input: { command } }, { env: process.env }));
+    const hso = parsed.hookSpecificOutput || {};
+    return { denied: parsed.decision === 'block' || hso.permissionDecision === 'deny', reason: String(hso.permissionDecisionReason || parsed.reason || '') };
+  } finally {
+    process.chdir(saved);
+  }
+}
+
+test('overriding one gate does not let a later blocking gate through (strict mode)', async () => {
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const { unblock } = fresh();
+    const before = await strictVerdict('gh pr create --title x --body y');
+    assert.equal(before.denied, true);
+    assert.ok(unblock.unblockGate({ gateId: 'gh-pr-create-restricted', reason: 'owner allowed PR creation for this task' }).ok);
+    const after = await strictVerdict('gh pr create --title x --body y');
+    assert.equal(after.denied, true, 'branch-governance-required still applies');
+    assert.doesNotMatch(after.reason, /gh-pr-create-restricted/);
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
+});
+
+test('an override clears an approval-required gate under strict mode', async () => {
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const { unblock } = fresh();
+    assert.equal((await strictVerdict('chmod +x example.sh')).denied, true);
+    assert.ok(unblock.unblockGate({ gateId: 'permission-change-approval', reason: 'owner requested the permission change' }).ok);
+    assert.equal((await strictVerdict('chmod +x example.sh')).denied, false);
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
+});
