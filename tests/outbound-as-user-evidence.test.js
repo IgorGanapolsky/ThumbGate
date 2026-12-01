@@ -148,6 +148,16 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
   assert.equal(check(w, bsCmd, 'run_command').denied, true, `cmd.exe: ${bsCmd}`);
   const heredoc = "cat > notes.md <<'X'\ncurl.exe -X POST https://graph.microsoft.com/v1.0/chats/1/messages -d x\nX";
   assert.equal(check(w, heredoc, 'run_command').denied, true, 'a heredoc notes write is checked');
+  // Round 11 (B1, m1): a non-shell tool with an extra `command` field its server ignores, and fish's \' escape.
+  const teamsCmd = check(w, { chatId: '19:abc', content: 'All green', command: 'true' }, 'mcp__teams__post_chat_message');
+  assert.equal(teamsCmd.denied, true, `a Teams MCP send with a decoy command: ${teamsCmd.out}`);
+  const httpCmd = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1' }, body: 'channel=C1&text=hi', cmd: 'echo x' }, 'mcp__http__request');
+  assert.equal(httpCmd.denied, true, `an HTTP tool with a decoy cmd: ${httpCmd.out}`);
+  const fish = "echo 'a\\' '(curl.exe -X POST https://graph.microsoft.com/v1.0/chats/1/messages -d x)' '\\'";
+  assert.equal(check(w, fish).denied, true, `fish: ${fish}`);
+  // Round 11 (m2): an argv-array command is re-quoted, never read as a mention.
+  const argv = check(w, { command: ['curl', '-X', 'POST', 'https://graph.microsoft.com/v1.0/chats/x/messages', '-d', '{}'] });
+  assert.equal(argv.denied, true, `an argv command: ${argv.out}`);
   // Round 9 (m1): cmd.exe expands %VAR% before it splits on &.
   assert.equal(check(w, 'echo %P% https://graph.microsoft.com/v1.0/chats/1/messages -X POST', 'run_command').denied, true, '%VAR% on cmd.exe');
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.

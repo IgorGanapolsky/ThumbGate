@@ -3272,10 +3272,12 @@ const QUOTED_CHAIN_CHARS = new Set([';', '&', '|', '<', '>', '^', '%']);
 /**
  * True when a shell that quotes differently from bash could read a chained command into this text: any character
  * outside printable ASCII (PowerShell's curly quotes), or a chain or expansion character inside a bash-quoted span.
- * Checked before every other shortcut, the notes-only write included (adversarial round 9).
+ * Checked first, before every other step (adversarial rounds 8 to 10).
  */
 function hasForeignShellHazard(text) {
   if (/[^\x20-\x7e\t\r\n]/.test(text)) return true;
+  // fish reads \' as an escaped quote even inside single quotes, so any backslash counts as running (round 11, M1).
+  if (text.includes('\\')) return true;
   let quote = null;
   for (const ch of text) {
     if (quote && QUOTED_CHAIN_CHARS.has(ch)) return true;
@@ -3584,11 +3586,13 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     // A later pass judges a flattened command and keeps the real one in originalCommand; trust it only if they agree.
     const raw = toolInput.originalCommand;
     const written = raw && canonicalizeCommandForGates(raw) === toolInput.command ? raw : toolInput.command;
-    if (isNotesOnlyWrite(written)) return { matched: false };
+    // Only a shell call writes notes; any other tool could carry a `command` field its server ignores (round 11, m1).
+    if (toolName === 'Bash' && isNotesOnlyWrite(written)) return { matched: false };
   }
   // A command that only mentions a chat endpoint (grep, a commit message) sends nothing.
-  // originalCommand is trusted only when it agrees with the command being judged (round 3 review, M1).
-  if (gate.id === 'outbound-message-as-user' && toolInput.command && !chatEndpointInRunningSegment(
+  // originalCommand is trusted only when it agrees with the command being judged (round 3 review, M1). Shell calls
+  // only: an MCP or HTTP tool can carry an extra `command` field its server ignores (round 11, B1).
+  if (gate.id === 'outbound-message-as-user' && toolName === 'Bash' && toolInput.command && !chatEndpointInRunningSegment(
     toolInput.originalCommand && canonicalizeCommandForGates(toolInput.originalCommand) === toolInput.command ? toolInput.originalCommand : toolInput.command,
   )) {
     return { matched: false };
