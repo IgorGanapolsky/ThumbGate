@@ -198,3 +198,20 @@ test('ship-gate workflow reads policy from main and merges only the tested commi
   assert.match(wf, /needs\.test\.result == 'failure'/, 'red tests must label needs-fix right away');
   assert.match(sweeper, /prs="\$\(gh pr list [^\n]*--limit 1000/, 'steward re-dispatch must list every routine PR and fail loudly');
 });
+
+test('trusted outside contributor fork PRs auto-merge under every other rule; other forks still need Igor', () => {
+  const joey = { author: 'jnrahme', headRef: 'docs/fix-links', base: 'main', isDraft: false, labels: [], isCrossRepository: true };
+  const ok = evaluatePr(joey, [file('docs/a.md')], policy);
+  assert.equal(ok.verdict, 'auto', ok.reasons.join('; '));
+
+  const sensitive = evaluatePr(joey, [file('.github/workflows/ci.yml')], policy);
+  assert.equal(sensitive.verdict, 'human');
+  assert.match(sensitive.reasons.join(' '), /Igor reviews/);
+
+  const secret = evaluatePr(joey, [file('scripts/x.js', { patch: '@@ -1,0 +10,1 @@\n+const k = "AKIA' + 'ABCDEFGHIJKLMNOP";' }), file('tests/x.test.js')], policy);
+  assert.notEqual(secret.verdict, 'auto');
+
+  const stranger = evaluatePr({ ...joey, author: 'someone' }, [file('docs/a.md')], policy);
+  assert.equal(stranger.verdict, 'human');
+  assert.match(stranger.reasons.join(' '), /fork/);
+});

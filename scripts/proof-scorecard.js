@@ -321,6 +321,14 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
   const matchable = lessons.filter((l) => l.matchable);
   const repeated = matchable.filter((l) => l.repeated);
   const pct = matchable.length ? Math.round((repeated.length / matchable.length) * 1000) / 10 : null;
+  // A raw repeat rate can look good only because nobody tried the mistake again. Zeng, Assis & Wang
+  // ("Evaluating and Improving LLM Self-Modeling", EMNLP 2026, Sec. 2.2) score against a dummy predictor
+  // for the same reason. Here the dummy is "no ThumbGate": every stopped attempt would have been a repeat.
+  // preventionSkill = share of the lessons that came back (or would have) where ThumbGate stopped every try;
+  // null when no lesson was tried again, so a low repeat rate with no attempts is not read as prevention.
+  const attempted = matchable.filter((l) => l.repeated || l.prevented > 0);
+  const baselinePct = matchable.length ? Math.round((attempted.length / matchable.length) * 1000) / 10 : null;
+  const preventionSkill = attempted.length ? Math.round(((attempted.length - repeated.length) / attempted.length) * 100) / 100 : null;
   return {
     lessons: lessons.length,
     unobserved,
@@ -329,6 +337,9 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
     repeated: repeated.length,
     preventedAttempts: lessons.reduce((n, l) => n + l.prevented, 0),
     repeatPct: pct,
+    attempted: attempted.length,
+    baselinePct,
+    preventionSkill,
     repeats: repeated.slice(-10).map((l) => ({ id: l.id, key: l.key, tags: l.tags, evidence: l.evidence })),
   };
 }
@@ -583,11 +594,17 @@ const BARS = [
   { n: 9, key: 'warnNoise', points: 5, bar: 'Under 10 warnings per session' },
 ];
 
+/** Bar 1 against its no-ThumbGate baseline (see computeRepeatRate). */
+function baselineReading(m) {
+  if (!m.attempted) return 'no lesson was tried again, so the rate shows no prevention yet';
+  return `without the stops ${m.baselinePct}% would have come back; ThumbGate stopped every try on ${m.attempted - m.repeated} of ${m.attempted} (skill ${m.preventionSkill})`;
+}
+
 function judge(key, m) {
   switch (key) {
     case 'repeatRate':
       if (m.matchable === 0) return { met: false, measured: false, reading: `No matchable thumbs-down (${m.lessons} total, ${m.unmatchable} without a command or specific tag)` };
-      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}` };
+      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}; ${baselineReading(m)}` };
     case 'lessonChecks':
       if (!m.thumbsDown) return { met: false, measured: false, reading: 'No thumbs-down yet' };
       return { met: m.enforced === m.thumbsDown && m.within24h === m.thumbsDown, measured: true, reading: `${m.enforced}/${m.thumbsDown} have a check (${m.enforcedPct}%), ${m.within24h} within 24 h, ${m.withCommand} had a recorded command` };
@@ -664,6 +681,8 @@ function headline(card) {
     at: card.generatedAt,
     score: card.score,
     repeatPct: m.repeatRate.repeatPct,
+    repeatBaselinePct: m.repeatRate.baselinePct,
+    preventionSkill: m.repeatRate.preventionSkill,
     approval30Pct: m.approval.last30Pct,
     falseBlockPct: m.falseBlocks.overriddenPct,
     hookP95Ms: m.hookTime.p95,
