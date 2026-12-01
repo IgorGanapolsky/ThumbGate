@@ -1359,7 +1359,10 @@ async function callToolInner(name, args) {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
       let allProjects = null;
       try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
-      return toTextResult({ ...analyzeFeedback(undefined, { humanOnly: true }), allProjects });
+      // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
+      const { applyHumanCounts } = require('../../scripts/statusline-human-counts');
+      const cwd = resolveWorkspaceCwd(args.cwd);
+      return toTextResult({ ...applyHumanCounts(analyzeFeedback(undefined, { humanOnly: true }), cwd ? { cwd } : {}), allProjects });
     }
     case 'gold_gate_check': {
       const cudaGateBatch = require(path.join(__dirname, '..', '..', 'scripts', 'cuda-gate-batch'));
