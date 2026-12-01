@@ -14,3 +14,7 @@ These refuse a call by default and `npx thumbgate unblock` refuses to override t
 
 Everything else warns by default. It only blocks under `THUMBGATE_STRICT_ENFORCEMENT=1` or when listed in
 `THUMBGATE_HARD_BLOCK_GATES`, and that is what an override undoes.
+
+## Money, outbound-send and other never-demoted floors
+
+`financial-control`, `outbound-email-send`, `outbound-off-brand-vertical-block`, `oneshot-control`, `oneshot-goal-done`, `mabl-failure-honesty` and the rest of the engine's never-demoted floors (`isNeverUnblockable` in `scripts/gates-engine.js`) are refused by `thumbgate unblock` too, and an override written straight to the store does not demote them. A spend or an outbound send needs the person's own approval for that exact action, never an agent's override.
