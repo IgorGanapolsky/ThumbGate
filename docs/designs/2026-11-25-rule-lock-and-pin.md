@@ -82,3 +82,12 @@ scripts/audit-trail.js (the mismatch row), config/gates/default.json (protected 
 | Opt-out | no lock file | behaviour identical to today |
 
 Check for each row: a node:test case that builds a temp config, runs `loadGatesConfig` and asserts the result and audit rows.
+
+## Amendment (2026-12-01, after the retroactive Goldfish review)
+
+The [review](2026-11-25-rule-lock-and-pin.review.md) found one blocker and three majors. Changes to the design (still not built):
+
+- **REQ-02 replaced (blocker).** The fingerprint covers every field that affects matching, not just `pattern`, `action` and `severity`. It is the SHA-256 of each whole gate object, serialized as canonical JSON (keys sorted, no whitespace), so `unless`, `when`, `toolNames`, `adminOverride`, `executable_hash`, `protectedGlobs`, `scopeMode` and any field added later are all covered. Whitespace and key order still do not change it. This also matches step 1, which hashes the whole gate list. New test row: adding an `unless` to a gate, or narrowing its `toolNames`, is flagged.
+- **Telling a person apart.** `thumbgate rules lock` requires an interactive terminal (stdin and stdout are TTYs) and a typed confirmation of the changed gate ids, and it refuses when it runs under a known agent harness (for example `CLAUDECODE`, `CODEX_*` or `CURSOR_*` in the environment). This raises the bar; it is not proof, and the risk table says so.
+- **Writing tools.** `enforce` denies writes to locked rule files from every tool that writes a path: Bash, Write, Edit, MultiEdit, NotebookEdit, and any MCP tool whose input names a locked path. Other harnesses' shell tools are mapped through the existing tool-name table; an unmapped writer is a known gap listed in Risks.
+- **Auto-promotion.** Only ThumbGate's own promotion step may refresh the lock for the auto-promoted file, and each refresh is written to an audit log the owner board shows. A refresh that changes a gate outside the auto-promoted file is refused.

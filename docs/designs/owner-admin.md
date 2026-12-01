@@ -91,3 +91,12 @@ Throughput checkpoint: blocking steps are spec and fresh EGM review; the builder
 Implementation repair round 1 is verified by 23 focused tests and 277 combined owner/billing/API/telemetry tests on Node 20. The isolated release branch now includes draft PR 5066 head `cfd7d1b453878d788de6cfd0325282f3c1dcdd3f` through a GitButler rebase. Conflicts preserve both suites and route boundaries. Integrated owner/core tests pass 47/47 and broader owner/core/API/billing/telemetry/merchant regressions pass 315/315 on Node 20.20.2. Independent integration review, required delivery checks and production verification remain pending.
 
 Dependency advancement: the latest tenant dispatcher refinement at `cfd7d1b453878d788de6cfd0325282f3c1dcdd3f` is applied as a new unpublished commit above the published owner commit `ac62f44e`; published history is preserved. The upstream dispatcher clears inherited scope at external request entry and uses an explicit trusted continuation for scoped passes. Owner dependency injection and the early owner gate remain intact. Relevant integrated regressions pass 316/316 on Node 20.20.2. The coordinator stopped coverage at its 300-second limit with no final percentage; coverage completion is not claimed.
+
+## Amendment (2026-12-01, after the retroactive Goldfish review)
+
+The [review](owner-admin.review.md) found three drifts. Decisions, so the doc matches the code:
+
+- **Revenue.** The admin does sum completed Checkout Sessions itself, for speed: the shared billing summary reads about 97 MB of ledgers and cannot run inside a request. To keep the original rule's intent (billing owns classification), the board labels that number "One-time checkout revenue" and shows renewals separately, and it never calls either figure reconciled revenue. The shared summary's classified totals stay the reference and are shown beside it, marked partial when reconciliation is incomplete. See [the money board design](2026-11-19-admin-board-gate-and-money-board.md).
+- **Access contract.** Superseded by the money board design: a signed-out visitor gets a 302 to sign-in, and a signed-in non-owner gets a 403. The "404 for everyone" rule above no longer applies.
+- **Caches.** The money block keeps its last good result for up to five minutes when Stripe fails, and says so on the board ("stale since ..."). There is still no general response cache.
+- **Outbound alerts.** The admin sends owner alerts to the owner's own webhook or email every 15 minutes. That is the only outbound send; anything more needs its own design.

@@ -940,7 +940,7 @@
             ['Channel', (r) => r.channel],
             ['Checkout starts, 30 days', (r) => (r.checkoutStarts30d === null ? 'Not read' : r.checkoutStarts30d)],
             ['Paying customers, 1 year', (r) => (r.paidCustomers === null ? 'Not read' : r.paidCustomers)],
-            ['Revenue, 30 days', (r) => (r.revenue30d === null ? 'Not read' : mrrWords(r.revenue30d))],
+            ['Checkout revenue, 30 days', (r) => (r.revenue30d === null ? 'Not read' : mrrWords(r.revenue30d))],
           ],
           channels,
         );
