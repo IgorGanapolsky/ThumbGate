@@ -251,6 +251,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
  */
 function gatesFromChecks(feedbackDir) {
   const gates = [];
+  const wide = [];
   for (const c of loadChecks(feedbackDir).checks) {
     if (!c || typeof c.pattern !== 'string' || !c.id) continue;
     const base = {
@@ -262,10 +263,12 @@ function gatesFromChecks(feedbackDir) {
     };
     gates.push({ ...base, id: c.id, pattern: c.pattern, action: c.status === 'enabled' ? 'block' : 'warn', proven: c.status === 'enabled' });
     if (typeof c.warnPattern === 'string' && c.warnPattern !== c.pattern) {
-      gates.push({ ...base, id: `${c.id}-wide`, pattern: c.warnPattern, action: 'warn', proven: false });
+      wide.push({ ...base, id: `${c.id}-wide`, pattern: c.warnPattern, action: 'warn', proven: false });
     }
   }
-  return gates;
+  // Companion warnings go last: gates-engine caps lesson gates on the free tier, and a companion must never
+  // take the slot of another lesson's own check.
+  return gates.concat(wide);
 }
 
 module.exports = {

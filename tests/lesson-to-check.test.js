@@ -115,10 +115,15 @@ test('runLessonToCheck narrows a noisy draft, enables it, and keeps the wide dra
 test('a revised check blocks the narrow pattern and still warns on the wide draft', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ltc-wide-'));
   try {
-    ltc.saveChecks(dir, { version: 1, checks: [{ id: 'lesson-x', feedbackId: 'fb', pattern: 'narrow', warnPattern: 'wide', status: 'enabled' }] });
+    ltc.saveChecks(dir, { version: 1, checks: [
+      { id: 'lesson-x', feedbackId: 'fb', pattern: 'narrow', warnPattern: 'wide', status: 'enabled' },
+      { id: 'lesson-y', feedbackId: 'fb2', pattern: 'other', status: 'enabled' },
+    ] });
     const gates = ltc.gatesFromChecks(dir);
+    // The companion warning comes last so a free-tier cap never drops another lesson's check for it.
     assert.deepEqual(gates.map((g) => [g.id, g.pattern, g.action, g.proven]), [
       ['lesson-x', 'narrow', 'block', true],
+      ['lesson-y', 'other', 'block', true],
       ['lesson-x-wide', 'wide', 'warn', false],
     ]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
