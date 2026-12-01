@@ -221,7 +221,6 @@ function runSelfImprovement(options = {}) {
   let lessonChecks = null;
   if (env.THUMBGATE_PROOF_LOOP !== '0') {
     lessonChecks = safe(() => require('./lesson-to-check').runLessonToCheck({ env }), null);
-    safe(() => require('./golden-examples').runGoldenEval({ env }), null);
     safe(() => {
       const scorecard = require('./proof-scorecard');
       scorecard.recordHistory(scorecard.buildScorecard({ env }), env);
