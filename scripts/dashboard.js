@@ -249,8 +249,11 @@ function normalizeDashboardFeedback(entries) {
 }
 
 function selectDashboardFeedback(entries, humanOnly) {
+  // A person's thumbs only: rows guessed from prompt history (auto-capture-fallback) are stored as human but were
+  // never typed as a thumb, so they stay out of the approval rate.
+  const { isCountedHumanFeedback } = require('./human-feedback');
   return humanOnly
-    ? entries.filter((entry) => entry.reviewOrigin === 'human' && ['positive', 'negative'].includes(entry.signal))
+    ? entries.filter((entry) => entry.reviewOrigin === 'human' && ['positive', 'negative'].includes(entry.signal) && isCountedHumanFeedback(entry))
     : entries;
 }
 

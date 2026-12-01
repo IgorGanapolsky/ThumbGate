@@ -209,6 +209,20 @@
       ]
     },
     {
+      "id": "outbound-message-as-user",
+      "layer": "Execution",
+      "pattern": "^(?=[\\s\\S]*(?:-X\\s*['\"]?POST|--request\\s+['\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|\\s-d\\s|\\s-F\\s|\\.post\\s*\\(|['\"]POST['\"]|\\bPOST\\b))[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\"']*/(?:chats|channels)/[^\\s\"']*/(?:messages|replies)\\b|slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|update|meMessage)\\b(?=[\\s\\S]*(?:xoxp-|\\$\\{?SLACK_USER_TOKEN|as_user['\"]?\\s*[:=]\\s*['\"]?true)))",
+      "action": "block",
+      "unless": "outbound_send_evidence",
+      "unlessEvidenceFile": true,
+      "message": "This posts a chat message as a person (their Teams or Slack user account). It is refused until the claims in it have proof: write the proof to a file, satisfy `outbound_send_evidence` with that file as evidence (the satisfy_gate tool, or `node scripts/gate-satisfy.js --gate outbound_send_evidence --evidence <file>`), then send. A bare satisfy with no file does not count, and `thumbgate unblock` cannot lift this gate.",
+      "severity": "critical",
+      "compliance": [
+        "SOC2-CC6.1",
+        "CWE-285"
+      ]
+    },
+    {
       "id": "outbound-chat-send",
       "layer": "Execution",
       "pattern": "(?:^(?=[\\s\\S]*(?:-X\\s*['\\\"]?POST|--request\\s+['\\\"]?POST|--data(?:-raw|-binary|-urlencode)?\\b|--json\\b|\\s-d\\s|\\s-F\\s|\\.post\\s*\\(|['\\\"]POST['\\\"]|\\bPOST\\b))[\\s\\S]*(?:graph\\.microsoft\\.com/[^\\s\\\"']*/(?:chats|channels)/[^\\s\\\"']*/(?:messages|replies)\\b|\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|slack\\.com/api/chat\\.(?:postMessage|scheduleMessage|postEphemeral)\\b|discord(?:app)?\\.com/api/webhooks/|api\\.telegram\\.org/bot[^\\s\\\"'/]*/send(?:Message|Document|Photo)\\b)|(?:\\.webhook\\.office\\.com/|hooks\\.slack\\.com/(?:services|workflows)/|discord(?:app)?\\.com/api/webhooks/))",

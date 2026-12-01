@@ -512,6 +512,7 @@ function normalizeAnalysisShape(analysis = {}) {
     sessionCount: Number.isFinite(analysis.sessionCount) ? analysis.sessionCount : 0,
     rawTotal: analysis.rawTotal ?? total,
     excludedTotal: analysis.excludedTotal ?? 0,
+    guessedThumbs: analysis.guessedThumbs ?? 0,
   };
 }
 
@@ -2578,11 +2579,14 @@ function analyzeFeedback(logPath, options = {}) {
     });
   if (options.projectKey != null && !Array.isArray(options.entries)) entries = require('./project-catalog').readProjectRows(feedbackDir, 'feedback-log.jsonl', options);
   const rawTotal = entries.length;
+  let guessedThumbs = 0;
   if (options.humanOnly) {
-    // strictHuman (status line) also drops entries scraped from prompt text.
-    entries = options.strictHuman
-      ? entries.filter((entry) => require('./human-feedback').isCountedHumanFeedback(entry))
-      : entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human');
+    // A person's thumbs only: rows guessed from prompt history (claude-history-sync / auto-capture-fallback) are
+    // stored as reviewOrigin "human" but were never typed as a thumb, so they are left out unless strictHuman: false.
+    const { isCountedHumanFeedback } = require('./human-feedback');
+    const human = entries.filter((entry) => normalizeReviewOrigin(entry.reviewOrigin) === 'human');
+    entries = options.strictHuman === false ? human : human.filter((entry) => isCountedHumanFeedback(entry));
+    guessedThumbs = human.length - entries.length;
   }
   const fallback = getSQLiteFallback(useSQLite, entries);
   if (fallback) return fallback;
@@ -2645,6 +2649,8 @@ function analyzeFeedback(logPath, options = {}) {
     actionableRemediations: recs.remediations,
     rawTotal,
     excludedTotal: rawTotal - entries.length,
+    // Rows guessed from prompt history, stored as human but never typed as a thumb: shown apart, never in the rates.
+    guessedThumbs,
   });
 }
 

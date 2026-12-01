@@ -50,3 +50,31 @@ test('readInjections reads the injection log file and the number follows from it
     assert.ok(env.THUMBGATE_FEEDBACK_DIR);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// 1 Dec 2026: the self-review said "repeat misses 0 per 100" the day the agent lied to the same person twice. Neither
+// thumbs-down carried a specific tag, and the second one was recorded by the agent (store-mistake), not typed.
+test('a later thumbs-down about the same thing counts as a repeat by the lesson words, without a shared tag', () => {
+  const injections = [{ at: T0, sessionId: 's', lessonId: 'mem_h', tags: [], terms: ['claim', 'evidence', 'jason', 'shipped', 'verify'] }];
+  const downs = [{ at: T0 + 60000, tags: [], text: 'Told Jason the fix was shipped with no evidence; never claim shipped without proof' }];
+  assert.deepEqual(computeLessonEffect(injections, downs), { injections: 1, repeatMisses: 1, repeatMissesPer100: 100 });
+  const unrelated = [{ at: T0 + 60000, tags: [], text: 'The Teams reply had no mention of Steve' }];
+  assert.equal(computeLessonEffect(injections, unrelated).repeatMisses, 0, 'two or fewer shared words is not the same mistake');
+});
+
+test('the status-line counter reads the agent-recorded mistake as a repeat, but never counts it as a thumb', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-effect-rec-')));
+  try {
+    const project = path.join(home, 'proj');
+    const store = path.join(project, '.thumbgate');
+    fs.mkdirSync(store, { recursive: true });
+    fs.writeFileSync(path.join(store, 'lesson-injections.jsonl'), `${JSON.stringify({ injectedAt: new Date(T0).toISOString(), sessionId: 'a', lessonId: 'mem_h', tags: [], terms: ['claim', 'evidence', 'jason', 'shipped'] })}\n`);
+    fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify({
+      id: 'm1', signal: 'negative', reviewOrigin: 'automated', actionType: 'store-mistake', projectKey: 'unassigned',
+      context: 'Told Jason it was shipped again with no evidence for the claim', timestamp: new Date(T0 + 3600000).toISOString(),
+    })}\n`);
+    const { computeHumanCounts } = require('../scripts/statusline-human-counts');
+    const counts = computeHumanCounts({ cwd: project, projectDir: project, env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_PROJECT_DIR: project } });
+    assert.equal(counts.down, 0, 'an agent record is not the person\'s thumb');
+    assert.equal(counts.lessonEffect.repeatMisses, 1);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

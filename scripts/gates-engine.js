@@ -248,6 +248,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
   // separately authenticated admin override bound to the exact action digest
   // authorizes one retry (AGENT-259 / District Cyber 2026-08-04).
   'outbound-email-send',
+  // A chat message posted as a person (their Teams/Slack user token) is outbound in their name: no evidence file, no send.
+  'outbound-message-as-user',
   'outbound-off-brand-vertical-block',
   'swarm-claim-exit-3-write-after-loss',
   'teams-single-reply-per-message',
@@ -274,6 +276,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // until its false-fire rate is measured (law 12).
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
+  // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
+  'outbound-message-as-user',
   'force-push',
   'git-reset-hard',
   'git-clean-force',
@@ -394,6 +398,8 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
   'oneshot-goal-done',
   // A denied autonomous email send is the same class as force-push.
   'outbound-email-send',
+  // A chat message posted as a person (their Teams/Slack user token) is outbound in their name: no evidence file, no send.
+  'outbound-message-as-user',
   'outbound-off-brand-vertical-block',
   'swarm-claim-exit-3-write-after-loss',
   'teams-single-reply-per-message',
@@ -1245,6 +1251,26 @@ function isConditionSatisfied(conditionId, options = {}) {
   if (!entry) return false;
   const age = Date.now() - entry.timestamp;
   return age < TTL_MS;
+}
+
+// A gate with `unlessEvidenceFile` lets the call through only when its condition was satisfied with --evidence naming
+// a file that still exists (the claim gate's proof). A bare satisfy with no file is not proof (critique item 1, 1 Dec 2026).
+function gateUnlessSatisfied(gate, options = {}) {
+  if (!gate || !gate.unless || !isConditionSatisfied(gate.unless, options)) return false;
+  if (gate.unlessEvidenceFile !== true) return true;
+  const opts = gateExecution({}, options);
+  const state = loadState(opts);
+  const projectKey = opts.projectKey || 'unassigned';
+  const entry = state.satisfiedByProject?.[projectKey]?.[gate.unless] || (projectKey === 'unassigned' ? state[gate.unless] : null);
+  const file = String(entry?.evidence || '').trim();
+  if (!file) return false;
+  try {
+    const resolved = path.resolve(opts.cwd || process.cwd(), file);
+    const stat = fs.statSync(resolved);
+    return stat.isFile() && stat.size > 0;
+  } catch {
+    return false;
+  }
 }
 
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
@@ -2746,7 +2772,7 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
     const matchDetails = matchGate(gate, toolName, toolInput, options);
     if (!matchDetails.matched) continue;
     if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
-    if (gate.unless && isConditionSatisfied(gate.unless, options)) continue;
+    if (gate.unless && gateUnlessSatisfied(gate, options)) continue;
 
     return {
       decision: 'deny',
@@ -4642,7 +4668,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     // Check unless condition
-    if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
+    if (gate.unless && gateUnlessSatisfied(gate, execution)) {
       continue;
     }
 
@@ -4976,7 +5002,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     // Check unless condition
-    if (gate.unless && isConditionSatisfied(gate.unless, execution)) {
+    if (gate.unless && gateUnlessSatisfied(gate, execution)) {
       continue;
     }
 

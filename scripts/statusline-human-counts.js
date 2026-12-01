@@ -27,6 +27,11 @@ function normalizeSignal(entry) {
 // The agent records a thumb within seconds of the message that carried it.
 const CORROBORATION_MS = 90 * 1000;
 
+function downText(row) {
+  const rated = row.ratedTurn && typeof row.ratedTurn === 'object' ? `${row.ratedTurn.request || ''} ${row.ratedTurn.reply || ''}` : '';
+  return [row.context, row.whatWentWrong, row.whatToChange, rated].filter((t) => typeof t === 'string' && t).join(' ');
+}
+
 function rowTime(row) {
   const at = Date.parse(row.timestamp || row.createdAt || '');
   return Number.isFinite(at) ? at : null;
@@ -199,7 +204,11 @@ function collectHumanRows(options = {}) {
     }
     counted.push(row);
   }
-  return { rows: counted, projectKey, projectName, projectDir, excluded, excludedRows, injectionDirs: [...ownDirs] };
+  // The agent's own record of a mistake the person called out (store-mistake) is not a thumb, so it never counts in
+  // the bar; but it is evidence that the same mistake came back, so the repeat-miss metric reads it too.
+  const recordedMistakes = mineRows.map(({ row }) => row)
+    .filter((row) => normalizeSignal(row) === 'down' && row.actionType === 'store-mistake' && !counted.includes(row));
+  return { rows: counted, recordedMistakes, projectKey, projectName, projectDir, excluded, excludedRows, injectionDirs: [...ownDirs] };
 }
 
 // Every person-given thumb on this machine, whatever project it was given in: every registered store plus
@@ -244,7 +253,7 @@ function computeAllProjectsCounts(options = {}) {
 }
 
 function computeHumanCounts(options = {}) {
-  const { rows, projectName, projectDir, excluded, injectionDirs } = collectHumanRows(options);
+  const { rows, recordedMistakes = [], projectName, projectDir, excluded, injectionDirs } = collectHumanRows(options);
   const registry = require('./feedback-store-registry');
   for (const dir of injectionDirs) registry.registerStore(dir, options.env || process.env);
   let allProjects = null;
@@ -259,9 +268,15 @@ function computeHumanCounts(options = {}) {
     if (signal === 'down') {
       down += 1;
       const at = rowTime(row);
-      if (at !== null) downs.push({ at, tags: row.tags });
+      if (at !== null) downs.push({ at, tags: row.tags, text: downText(row) });
       if (at !== null && (!latestDown || at > latestDown.at)) latestDown = { at, row };
     }
+  }
+  // The agent's record of the same thumb seconds later is that thumb again, not a second repeat.
+  for (const row of recordedMistakes) {
+    const at = rowTime(row);
+    if (at === null || downs.some((d) => Math.abs(d.at - at) <= CORROBORATION_MS)) continue;
+    downs.push({ at, tags: row.tags, text: downText(row) });
   }
   const lessonEffect = computeLessonEffect(readInjections(injectionDirs), downs);
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.
