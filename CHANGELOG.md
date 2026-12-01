@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.59.0
+
+### Minor Changes
+
+- 76e050e: By default ThumbGate now refuses only catastrophic commands: `rm -rf` on home or root, force-push, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `find / -delete`, cloud and cluster wipes, secret exfiltration and secret detection (including a literal database password pasted into a command), and attempts to kill or switch off ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, spend, email sends, the vulnerability scan, the token-shunt whole-file read check, license findings, chat send rules and the vendor-specific rules, now warns and counts its fires (`gate-stats.json`, `byGate[id].warnOnly`) until its false-fire rate is measured. A finding that is demoted no longer stops the later floors from running, so a catastrophic or self-protect finding later in the same command still blocks. `THUMBGATE_HARD_BLOCK_GATES=financial-control,outbound-email-send` turns chosen gates back into blocks, and `THUMBGATE_STRICT_ENFORCEMENT=1` restores every deny. On a 55-call corpus of ordinary work, false denials went from 4 to 0, and 16 of 16 catastrophic commands are denied (before: 15 of 16; `find / -name "*" -delete` got through). The HALO trace optimizer (`scripts/halo-trace-optimizer.js`, its CLI command and npm scripts) was removed.
+  
+  Fixes from Claude's review (1 Dec 2026): the hook-registration guard now compares what a settings edit changes, so changing the model in `.claude/settings.json` (by Edit, Write or a `jq '.model = …'` rewrite) passes, and only a change to `hooks`, `disableAllHooks` or a `THUMBGATE_*` env entry is refused. `interpreter_exfil` now needs inline code that names a secret and calls a non-local host, so `python3 -` work on local files and plain environment reads pass. A thumbs-down hold on inline code now covers that script in any form (`-c`, heredoc, pipe), not every later `python3` run.
+
+### Patch Changes
+
+- ccc33bd: The MCP Registry listing now follows each npm release. The registry had stopped at 1.39.1 because releases created by the npm workflow never triggered the registry publish, and the listing description was over the registry's 100-character limit.
+- 9b579b2: The server.json description is shortened to the MCP Registry's 100-character limit. The registry rejected the publish with a 422, which left its listing on 1.39.1.
+- 7a7b035: New signups (newsletter, SSO and install-email capture) can be added to a SendPulse mailing list that runs the onboarding and upgrade emails. It stays off until SENDPULSE_API_USER_ID, SENDPULSE_API_SECRET and SENDPULSE_ADDRESS_BOOK_ID are set. The landing and pricing footers now credit SendPulse under "Built with".
+
 ## 1.58.6
 
 ### Patch Changes
