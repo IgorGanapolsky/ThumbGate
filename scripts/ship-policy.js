@@ -275,7 +275,7 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
     // Must be a check run from the named workflow: a commit status, or a
     // same-named job in another workflow, fails instead of standing in for it.
     if (check.context && !check.name) fail(name);
-    else if (workflows[name] && check.workflowName && check.workflowName !== workflows[name]) fail(name);
+    else if (workflows[name] && check.workflowName !== workflows[name]) fail(name);
   }
   for (const name of expected) {
     const entry = newest.get(name);

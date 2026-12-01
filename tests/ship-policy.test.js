@@ -162,7 +162,7 @@ test('selectTests: fast guards plus tests matching changed files, capped', () =>
 });
 
 test('summarizeChecks ignores optional and self checks', () => {
-  const dr = { name: 'design-review', status: 'COMPLETED', conclusion: 'SUCCESS' };
+  const dr = { name: 'design-review', workflowName: 'Design review', status: 'COMPLETED', conclusion: 'SUCCESS' };
   assert.equal(summarizeChecks([dr, { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'merge', status: 'IN_PROGRESS' }], policy).state, 'green');
   assert.equal(summarizeChecks([{ name: 'pr-size', status: 'IN_PROGRESS' }], policy).state, 'pending');
   assert.deepEqual(summarizeChecks([{ name: 'GitGuardian Security Checks', status: 'COMPLETED', conclusion: 'FAILURE' }], policy).failing, ['GitGuardian Security Checks']);
@@ -189,6 +189,8 @@ test('summarizeChecks treats an expected check that never reported as pending', 
   // A same-named job in another workflow does not stand in for it.
   const other = summarizeChecks([{ ...ok, workflowName: 'Something else', startedAt: '2026-12-01T21:00:00Z' }], policy);
   assert.equal(other.state, 'red');
+  // A check run with no workflow name (Checks API from any App) does not stand in either.
+  assert.equal(summarizeChecks([{ ...ok, workflowName: '', startedAt: '2026-12-01T21:00:00Z' }], policy).state, 'red');
   // Skipped is not a pass for an expected check.
   assert.equal(summarizeChecks([{ ...ok, conclusion: 'SKIPPED' }], policy).state, 'red');
   // A red run followed by a green re-run of the same workflow is green (newest wins).

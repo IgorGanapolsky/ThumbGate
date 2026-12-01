@@ -25,6 +25,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const DEFAULT_POLICY = path.join(__dirname, '..', 'config', 'design-review-policy.json');
+const POLICY_PATH = 'config/design-review-policy.json';
 const MARKER = '<!-- design-review\n';
 
 /**
@@ -252,7 +253,14 @@ function verifyVendor(files, read, policy) {
   const manifest = read(`${up.path}/MANIFEST.sha256`);
   if (manifest == null) return [`${up.path}/MANIFEST.sha256 is missing.`];
   const problems = [];
-  if (up.manifestSha256 && crypto.createHash('sha256').update(manifest).digest('hex') !== up.manifestSha256) {
+  const manifestHash = crypto.createHash('sha256').update(manifest).digest('hex');
+  // An upstream update changes the pin in the same change; accept the head
+  // policy's pin then (the policy is a zeroThreshold path, so it needs a design).
+  let headPin = null;
+  if (files.some((f) => f.path === POLICY_PATH)) {
+    try { headPin = (JSON.parse(read(POLICY_PATH) || '{}').upstream || {}).manifestSha256 || null; } catch { headPin = null; }
+  }
+  if (up.manifestSha256 && manifestHash !== up.manifestSha256 && manifestHash !== headPin) {
     problems.push(`${up.path}/MANIFEST.sha256 does not match the hash pinned in the policy. Vendored EGM files are not edited here; update them from upstream with a reviewed design.`);
   }
   for (const line of manifest.trim().split('\n')) {

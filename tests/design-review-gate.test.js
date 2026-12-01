@@ -282,6 +282,15 @@ test('a change to the vendored copy must still match the pinned manifest', () =>
   assert.match(require(GATE).verifyVendor(files, tampered, policy).join('\n'), /design_critic\.md differs/);
 });
 
+test('an upstream update passes only when the same change moves the pin in the policy', () => {
+  const real = (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { return null; } };
+  const oldPin = { ...policy, upstream: { ...policy.upstream, manifestSha256: 'a'.repeat(64) } };
+  const vendorOnly = [{ path: 'vendor/elephant-goldfish-model/MANIFEST.sha256', changed: 1 }];
+  assert.match(require(GATE).verifyVendor(vendorOnly, real, oldPin).join('\n'), /does not match the hash pinned/);
+  const withPolicy = [...vendorOnly, { path: 'config/design-review-policy.json', changed: 1 }];
+  assert.deepEqual(require(GATE).verifyVendor(withPolicy, real, oldPin), []);
+});
+
 test('a report without a blocker count, or a stamp naming another EGM commit, fails', () => {
   const hash = docHash(docText());
   const noCount = stampedRepo({ reports: { adversarial: report('adversarial', hash).replace('blockers: 0\n', '') } });
