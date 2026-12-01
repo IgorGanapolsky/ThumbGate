@@ -21,10 +21,10 @@ for (const page of ['public/index.html', 'public/pricing.html']) {
     assert.doesNotMatch(footer, /\/go\/|redirect/i, 'plain links, no tracking redirects');
   });
 
-  test(`${page} footer credits SendPulse with its logo under "Tools we use"`, () => {
+  test(`${page} footer credits SendPulse with its logo under "Built with"`, () => {
     const html = read(page);
     const footer = html.slice(html.indexOf('<footer>'), html.indexOf('</footer>'));
-    assert.match(footer, /<strong>Tools we use<\/strong>/);
+    assert.match(footer, /<strong>Built with<\/strong>/);
     assert.match(footer, /<a href="https:\/\/sendpulse\.com\/\?utm_source=thumbgate[^"]*" rel="noopener"[^>]*><img src="\/assets\/partners\/sendpulse-logo\.svg" alt="SendPulse"/);
     assert.ok(fs.existsSync(path.join(ROOT, 'public/assets/partners/sendpulse-logo.svg')), 'logo file ships with the site');
   });
