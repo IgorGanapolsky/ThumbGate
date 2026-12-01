@@ -35,8 +35,8 @@ function fixture() {
   return { home, project, store };
 }
 
-function run(args, f) {
-  const env = { ...process.env, HOME: f.home, USERPROFILE: f.home, THUMBGATE_PROJECT_DIR: f.project, THUMBGATE_FEEDBACK_DIR: f.store, CLAUDE_PROJECT_DIR: f.project };
+function run(args, f, feedbackDir = f.store) {
+  const env = { ...process.env, HOME: f.home, USERPROFILE: f.home, THUMBGATE_PROJECT_DIR: f.project, THUMBGATE_FEEDBACK_DIR: feedbackDir, CLAUDE_PROJECT_DIR: f.project };
   const out = spawnSync(process.execPath, args, { cwd: f.project, env, encoding: 'utf8' });
   assert.equal(out.status, 0, out.stderr);
   return out.stdout;
@@ -71,5 +71,23 @@ test('a capture with no explicit cwd is keyed to the project whose store it land
     `], f);
     const { a, b } = JSON.parse(out);
     assert.equal(a, b);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('feedback_stats inside a hosted tenant scope reads only the tenant store', () => {
+  const f = fixture();
+  try {
+    const tenantDir = path.join(f.home, 'tenant');
+    fs.mkdirSync(tenantDir, { recursive: true });
+    const out = run(['-e', `
+      const { withDataScope } = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-scope.js'))});
+      const { callTool } = require(${JSON.stringify(path.join(ROOT, 'adapters', 'mcp', 'server-stdio.js'))});
+      withDataScope({ kind: 'tenant', tenantId: 't1', feedbackDir: ${JSON.stringify(tenantDir)} }, () => callTool('feedback_stats', {}))
+        .then((r) => { const text = r.content.map((c) => c.text || '').join(''); process.stdout.write(text.slice(text.indexOf('{'))); })
+        .catch((e) => { console.error(e); process.exit(1); });
+    `], f, tenantDir);
+    const stats = JSON.parse(out);
+    assert.equal(stats.allProjects, null);
+    assert.deepEqual([stats.totalPositive || 0, stats.totalNegative || 0], [0, 0], 'a tenant must not see the project store');
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
