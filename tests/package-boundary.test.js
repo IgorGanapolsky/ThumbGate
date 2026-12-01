@@ -552,9 +552,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` warns when another PreToolUse hook can rewrite an allowed command (+1).
     // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
     // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
-    // 755 -> 756 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) (+1).
-    manifest.fileCount <= 756,
-    `npm package should stay <= 756 files, got ${manifest.fileCount}`
+    // 755 -> 757 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) and public/assets/partners/sendpulse-logo.svg (footer credit on / and /pricing) (+2).
+    manifest.fileCount <= 757,
+    `npm package should stay <= 757 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -931,8 +931,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // quiet sentinel warnings (~12 KB). Measured 11,344,770.
   // 11.36 -> 11.37 MB (2026-11-30): scoped lessons, effect scorecard, telemetry outbox and the legacy-host
   // telemetry forwarder (folded into scripts/telemetry-analytics.js). Measured 11,362,747.
-  manifest.unpackedSize <= 11_370_000,
-  `npm package should stay <= 11.37 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.37 -> 11.38 MB (2026-12-01): SendPulse list sync (scripts/mailer/sendpulse-sync.js) and the
+  // 6.9 KB footer logo (public/assets/partners/sendpulse-logo.svg) so packaged installs serve it too.
+  manifest.unpackedSize <= 11_380_000,
+  `npm package should stay <= 11.38 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

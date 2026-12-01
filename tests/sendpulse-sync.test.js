@@ -98,3 +98,17 @@ test('never throws on API failure', async () => {
   });
   assert.equal(thrown.synced, false);
 });
+
+test('times out when the token response body stalls after headers arrive', async () => {
+  resetTokenCache();
+  let aborted = false;
+  const fetchImpl = async (url, init) => {
+    init.signal.addEventListener('abort', () => { aborted = true; });
+    return { ok: true, status: 200, json: () => new Promise(() => {}) };
+  };
+  const started = Date.now();
+  const result = await syncSignupToSendPulse({ email: 'dev@acme.io', env: ENV, fetchImpl, timeoutMs: 50 });
+  assert.deepEqual(result, { synced: false, reason: 'error:timeout' });
+  assert.equal(aborted, true, 'request is aborted');
+  assert.ok(Date.now() - started < 2000);
+});

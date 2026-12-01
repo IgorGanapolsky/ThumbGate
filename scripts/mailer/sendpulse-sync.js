@@ -30,19 +30,34 @@ function resetTokenCache() {
   cachedToken = null;
 }
 
-async function fetchWithTimeout(fetchImpl, url, init) {
+// Runs the request and reads its JSON body under one abort timer, so a server
+// that sends headers and then stalls the body still times out.
+async function fetchJsonWithTimeout(fetchImpl, url, init, timeoutMs = REQUEST_TIMEOUT_MS) {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) : null;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error('timeout'));
+    }, timeoutMs);
+  });
+  const work = (async () => {
+    const res = await fetchImpl(url, controller ? { ...init, signal: controller.signal } : init);
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    return { ok: res.ok, status: res.status, body };
+  })();
   try {
-    return await fetchImpl(url, controller ? { ...init, signal: controller.signal } : init);
+    return await Promise.race([work, timeout]);
   } finally {
-    if (timer) clearTimeout(timer);
+    clearTimeout(timer);
+    work.catch(() => {});
   }
 }
 
-async function getAccessToken(config, fetchImpl, now = Date.now()) {
+async function getAccessToken(config, fetchImpl, timeoutMs, now = Date.now()) {
   if (cachedToken && cachedToken.expiresAt > now) return cachedToken.value;
-  const res = await fetchWithTimeout(fetchImpl, TOKEN_URL, {
+  const res = await fetchJsonWithTimeout(fetchImpl, TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -50,9 +65,9 @@ async function getAccessToken(config, fetchImpl, now = Date.now()) {
       client_id: config.clientId,
       client_secret: config.clientSecret,
     }),
-  });
+  }, timeoutMs);
   if (!res.ok) throw new Error(`token_http_${res.status}`);
-  const body = await res.json();
+  const body = res.body;
   if (!body || typeof body.access_token !== 'string') throw new Error('token_missing');
   const ttlMs = Math.max(0, Number(body.expires_in || 3600) * 1000 - TOKEN_SAFETY_MS);
   cachedToken = { value: body.access_token, expiresAt: now + ttlMs };
@@ -77,8 +92,9 @@ function cleanVariables(variables) {
  * @param {Function} [opts.fetchImpl]
  * @param {Function} [opts.isBlocked] returns true for test/internal addresses to skip
  * @param {object} [opts.env]
+ * @param {number} [opts.timeoutMs] per-request timeout, headers and body included (default 8000)
  */
-async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBlocked, env } = {}) {
+async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBlocked, env, timeoutMs } = {}) {
   const config = getConfig(env);
   if (!config) return { synced: false, reason: 'not_configured' };
   const normalized = String(email || '').trim().toLowerCase();
@@ -89,8 +105,8 @@ async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBl
   const doFetch = fetchImpl || globalThis.fetch;
   if (typeof doFetch !== 'function') return { synced: false, reason: 'no_fetch' };
   try {
-    const token = await getAccessToken(config, doFetch);
-    const res = await fetchWithTimeout(doFetch, `${API_BASE}/addressbooks/${config.addressBookId}/emails`, {
+    const token = await getAccessToken(config, doFetch, timeoutMs);
+    const res = await fetchJsonWithTimeout(doFetch, `${API_BASE}/addressbooks/${config.addressBookId}/emails`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -102,7 +118,7 @@ async function syncSignupToSendPulse({ email, source, variables, fetchImpl, isBl
           variables: cleanVariables({ source: source || 'unknown', ...variables }),
         }],
       }),
-    });
+    }, timeoutMs);
     if (res.status === 401) resetTokenCache();
     if (!res.ok) return { synced: false, reason: `http_${res.status}` };
     return { synced: true, reason: null };
