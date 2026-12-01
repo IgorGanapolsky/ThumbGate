@@ -17,11 +17,11 @@
 ThumbGate offers a free local CLI and self-serve Pro that keeps every learned rule active and adds recall, lesson search, and exports. Current plans: https://thumbgate.ai/pricing
 
 ### NPM package.json
-> ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks, and block matches in strict mode.
+> ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks and catastrophic commands, and block all in strict mode.
 
 ### GitHub Repo About
 **Canonical source:** `config/github-about.json`
-> ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks, and block matches in strict mode.
+> ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks and catastrophic commands, and block all in strict mode.
 
 **Canonical topics:** `thumbgate`, `pre-action-checks`, `mcp`, `mcp-server`, `ai-agents`, `agent-reliability`, `guardrails`, `ai-safety`, `developer-tools`, `feedback-loop`, `claude-code`, `cursor`, `codex`, `gemini`, `amp`, `opencode`, `thompson-sampling`, `self-improving-agents`
 

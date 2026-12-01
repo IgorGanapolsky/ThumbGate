@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
   "version": "1.61.0",
-  "description": "ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks, and block matches in strict mode.",
+  "description": "ThumbGate Pre-Action Checks block risky actions and unchecked claims, hard-block detected secret leaks and catastrophic commands, and block all in strict mode.",
   "homepage": "https://thumbgate.ai",
   "repository": {
     "type": "git",
