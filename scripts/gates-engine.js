@@ -474,7 +474,7 @@ function applyEnforcementPosture(result) {
   }
   // Full hard enforcement opt-in: keep every deny.
   if (mode === 'live' || process.env.THUMBGATE_STRICT_ENFORCEMENT === '1') {
-    if (result.decision === 'deny' && overriddenByOwner(result.gate)) {
+    if ((result.decision === 'deny' || result.decision === 'approve') && overriddenByOwner(result.gate)) {
       return { ...warnOnlyResult(result), governanceMode: 'live', alignmentLayer, ownerOverride: true };
     }
     return { ...result, governanceMode: 'live', alignmentLayer };
@@ -4397,6 +4397,14 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       continue;
     }
 
+    // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
+    // checking the gates after it, so overriding one gate never lets a different blocking gate through.
+    if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
+      recordWarnOnlyFire(gate.id);
+      recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
+      continue;
+    }
+
     // Metric-aware gates: check business metrics from Semantic Layer
     let metricFailed = false;
     if (gate.metrics) {
@@ -4740,6 +4748,14 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
     // EvoSkill Hardening: check contextual 'when' clause
     if (gate.when && !checkWhenClause(gate.when, constraints)) {
+      continue;
+    }
+
+    // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
+    // checking the gates after it, so overriding one gate never lets a different blocking gate through.
+    if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
+      recordWarnOnlyFire(gate.id);
+      recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
       continue;
     }
 

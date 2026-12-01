@@ -112,3 +112,45 @@ test('ttl parsing', () => {
   assert.equal(unblock.parseTtl(undefined), undefined);
   assert.equal(unblock.parseTtl('soon'), undefined);
 });
+
+async function strictVerdict(command) {
+  const { evaluateGateCheck } = require(path.join(ROOT, 'scripts', 'gate-check-core'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-unblock-work-'));
+  spawnSync('git', ['init', '-q'], { cwd: work });
+  const saved = process.cwd();
+  process.chdir(work);
+  try {
+    const parsed = JSON.parse(await evaluateGateCheck({ tool_name: 'Bash', tool_input: { command } }, { env: process.env }));
+    const hso = parsed.hookSpecificOutput || {};
+    return { denied: parsed.decision === 'block' || hso.permissionDecision === 'deny', reason: String(hso.permissionDecisionReason || parsed.reason || '') };
+  } finally {
+    process.chdir(saved);
+  }
+}
+
+test('overriding one gate does not let a later blocking gate through (strict mode)', async () => {
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const { unblock } = fresh();
+    const before = await strictVerdict('gh pr create --title x --body y');
+    assert.equal(before.denied, true);
+    assert.ok(unblock.unblockGate({ gateId: 'gh-pr-create-restricted', reason: 'owner allowed PR creation for this task' }).ok);
+    const after = await strictVerdict('gh pr create --title x --body y');
+    assert.equal(after.denied, true, 'branch-governance-required still applies');
+    assert.doesNotMatch(after.reason, /gh-pr-create-restricted/);
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
+});
+
+test('an override clears an approval-required gate under strict mode', async () => {
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    const { unblock } = fresh();
+    assert.equal((await strictVerdict('chmod +x example.sh')).denied, true);
+    assert.ok(unblock.unblockGate({ gateId: 'permission-change-approval', reason: 'owner requested the permission change' }).ok);
+    assert.equal((await strictVerdict('chmod +x example.sh')).denied, false);
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
+});
