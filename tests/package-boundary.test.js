@@ -950,8 +950,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.49 -> 11.50 MB (2026-12-01): lesson-check revision (generate-verify-revise) and bar 1 baseline, PR 5469. Measured 11,493,290.
   // 11.50 -> 11.51 MB (2026-12-01, PR 5473): reward-hacking checks in scripts/mabl-failure-honesty.js and the wider
   //   self-protect-kill pattern (~5 KB, no new files). Measured 11,504,467.
-  manifest.unpackedSize <= 11_510_000,
-  `npm package should stay <= 11.51 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.51 -> 11.53 MB (2026-12-01): two blog posts rewritten in the long-form template (summary, method, limits,
+  // inline SVG figure, footnotes); docs/BLOG_STYLE_GUIDE.md. Measured 11,520,841.
+  manifest.unpackedSize <= 11_530_000,
+  `npm package should stay <= 11.53 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
