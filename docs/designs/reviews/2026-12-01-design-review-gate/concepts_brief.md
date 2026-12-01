@@ -13,7 +13,7 @@ Make Google's Elephant-Goldfish Model (EGM) the way ThumbGate designs risky chan
 2. Install the upstream plugin or vendor it? Vendor a pinned, unmodified subset. Cloud sessions start from a fresh clone and may not reach the plugin marketplace; a pin keeps reviews reproducible. Assumption: updates are manual and rare.
 3. What counts as non-trivial? A change that edits 20 or more lines in the gate-logic, release or billing paths. Tests and Markdown do not count. Assumption: smaller edits are hotfix-sized; the threshold is a policy value and can drop to 0.
 4. What does "Goldfish review passed" mean in CI? CI cannot run an LLM (no paid tools, no keys in PR workflows). It checks the recorded evidence: three reports (comprehension, adversarial, readiness) from three distinct fresh reviewer runs, each GO with 0 blockers, readiness on the final text, a stamp whose hash matches the doc, and every changed protected file named in the doc.
-5. Who can bypass? Only Igor, with a `design-review-exempt` label. Agents never add it (same rule as the ship-gate labels).
+5. Who can bypass? Assumed at brainstorm time: only Igor, with a `design-review-exempt` label. The adversarial Goldfish showed a label cannot be authenticated when agents run under the owner's identity, so the label was dropped (see the adversarial report).
 6. Can a PR weaken the gate? On a PR, the workflow runs the gate and policy from the base branch, like `config/ship-policy.json`.
 7. Does it block merges? There are no required status checks on `main` (Igor, 2026-11-18). The ship gate waits for every check to be green before it merges, so a red design-review check blocks auto-merge. Direct pushes to `main` get a red commit status as a signal.
 

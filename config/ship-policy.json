@@ -206,6 +206,9 @@
     "merge",
     "flag"
   ],
+  "expectedChecks": [
+    "design-review"
+  ],
   "checkWaitMinutes": 12,
   "scanExcludePaths": [
     "**/*.md",

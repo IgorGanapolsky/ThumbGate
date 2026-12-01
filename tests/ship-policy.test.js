@@ -162,15 +162,24 @@ test('selectTests: fast guards plus tests matching changed files, capped', () =>
 });
 
 test('summarizeChecks ignores optional and self checks', () => {
-  assert.equal(summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'merge', status: 'IN_PROGRESS' }], policy).state, 'green');
+  const dr = { name: 'design-review', status: 'COMPLETED', conclusion: 'SUCCESS' };
+  assert.equal(summarizeChecks([dr, { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'merge', status: 'IN_PROGRESS' }], policy).state, 'green');
   assert.equal(summarizeChecks([{ name: 'pr-size', status: 'IN_PROGRESS' }], policy).state, 'pending');
   assert.deepEqual(summarizeChecks([{ name: 'GitGuardian Security Checks', status: 'COMPLETED', conclusion: 'FAILURE' }], policy).failing, ['GitGuardian Security Checks']);
   assert.equal(summarizeChecks([{ context: 'ext', state: 'PENDING' }], policy).state, 'pending');
   // A run cancelled by a newer run of the same check does not count against the PR.
   assert.equal(summarizeChecks([
+    dr,
     { name: 'test', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-11-24T18:36:12Z' },
     { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-11-24T18:36:30Z' },
   ], policy).state, 'green');
+});
+
+test('summarizeChecks treats an expected check that never reported as pending', () => {
+  assert.ok((policy.expectedChecks || []).includes('design-review'));
+  const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);
+  assert.equal(r.state, 'pending');
+  assert.deepEqual(r.pending, ['design-review']);
 });
 
 test('renderReview starts with the sticky marker and says what happens', () => {

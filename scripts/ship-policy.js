@@ -256,6 +256,12 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
       failing.push(name);
     }
   }
+  // A check the policy expects but GitHub has not reported yet (disabled
+  // workflow, outage, deleted YAML) is pending, never green.
+  const seen = new Set([...newest.keys()]);
+  for (const name of policy.expectedChecks || []) {
+    if (!seen.has(name)) pending.push(name);
+  }
   const state = failing.length ? 'red' : pending.length ? 'pending' : 'green';
   return { state, failing, pending };
 }

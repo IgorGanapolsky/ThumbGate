@@ -9,7 +9,7 @@
  * How to produce a passing doc: .claude/skills/design-review/SKILL.md.
  *
  *   node scripts/design-review-gate.js check --base <sha> --head <sha> [--policy <file>] [--root <dir>]
- *        PR body from $PR_BODY, labels (JSON array) from $PR_LABELS. Without $PR_BODY
+ *        PR body from $PR_BODY. Without $PR_BODY
  *        the commit messages in base..head are read instead (direct pushes to main).
  *   node scripts/design-review-gate.js hash <doc>         print the doc hash reviewers record
  *   node scripts/design-review-gate.js stamp <doc> --author-run <id>
@@ -88,9 +88,15 @@ function docHash(text) {
 function parseKeyLines(body) {
   const fields = {};
   const reviews = {};
+  const reportHashes = {};
   for (const raw of String(body || '').split('\n')) {
     const line = raw.trim();
     if (!line) continue;
+    const rh = line.match(/^report_sha256\s+([\w-]+):\s*([0-9a-f]{64})$/);
+    if (rh) {
+      reportHashes[rh[1]] = rh[2];
+      continue;
+    }
     const review = line.match(/^review\s+([\w-]+):\s*(\S+)$/);
     if (review) {
       reviews[review[1]] = review[2];
@@ -99,7 +105,7 @@ function parseKeyLines(body) {
     const kv = line.match(/^([\w-]+):\s*(.*)$/);
     if (kv) fields[kv[1]] = kv[2].trim();
   }
-  return { fields, reviews };
+  return { fields, reviews, reportHashes };
 }
 
 function parseVerdictBlock(text) {
@@ -135,7 +141,7 @@ function defaultReportPath(docPath, reviewId, policy) {
  * Check one design doc and its review reports. `read(relPath)` returns file
  * text or null. Returns { problems: [], hash, verdict }.
  */
-function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
+function verifyDoc(docPath, { read, policy, protectedFiles = [], revisionHashes = null }) {
   const problems = [];
   const text = read(docPath);
   if (text == null) return { problems: [`Design doc \`${docPath}\` does not exist in this commit.`], hash: null, verdict: null };
@@ -155,7 +161,7 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
     problems.push('Design doc has no `<!-- design-review ... -->` verdict block. Run the Goldfish reviews, then `node scripts/design-review-gate.js stamp <doc> --author-run <id>`.');
     return { problems, hash, verdict: null };
   }
-  const { fields, reviews } = block;
+  const { fields, reviews, reportHashes } = block;
   const verdict = String(fields.verdict || '').toUpperCase();
   if (verdict !== 'GO') problems.push(`Design review verdict is \`${fields.verdict || 'missing'}\`, not GO.`);
   if (fields.doc_sha256 !== hash) {
@@ -166,7 +172,7 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
 
   const strip = stripVerdictBlock(text);
   for (const file of protectedFiles) {
-    if (!strip.includes(file)) problems.push(`Design doc does not mention \`${file}\`, which this change edits. List every changed file in the Files section.`);
+    if (!docCovers(strip, file)) problems.push(`Design doc does not mention \`${file}\`, which this change edits. List every changed file in the Files section.`);
   }
 
   const runs = new Set();
@@ -188,6 +194,8 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
     }
     const f = report.fields;
     const label = `${required.id} review (\`${reportPath}\`)`;
+    const reportHash = crypto.createHash('sha256').update(normalize(reportText)).digest('hex');
+    if (reportHashes[required.id] !== reportHash) problems.push(`${label} changed after the stamp (stamp has ${String(reportHashes[required.id] || 'no hash').slice(0, 12)}). Stamp again.`);
     if (f.review !== required.id) problems.push(`${label} says review: ${f.review || 'missing'}.`);
     if (f.reviewer !== required.agent) problems.push(`${label} was run by ${f.reviewer || 'nobody'}, not ${required.agent}.`);
     if (f.doc !== docPath) problems.push(`${label} reviewed ${f.doc || 'no doc'}, not ${docPath}.`);
@@ -195,6 +203,9 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
     if (Number(f.blockers || 0) !== 0) problems.push(`${label} has ${f.blockers} open blocker(s).`);
     if (!HEX64.test(String(f.doc_sha256 || ''))) problems.push(`${label} does not record the doc_sha256 it read.`);
     else if (required.finalDoc && f.doc_sha256 !== hash) problems.push(`${label} read an older revision of the doc (${f.doc_sha256.slice(0, 12)}); it must read the final text (${hash.slice(0, 12)}).`);
+    else if (!required.finalDoc && f.doc_sha256 !== hash && revisionHashes && !revisionHashes.has(f.doc_sha256)) {
+      problems.push(`${label} records doc_sha256 ${f.doc_sha256.slice(0, 12)}, which matches no committed revision of the doc. Commit the text a reviewer reads before the review.`);
+    }
     const run = String(f.reviewer_run || '').trim();
     if (!run) problems.push(`${label} has no reviewer_run id.`);
     else if (run === authorRun) problems.push(`${label} ran in the author's session. A same-session self-grade is not a Goldfish review.`);
@@ -207,7 +218,9 @@ function verifyDoc(docPath, { read, policy, protectedFiles = [] }) {
 
 /** A doc covers a file when it names the path, or a backticked glob in it (e.g. `.claude/agents/egm-*.md`) matches. */
 function docCovers(text, file) {
-  if (text.includes(file)) return true;
+  // Whole path token only: `scripts/billing.js` does not cover `scripts/billing.json` or `x/scripts/billing.js`.
+  const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (new RegExp(`(^|[^\\w./-])${escaped}($|[^\\w/-]|\\.(?![\\w]))`).test(text)) return true;
   const globs = [...text.matchAll(/`([^`\s]*\*[^`\s]*)`/g)].map((m) => m[1].replace(/^\.\//, ''));
   return globs.some((glob) => globToRegExp(glob).test(file));
 }
@@ -225,7 +238,7 @@ function linkedDocs(body) {
  * Pure decision. files: [{ path, changed }] (changed = added + deleted lines).
  * Returns { required, ok, areas, protectedFiles, changedLines, docs, problems, notes }.
  */
-function evaluate({ files = [], body = '', labels = [], read, policy }) {
+function evaluate({ files = [], body = '', read, policy, revisions = null }) {
   const notes = [];
   const protectedFiles = [];
   const areas = new Set();
@@ -246,10 +259,6 @@ function evaluate({ files = [], body = '', labels = [], read, policy }) {
     notes.push(`${changedLines} changed line(s) in ${protectedFiles.length} protected file(s), under the ${policy.minChangedLines}-line threshold. Design review not required.`);
     return { ...base, required: false, ok: true };
   }
-  if (policy.exemptLabel && labels.includes(policy.exemptLabel)) {
-    notes.push(`Label \`${policy.exemptLabel}\` is set (Igor's call). Design review skipped.`);
-    return { ...base, required: true, ok: true };
-  }
   const docs = linkedDocs(body);
   base.docs = docs;
   if (!docs.length) {
@@ -257,7 +266,14 @@ function evaluate({ files = [], body = '', labels = [], read, policy }) {
     return { ...base, required: true, ok: false };
   }
   // Every protected file must be covered by at least one linked doc that passes.
-  const results = docs.map((doc) => ({ doc, ...verifyDoc(doc, { read, policy, protectedFiles: [] }) }));
+  // A linked doc counts only if this change adds or edits it, so an old GO doc
+  // cannot be reused as a standing pass for later changes.
+  const touched = new Set(files.map((f) => f.path));
+  const results = docs.map((doc) => {
+    const r = { doc, ...verifyDoc(doc, { read, policy, protectedFiles: [], revisionHashes: revisions ? revisions(doc) : null }) };
+    if (!touched.has(doc)) r.problems.push('This change does not add or edit the doc. A GO covers the change it was reviewed with; update the doc for this change, re-run readiness and stamp again.');
+    return r;
+  });
   const passing = results.filter((r) => r.problems.length === 0);
   for (const r of results) {
     for (const p of r.problems) base.problems.push(`${r.doc}: ${p}`);
@@ -309,6 +325,26 @@ function readerAt(head, cwd) {
   };
 }
 
+/** (doc) => Set of doc hashes for every committed revision of the doc reachable from head. */
+function revisionHashesAt(head, cwd) {
+  return (doc) => {
+    const hashes = new Set();
+    try {
+      const commits = git(['log', '--format=%H', head, '--', doc], cwd).split('\n').filter(Boolean);
+      for (const sha of commits) {
+        try {
+          hashes.add(docHash(git(['show', `${sha}:${doc}`], cwd)));
+        } catch {
+          /* deleted in that commit */
+        }
+      }
+    } catch {
+      /* not a git checkout */
+    }
+    return hashes;
+  };
+}
+
 function fsReader(root) {
   return (rel) => {
     const full = path.resolve(root, rel);
@@ -344,12 +380,18 @@ function report(result, { summaryFile } = {}) {
   }
 }
 
-function stamp(docPath, { root = process.cwd(), policy, authorRun, now = new Date() }) {
+function stamp(docPath, { root = process.cwd(), policy, authorRun, now = new Date(), revisions = revisionHashesAt('HEAD', root) }) {
   const read = fsReader(root);
   const text = read(docPath);
   if (text == null) throw new Error(`No such doc: ${docPath}`);
   const hash = docHash(text);
-  const reviewLines = (policy.requiredReviews || []).map((r) => `review ${r.id}: ${defaultReportPath(docPath, r.id, policy)}`);
+  const reviewLines = [];
+  for (const r of policy.requiredReviews || []) {
+    const reportPath = defaultReportPath(docPath, r.id, policy);
+    const reportText = read(reportPath);
+    reviewLines.push(`review ${r.id}: ${reportPath}`);
+    if (reportText != null) reviewLines.push(`report_sha256 ${r.id}: ${crypto.createHash('sha256').update(normalize(reportText)).digest('hex')}`);
+  }
   const block = [
     '<!-- design-review',
     'verdict: GO',
@@ -362,7 +404,11 @@ function stamp(docPath, { root = process.cwd(), policy, authorRun, now = new Dat
   ].join('\n');
   const stamped = `${stripVerdictBlock(text)}\n${block}\n`;
   // Verify before writing: stamping never turns a failing review into GO.
-  const check = verifyDoc(docPath, { read: (rel) => (rel === docPath ? stamped : read(rel)), policy });
+  const check = verifyDoc(docPath, {
+    read: (rel) => (rel === docPath ? stamped : read(rel)),
+    policy,
+    revisionHashes: revisions ? revisions(docPath) : null,
+  });
   if (check.problems.length) return { ok: false, problems: check.problems, hash };
   fs.writeFileSync(path.resolve(root, docPath), stamped);
   return { ok: true, problems: [], hash };
@@ -421,13 +467,10 @@ function main(argv = process.argv.slice(2)) {
         if (f.path.startsWith(docRoot) && !f.path.startsWith(reviewRoot) && f.path.endsWith('.md')) body += `\nDesign-Doc: ${f.path}`;
       }
     }
-    let labels = [];
-    try {
-      labels = JSON.parse(process.env.PR_LABELS || '[]');
-    } catch {
-      labels = [];
-    }
-    const result = evaluate({ files, body, labels, read: readerAt(head, root), policy });
+    // On a PR the branch history holds every revision a reviewer read. After a
+    // squash merge it does not, so pushes skip the earlier-revision check.
+    const revisions = process.env.PR_BODY != null ? revisionHashesAt(head, root) : null;
+    const result = evaluate({ files, body, read: readerAt(head, root), policy, revisions });
     report(result, { summaryFile: process.env.GITHUB_STEP_SUMMARY });
     return result.ok ? 0 : 1;
   }

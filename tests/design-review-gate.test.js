@@ -16,6 +16,7 @@ const {
   evaluate,
   linkedDocs,
   loadPolicy,
+  parseReport,
   parseVerdictBlock,
   stamp,
   verifyDoc,
@@ -66,7 +67,7 @@ function memRepo(files) {
 }
 
 /** A repo with a doc stamped GO by the real stamp() through a temp dir. */
-function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author } = {}) {
+function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author, revisions = null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drg-'));
   const hash = docHash(doc);
   const write = (rel, text) => {
@@ -78,7 +79,7 @@ function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author } 
     if (reports[id] === null) continue;
     write(`docs/designs/reviews/2026-12-01-example/${id}.md`, reports[id] || report(id, hash));
   }
-  const result = stamp(DOC, { root: dir, policy, authorRun, now: new Date('2026-12-01T19:00:00Z') });
+  const result = stamp(DOC, { root: dir, policy, authorRun, now: new Date('2026-12-01T19:00:00Z'), revisions });
   const files = {};
   const walk = (d) => {
     for (const name of fs.readdirSync(d)) {
@@ -92,7 +93,7 @@ function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author } 
   return { result, hash, ...memRepo(files) };
 }
 
-const BIG = [{ path: 'scripts/gates-engine.js', changed: 120 }];
+const BIG = [{ path: 'scripts/gates-engine.js', changed: 120 }, { path: DOC, changed: 30 }];
 const BODY = `Adds a cooldown.\n\nDesign-Doc: ${DOC}\n`;
 
 test('policy covers gate logic, release and billing, and pins the vendored upstream', () => {
@@ -235,11 +236,55 @@ test('a backticked glob in the doc covers matching files; plain text does not', 
   assert.equal(docCovers(text, 'vendor/x/agents/a.md'), false);
 });
 
-test('the exempt label skips the check, and only that label', () => {
+test('there is no label bypass: labels are not an input', () => {
+  assert.equal(policy.exemptLabel, undefined);
   const r = evaluate({ files: BIG, body: '', labels: ['design-review-exempt'], read: () => null, policy });
-  assert.equal(r.ok, true);
-  const r2 = evaluate({ files: BIG, body: '', labels: ['routine', 'automerge'], read: () => null, policy });
-  assert.equal(r2.ok, false);
+  assert.equal(r.ok, false);
+});
+
+test('an old GO doc the change does not touch cannot be reused as a pass', () => {
+  const repo = stampedRepo();
+  const r = evaluate({ files: [BIG[0]], body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /does not add or edit the doc/);
+});
+
+test('a review report edited after the stamp fails', () => {
+  const repo = stampedRepo();
+  const p = 'docs/designs/reviews/2026-12-01-example/adversarial.md';
+  repo.store.set(p, repo.read(p).replace('Nit: wording', 'Nit: phrasing'));
+  const r = evaluate({ files: BIG, body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /changed after the stamp/);
+});
+
+test('an earlier-revision hash must match a committed revision of the doc', () => {
+  const old = 'b'.repeat(64);
+  const reports = { comprehension: report('comprehension', old) };
+  const refused = stampedRepo({ reports, revisions: () => new Set(['c'.repeat(64)]) });
+  assert.equal(refused.result.ok, false);
+  assert.match(refused.result.problems.join('\n'), /matches no committed revision/);
+  const allowed = stampedRepo({ reports, revisions: () => new Set([old]) });
+  assert.equal(allowed.result.ok, true, allowed.result.problems.join('\n'));
+});
+
+test('coverage matches whole path tokens, not substrings', () => {
+  assert.equal(docCovers('edits scripts/billing.js.', 'scripts/billing.js'), true);
+  assert.equal(docCovers('edits `scripts/billing.js`', 'scripts/billing.js'), true);
+  assert.equal(docCovers('edits scripts/billing.json', 'scripts/billing.js'), false);
+  assert.equal(docCovers('edits xscripts/billing.js', 'scripts/billing.js'), false);
+});
+
+test('vendored EGM files match MANIFEST.sha256 (unmodified upstream)', () => {
+  const dir = path.join(ROOT, policy.upstream.path);
+  const lines = fs.readFileSync(path.join(dir, 'MANIFEST.sha256'), 'utf8').trim().split('\n');
+  assert.ok(lines.length >= 50);
+  const crypto = require('node:crypto');
+  for (const line of lines) {
+    const [hash, rel] = line.split(/\s+/);
+    const actual = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, rel))).digest('hex');
+    assert.equal(actual, hash, rel);
+  }
 });
 
 test('links are read from PR bodies and commit trailers', () => {
@@ -263,6 +308,16 @@ test('every design doc stamped in this repository verifies (dogfood)', () => {
   for (const rel of stamped) {
     const r = verifyDoc(rel, { read: (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { return null; } }, policy });
     assert.deepEqual(r.problems, [], rel);
+  }
+  // A reviewer run belongs to one review of one doc.
+  const runs = new Map();
+  for (const rel of stamped) {
+    const { reviews } = parseVerdictBlock(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+    for (const reportPath of Object.values(reviews)) {
+      const run = parseReport(fs.readFileSync(path.join(ROOT, reportPath), 'utf8')).fields.reviewer_run;
+      assert.ok(!runs.has(run), `${run} used by ${runs.get(run)} and ${reportPath}`);
+      runs.set(run, reportPath);
+    }
   }
 });
 
@@ -288,7 +343,16 @@ test('CLI check runs against real git history and exits non-zero without a doc',
     }
   };
   assert.equal(run({ PR_BODY: 'no link' }), 1);
-  assert.equal(run({ PR_BODY: 'no link', PR_LABELS: '["design-review-exempt"]' }), 0);
+  assert.equal(run({ PR_BODY: 'no link', PR_LABELS: '["design-review-exempt"]' }), 1);
+  // Under the threshold passes.
+  fs.appendFileSync(path.join(dir, 'scripts', 'billing.js'), '\n// one more\n');
+  sh('commit', '-q', '-am', 'tiny');
+  const tinyBase = sh('rev-parse', 'HEAD~1').trim();
+  try {
+    execFileSync(process.execPath, [GATE, 'check', '--root', dir, '--base', tinyBase, '--head', 'HEAD'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', PR_BODY: '' } });
+  } catch (err) {
+    assert.fail(`small change should pass: ${err.stdout}`);
+  }
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

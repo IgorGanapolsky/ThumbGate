@@ -32,6 +32,6 @@ ThumbGate layout and gate:
   Alternatives and Files sections.
 - Briefs and review reports: docs/designs/reviews/<doc file name without .md>/.
 - A change of 20+ lines to gate logic, release or billing paths
-  (config/design-review-policy.json) needs `Design-Doc: <path>` in the PR body
-  and a GO stamp. Follow .claude/skills/design-review/SKILL.md (Cursor:
+  (config/design-review-policy.json) must add or edit a design doc, link it
+  with `Design-Doc: <path>` in the PR body, and carry a GO stamp. Follow .claude/skills/design-review/SKILL.md (Cursor:
   .cursor/commands/design-review.md). CI check: design-review.

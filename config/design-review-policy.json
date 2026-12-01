@@ -1,5 +1,5 @@
 {
-  "$comment": "Design-review gate (scripts/design-review-gate.js, .github/workflows/design-review.yml). A PR or push that changes at least minChangedLines in these areas must link a design doc (a 'Design-Doc: <path>' line in the PR body or a commit message) that passed Elephant-Goldfish review with a GO verdict. On a PR the workflow runs the gate and this policy from the base branch, so a PR cannot loosen its own rules. How to run a review: .claude/skills/design-review/SKILL.md. Igor, 2026-12-01: 'get to 100/100 and A+'.",
+  "$comment": "Design-review gate (scripts/design-review-gate.js, .github/workflows/design-review.yml). A PR or push that changes at least minChangedLines in these areas must link (and add or edit) a design doc (a 'Design-Doc: <path>' line in the PR body or a commit message) that passed Elephant-Goldfish review with a GO verdict. On a PR the workflow runs the gate and this policy from the base branch, so a PR cannot loosen its own rules. How to run a review: .claude/skills/design-review/SKILL.md. Igor, 2026-12-01: 'get to 100/100 and A+'.",
   "version": 1,
   "upstream": {
     "repo": "google/elephant-goldfish-model",
@@ -8,7 +8,6 @@
     "path": "vendor/elephant-goldfish-model"
   },
   "minChangedLines": 20,
-  "exemptLabel": "design-review-exempt",
   "docRoot": "docs/designs/",
   "reviewRoot": "docs/designs/reviews/",
   "minReportChars": 400,
@@ -71,7 +70,11 @@
       "hooks/**",
       "scripts/design-review-gate.js",
       "config/design-review-policy.json",
-      ".github/workflows/design-review.yml"
+      ".github/workflows/design-review.yml",
+      "adapters/**/*-gate.js",
+      "scripts/ship-policy.js",
+      "config/ship-policy.json",
+      ".github/workflows/ship-gate.yml"
     ],
     "release": [
       "scripts/sync-version.js",
@@ -83,7 +86,11 @@
       ".github/workflows/sentry-release.yml",
       ".changeset/config.json",
       "Dockerfile",
-      "railway.json"
+      "railway.json",
+      "scripts/deploy-policy.js",
+      "scripts/deploy-gcp.sh",
+      ".github/workflows/deploy-verify.yml",
+      ".github/workflows/npm-published-versions.yml"
     ],
     "billing": [
       "scripts/*stripe*",

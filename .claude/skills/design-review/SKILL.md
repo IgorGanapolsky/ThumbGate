@@ -11,10 +11,11 @@ ThumbGate's port of Google's Elephant-Goldfish Model (EGM, vendored at `vendor/e
 
 `.github/workflows/design-review.yml` fails a PR (and flags a push to `main`) that changes 20 or more lines in the gate-logic, release or billing paths listed in `config/design-review-policy.json`, unless:
 
-- the PR body (or a commit message) has a line `Design-Doc: docs/designs/<doc>.md`, and
-- that doc passes `node scripts/design-review-gate.js verify <doc>` and mentions every protected file the change edits.
+- the PR body (or a commit message) has a line `Design-Doc: docs/designs/<doc>.md`,
+- the same change adds or edits that doc (an old GO doc is not a standing pass; when you build a design merged earlier, update its status line, re-run readiness and stamp again), and
+- the doc passes `node scripts/design-review-gate.js verify <doc>` and names every protected file the change edits (by path, or by a backticked glob such as `.claude/agents/egm-*.md`).
 
-Only Igor adds the `design-review-exempt` label. Never add it yourself, never split a change to stay under the line threshold, and never edit the policy or gate to get a change through.
+There is no label or flag that skips the check. Never split a change to stay under the line threshold, and never edit the policy or gate to get a change through (they are protected paths themselves, and a PR is judged by the base branch's copy).
 
 ## Steps
 
@@ -22,7 +23,7 @@ Only Igor adds the `design-review-exempt` label. Never add it yourself, never sp
 
 2. **Draft.** Run `/egm-draft` to write `docs/designs/<yyyy-mm-dd>-<slug>.md` from the brief (template: `vendor/elephant-goldfish-model/skills/egm-draft/references/design_doc.md`). CI requires `##` sections whose headings contain: **Problem**, **Plan** (or Proposed design), **Alternatives**, and **Files** (list every file the change will edit, by path). Add `## Detailed Implementation Plan` so readiness has something to judge.
 
-3. **Hash.** `node scripts/design-review-gate.js hash docs/designs/<doc>.md` prints the `doc_sha256` each reviewer records.
+3. **Commit, then hash.** Commit the doc before each review round: on a PR the gate checks that every earlier `doc_sha256` a reviewer recorded is a committed revision. `node scripts/design-review-gate.js hash docs/designs/<doc>.md` prints the hash.
 
 4. **Goldfish reviews: three fresh subagents.** Start each one with the Agent tool as a new subagent (Cursor: a new Task) and give it only: the absolute path of the doc, its persona file, its document standard, and repository files the doc links to. Never give a Goldfish this conversation, CLAUDE.md, AGENTS.md, memory or lesson logs, and never resume one.
 
@@ -32,7 +33,7 @@ Only Igor adds the `design-review-exempt` label. Never add it yourself, never sp
    | `adversarial` | `egm-design` | `agents/design_critic.md` | `resources/document_standards/feature-spec-standard.md` | doc + linked code |
    | `readiness` | `egm-implementation-readiness` | `agents/implementation_readiness.md` | `resources/document_standards/implementation-readiness-standard.md` | doc + linked code |
 
-   Tell each reviewer to end with a verdict: **GO** when it found no Blocker, **NO-GO** otherwise. Run comprehension and adversarial first; run readiness last, on the final text. For a bigger change, run the full `/egm-review` (all five stages) and use its comprehension, critic and readiness outputs for the three reports.
+   Tell each reviewer to end with a verdict: **GO** when it found no Blocker, **NO-GO** otherwise. Run comprehension and adversarial first; run readiness last, on the final text, and give readiness the adversarial report so it confirms every Blocker and Major was resolved. For a bigger change, run the full `/egm-review` (all five stages) and use its comprehension, critic and readiness outputs for the three reports.
 
 5. **Write each report** to `docs/designs/reviews/<slug>/<review id>.md`, starting with this front matter, then the reviewer's findings (ranked Blocker / Major / Nit) and how each was resolved:
 
@@ -52,7 +53,7 @@ Only Igor adds the `design-review-exempt` label. Never add it yourself, never sp
 
 6. **Resolve.** Run `/egm-resolve` on the findings. Fix every Blocker in the doc; fix each Major or record it under an `## Accepted trade-offs` heading with the reason. Then re-run the reviewer that raised the Blocker in a **new** subagent (upstream allows one re-audit per stage; after that, escalate to the coordinator rather than looping). The readiness report must read the final text: if you edit the doc after readiness, run readiness again.
 
-7. **Stamp.** `node scripts/design-review-gate.js stamp docs/designs/<doc>.md --author-run <your session id>`. It refuses unless all three reports exist, say GO with 0 blockers, come from three different reviewer runs that are not yours, and readiness matches the final hash. It writes the `<!-- design-review ... -->` block at the end of the doc. Any later edit to the doc breaks the stamp.
+7. **Stamp.** `node scripts/design-review-gate.js stamp docs/designs/<doc>.md --author-run <your session id>`. It refuses unless all three reports exist, say GO with 0 blockers, come from three different reviewer runs that are not yours, earlier hashes are committed revisions, and readiness matches the final hash. It writes the `<!-- design-review ... -->` stamp block (with each report's sha256) at the end of the doc. Any later edit to the doc or a report breaks the stamp.
 
 8. **Link and ship.** Put `Design-Doc: docs/designs/<doc>.md` on its own line in the PR body (direct push: in the commit message). Build the change the doc describes, then ship as usual (`/ship`).
 
