@@ -30,7 +30,7 @@ python3 integrations/slack/digest.py decisions.jsonl
 cat decisions.jsonl | python3 integrations/slack/digest.py
 ```
 
-Each nonblank JSONL line is one JSON object with the same required `action`, `rule`, and `decision` fields, plus a required ISO 8601 `timestamp`. Timestamps with offsets are converted to the machine's local timezone before grouping by local calendar day; naive timestamps are treated as local time. The digest includes all `deny` decisions for the current local day and repeated flagged action/rule pairs. A flagged decision is `warn` or `deny`; a pair is repeated when it appears at least twice that day. An empty input log posts exactly `No decisions`. A nonempty log without current-day events posts a dated digest indicating there were no decisions for that day.
+Each nonblank JSONL line is one JSON object with the same required `action`, `rule`, and `decision` fields, plus a required ISO 8601 `timestamp`. Timestamps with offsets are converted to the machine's local timezone before grouping by local calendar day; naive timestamps are treated as local time. The digest includes all `deny` decisions for the current local day and repeated flagged action/rule pairs. A flagged decision is `warn` or `deny`; a pair is repeated when it appears at least twice that day. The message stays under 35,000 characters (Slack truncates past 40,000): on a busy day the denial list is cut and ends with how many denials were left out, while the totals and the repeated-action summary are always kept. An empty input log posts exactly `No decisions`. A nonempty log without current-day events posts a dated digest indicating there were no decisions for that day.
 
 ## Tests
 

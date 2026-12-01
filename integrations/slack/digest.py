@@ -12,6 +12,9 @@ import urllib.request
 VALID_DECISIONS = {"allow", "warn", "deny"}
 FLAGGED_DECISIONS = {"warn", "deny"}
 SLACK_POST_MESSAGE_URL = "https://slack.com/api/chat.postMessage"
+# Slack truncates chat.postMessage text past 40,000 characters (and only warns).
+# Stay well under it so the totals and the repeated-action summary always arrive.
+MAX_DIGEST_CHARS = 35000
 
 
 def parse_timestamp(value):
@@ -63,26 +66,48 @@ def format_digest(events, day=None):
     )
     repeated = [(action, rule, count) for (action, rule), count in flagged_counts.items() if count > 1]
 
-    lines = ["Daily ThumbGate decisions — %s" % day.isoformat(), "Denials (%d):" % len(denials)]
-    if denials:
-        for event in denials:
-            lines.append(
-                "• {action} / {rule} — {timestamp}".format(
-                    action=event["action"], rule=event["rule"], timestamp=event["timestamp"]
-                )
-            )
-    else:
-        lines.append("• None")
+    header = ["Daily ThumbGate decisions — %s" % day.isoformat(), "Denials (%d):" % len(denials)]
 
-    lines.append("Repeated flagged actions (warn/deny; same action + rule):")
+    # The repeated-action summary and the day note come after the denial list
+    # but are reserved first, so a long denial list is cut instead of them.
+    tail = ["Repeated flagged actions (warn/deny; same action + rule):"]
     if repeated:
         for action, rule, count in repeated:
-            lines.append("• {action} / {rule}: {count} times".format(action=action, rule=rule, count=count))
+            tail.append("• {action} / {rule}: {count} times".format(action=action, rule=rule, count=count))
     else:
-        lines.append("• None")
+        tail.append("• None")
     if not todays_events:
-        lines.append("No decisions for this local day.")
-    return "\n".join(lines)
+        tail.append("No decisions for this local day.")
+
+    denial_lines = [
+        "• {action} / {rule} — {timestamp}".format(
+            action=event["action"], rule=event["rule"], timestamp=event["timestamp"]
+        )
+        for event in denials
+    ] or ["• None"]
+
+    def size(parts):
+        return sum(len(part) + 1 for part in parts)
+
+    # Room for the "... more not listed" note, so the total never passes the cap.
+    budget = MAX_DIGEST_CHARS - size(header) - size(tail) - 80
+    shown = []
+    used = 0
+    for line in denial_lines:
+        if used + len(line) + 1 > budget:
+            break
+        shown.append(line)
+        used += len(line) + 1
+    omitted = len(denial_lines) - len(shown)
+    if omitted:
+        shown.append("• … %d more denials not listed (Slack message size limit); see the JSONL log." % omitted)
+
+    text = "\n".join(header + shown + tail)
+    if len(text) > MAX_DIGEST_CHARS:
+        # Only reachable when the repeated-action summary alone is too long.
+        cut = "\n… digest cut at %d characters (Slack message size limit); see the JSONL log." % MAX_DIGEST_CHARS
+        text = text[: MAX_DIGEST_CHARS - len(cut)] + cut
+    return text
 
 
 def read_events(path):

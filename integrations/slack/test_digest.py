@@ -32,6 +32,17 @@ class DigestTests(unittest.TestCase):
         text = digest.format_digest(events, day=datetime.date(2026, 12, 1))
         self.assertIn("No decisions for this local day.", text)
 
+    def test_busy_day_stays_under_slack_limit_and_keeps_summary(self):
+        events = [
+            {"action": "read_file", "rule": "sensitive-path", "decision": "deny", "timestamp": "2026-12-01T09:00:00"}
+            for _ in range(1000)
+        ]
+        text = digest.format_digest(events, day=datetime.date(2026, 12, 1))
+        self.assertLessEqual(len(text), digest.MAX_DIGEST_CHARS)
+        self.assertIn("Denials (1000):", text)
+        self.assertIn("read_file / sensitive-path: 1000 times", text)
+        self.assertRegex(text, r"… \d+ more denials not listed")
+
     def test_read_events_validates_jsonl_and_requires_timestamp(self):
         log = '{"action":"a","rule":"r","decision":"allow","timestamp":"2026-12-01T00:00:00Z"}\n'
         with mock.patch.object(digest.sys, "stdin", io.StringIO(log)):
