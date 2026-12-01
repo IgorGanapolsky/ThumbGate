@@ -3112,6 +3112,26 @@ function isNotesOnlyWrite(command) {
   return safe && writes > 0;
 }
 
+function safeJson(value) {
+  try { return JSON.stringify(value); } catch { return ''; }
+}
+
+// Substitute plain shell assignments made in the same command (`X=…`, `export X=…`) into later $X / ${X}.
+// Command substitutions and anything else that needs a shell are left as they are.
+const SHELL_ASSIGN_RE = /(?:^|[;&|\n(]\s*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
+function expandShellVariables(command) {
+  const text = String(command || '');
+  if (!text.includes('$') || !text.includes('=')) return '';
+  const vars = new Map();
+  for (const m of text.matchAll(SHELL_ASSIGN_RE)) vars.set(m[1], m[2] ?? m[3] ?? m[4] ?? '');
+  if (vars.size === 0) return '';
+  const expanded = text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, a, b) => {
+    const key = a || b;
+    return vars.has(key) ? vars.get(key) : all;
+  });
+  return expanded === text ? '' : expanded;
+}
+
 function buildMatchSurfaces(toolName, toolInput = {}) {
   const name = String(toolName || '').trim();
   const command = String(toolInput.command || '').trim();
@@ -3122,6 +3142,8 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
     if (v && !surfaces.includes(v)) surfaces.push(v);
   };
   push(command);
+  // `URL=https://…/messages; curl -X POST "$URL"` hides the target in a variable; gates also see it expanded.
+  push(expandShellVariables(command));
   // `echo <base64> | base64 -d | sh` hides the real command; every gate also sees the decoded text.
   for (const decoded of decodeShellPayloads(command)) push(decoded);
   push(filePath);
@@ -3133,6 +3155,14 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
     const v = String(toolInput[key]).slice(0, 400);
     push(v);
     if (name) push(`${name} ${v}`);
+  }
+  // An HTTP tool's request body is what actually goes out (a Teams or Slack message), so gates read it too.
+  for (const key of ['body', 'data', 'json', 'payload']) {
+    if (toolInput[key] == null) continue;
+    const raw = typeof toolInput[key] === 'string' ? toolInput[key] : safeJson(toolInput[key]);
+    const v = String(raw).slice(0, 4000);
+    push(v);
+    if (name) push(`${name} ${[toolInput.method, toolInput.url].filter(Boolean).join(' ')} ${v}`.trim());
   }
   if (/(?:browseros[-_]neo|browser_(?:type|fill|navigate|click)|zernio|linkedin|bluesky|threads|reddit)/i.test(name)) {
     for (const key of ['code', 'text', 'value', 'post', 'caption']) {
