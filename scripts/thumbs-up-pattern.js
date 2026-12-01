@@ -54,33 +54,59 @@ function approvedTurn(entries, before = null) {
   return null;
 }
 
+function readEntries(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
+  try {
+    return readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return null; }
+}
+
+/**
+ * The turn a thumb rates: the person's request and the agent's reply to it, plus the calls made in that turn.
+ * null when there is no transcript to read (the caller cannot know the turn); empty request/reply when the
+ * transcript has no answered turn before the thumb, which the capture refuses to turn into a lesson.
+ * @returns {{request: string, reply: string, calls: Array<{name: string, summary: string}>}|null}
+ */
+function ratedTurn(transcriptPath, { before = null } = {}) {
+  const entries = readEntries(transcriptPath);
+  if (!entries) return null;
+  const turn = approvedTurn(entries, before);
+  if (!turn) return { request: '', reply: '', calls: [] };
+  const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
+  return {
+    request: oneLine(turn.asked, 160),
+    reply: oneLine(turn.text[turn.text.length - 1] || '', 220),
+    tools,
+    calls: turn.calls,
+  };
+}
+
+/** True when `command` was run in the rated turn (a thumb is about that turn, not an older command). */
+function commandInTurn(turn, command) {
+  const want = String(command || '').slice(0, 400).trim();
+  return Boolean(want && turn && Array.isArray(turn.calls) && turn.calls.some((c) => String(c.summary || '').trim() === want));
+}
+
 /**
  * @param {string} transcriptPath Claude Code session transcript (JSONL)
  * @returns {{whatWorked: string, context: string}|null}
  */
 function patternFromTranscript(transcriptPath, { before = null } = {}) {
-  if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
-  let entries;
-  try {
-    entries = readTail(transcriptPath).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch { return null; }
-  const turn = approvedTurn(entries, before);
-  if (!turn || !turn.asked) return null;
-  const answer = oneLine(turn.text[turn.text.length - 1] || '', 220);
-  const tools = [...new Set(turn.calls.map((c) => c.name))].slice(0, 4).join(', ');
-  const did = answer || (tools ? `used ${tools}` : '');
+  const turn = ratedTurn(transcriptPath, { before });
+  if (!turn || !turn.request) return null;
+  const did = turn.reply || (turn.tools ? `used ${turn.tools}` : '');
   if (!did) return null;
-  const asked = oneLine(turn.asked, 160);
   return {
-    whatWorked: `For "${asked}", the approved approach: ${did}${answer && tools ? ` (tools: ${tools})` : ''}`,
-    context: `Thumbs-up on the answer to "${asked}"`,
+    whatWorked: `For "${turn.request}", the approved approach: ${did}${turn.reply && turn.tools ? ` (tools: ${turn.tools})` : ''}`,
+    context: `Thumbs-up on the answer to "${turn.request}"`,
   };
 }
 
 /** Claude Code keeps each session at ~/.claude/projects/<project path with every other character as '-'>/<id>.jsonl. */
-function findTranscript({ sessionId, projectDir, home = require('node:os').homedir() } = {}) {
+function findTranscript({ sessionId, projectDir, home = null } = {}) {
   if (!sessionId || !/^[\w-]+$/.test(String(sessionId))) return null;
-  const root = require('node:path').join(home, '.claude', 'projects');
+  const root = home ? require('node:path').join(home, '.claude', 'projects')
+    : process.env.THUMBGATE_TRANSCRIPTS_DIR || require('node:path').join(require('node:os').homedir(), '.claude', 'projects');
   if (projectDir) {
     const direct = require('node:path').join(root, String(projectDir).replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
     if (fs.existsSync(direct)) return direct;
@@ -94,4 +120,4 @@ function findTranscript({ sessionId, projectDir, home = require('node:os').homed
   return null;
 }
 
-module.exports = { patternFromTranscript, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
+module.exports = { patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
