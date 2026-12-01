@@ -1,0 +1,116 @@
+{
+  "$comment": "Design-review gate (scripts/design-review-gate.js, .github/workflows/design-review.yml). A PR or push that changes at least minChangedLines in these areas must link a design doc (a 'Design-Doc: <path>' line in the PR body or a commit message) that passed Elephant-Goldfish review with a GO verdict. On a PR the workflow runs the gate and this policy from the base branch, so a PR cannot loosen its own rules. How to run a review: .claude/skills/design-review/SKILL.md. Igor, 2026-12-01: 'get to 100/100 and A+'.",
+  "version": 1,
+  "upstream": {
+    "repo": "google/elephant-goldfish-model",
+    "commit": "d306fb1fe813115d2ee5da11abb3fc949f4962ee",
+    "license": "Apache-2.0",
+    "path": "vendor/elephant-goldfish-model"
+  },
+  "minChangedLines": 20,
+  "exemptLabel": "design-review-exempt",
+  "docRoot": "docs/designs/",
+  "reviewRoot": "docs/designs/reviews/",
+  "minReportChars": 400,
+  "requiredSections": [
+    {
+      "id": "problem",
+      "headings": [
+        "problem"
+      ]
+    },
+    {
+      "id": "plan",
+      "headings": [
+        "plan",
+        "proposed design",
+        "technical plan",
+        "design"
+      ]
+    },
+    {
+      "id": "alternatives",
+      "headings": [
+        "alternative"
+      ]
+    },
+    {
+      "id": "files",
+      "headings": [
+        "files"
+      ]
+    }
+  ],
+  "requiredReviews": [
+    {
+      "id": "comprehension",
+      "agent": "egm-comprehension",
+      "finalDoc": false
+    },
+    {
+      "id": "adversarial",
+      "agent": "egm-design",
+      "finalDoc": false
+    },
+    {
+      "id": "readiness",
+      "agent": "egm-implementation-readiness",
+      "finalDoc": true
+    }
+  ],
+  "areas": {
+    "gate-logic": [
+      "scripts/gates-engine.js",
+      "scripts/gate-check-core.js",
+      "scripts/hook-pre-tool-use.js",
+      "scripts/self-protection.js",
+      "scripts/*-gate.js",
+      "scripts/gate-*.js",
+      "scripts/gates/**",
+      "config/gates/**",
+      "hooks/**",
+      "scripts/design-review-gate.js",
+      "config/design-review-policy.json",
+      ".github/workflows/design-review.yml"
+    ],
+    "release": [
+      "scripts/sync-version.js",
+      "scripts/release-*.js",
+      "scripts/check-version-truth.js",
+      ".github/workflows/publish-*.yml",
+      ".github/workflows/deploy-railway.yml",
+      ".github/workflows/mcp-registry-publish.yml",
+      ".github/workflows/sentry-release.yml",
+      ".changeset/config.json",
+      "Dockerfile",
+      "railway.json"
+    ],
+    "billing": [
+      "scripts/*stripe*",
+      "scripts/*billing*",
+      "scripts/*checkout*",
+      "scripts/entitlement.js",
+      "scripts/license.js",
+      "src/**/*stripe*",
+      "src/**/*billing*",
+      "src/**/*checkout*",
+      "config/entitlement-public-keys.json",
+      ".github/workflows/*stripe*"
+    ]
+  },
+  "alwaysProtect": {
+    "$comment": "Protected even though excludePaths would skip them (Markdown): what a Goldfish is told, and the procedure that tells agents how to pass. Area: gate-logic.",
+    "paths": [
+      "vendor/elephant-goldfish-model/agents/**",
+      "vendor/elephant-goldfish-model/resources/**",
+      ".claude/agents/egm-*.md",
+      ".cursor/agents/egm-*.md",
+      ".cursor/rules/egm.mdc",
+      ".claude/skills/design-review/**"
+    ]
+  },
+  "excludePaths": [
+    "tests/**",
+    "**/*.md"
+  ]
+}

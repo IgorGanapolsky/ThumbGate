@@ -1,0 +1,302 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const GATE = path.join(ROOT, 'scripts', 'design-review-gate.js');
+const {
+  areasFor,
+  docCovers,
+  docHash,
+  evaluate,
+  linkedDocs,
+  loadPolicy,
+  parseVerdictBlock,
+  stamp,
+  verifyDoc,
+} = require(GATE);
+
+const policy = loadPolicy();
+const DOC = 'docs/designs/2026-12-01-example.md';
+const RUNS = { author: 'session-elephant', comprehension: 'agent-c1', adversarial: 'agent-a1', readiness: 'agent-r1' };
+const AGENTS = { comprehension: 'egm-comprehension', adversarial: 'egm-design', readiness: 'egm-implementation-readiness' };
+const FINDINGS = `\n## Findings\n\n${'- Nit: wording in the Plan section could name the exact config key that changes. Resolved in the doc.\n'.repeat(6)}`;
+
+function docText(extra = '') {
+  return [
+    '# Example change',
+    '',
+    '## Problem',
+    'Gates fire too often.',
+    '',
+    '## Proposed design',
+    'Edit scripts/gates-engine.js to add a cooldown.',
+    '',
+    '## Alternatives considered',
+    'Do nothing.',
+    '',
+    '## Files',
+    '- scripts/gates-engine.js',
+    extra,
+  ].join('\n');
+}
+
+function report(id, hash, overrides = {}) {
+  const fields = {
+    review: id,
+    reviewer: AGENTS[id],
+    doc: DOC,
+    doc_sha256: hash,
+    reviewer_run: RUNS[id],
+    verdict: 'GO',
+    blockers: '0',
+    ...overrides,
+  };
+  return `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${FINDINGS}`;
+}
+
+function memRepo(files) {
+  const store = new Map(Object.entries(files));
+  return { store, read: (rel) => (store.has(rel) ? store.get(rel) : null) };
+}
+
+/** A repo with a doc stamped GO by the real stamp() through a temp dir. */
+function stampedRepo({ doc = docText(), reports = {}, authorRun = RUNS.author } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drg-'));
+  const hash = docHash(doc);
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  };
+  write(DOC, doc);
+  for (const id of ['comprehension', 'adversarial', 'readiness']) {
+    if (reports[id] === null) continue;
+    write(`docs/designs/reviews/2026-12-01-example/${id}.md`, reports[id] || report(id, hash));
+  }
+  const result = stamp(DOC, { root: dir, policy, authorRun, now: new Date('2026-12-01T19:00:00Z') });
+  const files = {};
+  const walk = (d) => {
+    for (const name of fs.readdirSync(d)) {
+      const full = path.join(d, name);
+      if (fs.statSync(full).isDirectory()) walk(full);
+      else files[path.relative(dir, full).split(path.sep).join('/')] = fs.readFileSync(full, 'utf8');
+    }
+  };
+  walk(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { result, hash, ...memRepo(files) };
+}
+
+const BIG = [{ path: 'scripts/gates-engine.js', changed: 120 }];
+const BODY = `Adds a cooldown.\n\nDesign-Doc: ${DOC}\n`;
+
+test('policy covers gate logic, release and billing, and pins the vendored upstream', () => {
+  assert.deepEqual(areasFor('scripts/gates-engine.js', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('scripts/sync-version.js', policy), ['release']);
+  assert.deepEqual(areasFor('.github/workflows/publish-npm.yml', policy), ['release']);
+  assert.deepEqual(areasFor('scripts/billing.js', policy), ['billing']);
+  assert.deepEqual(areasFor('src/api/stripe-webhook.js', policy), ['billing']);
+  assert.deepEqual(areasFor('scripts/design-review-gate.js', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('tests/gates-engine.test.js', policy), []);
+  assert.deepEqual(areasFor('docs/designs/x.md', policy), []);
+  assert.deepEqual(areasFor('public/index.html', policy), []);
+  assert.deepEqual(areasFor('vendor/elephant-goldfish-model/agents/comprehension.md', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('.claude/agents/egm-design.md', policy), ['gate-logic']);
+  assert.deepEqual(areasFor('vendor/elephant-goldfish-model/README.md', policy), []);
+  assert.equal(policy.upstream.repo, 'google/elephant-goldfish-model');
+  assert.match(policy.upstream.commit, /^[0-9a-f]{40}$/);
+  const vendored = path.join(ROOT, policy.upstream.path);
+  assert.match(fs.readFileSync(path.join(vendored, 'LICENSE'), 'utf8'), /Apache License/);
+  assert.match(fs.readFileSync(path.join(vendored, 'VENDORED.md'), 'utf8'), new RegExp(policy.upstream.commit));
+  for (const persona of ['comprehension', 'design_critic', 'implementation_readiness', 'zoom_out', 'synthesizer']) {
+    assert.ok(fs.existsSync(path.join(vendored, 'agents', `${persona}.md`)), persona);
+  }
+  for (const skill of ['egm-brainstorm', 'egm-draft', 'egm-review', 'egm-resolve', 'egm-lite']) {
+    assert.ok(fs.existsSync(path.join(vendored, 'skills', skill, 'SKILL.md')), skill);
+  }
+});
+
+test('Claude Code and Cursor adapters exist for every required Goldfish and point at the vendored copy', () => {
+  for (const { agent } of policy.requiredReviews) {
+    const claude = fs.readFileSync(path.join(ROOT, '.claude', 'agents', `${agent}.md`), 'utf8');
+    assert.match(claude, new RegExp(`^name: ${agent}$`, 'm'));
+    assert.match(claude, /^tools: \[Read, Grep, Glob\]$/m, `${agent} must be read-only`);
+    assert.match(claude, /vendor\/elephant-goldfish-model\/agents\//);
+    const cursor = fs.readFileSync(path.join(ROOT, '.cursor', 'agents', `${agent}.md`), 'utf8');
+    assert.match(cursor, /^readonly: true$/m);
+  }
+  for (const cmd of ['egm-brainstorm', 'egm-draft', 'egm-review', 'egm-resolve', 'design-review']) {
+    assert.ok(fs.existsSync(path.join(ROOT, '.claude', 'commands', `${cmd}.md`)), `claude ${cmd}`);
+    assert.ok(fs.existsSync(path.join(ROOT, '.cursor', 'commands', `${cmd}.md`)), `cursor ${cmd}`);
+  }
+  assert.match(fs.readFileSync(path.join(ROOT, '.cursor', 'rules', 'egm.mdc'), 'utf8'), /vendor\/elephant-goldfish-model/);
+});
+
+test('no protected file changed: not required', () => {
+  const r = evaluate({ files: [{ path: 'public/index.html', changed: 500 }], body: '', read: () => null, policy });
+  assert.equal(r.required, false);
+  assert.equal(r.ok, true);
+});
+
+test('protected change under the line threshold: not required', () => {
+  const r = evaluate({ files: [{ path: 'scripts/gates-engine.js', changed: 5 }, { path: 'tests/gates-engine.test.js', changed: 400 }], body: '', read: () => null, policy });
+  assert.equal(r.required, false);
+  assert.equal(r.ok, true);
+});
+
+test('protected change with no linked doc fails', () => {
+  const r = evaluate({ files: BIG, body: 'No doc here.', read: () => null, policy });
+  assert.equal(r.required, true);
+  assert.equal(r.ok, false);
+  assert.match(r.problems[0], /Design-Doc:/);
+});
+
+test('linked doc that does not exist fails', () => {
+  const r = evaluate({ files: BIG, body: BODY, read: () => null, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /does not exist/);
+});
+
+test('stamped GO doc with three fresh reviews passes', () => {
+  const repo = stampedRepo();
+  assert.equal(repo.result.ok, true, repo.result.problems.join('\n'));
+  const block = parseVerdictBlock(repo.read(DOC));
+  assert.equal(block.fields.verdict, 'GO');
+  assert.equal(block.fields.doc_sha256, repo.hash);
+  assert.equal(block.fields.egm_commit, policy.upstream.commit);
+  const r = evaluate({ files: BIG, body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, true, r.problems.join('\n'));
+  assert.deepEqual(r.docs, [DOC]);
+});
+
+test('editing the doc after the stamp fails as stale', () => {
+  const repo = stampedRepo();
+  repo.store.set(DOC, repo.read(DOC).replace('Gates fire too often.', 'Gates fire too often. Also rewrite billing.'));
+  const r = evaluate({ files: BIG, body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /changed after it was stamped/);
+});
+
+test('stamp refuses a NO-GO review, a blocker, a missing review, or readiness on an old revision', () => {
+  const hash = docHash(docText());
+  const cases = [
+    [{ readiness: report('readiness', hash, { verdict: 'NO-GO' }) }, /verdict is NO-GO/],
+    [{ adversarial: report('adversarial', hash, { blockers: '2' }) }, /2 open blocker/],
+    [{ comprehension: null }, /comprehension review report .* does not exist/],
+    [{ readiness: report('readiness', 'a'.repeat(64)) }, /older revision/],
+    [{ adversarial: report('adversarial', hash, { reviewer: 'egm-style' }) }, /not egm-design/],
+  ];
+  for (const [reports, pattern] of cases) {
+    const repo = stampedRepo({ reports });
+    assert.equal(repo.result.ok, false, `expected refusal for ${pattern}`);
+    assert.match(repo.result.problems.join('\n'), pattern);
+    assert.equal(parseVerdictBlock(repo.read(DOC)), null, 'nothing written on refusal');
+  }
+});
+
+test('comprehension and adversarial may read an earlier revision; readiness may not', () => {
+  const old = 'b'.repeat(64);
+  const repo = stampedRepo({ reports: { comprehension: report('comprehension', old), adversarial: report('adversarial', old) } });
+  assert.equal(repo.result.ok, true, repo.result.problems.join('\n'));
+});
+
+test('a self-grade in the author session, or one reviewer run reused, is not a Goldfish review', () => {
+  const hash = docHash(docText());
+  const self = stampedRepo({ reports: { readiness: report('readiness', hash, { reviewer_run: RUNS.author }) } });
+  assert.match(self.result.problems.join('\n'), /self-grade/);
+  const reused = stampedRepo({ reports: { readiness: report('readiness', hash, { reviewer_run: RUNS.adversarial }) } });
+  assert.match(reused.result.problems.join('\n'), /reuses reviewer_run/);
+});
+
+test('a doc missing a required section fails', () => {
+  const doc = docText().replace('## Alternatives considered', '## Other ideas');
+  const repo = stampedRepo({ doc });
+  assert.equal(repo.result.ok, false);
+  assert.match(repo.result.problems.join('\n'), /"alternatives" section/);
+});
+
+test('every protected file the change edits must be named in a passing doc', () => {
+  const repo = stampedRepo();
+  const files = [...BIG, { path: 'scripts/billing.js', changed: 40 }];
+  const r = evaluate({ files, body: BODY, read: repo.read, policy });
+  assert.equal(r.ok, false);
+  assert.match(r.problems.join('\n'), /scripts\/billing\.js/);
+});
+
+test('a backticked glob in the doc covers matching files; plain text does not', () => {
+  const text = 'Adapters: `.claude/agents/egm-*.md` and vendor/**';
+  assert.equal(docCovers(text, '.claude/agents/egm-design.md'), true);
+  assert.equal(docCovers(text, '.cursor/agents/egm-design.md'), false);
+  assert.equal(docCovers(text, 'vendor/x/agents/a.md'), false);
+});
+
+test('the exempt label skips the check, and only that label', () => {
+  const r = evaluate({ files: BIG, body: '', labels: ['design-review-exempt'], read: () => null, policy });
+  assert.equal(r.ok, true);
+  const r2 = evaluate({ files: BIG, body: '', labels: ['routine', 'automerge'], read: () => null, policy });
+  assert.equal(r2.ok, false);
+});
+
+test('links are read from PR bodies and commit trailers', () => {
+  assert.deepEqual(linkedDocs('x\nDesign-Doc: docs/designs/a.md\r\nDesign-Doc: `./docs/designs/b.md`\nDesign-Doc: docs/designs/a.md'), ['docs/designs/a.md', 'docs/designs/b.md']);
+  assert.deepEqual(linkedDocs('mentions Design-Doc: inline only'), []);
+});
+
+test('verifyDoc rejects a doc outside docs/designs', () => {
+  const repo = memRepo({ 'notes/x.md': docText() });
+  const r = verifyDoc('notes/x.md', { read: repo.read, policy });
+  assert.match(r.problems.join('\n'), /must live under/);
+});
+
+test('every design doc stamped in this repository verifies (dogfood)', () => {
+  const dir = path.join(ROOT, 'docs', 'designs');
+  const stamped = fs.readdirSync(dir)
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => `docs/designs/${name}`)
+    .filter((rel) => parseVerdictBlock(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
+  assert.ok(stamped.includes('docs/designs/2026-12-01-design-review-gate.md'), 'the gate\'s own design doc is stamped');
+  for (const rel of stamped) {
+    const r = verifyDoc(rel, { read: (p) => { try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); } catch { return null; } }, policy });
+    assert.deepEqual(r.problems, [], rel);
+  }
+});
+
+test('CLI check runs against real git history and exits non-zero without a doc', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drg-git-'));
+  const sh = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  sh('init', '-q', '-b', 'main');
+  sh('config', 'user.email', 'test@example.com');
+  sh('config', 'user.name', 'test');
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.writeFileSync(path.join(dir, 'scripts', 'billing.js'), '// v1\n');
+  sh('add', '.');
+  sh('commit', '-q', '-m', 'base');
+  const base = sh('rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(dir, 'scripts', 'billing.js'), Array.from({ length: 30 }, (_, i) => `// line ${i}`).join('\n'));
+  sh('commit', '-q', '-am', 'big billing change');
+  const run = (env) => {
+    try {
+      execFileSync(process.execPath, [GATE, 'check', '--root', dir, '--base', base, '--head', 'HEAD'], { encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: '', ...env } });
+      return 0;
+    } catch (err) {
+      return err.status;
+    }
+  };
+  assert.equal(run({ PR_BODY: 'no link' }), 1);
+  assert.equal(run({ PR_BODY: 'no link', PR_LABELS: '["design-review-exempt"]' }), 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('ship gate treats a red design-review check as failing, so auto-merge waits', () => {
+  const { summarizeChecks, loadPolicy: loadShipPolicy } = require(path.join(ROOT, 'scripts', 'ship-policy.js'));
+  const shipPolicy = loadShipPolicy();
+  assert.ok(!(shipPolicy.optionalChecks || []).includes('design-review'));
+  const summary = summarizeChecks([{ name: 'design-review', status: 'COMPLETED', conclusion: 'FAILURE' }], shipPolicy);
+  assert.equal(summary.state, 'red');
+  assert.ok(summary.failing.includes('design-review'));
+});

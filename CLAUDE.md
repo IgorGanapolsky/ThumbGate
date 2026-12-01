@@ -47,6 +47,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Why:** Uncoordinated edits in shared checkouts wipe sibling agent work, and merging before terminal CI or thread resolution breaks `main` and blocks the Trunk queue.
 - **PR ownership:** The agent that opens a PR owns it until merged or closed the same day; open as draft, mark ready only after `npm test` passes locally, keep one topic per PR, and split PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack` (https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/).
 
+## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
+
+- **Rule:** Before building a change of 20+ lines to gate logic, release or billing (`config/design-review-policy.json`), run `/design-review` (`.claude/skills/design-review/SKILL.md`): Elephant brainstorm with no code, a design doc in `docs/designs/`, three fresh Goldfish subagent reviews (comprehension, adversarial, readiness), resolve, then `node scripts/design-review-gate.js stamp`. Put `Design-Doc: docs/designs/<doc>.md` in the PR body. The `design-review` check fails without a GO stamp, and the ship gate will not merge while it is red. Never fake a review report, never add `design-review-exempt` (Igor's label), never split a change to dodge the threshold. EGM is vendored from google/elephant-goldfish-model (Apache-2.0) at `vendor/elephant-goldfish-model`; `/egm-*` commands run its skills in Claude Code and Cursor.
+- **Why:** Igor, 2026-12-01: "get to 100/100 and A+" on adopting Google's Elephant-Goldfish Model. A reader without the author's context catches design mistakes before code exists.
+
 ## When ThumbGate Blocks You (Igor, 2026-12-01)
 
 - **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` (or `npx thumbgate unblock holds` for a thumbs-down hold), then retry. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.

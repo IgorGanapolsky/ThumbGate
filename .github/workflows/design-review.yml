@@ -1,0 +1,63 @@
+name: Design review
+
+# A PR or push that changes gate logic, release or billing code (config/design-review-policy.json)
+# must link a design doc that passed Elephant-Goldfish review with GO: a `Design-Doc: docs/designs/<doc>.md`
+# line in the PR body (or a commit message on a direct push). Small changes under the policy's line threshold
+# pass with a note. The gate and policy run from the base branch so a PR cannot loosen its own rules.
+# Ship-gate waits for this check, so a red result blocks auto-merge. How to pass:
+# .claude/skills/design-review/SKILL.md. Igor, 2026-12-01: "get to 100/100 and A+".
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: design-review-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  design-review:
+    name: design-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Check for a linked design doc with a GO verdict
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Untrusted text goes through env, never into the script.
+          PR_BODY_IN: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          gate=scripts/design-review-gate.js
+          policy=config/design-review-policy.json
+          if [ "$EVENT" = "pull_request" ]; then
+            export PR_BODY="$PR_BODY_IN"
+            if git cat-file -e "$BASE:scripts/design-review-gate.js" 2>/dev/null \
+              && git cat-file -e "$BASE:config/design-review-policy.json" 2>/dev/null; then
+              git show "$BASE:scripts/design-review-gate.js" > "$RUNNER_TEMP/design-review-gate.js"
+              git show "$BASE:config/design-review-policy.json" > "$RUNNER_TEMP/design-review-policy.json"
+              gate="$RUNNER_TEMP/design-review-gate.js"
+              policy="$RUNNER_TEMP/design-review-policy.json"
+            else
+              echo "::notice::Base branch has no design-review gate yet; running the PR's copy (first install)."
+            fi
+          fi
+          base_arg="${BASE:-}"
+          if [ "$EVENT" = "workflow_dispatch" ]; then base_arg=""; fi
+          node "$gate" check --root "$GITHUB_WORKSPACE" --policy "$policy" --base "$base_arg" --head "$HEAD"
