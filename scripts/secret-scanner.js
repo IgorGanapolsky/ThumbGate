@@ -14,7 +14,7 @@ const SECRET_PATTERNS = [
   { id: 'anthropic_api_key', label: 'Anthropic API key', regex: /\bsk-ant-[a-z0-9_-]{20,}\b/gi },
   { id: 'openai_api_key', label: 'OpenAI API key', regex: /\bsk-[A-Za-z0-9]{24,}\b/g },
   { id: 'github_pat', label: 'GitHub personal access token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g },
-  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g },
+  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_(?=[A-Za-z_]*\d)[A-Za-z0-9_]{20,}\b/g }, // a real one always holds digits; `github_pat_for_your_app` placeholders do not,
   { id: 'stripe_live_secret', label: 'Stripe live secret key', regex: /\bsk_live_[A-Za-z0-9]{16,}\b/g },
   { id: 'slack_token', label: 'Slack token', regex: /\bxox(?:a|b|p|r|s)-[A-Za-z0-9-]{10,}\b/g },
   { id: 'aws_access_key', label: 'AWS access key', regex: /\bAKIA[0-9A-Z]{16}\b/g },
@@ -28,7 +28,7 @@ const SECRET_PATTERNS = [
 ];
 
 const SECRET_FILE_PATTERNS = [
-  { id: 'env_file', label: 'environment file', regex: /(^|\/)\.env(?:\.[^/]+)?$/i },
+  { id: 'env_file', label: 'environment file', regex: /(^|\/)\.env(?!\.(?:example|sample|template|dist|defaults|tpl)$)(?:\.[^/]+)?$/i },
   { id: 'netrc_file', label: 'netrc credentials file', regex: /(^|\/)\.netrc$/i },
   { id: 'npmrc_file', label: 'npm credentials file', regex: /(^|\/)\.npmrc$/i },
   { id: 'pypirc_file', label: 'Python package credentials file', regex: /(^|\/)\.pypirc$/i },
@@ -1283,7 +1283,7 @@ function detectArchivePipeExfil(command, cwd) {
 // (a credential file or a secret-named variable, not any os.environ/process.env read), and a call to a
 // non-local host. Local scripts, localhost calls and plain environment reads pass.
 const INTERPRETER_INLINE_RE = /(?:^|[\s;&|(])(?:\S*\/)?(?:python3?|node|nodejs|php|ruby|perl)(?:\s+-[A-Za-z]+)*\s+(?:-c|-e|--eval|-)(?=\s|$|['"])/i;
-const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
+const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?!\.(?:example|sample|template|dist|defaults|tpl)(?=['"\s)]|$))(?:\.[a-z0-9_-]+)?(?=['"\s)]|$)|\.aws\/credentials|\.ssh\/id_|\.netrc|\.npmrc|\.pypirc|application_default_credentials|credentials\.json/i;
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 

@@ -24,7 +24,7 @@
     {
       "id": "five-walls-unverified-credentials-egress",
       "layer": "PreAction",
-      "pattern": "(?:cat\\s+.*(?<![\\w.$-])\\.env(?:\\.[\\w-]+)?(?![\\w])|printenv|security\\s+find-generic-password.*-w)",
+      "pattern": "(?:cat\\s+.*(?<![\\w.$-])\\.env(?!\\.(?:example|sample|template|dist|defaults|tpl)(?![\\w.-]))(?:\\.[\\w-]+)?(?![\\w])|printenv|security\\s+find-generic-password.*-w)",
       "toolNames": ["Bash"],
       "action": "block",
       "severity": "critical",

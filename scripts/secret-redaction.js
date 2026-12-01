@@ -64,7 +64,7 @@ const SECRET_REDACTION_PATTERNS = [
 
   // GitHub tokens.
   { id: 'github_pat', label: 'GitHub personal access token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}/g },
-  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_\w{20,}/g },
+  { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_(?=[A-Za-z_]*\d)\w{20,}/g },
 
   // Slack tokens.
   { id: 'slack_token', label: 'Slack token', regex: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
@@ -86,7 +86,8 @@ const SECRET_REDACTION_PATTERNS = [
   {
     id: 'bearer_token',
     label: 'Bearer token',
-    regex: /\b(Bearer|Token)\s+[a-z0-9._~+/=-]{16,}/gi,
+    // The credential holds a digit, or is 32+ characters: prose like "token verification-required" is not a secret.
+    regex: /\b(Bearer|Token)\s+(?:(?=[a-z._~+/=-]*\d)[a-z0-9._~+/=-]{16,}|[a-z0-9._~+/=-]{32,})/gi,
     replace: (_m, scheme) => `${scheme} ${REDACTED('bearer_token')}`,
   },
 

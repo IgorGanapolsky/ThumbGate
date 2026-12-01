@@ -721,6 +721,13 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     mergedConfig.gates.push(...harnessGates);
   }
 
+  // The first matching gate decides. Default hard blocks go first so no gate listed earlier (a new warn-only
+  // check, say) can stand in front of a catastrophic deny on the same command. Order within each group is kept.
+  // Self-protect gates are left in place: the hard floor checks them before this list on every call.
+  const hardFirst = mergedConfig.gates.filter((g) => g && !SELF_PROTECT_HARD_FLOOR_GATE_IDS.has(g.id)
+    && (DEFAULT_HARD_BLOCK_GATE_IDS.has(g.id) || DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS.has(g.id)));
+  if (hardFirst.length) mergedConfig.gates = [...hardFirst, ...mergedConfig.gates.filter((g) => !hardFirst.includes(g))];
+
   return mergedConfig;
 }
 
@@ -4010,6 +4017,48 @@ function settingsEditKeepsGuard(toolName, toolInput = {}) {
     return false; // unreadable or invalid JSON: keep the guard
   }
 }
+// A gate-file edit that only adds checks: every existing gate kept unchanged and in order, nothing else in the file
+// different, and only new gates appended, each with a new id, a block/warn/approve action and no key that could exempt
+// anything. Adding a check is stricter, so self-protect lets it through; removing or changing one still needs approval.
+const ADDABLE_GATE_ACTIONS = new Set(['block', 'warn', 'approve']);
+const LOOSENING_GATE_KEY_RE = /allow|bypass|exempt|skip|unless|override|disable|ignore|except/i;
+function gateConfigEditOnlyAddsChecks(toolName, toolInput = {}) {
+  const file = String(toolInput.file_path || '');
+  if (!path.isAbsolute(file) || path.normalize(file) !== file || !/[\\/]config[\\/]gates[\\/](?:profiles[\\/])?[\w.-]+\.json$/.test(file)) return false;
+  try {
+    const exists = fs.existsSync(file);
+    const current = exists ? fs.readFileSync(file, 'utf8') : null;
+    let next = current;
+    if (toolName === 'Write') next = String(toolInput.content ?? '');
+    else if ((toolName === 'Edit' || toolName === 'MultiEdit') && exists) {
+      for (const edit of toolName === 'Edit' ? [toolInput] : (toolInput.edits || [])) {
+        const parts = next.split(edit.old_string);
+        if (!edit.old_string || parts.length < 2 || (parts.length > 2 && !edit.replace_all)) return false;
+        next = parts.join(edit.new_string);
+      }
+    } else return false;
+    const before = current === null ? null : JSON.parse(current);
+    const after = JSON.parse(next);
+    if (!after || !Array.isArray(after.gates)) return false;
+    const beforeGates = before ? before.gates : [];
+    if (!Array.isArray(beforeGates)) return false;
+    const { gates: _a, ...afterRest } = after;
+    if (before) {
+      const { gates: _b, ...beforeRest } = before;
+      if (!isDeepStrictEqual(beforeRest, afterRest)) return false;
+    }
+    if (after.gates.length <= beforeGates.length) return false;
+    if (!beforeGates.every((gate, i) => isDeepStrictEqual(gate, after.gates[i]))) return false;
+    const ids = new Set(beforeGates.map((g) => g && g.id));
+    return after.gates.slice(beforeGates.length).every((gate) => gate && typeof gate === 'object' && !Array.isArray(gate)
+      && typeof gate.id === 'string' && gate.id && !ids.has(gate.id) && (ids.add(gate.id), true)
+      && ADDABLE_GATE_ACTIONS.has(gate.action)
+      && !DEFAULT_HARD_BLOCK_GATE_IDS.has(gate.id) && !DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS.has(gate.id)
+      && !Object.keys(gate).some((key) => LOOSENING_GATE_KEY_RE.test(key)));
+  } catch {
+    return false; // unreadable or invalid JSON: keep the guard
+  }
+}
 // A Bash edit of a settings file through jq that reads the file itself and never names the guard keys
 // (jq '.model = "opus"' ~/.claude/settings.json > tmp && mv tmp ~/.claude/settings.json).
 function bashSettingsEditKeepsGuard(command) {
@@ -4041,6 +4090,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
       matchText = affectedFiles.join(' ');
       if (!targetPattern.test(matchText)) return null;
       if (gate.id === 'self-protect-hooks-disable' && settingsEditKeepsGuard(toolName, toolInput)) return null;
+      if (gate.id === 'self-protect-config' && gateConfigEditOnlyAddsChecks(toolName, toolInput)) return null;
     } else if (toolName === 'Bash') {
       const commandTargetPattern = gate.id === 'self-protect-config'
         ? SELF_PROTECT_CONFIG_COMMAND_PATTERN
@@ -7304,6 +7354,7 @@ module.exports = {
   buildReasoning,
   matchGate,
   isPrThreadCheckpointCommand,
+  gateConfigEditOnlyAddsChecks,
   isProtectedBranchPush,
   unwrapCommandPayloads,
   matchesGate,
