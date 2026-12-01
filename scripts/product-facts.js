@@ -58,11 +58,6 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-// Facts hold a small, fixed HTML subset (<code> only). Markdown and plain text get backticks instead.
-function toMarkdown(html) {
-  return String(html).replace(/<code>/g, '`').replace(/<\/code>/g, '`');
-}
-
 function toPlain(html) {
   return String(html).replace(/<\/?code>/g, '');
 }
@@ -71,11 +66,6 @@ function assertSafeHtml(html, where) {
   const stripped = String(html).replace(/<\/?code>/g, '');
   if (/[<>]/.test(stripped)) throw new Error(`${where}: only <code> markup is allowed in product facts`);
   return html;
-}
-
-function sentence(text) {
-  const t = String(text).trim();
-  return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
 function freeLimitSentence(c) {
@@ -212,53 +202,6 @@ function renderFaq(facts, c) {
   ].join('\n');
 }
 
-function renderFactsMarkdown(facts, c) {
-  const cell = (text) => toMarkdown(text).replace(/\|/g, '\\|');
-  const lines = [
-    `## Product facts (verified ${facts.verifiedOn}, npm ${facts.publishedVersion})`,
-    '',
-    `Generated from \`config/product-facts.json\` by \`scripts/product-facts.js\`. ${facts.oneLine}`,
-    '',
-    ...facts.terms.map((t) => `- **${t.term}**: ${t.meaning}`),
-    '',
-    '| Situation | Default install | Strict mode | Plan | Status |',
-    '| --- | --- | --- | --- | --- |',
-    ...facts.capabilities.map((r) => `| ${cell(r.situation)} | ${cell(r.default)} | ${cell(r.strict)} | ${cell(r.plan)} | ${cell(r.status)}${r.since ? ` (${cell(r.since)})` : ''} |`),
-    '',
-    '| Agent | How | Enforcement |',
-    '| --- | --- | --- |',
-    ...facts.runtimes.map((r) => `| ${cell(r.name)} | ${cell(r.how)} | ${cell(r.level)} |`),
-    '',
-    `**Free:** ${freeLimitSentence(c)} Includes: ${facts.freeIncludes.join('; ')}.`,
-    '',
-    `**Pro:** ${proPriceSentence(c)} Adds: ${facts.proOnly.join('; ')}.`,
-    '',
-    `**Not shipped in any plan:** ${facts.notShipped.join('; ')}.`,
-    '',
-    `**Teams:** ${facts.teamOffer}`,
-    '',
-    `**What leaves your machine:** ${facts.telemetry}`,
-  ];
-  return lines.join('\n');
-}
-
-function renderFactsText(facts, c) {
-  return [
-    `## Product facts (verified ${facts.verifiedOn}, npm ${facts.publishedVersion})`,
-    '',
-    facts.oneLine,
-    '',
-    ...facts.capabilities.map((r) => `- ${toPlain(r.situation)}${r.status === 'Next release' ? ' (next release)' : ''}. Default: ${sentence(toPlain(r.default))} Strict mode: ${sentence(toPlain(r.strict))}`),
-    '',
-    ...facts.runtimes.map((r) => `- ${r.name}: ${r.level}`),
-    '',
-    `- ${freeLimitSentence(c)}`,
-    `- ${proPriceSentence(c)} Adds: ${facts.proOnly.join('; ')}.`,
-    `- Not shipped in any plan: ${facts.notShipped.join('; ')}.`,
-    `- ${facts.teamOffer}`,
-  ].join('\n');
-}
-
 function renderBlock(name, facts, c) {
   switch (name) {
     case 'capability-table': return renderCapabilityTable(facts);
@@ -267,8 +210,6 @@ function renderBlock(name, facts, c) {
     case 'faq': return renderFaq(facts, c);
     case 'faq-jsonld': return renderFaqJsonLd(facts, c);
     case 'runtimes-note': return renderRuntimesNote(facts);
-    case 'facts-md': return renderFactsMarkdown(facts, c);
-    case 'facts-txt': return renderFactsText(facts, c);
     default: throw new Error(`unknown product-facts block: ${name}`);
   }
 }
