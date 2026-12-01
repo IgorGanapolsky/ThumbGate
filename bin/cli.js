@@ -3775,6 +3775,18 @@ function hookAutoCapture() {
       source: 'claude_user_prompt',
     });
   }
+  // In a cloud session (Claude Code cloud, Cursor cloud) the local store is thrown away with the container:
+  // forward the thumb to the hosted store when a key is set, so the laptop's `sync-hosted` picks it up.
+  if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    try {
+      require(path.join(PKG_ROOT, 'scripts', 'cloud-setup')).forwardCloudFeedback({
+        signal,
+        context: prompt,
+        whatWentWrong: signal === 'down' ? prompt : undefined,
+        whatWorked: signal === 'up' ? prompt : undefined,
+      });
+    } catch { /* forwarding never blocks a prompt */ }
+  }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
 
@@ -4241,6 +4253,7 @@ function help() {
   // Internal / hook commands (called by agent runtime, not operator-facing schema).
   console.log('Internal hooks (called by agent runtime):');
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
+  console.log('  cloud-setup           Wire gates + thumbs capture into cloud agents (Claude Code cloud, Cursor cloud)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
@@ -4487,6 +4500,7 @@ const SUBCOMMAND_HELP = {
   'ai-inventory': 'Usage: npx thumbgate ai-inventory [--root <dir>] [--format=summary|json|cyclonedx] [--output <path>] [--max-files=N]\n\nScan source/manifests/model artifacts for AI, ML, agent-framework, vector DB, Vertex, Gemini, and Dialogflow CX components. Use --format=cyclonedx to produce exportable ML-BOM evidence for enterprise reviews.',
   brain: 'Usage: npx thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
+  'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
@@ -5176,6 +5190,10 @@ switch (COMMAND) {
   case 'export-rules':
   case 'cloud-rules':
     exportRulesCmd();
+    break;
+  case 'cloud-setup':
+  case 'cloud':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'cloud-setup')).main(process.argv.slice(3));
     break;
   case 'improve':
   case 'self-improve':

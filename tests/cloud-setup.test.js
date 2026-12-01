@@ -1,0 +1,122 @@
+'use strict';
+// Cursor's review (1 Dec 2026): ThumbGate only ran on the Mac; cloud agents loaded none of its hooks and a
+// thumbs-down typed in a cloud chat never reached it. `thumbgate cloud-setup` wires the gates into cloud
+// sessions. These tests pin: the hooks land and block a catastrophic command, a second run changes nothing,
+// a typed thumbs-down is captured in the cloud session, and forwarding only happens from the cloud with a key.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '..');
+const CLI = path.join(ROOT, 'bin', 'cli.js');
+const cloud = require('../scripts/cloud-setup');
+
+function sandbox() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cloud-'));
+  const home = path.join(dir, 'home');
+  const proj = path.join(dir, 'proj');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(proj, { recursive: true });
+  execFileSync('git', ['init', '-q'], { cwd: proj });
+  return { dir, home, proj };
+}
+
+function cleanEnv(extra = {}) {
+  const env = { ...process.env, ...extra };
+  for (const key of ['THUMBGATE_API_KEY', 'THUMBGATE_API_BASE_URL', 'THUMBGATE_API_URL', 'THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STRICT_ENFORCEMENT']) {
+    if (!(key in extra)) delete env[key];
+  }
+  return env;
+}
+
+test('cloud-setup wires user-level Claude Code hooks and is idempotent', () => {
+  const { home, proj } = sandbox();
+  const first = cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  assert.equal(first.claude.changed, true);
+  const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  const commands = (event) => (settings.hooks[event] || []).flatMap((e) => e.hooks.map((h) => h.command)).join('\n');
+  assert.match(commands('PreToolUse'), /gate-check/);
+  assert.match(commands('UserPromptSubmit'), /hook-auto-capture/);
+  assert.match(commands('SessionStart'), /session-start/);
+  const second = cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  assert.equal(second.claude.changed, false);
+  const again = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  assert.equal(again.hooks.PreToolUse.length, settings.hooks.PreToolUse.length);
+});
+
+test('cloud-setup keeps hooks it did not write', () => {
+  const { home, proj } = sandbox();
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const mine = { matcher: 'Bash', hooks: [{ type: 'command', command: `node ${path.join(ROOT, 'scripts', 'pr-discipline-gates.js')} pre` }] };
+  fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [mine] }, env: { KEEP: '1' } }));
+  cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(settings.hooks.PreToolUse.some((e) => JSON.stringify(e).includes('pr-discipline-gates')));
+  assert.equal(settings.env.KEEP, '1');
+});
+
+test('the wired PreToolUse command blocks a catastrophic command and lets ordinary work through', () => {
+  const { home, proj } = sandbox();
+  cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  const gate = settings.hooks.PreToolUse.flatMap((e) => e.hooks).find((h) => /gate-check/.test(h.command)).command;
+  const run = (command) => JSON.parse(execFileSync('sh', ['-c', gate], {
+    cwd: proj,
+    input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, hook_event_name: 'PreToolUse', cwd: proj }),
+    env: cleanEnv({ HOME: home, CLAUDE_CODE_REMOTE: 'true' }),
+    encoding: 'utf8',
+  }) || '{}');
+  const denied = run('rm -rf ~/tg-cloud-proof-does-not-exist');
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(denied.hookSpecificOutput.permissionDecisionReason, /rm-rf-home-or-root/);
+  const ok = run('ls -la');
+  assert.notEqual(ok.hookSpecificOutput && ok.hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('a thumbs-down typed in a cloud chat is captured there', () => {
+  const { home, proj } = sandbox();
+  const out = execFileSync(process.execPath, [CLI, 'hook-auto-capture'], {
+    cwd: proj,
+    input: JSON.stringify({ session_id: 'cloud-1', prompt: 'thumbs down: you skipped the health check before saying deployed', cwd: proj }),
+    env: cleanEnv({ HOME: home, CLAUDE_CODE_REMOTE: 'true' }),
+    encoding: 'utf8',
+  });
+  assert.match(out, /Feedback ID: fb_/);
+});
+
+test('--cursor writes committed project hooks with a pinned npx runner outside this repo', () => {
+  const { proj } = sandbox();
+  const result = cloud.wireCursorProjectHooks({ projectDir: proj, version: '9.9.9' });
+  assert.equal(result.changed, true);
+  const doc = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'hooks.json'), 'utf8'));
+  assert.equal(doc.version, 1);
+  assert.equal(doc.hooks.beforeShellExecution[0].command, 'npx --yes thumbgate@9.9.9 cursor-gate');
+  assert.equal(doc.hooks.beforeShellExecution[0].failClosed, true);
+  assert.match(doc.hooks.beforeSubmitPrompt[0].command, /cursor-prompt$/);
+  assert.equal(cloud.wireCursorProjectHooks({ projectDir: proj, version: '9.9.9' }).changed, false);
+});
+
+test('this repo ships .cursor/hooks.json so Cursor cloud agents run the gate', () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor', 'hooks.json'), 'utf8'));
+  assert.equal(doc.hooks.beforeShellExecution[0].command, 'node bin/cli.js cursor-gate');
+  assert.equal(cloud.cursorRunner(ROOT), 'node bin/cli.js');
+});
+
+test('feedback is forwarded only from a cloud session with a key', () => {
+  const calls = [];
+  const spawn = (cmd, args, opts) => { calls.push({ args, env: opts.env }); return { unref() {} }; };
+  const payload = { signal: 'down', context: 'wrong deploy', whatWentWrong: 'wrong deploy' };
+  assert.equal(cloud.forwardCloudFeedback(payload, { env: { THUMBGATE_API_KEY: 'k' }, spawn }).reason, 'not_cloud');
+  assert.equal(cloud.forwardCloudFeedback(payload, { env: { CLAUDE_CODE_REMOTE: 'true' }, spawn }).reason, 'no_key');
+  assert.equal(cloud.forwardCloudFeedback(payload, { env: { CLAUDE_CODE_REMOTE: 'true', THUMBGATE_API_KEY: 'k', THUMBGATE_FORWARD_FEEDBACK: '0' }, spawn }).reason, 'disabled');
+  const sent = cloud.forwardCloudFeedback(payload, { env: { CLAUDE_CODE_REMOTE: 'true', THUMBGATE_API_KEY: 'k' }, spawn });
+  assert.equal(sent.forwarded, true);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].args.includes('--feedback=down'));
+  assert.ok(calls[0].args.some((a) => a.startsWith('--tags=cloud-origin')));
+  assert.equal(calls[0].env.THUMBGATE_API_BASE_URL, 'https://thumbgate.ai');
+});

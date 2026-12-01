@@ -5828,6 +5828,15 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   const sendGate = refuses(evaluateSendGate(input));
   if (sendGate) return { hardFloor: sendGate, securityScan, advisories };
 
+  // A public social post with no hashtags or no link gets a warning. Never blocks (scripts/social-post-check.js).
+  try {
+    const socialPost = require('./social-post-check').evaluateSocialPostContent(input);
+    if (socialPost) {
+      advisories.push(socialPost);
+      try { recordStat(socialPost.gate, 'warn', null, { toolName: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {} }); } catch { /* stats are best effort */ }
+    }
+  } catch { /* a content check never blocks */ }
+
   const retried = refuses(evaluateRepeatAfterDeny(input));
   if (retried) return { hardFloor: retried, securityScan, advisories };
 
