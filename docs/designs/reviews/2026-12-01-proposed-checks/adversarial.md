@@ -129,3 +129,48 @@ VERDICT: NO-GO. BLOCKERS: 2. These findings are open. Per the design-review skil
 - N6: the `DENIED_RESULT` bias.
 - N7: the pattern-safety claim is stronger than stated (it holds).
 - N8: the CUJ 4 wording.
+
+---
+
+# Adversarial review, round 4 (draft 4, sha256 0e707f873316dd3885b626de3fffcaef4be85c2488cbc2645275ed14804d3586, reviewer run a791cc0ac43054c2a)
+
+VERDICT: NO-GO. BLOCKERS: 1. The design is **parked** by the coordinator's rule: a NO-GO on draft 4 parks it with no further escalation.
+
+## What holds
+
+- Claim 1: the note never changes a decision, gate id, text or the warning budget.
+- Claim 2: matching can't stall the hook, and the store read can't block.
+- Round 3's announcement, lock, exception, re-validation and id-length fixes.
+
+## Blocker
+
+**B1.** `storeFor` reads the caller's environment. `resolveProjectDir` prefers `THUMBGATE_PROJECT_DIR`, `CLAUDE_PROJECT_DIR` and `INIT_CWD` over `options.cwd`, and `THUMBGATE_FEEDBACK_DIR` and the fallback/legacy dirs come before everything.
+
+- **In default use:** the background run inherits `CLAUDE_PROJECT_DIR`, so every call on the machine maps to the current project's store.
+- **As a bypass:** `THUMBGATE_PROJECT_DIR=$PWD npx thumbgate improve` chooses the corpus.
+- **Other mismatches:**
+  - cwd-only resolution doesn't find the git root;
+  - `listStores` returns realpaths but `storeFor` doesn't.
+- **Fix:** add one environment-independent `scopeFor(cwd)` (git root, realpath, `HOME` from the user record), and use it in the hook, the run and SessionStart.
+
+## Majors
+
+- **M1.** Announcements expire after 7 days, unseen if the person opens no interactive session in that project.
+- **M2.** Withdrawals of dummy checks can push a real activation out of the 5-line view.
+- **M3.** Active checks die once the proposing session's transcript ages past 30 days.
+  - *Fix:* store the proposer session ids on the first activation.
+- **M4.** The proposing-session regex misses quoted ids and `thumbgate@latest`, and a decoy `echo` can be taken for the proposer.
+- **M5.** The noise denominator can be padded with no-op calls.
+  - *Fix:* use a per-session rate, or count each distinct command once per session.
+- **M6.** Stores outside `listStores` discovery are never evaluated.
+  - *Fix:* register the store on `propose`.
+
+## Nits
+
+- N1: a racing run can lose a withdraw.
+- N2: `retiredIds` grows without limit.
+- N3: the `deactivated` line has the wrong reason.
+- N4: no Bash protection test.
+- N5: the `CLAUDE_CONFIG_DIR` trade-off.
+- N6: the latency figure isn't measured.
+- N7: case sensitivity isn't stated.
