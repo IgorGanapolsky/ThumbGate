@@ -6433,8 +6433,77 @@ function rememberAllowedShellCommand(rawInput, output) {
 
 // Hook-facing entry. The first real block (then at most once per 7 days) carries one upgrade line in
 // the host-shown `systemMessage`; the reason the model reads is untouched. See first-block-upsell.js.
+// Warning budget (2026-12-01 field report: "pr-thread-resolution", "network-egress" and "task-scope" fired on
+// nearly every tool call, blocked nothing and changed nothing). A built-in check's warning is shown the first
+// time it fires in a session; repeats in that session are counted (gate-stats byGate[id].muted) and left out of
+// the agent's context. Rules learned from thumbs-downs, outbound sends and destructive or secret checks always
+// show. THUMBGATE_VERBOSE_WARNINGS=1 shows every repeat.
+const ALWAYS_SHOW_WARNING_RE = /^(?:outbound-|rm-rf|secret|canary|thumbs-down|financial|oneshot)/;
+const BUILTIN_MUTABLE_WARNING_RE = /^(?:pr-thread|task-scope|workflow-sentinel|protected-file|local-only|deny-network-egress|no-task-scope)/;
+let defaultGateIdsCache = null;
+function defaultGateIds() {
+  if (!defaultGateIdsCache) {
+    try {
+      defaultGateIdsCache = new Set(((loadJSON(DEFAULT_CONFIG_PATH) || {}).gates || []).map((g) => g.id));
+    } catch {
+      defaultGateIdsCache = new Set();
+    }
+  }
+  return defaultGateIdsCache;
+}
+
+function isMutableRepeatWarning(gateId) {
+  const id = String(gateId || '');
+  if (!id || ALWAYS_SHOW_WARNING_RE.test(id)) return false;
+  return BUILTIN_MUTABLE_WARNING_RE.test(id) || defaultGateIds().has(id);
+}
+
+function warnBudgetPath(sessionId) {
+  return path.join(STATE_DIR, 'warn-budget', `${sanitizeScopeSessionId(sessionId)}.json`);
+}
+
+function applyWarningBudget(rawInput, output) {
+  if (process.env.THUMBGATE_VERBOSE_WARNINGS === '1' || typeof output !== 'string') return output;
+  let parsed;
+  try { parsed = JSON.parse(output); } catch { return output; }
+  const hso = parsed && parsed.hookSpecificOutput;
+  if (!hso || hso.permissionDecision || typeof hso.additionalContext !== 'string') return output;
+  const m = /^\[GATE:([^\]]+)\] WARNING: [^\n]*(?:\n|$)/.exec(hso.additionalContext);
+  if (!m || !isMutableRepeatWarning(m[1])) return output;
+  const input = rawInput && typeof rawInput === 'object' ? rawInput : {};
+  const sessionId = String(input.session_id || input.sessionId || input.conversation_id || currentScopeSessionId() || '');
+  if (!sessionId) return output;
+  const file = warnBudgetPath(sessionId);
+  const seen = loadJSON(file) || {};
+  const gateId = m[1];
+  const firstTime = !seen[gateId];
+  seen[gateId] = (seen[gateId] || 0) + 1;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    saveJSON(file, seen);
+  } catch { /* best effort: show it again next time */ }
+  if (firstTime) return output;
+  try {
+    const stats = loadStats();
+    stats.byGate ||= {};
+    const bucket = stats.byGate[gateId] ||= { blocked: 0, warned: 0, pendingApproval: 0, logged: 0 };
+    bucket.muted = (bucket.muted || 0) + 1;
+    stats.muted = (stats.muted || 0) + 1;
+    saveStats(stats);
+  } catch { /* counting never blocks the agent */ }
+  const rest = hso.additionalContext.slice(m[0].length);
+  if (rest.trim()) {
+    hso.additionalContext = rest;
+  } else {
+    delete hso.additionalContext;
+  }
+  const keys = Object.keys(hso).filter((k) => k !== 'hookEventName');
+  if (keys.length === 0) return JSON.stringify({});
+  return JSON.stringify(parsed);
+}
+
 async function runAsync(rawInput) {
-  const output = await runAsyncCore(rawInput);
+  const output = applyWarningBudget(rawInput, await runAsyncCore(rawInput));
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
@@ -6512,7 +6581,7 @@ async function runAsyncCore(rawInput) {
 }
 
 function run(rawInput) {
-  const output = runCore(rawInput);
+  const output = applyWarningBudget(rawInput, runCore(rawInput));
   rememberDeniedCall(rawInput, output);
   return output;
 }
@@ -7110,6 +7179,8 @@ module.exports = {
   buildSecretGuardResult,
   buildReasoning,
   matchGate,
+  applyWarningBudget,
+  isMutableRepeatWarning,
   matchesGate,
   evaluateGates,
   evaluateGatesAsync,

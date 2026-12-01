@@ -939,8 +939,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   unblock refusals (#5432); the README and guide gained the warn-only and Unblock sections, and learn.css
   //   link colors (~1.3 KB on top). Measured 11,391,345 on the merged tree. Then scripts/secret-allow.js
   //   (secret-scan false-positive allow) and the rm -rf scope.
-  manifest.unpackedSize <= 11_400_000,
-  `npm package should stay <= 11.40 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.40 -> 11.41 MB (2026-12-01): outbound-chat-send gate, shell-variable expansion and the per-session
+  //   warning budget in gates-engine.js. Measured 11,404,064.
+  manifest.unpackedSize <= 11_410_000,
+  `npm package should stay <= 11.41 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
