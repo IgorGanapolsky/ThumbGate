@@ -91,11 +91,7 @@ function wireCursorProjectHooks({ projectDir, dryRun = false, runner, version } 
   return { changed: true, dryRun, hooksPath, added };
 }
 
-/**
- * Project `.cursor/mcp.json` entry for the ThumbGate MCP server, so a Cursor cloud agent has the ThumbGate tools
- * (feedback, recall, gate check) and not only the hooks. Cursor's 2026-12-01 review: "there's no ThumbGate tool, skill,
- * or MCP server here". An existing thumbgate entry is left alone.
- */
+// Project .cursor/mcp.json ThumbGate server, so Cursor cloud agents get the tools too. Keeps an existing entry.
 function wireCursorProjectMcp({ projectDir, dryRun = false, runner, version } = {}) {
   const mcpPath = path.join(projectDir, '.cursor', 'mcp.json');
   let doc = { mcpServers: {} };

@@ -6,6 +6,4 @@ ThumbGate now enforces in cloud agents, not only on the laptop. `npx thumbgate c
 
 Microsoft Teams messages sent through the Graph API (agent tools, MCP servers, curl or the Graph cmdlets) now get a warning before they go out, naming a missing @mention tag or link. Never blocks; `THUMBGATE_TEAMS_SEND_CHECK=0` turns it off.
 
-Cursor now hard-denies catastrophic commands on `preToolUse` too, the way Claude Code's PreToolUse does. The desktop
-install and the Cursor self-heal add a `preToolUse` entry (`cursor-pretool --shell-only`), so existing Mac installs pick
-it up on the next MCP server start; cloud agents' committed `.cursor/hooks.json` gates Shell and hosted MCP calls there.
+Cursor hard-denies catastrophic Shell calls on `preToolUse` too; installs and self-heal add it, `--cursor` adds the MCP server.
