@@ -79,7 +79,7 @@ source /Users/igorganapolsky/workspace/git/igor/ThumbGate/repo/.env
 
 # ThumbGate visitors
 curl -s -H "Authorization: Bearer $PLAUSIBLE_API_KEY" \
-  'https://plausible.io/api/v1/stats/aggregate?site_id=thumbgate-production.up.railway.app&period=7d&metrics=visitors,pageviews'
+  'https://plausible.io/api/v1/stats/aggregate?site_id=thumbgate.ai&period=7d&metrics=visitors,pageviews'
 
 # ApplyOps / GitHub Pages visitors
 curl -s -H "Authorization: Bearer $PLAUSIBLE_API_KEY" \
@@ -88,7 +88,7 @@ curl -s -H "Authorization: Bearer $PLAUSIBLE_API_KEY" \
 # ThumbGate checkout funnel events (30d)
 for event in "pricing_cta_click" "Checkout Pro Viewed" "Checkout Pro Email Submitted" "Checkout Pro Stripe Redirect Started" "Checkout Pro Purchase Completed"; do
   count=$(curl -s -H "Authorization: Bearer $PLAUSIBLE_API_KEY" \
-    "https://plausible.io/api/v1/stats/aggregate?site_id=thumbgate-production.up.railway.app&period=custom&date=2026-04-26,2026-05-26&metrics=events&filters=event:name==$event" \
+    "https://plausible.io/api/v1/stats/aggregate?site_id=thumbgate.ai&period=custom&date=2026-04-26,2026-05-26&metrics=events&filters=event:name==$event" \
     | python3 -c "import sys,json; print(json.load(sys.stdin)['results']['events']['value'])" 2>/dev/null || echo "0")
   echo "$event → $count"
 done
