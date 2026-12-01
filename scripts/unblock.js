@@ -47,17 +47,18 @@ function refusalFor(gateId) {
   return null;
 }
 
-function feedbackDirFor(cwd) {
+function feedbackDirFor(cwd, feedbackDir) {
+  if (feedbackDir) return feedbackDir;
   const { resolveFeedbackDir } = require('./feedback-paths');
   return resolveFeedbackDir({ cwd: cwd || process.cwd() });
 }
 
 // What is refusing calls right now, so an agent can fix it in one step.
-function unblockStatus({ cwd, env = process.env } = {}) {
+function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
   const engine = gatesEngine();
   const sendGate = require('./send-gate');
   let holds = { holdsOff: false, holds: [] };
-  try { holds = sendGate.listHolds({ feedbackDir: feedbackDirFor(cwd) }); } catch { /* no project store yet */ }
+  try { holds = sendGate.listHolds({ feedbackDir: feedbackDirFor(cwd, feedbackDir) }); } catch { /* no project store yet */ }
   const stats = (() => { try { return engine.loadStats(); } catch { return { byGate: {} }; } })();
   const blockedGates = Object.entries(stats.byGate || {})
     .filter(([, b]) => (b && b.blocked) > 0)
@@ -74,11 +75,11 @@ function unblockStatus({ cwd, env = process.env } = {}) {
   };
 }
 
-function unblockGate({ gateId, reason, by, ttl, cwd } = {}) {
+function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir } = {}) {
   const id = String(gateId || '').trim();
   if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
   if (HOLD_ALIASES.has(id.toLowerCase())) {
-    const released = require('./send-gate').releaseHolds({ feedbackDir: feedbackDirFor(cwd), by: by || 'unblock' });
+    const released = require('./send-gate').releaseHolds({ feedbackDir: feedbackDirFor(cwd, feedbackDir), by: by || 'unblock' });
     return { ok: true, kind: 'holds', released };
   }
   const refusal = refusalFor(id);
