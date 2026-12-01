@@ -371,31 +371,20 @@ test('the version sweep reaches every served page, and exempts only real evidenc
 // Commercial terms: the Stripe revenue catalog is the source of truth
 // ---------------------------------------------------------------------------
 
-test('the promoted one-time offer is stated at the canonical amount wherever it appears', () => {
-  const offer = currentOffer('workflow_hardening_diagnostic');
-  const dollars = wholeDollars(offer);
-  assert.equal(offer.cadence, 'one_time');
+test('no public surface states a price for the retired one-time offers', () => {
+  // The $499 diagnostic / Workflow Gate / Setup Sprint was retired on 2026-11-25 and its Stripe
+  // product archived. The catalog keeps it for attribution of old orders only.
+  const { DEFAULT_STRIPE_REVENUE_CATALOG } = require('../scripts/stripe-revenue-catalog');
+  const retired = DEFAULT_STRIPE_REVENUE_CATALOG.find((entry) => entry.offerId === 'workflow_hardening_diagnostic');
+  assert.equal(retired.status, 'retired_existing_contracts_only');
+  assert.equal(retired.expectedProductActive, false);
 
-  // Any three-or-four figure amount presented as a one-time/diagnostic/managed
-  // gate price must be THE amount. Catches "$599 Diagnostic" drift on one page.
+  // Any three-or-four figure amount presented as a one-time/diagnostic/managed gate price.
   const oneTimeContext = /\$(\d{3,4})(?=\s*(?:one-time|once|Diagnostic|diagnostic|managed|Setup Sprint|enterprise gate))/g;
-
-  let statedSomewhere = false;
-
   for (const file of priceBearingSurfaces()) {
-    for (const match of claimText(file).matchAll(oneTimeContext)) {
-      assert.equal(
-        Number(match[1]),
-        dollars,
-        `${file} states the one-time offer as $${match[1]} but the canonical catalog says $${dollars}`,
-      );
-      statedSomewhere = true;
-    }
+    const hits = [...claimText(file).matchAll(oneTimeContext)].map((match) => match[0]);
+    assert.deepEqual(hits, [], `${file} still states a retired one-time offer price`);
   }
-
-  // The $499 Setup Sprint was retired on 2026-11-25, so no surface has to state a one-time amount;
-  // any surface that still does must use the catalog amount.
-  void statedSomewhere;
 });
 
 test('the recurring subscription prices agree with the canonical catalog', () => {

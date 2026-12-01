@@ -7,6 +7,7 @@
  *   thumbgate unblock <gate> --reason "..."    a time-boxed, audited override for that one gate
  *   thumbgate unblock holds                    release the thumbs-down holds
  *   thumbgate unblock --revoke <gate>          end an override early
+ *   thumbgate unblock secret-path <file> --reason "..."   mark today's flagged lines in one file as a secret-scan false positive
  *
  * Since 1 Dec 2026 only the default hard blocks refuse a call by default (catastrophic commands, secrets,
  * attempts to kill the guard). Those are never unblocked here: change the command instead. Everything else
@@ -75,9 +76,11 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
   };
 }
 
-function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir } = {}) {
+function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
   const id = String(gateId || '').trim();
   if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
+  // A secret-scan false positive: pin the flagged lines of one file as safe (never a whole gate, never a private key).
+  if (id === 'secret-path') return require('./secret-allow').allowSecretPath({ file, reason, by, cwd });
   if (HOLD_ALIASES.has(id.toLowerCase())) {
     const released = require('./send-gate').releaseHolds({ feedbackDir: feedbackDirFor(cwd, feedbackDir), by: by || 'unblock' });
     return { ok: true, kind: 'holds', released };
@@ -135,9 +138,10 @@ function runCli(argv = [], { cwd = process.cwd(), log = console.log, error = con
     log(args.json ? JSON.stringify(status, null, 2) : formatStatus(status));
     return 0;
   }
-  const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd });
+  const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd, file: args._[1] });
   if (!result.ok) { error(result.error); return result.refused ? 2 : 1; }
-  if (result.kind === 'holds') log(`${result.released} thumbs-down hold(s) released.`);
+  if (result.kind === 'secret-path') log(`${result.entry.path}: ${result.entry.fingerprints.length} flagged line(s) marked safe (${result.entry.labels.join(', ')}). A new or changed line in that file is still scanned. Retry the commit.`);
+  else if (result.kind === 'holds') log(`${result.released} thumbs-down hold(s) released.`);
   else log(`${result.grant.gateId} now warns instead of blocking until ${result.grant.expiresAt}. Recorded in the audit log. Retry the call.`);
   return 0;
 }
