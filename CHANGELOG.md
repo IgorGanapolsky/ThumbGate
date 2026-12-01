@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.61.0
+
+### Minor Changes
+
+- 5003d75: The local dashboard (`npx thumbgate dashboard --open`) gets an Unblock panel: it lists thumbs-down holds, active overrides and the gates that refused calls, releases holds, and grants or ends a one-hour audited override for a non-catastrophic gate. The `/v1/unblock` routes answer only on loopback, never on the hosted server.
+
+### Patch Changes
+
+- a22f783: Docs and site copy now match 1.59.0 and 1.60.0: a thumbs-down hold and a rule learned from thumbs-downs warn by default (they deny only with `THUMBGATE_HARD_BLOCK_GATES` or strict mode), the full catastrophic hard-block list is named, and `thumbgate unblock` plus the dashboard Unblock panel are documented in the README and guide. `llm-context.md` no longer says force-push and `rm -rf` only warn. The homepage drops its stale "New in 1.43.1" label, and the pricing demo caption says what the recording actually shows.
+- dbbb995: `thumbgate unblock` now refuses the money, outbound-send and other never-demoted gates (financial-control, outbound-email-send, ...), and its status marks them as hard blocks instead of suggesting an override. An override written straight to the store no longer touches them either.
+
 ## 1.60.0
 
 ### Minor Changes
