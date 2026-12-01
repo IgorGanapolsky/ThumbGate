@@ -22,7 +22,8 @@ test('GitHub Actions schedules stay limited to security maintenance', () => {
   // replacing itself in Railway's 40-60 minute queue; it skips when production already serves HEAD.
   // daily-user-journeys.yml walks production, the npm release and main in a browser every morning (Igor, 2026-11-27:
   // "you should every day"); the mocked e2e suite missed a dashboard that did not load at all.
-  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml']);
+  // docs-drift.yml crawls the live docs once a day at 6:17 AM ET and files a docs-drift issue (docs grade work, 2026-12-01).
+  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml']);
   const offenders = fs.readdirSync(workflowsDir)
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .filter((name) => {
