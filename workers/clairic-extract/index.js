@@ -14,10 +14,11 @@
 // free. Over budget it answers 429 and the client falls back to no extraction.
 
 const MAX_TEXT = 2000;
-// Measured live on 2026-12-01 with a 5-field schema: a 24-token state cost 4,910 input tokens over 10 passes
-// (schema 4,214). This 3-field schema is smaller, so these constants over-reserve, which is the safe side.
+// Measured live on 2026-12-01: a 24-token feedback cost 4,722-4,910 input tokens (schema ~4,050-4,214) over
+// 10-20 passes, i.e. 28-30 tokens per state token beyond the schema. Reserve 40 per state token to stay above
+// that; settleTokens() charges the reported usage if a call still used more.
 const SCHEMA_TOKENS = 5000;
-const MAX_PASSES = 10;
+const STATE_MULTIPLIER = 40;
 
 const FIELDS = {
   command: {
@@ -48,7 +49,7 @@ function sameToken(a, b) {
 
 /** Worst-case input tokens for one request: every pass re-reads the state and the schema. */
 function estimateTokens(text) {
-  return SCHEMA_TOKENS + MAX_PASSES * Math.ceil(text.length / 3);
+  return SCHEMA_TOKENS + STATE_MULTIPLIER * Math.ceil(text.length / 3);
 }
 
 async function reserveTokens(env, tokens) {
