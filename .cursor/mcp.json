@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "thumbgate": {
+      "command": "node",
+      "args": [
+        "bin/cli.js",
+        "serve"
+      ]
+    }
+  }
+}

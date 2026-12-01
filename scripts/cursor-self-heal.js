@@ -54,7 +54,7 @@ function repairCursorHooks(options = {}) {
   for (const spec of CURSOR_LOOP_HOOKS) {
     if (!Array.isArray(config.hooks[spec.lifecycle])) config.hooks[spec.lifecycle] = [];
     if (config.hooks[spec.lifecycle].some((entry) => isThumbgateLoopHook(entry, spec.subcommand))) continue;
-    const command = cursorCliHookCommand(spec.subcommand);
+    const command = cursorCliHookCommand(spec.subcommand) + (spec.args || '');
     config.hooks[spec.lifecycle].push({ command, ...spec.extra });
     added.push({ lifecycle: spec.lifecycle, command });
   }
