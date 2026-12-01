@@ -321,6 +321,14 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
   const matchable = lessons.filter((l) => l.matchable);
   const repeated = matchable.filter((l) => l.repeated);
   const pct = matchable.length ? Math.round((repeated.length / matchable.length) * 1000) / 10 : null;
+  // A raw repeat rate can look good only because nobody tried the mistake again. Zeng, Assis & Wang
+  // ("Evaluating and Improving LLM Self-Modeling", EMNLP 2026, Sec. 2.2) score against a dummy predictor
+  // for the same reason. Here the dummy is "no ThumbGate": every stopped attempt would have been a repeat.
+  // preventionSkill = share of the lessons that came back (or would have) where ThumbGate stopped every try;
+  // null when no lesson was tried again, so a low repeat rate with no attempts is not read as prevention.
+  const attempted = matchable.filter((l) => l.repeated || l.prevented > 0);
+  const baselinePct = matchable.length ? Math.round((attempted.length / matchable.length) * 1000) / 10 : null;
+  const preventionSkill = attempted.length ? Math.round(((attempted.length - repeated.length) / attempted.length) * 100) / 100 : null;
   return {
     lessons: lessons.length,
     unobserved,
@@ -329,6 +337,9 @@ function computeRepeatRate({ downs: rawDowns, calls = [], audit: rawAudit = [], 
     repeated: repeated.length,
     preventedAttempts: lessons.reduce((n, l) => n + l.prevented, 0),
     repeatPct: pct,
+    attempted: attempted.length,
+    baselinePct,
+    preventionSkill,
     repeats: repeated.slice(-10).map((l) => ({ id: l.id, key: l.key, tags: l.tags, evidence: l.evidence })),
   };
 }
@@ -449,7 +460,7 @@ function computeGolden(stores, ups) {
 // ---------------------------------------------------------------- bar 5: one counter
 
 /** One counter: the status line count must equal the all-projects count of the person's thumbs. */
-function computeCounter(stores, thumbs) {
+function computeCounter(stores, thumbs, env = process.env) {
   const keys = new Map();
   for (const t of thumbs) {
     const store = t.store || '';
@@ -457,23 +468,16 @@ function computeCounter(stores, thumbs) {
     const k = t.projectKey || t.projectName || fromStore;
     keys.set(k, (keys.get(k) || 0) + 1);
   }
-  const caches = [];
-  for (const dir of stores) {
-    const cache = readJson(path.join(dir, 'statusline_cache.json'));
-    if (!cache) continue;
-    // A cache nobody has rendered for a week belongs to an old project, not the counter in use.
-    if (Number(cache.updated_at) * 1000 < Date.now() - 7 * DAY) continue;
-    const up = Number(cache.thumbs_up ?? cache.up ?? cache.totalPositive);
-    const down = Number(cache.thumbs_down ?? cache.down ?? cache.totalNegative);
-    if (Number.isFinite(up) && Number.isFinite(down)) caches.push({ store: dir, total: up + down, allProjects: Boolean(cache.allProjects || (cache.aggregate && cache.aggregate.enabled)) });
-  }
-  const total = thumbs.length;
-  const agreeing = caches.filter((c) => c.total === total);
+  // The status line's all-projects count (scripts/statusline-human-counts.js), which feedback_stats also returns.
+  let statusLine = null;
+  try {
+    const counts = require('./statusline-human-counts').computeAllProjectsCounts({ env, extraDirs: stores });
+    statusLine = counts.up + counts.down;
+  } catch { /* not available outside the package */ }
   return {
     projectKeys: [...keys.entries()].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count),
-    allProjectsTotal: total,
-    statusLines: caches.length,
-    statusLinesMatching: agreeing.length,
+    allProjectsTotal: thumbs.length,
+    statusLineTotal: statusLine,
   };
 }
 
@@ -537,6 +541,25 @@ function liveFeedbackStats() {
 
 // ---------------------------------------------------------------- bar 9: warn noise
 
+/** Warning lines the agent actually saw, per session, from the hook's own log (after the warn budget). */
+function computeShownWarnings({ env = process.env, since }) {
+  const perSession = new Map();
+  for (const row of readJsonl(path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG))) {
+    if (!row.session || (ts(row) || 0) < since) continue;
+    perSession.set(row.session, (perSession.get(row.session) || 0) + (Number(row.warns) || 0));
+  }
+  if (!perSession.size) return null;
+  const counts = [...perSession.values()];
+  return {
+    source: 'hook-timing.jsonl (shown to the agent)',
+    sessions: counts.length,
+    warnings: counts.reduce((a, b) => a + b, 0),
+    medianPerSession: percentile(counts, 50),
+    p90PerSession: percentile(counts, 90),
+    topGates: [],
+  };
+}
+
 function computeWarnNoise(audit) {
   const perSession = new Map();
   const byGate = new Map();
@@ -571,11 +594,17 @@ const BARS = [
   { n: 9, key: 'warnNoise', points: 5, bar: 'Under 10 warnings per session' },
 ];
 
+/** Bar 1 against its no-ThumbGate baseline (see computeRepeatRate). */
+function baselineReading(m) {
+  if (!m.attempted) return 'no lesson was tried again, so the rate shows no prevention yet';
+  return `without the stops ${m.baselinePct}% would have come back; ThumbGate stopped every try on ${m.attempted - m.repeated} of ${m.attempted} (skill ${m.preventionSkill})`;
+}
+
 function judge(key, m) {
   switch (key) {
     case 'repeatRate':
       if (m.matchable === 0) return { met: false, measured: false, reading: `No matchable thumbs-down (${m.lessons} total, ${m.unmatchable} without a command or specific tag)` };
-      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}` };
+      return { met: m.repeatPct < 5, measured: true, reading: `${m.repeated}/${m.matchable} came back (${m.repeatPct}%), ${m.preventedAttempts} attempts stopped${m.unmatchable ? `, ${m.unmatchable} not matchable` : ''}${m.unobserved ? `, ${m.unobserved} older than the 60 days of logs read` : ''}; ${baselineReading(m)}` };
     case 'lessonChecks':
       if (!m.thumbsDown) return { met: false, measured: false, reading: 'No thumbs-down yet' };
       return { met: m.enforced === m.thumbsDown && m.within24h === m.thumbsDown, measured: true, reading: `${m.enforced}/${m.thumbsDown} have a check (${m.enforcedPct}%), ${m.within24h} within 24 h, ${m.withCommand} had a recorded command` };
@@ -586,9 +615,8 @@ function judge(key, m) {
       if (!m.evals) return { met: false, measured: m.examples > 0, reading: `${m.examples} golden examples saved from ${m.thumbsUp} thumbs-ups, no eval run` };
       return { met: m.examples > 0 && m.passPct >= 90, measured: true, reading: `${m.examples} examples, eval pass ${m.passPct}% over ${m.evals} runs` };
     case 'counter': {
-      const keys = m.projectKeys.length;
-      const reading = `${m.allProjectsTotal} thumbs across ${keys} project key(s); ${m.statusLinesMatching}/${m.statusLines} status-line caches show that total`;
-      return { met: m.statusLines > 0 && m.statusLinesMatching === m.statusLines, measured: m.statusLines > 0, reading };
+      const reading = `${m.allProjectsTotal} of the person's thumbs across ${m.projectKeys.length} project key(s); the status line's all-projects count is ${m.statusLineTotal ?? 'not readable'}`;
+      return { met: m.statusLineTotal != null && m.statusLineTotal === m.allProjectsTotal, measured: m.statusLineTotal != null, reading };
     }
     case 'approval':
       if (m.last30Pct == null || m.prior30Pct == null) return { met: false, measured: false, reading: `last 30 d ${m.last30Pct ?? '–'}% (${m.last30N}), prior 30 d ${m.prior30Pct ?? '–'}% (${m.prior30N})` };
@@ -601,7 +629,7 @@ function judge(key, m) {
       return { met: m.length === 0, measured: true, reading: m.length ? m.join('; ') : 'trend fields agree' };
     case 'warnNoise':
       if (!m.sessions) return { met: false, measured: false, reading: 'No sessions in the audit trail' };
-      return { met: m.medianPerSession < 10, measured: true, reading: `median ${m.medianPerSession} warnings/session (p90 ${m.p90PerSession}) over ${m.sessions} sessions` };
+      return { met: m.medianPerSession < 10, measured: true, reading: `median ${m.medianPerSession} warnings/session (p90 ${m.p90PerSession}) over ${m.sessions} sessions${m.source ? `, from ${m.source}` : ''}` };
     default:
       return { met: false, measured: false, reading: '' };
   }
@@ -621,11 +649,11 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
     lessonChecks: computeLessonChecks({ downs, gates: loadGatePatterns(dirs, { repoRoot }), linked: loadLessonChecks(dirs) }),
     falseBlocks: computeFalseBlocks(audit30),
     golden: computeGolden(dirs, ups),
-    counter: computeCounter(dirs, thumbs),
+    counter: computeCounter(dirs, thumbs, env),
     approval: computeApproval(thumbs, now),
     hookTime: computeHookTime({ env, audit: audit30, since }),
     contradictions: findTrendContradictions(feedbackStats === undefined ? liveFeedbackStats() : feedbackStats),
-    warnNoise: computeWarnNoise(audit30),
+    warnNoise: computeShownWarnings({ env, since }) || { ...computeWarnNoise(audit30), source: 'audit-trail (every fire, before the warn budget)' },
   };
   const bars = BARS.map((b) => {
     const verdict = judge(b.key, metrics[b.key]);
@@ -653,6 +681,8 @@ function headline(card) {
     at: card.generatedAt,
     score: card.score,
     repeatPct: m.repeatRate.repeatPct,
+    repeatBaselinePct: m.repeatRate.baselinePct,
+    preventionSkill: m.repeatRate.preventionSkill,
     approval30Pct: m.approval.last30Pct,
     falseBlockPct: m.falseBlocks.overriddenPct,
     hookP95Ms: m.hookTime.p95,
@@ -697,12 +727,14 @@ function formatScorecard(card, previous = null) {
 // ---------------------------------------------------------------- hook timing writer
 
 /** Append one PreToolUse timing row; keeps the file under ~1 MB. Never throws. */
-function recordHookTiming({ ms, tool, decision, env = process.env } = {}) {
+function recordHookTiming({ ms, tool, decision, session = null, warns = 0, env = process.env } = {}) {
   if (!Number.isFinite(ms) || env.THUMBGATE_HOOK_TIMING === '0') return;
   try {
     const file = path.join(homeOf(env), '.thumbgate', HOOK_TIMING_LOG);
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ms: Math.round(ms), tool: tool || null, decision: decision || null })}\n`);
+    // session is hashed: the log needs to group calls, not to name the session.
+    const sid = session ? require('node:crypto').createHash('sha256').update(String(session)).digest('hex').slice(0, 12) : null;
+    fs.appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ms: Math.round(ms), tool: tool || null, decision: decision || null, session: sid, warns: Number(warns) || 0 })}\n`);
     if (Math.random() < 0.01) {
       const { size } = fs.statSync(file);
       if (size > 1024 * 1024) {
@@ -728,6 +760,6 @@ module.exports = {
   BARS, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
   listStores, loadThumbs, loadAudit, loadTranscriptCommands, recordedCommand, commandKey, commandMatchesKey,
   computeRepeatRate, computeLessonChecks, loadGatePatterns, computeFalseBlocks, computeGolden, computeCounter,
-  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, judge, buildScorecard,
+  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,
   formatScorecard, recordHistory, lastWeek, headline, recordHookTiming, percentile, main,
 };

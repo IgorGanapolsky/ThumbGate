@@ -4,11 +4,11 @@ Source: Rob Walling, [*The Only SaaS Moats Left in 2026*](https://www.youtube.co
 
 ## Why This Exists
 
-ThumbGate's `MOAT.md` established that 212 of 216 private Core scripts also ship in the public npm bundle, and `docs/COMMERCIALIZATION_STRATEGY.md` established our open-core split:
+ThumbGate's `MOAT.md` established that 212 of 216 private Core scripts also ship in the public npm bundle, and `docs/business/COMMERCIALIZATION_STRATEGY.md` established our open-core split:
 - **Free / permissive adoption wedge:** `PreToolUse` runtime firewall (`scripts/gates-engine.js`), CLI adapters, starter destructive-action gates.
 - **Paid / entitlement-gated moat:** 5 learned models (`risk-scorer.js`, `bayes-optimal-gate.js`, `thompson-sampling.js`, `agent-reward-model.js`, `intervention-policy.js`), 3 training-data exporters (`export-dpo-pairs.js`, `export-hf-dataset.js`, `export-databricks-bundle.js`), hosted cross-machine sync, and the cross-customer learning loop.
 
-`scripts/saas-moat-honesty.js` operationalizes Walling's 8-Moat diagnostic and closes the three gaps between `docs/COMMERCIALIZATION_STRATEGY.md` and the live runtime:
+`scripts/saas-moat-honesty.js` operationalizes Walling's 8-Moat diagnostic and closes the three gaps between `docs/business/COMMERCIALIZATION_STRATEGY.md` and the live runtime:
 
 1. **Unified Ed25519 Entitlement Enforcement (`scripts/license.js` + `scripts/entitlement.js`)**
    - `scripts/license.js` now verifies offline Ed25519 signed tokens (`THUMBGATE_LICENSE`, `~/.config/thumbgate/license.json`, and signed tokens in `THUMBGATE_PRO_KEY` / `THUMBGATE_API_KEY` / `~/.thumbgate/license.json`).

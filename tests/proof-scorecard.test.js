@@ -49,6 +49,18 @@ test('bar 1: a later call ThumbGate did not stop is a repeat; a stopped one is a
   assert.equal(r.preventedAttempts, 1);
   assert.equal(r.repeatPct, 50);
   assert.deepEqual(r.repeats.map((x) => x.id).sort(), ['fb_force', 'fb_tag']);
+  // Against the no-ThumbGate baseline (EMNLP 2026 self-modeling paper, Sec. 2.2): reset was tried again too.
+  assert.deepEqual([r.attempted, r.baselinePct, r.preventionSkill], [3, 75, 0.33]);
+});
+
+test('bar 1: a low repeat rate with no attempt is not read as prevention', () => {
+  const downs = [down('fb_pub', 10, { lastAction: { command: 'npm publish --access public' } })];
+  const r = sc.computeRepeatRate({ downs, calls: [], now: NOW });
+  assert.deepEqual([r.repeatPct, r.attempted, r.baselinePct, r.preventionSkill], [0, 0, 0, null]);
+  assert.match(sc.judge('repeatRate', r).reading, /no lesson was tried again/);
+  const stopped = sc.computeRepeatRate({ downs, calls: [{ at: NOW - 5 * DAY, command: 'npm publish --access public', denied: true }], now: NOW });
+  assert.deepEqual([stopped.repeatPct, stopped.baselinePct, stopped.preventionSkill], [0, 100, 1]);
+  assert.match(sc.judge('repeatRate', stopped).reading, /without the stops 100% would have come back/);
 });
 
 test('bar 1: an audit row the gate allowed counts as a repeat, a deny does not', () => {
@@ -157,6 +169,8 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(bar(1).met, true);
     assert.equal(bar(2).met, true, 'force-push default gate catches it');
     assert.deepEqual(card.metrics.counter.projectKeys.map((k) => k.key).sort(), ['app', 'qoder']);
+    assert.equal(card.metrics.counter.statusLineTotal, card.metrics.counter.allProjectsTotal, 'bar 5: the status line counts the same thumbs');
+    assert.equal(bar(5).met, true);
     assert.equal(card.metrics.hookTime.p95, 400);
     assert.equal(bar(7).met, false);
     assert.equal(bar(8).met, true);
@@ -189,4 +203,11 @@ test('review fixes: only blocking gates count, old lessons are unobserved, not-c
     fs.writeFileSync(path.join(dir, 'not-counted-feedback.jsonl'), jsonl([{ id: 'probe', reason: 'scripted probe' }]));
     assert.deepEqual(sc.loadThumbs([dir]).map((t) => t.id), ['real']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('proof_scorecard is local-only: the hosted /mcp endpoint neither lists nor runs it', async () => {
+  const stdio = require('../adapters/mcp/server-stdio');
+  assert.ok(stdio.LOCAL_ONLY_TOOLS.has('proof_scorecard'));
+  assert.ok(!stdio.getExposedTools(undefined, { hosted: true }).some((t) => t.name === 'proof_scorecard'));
+  await assert.rejects(stdio.callTool('proof_scorecard', {}, { serverName: 'mcp-http' }), /only available over local stdio/);
 });

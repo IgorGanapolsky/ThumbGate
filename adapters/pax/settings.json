@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "before_tool": [
+      {
+        "command": [
+          "npx",
+          "--yes",
+          "--package",
+          "thumbgate@latest",
+          "thumbgate",
+          "pax-gate"
+        ],
+        "timeout": 30
+      }
+    ]
+  }
+}

@@ -485,6 +485,8 @@ function normalizeAnalysisShape(analysis = {}) {
       lifetime: { total, positive: totalPositive, rate: approvalRate },
     },
     trend: analysis.trend || 'stable',
+    trendBasis: analysis.trendBasis || null,
+    origin: analysis.origin || null,
     skills: analysis.skills || {},
     tags: analysis.tags || {},
     rubric: {
@@ -1483,10 +1485,21 @@ function captureFeedback(params, options = {}) {
     projectKey: project.projectKey,
   });
 
+  // The turn a typed thumb rates (request + reply, from the transcript). An empty side means the thumb cannot be
+  // tied to what it rates: it is still logged and counted, but it makes no lesson (Igor, 1 Dec 2026).
+  const ratedTurn = params.ratedTurn && typeof params.ratedTurn === 'object'
+    ? { request: redactSecrets(String(params.ratedTurn.request || '')).trim().slice(0, 300), reply: redactSecrets(String(params.ratedTurn.reply || '')).trim().slice(0, 400) }
+    : null;
+  const unratedTurn = Boolean(ratedTurn && (!ratedTurn.request || !ratedTurn.reply));
   const shouldUseDistilledContext = !submittedContext || isGenericFeedbackText(submittedContext, signal);
-  const context = shouldUseDistilledContext && distillation.inferredFields.context
-    ? distillation.inferredFields.context
-    : submittedContext;
+  const ratedContext = ratedTurn && !unratedTurn
+    ? `${signal === 'negative' ? 'Thumbs-down' : 'Thumbs-up'} on the reply to "${ratedTurn.request}": ${ratedTurn.reply}`
+    : null;
+  const context = shouldUseDistilledContext && ratedContext
+    ? ratedContext
+    : shouldUseDistilledContext && !ratedTurn && distillation.inferredFields.context
+      ? distillation.inferredFields.context
+      : submittedContext;
   const whatWentWrong = params.whatWentWrong || distillation.inferredFields.whatWentWrong || null;
   let whatToChange = params.whatToChange || distillation.inferredFields.whatToChange || null;
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
@@ -1558,7 +1571,7 @@ function captureFeedback(params, options = {}) {
     };
   }
 
-  const action = resolveFeedbackAction({
+  const resolvedAction = resolveFeedbackAction({
     signal,
     context,
     whatWentWrong,
@@ -1569,6 +1582,9 @@ function captureFeedback(params, options = {}) {
     tags,
     rubricEvaluation,
   });
+  const action = unratedTurn
+    ? { type: 'no-action', reason: 'No lesson: the thumb has no rated turn (the request or the reply it rates is empty). The thumb is still counted.' }
+    : resolvedAction;
 
   // The caller rarely sends the action or the turns before it; read them from the transcript that proves this session.
   const hasAction = Object.keys(actionContentFields(params.lastAction)).length > 0;
@@ -1675,6 +1691,7 @@ function captureFeedback(params, options = {}) {
     ...(typeof params.failedCommand === 'string' && params.failedCommand.trim()
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
+    ...(ratedTurn ? { ratedTurn } : {}),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'
@@ -1737,6 +1754,7 @@ function captureFeedback(params, options = {}) {
     summary.lastUpdated = now;
     saveSummary(summary, options);
     appendJSONL(FEEDBACK_LOG_PATH, feedbackEvent);
+    try { require('./feedback-store-registry').registerStore(FEEDBACK_DIR); } catch { /* registry is optional */ }
     emitAnonymousFeedbackPing(signal);
     try { appendRejectionLedger(feedbackEvent, action.reason, options); } catch { /* non-critical */ }
     try {
@@ -2439,8 +2457,9 @@ function addTagRecs(tags, output) {
 }
 
 function addTrendRecs(metrics, output) {
-  const { recent, recentRate, approvalRate, trend, rate7d, rate30d } = metrics;
-  if (recent.length >= 10 && recentRate < approvalRate - 0.1) {
+  const { recent, recentRate, approvalRate, trend, trendBasis, rate7d, rate30d } = metrics;
+  if (trend !== 'degrading') return;
+  if (trendBasis === 'last-20-vs-lifetime') {
     addRec(output, 'DECLINING trend in last 20 signals; tighten verification before response.', {
       type: 'trend-declining',
       target: 'recent-signals',
@@ -2449,7 +2468,7 @@ function addTrendRecs(metrics, output) {
       rationale: `Recent approval rate (${Math.round(recentRate * 100)}%) has dropped ≥10pp below lifetime (${Math.round(approvalRate * 100)}%).`,
     });
   }
-  if (trend !== 'degrading') return;
+  if (trendBasis === 'last-20-vs-lifetime') return;
   addRec(output, `DEGRADING 7d trend (${rate7d}) vs 30d (${rate30d}); increase prevention rule injection.`, {
     type: 'trend-degrading',
     target: '7d-window',
@@ -2578,12 +2597,19 @@ function analyzeFeedback(logPath, options = {}) {
   const recent = entries.slice(-20);
   const recentPos = recent.filter((e) => e.signal === 'positive').length;
   const recentRate = roundedRate(recentPos, recent.length);
-  const { rate7d, rate30d, trend, windows } = feedbackWindows(entries, positive, total);
+  const { rate7d, rate30d, trend: windowTrend, windows } = feedbackWindows(entries, positive, total);
+  // One trend, computed once, so the report never says "improving" in one field and "DECLINING" in another
+  // (Igor, 1 Dec 2026). The last 20 against lifetime decides once there are 10+ older signals to compare
+  // with; before that the last 20 are the lifetime, so 7 days against 30 decides.
+  const trendBasis = recent.length >= 10 && entries.length - recent.length >= 10 ? 'last-20-vs-lifetime' : '7d-vs-30d';
+  const trend = trendBasis === 'last-20-vs-lifetime'
+    ? (recentRate < approvalRate - 0.1 ? 'degrading' : recentRate > approvalRate + 0.1 ? 'improving' : 'stable')
+    : windowTrend;
   const recs = { messages: [], remediations: [] };
 
   addSkillRecs(skills, recs);
   addTagRecs(tags, recs);
-  addTrendRecs({ recent, recentRate, approvalRate, trend, rate7d, rate30d }, recs);
+  addTrendRecs({ recent, recentRate, approvalRate, trend, trendBasis, rate7d, rate30d }, recs);
   const boostedRisk = options.projectKey != null ? null : addRiskRecs(paths.FEEDBACK_DIR, recs);
   const diagnostics = aggregateFailureDiagnostics([...entries, ...diagnosticEntries]);
   const delegation = options.projectKey != null ? null : addDelegationRecs(paths.FEEDBACK_DIR, recs);
@@ -2597,6 +2623,14 @@ function analyzeFeedback(logPath, options = {}) {
     recentRate,
     windows,
     trend,
+    trendBasis,
+    // Hand-given thumbs against ones a hook or sync wrote from scraped text (auto-capture-fallback, history sync).
+    origin: (() => {
+      const { isCountedHumanFeedback } = require('./human-feedback');
+      const rated = entries.filter((e) => e.signal === 'positive' || e.signal === 'negative');
+      const hand = rated.filter((e) => isCountedHumanFeedback(e)).length;
+      return { hand, auto: rated.length - hand };
+    })(),
     skills,
     tags,
     rubric: {

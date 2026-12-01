@@ -126,7 +126,8 @@ function evaluatePr(pr = {}, files = [], policy = loadPolicy()) {
   }
   if (!auto.enabled) reasons.push('Auto-merge is switched off in config/ship-policy.json.');
   if (pr.base && pr.base !== policy.base) reasons.push(`Targets \`${pr.base}\`, not \`${policy.base}\`.`);
-  if (pr.isCrossRepository) reasons.push('Opened from a fork.');
+  const trustedFork = ((auto.trustedForkAuthors && auto.trustedForkAuthors.authors) || []).includes(author);
+  if (pr.isCrossRepository && !trustedFork) reasons.push('Opened from a fork.');
   if (!(auto.allowedAuthors || []).includes(author)) reasons.push(`Author \`${author || 'unknown'}\` is not on the auto-merge list.`);
   const prefixOk = (auto.allowedBranchPrefixes || []).some((p) => headRef.startsWith(p)) || labels.has(policy.labels.optIn);
   if (!prefixOk) reasons.push(`Branch \`${headRef}\` has no routine prefix and no \`${policy.labels.optIn}\` label.`);

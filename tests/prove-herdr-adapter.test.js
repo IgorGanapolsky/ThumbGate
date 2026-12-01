@@ -70,7 +70,7 @@ test('Herdr Pillar 2 & 3: 3-altitude graph (Project->Mission->Slice), Refocus in
           {
             id: 'slice_license_bridge',
             title: 'Bridge license.js to Ed25519',
-            specFile: 'docs/COMMERCIALIZATION_STRATEGY.md',
+            specFile: 'docs/business/COMMERCIALIZATION_STRATEGY.md',
             sequence: ['spec', 'build', 'test'],
             completedSteps: ['spec', 'build'],
             proofFile: null,
@@ -110,7 +110,7 @@ test('Herdr Pillar 2 & 3: 3-altitude graph (Project->Mission->Slice), Refocus in
     mission: { id: 'mission_entitlements' },
     slice: {
       id: 'slice_license_bridge',
-      specFile: 'docs/COMMERCIALIZATION_STRATEGY.md',
+      specFile: 'docs/business/COMMERCIALIZATION_STRATEGY.md',
       diffSummary: 'Bridge verifyLicense to Ed25519',
     },
   });

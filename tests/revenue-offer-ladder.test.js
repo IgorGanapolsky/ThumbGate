@@ -17,7 +17,7 @@ const { OFFER_CATALOG } = require('../scripts/revenue-offer-system');
 const root = path.resolve(__dirname, '..');
 const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'utf8');
 const commercialTruth = read('docs/COMMERCIAL_TRUTH.md');
-const ladder = read('docs/REVENUE_OFFER_LADDER.md');
+const ladder = read('docs/business/REVENUE_OFFER_LADDER.md');
 
 test('commercial truth names the team pilot and retires the Setup Sprint', () => {
   assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 30-day team pilot\*\* at `\/pilot`/i);

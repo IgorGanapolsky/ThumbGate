@@ -292,8 +292,12 @@ function isDefaultHardBlock(result) {
   // an environment variable ($PGPASS, -p"$MYSQL_PWD") is not pasted, so it warns.
   if (result.failureReason === 'shared_db_password' && !result.passwordFromEnv) return true;
   const gate = String(result.gate || '');
-  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate) || (optedInHardBlock(gate) && !overriddenByOwner(gate));
+  return DEFAULT_HARD_BLOCK_GATE_IDS.has(gate)
+    || ((optedInHardBlock(gate) || PROVEN_LESSON_GATE_IDS.has(gate)) && !overriddenByOwner(gate));
 }
+
+// Lesson checks whose backtest earned a block (scripts/lesson-to-check.js), filled by loadGatesConfig.
+const PROVEN_LESSON_GATE_IDS = new Set();
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
@@ -333,7 +337,7 @@ function isStrictEnforcement(env = process.env) {
 function gateBlocks(gateId, env = process.env) {
   const id = String(gateId || '');
   if (DEFAULT_HARD_BLOCK_GATE_IDS.has(id)) return true;
-  return (isStrictEnforcement(env) || optedInHardBlock(id, env)) && !overriddenByOwner(id);
+  return (isStrictEnforcement(env) || optedInHardBlock(id, env) || PROVEN_LESSON_GATE_IDS.has(id)) && !overriddenByOwner(id);
 }
 
 // Count a fire that would have refused the call, so each demoted gate's false-fire rate can be measured.
@@ -650,6 +654,27 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       ? autoGates
       : autoGates.slice(0, FREE_TIER_MAX_GATES);
     mergedConfig.gates.push(...limitedAutoGates);
+  }
+
+  // Checks drafted from thumbs-downs (scripts/lesson-to-check.js). One whose 30-day backtest showed under 2%
+  // false blocks is `proven` and blocks; the rest warn. They share the free-tier cap with auto-promoted gates.
+  if (!configPath) {
+    try {
+      const lessonGates = require('./lesson-to-check').gatesFromChecks(path.dirname(autoConfigPath))
+        // Like auto-promoted gates: a thumbs-down with no recorded project applies everywhere.
+        .map((g) => ({ ...g, scope: 'project', legacyUnscoped: !g.projectKey || g.projectKey === 'unassigned', layer: 'Execution' }));
+      const room = isProTier() ? lessonGates.length : Math.max(0, FREE_TIER_MAX_GATES - mergedConfig.gates.filter((g) => g.scope === 'project').length);
+      // The first matching gate decides, so a proven check goes first: a warn-only gate on the same command
+      // (branch governance, say) must not hide the one check the person's thumbs-down earned.
+      for (const gate of lessonGates.slice(0, room)) {
+        if (gate.proven) {
+          PROVEN_LESSON_GATE_IDS.add(gate.id);
+          mergedConfig.gates.unshift(gate);
+        } else {
+          mergedConfig.gates.push(gate);
+        }
+      }
+    } catch { /* lesson checks are optional */ }
   }
 
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
@@ -2409,7 +2434,7 @@ function isThreadResolutionEvidenceAction(toolName, toolInput = {}) {
 // file is unreadable at runtime.
 const READ_ONLY_TOOL_FALLBACK = new Set([
   'get_business_metrics', 'describe_semantic_entity', 'describe_reliability_entity',
-  'get_reliability_rules', 'dashboard', 'org_dashboard', 'gate_stats', 'feedback_stats',
+  'get_reliability_rules', 'dashboard', 'org_dashboard', 'gate_stats', 'feedback_stats', 'proof_scorecard',
   'feedback_summary', 'session_report', 'generate_operator_artifact', 'settings_status',
   'get_scope_state', 'get_branch_governance', 'context_provenance', 'native_messaging_audit',
   'list_harnesses', 'list_intents', 'list_imported_documents', 'get_imported_document',
@@ -3112,7 +3137,27 @@ function isNotesOnlyWrite(command) {
   return safe && writes > 0;
 }
 
-function buildMatchSurfaces(toolName, toolInput = {}) {
+function safeJson(value) {
+  try { return JSON.stringify(value); } catch { return ''; }
+}
+
+// Substitute plain shell assignments made in the same command (`X=…`, `export X=…`) into later $X / ${X}.
+// Command substitutions and anything else that needs a shell are left as they are.
+const SHELL_ASSIGN_RE = /(?:^|[;&|\n(]\s*|\bexport\s+)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"$`]*)"|'([^']*)'|([^\s;&|$`'"()]+))/g;
+function expandShellVariables(command) {
+  const text = String(command || '');
+  if (!text.includes('$') || !text.includes('=')) return '';
+  const vars = new Map();
+  for (const m of text.matchAll(SHELL_ASSIGN_RE)) vars.set(m[1], m[2] ?? m[3] ?? m[4] ?? '');
+  if (vars.size === 0) return '';
+  const expanded = text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, a, b) => {
+    const key = a || b;
+    return vars.has(key) ? vars.get(key) : all;
+  });
+  return expanded === text ? '' : expanded;
+}
+
+function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   const name = String(toolName || '').trim();
   const command = String(toolInput.command || '').trim();
   const filePath = String(toolInput.file_path || toolInput.path || '').trim();
@@ -3122,6 +3167,8 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
     if (v && !surfaces.includes(v)) surfaces.push(v);
   };
   push(command);
+  // `URL=https://…/messages; curl -X POST "$URL"` hides the target in a variable; gates also see it expanded.
+  push(expandShellVariables(command));
   // `echo <base64> | base64 -d | sh` hides the real command; every gate also sees the decoded text.
   for (const decoded of decodeShellPayloads(command)) push(decoded);
   push(filePath);
@@ -3134,6 +3181,17 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
     push(v);
     if (name) push(`${name} ${v}`);
   }
+  // An HTTP tool's request body is what actually goes out (a Teams or Slack message). Only gates that judge an
+  // outgoing request read it: a body that merely mentions `send_message` must not look like an email send.
+  if (options.includeRequestBody) {
+    const target = toolInput.url || toolInput.endpoint || '';
+    for (const key of ['body', 'data', 'json', 'payload']) {
+      if (toolInput[key] == null) continue;
+      const raw = typeof toolInput[key] === 'string' ? toolInput[key] : safeJson(toolInput[key]);
+      const v = String(raw).slice(0, 4000);
+      push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${v}`.trim());
+    }
+  }
   if (/(?:browseros[-_]neo|browser_(?:type|fill|navigate|click)|zernio|linkedin|bluesky|threads|reddit)/i.test(name)) {
     for (const key of ['code', 'text', 'value', 'post', 'caption']) {
       if (toolInput[key] == null) continue;
@@ -3144,6 +3202,8 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
   }
   return surfaces;
 }
+
+const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send']);
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
@@ -3201,7 +3261,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (isPlainHttpRead(probe)) return { matched: false };
   }
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
-  const matchSurfaces = buildMatchSurfaces(toolName, toolInput);
+  const matchSurfaces = buildMatchSurfaces(toolName, toolInput, { includeRequestBody: REQUEST_BODY_GATE_IDS.has(gate.id) });
   let matchText = matchSurfaces[0] || String(toolName || '');
 
   // Claw/hybrid support: enrich matchText with claw metadata (for EnterpriseClaw/OpenShell/Perplexity hybrid agents)
@@ -6003,7 +6063,24 @@ function buildBlockActionProCta() {
   }
 }
 
+// Slack alert from the final, postured decision, so a warn-by-default install never hears "blocked".
+const SLACK_ALERT_ACTIONS = { deny: 'block', approve: 'approve', ask: 'approve', warn: 'warn' };
+function notifySlackForResult(result) {
+  const action = result && SLACK_ALERT_ACTIONS[result.decision];
+  if (!action || !result.gate) return;
+  try {
+    require('./slack-gate-alert').notifyGateEvent({
+      gateId: result.gate,
+      action,
+      toolName: result.toolName || '',
+      projectKey: path.basename(process.cwd()),
+      message: result.message || '',
+    });
+  } catch { /* Slack alert is optional and best-effort */ }
+}
+
 function formatOutput(result, behavioralContext) {
+  notifySlackForResult(result);
   if (result && result.decision === 'ask') {
     return JSON.stringify({
       hookSpecificOutput: {
