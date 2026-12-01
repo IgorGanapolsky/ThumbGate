@@ -112,3 +112,15 @@ test('process-over-outcome-gates uses the long-form template with method and lim
   assert.doesNotMatch(post, /<style>/);
   assert.match(post, /17 ways to fake a green run/);
 });
+
+test('the git-at-agent-scale benchmark runs and measures every operation it reports', () => {
+  const { run } = require(path.join(root, 'bench', 'git-at-agent-scale.bench.js'));
+  const out = run();
+  assert.equal(out.trackedFiles, 2000);
+  assert.equal(out.sanity.isDirty, true);
+  assert.deepEqual(out.sanity.stagedFiles, ['staged.js']);
+  for (const key of ['subprocess', 'cacheHit', 'cacheMiss', 'rendezvous', 'hashAnchor']) {
+    assert.ok(out.results[key].medianMs >= 0, key);
+    assert.ok(out.results[key].p95Ms >= out.results[key].medianMs, key);
+  }
+});
