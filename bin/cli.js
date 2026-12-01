@@ -3544,6 +3544,13 @@ async function gateCheck() {
     const { evaluateGateCheck } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const output = await evaluateGateCheck(input);
     process.stdout.write(output + '\n');
+    // Bar 7 of the proof scorecard: time from process start to verdict, per tool call.
+    try {
+      const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));
+      require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).recordHookTiming({
+        ms: performance.now(), tool: input.tool_name || null, decision: decision ? decision[1] : 'allow',
+      });
+    } catch (_) { /* timing never breaks the hook */ }
   } catch (err) {
     process.stderr.write(`gate-check error: ${err.message}\n`);
     process.stdout.write(JSON.stringify({
@@ -4486,6 +4493,7 @@ const SUBCOMMAND_HELP = {
   'setup-vertex': 'Usage: npx thumbgate setup-vertex [--dry-run]\n\nAuto-enable Vertex AI API on GCP and write local Vertex routing config to .env. With --dry-run, only detect the active account/project and print the planned changes. This does not create or verify a Dialogflow CX agent; use the Dialogflow CX REST API or console for live-agent evidence.',
   'ai-inventory': 'Usage: npx thumbgate ai-inventory [--root <dir>] [--format=summary|json|cyclonedx] [--output <path>] [--max-files=N]\n\nScan source/manifests/model artifacts for AI, ML, agent-framework, vector DB, Vertex, Gemini, and Dialogflow CX components. Use --format=cyclonedx to produce exportable ML-BOM evidence for enterprise reviews.',
   brain: 'Usage: npx thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
+  scorecard: 'Usage: npx thumbgate scorecard [--json] [--record]\n\nScore ThumbGate on 9 measured bars (100 points) from the logs on this machine: repeat rate of thumbed-down mistakes over 30 days (transcript replay), thumbs-downs with a check, overridden blocks, golden examples, one counter across projects, 30-day approval rate, hook p95, contradictory stats and warnings per session. A bar that cannot be measured scores 0. --record appends the headline numbers to ~/.thumbgate/scorecard-history.jsonl; the output compares with the snapshot from a week earlier.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
@@ -5176,6 +5184,11 @@ switch (COMMAND) {
   case 'export-rules':
   case 'cloud-rules':
     exportRulesCmd();
+    break;
+  case 'scorecard':
+  case 'proof':
+    // The 9-bar, 100-point proof that ThumbGate prevents repeat mistakes (scripts/proof-scorecard.js).
+    require(path.join(PKG_ROOT, 'scripts', 'proof-scorecard')).main(process.argv.slice(3));
     break;
   case 'improve':
   case 'self-improve':

@@ -935,7 +935,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 6.9 KB footer logo (public/assets/partners/sendpulse-logo.svg) so packaged installs serve it too.
   // 11.38 -> 11.39 MB (2026-12-01): `thumbgate unblock` (scripts/unblock.js, ~6 KB) and the owner-override wiring
   // in scripts/gates-engine.js. Measured 11,381,416.
-  manifest.unpackedSize <= 11_390_000,
+  // 11.39 -> 11.43 MB (2026-12-01): `thumbgate scorecard` (scripts/proof-scorecard.js, ~30 KB) plus CI slack.
+  manifest.unpackedSize <= 11_430_000,
   `npm package should stay <= 11.39 MB unpacked, got ${manifest.unpackedSize}`
 );
 
