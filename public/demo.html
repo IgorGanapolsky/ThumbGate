@@ -216,12 +216,11 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: roll it out to a team →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: learned rule denies">
-      <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · after the second thumbs-down</span></div>
+      <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · after one thumbs-down</span></div>
 <pre><span class="dim"># agent proposes: npm run db:seed -- --prod</span>
-<span class="warn">[GATE:auto-npm-run-db-seed-prod-…] WARNING:</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (2 occurrences in 30 days)
-  Reasoning:
-  • Pattern /npm run db:seed -- --prod/ matched "npm run db:seed -- --prod"
-  (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)</pre>
+<span class="warn">"permissionDecision":"deny"</span>
+"permissionDecisionReason":"[GATE:auto-npm-run-db-seed-prod-…] Auto-promoted repeated executable action ..."
+<span class="dim"># lift it for an hour: npx thumbgate unblock auto-npm-run-db-seed-prod-… --reason "…" --ttl 1h</span></pre>
     </div>
   </section>
 

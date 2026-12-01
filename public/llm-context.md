@@ -253,7 +253,7 @@ thumbgate-dashboard
 ```
 
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-01, npm 1.63.0)
+## Product facts (verified 2026-12-01, npm 1.64.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -268,10 +268,8 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
 | Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
 | Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
-| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push`) | Denied | Free | Next release (after 1.63.0) |
-| In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down | Warning, with your reason | Denied until you say "go ahead" or give a thumbs-up | Free | Shipped (1.59.0) |
-| In 1.63.0: a command you gave one thumbs-down, in a later session | Warning, with your reason | Warning, with your reason | Free (3 active learned rules), Pro (unlimited) | Shipped (1.59.0) |
-| From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Next release (after 1.63.0) |
+| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push`) | Denied | Free | Shipped (1.64.0) |
+| A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code says "deployed" or "live" with no production output in the reply (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
