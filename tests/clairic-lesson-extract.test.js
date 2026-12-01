@@ -181,4 +181,7 @@ test('the Worker settles each call to what the model reported', async () => {
   env.AI.run = async () => ({ answers: {}, usage: { input_tokens: 100 } });
   const res2 = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
   assert.equal((await res2.json()).quota.usedTokens, reserved + 600, 'the unused part of the reservation is refunded');
+  env.AI.run = async () => ({ answers: {}, usage: null });
+  const res3 = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
+  assert.equal((await res3.json()).quota.usedTokens, 2 * reserved + 600, 'missing usage keeps the whole reservation');
 });

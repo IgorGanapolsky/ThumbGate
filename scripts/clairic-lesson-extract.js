@@ -8,8 +8,8 @@
 // (Workers AI, https://developers.cloudflare.com/workers-ai/models/clairic/) for the command, the mistake
 // and the paths (three fields: the schema is most of the cost, ~4k tokens a call). Clairic returns typed answers with a
 // confidence, p_null (chance the text does not say) and, for text, the character span it read the value
-// from. A command is kept only when it is literally in the feedback at that span, confidence >= 0.9,
-// p_null <= 0.1, and it has a command key. Kept commands are cached per store in clairic-extractions.json;
+// from. A command is kept only when it is literally in the feedback at that span, confidence >= 0.75,
+// p_null <= 0.25, and it has a command key. Kept commands are cached per store in clairic-extractions.json;
 // lesson-to-check reads that cache synchronously, so no hook ever waits on the network. A kept command
 // still has to pass the 30-day backtest before its check can block, so a wrong extraction can only warn.
 // A command Clairic found but was not sure of is cached with needsReview and listed for a person instead of
@@ -27,8 +27,10 @@ const path = require('node:path');
 const sc = require('./proof-scorecard');
 
 const FILE = 'clairic-extractions.json';
-const MIN_CONFIDENCE = 0.9;
-const MAX_P_NULL = 0.1;
+// Live answers for correct commands scored 0.78-0.98 (2026-12-01). A kept command only warns until its
+// 30-day backtest earns a block, so a looser cut here costs a warning at most.
+const MIN_CONFIDENCE = 0.75;
+const MAX_P_NULL = 0.25;
 const MAX_TEXT = 2000;
 const DEFAULT_MODEL = '@cf/cloudflare/clairic-flash';
 

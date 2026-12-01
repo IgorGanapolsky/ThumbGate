@@ -64,7 +64,8 @@ async function reserveTokens(env, tokens) {
 
 /** Replace the reservation with what the model reported (refund the unused part, or charge the overrun). */
 async function settleTokens(env, quota, reserved, actual) {
-  if (!Number.isFinite(actual) || actual === reserved) return quota.used;
+  // No or zero reported usage keeps the full reservation (never refund on missing data).
+  if (!Number.isFinite(actual) || actual <= 0 || actual === reserved) return quota.used;
   const used = Math.max(0, (Number(await env.QUOTA.get(quota.key)) || 0) + (actual - reserved));
   await env.QUOTA.put(quota.key, String(used), { expirationTtl: 3 * 86400 });
   return used;
