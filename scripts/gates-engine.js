@@ -3590,11 +3590,12 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (toolName === 'Bash' && isNotesOnlyWrite(written)) return { matched: false };
   }
   // A command that only mentions a chat endpoint (grep, a commit message) sends nothing.
-  // originalCommand is trusted only when it agrees with the command being judged (round 3 review, M1). Shell calls
-  // only: an MCP or HTTP tool can carry an extra `command` field its server ignores (round 11, B1).
-  if (gate.id === 'outbound-message-as-user' && toolName === 'Bash' && toolInput.command && !chatEndpointInRunningSegment(
-    toolInput.originalCommand && canonicalizeCommandForGates(toolInput.originalCommand) === toolInput.command ? toolInput.originalCommand : toolInput.command,
-  )) {
+  // Shell calls only: an MCP or HTTP tool can carry an extra `command` field its server ignores (round 11, B1).
+  if (gate.id === 'outbound-message-as-user' && toolName === 'Bash' && toolInput.command
+    // Both the command and any originalCommand must be mention-only: a caller-supplied originalCommand can only make
+    // the check stricter, never stand in for the command (round 12: canonicalisation does not keep shell meaning).
+    && !chatEndpointInRunningSegment(toolInput.command)
+    && !(toolInput.originalCommand && chatEndpointInRunningSegment(toolInput.originalCommand))) {
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
