@@ -90,6 +90,27 @@ Results are appended below as they come in.
 
 The business check on Dec 1 and Dec 8 stays as written above.
 
+**2026-12-01 16:17 UTC: Dec 1 business check.** Production 1.60.0 (build 0bb6184). Sources: `/v1/metrics/real`,
+`/v1/admin/money` (Stripe-backed, read in the owner's browser).
+
+| Metric | Baseline 2026-11-24 | 2026-12-01 |
+|---|---|---|
+| `activationFunnel.upsellShownInstalls` (30d) | 0 | **1** |
+| `activationFunnel.firstBlockCheckoutViews` (30d) | 0 | **2** |
+| `cliCheckoutClicks` / `cliCheckoutPaidPageViews` | 0 / 0 | 0 / 0 |
+| `firstBlockedToolCall.count` (30d / 7d) | 117 / 34 | 137 / 40 |
+| Active installs able to show the line (≥ 1.40.14) | 1 of 261 | 10 of 288 (`upsellCapableActivatedInstalls` 10) |
+| `usage30d.byVersion.unknown` (pre-version-field builds) | 225 | 244 |
+| `runtimeSkewInstalls` | not measured | 0 |
+| Human checkouts 7d / 30d, paid | 2 / 2, 0 | 1 / 3, 0 |
+| Paying customers, MRR | 0, $0 | 0, $0 |
+
+The business check passes on its own terms (shown ≥ 1, first-block checkout views ≥ 1), but nobody has paid.
+The denominator is the problem, not the line: 10 of 288 active installs run a build that can show it.
+Following revised rule 3, the next loop is version reach. `runtimeSkewInstalls` = 0 while 244 installs send
+no version says the loop 2 MCP-side notice is not reaching them either, so that loop starts by finding out why
+(old installs likely pin an older MCP command, not `thumbgate@latest`). Re-check on Dec 8.
+
 ## Loop 2 (same day): get old installs onto the current version
 
 **Observation.** `usage30d.byVersion`: 225 of 261 active installs send no version (builds older than
