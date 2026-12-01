@@ -4,8 +4,8 @@
 // Server half of the warm gate-check path (opt-in: THUMBGATE_GATE_DAEMON=1); the client is
 // scripts/gate-daemon-client.js. One process per user and code stamp keeps the gate engine
 // loaded and evaluates each hook request with that hook's own env and cwd
-// (scripts/gate-check-warm.js), so a tool call pays about 10 ms of gate logic instead of a
-// 140 ms Node cold start.
+// (scripts/gate-check-warm.js), so a tool call pays about 9 ms of gate logic instead of a
+// 140 ms Node cold start. Design: docs/designs/2026-12-01-warm-gate-daemon.md.
 //
 // The socket lives in a 0700 directory (~/.thumbgate/run, or THUMBGATE_RUN_DIR) and the daemon
 // exits after IDLE_EXIT_MS without requests. Any failure here makes the client answer cold.
@@ -25,7 +25,8 @@ const IDLE_EXIT_MS = Number(process.env.THUMBGATE_GATE_DAEMON_IDLE_MS) || 10 * 6
 
 function prepareRunDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const stat = fs.statSync(dir);
+  const stat = fs.lstatSync(dir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`run dir ${dir} is not a real directory`);
   if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
     throw new Error(`run dir ${dir} is not owned by this user`);
   }
@@ -44,13 +45,59 @@ function recordTiming(request, output, startedAt) {
   });
 }
 
+// Every source file this process has loaded, plus the package's config files, with the size and
+// mtime first seen. A cold process would load the current files, so when any of them changes the
+// daemon stops answering (the client's code stamp covers only the main files).
+const CONFIG_DIRS = [path.join(__dirname, '..', 'config'), path.join(__dirname, '..', 'config', 'gates')];
+const seenFiles = new Map();
+let lastFreshCheck = 0;
+
+function fileSig(file) {
+  try {
+    const stat = fs.statSync(file);
+    return `${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    return 'missing';
+  }
+}
+
+function watchedFiles() {
+  const files = Object.keys(require.cache).filter((f) => path.isAbsolute(f));
+  for (const dir of CONFIG_DIRS) {
+    try {
+      for (const name of fs.readdirSync(dir)) if (name.endsWith('.json')) files.push(path.join(dir, name));
+    } catch { /* no config dir */ }
+  }
+  return files;
+}
+
+function codeIsFresh(now = Date.now()) {
+  if (now - lastFreshCheck < 1000) return true;
+  lastFreshCheck = now;
+  for (const file of watchedFiles()) {
+    const sig = fileSig(file);
+    const seen = seenFiles.get(file);
+    if (seen === undefined) seenFiles.set(file, sig);
+    else if (seen !== sig) return false;
+  }
+  return true;
+}
+
+// Records files loaded since the last check right after the request that loaded them.
+function recordNewFiles() {
+  for (const file of watchedFiles()) if (!seenFiles.has(file)) seenFiles.set(file, fileSig(file));
+}
+
 function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
-  const stats = { served: 0, errors: 0, refused: 0, startedAt: new Date().toISOString(), pid: process.pid };
+  const stats = { served: 0, errors: 0, refused: 0, cancelled: 0, startedAt: new Date().toISOString(), pid: process.pid };
   let idleTimer = null;
+  let sockIno = null;
   const server = net.createServer((conn) => {
     let buffer = '';
+    let closed = false;
     conn.setEncoding('utf8');
     conn.on('error', () => {});
+    conn.on('close', () => { closed = true; });
     conn.on('data', async (chunk) => {
       buffer += chunk;
       const newline = buffer.indexOf('\n');
@@ -63,6 +110,11 @@ function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
         const request = JSON.parse(line);
         if (request.op === 'stats') {
           reply = { stats };
+        } else if (!codeIsFresh()) {
+          // Give the name up before answering, so the client's next daemon can take it.
+          releaseSocket();
+          reply = { error: 'stale code' };
+          setImmediate(shutdown);
         } else if (socketPath(request.env || {}, request.cwd) !== sock) {
           // Another project or state dir: this process's module-level paths would be wrong for it.
           stats.refused += 1;
@@ -73,9 +125,16 @@ function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
             recordTiming(request, out, startedAt);
             // Same check a cold `gate-check` runs: one file read, at most one detached npm check per 24h.
             require('./runtime-auto-update').scheduleLatestCheck();
-          });
-          stats.served += 1;
-          reply = { output };
+          }, () => closed);
+          recordNewFiles();
+          if (output === null) {
+            // The client gave up before this request reached the front of the queue.
+            stats.cancelled += 1;
+            reply = { error: 'cancelled' };
+          } else {
+            stats.served += 1;
+            reply = { output };
+          }
         }
       } catch (err) {
         stats.errors += 1;
@@ -91,9 +150,18 @@ function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
     idleTimer.unref();
   }
 
+  // Removes the socket name only if it is still ours: a client may have quarantined it and a
+  // newer daemon may listen under the same name.
+  function releaseSocket() {
+    try {
+      if (sockIno !== null && fs.lstatSync(sock).ino === sockIno) fs.unlinkSync(sock);
+    } catch { /* already gone */ }
+    sockIno = null;
+  }
+
   function shutdown() {
     server.close();
-    try { fs.unlinkSync(sock); } catch { /* already gone */ }
+    releaseSocket();
     process.exit(0);
   }
 
@@ -110,8 +178,10 @@ function startServer({ sock, idleMs = IDLE_EXIT_MS } = {}) {
     });
     server.on('listening', () => {
       try { fs.chmodSync(sock, 0o600); } catch { /* the directory is already 0700 */ }
+      try { sockIno = fs.lstatSync(sock).ino; } catch { /* checked on release */ }
+      recordNewFiles();
       armIdle();
-      resolve({ server, stats, sock });
+      resolve({ server, stats, sock, release: releaseSocket });
     });
     server.listen(sock);
   });
@@ -127,15 +197,16 @@ if (require.main === module) {
     process.stderr.write(`[thumbgate] gate daemon not started: ${err.message}\n`);
     process.exit(1);
   }
-  for (const signal of ['SIGTERM', 'SIGINT']) {
-    process.on(signal, () => {
-      try { fs.unlinkSync(sock); } catch { /* already gone */ }
-      process.exit(0);
-    });
-  }
-  startServer({ sock }).catch((err) => {
+  startServer({ sock }).then(({ release }) => {
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+      process.on(signal, () => {
+        release();
+        process.exit(0);
+      });
+    }
+  }).catch((err) => {
     process.exit(err && err.code === 'ALREADY_RUNNING' ? 0 : 1);
   });
 }
 
-module.exports = { startServer, prepareRunDir };
+module.exports = { startServer, prepareRunDir, codeIsFresh };

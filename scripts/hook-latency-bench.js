@@ -84,10 +84,14 @@ async function bench({ runs = 30 } = {}) {
     const daemonEnv = { ...env, THUMBGATE_GATE_DAEMON: '1', THUMBGATE_RUN_DIR: path.join(sandbox.base, 'run') };
     const daemonOptions = (call) => ({ ...coldOptions(call), env: daemonEnv });
     const daemonFirst = timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[0]));
-    await waitForDaemon(daemonEnv);
+    if (!(await waitForDaemon(daemonEnv, 10000, sandbox.proj))) throw new Error('daemon did not start');
     const daemon = [];
     for (let i = 0; i < runs; i += 1) daemon.push(timeSpawn([CLI, 'gate-check'], daemonOptions(CALLS[i % CALLS.length])));
-    await stopDaemon(daemonEnv);
+    const daemonStats = await stopDaemon(daemonEnv, sandbox.proj);
+    // Cold fallbacks must not be reported as daemon numbers.
+    if (!daemonStats || daemonStats.served !== runs) {
+      throw new Error(`daemon answered ${daemonStats ? daemonStats.served : 0} of ${runs} calls`);
+    }
 
     return {
       node: process.version,

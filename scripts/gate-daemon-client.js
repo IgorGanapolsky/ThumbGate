@@ -17,7 +17,12 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const PKG_ROOT = path.join(__dirname, '..');
-const REPLY_TIMEOUT_MS = 3000;
+// Longer than the engine's own slowest internal wait (metric gates race a 3 s timeout), so a
+// healthy daemon is not abandoned mid-evaluation. THUMBGATE_GATE_DAEMON_TIMEOUT_MS is for tests.
+const REPLY_TIMEOUT_MS = Number(process.env.THUMBGATE_GATE_DAEMON_TIMEOUT_MS) || 4500;
+// Each daemon holds the gate engine in memory; past this many live sockets in one run dir the
+// client answers cold instead of starting another.
+const MAX_DAEMONS = 8;
 
 function daemonEnabled(env = process.env) {
   if (process.platform === 'win32') return false;
@@ -48,7 +53,7 @@ function runDir(env = process.env) {
 // comes from THUMBGATE_STATE_DIR, XDG_STATE_HOME, CODEX_SANDBOX or HOME). A daemon therefore only
 // serves calls whose path-deciding env and project match the ones it started with: they are part
 // of its socket name, and the daemon refuses any request that maps to another socket.
-const CONTEXT_ENV_KEYS = ['HOME', 'USERPROFILE', 'CODEX_SANDBOX', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CLAUDE_PROJECT_DIR'];
+const CONTEXT_ENV_KEYS = ['HOME', 'USERPROFILE', 'CODEX_SANDBOX', 'TMPDIR', 'TMP', 'TEMP', 'XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CLAUDE_PROJECT_DIR'];
 
 function contextKey(env = process.env, cwd = process.cwd()) {
   const parts = CONTEXT_ENV_KEYS.map((key) => `${key}=${env[key] || ''}`);
@@ -61,23 +66,89 @@ function socketPath(env = process.env, cwd = process.cwd()) {
   return path.join(runDir(env), `gate-${codeStamp()}-${contextKey(env, cwd)}.sock`);
 }
 
+function ownedByMe(stat) {
+  return typeof process.getuid !== 'function' || stat.uid === process.getuid();
+}
+
+// The client sends the hook input and its environment to whatever listens on the socket and
+// prints the reply as the verdict, so it only talks to a socket that this user owns, inside a
+// run dir that is a real directory (not a symlink), owned by this user and closed to others.
+// Anything else: answer cold and start nothing.
+function runDirTrusted(dir) {
+  try {
+    const stat = fs.lstatSync(dir);
+    return stat.isDirectory() && !stat.isSymbolicLink() && ownedByMe(stat) && (stat.mode & 0o077) === 0;
+  } catch {
+    return false;
+  }
+}
+
+function socketTrusted(sock) {
+  if (!runDirTrusted(path.dirname(sock))) return false;
+  try {
+    const stat = fs.lstatSync(sock);
+    return stat.isSocket() && ownedByMe(stat);
+  } catch {
+    return false;
+  }
+}
+
+// Creates the run dir (0700) when it is missing. Returns false when it exists but is not trusted.
+function ensureRunDir(dir) {
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch { /* checked below */ }
+  return runDirTrusted(dir);
+}
+
+function liveDaemonCount(dir) {
+  try {
+    return fs.readdirSync(dir).filter((name) => /^gate-[0-9a-f]+-[0-9a-f]+\.sock$/.test(name)).length;
+  } catch {
+    return 0;
+  }
+}
+
 function startDaemon(env = process.env, cwd = process.cwd()) {
   try {
+    const sock = socketPath(env, cwd);
+    const dir = path.dirname(sock);
+    if (!ensureRunDir(dir) || liveDaemonCount(dir) >= MAX_DAEMONS) return false;
     const { spawn } = require('node:child_process');
-    const child = spawn(process.execPath, [path.join(__dirname, 'gate-daemon.js'), `--socket=${socketPath(env, cwd)}`], {
+    // The daemon's stderr (gate warnings a cold process would print) goes to a private log.
+    let log = 'ignore';
+    try { log = fs.openSync(path.join(dir, 'daemon.log'), 'a', 0o600); } catch { /* no log */ }
+    const child = spawn(process.execPath, [path.join(__dirname, 'gate-daemon.js'), `--socket=${sock}`], {
       detached: true,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', log],
       env,
       cwd: os.homedir(),
     });
     child.unref();
-  } catch { /* the cold path already answered this call */ }
+    if (typeof log === 'number') fs.closeSync(log);
+    return true;
+  } catch {
+    return false; /* the cold path already answered this call */
+  }
+}
+
+// A daemon that took the request and then did not answer in time is stuck (or still busy):
+// move new calls off it by removing its socket name, if that name still points at the same
+// socket. The stuck process exits on its idle timer, since nothing can reach it any more.
+function quarantine(sock, ino) {
+  try {
+    if (fs.lstatSync(sock).ino === ino) fs.unlinkSync(sock);
+  } catch { /* already gone or replaced */ }
 }
 
 function askDaemon(request, sock = socketPath(request.env || process.env, request.cwd || process.cwd())) {
+  if (!socketTrusted(sock)) return Promise.resolve(null);
+  let ino = null;
+  try { ino = fs.lstatSync(sock).ino; } catch { return Promise.resolve(null); }
   return new Promise((resolve) => {
     const net = require('node:net');
     let settled = false;
+    let sent = false;
     let buffer = '';
     const finish = (value) => {
       if (settled) return;
@@ -87,9 +158,15 @@ function askDaemon(request, sock = socketPath(request.env || process.env, reques
       resolve(value);
     };
     const socket = net.createConnection(sock);
-    const timer = setTimeout(() => finish(null), REPLY_TIMEOUT_MS);
+    const timer = setTimeout(() => {
+      if (sent) quarantine(sock, ino);
+      finish(null);
+    }, REPLY_TIMEOUT_MS);
     socket.setEncoding('utf8');
-    socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'));
+    socket.on('connect', () => {
+      sent = true;
+      socket.write(JSON.stringify(request) + '\n');
+    });
     socket.on('data', (chunk) => {
       buffer += chunk;
       const newline = buffer.indexOf('\n');
@@ -153,7 +230,9 @@ function askStats(sock) {
 }
 
 async function stopDaemon(env, cwd = process.cwd()) {
-  const stats = await askStats(socketPath(env, cwd));
+  const sock = socketPath(env, cwd);
+  if (!socketTrusted(sock)) return null;
+  const stats = await askStats(sock);
   if (stats && stats.pid) {
     try { process.kill(stats.pid, 'SIGTERM'); } catch { /* already gone */ }
   }
@@ -170,11 +249,12 @@ async function runGateCheckClient() {
     // The daemon records hook timing itself; this process only does so when it answers cold.
     output = await askDaemon({ input, env: { ...process.env }, cwd: process.cwd(), clientMs: performance.now() });
     if (output === null) {
-      startDaemon();
       try { require('./runtime-auto-update').scheduleLatestCheck(); } catch { /* best-effort */ }
       output = await evaluateCold(input);
       process.stdout.write(output + '\n');
       recordTiming(input, output, performance.now());
+      // Started after the verdict is printed, so its module loading does not slow this answer.
+      startDaemon();
       return;
     }
   } catch (err) {
@@ -184,4 +264,4 @@ async function runGateCheckClient() {
   process.stdout.write(output + '\n');
 }
 
-module.exports = { daemonEnabled, contextKey, socketPath, runDir, codeStamp, askDaemon, startDaemon, runGateCheckClient, waitForDaemon, askStats, stopDaemon };
+module.exports = { daemonEnabled, contextKey, socketPath, runDir, codeStamp, askDaemon, startDaemon, runGateCheckClient, waitForDaemon, askStats, stopDaemon, runDirTrusted, socketTrusted, MAX_DAEMONS };

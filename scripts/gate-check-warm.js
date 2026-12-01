@@ -4,7 +4,7 @@
 //
 // Every PreToolUse hook today is a fresh `node` process. Measured on 2026-12-01
 // (scripts/hook-latency-bench.js), a cold gate-check takes about 140 ms p50 while the
-// same evaluation in an already-warm process takes about 6 ms: almost all of the cost is
+// same evaluation in an already-warm process takes about 9 ms: almost all of the cost is
 // process start, module loading and first-run JIT, not gate logic. A warm process removes
 // that cost, but only if each request sees exactly the environment and working directory
 // its own hook process would have seen. This module does that swap, one request at a
@@ -35,13 +35,19 @@ let queue = Promise.resolve();
 // Runs one request with the caller's env and cwd, then restores the process's own.
 // `afterEvaluate(output)` runs inside the same env and cwd, for bookkeeping such as hook timing.
 // Requests are serialized: env and cwd are process-global, so two evaluations must never overlap.
-function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEvaluate = null) {
+// `isCancelled()`, checked when the request reaches the front of the queue, lets the caller drop a
+// request nobody is waiting for any more (it resolves to null and runs nothing).
+function evaluateInContext({ input = {}, env = null, cwd = null } = {}, afterEvaluate = null, isCancelled = null) {
   const run = async () => {
+    if (isCancelled && isCancelled()) return null;
     const savedEnv = { ...process.env };
     const savedCwd = process.cwd();
     try {
       if (env && typeof env === 'object') replaceEnv(env);
       safeChdir(cwd);
+      // In-process caches a cold process would start without and whose keys do not cover every
+      // input (docs/designs/2026-12-01-warm-gate-daemon.md, "Module state").
+      require('./project-identity').clearLocalProjectCache();
       const output = await evaluateGateCheck(input);
       if (afterEvaluate) {
         try { afterEvaluate(output); } catch { /* bookkeeping never changes the verdict */ }
