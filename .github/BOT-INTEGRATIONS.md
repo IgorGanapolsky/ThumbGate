@@ -110,7 +110,7 @@ The ThumbGate repository has **strong existing security foundations**:
 - Supports multiple LLM backends (Claude, Bedrock, Vertex AI)
 
 **Setup Steps:**
-1. Visit: https://github.com/marketplace/claude-code-action
+1. Visit: https://github.com/anthropics/claude-code-action
 2. Click "Install" → Select repository → Authorize
 3. Add GitHub Actions workflow to `.github/workflows/claude.yml`
 4. Add secrets: `ANTHROPIC_API_KEY` (if using Claude API)
