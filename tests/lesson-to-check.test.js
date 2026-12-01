@@ -47,6 +47,88 @@ test('backtest: the thumbed-down call is a catch, every other match is a false b
   assert.equal(ltc.decide(unseen).status, 'warn', 'no matching call means no evidence, so no block');
 });
 
+test('revise: a draft that fails only on false blocks is narrowed and re-verified on the same replay', () => {
+  // Generate-verify-revise, after Zeng, Assis & Wang (EMNLP 2026), Sec. 3.1.
+  const bad = 'railway up --service web --environment production --detach';
+  assert.equal(ltc.revisionCandidates(bad).length, 3, 'one candidate per word past the 4-word key');
+  assert.equal(ltc.revisionCandidates('a b c d e f g h i j k').length, ltc.MAX_PATTERN_WORDS - 4, 'capped');
+  assert.deepEqual(ltc.revisionCandidates('git commit -m "x y"'), [], 'stops at a quoted argument');
+  assert.deepEqual(ltc.revisionCandidates('npm publish --access public'), [], 'nothing past the key');
+
+  const now = Date.now();
+  const calls = [];
+  for (let i = 0; i < 60; i += 1) calls.push({ at: now - (i + 2) * DAY, command: `git status ${i}` });
+  for (let i = 0; i < 5; i += 1) calls.push({ at: now - (i + 10) * DAY, command: 'railway up --service web --environment staging --detach' });
+  calls.push({ at: now - 5 * DAY, command: bad });
+  const downs = [{ at: now - 5 * DAY + 60 * 1000, lastAction: { command: bad } }];
+  const replay = { calls, downs };
+
+  const draft = ltc.backtest(ltc.draftPattern(bad), replay);
+  assert.deepEqual([draft.matches, draft.caught, draft.falseBlocks], [6, 1, 5]);
+  assert.equal(draft.skill, -4, 'blocking the wide draft does more harm than no check');
+  assert.equal(ltc.decide(draft).status, 'warn');
+
+  const revision = ltc.revise(bad, replay);
+  const re = new RegExp(revision.pattern, 'i');
+  assert.ok(re.test(bad));
+  assert.ok(!re.test('railway up --service web --environment staging --detach'));
+  assert.deepEqual([revision.result.caught, revision.result.falseBlocks, revision.result.skill], [1, 0, 1]);
+  assert.equal(revision.tried, 2, 'the broadest passing candidate wins');
+
+  // The same command let through cannot be separated by narrowing: no revision, stays a warning.
+  const same = { calls: [...calls, { at: now - 3 * DAY, command: bad }], downs };
+  assert.equal(ltc.revise(bad, same).pattern, null);
+});
+
+test('runLessonToCheck narrows a noisy draft, enables it, and keeps the wide draft as a warning', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ltc-rev-'));
+  try {
+    const feedbackDir = path.join(home, 'feedback');
+    const tdir = path.join(home, 'transcripts', 'proj');
+    fs.mkdirSync(feedbackDir, { recursive: true });
+    fs.mkdirSync(tdir, { recursive: true });
+    const now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString();
+    const bad = 'railway up --service web --environment production --detach';
+    fs.writeFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), jsonl([
+      { id: 'fb_prod', signal: 'negative', reviewOrigin: 'human', timestamp: iso(now - 5 * DAY + 60000), lastAction: { command: bad } },
+    ]));
+    const lines = [];
+    const call = (at, command, i) => lines.push({ type: 'assistant', sessionId: 's', timestamp: iso(at), message: { content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } });
+    for (let i = 0; i < 60; i += 1) call(now - (i % 20 + 1) * DAY, `git log -${i}`, i);
+    for (let i = 0; i < 5; i += 1) call(now - (i + 8) * DAY, 'railway up --service web --environment staging --detach', 100 + i);
+    call(now - 5 * DAY, bad, 200);
+    fs.writeFileSync(path.join(tdir, 's.jsonl'), jsonl(lines));
+
+    const env = { HOME: home, USERPROFILE: home, THUMBGATE_TRANSCRIPTS_DIR: path.join(home, 'transcripts') };
+    const summary = ltc.runLessonToCheck({ env, stores: [feedbackDir], now });
+    assert.deepEqual([summary.drafted, summary.revised, summary.enabled], [1, 1, 1]);
+    const [check] = ltc.loadChecks(feedbackDir).checks;
+    assert.equal(check.status, 'enabled');
+    assert.equal(check.warnPattern, ltc.draftPattern(bad));
+    assert.match(check.reason, /^narrowed: the draft would have blocked 5 of 6/);
+    assert.ok(new RegExp(check.pattern, 'i').test(bad));
+    assert.ok(!new RegExp(check.pattern, 'i').test('railway up --service web --environment staging --detach'));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a revised check blocks the narrow pattern and still warns on the wide draft', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ltc-wide-'));
+  try {
+    ltc.saveChecks(dir, { version: 1, checks: [
+      { id: 'lesson-x', feedbackId: 'fb', pattern: 'narrow', warnPattern: 'wide', status: 'enabled' },
+      { id: 'lesson-y', feedbackId: 'fb2', pattern: 'other', status: 'enabled' },
+    ] });
+    const gates = ltc.gatesFromChecks(dir);
+    // The companion warning comes last so a free-tier cap never drops another lesson's check for it.
+    assert.deepEqual(gates.map((g) => [g.id, g.pattern, g.action, g.proven]), [
+      ['lesson-x', 'narrow', 'block', true],
+      ['lesson-y', 'other', 'block', true],
+      ['lesson-x-wide', 'wide', 'warn', false],
+    ]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('end to end: a backtested check blocks the repeat, an unproven one only warns, an override demotes it', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ltc-home-'));
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ltc-work-'));

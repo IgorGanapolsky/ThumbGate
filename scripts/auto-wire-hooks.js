@@ -21,6 +21,7 @@ const {
   codexCacheUpdateHookCommand,
   codexObserveToolResultHookCommand,
   observeToolResultHookCommand,
+  toolResultScanHookCommand,
   codexPreToolHookCommand,
   codexSessionStartHookCommand,
   codexStatuslineCommand,
@@ -45,6 +46,7 @@ function getHome() {
 // successful Teams send is observed on PostToolUse, and the same matcher
 // watches PostToolUseFailure because a non-zero shell exit never arrives
 // on PostToolUse.
+const SCAN_TOOL_RESULT_MATCHER = '^(?:WebFetch|WebSearch)$|^mcp__';
 const OBSERVE_TOOL_MATCHER = '^(?:Bash|Shell|bash)$|teams.*(send|reply|post_message)';
 
 // --- Hook definitions ---
@@ -120,6 +122,12 @@ function claudeHooks() {
         matcher: OBSERVE_TOOL_MATCHER,
         hooks: [{ type: 'command', command: observeToolResultHookCommand() }],
         legacyPattern: /observe-tool-result\b/,
+      },
+      {
+        // Report-only prompt-injection flag on fetched pages, search results and MCP results (never blocks).
+        matcher: SCAN_TOOL_RESULT_MATCHER,
+        hooks: [{ type: 'command', command: toolResultScanHookCommand() }],
+        legacyPattern: /tool-result-scan\b/,
       },
     ],
     PostToolUseFailure: {
