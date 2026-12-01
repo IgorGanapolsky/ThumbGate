@@ -120,10 +120,10 @@ test('public enforcement claims match the implemented default and strict boundar
   assert.equal(runGate('npm publish'), 'allow');
   assert.equal(runGate('npm publish', { THUMBGATE_STRICT_ENFORCEMENT: '1' }), 'deny');
   assert.match(HOME_HTML, /id="coverage"/);
-  assert.match(HOME_HTML, /Sending secrets out[^<]*<code>curl -d @\.env<\/code><\/th><td>Denied<\/td>/);
-  assert.match(HOME_HTML, /Other flagged actions[\s\S]*?<td>Warns<\/td><td>Denied<\/td>/);
+  assert.match(HOME_HTML, /Sending a secret out[^<]*<code>curl -d @\.env<\/code><\/th><td>Denied<\/td>/);
+  assert.match(HOME_HTML, /Other flagged actions[\s\S]*?<td>Warning<\/td><td>Denied<\/td>/);
   assert.match(HOME_HTML, /The same action, reworded[\s\S]*?Not caught/);
-  assert.match(PRICING_HTML, /Blocked by default: force-push/i);
+  assert.match(PRICING_HTML, /Every default Denied check in the table<\/th><td>Yes<\/td><td>Yes<\/td>/);
 });
 
 test('founder 30-day proof page stays a founder audit, not a customer story', () => {
@@ -158,5 +158,5 @@ test('homepage deploy-proof claim matches the shipped Stop hook', () => {
 
   assert.match(HOME_HTML, /id="proof-before-claim"/);
   assert.match(HOME_HTML, /blocks once so a reply can never loop/);
-  assert.match(HOME_HTML, /with no proof from production in the reply<\/th><td>Reply blocked once<\/td>/);
+  assert.match(HOME_HTML, /with no production output in the reply \(Stop hook\)<\/th><td>Reply sent back once to add proof\./);
 });

@@ -922,7 +922,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /ThumbGate blocks risky actions and unchecked claims\./i);
+  assert.match(body, /Turn Claude Code corrections into checks before the next command\./i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
@@ -1121,6 +1121,8 @@ test('pricing JSON-LD matches the default and configured monthly Pro offer', asy
       assert.equal(app.offers.url, 'https://app.example.com/checkout/pro');
       assert.match(app.offers.description, /Monthly Pro subscription/);
       assert.ok(body.includes(`data-value="${app.offers.price}"`));
+      // The generated plans paragraph follows the monthly price even when only the dollars are configured.
+      assert.ok(body.includes(`Pro is $${app.offers.price}/month for one developer.`), 'plans paragraph uses the configured monthly price');
       assert.doesNotMatch(JSON.stringify(schemas), /__|499|Setup Sprint|diagnostic-pay/);
     }
   } finally {

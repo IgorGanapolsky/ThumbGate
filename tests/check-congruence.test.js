@@ -42,6 +42,17 @@ function gateCheck(command, env = {}) {
   };
 }
 
+
+// One table row by its label, so a verdict check never reads a later row.
+function coverageRow(html, label) {
+  const at = html.indexOf(label);
+  assert.ok(at >= 0, `row "${label}" is on the page`);
+  const start = html.lastIndexOf('<tr', at);
+  const end = html.indexOf('</tr>', at);
+  assert.ok(start >= 0 && end > at, `row "${label}" is inside a table row`);
+  return html.slice(start, end + 5);
+}
+
 test('check-congruence exits 0 on current codebase', () => {
   const result = execSync('node scripts/check-congruence.js', { cwd: ROOT, encoding: 'utf-8' });
   assert.match(result, /Congruence check passed/);
@@ -84,7 +95,7 @@ test('GitHub About config keeps a focused cash-path description and a valid GitH
   assert.doesNotMatch(about.metaDescription, /\$499|Setup Sprint|configured gate, a regression test|rollout and rollback evidence/i);
   assert.doesNotMatch(about.metaDescription, /Thompson Sampling|LanceDB/i);
   assert.match(about.githubDescription, /ThumbGate Pre-Action Checks/i);
-  assert.match(about.githubDescription, /hard-block detected secret leaks/i);
+  assert.match(about.githubDescription, /deny catastrophic commands and secret leaks by default/i);
   assert.equal(packageJson.description, about.githubDescription);
   assert.doesNotMatch(about.topics.join(' '), /save-llm-tokens|reduce-llm-cost|ai-cost-optimization/i);
   assert.ok(about.githubDescription.length <= MAX_GITHUB_DESCRIPTION_LENGTH);
@@ -136,9 +147,12 @@ test('public enforcement copy matches observed CLI decisions', () => {
     'deny'
   );
 
+  // The landing coverage table is generated from config/product-facts.json (tests/product-facts.test.js).
+  assert.match(coverageRow(landing, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(coverageRow(landing, 'Switching ThumbGate off'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(readme, /detected secret (?:exfiltration|leaks?)/i);
+  assert.match(readme, /gate (?:process|kill\/bypass)|process-kill\/environment-override/i);
   for (const surface of [landing, readme]) {
-    assert.match(surface, /detected secret (?:exfiltration|leaks?)/i);
-    assert.match(surface, /gate (?:process|kill\/bypass)|process-kill\/environment-override/i);
     assert.match(surface, /warn by default|warn and log by default|warn unless strict/i);
     assert.match(surface, /strict mode|strict enforcement/i);
   }

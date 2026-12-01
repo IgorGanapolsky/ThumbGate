@@ -36,14 +36,16 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   say('thumbs down, wrong database, that was prod');
   const run = cli('gate-check', { tool_name: 'Bash', tool_input: { command: `${migrate} --force` }, cwd: project, session_id: 's1' });
   const retried = JSON.parse(String(run.stdout).trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {};
-  // One typed thumbs-down on a command refuses its next run (docs/decisions/2026-12-01-one-thumb-blocks.md);
-  // other learned rules and holds still only warn (#5424).
-  assert.equal(retried.permissionDecision, 'deny', 'one typed thumbs-down blocks the retry of that command');
-  assert.match(String(retried.permissionDecisionReason || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action: "node scripts\/migrate\.js --env prod"/);
+  // #5530 (after 1.63.0): one typed thumbs-down makes a learned rule that denies the next run. The hero shows the
+  // 1.63.0 warning that npm users get today and this deny, labelled as the next release.
+  assert.equal(retried.permissionDecision, 'deny', 'the repo code denies the retry after one thumbs-down');
+  assert.match(String(retried.permissionDecisionReason || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action/);
 
   const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('id="loop"'));
-  assert.ok(hero.includes('"permissionDecision":"deny",\n"permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action'), 'hero shows the refused retry');
+  assert.ok(hero.includes('[thumbs-down-hold] The person gave a thumbs-down right after `node scripts/migrate.js --env …`'), 'hero shows the 1.63.0 warning');
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
+  assert.match(hero, /# From the next release the retry is denied:\n"permissionDecision":"deny","permissionDecisionReason":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] Auto-promoted repeated executable action/);
+  assert.match(hero, /In 1\.63\.0 \(on npm now\) the call goes through/);
   assert.doesNotMatch(hero, /second thumbs-down makes it a deny/);
   for (const command of ['terraform destroy', 'kubectl delete namespace prod', 'aws s3 rm s3://prod-backups --recursive', 'git reset --hard HEAD~5', 'rm -rf ~/']) {
     assert.equal(gate(command).decision, 'deny', `${command} is denied on a default install, as the hero says`);
@@ -64,16 +66,15 @@ test('pricing Free vs Pro rows match the limits in the code', () => {
   assert.match(table, new RegExp(`Learned rules[^<]*</th><td>${FREE_TIER_MAX_GATES}</td><td>All</td>`));
   // No daily block quota exists in the code, so neither plan may promise or imply one.
   assert.equal('FREE_TIER_DAILY_BLOCKS' in rateLimiter, false);
-  assert.match(table, /Gate blocks per day \(strict mode\)<\/th><td>Unlimited<\/td><td>Unlimited<\/td>/);
+  assert.doesNotMatch(table, /blocks per day/i);
   assert.doesNotMatch(table, /then warn|daily cap/i);
   assert.doesNotMatch(index, /then warns|daily cap/i);
   assert.equal(FREE_TIER_LIMITS.recall.lifetime, 0);
   assert.equal(FREE_TIER_LIMITS.search_lessons.lifetime, 0);
-  assert.match(table, /Recall of past lessons<\/th><td>No<\/td><td>Yes/);
-  assert.match(table, /Lesson search<\/th><td>No<\/td><td>Yes/);
-  for (const row of ['Team-shared rules', 'Lessons synced across machines', 'Audit history for managers']) {
-    assert.match(table, new RegExp(`${row}</th><td>Coming</td><td>Coming</td>`), `${row} is marked coming, not sold`);
-  }
+  assert.match(table, /Recall and lesson search[^<]*<\/th><td>No<\/td><td>Yes/);
+  // The roadmap is one 'not shipped' sentence from config/product-facts.json, never a row that looks for sale.
+  assert.doesNotMatch(table, /<td>Coming<\/td>/);
+  assert.match(pricing, /Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers\./);
 });
 
 test('catastrophic gates are hard floors in the engine, as the pricing table says', () => {

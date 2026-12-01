@@ -27,6 +27,17 @@ test.after(async () => {
   await new Promise((resolve) => handle.server.close(resolve));
 });
 
+
+// One table row by its label, so a verdict check never reads a later row.
+function coverageRow(html, label) {
+  const at = html.indexOf(label);
+  assert.ok(at >= 0, `row "${label}" is on the page`);
+  const start = html.lastIndexOf('<tr', at);
+  const end = html.indexOf('</tr>', at);
+  assert.ok(start >= 0 && end > at, `row "${label}" is inside a table row`);
+  return html.slice(start, end + 5);
+}
+
 test('GET /assets/instagram-card.png serves image/png without an API key', async () => {
   const res = await fetch(`${origin}/assets/instagram-card.png`);
   assert.equal(res.status, 200);
@@ -167,8 +178,8 @@ test('landing page explains pre-action enforcement instead of passive logging', 
   assert.match(html, />ALLOW</);
   assert.match(html, />WARN</);
   assert.match(html, />DENY</);
-  assert.match(html, /Detected secret exfiltration and gate-process bypass attempts are denied by default/);
-  assert.match(html, /Other matching destructive actions warn by default and deny in strict mode/);
+  assert.match(coverageRow(html, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  assert.match(html, /Other built-in checks warn by default and deny in strict mode/);
 });
 
 test('homepage and pricing surfaces expose canonical and LLM context links', async () => {
