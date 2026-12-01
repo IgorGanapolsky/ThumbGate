@@ -2192,13 +2192,14 @@ test('git commit on PR branch registers thread-resolution claim gate and blocks 
     assert.ok(hasAction(PR_THREAD_RESOLUTION_ACTION));
     assert.ok(loadClaimGates().claims.some((claim) => claim.requiredActions.includes('pr_threads_checked')));
 
-    const blocked = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    assert.equal(evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' }), null, 'a read after the commit is not gated');
+    const blocked = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.ok(blocked);
     assert.equal(blocked.decision, 'deny');
     assert.equal(blocked.gate, 'pr-thread-resolution-verified-required');
 
     satisfyCondition('pr_threads_checked', 'reviewThreads first:50 returned 0 unresolved');
-    assert.equal(evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' }), null);
+    assert.equal(evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' }), null);
   } finally {
     fs.rmSync(tmpConfig, { force: true });
     cleanupStateFiles();
@@ -2225,9 +2226,10 @@ test('pending PR-thread gate never blocks read-only observability tools (operato
     assert.equal(commitResult, null);
     assert.ok(hasAction(PR_THREAD_RESOLUTION_ACTION));
 
-    // The gate still bites for a plain file Read (design intent preserved)...
-    const blockedRead = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
-    assert.ok(blockedRead && blockedRead.decision === 'deny', 'file Read stays gated until threads verified');
+    // The gate bites on the next commit or PR step, not on reads (field report, 1 Dec 2026)...
+    assert.equal(evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' }), null);
+    const blockedRead = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
+    assert.ok(blockedRead && blockedRead.decision === 'deny', 'the next PR merge stays gated until threads verified');
 
     // ...but read-only observability MCP tools must pass through so the operator can
     // always read revenue/metrics/dashboard mid-PR. Regression guard for 2026-06-30:
@@ -2244,10 +2246,11 @@ test('pending PR-thread gate never blocks read-only observability tools (operato
       assert.equal(isReadOnlyObservabilityTool(tool), true, `${tool} classified read-only`);
     }
 
-    // A mutating MCP tool is NOT read-only and stays gated.
+    // A mutating MCP tool is not read-only, but it is not a commit or PR step either, so it is not gated.
     assert.equal(isReadOnlyObservabilityTool('capture_feedback'), false);
-    const blockedMutation = evaluatePendingPrThreadResolutionGate('import_document', { title: 'x' });
-    assert.ok(blockedMutation && blockedMutation.decision === 'deny', 'mutating MCP tool stays gated');
+    assert.equal(evaluatePendingPrThreadResolutionGate('import_document', { title: 'x' }), null);
+    const blockedMerge = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
+    assert.ok(blockedMerge && blockedMerge.decision === 'deny', 'a PR merge stays gated');
   } finally {
     fs.rmSync(tmpConfig, { force: true });
     cleanupStateFiles();
@@ -2297,14 +2300,14 @@ test('pending PR-thread gate exempts mcp__-prefixed tool names — satisfy_gate 
 
     // Prefix stripping must not over-exempt: a prefixed MUTATING tool stays gated,
     // and plain file edits stay gated.
-    const blockedMutation = evaluatePendingPrThreadResolutionGate('mcp__thumbgate__capture_feedback', { feedback: 'up' });
-    assert.ok(blockedMutation && blockedMutation.decision === 'deny', 'prefixed mutating MCP tool stays gated');
-    const blockedEdit = evaluatePendingPrThreadResolutionGate('Edit', { file_path: 'README.md' });
-    assert.ok(blockedEdit && blockedEdit.decision === 'deny', 'file Edit stays gated until threads verified');
+    assert.equal(evaluatePendingPrThreadResolutionGate('mcp__thumbgate__capture_feedback', { feedback: 'up' }), null);
+    assert.equal(evaluatePendingPrThreadResolutionGate('Edit', { file_path: 'README.md' }), null);
+    const blockedEdit = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
+    assert.ok(blockedEdit && blockedEdit.decision === 'deny', 'the next PR merge stays gated until threads verified');
 
     // The prefixed satisfy_gate exemption composes with actually satisfying:
     satisfyCondition('pr_threads_checked', 'reviewThreads first:50 returned 0 unresolved');
-    assert.equal(evaluatePendingPrThreadResolutionGate('Edit', { file_path: 'README.md' }), null);
+    assert.equal(evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' }), null);
   } finally {
     fs.rmSync(tmpConfig, { force: true });
     cleanupStateFiles();
@@ -2318,7 +2321,7 @@ test('pending PR-thread gate does not leak across repos (regression 2026-07-24 m
     trackAction(PR_THREAD_RESOLUTION_ACTION, { repoRoot: realRepoRoot, branchName: 'ops/main-sync' });
     assert.ok(hasAction(PR_THREAD_RESOLUTION_ACTION));
 
-    const blockedSameRepo = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const blockedSameRepo = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.ok(blockedSameRepo && blockedSameRepo.decision === 'deny', 'still gated inside the repo that actually committed');
   } finally {
     cleanupStateFiles();
@@ -2329,7 +2332,7 @@ test('pending PR-thread gate does not leak across repos (regression 2026-07-24 m
     trackAction(PR_THREAD_RESOLUTION_ACTION, { repoRoot: '/Users/example/workspace/some-other-repo', branchName: 'ops/main-sync' });
     assert.ok(hasAction(PR_THREAD_RESOLUTION_ACTION));
 
-    const allowedOtherRepo = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const allowedOtherRepo = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.equal(allowedOtherRepo, null, 'a different repo must not be locked out by a commit made elsewhere');
   } finally {
     cleanupStateFiles();
@@ -2342,7 +2345,7 @@ test('the evidence command itself is exempt from blocking, but does NOT auto-sat
     trackAction(PR_THREAD_RESOLUTION_ACTION, { branchName: 'fix/review-feedback' });
     assert.ok(hasAction(PR_THREAD_RESOLUTION_ACTION));
 
-    const blockedBefore = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const blockedBefore = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.ok(blockedBefore && blockedBefore.decision === 'deny', 'gated before any evidence command runs');
 
     const evidenceCallResult = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr view --json reviewThreads' });
@@ -2352,13 +2355,13 @@ test('the evidence command itself is exempt from blocking, but does NOT auto-sat
     // hook fires before the command runs, so it cannot know whether `gh pr view`
     // will succeed or what it will report. A subsequent unrelated call must still
     // be gated until the agent explicitly calls satisfy_gate with real evidence.
-    const stillBlockedAfter = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const stillBlockedAfter = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.ok(stillBlockedAfter && stillBlockedAfter.decision === 'deny', 'requesting the evidence command alone must not clear the gate');
 
     // The explicit satisfy_gate path (satisfyCondition, as the real satisfy_gate
     // tool calls under the hood) is the only sound way to clear it.
     satisfyCondition('pr_threads_checked', 'gh pr view --json reviewThreads returned 0 unresolved');
-    const afterExplicitSatisfy = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const afterExplicitSatisfy = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.equal(afterExplicitSatisfy, null, 'explicit satisfy_gate evidence clears the gate for subsequent calls');
   } finally {
     cleanupStateFiles();
@@ -2376,7 +2379,7 @@ test('an evidence-shaped command that is content-blind (e.g. git status) never s
     const statusCallResult = evaluatePendingPrThreadResolutionGate('Bash', { command: 'git status' });
     assert.equal(statusCallResult, null, 'git status is exempt from blocking');
 
-    const stillBlocked = evaluatePendingPrThreadResolutionGate('Read', { file_path: 'README.md' });
+    const stillBlocked = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash' });
     assert.ok(stillBlocked && stillBlocked.decision === 'deny', 'git status must never satisfy the pending gate');
   } finally {
     cleanupStateFiles();
@@ -2548,7 +2551,7 @@ test('git commit on a branch with a genuinely OPEN PR still arms the gate (no re
     // Same repo, later call: pass matching repoPath so the cross-repo scoping
     // fix (2026-07-24) sees this as the same session/repo continuing, not an
     // unrelated repo's tool call.
-    const blocked = evaluatePendingPrThreadResolutionGate('Read', { repoPath: repoDir });
+    const blocked = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash', repoPath: repoDir });
     assert.ok(blocked);
     assert.equal(blocked.decision, 'deny');
     assert.equal(blocked.gate, 'pr-thread-resolution-verified-required');
@@ -2643,7 +2646,7 @@ test('a dormant-PR commit on one branch never leaks satisfaction into a differen
     // Check from repo A's own session — matching repoPath so the cross-repo
     // scoping fix (2026-07-24) evaluates this as "still in the repo that's
     // actually gated," not an unrelated repo's tool call.
-    const stillBlocked = evaluatePendingPrThreadResolutionGate('Read', { repoPath: repoA });
+    const stillBlocked = evaluatePendingPrThreadResolutionGate('Bash', { command: 'gh pr merge 123 --squash', repoPath: repoA });
     assert.ok(stillBlocked, 'a different branch\'s dormant-PR commit must never satisfy this branch\'s pending gate');
     assert.equal(stillBlocked.decision, 'deny');
     assert.equal(stillBlocked.gate, 'pr-thread-resolution-verified-required');
