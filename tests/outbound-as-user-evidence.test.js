@@ -138,6 +138,16 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
   // Round 9 (B1): the same chains behind a notes-file redirect, which used to skip the gate before the round 8 check.
   for (const tool of ['PowerShell', 'pwsh']) assert.equal(check(w, `${psSend} > notes.md`, tool).denied, true, `${tool}: ${psSend} > notes.md`);
   assert.equal(check(w, `${cmdSend} > notes.md`, 'run_command').denied, true, `cmd.exe: ${cmdSend} > notes.md`);
+  // Round 10 (B1, M1): a backslash before a double quote, read as an escape by bash but not by PowerShell or cmd.exe,
+  // and a heredoc notes write that cmd.exe would run line by line. Notes writes no longer skip this gate.
+  for (const tool of ['PowerShell', 'run_command']) {
+    const bs = `echo "a\\" ; New-MgChatMessage -ChatId 19:abc@thread.v2 -Body @{Content='all 8 PRs are merged'} ; echo \\"x" > notes.md`;
+    assert.equal(check(w, bs, tool).denied, true, `${tool}: ${bs}`);
+  }
+  const bsCmd = `echo "a\\" & curl.exe -X POST https://slack.com/api/chat.postMessage -d token=xoxp-1 -d channel=C1 -d text=done & echo \\"x" > notes.md`;
+  assert.equal(check(w, bsCmd, 'run_command').denied, true, `cmd.exe: ${bsCmd}`);
+  const heredoc = "cat > notes.md <<'X'\ncurl.exe -X POST https://graph.microsoft.com/v1.0/chats/1/messages -d x\nX";
+  assert.equal(check(w, heredoc, 'run_command').denied, true, 'a heredoc notes write is checked');
   // Round 9 (m1): cmd.exe expands %VAR% before it splits on &.
   assert.equal(check(w, 'echo %P% https://graph.microsoft.com/v1.0/chats/1/messages -X POST', 'run_command').denied, true, '%VAR% on cmd.exe');
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
@@ -156,7 +166,6 @@ test('a command that only mentions a chat endpoint is not refused (review M3)', 
   const mentions = [
     'grep -n "graph.microsoft.com/v1.0/chats/x/messages" docs/x.md',
     'git commit -m "docs: example curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"',
-    "cat > notes.md <<'X'\ncurl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d '{}'\nX",
     'cd docs && git commit -m "example: curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages, done"',
   ];
   for (const command of mentions) {

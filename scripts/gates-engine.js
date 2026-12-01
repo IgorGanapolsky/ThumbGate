@@ -3260,7 +3260,7 @@ const MENTION_ONLY_GIT_SUBCOMMANDS = new Set(['commit']);
 const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exec-path|textconv)\b|^-c$|^-x$/;
 
 /**
- * True when every character outside quotes is plain (letters, digits, space, tab and `-_./=:,@%+`), and double-quoted
+ * True when every character outside quotes is plain (letters, digits, space, tab and `-_./=:,@+`), and double-quoted
  * text has no `$`, backtick or backslash. A positive list: parentheses, braces, globs, `!`, `~`, `$`, backslashes and
  * odd whitespace (function definitions, expansions) all make the part count as running.
  */
@@ -3350,8 +3350,10 @@ function splitUnquoted(text) {
  */
 function chatEndpointInRunningSegment(command) {
   const text = String(command || '');
+  // No notes-file shortcut here: its bash-style quote parser disagreed with PowerShell and cmd.exe twice (adversarial
+  // rounds 9 and 10), and a heredoc runs line by line as a batch file. A notes write that names a chat endpoint is
+  // refused once and passes with one `thumbgate satisfy`.
   if (hasForeignShellHazard(text)) return true;
-  if (isNotesOnlyWrite(command)) return false;
   // Only a single line is judged, and anything whose quoting could differ from bash counts as running: a `#` that
   // starts a word (a comment's apostrophe would desync the quote tracking), ANSI-C or locale quotes, substitutions.
   if (/[\r\n]/.test(text)) return true;
