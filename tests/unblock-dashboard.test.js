@@ -62,13 +62,13 @@ test('a non-loopback Host never reaches the unblock routes', async () => {
 test('dashboard refuses a hard block and grants, then revokes, an ordinary override', async () => {
   const hard = await call('POST', '/v1/unblock', { body: { gate: 'force-push', reason: 'trying to force push main' } });
   assert.equal(hard.status, 403);
-  const ok = await call('POST', '/v1/unblock', { body: { gate: 'mabl-failure-honesty', reason: 'owner checked the run by hand', ttl: '1h' } });
+  const ok = await call('POST', '/v1/unblock', { body: { gate: 'stateful-helper-script-bypass', reason: 'owner checked the run by hand', ttl: '1h' } });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  assert.ok(ok.body.status.overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
-  const revoked = await call('POST', '/v1/unblock/revoke', { body: { gate: 'mabl-failure-honesty' } });
+  assert.ok(ok.body.status.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
+  const revoked = await call('POST', '/v1/unblock/revoke', { body: { gate: 'stateful-helper-script-bypass' } });
   assert.equal(revoked.status, 200);
   const after = await call('GET', '/v1/unblock');
-  assert.ok(!after.body.overrides.some((g) => g.gateId === 'mabl-failure-honesty'));
+  assert.ok(!after.body.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
 });
 
 test('the dashboard page carries the Unblock panel', () => {

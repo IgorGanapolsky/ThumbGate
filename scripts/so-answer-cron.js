@@ -57,7 +57,7 @@ const ANSWER_TEMPLATES = {
     name: 'Shift-left review for branch PRs',
     file: 'so-answer-template-branch-review.md',
     tags: ['claude-code', 'cursor-ide', 'code-review', 'git'],
-    monetization: '$19/mo Pro, $49 Rule-Pack Kit, $499 diagnostic'
+    monetization: '$19/mo Pro, $49 Rule-Pack Kit, request-only team pilot'
   },
   devops: {
     name: 'DevOps pipeline guardrails',

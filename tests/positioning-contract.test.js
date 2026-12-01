@@ -28,8 +28,8 @@ test('README explains the observed feedback and enforcement boundaries', () => {
   const readme = readText('README.md');
 
   assert.match(readme, /Accepted feedback is stored as local lessons/i);
-  assert.match(readme, /Repeated concrete failures can become prevention rules/i);
-  assert.match(readme, /warn and log by default/i);
+  assert.match(readme, /Repeated concrete failures become prevention rules that warn by default/i);
+  assert.match(readme, /warns and counts its fires/i);
   assert.match(readme, /hard-blocks detected secret leaks and two direct self-disable command classes by default/i);
   assert.match(readme, /terminate the ThumbGate gate process or enable its bypass environment override/i);
   assert.match(readme, /THUMBGATE_STRICT_ENFORCEMENT=1/i);
@@ -51,7 +51,8 @@ test('public surfaces lead with outcomes instead of infrastructure abstractions'
   assert.match(readme, /ThumbGate blocks risky actions and unchecked claims/i);
   assert.match(readme, /evaluate the proposed tool call before execution/i);
   assert.match(landingPage, /ThumbGate blocks risky actions and unchecked claims\./i);
-  assert.match(landingPage, /One thumbs-down holds the command Claude Code just ran until you say go ahead; a second one makes it a hard deny/i);
+  assert.match(landingPage, /It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command/i);
+  assert.doesNotMatch(landingPage, /a second one makes it a hard deny|makes a deny rule/i, 'since 1.59.0 thumbs-down rules warn by default');
   assert.match(landingPage, /allowed, warned, or denied/i);
   assert.match(landingPage, /Free local PreToolUse gates/i);
   assert.match(gptInstructions, /Sell outcomes before infrastructure/i);

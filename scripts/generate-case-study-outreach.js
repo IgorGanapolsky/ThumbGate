@@ -23,7 +23,7 @@ function proofLinks(anchor) {
     caseStudyPath: `/case-studies#${anchor}`,
     scorecardPath: '/eval-scorecard',
     whitepaperPath: '/whitepaper',
-    diagnosticPath: '/diagnostic',
+    pilotPath: '/pilot',
     proPath: '/checkout/pro',
   };
 }
@@ -37,7 +37,7 @@ const CASES = Object.freeze({
     metric: '62 evasion holes → 0 on the published npm artifact',
     result: 'Canonicalization + an adversarial grid (14 commands × 9 transforms) closed the class; CI + 6-hourly published-artifact jobs keep it closed.',
     buyerPain: 'Your coding agent can re-spell a blocked command and walk past a regex denylist.',
-    ctaPrimary: 'diagnostic',
+    ctaPrimary: 'pilot',
     proofLinks: proofLinks('sudo-evasion'),
   },
   'fail-open': {
@@ -48,7 +48,7 @@ const CASES = Object.freeze({
     metric: 'Silent-gate canary + published-artifact deny checks',
     result: 'Enforcement restored and verified with known-dangerous commands; silence is now treated as a P0 class.',
     buyerPain: 'Green uptime does not mean your agent firewall is still firing.',
-    ctaPrimary: 'diagnostic',
+    ctaPrimary: 'pilot',
     proofLinks: proofLinks('fail-open'),
   },
   'memory-compaction': {
@@ -59,7 +59,7 @@ const CASES = Object.freeze({
     metric: '3 dupe records → 1 survivor per cluster; slot budget back to full',
     result: 'Retrieval dedupes the candidate pool before ranking, and a compaction CLI merges near-duplicates with summed occurrence counts (opposite-signal lessons never merge); a July 2026 audit found ~86% of promoted lessons were near-duplicates.',
     buyerPain: 'Your agent memory fills with the same lesson five times, so the distinct lesson never surfaces.',
-    ctaPrimary: 'diagnostic',
+    ctaPrimary: 'pilot',
     proofLinks: proofLinks('memory-compaction'),
   },
 });
@@ -109,7 +109,7 @@ function buildPack(caseDef, options = {}) {
     caseStudy: withUtm(baseUrl, caseDef.proofLinks.caseStudyPath, campaign, 'case_study'),
     scorecard: withUtm(baseUrl, caseDef.proofLinks.scorecardPath, campaign, 'scorecard'),
     whitepaper: withUtm(baseUrl, caseDef.proofLinks.whitepaperPath, campaign, 'whitepaper'),
-    diagnostic: withUtm(baseUrl, caseDef.proofLinks.diagnosticPath, campaign, 'diagnostic'),
+    pilot: withUtm(baseUrl, caseDef.proofLinks.pilotPath, campaign, 'pilot'),
     pro: withUtm(baseUrl, `${caseDef.proofLinks.proPath}`, campaign, 'pro'),
   };
 
@@ -122,7 +122,7 @@ function buildPack(caseDef, options = {}) {
     `Full write-up (no fabricated logos): ${links.caseStudy}`,
     `Live bench scorecard: ${links.scorecard}`,
     '',
-    `If one repeated AI-agent failure is already costing you, the $499 Diagnostic installs one hard gate with regression proof: ${links.diagnostic}`,
+    `If one repeated AI-agent failure is already costing your team, request a 30-day team pilot: ${links.pilot}`,
   ].join('\n');
 
   const email = [
@@ -140,7 +140,7 @@ function buildPack(caseDef, options = {}) {
     `Scorecard: ${links.scorecard}`,
     `White paper: ${links.whitepaper}`,
     '',
-    `If you want this on one painful workflow this week: ${links.diagnostic}`,
+    `Rolling it out to a team? Request a 30-day team pilot: ${links.pilot}`,
     `Self-serve Pro: ${links.pro}`,
     '',
     `— Igor`,
@@ -167,7 +167,7 @@ function buildPack(caseDef, options = {}) {
     `- Case study: ${links.caseStudy}`,
     `- Scorecard: ${links.scorecard}`,
     `- White paper: ${links.whitepaper}`,
-    `- Diagnostic $499: ${links.diagnostic}`,
+    `- Team pilot (request only): ${links.pilot}`,
     `- Pro: ${links.pro}`,
     '',
     '## LinkedIn',
