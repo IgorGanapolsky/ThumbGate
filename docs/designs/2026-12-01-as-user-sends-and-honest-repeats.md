@@ -368,14 +368,14 @@ Alternatively, run `thumbgate unblock <gate>` for each such gate. A gate that go
 
 <!-- design-review
 verdict: GO
-doc_sha256: 507a1efe101ac0074e0597b65214a4f0014a34f3b8cd00b4f073d50a65623d17
+doc_sha256: 64b61df6d48966bff5f7d11121587e769ea227dd89cb4cba20240848469b6ef3
 author_run: session_01XTbxEXw4V5CU4AMZDB4yjb
-stamped_at: 2026-12-01T20:43:52Z
+stamped_at: 2026-12-01T21:39:05Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-01-as-user-sends-and-honest-repeats/comprehension.md
-report_sha256 comprehension: 7c6e9e1b213bab3e81d05e99f7542de2ea8931b4c0ea8d22457457a7c6e31eae
+report_sha256 comprehension: b3c4335966a827d6d6bc2903cfad339bbee105485b39d16e64af4e00b6e8ce3c
 review adversarial: docs/designs/reviews/2026-12-01-as-user-sends-and-honest-repeats/adversarial.md
-report_sha256 adversarial: 4003ff23e39369eade92c56155a049795fda85287bb8436c763c75df9b2374bf
+report_sha256 adversarial: cbe516951ec698369a69b52bc8a418b5a93bdaf9f104cab09a5a761442c18f11
 review readiness: docs/designs/reviews/2026-12-01-as-user-sends-and-honest-repeats/readiness.md
-report_sha256 readiness: 29c80f734020d7cb8705383e93d3360346ff34c09ac43a08820a3b027ed3cc70
+report_sha256 readiness: 0589953e89fd966eb22b8e76c50bf5c85b9f6939c75d910f774bc12eb78da113
 -->

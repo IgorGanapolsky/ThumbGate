@@ -2,8 +2,8 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: 19ce55a2819b58ce17c4291ee57969e9e9d404d69f003ea4c3b19339e01e8946
-reviewer_run: subagent:a7cda351f2257954c
+doc_sha256: 64b61df6d48966bff5f7d11121587e769ea227dd89cb4cba20240848469b6ef3
+reviewer_run: subagent:a8be5d0c90d151c0e
 verdict: GO
 blockers: 0
 ---
@@ -11,6 +11,16 @@ blockers: 0
 # Implementation-readiness review (Goldfish)
 
 Persona `vendor/elephant-goldfish-model/agents/implementation_readiness.md`, standard `resources/document_standards/feature-spec-standard.md`. Each pass is a new subagent with no conversation history, given the doc, the adversarial record (latest round GO) and the repository. The code was already written on the branch, so each pass checked the plan, files, tests, rollback and release steps against it. Reviewer wording is condensed, not changed in meaning.
+
+## Pass 4: GO (0 Blockers) on doc_sha256 64b61df6… (revision 15, final text)
+
+Adversarial rounds 8 to 12 changed the mention-only skip after pass 3, so new subagents re-checked each revision: revision 11 (`subagent:ad79284f1ae7a8c3b`), 12 (`subagent:a0c417a67202afd7e`) and 13 (`subagent:a5723d15ab4889c9c`) were all GO with Majors or Nits that the next revision fixed (round 8 and 9 test cases added to plan step 3, the Goals character rules, the files list naming `hasForeignShellHazard` and `QUOTED_CHAIN_CHARS`, the false-refusal trade-off). The final pass (`subagent:a8be5d0c90d151c0e`) read revision 15 and found the doc matching the code on every point: `Bash`-only skip, any backslash refused, no notes shortcut, `command` and `originalCommand` judged separately, the `outbound-email-send` notes skip limited to `Bash`, and the round 11 tests.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| N1 | Minor | Goals and the false-refusal trade-off do not list "no backslash" or say "shell calls only". | Follow-up; design steps 138-139 are exact. |
+| N2 | Nit | Steps 2 and 7 still give backslash reasons that step 1 now pre-empts. | Follow-up; harmless. |
+| N3 | Nit | A test comment still described the agreement check. | Fixed in the test file. |
 
 ## Pass 3: GO (0 Blockers) on doc_sha256 19ce55a2… (revision 10, stack PR 3)
 

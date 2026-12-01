@@ -2,8 +2,8 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: a9ba719daa6a1abf91f898f65e21d5f6ca2f50531eb51da176d89232b7accbd9
-reviewer_run: subagent:abd9bd4fb145b4ab7
+doc_sha256: 31de844930a6a1f680c75f4874200cd471915a47bb0cef313dd36695fa637e5c
+reviewer_run: subagent:a71de8fd6b48e2bba
 verdict: GO
 blockers: 0
 ---
@@ -122,6 +122,14 @@ Reviewer run `subagent:ac9dd15eb9918ad67`. It ran `matchesGate` against the real
 | M6 | Major | Rollback left one-thumb `hardDeny` gates in place. | Rollback section with a clean-up command; gates record `humanCount`. |
 | N1-N5 | Nit | Double state read; missing Slack methods and `xoxc-`; window covers any recipient; small sample; no receipts. | Single read; `postEphemeral` and `xoxc-` added, `files.upload` recorded; "any recipient" trade-off; 20-sample minimum; receipts in the PR body. |
 
-## Note (2026-12-01, stack PR 3)
+## Rounds 8 to 12 (stack PR 3, revisions 10 to 14)
 
-The change shipped as three PRs (#5528 docs, #5530 parts 3-5, parts 1-2 last). Revisions 10 and later only change rollback, size-limit and message wording after readiness passes 2 and 3; this review's verdict, given on the hash in the front matter, still stands.
+#5528 was squash-merged, so round 7's revision is no longer in this PR's history. Each round below is a new subagent given the doc, this record and the working tree of the parts 1-2 PR. Every Blocker fix has a deny test in `tests/outbound-as-user-evidence.test.js` that fails without it.
+
+| Round | Run | Verdict | Finding | Resolution |
+|---|---|---|---|---|
+| 8 | `subagent:afb83d9a20f88b87f` (rev 10) | NO-GO, 1 Blocker | PowerShell (curly quotes are quotes) and cmd.exe (`'` is not a quote) reach the gate as `Bash`, so a bash-quoted span hid a chained send. | Non-ASCII anywhere and `; & \| < > ^` inside quotes count as running (rev 11). |
+| 9 | `subagent:a7dc626cb4e4ffa31` (rev 11) | NO-GO, 1 Blocker, 2 Minor | The notes-only shortcut ran before that check (`... > notes.md`); cmd `%VAR%`; cmd runs `.\grep.bat` first. | `hasForeignShellHazard` runs first; `%` refused; `.bat` recorded as a trade-off (rev 12). |
+| 10 | `subagent:aa299cd054615a501` (rev 12) | NO-GO, 1 Blocker, 1 Major, 2 Nit | `\"` read as an escape by the notes parser but not by PowerShell or cmd; a heredoc run line by line by cmd. | The notes-file shortcut is removed for this gate (rev 13). |
+| 11 | `subagent:aec2d59efb321c41c` (rev 13) | NO-GO, 1 Blocker, 1 Major, 2 Minor | Any tool with a `command` field got the skip (decoy field on an MCP or HTTP send); fish's `\'`; same decoy hole on the `outbound-email-send` notes skip; no argv test. | Skips apply to canonical `Bash` only; any backslash counts as running; argv test added (rev 14). |
+| 12 | `subagent:a71de8fd6b48e2bba` (rev 14, 31de8449) | GO, 0 Blockers, 2 Minor | A first, cut-off report claimed an `originalCommand` canonicalisation bypass; the full report retracted it as not reproducible. Minors: `git commit -cHEAD` (inside the editor-config trade-off); Cursor tool name without `mcp_server_name`. | Hardened anyway: `command` and `originalCommand` are judged separately (rev 15). Minors are follow-ups. |

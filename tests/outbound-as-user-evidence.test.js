@@ -160,7 +160,7 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
   assert.equal(argv.denied, true, `an argv command: ${argv.out}`);
   // Round 9 (m1): cmd.exe expands %VAR% before it splits on &.
   assert.equal(check(w, 'echo %P% https://graph.microsoft.com/v1.0/chats/1/messages -X POST', 'run_command').denied, true, '%VAR% on cmd.exe');
-  // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
+  // Round 3 (M1): an originalCommand never stands in for the command; each is judged on its own (round 12).
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });
   assert.equal(spoof.denied, true, `a spoofed originalCommand: ${spoof.out}`);
   const http = check(w, { method: 'POST', url: 'https://graph.microsoft.com/v1.0/chats/x/messages', body: { body: { content: 'ok' } } }, 'mcp__http__request');
