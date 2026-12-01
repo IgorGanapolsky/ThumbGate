@@ -13,26 +13,10 @@
     "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
   },
   "terms": [
-    {
-      "id": "warning",
-      "term": "Warning",
-      "meaning": "The agent sees the check and your reason. The command can still run."
-    },
-    {
-      "id": "denied",
-      "term": "Denied",
-      "meaning": "The hook stops the command before it runs."
-    },
-    {
-      "id": "strict",
-      "term": "Strict mode",
-      "meaning": "THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down."
-    },
-    {
-      "id": "advisory",
-      "term": "Advisory",
-      "meaning": "The agent is asked to run the check itself, so nothing stops a command it skips."
-    }
+    {"id": "warning", "term": "Warning", "meaning": "The agent sees the check and your reason. The command can still run."},
+    {"id": "denied", "term": "Denied", "meaning": "The hook stops the command before it runs."},
+    {"id": "strict", "term": "Strict mode", "meaning": "THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down."},
+    {"id": "advisory", "term": "Advisory", "meaning": "The agent is asked to run the check itself, so nothing stops a command it skips."}
   ],
   "capabilities": [
     {
@@ -154,31 +138,11 @@
     }
   ],
   "runtimes": [
-    {
-      "name": "Claude Code",
-      "how": "PreToolUse hook on every tool call",
-      "level": "Denied and Warning, tested end to end"
-    },
-    {
-      "name": "Cursor",
-      "how": "beforeShellExecution and preToolUse hooks",
-      "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"
-    },
-    {
-      "name": "Codex, Gemini CLI",
-      "how": "The same gate-check command in each agent's hook",
-      "level": "Wired, not yet tested end to end with each agent's own payload"
-    },
-    {
-      "name": "Pydantic AI Pax",
-      "how": "before_tool hook",
-      "level": "Denied and Warning"
-    },
-    {
-      "name": "Cline, OpenCode, Amp and other MCP-only clients",
-      "how": "MCP tools the agent may call",
-      "level": "Advisory"
-    }
+    {"name": "Claude Code", "how": "PreToolUse hook on every tool call", "level": "Denied and Warning, tested end to end"},
+    {"name": "Cursor", "how": "beforeShellExecution and preToolUse hooks", "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"},
+    {"name": "Codex, Gemini CLI", "how": "The same gate-check command in each agent's hook", "level": "Wired, not yet tested end to end with each agent's own payload"},
+    {"name": "Pydantic AI Pax", "how": "before_tool hook", "level": "Denied and Warning"},
+    {"name": "Cline, OpenCode, Amp and other MCP-only clients", "how": "MCP tools the agent may call", "level": "Advisory"}
   ],
   "proOnly": [
     "Unlimited active learned rules (free keeps {freeRules})",
@@ -200,54 +164,18 @@
   "teamOffer": "Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.",
   "telemetry": "The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.",
   "bannedClaims": [
-    {
-      "pattern": "propagate to (?:all|every) seats?",
-      "why": "Cross-seat propagation is not shipped"
-    },
-    {
-      "pattern": "cross-seat",
-      "why": "Cross-seat propagation is not shipped"
-    },
-    {
-      "pattern": "lessons learned on one seat",
-      "why": "Cross-seat propagation is not shipped"
-    },
-    {
-      "pattern": "shared team enforcement",
-      "why": "Team-shared rules are not shipped"
-    },
-    {
-      "pattern": "shares? lessons across (?:an entire|the|your|a) team",
-      "why": "Team-shared rules are not shipped"
-    },
-    {
-      "pattern": "team-wide enforcement",
-      "why": "Team-shared rules are not shipped"
-    },
-    {
-      "pattern": "shared lesson database",
-      "why": "Team-shared rules are not shipped"
-    },
-    {
-      "pattern": "optional team sync",
-      "why": "Team sync is not shipped"
-    },
-    {
-      "pattern": "--team flag",
-      "why": "There is no --team flag"
-    },
-    {
-      "pattern": "blocks risky actions and unchecked claims",
-      "why": "Most learned checks warn by default; say what is Denied and what is a Warning"
-    },
-    {
-      "pattern": "strict mode hard-blocks every rule|hard-blocks every rule",
-      "why": "A rule learned from one thumbs-down still warns in strict mode"
-    },
-    {
-      "pattern": "block all in strict mode",
-      "why": "A rule learned from one thumbs-down still warns in strict mode"
-    }
+    {"pattern": "propagate to (?:all|every) seats?", "why": "Cross-seat propagation is not shipped"},
+    {"pattern": "cross-seat", "why": "Cross-seat propagation is not shipped"},
+    {"pattern": "lessons learned on one seat", "why": "Cross-seat propagation is not shipped"},
+    {"pattern": "shared team enforcement", "why": "Team-shared rules are not shipped"},
+    {"pattern": "shares? lessons across (?:an entire|the|your|a) team", "why": "Team-shared rules are not shipped"},
+    {"pattern": "team-wide enforcement", "why": "Team-shared rules are not shipped"},
+    {"pattern": "shared lesson database", "why": "Team-shared rules are not shipped"},
+    {"pattern": "optional team sync", "why": "Team sync is not shipped"},
+    {"pattern": "--team flag", "why": "There is no --team flag"},
+    {"pattern": "blocks risky actions and unchecked claims", "why": "Most learned checks warn by default; say what is Denied and what is a Warning"},
+    {"pattern": "strict mode hard-blocks every rule|hard-blocks every rule", "why": "A rule learned from one thumbs-down still warns in strict mode"},
+    {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"}
   ],
   "bannedClaimSurfaces": [
     "public/index.html",
