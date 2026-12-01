@@ -5784,6 +5784,11 @@ switch (COMMAND) {
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
     break;
+  case 'uninstall': {
+    const { uninstall, formatReport } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));
+    console.log(formatReport(uninstall({ dryRun: process.argv.includes('--dry-run'), projectDir: CWD })));
+    break;
+  }
   case 'funnel':
     funnel();
     break;
