@@ -102,18 +102,23 @@ function listStores({ env = process.env, extra = [] } = {}) {
   const found = [tg, ...childDirs(path.join(tg, 'projects')), ...extra];
   const registry = readJson(path.join(tg, 'cache', 'feedback-stores.json'));
   if (registry && Array.isArray(registry.stores)) found.push(...registry.stores.map((s) => s && s.dir).filter(Boolean));
+  const { isExcludedStore } = require('./feedback-store-registry');
   for (const root of [home, ...childDirs(home).filter((d) => !path.basename(d).startsWith('.') || path.basename(d) === '.herdr-projects')]) {
+    // Never list the inside of an excluded folder (round 2 review, M6).
+    if (root !== home && isExcludedStore(root, env)) continue;
     for (const repo of childDirs(root)) {
+      if (isExcludedStore(repo, env)) continue;
       found.push(path.join(repo, '.thumbgate'), path.join(repo, '.thumbgate-compat'), path.join(repo, '.claude', 'memory', 'feedback'));
     }
   }
   for (const root of String(env.THUMBGATE_AGGREGATE_ROOTS || '').split(path.delimiter).filter(Boolean)) found.push(root);
   const seen = new Set();
   const stores = [];
+  // Folders the owner excluded (~/.thumbgate/excluded-stores.txt) are never read, however they were found.
   for (const dir of found) {
     let real;
     try { real = fs.realpathSync(dir); } catch { continue; }
-    if (seen.has(real) || !isDir(real) || !isStore(real)) continue;
+    if (seen.has(real) || isExcludedStore(real, env) || !isDir(real) || !isStore(real)) continue;
     seen.add(real);
     stores.push(real);
   }
@@ -141,14 +146,20 @@ function signalOf(entry) {
 
 /** The person's thumbs from every store, deduped by id, oldest first. Rows marked in any store's
  * not-counted-feedback.jsonl (scripts/not-a-thumb.js) are left out, as the status line does. */
+// Rows a shared store (~/.thumbgate) keeps for a project inside an excluded folder are never read either.
+function excludedKeys() {
+  try { return require('./feedback-store-registry').projectKeyFilter(process.env); } catch { return () => false; }
+}
+
 function loadThumbs(stores) {
   const byId = new Map();
+  const skip = excludedKeys();
   const notCounted = new Set(stores.flatMap((dir) => readJsonl(path.join(dir, 'not-counted-feedback.jsonl')).map((r) => r && r.id).filter(Boolean).map(String)));
   for (const dir of stores) {
     for (const row of readJsonl(path.join(dir, 'feedback-log.jsonl'))) {
       const signal = signalOf(row);
       const at = ts(row);
-      if (!signal || at == null || !isHumanThumb(row) || (row.id && notCounted.has(String(row.id)))) continue;
+      if (!signal || at == null || !isHumanThumb(row) || (row.id && notCounted.has(String(row.id))) || (row && row.projectKey && skip(row.projectKey))) continue;
       const id = row.id || `${at}:${signal}:${String(row.context || '').slice(0, 80)}`;
       if (!byId.has(id)) byId.set(id, { ...row, id, at, sig: signal, store: dir });
     }
@@ -159,10 +170,11 @@ function loadThumbs(stores) {
 function loadAudit(stores, since) {
   const rows = [];
   const seen = new Set();
+  const skip = excludedKeys();
   for (const dir of stores) {
     for (const row of readJsonl(path.join(dir, 'audit-trail.jsonl'))) {
       const at = ts(row);
-      if (at == null || at < since) continue;
+      if (at == null || at < since || (row && row.projectKey && skip(row.projectKey))) continue;
       const key = row.id || `${at}:${row.gateId}:${row.decision}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -229,7 +241,9 @@ function loadTranscriptCommands({ env = process.env, since }) {
   const calls = [];
   const root = transcriptRoot(env);
   let files = 0;
+  const { isExcludedTranscriptDir } = require('./feedback-store-registry');
   for (const dir of childDirs(root)) {
+    if (isExcludedTranscriptDir(dir, env)) continue; // sessions inside an excluded folder are never read
     let names = [];
     try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')); } catch { continue; }
     for (const name of names) {

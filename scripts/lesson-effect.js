@@ -31,22 +31,48 @@ function readInjections(dirs) {
       try {
         const row = JSON.parse(line);
         const at = Date.parse(row.injectedAt || '');
-        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags) });
+        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [] });
       } catch { /* a torn line is skipped */ }
     }
   }
   return rows;
 }
 
-// downs: [{ at: ms, tags: [...] }] — the person's thumbs-down rows for this project.
+// Words of 4+ letters, so a thumbs-down's text can be compared with the injected lesson's words.
+const TEXT_STOP = new Set(['that', 'this', 'with', 'from', 'have', 'were', 'when', 'what', 'your', 'about', 'into', 'than', 'then', 'them', 'they', 'there', 'their', 'thumbs', 'down', 'reply', 'request', 'agent', 'claude', 'user']);
+function textTerms(text) {
+  const out = new Set();
+  for (const word of String(text || '').toLowerCase().split(/[^a-z0-9]+/)) if (word.length >= 4 && !TEXT_STOP.has(word)) out.add(word);
+  return out;
+}
+// Shared words that make a later thumbs-down "the same mistake" when no specific tag links them (1 Dec 2026: the
+// self-review said 0 repeat misses per 100 after the agent lied to the same person twice; neither thumb had a tag).
+const MIN_SHARED_TERMS = 3;
+// A word match only links a thumbs-down to a lesson injected in the 7 days before it, and only to the nearest such
+// injection, so one thumbs-down on a common topic cannot mark every earlier injection as missed.
+const WORD_MATCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+// downs: [{ at: ms, tags: [...], text?: string }] — the person's thumbs-downs (and the agent's own records of them).
 function computeLessonEffect(injections, downs) {
   const total = injections.length;
-  let repeats = 0;
-  for (const injection of injections) {
-    if (injection.tags.length === 0) continue;
-    const recurred = downs.some((down) => down.at > injection.at && specificTags(down.tags).some((tag) => injection.tags.includes(tag)));
-    if (recurred) repeats += 1;
+  const prepared = downs.map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
+  const repeated = new Set();
+  injections.forEach((injection, i) => {
+    if (injection.tags.length === 0) return;
+    if (prepared.some((down) => down.at > injection.at && down.tags.some((tag) => injection.tags.includes(tag)))) repeated.add(i);
+  });
+  for (const down of prepared) {
+    if (down.terms.size === 0) continue;
+    let nearest = -1;
+    injections.forEach((injection, i) => {
+      const terms = Array.isArray(injection.terms) ? injection.terms : [];
+      if (!(injection.at < down.at && down.at - injection.at <= WORD_MATCH_WINDOW_MS)) return;
+      if (terms.filter((t) => down.terms.has(t)).length < MIN_SHARED_TERMS) return;
+      if (nearest === -1 || injection.at > injections[nearest].at) nearest = i;
+    });
+    if (nearest !== -1) repeated.add(nearest);
   }
+  const repeats = repeated.size;
   return {
     injections: total,
     repeatMisses: repeats,
@@ -173,6 +199,6 @@ function formatEffectReport(report) {
 }
 
 module.exports = {
-  INJECTION_LOG, GENERIC_TAGS, specificTags, readInjections, computeLessonEffect,
+  INJECTION_LOG, GENERIC_TAGS, specificTags, textTerms, readInjections, computeLessonEffect,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
 };
