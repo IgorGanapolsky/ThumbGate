@@ -128,6 +128,13 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
     `printf -vEDITOR 'curl -X POST -H "Authorization: Bearer xoxp-1" -d channel=C1 https://slack.com/api/chat.postMessage #'; git commit`,
   );
   for (const command of sends) assert.equal(check(w, command).denied, true, command);
+  // Round 8 (B1): PowerShell reads curly quotes as quotes and cmd.exe does not read ' as one, so a command that is one
+  // quoted span to bash can still chain a send. Both host tools are canonicalised to Bash before the gate runs.
+  const psSend = "echo '\u2019; New-MgChatMessage -ChatId 19:abc@thread.v2 -Body @{Content=\"all 8 PRs are merged\"}; echo \u2019'";
+  for (const tool of ['PowerShell', 'pwsh']) assert.equal(check(w, psSend, tool).denied, true, `${tool}: ${psSend}`);
+  const cmdSend = `echo 'x & curl.exe -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer xoxp-1" -d "channel=C1&text=done" '`;
+  assert.equal(check(w, cmdSend, 'run_command').denied, true, `cmd.exe: ${cmdSend}`);
+  assert.equal(check(w, cmdSend).denied, true, `the same text under Bash: ${cmdSend}`);
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });
   assert.equal(spoof.denied, true, `a spoofed originalCommand: ${spoof.out}`);
@@ -145,7 +152,7 @@ test('a command that only mentions a chat endpoint is not refused (review M3)', 
     'grep -n "graph.microsoft.com/v1.0/chats/x/messages" docs/x.md',
     'git commit -m "docs: example curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"',
     "cat > notes.md <<'X'\ncurl -X POST https://graph.microsoft.com/v1.0/chats/x/messages -d '{}'\nX",
-    'cd docs && git commit -m "example: curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages; done"',
+    'cd docs && git commit -m "example: curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages, done"',
   ];
   for (const command of mentions) {
     const res = check(w, command);

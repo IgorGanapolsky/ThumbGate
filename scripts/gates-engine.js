@@ -3264,9 +3264,16 @@ const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exe
  * text has no `$`, backtick or backslash. A positive list: parentheses, braces, globs, `!`, `~`, `$`, backslashes and
  * odd whitespace (function definitions, expansions) all make the part count as running.
  */
+// Inside quotes these still end or chain a command in a shell that quotes differently: PowerShell (also hosted as
+// "Bash" after tool-name canonicalisation) and cmd.exe, which does not treat ' as a quote at all.
+const QUOTED_CHAIN_CHARS = new Set([';', '&', '|', '<', '>', '^']);
+
 function isPlainShellText(text) {
+  // PowerShell reads curly quotes as quotes, so any non-ASCII character desyncs a bash reading of the quoting.
+  if (/[^\x20-\x7e\t]/.test(text)) return false;
   let quote = null;
   for (const ch of text) {
+    if (quote && QUOTED_CHAIN_CHARS.has(ch)) return false;
     if (quote === "'") { if (ch === "'") quote = null; continue; }
     if (quote === '"') {
       if (ch === '"') quote = null;
