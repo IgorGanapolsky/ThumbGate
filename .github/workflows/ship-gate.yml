@@ -43,7 +43,7 @@ concurrency:
     ((github.event.action == 'labeled' || github.event.action == 'unlabeled') &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
     && format('-label-{0}', github.run_id) || '' }}${{
-    (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository &&
+    ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
     && '-fork-readonly' || '' }}
   cancel-in-progress: true
@@ -80,10 +80,11 @@ jobs:
         run: node scripts/ship-policy.js evaluate --pr "$PR_NUMBER" --review-out "$RUNNER_TEMP/review.md"
 
       - name: Post sticky review comment and labels
-        # A fork's pull_request run has a read-only token. For a trusted
+        # A fork's pull_request or pull_request_review run has a read-only token
+        # (a CodeRabbit review on a fork PR used to fail here with HTTP 403). For a trusted
         # contributor, contributor-pr-dispatch.yml re-runs this gate by
         # workflow_dispatch with a write token, and that run labels and merges.
-        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+        if: ${{ !((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository) }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERDICT: ${{ steps.eval.outputs.verdict }}
@@ -155,7 +156,7 @@ jobs:
     name: flag
     # Red tests get needs-fix right away, so the steward and npm run ship see it.
     needs: [policy, test]
-    if: always() && needs.test.result == 'failure' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    if: always() && needs.test.result == 'failure' && !((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -169,7 +170,7 @@ jobs:
   merge:
     name: merge
     needs: [policy, test]
-    if: needs.policy.outputs.verdict == 'auto' && needs.test.result == 'success' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+    if: needs.policy.outputs.verdict == 'auto' && needs.test.result == 'success' && !((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

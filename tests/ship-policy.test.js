@@ -162,15 +162,39 @@ test('selectTests: fast guards plus tests matching changed files, capped', () =>
 });
 
 test('summarizeChecks ignores optional and self checks', () => {
-  assert.equal(summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'merge', status: 'IN_PROGRESS' }], policy).state, 'green');
+  const dr = { name: 'design-review', workflowName: 'Design review', status: 'COMPLETED', conclusion: 'SUCCESS' };
+  assert.equal(summarizeChecks([dr, { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Entire Gates', status: 'COMPLETED', conclusion: 'FAILURE' }, { name: 'merge', status: 'IN_PROGRESS' }], policy).state, 'green');
   assert.equal(summarizeChecks([{ name: 'pr-size', status: 'IN_PROGRESS' }], policy).state, 'pending');
   assert.deepEqual(summarizeChecks([{ name: 'GitGuardian Security Checks', status: 'COMPLETED', conclusion: 'FAILURE' }], policy).failing, ['GitGuardian Security Checks']);
   assert.equal(summarizeChecks([{ context: 'ext', state: 'PENDING' }], policy).state, 'pending');
   // A run cancelled by a newer run of the same check does not count against the PR.
   assert.equal(summarizeChecks([
+    dr,
     { name: 'test', status: 'COMPLETED', conclusion: 'CANCELLED', startedAt: '2026-11-24T18:36:12Z' },
     { name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-11-24T18:36:30Z' },
   ], policy).state, 'green');
+});
+
+test('summarizeChecks treats an expected check that never reported as pending', () => {
+  assert.ok((policy.expectedChecks || []).includes('design-review'));
+  const r = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }], policy);
+  assert.equal(r.state, 'pending');
+  assert.deepEqual(r.pending, ['design-review']);
+  // A commit status posted under the expected name does not stand in for the check run.
+  const forged = summarizeChecks([{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }, { context: 'design-review', state: 'SUCCESS' }], policy);
+  assert.equal(forged.state, 'red');
+  assert.deepEqual(forged.failing, ['design-review']);
+  const ok = { name: 'design-review', workflowName: 'Design review', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-12-01T20:00:00Z' };
+  assert.equal(summarizeChecks([ok], policy).state, 'green');
+  // A same-named job in another workflow does not stand in for it.
+  const other = summarizeChecks([{ ...ok, workflowName: 'Something else', startedAt: '2026-12-01T21:00:00Z' }], policy);
+  assert.equal(other.state, 'red');
+  // A check run with no workflow name (Checks API from any App) does not stand in either.
+  assert.equal(summarizeChecks([{ ...ok, workflowName: '', startedAt: '2026-12-01T21:00:00Z' }], policy).state, 'red');
+  // Skipped is not a pass for an expected check.
+  assert.equal(summarizeChecks([{ ...ok, conclusion: 'SKIPPED' }], policy).state, 'red');
+  // A red run followed by a green re-run of the same workflow is green (newest wins).
+  assert.equal(summarizeChecks([{ ...ok, conclusion: 'FAILURE', startedAt: '2026-12-01T19:00:00Z' }, ok], policy).state, 'green');
 });
 
 test('renderReview starts with the sticky marker and says what happens', () => {
