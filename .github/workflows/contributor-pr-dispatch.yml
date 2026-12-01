@@ -13,7 +13,7 @@ name: contributor-pr-dispatch
 on:
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -21,7 +21,13 @@ permissions:
 
 jobs:
   dispatch:
-    if: github.event.pull_request.head.repo.full_name != github.repository && !github.event.pull_request.draft
+    # Igor's control labels re-dispatch too, so the privileged run re-evaluates
+    # the hold (and replaces any run that was about to merge).
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository &&
+      !github.event.pull_request.draft &&
+      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+       contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
