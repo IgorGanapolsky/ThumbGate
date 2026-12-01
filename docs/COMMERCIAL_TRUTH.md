@@ -33,7 +33,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 
 ### Free (local, `npx thumbgate serve`)
 
-- 2 feedback captures/day, 10 total captures
+- 2 feedback captures/day (no total cap since 2026-12-01)
 - Up to 3 active auto-promoted prevention rules
 - No recall or lesson search
 - No exports (DPO, Databricks, HuggingFace)

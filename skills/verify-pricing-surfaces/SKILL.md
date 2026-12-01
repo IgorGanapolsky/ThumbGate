@@ -115,7 +115,7 @@ Print a table:
 - Free: $0 (CLI)
 - Pro: $19/mo or $149/yr
 - Team: 30-day pilot, request only (https://thumbgate.ai/pilot); no self-serve Team checkout and no per-seat price
-- Free: 2 captures a day, 10 in total, 3 active learned rules, 7-day Pro trial on new installs
+- Free: 2 captures a day, 3 active learned rules, 7-day Pro trial on new installs
 
 ### ApplyOps
 - Truth Snapshot: $49

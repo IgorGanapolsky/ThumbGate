@@ -27,7 +27,7 @@ test('a free install sees its caps, what Pro adds, and the two steps to get it',
   const res = runUpgrade();
   assert.equal(res.status, 0, res.stderr);
   const out = res.stdout;
-  assert.match(out, /Thumbs recorded : 0 of 10 in total, 0 of 2 today/);
+  assert.match(out, /Thumbs recorded : 0 of 2 today \(0 so far, no total cap\)/);
   assert.match(out, /Learned rules {3}: 3 stay active/);
   assert.match(out, /every learned rule stays active/);
   assert.match(out, /Denying catastrophic commands and secret leaks stays free/);

@@ -17,7 +17,8 @@ const USAGE_FILE = path.join(process.env.HOME || '/tmp', '.thumbgate', 'usage-li
 // hit the wall within the first week, not the first quarter.
 // ──────────────────────────────────────────────────────────
 const FREE_TIER_LIMITS = {
-  capture_feedback:   { daily: 2,        lifetime: 10,       label: 'feedback captures (2/day, 10 total on free)' },
+  // No lifetime cap on thumbs (2026-12-01): a free install keeps learning; the 3 active learned rules are the paywall.
+  capture_feedback:   { daily: 2,        lifetime: Infinity, label: 'feedback captures (2/day on free)' },
   prevention_rules:   { daily: 2,        lifetime: 3,        label: 'prevention rules generated (2/day on free)' },
   recall:             { daily: 0,        lifetime: 0,        label: 'recall queries (Pro only)' },
   search_lessons:     { daily: 0,        lifetime: 0,        label: 'lesson searches (Pro only)' },
@@ -33,7 +34,7 @@ const FREE_TIER_MAX_GATES = 3; // 3 active prevention rules on free; Pro is unli
 const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
 const PAYWALL_MESSAGES = {
-  capture_feedback: 'Free tier: 2 captures/day (10 total). Your feedback is stored locally — upgrade to capture unlimited.',
+  capture_feedback: 'Free tier: 2 captures/day. Your feedback is stored locally — upgrade to capture unlimited.',
   prevention_rules: 'Free tier includes 3 active prevention rules and 2 rule generations/day. Upgrade to Pro for unlimited rules.',
   recall: 'Recall is a Pro feature. Your past feedback is stored locally — upgrade to search and reuse it.',
   search_lessons: 'Lesson search is a Pro feature. Upgrade to find patterns in your agent\'s mistakes.',
@@ -191,20 +192,22 @@ function checkLimit(action, authContext) {
   usage.lifetime[action] = lifetimeCurrent + 1;
   saveUsage(usage);
 
-  const remaining = lifetimeLimit === Infinity
-    ? Infinity
-    : lifetimeLimit - (lifetimeCurrent + 1);
+  // With no total cap, the daily cap is the one the caller should show and warn about.
+  const daily = lifetimeLimit === Infinity && dailyLimit !== Infinity;
+  const limit = daily ? dailyLimit : lifetimeLimit;
+  const used = daily ? dailyCurrent + 1 : lifetimeCurrent + 1;
+  const remaining = limit === Infinity ? Infinity : limit - used;
 
   // Warn when approaching limit
-  const warningThreshold = lifetimeLimit <= 3 ? 1 : Math.ceil(lifetimeLimit * 0.2);
+  const warningThreshold = limit <= 3 ? 1 : Math.ceil(limit * 0.2);
   const isNearLimit = remaining <= warningThreshold && remaining > 0;
 
   return {
     allowed: true,
-    used: lifetimeCurrent + 1,
-    limit: lifetimeLimit,
+    used,
+    limit,
     remaining,
-    limitType: 'lifetime',
+    limitType: daily ? 'daily' : 'lifetime',
     warning: isNearLimit
       ? `${remaining} free ${limitEntry.label} remaining. Upgrade to Pro for unlimited.`
       : undefined,

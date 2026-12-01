@@ -90,7 +90,7 @@ Source of truth: https://thumbgate.ai/pricing and the limits in `scripts/rate-li
 |---|---|---|
 | Default deny gates (force-push, `git reset --hard`, secret leaks) | Yes | Yes |
 | Learned rules that stay active | 3 | All |
-| Thumbs recorded | 2 a day, 10 in total, after a 7-day Pro trial | Unlimited |
+| Thumbs recorded | 2 a day, after a 7-day Pro trial | Unlimited |
 | Recall, lesson search, exports | No | Yes |
 | Price | $0 | $19/mo or $149/yr (individual) |
 
