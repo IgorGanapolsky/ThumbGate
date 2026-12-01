@@ -19,16 +19,32 @@ function registryPath(env = process.env) {
   return path.join(home, '.thumbgate', 'cache', 'feedback-stores.json');
 }
 
+// Folders the owner never wants read: work for an employer, a client's repo (Igor, 1 Dec 2026). Listed one per
+// line in ~/.thumbgate/excluded-stores.txt or comma-separated in THUMBGATE_EXCLUDED_STORES. A store inside one is
+// never listed, read or counted, and is never registered.
+function excludedRoots(env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const roots = String(env.THUMBGATE_EXCLUDED_STORES || '').split(',');
+  try { roots.push(...fs.readFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), 'utf8').split('\n')); } catch { /* none */ }
+  return roots.map((r) => r.trim()).filter((r) => r && !r.startsWith('#'))
+    .map((r) => path.resolve(r.startsWith('~/') ? path.join(home, r.slice(2)) : r));
+}
+
+function isExcludedStore(dir, env = process.env) {
+  const abs = path.resolve(String(dir || ''));
+  return excludedRoots(env).some((root) => abs === root || abs.startsWith(root + path.sep));
+}
+
 function listStores(env = process.env) {
   try {
     const data = JSON.parse(fs.readFileSync(registryPath(env), 'utf8'));
-    return Array.isArray(data.stores) ? data.stores.filter((s) => s && typeof s.dir === 'string') : [];
+    return Array.isArray(data.stores) ? data.stores.filter((s) => s && typeof s.dir === 'string' && !isExcludedStore(s.dir, env)) : [];
   } catch { return []; }
 }
 
 /** Remember a feedback dir. Cheap when it is already listed; never throws. */
 function registerStore(dir, env = process.env) {
-  if (!dir) return;
+  if (!dir || isExcludedStore(dir, env)) return;
   try {
     const abs = path.resolve(dir);
     const stores = listStores(env);
@@ -44,4 +60,4 @@ function registerStore(dir, env = process.env) {
   } catch { /* the registry is a convenience; capture and rendering never fail over it */ }
 }
 
-module.exports = { registerStore, listStores, registryPath };
+module.exports = { registerStore, listStores, registryPath, isExcludedStore };
