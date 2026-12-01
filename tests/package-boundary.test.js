@@ -553,8 +553,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
     // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
     // 755 -> 757 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) and public/assets/partners/sendpulse-logo.svg (footer credit on / and /pricing) (+2).
-    manifest.fileCount <= 757,
-    `npm package should stay <= 757 files, got ${manifest.fileCount}`
+    // 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI.
+    manifest.fileCount <= 758,
+    `npm package should stay <= 758 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -939,8 +940,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   unblock refusals (#5432); the README and guide gained the warn-only and Unblock sections, and learn.css
   //   link colors (~1.3 KB on top). Measured 11,391,345 on the merged tree. Then scripts/secret-allow.js
   //   (secret-scan false-positive allow) and the rm -rf scope.
-  manifest.unpackedSize <= 11_400_000,
-  `npm package should stay <= 11.40 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.40 -> 11.45 MB (2026-12-01): `thumbgate scorecard` (scripts/proof-scorecard.js, ~36 KB).
+  manifest.unpackedSize <= 11_450_000,
+  `npm package should stay <= 11.45 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -318,7 +318,8 @@ const path = require('node:path');
 // 753 -> 755 (2026-11-30): scripts/person-approval.js and scripts/thumbs-up-pattern.js (field report fixes), kept in lockstep with package-boundary.
 // 755 -> 756 (2026-12-01): scripts/unblock.js, the `thumbgate unblock` CLI (#5428).
 // 756 -> 757 (2026-12-01): scripts/secret-allow.js, per-line secret-scan false-positive allow.
-const BASELINE_FILE_COUNT = 757;
+// 757 -> 758 (2026-12-01): scripts/proof-scorecard.js, the `thumbgate scorecard` CLI (9-bar proof that ThumbGate prevents repeat mistakes).
+const BASELINE_FILE_COUNT = 758;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
