@@ -6028,7 +6028,24 @@ function buildBlockActionProCta() {
   }
 }
 
+// Slack alert from the final, postured decision, so a warn-by-default install never hears "blocked".
+const SLACK_ALERT_ACTIONS = { deny: 'block', approve: 'approve', ask: 'approve', warn: 'warn' };
+function notifySlackForResult(result) {
+  const action = result && SLACK_ALERT_ACTIONS[result.decision];
+  if (!action || !result.gate) return;
+  try {
+    require('./slack-gate-alert').notifyGateEvent({
+      gateId: result.gate,
+      action,
+      toolName: result.toolName || '',
+      projectKey: path.basename(process.cwd()),
+      message: result.message || '',
+    });
+  } catch { /* Slack alert is optional and best-effort */ }
+}
+
 function formatOutput(result, behavioralContext) {
+  notifySlackForResult(result);
   if (result && result.decision === 'ask') {
     return JSON.stringify({
       hookSpecificOutput: {
