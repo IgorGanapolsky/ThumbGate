@@ -24,15 +24,21 @@ git add .cursor/hooks.json && git commit -m "ThumbGate gates for Cursor cloud ag
 ```
 
 Cursor cloud agents run project-level `.cursor/hooks.json`. The entries call `npx --yes thumbgate@<version>`
-(or `node bin/cli.js` inside the ThumbGate repo itself), so the cloud VM needs only Node.
+(or `node bin/cli.js` inside the ThumbGate repo itself). `npx` needs npm registry access the first time, or a
+copy already in the npm cache. Without registry access, install the package in the environment's install step
+(`npm install -g thumbgate@<version>`) and pass `--runner=thumbgate`. Hosted (HTTP) MCP tools in cloud agents skip
+`beforeMCPExecution`, so a `preToolUse` entry gates `MCP:<tool>` calls too.
 
 ## Thumbs feedback from a cloud chat
 
 A thumbs-down typed in the cloud chat is captured in that session by the prompt hook and holds the action that
 drew it right away. The container is thrown away afterwards, so to keep it set `THUMBGATE_API_KEY` in the cloud
 environment (as a secret): the thumb is then forwarded to the hosted store (tagged `cloud-origin`), and your
-laptop pulls it into its own rules at the next session start (`thumbgate sync-hosted`). Forwarding never runs on
-the laptop itself, and `THUMBGATE_FORWARD_FEEDBACK=0` turns it off.
+laptop pulls it into its own rules at the next session start (`thumbgate sync-hosted`). Forwarding is best effort:
+a detached process retries a network error, 429 or 5xx three times with backoff, then gives up, and the local
+copy goes away with the container. To check, run `npx thumbgate sync-hosted --dry-run` on the laptop and look for
+the `cloud-origin` entry. Outside a cloud session forwarding is off unless `THUMBGATE_FORWARD_FEEDBACK=1` (with a
+key set); `THUMBGATE_FORWARD_FEEDBACK=0` turns it off everywhere.
 
 ## What blocks and what warns
 

@@ -34,6 +34,13 @@ test('a generic Graph tool posting to a channel messages endpoint is caught', ()
   assert.equal(teamsSendKind('mcp__graph__graph_request', { method: 'GET', path: '/teams/t1/channels/c1/messages' }), null);
 });
 
+test('the Graph endpoint URL is not counted as a link in the message', () => {
+  const r = check('Bash', { command: "curl -X POST https://graph.microsoft.com/v1.0/chats/19:abc/messages -d '{\"body\":{\"content\":\"hi\"}}'" });
+  assert.ok(r.missing.includes('a link'));
+  const g = check('mcp__graph__graph_request', { method: 'POST', url: 'https://graph.microsoft.com/v1.0/teams/t/channels/c/messages', body: { body: { content: 'hi' } } });
+  assert.ok(g.missing.includes('a link'));
+});
+
 test('reads, lists and other chat tools pass silently', () => {
   assert.equal(check('mcp__ms365__list-chat-messages', { chatId: '19:abc' }), null);
   assert.equal(check('mcp__Slack__slack_send_message', { text: 'hi' }), null);

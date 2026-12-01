@@ -4790,6 +4790,15 @@ switch (COMMAND) {
     }).catch(() => { process.stdout.write('{"permission":"allow"}\n'); process.exit(0); });
     break;
   }
+  case 'cursor-pretool': {
+    // Cursor preToolUse adapter: cloud agents call hosted HTTP MCP tools ("MCP:<tool>") without beforeMCPExecution.
+    const cursorGate = require('../scripts/cursor-shell-gate');
+    cursorGate.runCursorPreToolGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      process.stdout.write(JSON.stringify(out) + '\n');
+      process.exit(out.permission === 'deny' ? 2 : 0);
+    }).catch(() => { process.stdout.write('{"permission":"allow","decision":"allow"}\n'); process.exit(0); });
+    break;
+  }
   case 'cursor-record': {
     // Cursor afterShellExecution / afterMCPExecution / afterAgentResponse: record the turn for the stop-time claim gate.
     try { require('../scripts/cursor-shell-gate').recordCursorEvent(JSON.parse(require('node:fs').readFileSync(0, 'utf8') || '{}')); } catch { /* never blocks */ }

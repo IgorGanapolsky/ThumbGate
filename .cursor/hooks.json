@@ -45,6 +45,12 @@
         "timeout": 15,
         "loop_limit": 1
       }
+    ],
+    "preToolUse": [
+      {
+        "command": "node bin/cli.js cursor-pretool",
+        "timeout": 20
+      }
     ]
   }
 }

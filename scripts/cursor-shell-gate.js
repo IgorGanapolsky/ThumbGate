@@ -95,6 +95,20 @@ function cursorMcpPayloadToPreToolUse(payload = {}) {
   };
 }
 
+/**
+ * Cursor preToolUse adapter for cloud agents. Hosted (HTTP) MCP servers run on Cursor's backend, so in cloud agents
+ * their calls never reach beforeMCPExecution; preToolUse sees them as tool_name "MCP:<tool>". Only those are gated
+ * here: shell commands already go through beforeShellExecution. The answer carries both Cursor shapes
+ * (permission + decision) and the caller exits 2 on deny.
+ */
+async function runCursorPreToolGate(stdinText) {
+  const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
+  const name = String(payload.tool_name || '');
+  if (!/^MCP:/i.test(name)) return { permission: 'allow', decision: 'allow' };
+  const out = await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') }));
+  return { ...out, decision: out.permission === 'deny' ? 'deny' : 'allow', ...(out.permission === 'deny' ? { reason: out.agent_message || out.user_message } : {}) };
+}
+
 async function runCursorMcpGate(stdinText) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
@@ -208,6 +222,7 @@ module.exports = {
   cursorProjectDir,
   cursorMcpPayloadToPreToolUse,
   runCursorMcpGate,
+  runCursorPreToolGate,
   recordCursorEvent,
   runCursorStop,
   cursorPayloadToPreToolUse,

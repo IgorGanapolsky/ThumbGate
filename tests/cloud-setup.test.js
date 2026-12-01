@@ -121,6 +121,57 @@ test('feedback is forwarded only from a cloud session with a key', () => {
   assert.equal(calls[0].env.THUMBGATE_API_BASE_URL, 'https://thumbgate.ai');
 });
 
+test('a settings file that is not valid JSON is left untouched', () => {
+  const { home, proj } = sandbox();
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{ "model": "x", }');
+  const report = cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  assert.match(report.claude.error, /Could not parse/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{ "model": "x", }');
+});
+
+test('a custom --runner stays idempotent', () => {
+  const { proj } = sandbox();
+  cloud.wireCursorProjectHooks({ projectDir: proj, runner: 'node /opt/gate-wrapper.js' });
+  assert.equal(cloud.wireCursorProjectHooks({ projectDir: proj, runner: 'node /opt/gate-wrapper.js' }).changed, false);
+  const doc = JSON.parse(fs.readFileSync(path.join(proj, '.cursor', 'hooks.json'), 'utf8'));
+  for (const list of Object.values(doc.hooks)) assert.equal(list.length, new Set(list.map((e) => e.command)).size);
+  assert.equal(doc.hooks.preToolUse[0].command, 'node /opt/gate-wrapper.js cursor-pretool');
+});
+
+test('the setup report says forwarding is off when it would not run', () => {
+  const { home, proj } = sandbox();
+  const keyed = (extra) => ({ THUMBGATE_API_KEY: 'fixture-not-a-key', ...extra });
+  const off = cloud.setupCloud({ home, projectDir: proj, rules: false, claude: false, env: keyed({ CLAUDE_CODE_REMOTE: 'true', THUMBGATE_FORWARD_FEEDBACK: '0' }) });
+  assert.equal(off.feedbackForwarding, false);
+  const laptop = cloud.setupCloud({ home, projectDir: proj, rules: false, claude: false, env: keyed({}) });
+  assert.equal(laptop.feedbackForwardingBlocker, 'not_cloud');
+  const on = cloud.setupCloud({ home, projectDir: proj, rules: false, claude: false, env: keyed({ CLAUDE_CODE_REMOTE: 'true' }) });
+  assert.equal(on.feedbackForwarding, true);
+});
+
+test('Cursor preToolUse gates hosted MCP calls and leaves other tools to their own hooks', async () => {
+  const { runCursorPreToolGate, runCursorMcpGate } = require('../scripts/cursor-shell-gate');
+  const shell = await runCursorPreToolGate(JSON.stringify({ tool_name: 'Shell', tool_input: { command: 'ls' } }));
+  assert.deepEqual(shell, { permission: 'allow', decision: 'allow' });
+  const { proj } = sandbox();
+  // A hosted MCP call gets exactly the verdict beforeMCPExecution would give it.
+  const input = { text: 'status update' };
+  const viaPreTool = await runCursorPreToolGate(JSON.stringify({ tool_name: 'MCP:get_status', tool_input: input, workspace_roots: [proj] }));
+  const viaMcp = await runCursorMcpGate(JSON.stringify({ tool_name: 'get_status', mcp_server_name: 'cursor_hosted', tool_input: input, workspace_roots: [proj] }));
+  assert.equal(viaPreTool.permission, viaMcp.permission);
+  assert.equal(viaPreTool.decision, viaMcp.permission === 'deny' ? 'deny' : 'allow');
+});
+
+test('remote capture retries only network errors, 429 and 5xx', () => {
+  const { isRetryable } = require('../scripts/remote-feedback-capture');
+  assert.equal(isRetryable({ error: 'remote_capture_network_error' }), true);
+  assert.equal(isRetryable({ error: 'remote_capture_http_error', status: 503 }), true);
+  assert.equal(isRetryable({ error: 'remote_capture_http_error', status: 429 }), true);
+  assert.equal(isRetryable({ error: 'remote_capture_http_error', status: 401 }), false);
+});
+
 test('ending a project-thread turn without a reply is not a chat post', () => {
   const { classifyTool } = require('../scripts/send-gate');
   assert.equal(classifyTool('mcp__hearthbot__no_reply_needed'), null);

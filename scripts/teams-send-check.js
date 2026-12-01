@@ -60,6 +60,19 @@ function teamsSendKind(toolName, toolInput = {}) {
   return null;
 }
 
+const ENDPOINT_URL_RE = /https?:\/\/graph\.microsoft\.com\/\S*/gi;
+
+/** The outgoing message, without the request envelope (endpoint URL, method, ids). */
+function messageText(kind, toolInput = {}, fallback = '') {
+  if (kind === 'shell-graph') return fallback.replace(ENDPOINT_URL_RE, ' ');
+  const parts = [];
+  const body = toolInput.body || toolInput.message || toolInput.payload;
+  if (body && typeof body === 'object') parts.push(inputText(body.body || body));
+  else if (body) parts.push(String(body));
+  for (const key of ['content', 'text', 'html', 'markdown']) if (toolInput[key]) parts.push(String(toolInput[key]));
+  return parts.join('\n').replace(ENDPOINT_URL_RE, ' ');
+}
+
 function evaluateTeamsSend(input = {}, env = process.env) {
   if (String(env.THUMBGATE_TEAMS_SEND_CHECK || '').trim() === '0') return null;
   const toolName = input.tool_name || input.toolName || '';
@@ -67,9 +80,11 @@ function evaluateTeamsSend(input = {}, env = process.env) {
   const kind = teamsSendKind(toolName, toolInput);
   if (!kind) return null;
   const text = kind === 'shell-graph' ? String(toolInput.command || toolInput.cmd || '') : inputText(toolInput);
+  // Links are looked for in the message, not the request: the Graph endpoint URL itself is not a link in the message.
+  const message = messageText(kind, toolInput, text);
   const missing = [];
   if (!MENTION_RE.test(text)) missing.push('an @mention tag');
-  if (!LINK_RE.test(text)) missing.push('a link');
+  if (!LINK_RE.test(message)) missing.push('a link');
   const detail = missing.length
     ? `It is missing ${missing.join(' and ')}: tag the person it is for (<at id="0">Name</at> plus the mentions array) and link what it refers to.`
     : 'Mention tag and link present.';

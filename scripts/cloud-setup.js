@@ -26,6 +26,8 @@ const PKG_ROOT = path.join(__dirname, '..');
 const CURSOR_PROJECT_HOOKS = [
   { lifecycle: 'beforeShellExecution', subcommand: 'cursor-gate', extra: { timeout: 20, failClosed: true }, first: true },
   { lifecycle: 'beforeMCPExecution', subcommand: 'cursor-mcp-gate', extra: { timeout: 20, failClosed: true } },
+  // Cloud agents call hosted HTTP MCP tools without beforeMCPExecution; preToolUse sees them as "MCP:<tool>".
+  { lifecycle: 'preToolUse', subcommand: 'cursor-pretool', extra: { timeout: 20 } },
   { lifecycle: 'beforeSubmitPrompt', subcommand: 'cursor-prompt', extra: { timeout: 20 } },
   { lifecycle: 'afterShellExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
   { lifecycle: 'afterMCPExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
@@ -55,8 +57,9 @@ function cursorRunner(projectDir, options = {}) {
   return isThumbgateRepo(projectDir) ? 'node bin/cli.js' : `npx --yes thumbgate@${options.version || packageVersion()}`;
 }
 
-function sameHook(entry, subcommand) {
-  const command = String((entry && entry.command) || '');
+function sameHook(entry, subcommand, prefix = '') {
+  const command = String((entry && entry.command) || '').trim();
+  if (prefix && command === `${prefix} ${subcommand}`) return true; // a custom --runner is ours too
   return /thumbgate|cli\.js/i.test(command) && new RegExp(`\\s["']?${subcommand}["']?(\\s|$)`).test(command);
 }
 
@@ -75,7 +78,7 @@ function wireCursorProjectHooks({ projectDir, dryRun = false, runner, version } 
   for (const spec of CURSOR_PROJECT_HOOKS) {
     const list = Array.isArray(doc.hooks[spec.lifecycle]) ? doc.hooks[spec.lifecycle] : [];
     doc.hooks[spec.lifecycle] = list;
-    if (list.some((entry) => sameHook(entry, spec.subcommand))) continue;
+    if (list.some((entry) => sameHook(entry, spec.subcommand, prefix))) continue;
     const entry = { command: `${prefix} ${spec.subcommand}`, ...spec.extra };
     if (spec.first) list.unshift(entry); else list.push(entry);
     added.push({ lifecycle: spec.lifecycle, command: entry.command });
@@ -90,6 +93,12 @@ function wireCursorProjectHooks({ projectDir, dryRun = false, runner, version } 
 
 function wireClaudeUserHooks({ home, projectDir, dryRun = false } = {}) {
   const settingsPath = path.join(home, '.claude', 'settings.json');
+  // Never rewrite a settings file we cannot parse: the wiring would replace it and lose the user's other settings.
+  if (fs.existsSync(settingsPath)) {
+    try { JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch {
+      return { changed: false, settingsPath, added: [], error: `Could not parse ${settingsPath}; left it unchanged. Fix the JSON and run again.` };
+    }
+  }
   const { wireClaudeHooks } = require('./auto-wire-hooks');
   const result = wireClaudeHooks({ settingsPath, sharedSettingsPath: settingsPath, projectDir, dryRun });
   return { changed: Boolean(result.changed), settingsPath, added: result.added || [] };
@@ -98,8 +107,9 @@ function wireClaudeUserHooks({ home, projectDir, dryRun = false } = {}) {
 function refreshRules({ projectDir }) {
   try {
     const { refreshExistingExports } = require('./cloud-rules-export');
-    const { getFeedbackPaths } = require('./feedback-loop');
-    return refreshExistingExports({ cwd: projectDir, feedbackDir: getFeedbackPaths().FEEDBACK_DIR }) || null;
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    // The target project's store (an explicit THUMBGATE_FEEDBACK_DIR still wins inside resolveFeedbackDir).
+    return refreshExistingExports({ cwd: projectDir, feedbackDir: resolveFeedbackDir({ cwd: projectDir }) }) || null;
   } catch (err) {
     return { error: err && err.message ? err.message : String(err) };
   }
@@ -121,18 +131,26 @@ function withDefaultBase(env = process.env) {
  * Only in a cloud session (or THUMBGATE_FORWARD_FEEDBACK=1) with a key: on the laptop the local store is the
  * source of truth and `sync-hosted` pulls the other way, so forwarding there would echo every thumb back.
  */
+/** Why forwarding would not run here, or null when it would. Shared by the hook and the setup report. */
+function forwardingBlocker(env = process.env) {
+  if (env.THUMBGATE_FORWARD_FEEDBACK === '0') return 'disabled';
+  if (!isCloudSession(env) && env.THUMBGATE_FORWARD_FEEDBACK !== '1') return 'not_cloud';
+  if (!feedbackForwarding(withDefaultBase(env))) return 'no_key';
+  return null;
+}
+
 function forwardCloudFeedback(payload = {}, options = {}) {
   const env = options.env || process.env;
-  if (env.THUMBGATE_FORWARD_FEEDBACK === '0') return { forwarded: false, reason: 'disabled' };
-  if (!isCloudSession(env) && env.THUMBGATE_FORWARD_FEEDBACK !== '1') return { forwarded: false, reason: 'not_cloud' };
+  const blocker = forwardingBlocker(env);
+  if (blocker) return { forwarded: false, reason: blocker };
   const childEnv = withDefaultBase(env);
-  if (!feedbackForwarding(childEnv)) return { forwarded: false, reason: 'no_key' };
   const clip = (value) => String(value || '').slice(0, 2000);
   const args = [
     path.join(__dirname, 'remote-feedback-capture.js'),
     `--feedback=${payload.signal === 'up' || payload.signal === 'positive' ? 'up' : 'down'}`,
     `--context=${clip(payload.context)}`,
     `--tags=${['cloud-origin', ...(payload.tags || [])].join(',')}`,
+    '--retries=3', // best effort: the child retries a failed upload with backoff before giving up
   ];
   if (payload.whatWentWrong) args.push(`--what-went-wrong=${clip(payload.whatWentWrong)}`);
   if (payload.whatWorked) args.push(`--what-worked=${clip(payload.whatWorked)}`);
@@ -152,7 +170,8 @@ function setupCloud(options = {}) {
   if (options.claude !== false) report.claude = wireClaudeUserHooks({ home, projectDir, dryRun });
   if (options.cursor) report.cursor = wireCursorProjectHooks({ projectDir, dryRun, runner: options.runner, version: options.version });
   if (!dryRun && options.rules !== false) report.rules = refreshRules({ projectDir });
-  report.feedbackForwarding = feedbackForwarding(env);
+  report.feedbackForwarding = forwardingBlocker(env) === null;
+  report.feedbackForwardingBlocker = forwardingBlocker(env);
   return report;
 }
 
@@ -160,7 +179,8 @@ function formatReport(report) {
   const lines = [];
   lines.push(`ThumbGate cloud setup${report.dryRun ? ' (dry run)' : ''}${report.cloud ? ' — cloud session detected' : ''}`);
   if (report.claude) {
-    lines.push(`  Claude Code hooks: ${report.claude.changed ? `wired in ${report.claude.settingsPath}` : `already wired in ${report.claude.settingsPath}`}`);
+    if (report.claude.error) lines.push(`  Claude Code hooks: ${report.claude.error}`);
+    else lines.push(`  Claude Code hooks: ${report.claude.changed ? `wired in ${report.claude.settingsPath}` : `already wired in ${report.claude.settingsPath}`}`);
     for (const a of report.claude.added) lines.push(`    + ${a.lifecycle}: ${a.command}`);
   }
   if (report.cursor) {
@@ -168,7 +188,8 @@ function formatReport(report) {
     else lines.push(`  Cursor project hooks: ${report.cursor.changed ? `wrote ${report.cursor.hooksPath} (commit it so Cursor cloud agents run it)` : `already wired in ${report.cursor.hooksPath}`}`);
     for (const a of (report.cursor.added || [])) lines.push(`    + ${a.lifecycle}: ${a.command}`);
   }
-  lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store (THUMBGATE_API_KEY set)' : '; set THUMBGATE_API_KEY to also forward it to your hosted store'}`);
+  const why = { disabled: 'forwarding is off (THUMBGATE_FORWARD_FEEDBACK=0)', not_cloud: 'not forwarded outside a cloud session (THUMBGATE_FORWARD_FEEDBACK=1 forces it)', no_key: 'set THUMBGATE_API_KEY to also forward it to your hosted store' };
+  lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store, best effort with retries' : `; ${why[report.feedbackForwardingBlocker] || 'not forwarded'}`}`);
   lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: npx thumbgate unblock <gate-id> --reason "..." --ttl 1h');
   return lines.join('\n');
 }
@@ -191,7 +212,7 @@ function main(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   const report = setupCloud(opts);
   process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : `${formatReport(report)}\n`);
-  const failed = report.cursor && report.cursor.error;
+  const failed = (report.cursor && report.cursor.error) || (report.claude && report.claude.error);
   return failed ? 1 : 0;
 }
 
@@ -199,6 +220,7 @@ module.exports = {
   CURSOR_PROJECT_HOOKS,
   setupCloud,
   forwardCloudFeedback,
+  forwardingBlocker,
   wireCursorProjectHooks,
   wireClaudeUserHooks,
   cursorRunner,

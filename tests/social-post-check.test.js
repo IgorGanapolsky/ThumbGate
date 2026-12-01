@@ -20,8 +20,8 @@ test('one missing piece is named on its own', () => {
 
 test('a complete post, a read, a draft and a chat message pass silently', () => {
   assert.equal(post('linkedin_create_post', { text: 'Gates in the cloud #ClaudeCode https://thumbgate.ai/learn' }), null);
-  assert.equal(post('mcp__HubSpot__manage_social_posts', { action: 'list' }), null);
-  assert.equal(post('mcp__HubSpot__read_social_posts', { query: 'x' }), null);
+  assert.equal(post('mcp__HubSpot__manage_social_posts', { action: 'list', content: 'plain' }), null);
+  assert.equal(post('mcp__HubSpot__read_social_posts', { query: 'x', content: 'plain' }), null);
   assert.equal(isSocialPublishTool('mcp__Slack__slack_send_message'), false);
   assert.equal(isSocialPublishTool('mcp__hearthbot__post_message'), false);
 });
