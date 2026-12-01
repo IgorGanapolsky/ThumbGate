@@ -162,7 +162,8 @@ const VULN_SCAN_CASE = { tool_name: 'Write', tool_input: { file_path: 'src/unsaf
 test('security-vuln-scan warns by default with the finding in the agent context', () => {
   const warned = gateCheck(VULN_SCAN_CASE);
   assert.notEqual(warned.decision, 'deny', warned.raw.slice(0, 500));
-  assert.match(warned.raw, /security-vuln-scan/);
+  assert.notEqual(warned.decision, 'ask', warned.raw.slice(0, 500));
+  assert.match(warned.context, /\[GATE:security-vuln-scan\] WARNING:/);
 });
 
 test('security-vuln-scan warns by default and denies under strict enforcement, bypass or not', () => {
