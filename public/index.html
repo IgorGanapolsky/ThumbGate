@@ -13,10 +13,10 @@
   <meta property="og:image" content="https://thumbgate.ai/og.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://thumbgate.ai/og.png">
-  <title>ThumbGate — Blocks risky actions and unchecked claims</title>
-  <meta name="description" content="ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule.">
-  <meta property="og:title" content="ThumbGate — Blocks risky actions and unchecked claims">
-  <meta property="og:description" content="ThumbGate blocks risky actions and unchecked claims. It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <title>ThumbGate — Corrections become checks before the next command</title>
+  <meta name="description" content="ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <meta property="og:title" content="ThumbGate — Corrections become checks before the next command">
+  <meta property="og:description" content="ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="__APP_ORIGIN__/">
   <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
@@ -749,8 +749,8 @@
             <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
-          <h1>ThumbGate blocks risky actions and unchecked claims.</h1>
-          <p class="hero-lede">Type "thumbs down" after a bad command. ThumbGate warns your agent before it tries that command again. It never blocks your normal work, only catastrophic commands and secret leaks. <a href="#coverage">See coverage</a>.</p>
+          <h1>Turn Claude Code corrections into checks before the next command.</h1>
+          <p class="hero-lede">Record a thumbs-down and ThumbGate warns your agent, with your reason, before a matching command runs again. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions"style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 24px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
             <a class="button-pro" href="/checkout/pro" data-revenue-cta data-cta-placement="hero" data-plan-id="pro" data-cta-id="homepage_hero_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
@@ -1004,25 +1004,31 @@ $ ... "terraform destroy" | thumbgate gate-check
         <div class="section-kicker">Coverage</div>
         <h2 class="section-title">What it catches, and what it misses.</h2>
         <span id="proof" aria-hidden="true"></span>
-        <table class="compare">
-          <caption>What a default install of ThumbGate does in Claude Code, checked with the published 1.60.0 package on 1 Dec 2026</caption>
-          <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
-          <tbody>
-            <tr><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -f</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
-            <tr><th><code>terraform destroy</code>, <code>kubectl delete</code> in any form, <code>aws s3 rm</code></th><td>Denied</td><td>Denied</td></tr>
-            <tr><th>Sending secrets out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
-            <tr><th>Switching the gate off (gate process kill/bypass), for example <code>pkill -f thumbgate</code></th><td>Denied</td><td>Denied</td></tr>
-            <tr><th>The command right after you type a thumbs-down</th><td>Warns, held until you say "go ahead" or give a thumbs-up</td><td>Denied until you say "go ahead"</td></tr>
-            <tr><th>A command you gave a thumbs-down, later</th><td>Warns, with your reason</td><td>Denied</td></tr>
-            <tr><th>Other flagged actions, for example <code>git push origin main</code></th><td>Warns</td><td>Denied</td></tr>
-            <tr><th>Claude Code says "deployed" or "live" with no proof from production in the reply</th><td>Reply blocked once</td><td>Reply blocked once</td></tr>
-            <tr><th>The same action, reworded</th><td colspan="2"><strong>Not caught.</strong> A learned rule matches the command you thumbed down, not its purpose. After a thumbs-down on <code>rm -rf ../old-notes</code>, deleting the same folder with <code>python3 shutil.rmtree</code> only gets a warning.</td></tr>
-            <tr><th>Cursor</th><td colspan="2">Shell commands are denied before they run. After a thumbs-down, the next chat post through MCP is held. Other tools are advisory. See <a href="#also-works-with">Also works with</a>.</td></tr>
-            <tr><th>Cline, OpenCode, Amp</th><td colspan="2">Advisory or feedback only. They do not guarantee a block. See <a href="#also-works-with">Also works with</a>.</td></tr>
-            <tr><th>Damage from a command it allows</th><td colspan="2">Not contained. ThumbGate is not a sandbox.</td></tr>
-          </tbody>
-        </table>
-        <p class="hero-note">Detected secret exfiltration and gate-process bypass attempts are denied by default, and so are the catastrophic commands above. Other matching destructive actions warn by default and deny in strict mode.</p>
+        <!-- product-facts:capability-table:start -->
+<table class="compare">
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.63.0.</caption>
+<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
+<tbody>
+<tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch) <small>(next release)</small></th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)</td><td>Denied</td></tr>
+<tr data-capability="right-after-thumbs-down"><th>The same command again, right after you give it a thumbs-down</th><td>Warning, with your reason</td><td>Denied until you say "go ahead" or give a thumbs-up</td></tr>
+<tr data-capability="thumbed-down-once"><th>A command you gave one thumbs-down, in a later session</th><td>Warning, with your reason</td><td>Warning, with your reason</td></tr>
+<tr data-capability="thumbed-down-twice"><th>A command you gave two thumbs-downs <small>(next release)</small></th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
+<tr data-capability="deploy-claim"><th>Claude Code says "deployed" or "live" with no production output in the reply (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>
+<tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
+</tbody>
+</table>
+<!-- product-facts:capability-table:end -->
+<!-- product-facts:runtimes-note:start -->
+<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
+<!-- product-facts:runtimes-note:end -->
+        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. <a href="/guide#what-it-does">All four terms, and which agents enforce</a>.</p>
         <h3 style="margin-top:32px;font-size:1.2rem;">Try the default rules on your own commands</h3>
         <p class="section-lede">Paste commands from a recent agent session. This runs in your browser and nothing you paste is sent.</p>
         <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>

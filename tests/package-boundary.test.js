@@ -965,8 +965,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   769 files). Measured 11,580,570.
   // 11.59 -> 11.60 MB (2026-12-01): scripts/clairic-lesson-extract.js reads the command out of prose thumbs-downs
   //   with Cloudflare Clairic (~10 KB, opt-in, no dependencies, +1 file).
-  manifest.unpackedSize <= 11_600_000,
-  `npm package should stay <= 11.60 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.60 -> 11.62 MB (2026-12-01): README, guide and homepage carry the generated product-facts tables
+  // (config/product-facts.json). The next homepage PR cuts the page roughly in half and gives this back.
+  manifest.unpackedSize <= 11_620_000,
+  `npm package should stay <= 11.62 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

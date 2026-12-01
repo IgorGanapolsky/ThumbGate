@@ -1,0 +1,264 @@
+{
+  "$comment": "The one source of truth for what ThumbGate does, what it costs and what is not shipped. scripts/product-facts.js renders the blocks between <!-- product-facts:NAME:start/end --> markers in the homepage, pricing, guide, llm-context.md, llms.txt and README, and `--check` fails when any of them differ or when a public page makes a banned claim. Prices come from scripts/commercial-offer.js and free-tier limits from scripts/rate-limiter.js, so they are never typed twice. Every verdict below was checked by running bin/cli.js gate-check through the Claude Code PreToolUse path in a clean home folder on the date in verifiedOn. Change a row only after re-running that check.",
+  "version": 1,
+  "verifiedOn": "2026-12-01",
+  "publishedVersion": "1.63.0",
+  "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
+  "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
+  "positioning": {
+    "headline": "Turn Claude Code corrections into checks before the next command.",
+    "title": "ThumbGate — Corrections become checks before the next command",
+    "lede": "Record a thumbs-down and ThumbGate warns your agent, with your reason, before a matching command runs again. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode.",
+    "description": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
+    "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
+  },
+  "terms": [
+    {
+      "id": "warning",
+      "term": "Warning",
+      "meaning": "The agent sees the check and your reason. The command can still run."
+    },
+    {
+      "id": "denied",
+      "term": "Denied",
+      "meaning": "The hook stops the command before it runs."
+    },
+    {
+      "id": "strict",
+      "term": "Strict mode",
+      "meaning": "THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down."
+    },
+    {
+      "id": "advisory",
+      "term": "Advisory",
+      "meaning": "The agent is asked to run the check itself, so nothing stops a command it skips."
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "catastrophic-git-fs-db",
+      "situation": "<code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code>",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "catastrophic-cloud",
+      "situation": "<code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "secrets",
+      "situation": "Sending a secret out, for example <code>curl -d @.env</code>",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "guard-off",
+      "situation": "Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.63.0"
+    },
+    {
+      "id": "push-default-branch",
+      "situation": "<code>git push origin main</code> (a push to the default branch)",
+      "default": "Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push</code>)",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Next release",
+      "since": "after 1.63.0"
+    },
+    {
+      "id": "right-after-thumbs-down",
+      "situation": "The same command again, right after you give it a thumbs-down",
+      "default": "Warning, with your reason",
+      "strict": "Denied until you say \"go ahead\" or give a thumbs-up",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "thumbed-down-once",
+      "situation": "A command you gave one thumbs-down, in a later session",
+      "default": "Warning, with your reason",
+      "strict": "Warning, with your reason",
+      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "thumbed-down-twice",
+      "situation": "A command you gave two thumbs-downs",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "status": "Next release",
+      "since": "after 1.63.0"
+    },
+    {
+      "id": "backtested-check",
+      "situation": "A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)",
+      "default": "Denied",
+      "strict": "Denied",
+      "plan": "Free (3 active learned rules), Pro (unlimited)",
+      "status": "Shipped",
+      "since": "1.62.0"
+    },
+    {
+      "id": "other-flagged",
+      "situation": "Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code>",
+      "default": "Warning",
+      "strict": "Denied",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.59.0"
+    },
+    {
+      "id": "deploy-claim",
+      "situation": "Claude Code says \"deployed\" or \"live\" with no production output in the reply (Stop hook)",
+      "default": "Reply sent back once to add proof. It checks that proof is present, not that it is true.",
+      "strict": "Same as default",
+      "plan": "Free",
+      "status": "Shipped",
+      "since": "1.45.0"
+    },
+    {
+      "id": "reworded",
+      "situation": "The same action, reworded (for example <code>python3 -c \"shutil.rmtree(...)\"</code> after a thumbs-down on <code>rm -rf</code>)",
+      "default": "Not caught. A learned rule matches the command, not its purpose.",
+      "strict": "Not caught",
+      "plan": "Free",
+      "status": "Known limit",
+      "since": ""
+    },
+    {
+      "id": "not-a-sandbox",
+      "situation": "Damage from a command ThumbGate allows",
+      "default": "Not contained. ThumbGate is not a sandbox.",
+      "strict": "Not contained",
+      "plan": "Free",
+      "status": "Known limit",
+      "since": ""
+    }
+  ],
+  "runtimes": [
+    {
+      "name": "Claude Code",
+      "how": "PreToolUse hook on every tool call",
+      "level": "Denied and Warning, tested end to end"
+    },
+    {
+      "name": "Cursor",
+      "how": "beforeShellExecution and preToolUse hooks",
+      "level": "Shell commands: Denied and Warning, tested end to end. Other tools: Advisory"
+    },
+    {
+      "name": "Codex, Gemini CLI",
+      "how": "The same gate-check command in each agent's hook",
+      "level": "Wired, not yet tested end to end with each agent's own payload"
+    },
+    {
+      "name": "Pydantic AI Pax",
+      "how": "before_tool hook",
+      "level": "Denied and Warning"
+    },
+    {
+      "name": "Cline, OpenCode, Amp and other MCP-only clients",
+      "how": "MCP tools the agent may call",
+      "level": "Advisory"
+    }
+  ],
+  "proOnly": [
+    "Unlimited active learned rules (free keeps 3)",
+    "Unlimited thumbs-up and thumbs-down captures",
+    "Recall and lesson search across everything you have taught it",
+    "DPO and training-data exports"
+  ],
+  "freeIncludes": [
+    "Every default Denied check in the table",
+    "Learned rules from your thumbs-downs",
+    "The local dashboard (npx thumbgate dashboard --open)",
+    "All supported agents"
+  ],
+  "notShipped": [
+    "Team-shared rules",
+    "Rules shared between teammates' machines",
+    "Audit history for managers"
+  ],
+  "teamOffer": "Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.",
+  "telemetry": "The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.",
+  "bannedClaims": [
+    {
+      "pattern": "propagate to (?:all|every) seats?",
+      "why": "Cross-seat propagation is not shipped"
+    },
+    {
+      "pattern": "cross-seat",
+      "why": "Cross-seat propagation is not shipped"
+    },
+    {
+      "pattern": "lessons learned on one seat",
+      "why": "Cross-seat propagation is not shipped"
+    },
+    {
+      "pattern": "shared team enforcement",
+      "why": "Team-shared rules are not shipped"
+    },
+    {
+      "pattern": "shares? lessons across (?:an entire|the|your|a) team",
+      "why": "Team-shared rules are not shipped"
+    },
+    {
+      "pattern": "team-wide enforcement",
+      "why": "Team-shared rules are not shipped"
+    },
+    {
+      "pattern": "shared lesson database",
+      "why": "Team-shared rules are not shipped"
+    },
+    {
+      "pattern": "optional team sync",
+      "why": "Team sync is not shipped"
+    },
+    {
+      "pattern": "--team flag",
+      "why": "There is no --team flag"
+    },
+    {
+      "pattern": "blocks risky actions and unchecked claims",
+      "why": "Most learned checks warn by default; say what is Denied and what is a Warning"
+    },
+    {
+      "pattern": "strict mode hard-blocks every rule|hard-blocks every rule",
+      "why": "A rule learned from one thumbs-down still warns in strict mode"
+    },
+    {
+      "pattern": "block all in strict mode",
+      "why": "A rule learned from one thumbs-down still warns in strict mode"
+    }
+  ],
+  "bannedClaimSurfaces": [
+    "public/index.html",
+    "public/pricing.html",
+    "public/pro.html",
+    "public/guide.html",
+    "public/demo.html",
+    "public/install.html",
+    "public/compare.html",
+    "public/llm-context.md",
+    ".well-known/llms.txt",
+    "README.md"
+  ]
+}

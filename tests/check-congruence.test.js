@@ -84,7 +84,7 @@ test('GitHub About config keeps a focused cash-path description and a valid GitH
   assert.doesNotMatch(about.metaDescription, /\$499|Setup Sprint|configured gate, a regression test|rollout and rollback evidence/i);
   assert.doesNotMatch(about.metaDescription, /Thompson Sampling|LanceDB/i);
   assert.match(about.githubDescription, /ThumbGate Pre-Action Checks/i);
-  assert.match(about.githubDescription, /hard-block detected secret leaks/i);
+  assert.match(about.githubDescription, /deny catastrophic commands and secret leaks by default/i);
   assert.equal(packageJson.description, about.githubDescription);
   assert.doesNotMatch(about.topics.join(' '), /save-llm-tokens|reduce-llm-cost|ai-cost-optimization/i);
   assert.ok(about.githubDescription.length <= MAX_GITHUB_DESCRIPTION_LENGTH);
@@ -136,9 +136,12 @@ test('public enforcement copy matches observed CLI decisions', () => {
     'deny'
   );
 
+  // The landing coverage table is generated from config/product-facts.json (tests/product-facts.test.js).
+  assert.match(landing, /Sending a secret out[\s\S]*?<td>Denied<\/td>/);
+  assert.match(landing, /Switching ThumbGate off[\s\S]*?<td>Denied<\/td>/);
+  assert.match(readme, /detected secret (?:exfiltration|leaks?)/i);
+  assert.match(readme, /gate (?:process|kill\/bypass)|process-kill\/environment-override/i);
   for (const surface of [landing, readme]) {
-    assert.match(surface, /detected secret (?:exfiltration|leaks?)/i);
-    assert.match(surface, /gate (?:process|kill\/bypass)|process-kill\/environment-override/i);
     assert.match(surface, /warn by default|warn and log by default|warn unless strict/i);
     assert.match(surface, /strict mode|strict enforcement/i);
   }

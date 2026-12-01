@@ -1,0 +1,83 @@
+'use strict';
+
+// One source of truth for product facts (config/product-facts.json). These tests fail when a public surface drifts
+// from the facts, when a page sells something the facts say is not shipped, or when the facts stop using the four
+// standard terms.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const facts = require('../scripts/product-facts');
+
+const ROOT = path.join(__dirname, '..');
+const data = facts.loadFacts();
+const VERDICT_TERMS = /^(Denied|Warning|Advisory|Not caught|Not contained|Reply sent back once|Same as default)/;
+
+test('every committed surface carries current product-facts blocks and no banned claim', () => {
+  assert.deepEqual(facts.run({ write: false }), []);
+});
+
+test('every verdict starts with a standard term', () => {
+  for (const row of data.capabilities) {
+    assert.match(row.default, VERDICT_TERMS, `${row.id} default`);
+    assert.match(row.strict, VERDICT_TERMS, `${row.id} strict`);
+    assert.ok(['Shipped', 'Next release', 'Known limit', 'Pilot', 'Planned'].includes(row.status), `${row.id} status`);
+    assert.doesNotMatch(`${row.default} ${row.strict}`, /\bhold|\bheld\b|\brefused\b/i, `${row.id}: say Warning or Denied, not hold`);
+  }
+  assert.deepEqual(data.terms.map((t) => t.term), ['Warning', 'Denied', 'Strict mode', 'Advisory']);
+});
+
+test('prices and free limits are read from code, never typed into the facts', () => {
+  const offer = require('../scripts/commercial-offer');
+  const limits = require('../scripts/rate-limiter');
+  const raw = fs.readFileSync(path.join(ROOT, 'config', 'product-facts.json'), 'utf8');
+  assert.doesNotMatch(raw, new RegExp(`\\$${offer.PRO_MONTHLY_PRICE_DOLLARS}\\b`));
+  const plans = facts.renderBlock('plans', data, facts.commerce());
+  assert.match(plans, new RegExp(`\\$${offer.PRO_MONTHLY_PRICE_DOLLARS}/month or \\$${offer.PRO_ANNUAL_PRICE_DOLLARS}/year`));
+  assert.match(plans, new RegExp(`<td>${limits.FREE_TIER_MAX_GATES}</td>`));
+});
+
+test('FAQ JSON-LD on the guide says exactly what the visible FAQ says', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'guide.html'), 'utf8');
+  const ld = html.match(/<!-- product-facts:faq-jsonld:start -->\s*<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ld, 'guide carries the generated FAQ JSON-LD');
+  const parsed = JSON.parse(ld[1]);
+  assert.equal(parsed['@type'], 'FAQPage');
+  assert.equal(html.match(/"@type": "FAQPage"/g).length, 1, 'one FAQPage on the guide');
+  for (const q of parsed.mainEntity) {
+    const visibleAnswer = q.acceptedAnswer.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    assert.ok(html.includes(`<p>${visibleAnswer}</p>`), `visible answer for "${q.name}"`);
+  }
+});
+
+test('a drifted block or a banned claim fails the check', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-facts-'));
+  try {
+    for (const rel of new Set([...Object.keys(facts.SURFACES), ...data.bannedClaimSurfaces, 'package.json'])) {
+      const src = path.join(ROOT, rel);
+      if (!fs.existsSync(src)) continue;
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.copyFileSync(src, path.join(tmp, rel));
+    }
+    assert.deepEqual(facts.run({ root: tmp }), []);
+    const llm = path.join(tmp, 'public', 'llm-context.md');
+    fs.writeFileSync(llm, fs.readFileSync(llm, 'utf8').replace('| Denied |', '| Warning |'));
+    fs.appendFileSync(path.join(tmp, 'public', 'pricing.html'), '\nLessons learned on one seat propagate to all seats.\n');
+    const problems = facts.run({ root: tmp });
+    assert.ok(problems.some((p) => p.includes('llm-context.md') && p.includes('out of date')), problems.join('\n'));
+    assert.ok(problems.some((p) => p.includes('pricing.html') && p.includes('banned claim')), problems.join('\n'));
+    assert.deepEqual(facts.run({ root: tmp, write: true }).filter((p) => p.includes('out of date')), []);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('nothing listed as not shipped is described as available on buyer pages', () => {
+  for (const item of data.notShipped) {
+    assert.ok(item.length > 5);
+  }
+  const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf8');
+  assert.doesNotMatch(pricing, /<td>Coming<\/td>/, 'pricing does not sell the roadmap as table rows');
+});

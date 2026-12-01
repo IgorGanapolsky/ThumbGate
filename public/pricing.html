@@ -237,23 +237,23 @@
 
     <section id="free-vs-pro"><h2>Free vs Pro</h2>
       <p>Strict blocking of catastrophic commands is free and runs locally, with no cloud service needed for the enforcement path. Pro is about memory.</p>
-      <table class="compare">
-        <caption>Free and Pro, from the license checks in the code</caption>
-        <thead><tr><th>Feature</th><th>Free</th><th>Pro</th></tr></thead>
-        <tbody>
-          <tr><th>Blocked by default: force-push, <code>git reset --hard</code>, <code>git clean -f</code>, <code>rm -rf</code> on home or root, <code>DROP TABLE</code></th><td>Yes</td><td>Yes</td></tr>
-          <tr><th>Gate blocks per day (strict mode)</th><td>Unlimited</td><td>Unlimited</td></tr>
-          <tr><th>Learned rules from your thumbs-down that stay active (warn; block in strict mode)</th><td>3</td><td>All</td></tr>
-          <tr><th>Thumbs recorded</th><td>2 a day, 10 in total, after a 7-day Pro trial</td><td>Unlimited</td></tr>
-          <tr><th>Local dashboard</th><td>Yes</td><td>Yes</td></tr>
-          <tr><th>Recall of past lessons</th><td>No</td><td>Yes</td></tr>
-          <tr><th>Lesson search</th><td>No</td><td>Yes</td></tr>
-          <tr><th>Multi-hop recall, DPO and data exports</th><td>No</td><td>Yes</td></tr>
-          <tr><th>Team-shared rules</th><td>Coming</td><td>Coming</td></tr>
-          <tr><th>Lessons synced across machines</th><td>Coming</td><td>Coming</td></tr>
-          <tr><th>Audit history for managers</th><td>Coming</td><td>Coming</td></tr>
-        </tbody>
-      </table>
+      <!-- product-facts:plans:start -->
+<table class="compare">
+<caption>Free and Pro, from the license checks in the code (verified 2026-12-01)</caption>
+<thead><tr><th>Feature</th><th>Free</th><th>Pro</th></tr></thead>
+<tbody>
+<tr><th>Every default Denied check in the table</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Learned rules from your thumbs-downs</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>The local dashboard (npx thumbgate dashboard --open)</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>All supported agents</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Learned rules that stay active</th><td>3</td><td>All</td></tr>
+<tr><th>Thumbs recorded</th><td>2 a day, 10 in total, after a 7-day full Pro trial</td><td>Unlimited</td></tr>
+<tr><th>Recall and lesson search across everything you have taught it</th><td>No</td><td>Yes</td></tr>
+<tr><th>DPO and training-data exports</th><td>No</td><td>Yes</td></tr>
+</tbody>
+</table>
+<p>Pro is $19/month or $149/year for one developer. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
+<!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so a reworded command is not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
     </section>
 

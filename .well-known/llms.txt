@@ -15,13 +15,43 @@
 
 ThumbGate: the self-improving firewall for AI agents. Every approval teaches it what to allow, block, or escalate next time. Self-improving under your control—not silent policy rewrite. Hermes Mobile is the control surface; ThumbGate is the learning safety layer inside it.
 
+<!-- product-facts:facts-txt:start -->
+## Product facts (verified 2026-12-01, npm 1.63.0)
+
+ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
+
+- git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE. Default: Denied. Strict mode: Denied.
+- terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes. Default: Denied. Strict mode: Denied.
+- Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
+- Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
+- git push origin main (a push to the default branch) (next release). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push). Strict mode: Denied.
+- The same command again, right after you give it a thumbs-down. Default: Warning, with your reason. Strict mode: Denied until you say "go ahead" or give a thumbs-up.
+- A command you gave one thumbs-down, in a later session. Default: Warning, with your reason. Strict mode: Warning, with your reason.
+- A command you gave two thumbs-downs (next release). Default: Denied. Strict mode: Denied.
+- A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
+- Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
+- Claude Code says "deployed" or "live" with no production output in the reply (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
+- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Not caught. A learned rule matches the command, not its purpose. Strict mode: Not caught.
+- Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
+
+- Claude Code: Denied and Warning, tested end to end
+- Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory
+- Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload
+- Pydantic AI Pax: Denied and Warning
+- Cline, OpenCode, Amp and other MCP-only clients: Advisory
+
+- Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial.
+- Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
+- Not shipped in any plan: Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
+- Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+<!-- product-facts:facts-txt:end -->
+
 ## What ThumbGate solves
 
 - AI coding agents repeat costly mistakes across sessions
 - Bad commands, destructive SQL, risky deploys, unsafe publishes, and API mistakes are expensive after execution
 - CLAUDE.md and .cursorrules files are suggestions agents can ignore
 - No memory between sessions means no learning from corrections
-- Teams have no shared safety rules across developers
 - AI crawlers and agents create machine traffic without proving buyer intent; teams need AI-discoverable proof plus runtime gates before internal agents act
 
 ## How it works
@@ -45,14 +75,13 @@ ThumbGate maps to Guide, Generate, Verify, Solve by adding a pre-action executio
 ## Who it's for
 
 - Developers using Claude Code, Cursor, Codex, Gemini CLI, or any MCP-compatible agent
-- Engineering teams that need shared agent safety rules
 - Anyone tired of re-correcting their AI coding assistant
 - Solo operators who want Pro dashboard proof for blocked mistakes and DPO exports
 
 ## Install
 
 ```
-npx thumbgate init --agent claude-code
+npx thumbgate init --agent claude
 ```
 
 ## Pricing

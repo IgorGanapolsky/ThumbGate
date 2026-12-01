@@ -1,0 +1,335 @@
+#!/usr/bin/env node
+'use strict';
+
+/**
+ * One source of truth for ThumbGate's public product facts.
+ *
+ * config/product-facts.json holds the capability table (situation, default verdict, strict-mode verdict, plan,
+ * status, version), the four standard terms (Warning, Denied, Strict mode, Advisory), runtimes, what Pro adds and
+ * what is not shipped. Prices come from scripts/commercial-offer.js and free-tier limits from
+ * scripts/rate-limiter.js, so no number is typed twice.
+ *
+ * This script renders those facts into every block marked
+ *   <!-- product-facts:NAME:start --> ... <!-- product-facts:NAME:end -->
+ * in the files listed in SURFACES, and scans the public buyer surfaces for claims the facts say are false.
+ *
+ *   node scripts/product-facts.js --write   rewrite every marked block
+ *   node scripts/product-facts.js --check   exit 1 when a block differs or a banned claim appears
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const FACTS_PATH = path.join(ROOT, 'config', 'product-facts.json');
+
+// file -> blocks it must carry. A listed block that is missing from its file fails --check.
+const SURFACES = {
+  'public/index.html': ['capability-table', 'runtimes-note'],
+  'public/pricing.html': ['plans'],
+  'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'faq'],
+  'public/llm-context.md': ['facts-md'],
+  '.well-known/llms.txt': ['facts-txt'],
+  'README.md': ['facts-md'],
+};
+
+function loadFacts() {
+  return JSON.parse(fs.readFileSync(FACTS_PATH, 'utf8'));
+}
+
+function commerce() {
+  const offer = require('./commercial-offer');
+  const limits = require('./rate-limiter');
+  return {
+    monthly: offer.PRO_MONTHLY_PRICE_DOLLARS,
+    annual: offer.PRO_ANNUAL_PRICE_DOLLARS,
+    trialDays: limits.TRIAL_DAYS,
+    freeRules: limits.FREE_TIER_MAX_GATES,
+    freeThumbsDaily: limits.FREE_TIER_LIMITS.capture_feedback.daily,
+    freeThumbsTotal: limits.FREE_TIER_LIMITS.capture_feedback.lifetime,
+  };
+}
+
+function escapeHtml(text) {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Facts hold a small, fixed HTML subset (<code> only). Markdown and plain text get backticks instead.
+function toMarkdown(html) {
+  return String(html).replace(/<code>/g, '`').replace(/<\/code>/g, '`');
+}
+
+function toPlain(html) {
+  return String(html).replace(/<\/?code>/g, '');
+}
+
+function assertSafeHtml(html, where) {
+  const stripped = String(html).replace(/<\/?code>/g, '');
+  if (/[<>]/.test(stripped)) throw new Error(`${where}: only <code> markup is allowed in product facts`);
+  return html;
+}
+
+function sentence(text) {
+  const t = String(text).trim();
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+}
+
+function freeLimitSentence(c) {
+  return `Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day (${c.freeThumbsTotal} in total) after a ${c.trialDays}-day full Pro trial.`;
+}
+
+function proPriceSentence(c) {
+  return `Pro is $${c.monthly}/month or $${c.annual}/year for one developer.`;
+}
+
+function renderCapabilityTable(facts) {
+  const rows = facts.capabilities.map((row) => {
+    const situation = assertSafeHtml(row.situation, `capability ${row.id}`);
+    const def = assertSafeHtml(row.default, `capability ${row.id}`);
+    const strict = assertSafeHtml(row.strict, `capability ${row.id}`);
+    const status = row.status === 'Next release' ? ` <small>(next release)</small>` : '';
+    return `<tr data-capability="${escapeHtml(row.id)}"><th>${situation}${status}</th><td>${def}</td><td>${strict}</td></tr>`;
+  });
+  return [
+    '<table class="compare">',
+    `<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on ${escapeHtml(facts.verifiedOn)}; published npm version ${escapeHtml(facts.publishedVersion)}.</caption>`,
+    '<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>',
+    '<tbody>',
+    ...rows,
+    '</tbody>',
+    '</table>',
+  ].join('\n');
+}
+
+function renderRuntimesNote(facts) {
+  return `<p class="hero-note">${facts.runtimes.map((r) => `<strong>${escapeHtml(r.name)}</strong>: ${escapeHtml(r.level)}.`).join(' ')} Advisory means it does not guarantee a stop.</p>`;
+}
+
+function renderTerms(facts) {
+  return [
+    '<dl class="product-terms">',
+    ...facts.terms.map((t) => `<dt>${escapeHtml(t.term)}</dt><dd>${escapeHtml(t.meaning)}</dd>`),
+    '</dl>',
+  ].join('\n');
+}
+
+function renderPlans(facts, c) {
+  const row = (label, free, pro) => `<tr><th>${label}</th><td>${free}</td><td>${pro}</td></tr>`;
+  return [
+    '<table class="compare">',
+    `<caption>Free and Pro, from the license checks in the code (verified ${escapeHtml(facts.verifiedOn)})</caption>`,
+    '<thead><tr><th>Feature</th><th>Free</th><th>Pro</th></tr></thead>',
+    '<tbody>',
+    ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
+    row('Learned rules that stay active', String(c.freeRules), 'All'),
+    row('Thumbs recorded', `${c.freeThumbsDaily} a day, ${c.freeThumbsTotal} in total, after a ${c.trialDays}-day full Pro trial`, 'Unlimited'),
+    ...facts.proOnly.filter((item) => !/^Unlimited/.test(item)).map((item) => row(escapeHtml(item), 'No', 'Yes')),
+    '</tbody>',
+    '</table>',
+    `<p>${escapeHtml(proPriceSentence(c))} Not shipped in any plan: ${escapeHtml(facts.notShipped.join(', ').toLowerCase())}. ${escapeHtml(facts.teamOffer)}</p>`,
+  ].join('\n');
+}
+
+function faqEntries(facts, c) {
+  const denied = facts.capabilities.filter((r) => r.default === 'Denied' && r.status === 'Shipped').map((r) => toPlain(r.situation));
+  const advisory = facts.runtimes.filter((r) => r.level === 'Advisory').map((r) => r.name);
+  return [
+    {
+      q: 'What does ThumbGate deny on a fresh install?',
+      a: `${denied.join('; ')}. These are denied before they run, in every plan.`,
+    },
+    {
+      q: 'Does a thumbs-down block the command next time?',
+      a: 'One thumbs-down gives the agent a Warning with your reason the next time it tries a matching command; the command can still run. A command you thumbed down twice is Denied (from the release after 1.63.0). A learned check that passes its 30-day replay is Denied. A reworded command is not caught.',
+    },
+    {
+      q: 'What does strict mode change?',
+      a: `${facts.terms.find((t) => t.id === 'strict').meaning} Built-in checks that warn by default, such as npm publish, are Denied.`,
+    },
+    {
+      q: 'Which agents does ThumbGate enforce in?',
+      a: `${facts.runtimes.filter((r) => r.level !== 'Advisory').map((r) => `${r.name}: ${r.level}`).join('. ')}. ${advisory.join(', ')}: Advisory only.`,
+    },
+    {
+      q: 'What is free and what does Pro add?',
+      a: `${freeLimitSentence(c)} ${proPriceSentence(c)} Pro adds ${facts.proOnly.map((p) => p.charAt(0).toLowerCase() + p.slice(1)).join(', ')}. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.`,
+    },
+    {
+      q: 'What leaves my machine?',
+      a: facts.telemetry,
+    },
+  ];
+}
+
+function renderFaqJsonLd(facts, c) {
+  const entries = faqEntries(facts, c);
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: entries.map((e) => ({ '@type': 'Question', name: e.q, acceptedAnswer: { '@type': 'Answer', text: e.a } })),
+  };
+  const json = JSON.stringify(jsonLd, null, 2).replace(/</g, '\\u003c');
+  return `<script type="application/ld+json">\n${json}\n</script>`;
+}
+
+// The visible twin of renderFaqJsonLd: the same entries, so the markup can never say what the page does not.
+function renderFaq(facts, c) {
+  const entries = faqEntries(facts, c);
+  return [
+    '<section id="facts-faq">',
+    '<h2>Questions, answered from the product facts</h2>',
+    ...entries.map((e) => `<h3>${escapeHtml(e.q)}</h3>\n<p>${escapeHtml(e.a)}</p>`),
+    '</section>',
+  ].join('\n');
+}
+
+function renderFactsMarkdown(facts, c) {
+  const cell = (text) => toMarkdown(text).replace(/\|/g, '\\|');
+  const lines = [
+    `## Product facts (verified ${facts.verifiedOn}, npm ${facts.publishedVersion})`,
+    '',
+    `Generated from \`config/product-facts.json\` by \`scripts/product-facts.js\`. ${facts.oneLine}`,
+    '',
+    ...facts.terms.map((t) => `- **${t.term}**: ${t.meaning}`),
+    '',
+    '| Situation | Default install | Strict mode | Plan | Status |',
+    '| --- | --- | --- | --- | --- |',
+    ...facts.capabilities.map((r) => `| ${cell(r.situation)} | ${cell(r.default)} | ${cell(r.strict)} | ${cell(r.plan)} | ${cell(r.status)}${r.since ? ` (${cell(r.since)})` : ''} |`),
+    '',
+    '| Agent | How | Enforcement |',
+    '| --- | --- | --- |',
+    ...facts.runtimes.map((r) => `| ${cell(r.name)} | ${cell(r.how)} | ${cell(r.level)} |`),
+    '',
+    `**Free:** ${freeLimitSentence(c)} Includes: ${facts.freeIncludes.join('; ')}.`,
+    '',
+    `**Pro:** ${proPriceSentence(c)} Adds: ${facts.proOnly.join('; ')}.`,
+    '',
+    `**Not shipped in any plan:** ${facts.notShipped.join('; ')}.`,
+    '',
+    `**Teams:** ${facts.teamOffer}`,
+    '',
+    `**What leaves your machine:** ${facts.telemetry}`,
+  ];
+  return lines.join('\n');
+}
+
+function renderFactsText(facts, c) {
+  return [
+    `## Product facts (verified ${facts.verifiedOn}, npm ${facts.publishedVersion})`,
+    '',
+    facts.oneLine,
+    '',
+    ...facts.capabilities.map((r) => `- ${toPlain(r.situation)}${r.status === 'Next release' ? ' (next release)' : ''}. Default: ${sentence(toPlain(r.default))} Strict mode: ${sentence(toPlain(r.strict))}`),
+    '',
+    ...facts.runtimes.map((r) => `- ${r.name}: ${r.level}`),
+    '',
+    `- ${freeLimitSentence(c)}`,
+    `- ${proPriceSentence(c)} Adds: ${facts.proOnly.join('; ')}.`,
+    `- Not shipped in any plan: ${facts.notShipped.join('; ')}.`,
+    `- ${facts.teamOffer}`,
+  ].join('\n');
+}
+
+function renderBlock(name, facts, c) {
+  switch (name) {
+    case 'capability-table': return renderCapabilityTable(facts);
+    case 'terms': return renderTerms(facts);
+    case 'plans': return renderPlans(facts, c);
+    case 'faq': return renderFaq(facts, c);
+    case 'faq-jsonld': return renderFaqJsonLd(facts, c);
+    case 'runtimes-note': return renderRuntimesNote(facts);
+    case 'facts-md': return renderFactsMarkdown(facts, c);
+    case 'facts-txt': return renderFactsText(facts, c);
+    default: throw new Error(`unknown product-facts block: ${name}`);
+  }
+}
+
+function markers(name) {
+  return { start: `<!-- product-facts:${name}:start -->`, end: `<!-- product-facts:${name}:end -->` };
+}
+
+function applyBlock(text, name, body) {
+  const { start, end } = markers(name);
+  const i = text.indexOf(start);
+  const j = text.indexOf(end);
+  if (i === -1 || j === -1 || j < i) return null;
+  return `${text.slice(0, i + start.length)}\n${body}\n${text.slice(j)}`;
+}
+
+function bannedClaimHits(facts, readText) {
+  const hits = [];
+  for (const rel of facts.bannedClaimSurfaces) {
+    const text = readText(rel);
+    if (text == null) continue;
+    for (const claim of facts.bannedClaims) {
+      const re = new RegExp(claim.pattern, 'i');
+      const m = text.match(re);
+      if (m) hits.push({ file: rel, match: m[0], why: claim.why });
+    }
+  }
+  return hits;
+}
+
+// Places that must repeat the positioning word for word. They are checked, never rewritten: each sits in markup or
+// JSON with its own escaping, and a drifted copy is a decision for a person, not a regex.
+function positioningProblems(facts, read) {
+  const p = facts.positioning;
+  const problems = [];
+  const expect = (rel, needle, label) => {
+    const text = read(rel);
+    if (text == null) return problems.push(`${rel}: file missing`);
+    if (!text.includes(needle)) problems.push(`${rel}: ${label} must be exactly "${needle}" (config/product-facts.json positioning)`);
+    return null;
+  };
+  const html = (s) => escapeHtml(s).replace(/&quot;/g, '"');
+  expect('public/index.html', `<h1>${html(p.headline)}</h1>`, 'hero <h1>');
+  expect('public/index.html', `<title>${html(p.title)}</title>`, '<title>');
+  expect('public/index.html', `<meta name="description" content="${escapeHtml(p.description)}">`, 'meta description');
+  expect('public/index.html', html(p.lede), 'hero lede');
+  const pkg = read('package.json');
+  if (pkg != null && JSON.parse(pkg).description !== p.packageDescription) problems.push('package.json: description must equal positioning.packageDescription');
+  return problems;
+}
+
+function run({ write = false, root = ROOT } = {}) {
+  const facts = loadFacts();
+  const c = commerce();
+  const read = (rel) => {
+    const p = path.join(root, rel);
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null;
+  };
+  const problems = [];
+  for (const [rel, blocks] of Object.entries(SURFACES)) {
+    let text = read(rel);
+    if (text == null) { problems.push(`${rel}: file missing`); continue; }
+    const before = text;
+    for (const name of blocks) {
+      const next = applyBlock(text, name, renderBlock(name, facts, c));
+      if (next == null) { problems.push(`${rel}: missing ${markers(name).start} ... ${markers(name).end}`); continue; }
+      text = next;
+    }
+    if (text !== before) {
+      if (write) fs.writeFileSync(path.join(root, rel), text);
+      else problems.push(`${rel}: product-facts blocks are out of date (run node scripts/product-facts.js --write)`);
+    }
+  }
+  problems.push(...positioningProblems(facts, read));
+  for (const hit of bannedClaimHits(facts, read)) problems.push(`${hit.file}: banned claim "${hit.match}" (${hit.why})`);
+  return problems;
+}
+
+module.exports = { positioningProblems, loadFacts, renderBlock, applyBlock, bannedClaimHits, faqEntries, commerce, run, SURFACES };
+
+if (require.main === module) {
+  const write = process.argv.includes('--write');
+  const problems = run({ write });
+  if (problems.length) {
+    for (const p of problems) console.error(`product-facts: ${p}`);
+    process.exit(1);
+  }
+  console.log(`product-facts: ${write ? 'written' : 'all surfaces agree'}`);
+}

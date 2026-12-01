@@ -16,10 +16,9 @@ function readJson(relativePath) {
 test('package metadata leads with the concrete enforcement contract', () => {
   const packageJson = readJson('package.json');
 
-  assert.match(packageJson.description, /ThumbGate Pre-Action Checks/i);
-  assert.match(packageJson.description, /block risky actions and unchecked claims/i);
-  assert.match(packageJson.description, /hard-block detected secret leaks/i);
-  assert.match(packageJson.description, /strict mode/i);
+  // config/product-facts.json owns the positioning; scripts/product-facts.js --check enforces the copies.
+  assert.equal(packageJson.description, require('../config/product-facts.json').positioning.packageDescription);
+  assert.match(packageJson.description, /deny catastrophic commands and secret leaks by default/i);
   assert.doesNotMatch(packageJson.description, /every mistake|every thumbs-down/i);
   assert.doesNotMatch(packageJson.description, /Universal Context & Memory Layer/i);
 });
@@ -48,10 +47,10 @@ test('public surfaces lead with outcomes instead of infrastructure abstractions'
     assert.match(surface, /Pre-Action Checks/i);
   }
 
-  assert.match(readme, /ThumbGate blocks risky actions and unchecked claims/i);
+  assert.match(readme, /Turn Claude Code corrections into checks before the next command/i);
   assert.match(readme, /evaluate the proposed tool call before execution/i);
-  assert.match(landingPage, /ThumbGate blocks risky actions and unchecked claims\./i);
-  assert.match(landingPage, /It denies catastrophic commands and secret leaks by default, and a thumbs-down warns Claude Code, with your reason, before it repeats that command/i);
+  assert.match(landingPage, /Turn Claude Code corrections into checks before the next command\./i);
+  assert.ok(landingPage.includes(require('../config/product-facts.json').positioning.lede.replace(/"/g, '"')), 'landing hero lede comes from the product facts');
   assert.doesNotMatch(landingPage, /a second one makes it a hard deny|makes a deny rule/i, 'since 1.59.0 thumbs-down rules warn by default');
   assert.match(landingPage, /allowed, warned, or denied/i);
   assert.match(landingPage, /Free local PreToolUse gates/i);

@@ -652,7 +652,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1810: one sentence says checks after the agent finishes find the damage late while ThumbGate decides before the command runs, with the limits kept (26 Nov 2026).
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
-  assert.ok(words.length <= 2030,`visible homepage is ${words.length} words`);
+  // 2120: the coverage table and agent note are generated from config/product-facts.json with the standard terms; the next PR halves the page (1 Dec 2026).
+  assert.ok(words.length <= 2120,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -677,12 +678,13 @@ test('hero states the approved workflow scope with fit-first and free paths', ()
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
   // 1 Dec 2026: a thumbs-down warns the agent before the retry; only catastrophic commands are refused by default.
-  assert.match(landingPage, /ThumbGate — Blocks risky actions and unchecked claims/i);
-  assert.match(hero, /<h1>ThumbGate blocks risky actions and unchecked claims\.<\/h1>/i);
+  assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
+  assert.match(hero, /<h1>Turn Claude Code corrections into checks before the next command\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /PreToolUse gate for Claude Code/i);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /warns your agent before it tries that command again\. It never blocks your normal work/i);
+  assert.match(hero, /warns your agent, with your reason, before a matching command runs again/i);
+  assert.doesNotMatch(hero, /never blocks your normal work/i, 'one promise: the gate');
   assert.match(hero, /Denied on a fresh install, even in bypass mode:[\s\S]*terraform destroy[\s\S]*kubectl delete[\s\S]*aws s3 rm/i);
   assert.match(hero, /thumbs-down-hold/);
   assert.match(hero, /Recorded on 1 Dec 2026, default install, no strict mode/);
@@ -700,7 +702,7 @@ test('hero states the approved workflow scope with fit-first and free paths', ()
   assert.doesNotMatch(hero, /Cursor|Codex|Gemini|Cline|OpenCode|Amp\b/, 'other agents live under Also works with');
   assert.match(hero, /Get Pro — \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(hero, /Recorded PreToolUse decisions/i);
-  assert.match(landingPage, /Advisory or feedback only\. They do not guarantee a block/i, 'the advisory caveat lives in the coverage table');
+  assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
   assert.match(hero, /npx thumbgate init/);
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
@@ -757,11 +759,12 @@ test('paid plan describes self-serve Pro features truthfully', () => {
 test('enforcement promise distinguishes default denies from strict-mode blocks', () => {
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
   assert.match(coverage, /<code>git push --force<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
-  assert.match(coverage, /The command right after you type a thumbs-down<\/th><td>Warns, held until you say "go ahead"[^<]*<\/td><td>Denied until you say "go ahead"<\/td>/);
-  assert.match(coverage, /A command you gave a thumbs-down, later<\/th><td>Warns, with your reason<\/td><td>Denied<\/td>/);
+  // Verdict rows are generated from config/product-facts.json (scripts/product-facts.js); pin the ones buyers ask about.
+  assert.match(coverage, /The same command again, right after you give it a thumbs-down<\/th><td>Warning, with your reason<\/td><td>Denied until you say "go ahead"[^<]*<\/td>/);
+  assert.match(coverage, /A command you gave one thumbs-down, in a later session<\/th><td>Warning, with your reason<\/td><td>Warning, with your reason<\/td>/);
   assert.match(coverage, /<code>terraform destroy<\/code>[\s\S]*?<td>Denied<\/td><td>Denied<\/td>/);
-  assert.match(coverage, /Other flagged actions[\s\S]*?<td>Warns<\/td><td>Denied<\/td>/);
-  assert.match(coverage, /python3 shutil\.rmtree<\/code> only gets a warning/);
+  assert.match(coverage, /Other flagged actions[\s\S]*?<td>Warning<\/td><td>Denied<\/td>/);
+  assert.match(coverage, /A learned rule matches the command, not its purpose/);
   assert.match(coverage, /id="preview-app"/, 'the in-browser preview is on the homepage');
 });
 

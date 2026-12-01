@@ -20,16 +20,65 @@
 
 ## What it does
 
-**ThumbGate blocks risky actions and unchecked claims** in AI coding agents. One wrong tool call can wipe a directory, leak a key, or push broken code.
+**Turn Claude Code corrections into checks before the next command.** One wrong tool call can wipe a directory, leak a key, or push broken code, and an agent that forgets your correction will do it again.
 
 ThumbGate is the local-first **Pre-Action Checks** engine for AI coding agents. It runs in the PreToolUse hook to evaluate the proposed tool call before execution — so costly mistakes can be caught before they happen.
 
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
-- **Holds after your 👎:** the command your agent just ran is held until you say go ahead.
+- **Warns after your 👎:** the next time the agent tries a command you thumbed down, it gets a Warning with your reason. Two 👎 on one command and it is Denied (next release); strict mode denies the command right after a 👎 until you say go ahead.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof, or states that something is open or running with no check, is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
-Works with **Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode**, and other MCP agents. [**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif)
+Enforces in **Claude Code** and **Cursor** (shell); wired for Codex and Gemini CLI; Advisory in Amp, Cline, OpenCode and other MCP-only agents. [**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif)
+
+<details><summary>Product facts: what is Denied, what is a Warning, what is free (generated)</summary>
+
+<!-- product-facts:facts-md:start -->
+## Product facts (verified 2026-12-01, npm 1.63.0)
+
+Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
+
+- **Warning**: The agent sees the check and your reason. The command can still run.
+- **Denied**: The hook stops the command before it runs.
+- **Strict mode**: THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.
+- **Advisory**: The agent is asked to run the check itself, so nothing stops a command it skips.
+
+| Situation | Default install | Strict mode | Plan | Status |
+| --- | --- | --- | --- | --- |
+| `git push --force`, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `find / -delete`, `DROP TABLE` | Denied | Denied | Free | Shipped (1.59.0) |
+| `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
+| Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
+| Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
+| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push`) | Denied | Free | Next release (after 1.63.0) |
+| The same command again, right after you give it a thumbs-down | Warning, with your reason | Denied until you say "go ahead" or give a thumbs-up | Free | Shipped (1.59.0) |
+| A command you gave one thumbs-down, in a later session | Warning, with your reason | Warning, with your reason | Free (3 active learned rules), Pro (unlimited) | Shipped (1.59.0) |
+| A command you gave two thumbs-downs | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Next release (after 1.63.0) |
+| A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
+| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
+| Claude Code says "deployed" or "live" with no production output in the reply (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
+| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Not caught. A learned rule matches the command, not its purpose. | Not caught | Free | Known limit |
+| Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
+
+| Agent | How | Enforcement |
+| --- | --- | --- |
+| Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
+| Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
+| Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
+| Pydantic AI Pax | before_tool hook | Denied and Warning |
+| Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
+
+**Free:** Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); All supported agents.
+
+**Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
+
+**Not shipped in any plan:** Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
+
+**Teams:** Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+
+**What leaves your machine:** The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.
+<!-- product-facts:facts-md:end -->
+
+</details>
 
 ---
 
@@ -412,7 +461,8 @@ Free tier: **2 feedback captures/day (10 total)** and **up to 3 active auto-prom
 | Local CLI + PreToolUse | ✅ | ✅ | Scoped after intake |
 | Feedback captures | 2 feedback captures/day (10 total) | Unlimited | Scoped after intake |
 | Active auto-promoted rules | up to 3 active auto-promoted prevention rules | Unlimited | Scoped after intake |
-| Personal dashboard + DPO export | — | ✅ | Reviewed during intake |
+| Local dashboard | ✅ | ✅ | ✅ |
+| Recall, lesson search, DPO export | — | ✅ | Reviewed during intake |
 | Hosted team lesson sync | — | — | Not general availability |
 | Hosted org dashboard | — | — | Not general availability |
 

@@ -62,16 +62,15 @@ test('pricing Free vs Pro rows match the limits in the code', () => {
   assert.match(table, new RegExp(`Learned rules[^<]*</th><td>${FREE_TIER_MAX_GATES}</td><td>All</td>`));
   // No daily block quota exists in the code, so neither plan may promise or imply one.
   assert.equal('FREE_TIER_DAILY_BLOCKS' in rateLimiter, false);
-  assert.match(table, /Gate blocks per day \(strict mode\)<\/th><td>Unlimited<\/td><td>Unlimited<\/td>/);
+  assert.doesNotMatch(table, /blocks per day/i);
   assert.doesNotMatch(table, /then warn|daily cap/i);
   assert.doesNotMatch(index, /then warns|daily cap/i);
   assert.equal(FREE_TIER_LIMITS.recall.lifetime, 0);
   assert.equal(FREE_TIER_LIMITS.search_lessons.lifetime, 0);
-  assert.match(table, /Recall of past lessons<\/th><td>No<\/td><td>Yes/);
-  assert.match(table, /Lesson search<\/th><td>No<\/td><td>Yes/);
-  for (const row of ['Team-shared rules', 'Lessons synced across machines', 'Audit history for managers']) {
-    assert.match(table, new RegExp(`${row}</th><td>Coming</td><td>Coming</td>`), `${row} is marked coming, not sold`);
-  }
+  assert.match(table, /Recall and lesson search[^<]*<\/th><td>No<\/td><td>Yes/);
+  // The roadmap is one 'not shipped' sentence from config/product-facts.json, never a row that looks for sale.
+  assert.doesNotMatch(table, /<td>Coming<\/td>/);
+  assert.match(pricing, /Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers\./);
 });
 
 test('catastrophic gates are hard floors in the engine, as the pricing table says', () => {
