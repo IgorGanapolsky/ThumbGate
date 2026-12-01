@@ -84,6 +84,7 @@ jobs:
             fi
             exit 0
           fi
+          [ -s drift.md ] || echo "The drift check exited with code $EXIT_CODE before writing a report. See the run log." > drift.md
           { cat drift.md; echo; echo "Run: $RUN_URL"; echo; echo "Fix the same day: edit the copy or link, then re-run this workflow (it closes the issue when clean). \`node scripts/docs-drift-check.js\` runs the repo half locally."; } > body.md
           if [ -n "$existing" ]; then
             gh api -X PATCH "repos/$REPO/issues/$existing" -F body=@body.md >/dev/null

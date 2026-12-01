@@ -229,12 +229,17 @@ async function checkLive({ version } = {}) {
   const versions = await listingVersions();
   const npm = versions.npm;
   for (const [name, v] of Object.entries(versions)) {
-    if (name !== 'npm' && v !== npm) {
+    if (String(v).startsWith('error:') || (name !== 'npm' && v !== npm)) {
       findings.push({ rule: 'listing-version', where: name, line: 0, excerpt: String(v), why: `npm latest is ${npm}.` });
     }
   }
   const rules = buildRules(version || npm);
-  const sitemap = await fetchText(`${SITE}/sitemap.xml`);
+  let sitemap;
+  try {
+    sitemap = await fetchText(`${SITE}/sitemap.xml`);
+  } catch (e) {
+    sitemap = { status: `error ${e.message}`, text: '' };
+  }
   const urls = [...sitemap.text.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
   if (!urls.length) findings.push({ rule: 'sitemap', where: `${SITE}/sitemap.xml`, line: 0, excerpt: `HTTP ${sitemap.status}`, why: 'No URLs in sitemap.' });
   const extra = ['/llm-context.md', '/llms.txt', '/.well-known/llms.txt'].map((p) => SITE + p);
@@ -301,8 +306,13 @@ async function main(argv = process.argv.slice(2)) {
   const version = currentVersion();
   const result = { version, findings: checkRepo({ version }) };
   if (live) {
-    const liveResult = await checkLive({ version });
-    Object.assign(result, liveResult, { findings: [...result.findings, ...liveResult.findings] });
+    try {
+      const liveResult = await checkLive({ version });
+      Object.assign(result, liveResult, { findings: [...result.findings, ...liveResult.findings] });
+    } catch (e) {
+      // Still write the report, so the daily workflow files an issue when production is unreachable.
+      result.findings.push({ rule: 'live-check-error', where: SITE, line: 0, excerpt: e.message, why: 'The live crawl failed before it finished.' });
+    }
   }
   const md = toMarkdown(result);
   if (reportArg) fs.writeFileSync(reportArg.slice('--report='.length), md + '\n');

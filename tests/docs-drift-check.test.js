@@ -47,3 +47,16 @@ test('repo docs and site copy have no drift', () => {
   const findings = checkRepo();
   assert.deepEqual(findings, [], toMarkdown({ findings, version: require('../package.json').version }));
 });
+
+test('a live crawl that cannot reach the site still produces a report', async () => {
+  const { checkLive } = require('../scripts/docs-drift-check');
+  const realFetch = global.fetch;
+  global.fetch = async () => { throw new Error('ECONNRESET'); };
+  try {
+    const result = await checkLive({ version: '1.60.0' });
+    assert.ok(result.findings.some((f) => f.rule === 'sitemap'), 'unreachable sitemap is a finding');
+    assert.ok(result.findings.some((f) => f.rule === 'listing-version'), 'unreachable listings are findings');
+  } finally {
+    global.fetch = realFetch;
+  }
+});
