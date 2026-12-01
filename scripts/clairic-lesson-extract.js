@@ -202,8 +202,8 @@ async function runClairicExtract({ env = process.env, stores, fetchImpl = global
 
 async function main(argv = process.argv.slice(2)) {
   const limitArg = argv.find((a) => a.startsWith('--limit='));
-  const limit = limitArg ? Number(limitArg.split('=')[1]) : 50;
-  if (!Number.isInteger(limit) || limit < 0) throw new Error('--limit must be a whole number, 0 or more');
+  if (limitArg && !/^--limit=\d+$/.test(limitArg)) throw new Error('--limit must be a whole number, 0 or more');
+  const limit = limitArg ? Number(limitArg.slice(8)) : 50;
   const extract = await runClairicExtract({ limit });
   const checks = extract.kept ? require('./lesson-to-check').runLessonToCheck({}) : null;
   const report = { extract, lessonChecks: checks && { drafted: checks.drafted, enabled: checks.enabled, warn: checks.warn, noCommand: checks.noCommand } };
