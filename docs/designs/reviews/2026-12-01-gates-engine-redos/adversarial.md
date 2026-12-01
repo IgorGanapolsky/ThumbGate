@@ -2,10 +2,10 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-01-gates-engine-redos.md
-doc_sha256: 63e8fd6947101c04df1dcf9f4206d64d12e7088c9b68be71928ecb04c956289a
-reviewer_run: a6e76aff7c6fff192
-verdict: NO-GO
-blockers: 1
+doc_sha256: 014ff16ea71a874486354481a796f2f57d16ae399ba184a14ce52217b586b43f
+reviewer_run: a52b68f7086f87ad7
+verdict: GO
+blockers: 0
 ---
 
 # Adversarial review (round 1)
@@ -55,3 +55,14 @@ New egm-design subagent, run aa4392053e671c2b9, read doc sha256 4f4202873749a384
 `PR_THREAD_CHECKPOINT_RE` is reverted to the original `(?:\S+=\S*\s+)*` and left out of this change; its quadratic cases and open alert are recorded under Accepted trade-offs with the deferred split-then-anchored rewrite. The comparison test with the exclusion filter is removed; the env detection cases (including `env 'a)b'=1 ==x git push`) stay as tests of the unchanged regex. Nit 4 recorded under Accepted trade-offs as a follow-up.
 
 VERDICT: NO-GO (round 3)
+
+# Adversarial re-review (round 4, narrowed design): GO
+
+New egm-design subagent, run a52b68f7086f87ad7, read doc sha256 014ff16ea71a874486354481a796f2f57d16ae399ba184a14ce52217b586b43f (the front matter records this final run). All earlier Blockers and Majors confirmed resolved; `PR_THREAD_CHECKPOINT_RE` confirmed reverted; no gate decision change beyond the stated narrowings and no fail-open found; items 1-7 traced equivalent and linear.
+
+1. Major (not a regression): `PY_RM_LIST`'s `(?:\/\S*\/)?rm` prefix is still quadratic and was not listed. Resolved: listed under Accepted trade-offs with the follow-up.
+2. Nit: no old-vs-new comparison for items 1, 2, 5 (traced equivalent by hand). Recorded.
+3. Nit: wording at "both functions are now exported" and the `SHELL_ASSIGN_RE` match start. Resolved.
+4. Nit: curl timing input does not hit the old worst case. Recorded (new code is linear either way).
+
+VERDICT: GO
