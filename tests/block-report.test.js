@@ -36,7 +36,7 @@ test('each block gets an outcome; overridden and re-run-allowed are false blocks
     row(5, 'override', null, 'x', { override: { gateId: 'gate-a' } }),
     row(10, 'deny', 'gate-b', 'git push origin main'),
     row(12, 'allow', null, 'git push origin main'),
-    row(20, 'deny', 'force-push', 'git push --force'),
+    row(20, 'deny', 'force-push', 'publish --unsafe'),
     row(30, 'deny', 'gate-c', 'rm build'),
     row(31, 'allow', null, 'rm dist'),
     row(40, 'warn', 'gate-w', 'ls'),
