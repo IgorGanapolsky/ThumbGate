@@ -271,7 +271,13 @@ function projectForCapture(input = {}, options = {}) {
   const remote = input.remoteUrl ? projectFromRemote(input.remoteUrl, input.projectName) : null;
   if (remote && input.projectKey && remote.projectKey !== input.projectKey) throw invalid('Project key does not match remote');
   if (options.hosted) return remote || (input.projectKey ? projectForRecord(input) : { ...UNASSIGNED });
-  const descriptor = resolveLocalProject(input.cwd || options.cwd || process.cwd(), options);
+  // With no explicit cwd, key the capture to the project whose store it is written to (THUMBGATE_PROJECT_DIR,
+  // CLAUDE_PROJECT_DIR, the active project), not the process cwd: an MCP server started in "/" or a parent folder
+  // stamped captures with a key the status line never counts (1 Dec 2026).
+  const dir = input.cwd || options.cwd || (() => {
+    try { return require('./feedback-paths').resolveProjectDir({ env: options.env || process.env }); } catch { return process.cwd(); }
+  })();
+  const descriptor = resolveLocalProject(dir, options);
   if ((input.projectKey && input.projectKey !== descriptor.projectKey) || (remote && remote.projectKey !== descriptor.projectKey)) throw invalid('Project key does not match execution directory');
   return descriptor;
 }
