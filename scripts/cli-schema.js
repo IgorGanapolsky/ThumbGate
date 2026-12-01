@@ -886,6 +886,12 @@ const CLI_COMMANDS = [
     flags: [],
   },
   {
+    name: 'tool-result-scan',
+    description: 'PostToolUse hook: flag instruction-like text (prompt injection) in WebFetch, WebSearch and MCP results; report-only',
+    group: 'gates',
+    flags: [],
+  },
+  {
     name: 'force-gate',
     description: 'Immediately create a blocking gate from a pattern string',
     group: 'gates',
