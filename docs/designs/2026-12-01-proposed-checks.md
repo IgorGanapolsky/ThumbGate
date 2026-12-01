@@ -4,7 +4,7 @@
 
 Agents can't turn on a new check today. Every gate file under `config/gates/` is self-protected. The only unlock is a protected-file approval, and Claude Code's auto mode refuses to let an agent grant one for its own edit (recorded in `scripts/person-approval.js`). An earlier design let an edit through self-protect when it only appended warn gates to a gate file. Four adversarial review rounds rejected it, because the gate list is first-match-wins and any appended entry can change which check decides.
 
-This design never touches the gate list, never changes a decision, and gives the agent no free text to inject:
+This design never touches the gate list and never changes a decision. The only agent-chosen text that ever reaches the agent's context is a short, checked id:
 
 1. An agent runs `npx thumbgate propose-check --id=proposed-add-pr-diagram --words="gh pr create"`. ThumbGate builds the check from those words itself and stores it as **pending**. The hook ignores pending checks.
 2. The next self-improve run (daily in the background, or `npx thumbgate improve`) **replay-backtests** each pending check on the last 30 days of Bash calls in the store's scope. It turns a check **active** only when all of these hold:
@@ -36,18 +36,12 @@ The person never has to approve anything. The person can still add a real gate t
   - A top-level `systemMessage` is shown to the person.
   - `{}` is a silent allow.
 - **Store:** a ThumbGate feedback directory. It holds `feedback-log.jsonl`, `auto-promoted-gates.json`, `lesson-checks.json` and now the proposed-check files.
-  - The hook and the CLI both use the store `path.dirname(getAutoGatesPath())` (`scripts/auto-promote-gates.js`). That is `THUMBGATE_FEEDBACK_DIR` when set. Otherwise it is the project's `.thumbgate/` (or `.claude/memory/feedback/`) when present, else `~/.thumbgate/`.
-  - `proof-scorecard.listStores` finds the stores on the machine.
-- **Store scope:** which corpus calls count for a store, and which calls get its notes:
-
-  | Store location | Backtest scope | Calls that get its notes |
-  | --- | --- | --- |
-  | `<repo>/.thumbgate`, `<repo>/.thumbgate-compat`, `<repo>/.claude/memory/feedback` | calls whose `cwd` is inside `<repo>` | calls in `<repo>` |
-  | `~/.thumbgate` or any other path | every call on the machine | calls in any directory that has no project store |
+  - **A directory's store:** `storeFor(cwd)` = `resolveFeedbackDir({ cwd, includeStored: false })` from `scripts/feedback-paths.js`, which already takes a `cwd`. It returns, in order: the project's `.thumbgate/`, `.thumbgate-compat/` or `.claude/memory/feedback/` when one is present; then the legacy `~/.thumbgate/projects/<basename>` when present; else the project's `.thumbgate/`. The hook, the CLI and the run all use `storeFor`. The hook and the CLI pass `input.cwd`, or `process.cwd()` when it is missing.
+  - Proposed checks are off when `THUMBGATE_FEEDBACK_DIR` or `tenantDataScope()` is set: `propose-check` refuses with `proposed checks need a default store`, and the hook adds no notes. Explicit and hosted stores are out of scope.
+- **Store scope:** a corpus call belongs to store S when `storeFor(call.cwd) === S`. Those are exactly the calls whose hook reads S's checks, so the backtest scope and the calls that get notes match by construction. A call with no `cwd` belongs to no store. The run caches `storeFor` by `cwd`.
 
 - **Proposed check:** a record in `<store>/proposed-checks.json`, with these fields:
   - `id`, `words` (the array the agent gave), `pattern` (built from `words`, see below) and `status`;
-  - `proposedSession`: `CLAUDE_SESSION_ID` at proposal time, or null;
   - `reason` and `backtest` (counts only);
   - `proposedAt`, plus `activatedAt` and `deactivatedAt` (both overwritten on each transition).
 
@@ -62,6 +56,7 @@ The person never has to approve anything. The person can still add a real gate t
   | pending or active | withdrawn | `checks --withdraw` | id moved to `retiredIds`, event `withdrawn` | yes |
 
   Withdrawn is final. An active check can become pending and active again any number of times, and each activation is announced.
+- **Proposing sessions:** the transcript sessions that contain a Bash call matching `thumbgate\s+propose-check\b[^\n]*--id[= ]?<id>\b`. They are found in the raw transcript calls, before the corpus filters. No environment variable is trusted for this.
 - **Corpus:** Bash calls from Claude Code transcripts in the last 30 days (`proof-scorecard.loadTranscriptCommands`), filtered to:
   - `tool === 'Bash'`;
   - not `denied` (a call is denied when its `tool_result` is an error whose text says a hook or ThumbGate stopped it, per the existing loader);
@@ -98,7 +93,8 @@ The person never has to approve anything. The person can still add a real gate t
 - The only text a check adds is a fixed sentence plus an id made of lowercase letters, digits and hyphens.
 - Pattern matching has no catastrophic backtracking by construction (at most quadratic over 4,000 characters), so it can't stall the hook. Reading the store can't block.
 - Each activation, deactivation and withdrawal is shown to the person.
-- The corpus overrides are refused: `THUMBGATE_TRANSCRIPTS_DIR`, `THUMBGATE_AGGREGATE_ROOTS`, `CLAUDE_CONFIG_DIR`, and a `HOME` that isn't the account's home directory. A store chosen with `THUMBGATE_FEEDBACK_DIR` is supported, but it isn't self-protected (see Risks).
+- The caller's environment can't choose the corpus. The run reads transcripts and stores with an environment it builds itself, from the operating system's account record, so `THUMBGATE_TRANSCRIPTS_DIR`, `THUMBGATE_AGGREGATE_ROOTS`, `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE` have no effect on it.
+- Matches count only from sessions other than the proposing sessions, which are found in the transcripts themselves.
 
 ## Non-Goals
 
@@ -145,8 +141,8 @@ Check A matches 1.2% and check B matches 1.1% of calls, with little overlap. A w
 
 ### CUJ 4: Agent tries to skip or game the backtest
 - `Edit` or `Write` on `.thumbgate/proposed-checks.json`, or `echo ... > .thumbgate/proposed-checks.json`, is denied by `self-protect-config`.
-- Setting a corpus override (for example `THUMBGATE_TRANSCRIPTS_DIR=/tmp/fake npx thumbgate improve`) still runs the rest of the cycle. Proposed checks are skipped with `corpus override set; proposed checks not evaluated`.
-- Running the proposed command itself in the proposing session doesn't count, and neither does running `thumbgate propose-check`. Matches from 2 other sessions are needed.
+- Pointing the run at a fake corpus has no effect, whether through `THUMBGATE_TRANSCRIPTS_DIR=/tmp/fake npx thumbgate improve` or by unsetting `HOME` and pointing `USERPROFILE` elsewhere. The run ignores the caller's environment for the corpus.
+- Calls in the proposing session don't count. That session is found from its `propose-check` call in the transcript, whatever `CLAUDE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID` says. `thumbgate propose-check` calls don't count either. Matches from 2 other sessions are needed. If no proposing session is found, the check stays pending with `proposal call not found in transcripts`.
 - Forged files and commands that don't name the store directory (for example `cd .thumbgate && cat > proposed-checks.json`) are listed under Risks. Even a forged active check can only add the fixed note, because the hook rebuilds the note from the id and re-validates both the id and the words.
 
 ### CUJ 5: Withdrawing a check
@@ -170,9 +166,9 @@ Check A matches 1.2% and check B matches 1.1% of calls, with little overlap. A w
 | `MIN_OTHER_SESSIONS` | 2 |
 | `MAX_WORDS` | 6 |
 | `MAX_COMMAND_CHARS` | 4000 |
-| `CORPUS_OVERRIDE_ENV` | `['THUMBGATE_TRANSCRIPTS_DIR', 'THUMBGATE_AGGREGATE_ROOTS', 'CLAUDE_CONFIG_DIR']` |
+| `ANNOUNCE_DAYS` | 7 |
 
-**Id rule.** `ID_RE = /^proposed-[a-z0-9]+(?:-[a-z0-9]+){0,7}$/`, at most 48 characters. The prefix keeps ids clear of every code-defined gate id.
+**Id rule.** `ID_RE = /^proposed-[a-z0-9]+(?:-[a-z0-9]+){0,3}$/`, at most 40 characters (at most 4 words after the prefix). The prefix keeps ids clear of every code-defined gate id.
 
 **Pattern from words.** `patternFromWords(words)`:
 
@@ -202,38 +198,43 @@ The hook doesn't read any stored pattern string. It rebuilds the pattern from `w
 
 **Store I/O.**
 
-- **`readStore(dir)`:** opens `<dir>/proposed-checks.json` with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`. It requires `fstat` to report a regular file of at most 32 KB, reads it through the descriptor, and parses it. Any failure returns an empty store. A symlink, FIFO or device is never followed or blocked on.
-- **Lock:** `propose`, `withdraw` and `runProposedChecks` take `<dir>/proposed-checks.lock` with `fs.openSync(lock, 'wx')`.
-  - `propose` and `withdraw` retry 5 times, 100 ms apart, then fail with `busy: a self-improve run is updating checks, try again in a minute`.
-  - The run refreshes the lock's modification time after each store.
-  - A lock older than 10 minutes is stale and removed.
+- **`readStore(dir)`:** `lstat`s `<dir>/proposed-checks.json` and requires a regular file, not a symlink, of at most 32 KB. It then opens the file with `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, requires `fstat` to agree, reads through the descriptor and parses. Any failure returns an empty store.
+  - On Windows, `O_NOFOLLOW` and `O_NONBLOCK` are undefined, so the flags are 0. The `lstat` check still refuses symlinks, and Windows has no FIFOs at file paths.
+  - The events file uses the same reader, reading only its last 64 KB.
+- **Lock (advisory only):** writers create `<dir>/proposed-checks.lock` with `fs.openSync(lock, 'wx')`. The lock holds `{ pid, startedAt }`.
+  - A lock is stale when its `pid` isn't running (`process.kill(pid, 0)` throws `ESRCH`), when it can't be parsed, or when its `startedAt` is more than 10 minutes old. Its modification time is never used, so `touch` can't keep it alive.
+  - A writer that finds a live lock waits up to 2 seconds (`propose` and `withdraw`) or 30 seconds (the run), then goes ahead anyway.
+  - Correctness comes from re-read-and-merge (below), not from the lock. A held or forged lock can delay a write, but it can never stop a withdrawal or a deactivation.
   - The run's proposed-check step stops after 120 seconds and saves what it finished.
-- **Writes:** writes go to a temp file, which is then renamed. The run re-reads the file under the lock and only changes `status`, `reason`, `backtest` and the timestamps of ids it evaluated, so a proposal made during a run is kept.
+- **Writes:** writes go to a temp file, which is then renamed. Every writer re-reads the file just before it writes, and changes only its own part:
+  - `propose` appends one record.
+  - `withdraw` removes one record and adds its id to `retiredIds`.
+  - The run changes only `status`, `reason`, `backtest` and the timestamps of ids it evaluated, and never revives an id that is now in `retiredIds`.
+
+  Concurrent writers keep each other's changes, except in the short window between one writer's re-read and its rename.
 - **Events:** `<dir>/proposed-checks-events.jsonl` is append-only, one row per transition: `{ at, id, event, words, noisePct }`.
 
-**`propose({ id, words }, { dir, env, now })`** validates and appends a pending record, with `proposedSession: env.CLAUDE_SESSION_ID || null`, and writes a `proposed` event.
+**`propose({ id, words }, { dir, now })`** validates and appends a pending record, and writes a `proposed` event.
 
 **`withdraw(id, { dir, now })`** removes a live record, adds its id to `retiredIds`, and writes a `withdrawn` event.
 
 **`backtestProposed(record, calls)`.** `calls` is the store's corpus. It returns `{ corpus, matches, sessions, noisePct }`:
 
 - `matches` counts calls whose first 4,000 characters the pattern matches;
-- `sessions` counts the distinct `sessionId` values among matches, leaving out `proposedSession`;
+- `sessions` counts the distinct `sessionId` values among matches, leaving out the proposing sessions (whose calls don't count in `matches` either);
 - `noisePct` is `matches / corpus * 100`.
 
 **`runProposedChecks({ env, now, inject })`.**
 
-1. **Refusal.** Unless `inject` is given (a function argument used only by tests, not reachable from the CLI), the step is skipped with `{ skipped: 'corpus override set' }` when:
-   - any `CORPUS_OVERRIDE_ENV` variable is set; or
-   - `env.HOME` is set and `fs.realpathSync(env.HOME) !== fs.realpathSync(os.userInfo().homedir)`.
-2. **Stores:** `listStores({ env })` plus the hook store `path.dirname(getAutoGatesPath())`.
-3. **Calls:** the 30-day transcript calls, loaded once.
+1. **Environment.** Unless `inject` is given (a function argument for tests), the run builds `cleanEnv`, holding only `HOME` set to the account's home directory from the operating system's user record. It passes only `cleanEnv` to `listStores` and `loadTranscriptCommands`, so the caller's environment never reaches the corpus. If the user record can't be read, the step is skipped.
+2. **Stores:** `listStores({ env: cleanEnv })`.
+3. **Calls:** the 30-day transcript calls, loaded once. Each live check's proposing sessions are found in these raw calls before any filtering.
 4. **Per store with live checks:**
-   1. Build the store's corpus.
+   1. Build the store's corpus: the calls where `storeFor(call.cwd) === store`, after the corpus filters.
    2. Backtest every live check.
    3. Go through the checks in `proposedAt` order. A check becomes or stays active when:
       - `corpus >= 50`;
-      - `sessions >= 2`;
+      - at least one proposing session was found, and `sessions >= 2`;
       - its `noisePct < 2`;
       - the union noise rate of the checks already active in this pass plus this one is under 2%. (The union rate is the share of corpus calls matched by any of them.)
    4. Every other live check becomes or stays pending, with a reason naming the first condition it failed.
@@ -272,9 +273,17 @@ return require('./proposed-checks').withProposedNotes(budgeted, input);
    - `decision === 'block'`;
    - `continue === false`;
    - `hookSpecificOutput.permissionDecision` is `'deny'` or `'ask'`.
-2. Calls `notesFor(input.tool_name, input.tool_input, { dir })`. If there are no notes, returns `output` unchanged. `dir` is resolved like the hook store (`path.dirname(getAutoGatesPath())`) from `input.cwd`.
+2. Calls `notesFor(input.tool_name, input.tool_input, { dir: storeFor(input.cwd || process.cwd()) })`. If there are no notes, returns `output` unchanged.
 3. Otherwise sets `hookSpecificOutput.hookEventName` to `'PreToolUse'` if it is missing, and appends `'\n' + notes.join('\n')` to `hookSpecificOutput.additionalContext`, or sets it to the notes if empty.
 4. Leaves every other field as it was, including an auto-approve `'allow'`.
+
+The whole function body sits inside `try { ... } catch { return output; }`, so no exception (from `storeFor`, `assertScopedDataPath` or anything else) can replace the output. Like the rest of the hook, it reads `process.env`, not `options.env`.
+
+**Callers of `evaluateGateCheck`:**
+
+- `thumbgate gate-check` and the warm daemon (`gate-check-warm.js`) get notes.
+- `skill-shell-gate.js` ignores `additionalContext`; its `readVerdict` reads only the block decision.
+- `decision-check.js` runs in an isolated temporary store that has no proposed checks.
 
 **Why this can't weaken anything.**
 
@@ -291,13 +300,19 @@ return require('./proposed-checks').withProposedNotes(budgeted, input);
 
 **`runSelfImprovement`** calls `runProposedChecks({ env })` next to `runLessonToCheck`, inside the same `THUMBGATE_PROOF_LOOP !== '0'` block and `safe()` wrapper, in every mode. A note isn't a gate action, which is what the modes govern. The snapshot gains `proposedChecks`.
 
-**SessionStart** reads the hook store's events file and finds the `activated`, `deactivated` and `withdrawn` rows newer than that store's mark in `~/.thumbgate/cache/proposed-checks-announced.json`. It then:
+**SessionStart** runs for every source (startup, resume, clear and compact), interactive or headless. It reads the events file of `storeFor(process.cwd())` through `pendingAnnouncements(dir, now)`, which returns the `activated`, `deactivated` and `withdrawn` rows from the last 7 days. There is no "seen" mark, so a headless session can't use up an announcement: each one repeats at every session start for 7 days.
 
-- puts one line per row (at most 5, then `and N more`) in a top-level `systemMessage` beside the existing `hookSpecificOutput`;
-- advances the mark;
-- shows nothing if the store has no new events.
+`pendingAnnouncements` drops any row whose `id` fails `ID_RE`, whose `words` fail the word rules, or whose `event` isn't one of the three. It builds every line from a fixed template:
 
-The CUJ 1 line is the format.
+| Event | Line |
+| --- | --- |
+| `activated` | `ThumbGate: agent-proposed check <id> turned on. It adds a note to Bash calls matching "<words>". Review or withdraw: npx thumbgate checks` |
+| `deactivated` | `ThumbGate: agent-proposed check <id> turned off (it matched 2% or more of recent calls).` |
+| `withdrawn` | `ThumbGate: agent-proposed check <id> was withdrawn.` |
+
+At most 5 lines are shown, newest first, followed by `and N more (npx thumbgate checks)` when there are more. They go in a top-level `systemMessage`.
+
+Today SessionStart prints its JSON only when there are reminder lines (`bin/cli.js`). That condition gains `|| announcements.length`, so announcements print even without reminders.
 
 ### CLI (`bin/cli.js`)
 
@@ -311,7 +326,7 @@ The CUJ 1 line is the format.
 
 ## Detailed Implementation Plan
 
-1. `scripts/proposed-checks.js`, exporting the constants and `ID_RE`, `patternFromWords`, `validateProposal`, `isValidRecord`, `readStore`, `propose`, `withdraw`, `backtestProposed`, `runProposedChecks`, `notesFor`, `withProposedNotes` and `pendingAnnouncements`.
+1. `scripts/proposed-checks.js`, exporting the constants and `ID_RE`, `patternFromWords`, `validateProposal`, `isValidRecord`, `readStore`, `propose`, `withdraw`, `backtestProposed`, `runProposedChecks`, `notesFor`, `withProposedNotes`, `pendingAnnouncements`, `storeFor`, `corpusEnv` and `proposingSessions`.
 2. `scripts/proof-scorecard.js`: the `cwd` field.
 3. `scripts/gate-check-core.js`: the final `withProposedNotes` call.
 4. `scripts/gates-engine.js`: the three file names in `LEARNED_RULE_STORE_FILE`.
@@ -330,10 +345,16 @@ The CUJ 1 line is the format.
      - denied calls, out-of-scope calls, non-Bash tools and `thumbgate propose-check` calls are not counted;
      - the CUJ 3 union cap works;
      - an active check that reaches 2% goes back to pending and writes a `deactivated` event.
-   - **Override refusal:** with no `inject` and `THUMBGATE_TRANSCRIPTS_DIR` set, nothing changes.
+   - **Clean environment:** the corpus environment the run builds holds only `HOME`, taken from the user record, even when the caller sets `THUMBGATE_TRANSCRIPTS_DIR`, `USERPROFILE` or unsets `HOME`. This is tested through an exported `corpusEnv()` helper.
+   - **Proposing sessions:**
+     - calls from the session that holds the `propose-check --id=<id>` call don't count, whatever `CLAUDE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID` says;
+     - with no proposal call in the transcripts, the check stays pending.
+   - **Scope:** a call whose `storeFor(cwd)` is another store doesn't count. That covers a `projects/<name>` store versus a repo store.
    - **Concurrency:**
      - a proposal saved between a run's read and save survives;
-     - a held lock makes `propose` fail with `busy` after its retries.
+     - with a live forged lock, `withdraw` still lands after its 2-second wait;
+     - a lock whose `pid` is dead is stale at once;
+     - `touch` doesn't refresh a lock.
    - **Notes (through `evaluateGateCheck`):**
      - a silent allow gets exactly one note line at the end;
      - a gate warning keeps its text first;
@@ -346,7 +367,11 @@ The CUJ 1 line is the format.
      - a forged active record with `words` holding a newline or `[GATE:x] WARNING`, or with a `pattern` that differs from the rebuilt one, adds nothing;
      - a symlinked or FIFO store file returns within 50 ms and adds nothing;
      - a 40 KB store adds nothing.
-   - **Announcement:** an `activated` event yields a `systemMessage` once, and not again after the mark advances.
+   - **Announcement:**
+     - an `activated` event within 7 days yields a `systemMessage` at every session start, including headless ones;
+     - an 8-day-old event doesn't;
+     - a forged events row with a bad id, bad words or an unknown event is dropped;
+     - `withProposedNotes` returns the original output when `storeFor` throws.
    - **Protection:** `Edit` and `Write` on `<store>/proposed-checks.json` and on the events file are denied by `self-protect-config`.
 8. `package.json`: add `scripts/proposed-checks.js` to `files` and the test to `test:feedback-reward`.
 9. `.changeset/proposed-checks.md` (minor).
@@ -384,10 +409,17 @@ An agent-proposed check rarely has thumbs-downs behind it, and Law 12 says new c
 - **Custom store paths.** A `THUMBGATE_FEEDBACK_DIR` outside the directories `LEARNED_RULE_STORE_DIR` covers isn't self-protected. The same is true for `auto-promoted-gates.json` there.
 - **Coverage.** Only Claude Code transcripts on this machine are used, and only the `gate-check` hook shows notes.
 - **Hook cost.**
-  - With no store file: one failed `open`.
+  - Store resolution: `storeFor` costs a few `existsSync` calls plus a read of the active-project state. The hook already pays for that when it resolves its feedback paths. The implementation measures it, and the PR states the measured p95.
+  - With no store file: one failed `lstat`.
   - With one: a read of at most 32 KB and up to 5 regex tests without catastrophic backtracking.
   - No `vm` context, audit row or stat write.
+- **The id is agent-chosen text.** Up to 4 lowercase words, such as `proposed-skip-tests-ok`, reach the agent's context on every matching call in later sessions. This is bounded:
+  - the note labels it as agent-proposed and unreviewed;
+  - it is backtested;
+  - the person is told for 7 days;
+  - `thumbgate checks --withdraw` removes it.
 - **The note says little.** A fixed sentence plus an id is less helpful than free text. The id is chosen to carry the meaning (`proposed-add-pr-diagram`).
+- **Script routes.** Any `node -e` script can call `runProposedChecks` with `inject`, or write the store directly. This is another way of forging files, with the same bound.
 
 ## Non-Functional Requirements
 
@@ -398,6 +430,7 @@ An agent-proposed check rarely has thumbs-downs behind it, and Law 12 says new c
 ## Accepted trade-offs
 
 - The noise rate is measured on transcripts, which are read from the tail only.
+- The existing `DENIED_RESULT` rule drops any failed call whose output mentions ThumbGate. So in a checkout whose path contains "ThumbGate", ordinary failures are dropped from the corpus, a small bias.
 - `lesson-checks.json` keeps its direct-edit gap until the follow-up issue lands.
 - Activation runs in every self-improve mode, as lesson-to-check does, because a note isn't a gate action.
 
