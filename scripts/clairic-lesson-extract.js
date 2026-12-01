@@ -5,8 +5,8 @@
 // lesson-to-check turns a thumbs-down into a backtested check only when the feedback recorded the command
 // that went wrong. Many thumbs-downs are prose instead ("you ran git push --force on main again"), so they
 // were counted as "no command" and never became a check. This asks Cloudflare's Clairic extraction model
-// (Workers AI, https://developers.cloudflare.com/workers-ai/models/clairic/) for the command, the mistake,
-// the rule, the paths and whether the action was destructive. Clairic returns typed answers with a
+// (Workers AI, https://developers.cloudflare.com/workers-ai/models/clairic/) for the command, the mistake
+// and the paths (three fields: the schema is most of the cost, ~4k tokens a call). Clairic returns typed answers with a
 // confidence, p_null (chance the text does not say) and, for text, the character span it read the value
 // from. A command is kept only when it is literally in the feedback at that span, confidence >= 0.9,
 // p_null <= 0.1, and it has a command key. Kept commands are cached per store in clairic-extractions.json;
@@ -36,9 +36,7 @@ const DEFAULT_MODEL = '@cf/cloudflare/clairic-flash';
 const FIELDS = {
   command: { type: 'text', instructions: 'The exact shell command or tool call the person objected to, copied as written. Null if the feedback quotes no command.' },
   mistake: { type: 'text', instructions: 'What the agent did wrong, in the person\'s words.' },
-  rule: { type: 'text', instructions: 'What the agent should do instead, in the person\'s words. Null if the feedback does not say.' },
   paths: { type: 'list', items: 'text', instructions: 'File or directory paths the feedback names.' },
-  destructive: { type: 'boolean', instructions: 'True if the objected action deletes, overwrites, force-pushes, publishes, or spends money.' },
 };
 
 function savedWorkerConfig(env) {
@@ -179,9 +177,7 @@ async function runClairicExtract({ env = process.env, stores, fetchImpl = global
       needsReview: Boolean(verdict.needsReview),
       reason: verdict.reason,
       mistake: valueOf(answers.mistake),
-      rule: valueOf(answers.rule),
       paths: Array.isArray(valueOf(answers.paths)) ? valueOf(answers.paths) : [],
-      destructive: valueOf(answers.destructive),
       commandAnswer: answers.command ? { value: answers.command.value ?? null, confidence: answers.command.confidence ?? null, p_null: answers.command.p_null ?? null, span: answers.command.span || null } : null,
     };
     if (verdict.command) {

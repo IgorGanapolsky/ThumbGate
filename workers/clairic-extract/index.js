@@ -14,7 +14,10 @@
 // free. Over budget it answers 429 and the client falls back to no extraction.
 
 const MAX_TEXT = 2000;
-const SCHEMA_TOKENS = 600;
+// Measured live on 2026-12-01 with a 5-field schema: a 24-token state cost 4,910 input tokens over 10 passes
+// (schema 4,214). This 3-field schema is smaller, so these constants over-reserve, which is the safe side.
+const SCHEMA_TOKENS = 5000;
+const MAX_PASSES = 10;
 
 const FIELDS = {
   command: {
@@ -25,18 +28,10 @@ const FIELDS = {
     type: 'text',
     instructions: 'What the agent did wrong, in the person\'s words.',
   },
-  rule: {
-    type: 'text',
-    instructions: 'What the agent should do instead, in the person\'s words. Null if the feedback does not say.',
-  },
   paths: {
     type: 'list',
     items: 'text',
     instructions: 'File or directory paths the feedback names.',
-  },
-  destructive: {
-    type: 'boolean',
-    instructions: 'True if the objected action deletes, overwrites, force-pushes, publishes, or spends money.',
   },
 };
 
@@ -53,8 +48,7 @@ function sameToken(a, b) {
 
 /** Worst-case input tokens for one request: every pass re-reads the state and the schema. */
 function estimateTokens(text) {
-  const passes = Object.values(FIELDS).filter((f) => f.type === 'text').length + 1;
-  return passes * (Math.ceil(text.length / 3) + SCHEMA_TOKENS);
+  return SCHEMA_TOKENS + MAX_PASSES * Math.ceil(text.length / 3);
 }
 
 async function reserveTokens(env, tokens) {
@@ -64,7 +58,15 @@ async function reserveTokens(env, tokens) {
   const cap = Number(env.DAILY_TOKENS) || 400000;
   if (used + tokens > cap) return { ok: false, used, cap };
   await env.QUOTA.put(key, String(used + tokens), { expirationTtl: 3 * 86400 });
-  return { ok: true, used: used + tokens, cap };
+  return { ok: true, used: used + tokens, cap, key };
+}
+
+/** Replace the reservation with what the model reported, when it reported more. */
+async function settleTokens(env, quota, reserved, actual) {
+  if (!Number.isFinite(actual) || actual <= reserved) return quota.used;
+  const used = (Number(await env.QUOTA.get(quota.key)) || 0) + (actual - reserved);
+  await env.QUOTA.put(quota.key, String(used), { expirationTtl: 3 * 86400 });
+  return used;
 }
 
 export default {
@@ -83,7 +85,8 @@ export default {
     const text = typeof body.text === 'string' ? body.text.trim().slice(0, MAX_TEXT) : '';
     if (!text) return json({ error: 'text is required' }, 400);
 
-    const quota = await reserveTokens(env, estimateTokens(text));
+    const reserved = estimateTokens(text);
+    const quota = await reserveTokens(env, reserved);
     if (!quota.ok) return json({ error: 'daily free-tier cap reached', cap: quota.cap }, 429);
 
     try {
@@ -92,7 +95,8 @@ export default {
         state: text,
         fields: FIELDS,
       });
-      return json({ model: env.MODEL, answers: result.answers, usage: result.usage, quota: { used: quota.used, cap: quota.cap } });
+      const used = await settleTokens(env, quota, reserved, Number(result.usage && result.usage.input_tokens));
+      return json({ model: env.MODEL, answers: result.answers, usage: result.usage, quota: { usedTokens: used, capTokens: quota.cap } });
     } catch (err) {
       return json({ error: 'extraction failed', detail: String(err && err.message || err).slice(0, 300) }, 502);
     }

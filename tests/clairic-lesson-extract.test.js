@@ -73,7 +73,7 @@ test('prose thumbs-down -> Clairic -> cached command -> backtested lesson check'
       const body = JSON.parse(init.body);
       requests.push({ url, auth: init.headers.authorization, body });
       const answers = body.text.includes(bad)
-        ? { command: answerFor(body.text, bad), mistake: { value: 'ran npm publish from a dirty tree' }, destructive: { value: true }, paths: { value: [] } }
+        ? { command: answerFor(body.text, bad), mistake: { value: 'ran npm publish from a dirty tree' }, paths: { value: [] } }
         : { command: { type: 'text', value: null, p_null: 0.99, confidence: 0.99 }, mistake: { value: 'claimed done' }, paths: { value: [] } };
       return { ok: true, status: 200, json: async () => ({ model: '@cf/cloudflare/clairic-flash', answers }) };
     };
@@ -85,7 +85,7 @@ test('prose thumbs-down -> Clairic -> cached command -> backtested lesson check'
     assert.equal(requests[0].auth, 'Bearer k');
     const cache = cx.loadCache(feedbackDir).byFeedbackId;
     assert.equal(cache.fb_prose_cmd.command, bad);
-    assert.equal(cache.fb_prose_cmd.destructive, true);
+    assert.equal(cache.fb_prose_cmd.mistake, 'ran npm publish from a dirty tree');
     assert.equal(cache.fb_prose_claim.command, null);
 
     // Cached: a second run sends nothing.
@@ -126,14 +126,16 @@ test('the direct Workers AI route sends the typed schema and unwraps { result }'
   const out = await cx.callClairic(cx.clairicConfig({ THUMBGATE_CLAIRIC: '1', CLOUDFLARE_ACCOUNT_ID: 'acc', CLOUDFLARE_API_TOKEN: 't' }), 'text', fetchImpl);
   assert.equal(sent.body.model, 'clairic-flash');
   assert.equal(sent.body.state, 'text');
-  assert.deepEqual(Object.keys(sent.body.fields), ['command', 'mistake', 'rule', 'paths', 'destructive']);
+  assert.deepEqual(Object.keys(sent.body.fields), ['command', 'mistake', 'paths']);
   assert.ok(out.answers.command);
 });
 
 test('the Worker and the client ask Clairic for the same fields', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'index.js'), 'utf8');
   for (const name of Object.keys(cx.FIELDS)) assert.match(src, new RegExp(`\\b${name}: \\{`), name);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8'), /DAILY_TOKENS = "400000"/);
+  const toml = fs.readFileSync(path.join(__dirname, '..', 'workers', 'clairic-extract', 'wrangler.toml'), 'utf8');
+  assert.match(toml, /DAILY_TOKENS = "400000"/);
+  assert.match(toml, /^preview_urls = false$/m, 'preview URLs stay off');
 });
 
 test('the Worker needs its token, reserves a worst-case token estimate first, and stops at the budget', async () => {
@@ -144,7 +146,7 @@ test('the Worker needs its token, reserves a worst-case token estimate first, an
   const env = {
     EXTRACT_TOKEN: 'secret-token', MODEL: '@cf/cloudflare/clairic-flash', DAILY_TOKENS: String(estimateTokens('hello there') * 2),
     QUOTA: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } },
-    AI: { run: async (model, input) => { aiCalls += 1; return { answers: { command: { value: null } }, usage: { input_tokens: 10 }, echo: input.model }; } },
+    AI: { run: async () => { aiCalls += 1; return { answers: { command: { value: null } }, usage: { input_tokens: 10 } }; } },
   };
   const req = (token, text = 'hello there') => new Request('https://w.dev/extract', {
     method: 'POST', headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ text }),
@@ -157,4 +159,18 @@ test('the Worker needs its token, reserves a worst-case token estimate first, an
   assert.equal(over.status, 429, 'the third call would pass the budget, so the model is never called');
   assert.equal(aiCalls, 2);
   assert.equal((await worker.fetch(new Request('https://w.dev/health'), env)).status, 200);
+});
+
+test('the Worker charges what the model reported when it is more than the reservation', async () => {
+  const worker = (await import('../workers/clairic-extract/index.js')).default;
+  const { estimateTokens } = await import('../workers/clairic-extract/index.js');
+  const store = new Map();
+  const reserved = estimateTokens('hi there');
+  const env = {
+    EXTRACT_TOKEN: 'k', MODEL: '@cf/cloudflare/clairic-flash', DAILY_TOKENS: '1000000',
+    QUOTA: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } },
+    AI: { run: async () => ({ answers: {}, usage: { input_tokens: reserved + 500 } }) },
+  };
+  const res = await worker.fetch(new Request('https://w.dev/extract', { method: 'POST', headers: { authorization: 'Bearer k' }, body: JSON.stringify({ text: 'hi there' }) }), env);
+  assert.equal((await res.json()).quota.usedTokens, reserved + 500);
 });
