@@ -105,3 +105,26 @@ test('notes-only heredoc check ignores trailing newlines as before', () => {
   assert.equal(gates.isNotesOnlyWrite(`cat >> notes.md <<'EOF'\nhello\nEOF\n\n\n`), true);
   assert.equal(gates.isNotesOnlyWrite(`cat >> notes.md <<'EOF'\nhello\nEOF\nrm -rf x\n`), false);
 });
+
+// PR_THREAD_CHECKPOINT_RE: `(?:\S+=\S*\s+)*` backtracked exponentially across words with several `=`
+// ('a=a=a=a '.repeat(20) took 57 s, CodeQL js/redos alert 626). Each prefix word is now matched once:
+// `(?=\S+=)\S+\s+` is the same word (a space-free run with `=` after its first character).
+const OLD_PR_THREAD = /(?:^|[;&|(]\s*)(?:(?:sudo|command|env)\s+)?(?:\S+=\S*\s+)*(?:git\s+(?:-C\s+\S+\s+)?push\b|gh\s+pr\s+(?:merge|create|ready|edit|comment|review|close|reopen)\b|gh\s+api\b[^;&|\n]*\/pulls\/\d+\/(?:merge|reviews)\b)/;
+
+test('PR thread checkpoint prefix scan is not exponential and matches the old regex', () => {
+  const gates = require('../scripts/gates-engine');
+  const start = Date.now();
+  gates.isPrThreadCheckpointCommand('Bash', { command: `${'a=a=a=a '.repeat(2000)}x` });
+  assert.ok(Date.now() - start < 1000, `took ${Date.now() - start}ms`);
+  const parts = ['git push', 'gh pr merge 1', 'gh api x/pulls/3/merge', 'env ', 'sudo ', 'A=1 ', 'a.b=1 ', '==x ', '=x ',
+    'a=b=c ', "'a)b'=1 ", ' ', '\n', ';', '&&', '|', '(', ')', 'x', '"q;r" ', '=', 'a'];
+  let seed = 23;
+  const next = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed; };
+  for (let i = 0; i < 20000; i += 1) {
+    let s = '';
+    const n = 1 + (next() % 8);
+    for (let j = 0; j < n; j += 1) s += parts[next() % parts.length];
+    if (s.length > 120) continue; // keep the old regex fast
+    assert.equal(gates.isPrThreadCheckpointCommand('Bash', { command: s }) || !OLD_PR_THREAD.test(s), true, JSON.stringify(s));
+  }
+});
