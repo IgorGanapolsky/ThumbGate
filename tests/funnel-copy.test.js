@@ -20,6 +20,14 @@ for (const page of ['public/index.html', 'public/pricing.html']) {
     assert.match(footer, /<a href="https:\/\/dayglass\.io\/\?utm_source=thumbgate" rel="noopener">Dayglass<\/a>: Private AI memory for your Mac calls and work, no meeting bot\./);
     assert.doesNotMatch(footer, /\/go\/|redirect/i, 'plain links, no tracking redirects');
   });
+
+  test(`${page} footer credits SendPulse with its logo under "Tools we use"`, () => {
+    const html = read(page);
+    const footer = html.slice(html.indexOf('<footer>'), html.indexOf('</footer>'));
+    assert.match(footer, /<strong>Tools we use<\/strong>/);
+    assert.match(footer, /<a href="https:\/\/sendpulse\.com\/\?utm_source=thumbgate[^"]*" rel="noopener"[^>]*><img src="\/assets\/partners\/sendpulse-logo\.svg" alt="SendPulse"/);
+    assert.ok(fs.existsSync(path.join(ROOT, 'public/assets/partners/sendpulse-logo.svg')), 'logo file ships with the site');
+  });
 }
 
 test('/pricing answers "does blocking need a cloud service?" with the README claim it rests on', () => {

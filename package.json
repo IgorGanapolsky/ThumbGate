@@ -324,6 +324,7 @@
     "scripts/mabl-failure-honesty.js",
     "scripts/mailer/index.js",
     "scripts/mailer/resend-mailer.js",
+    "scripts/mailer/sendpulse-sync.js",
     "scripts/matryoshka-embedding.js",
     "scripts/mcp-config.js",
     "scripts/mcp-oauth.js",

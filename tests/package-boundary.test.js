@@ -552,8 +552,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 751 -> 752 (2026-11-28): scripts/hook-coexistence-doctor.js, `thumbgate doctor` warns when another PreToolUse hook can rewrite an allowed command (+1).
     // 752 -> 753 (2026-11-30): scripts/streamed-memory-scan.js, opt-in streamed lesson retrieval (+1).
     // 753 -> 755 (2026-11-30): scripts/person-approval.js ("approve <file>" typed by the person) and scripts/thumbs-up-pattern.js (a bare thumbs-up saves the approved turn) (+2).
-    manifest.fileCount <= 755,
-    `npm package should stay <= 755 files, got ${manifest.fileCount}`
+    // 755 -> 756 (2026-12-01): scripts/mailer/sendpulse-sync.js (server adds signups to the SendPulse onboarding list) (+1).
+    manifest.fileCount <= 756,
+    `npm package should stay <= 756 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
