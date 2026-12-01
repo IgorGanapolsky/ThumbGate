@@ -89,3 +89,12 @@ test('REQ-05: the repeated-mistakes guide links the course with a tagged referra
   assert.ok(m[1].includes('utm_medium=guide'));
   assert.ok(m[1].includes('utm_content=claude-code-prevent-repeated-mistakes'));
 });
+
+test('REQ-06: the stop-deleting-files guide links the course with a tagged referral link', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'guides', 'stop-claude-code-deleting-files.html'), 'utf8');
+  const m = html.match(/data-udemy-course href="([^"]+)"/);
+  assert.ok(m, 'course link missing');
+  assert.ok(m[1].includes(CODE));
+  assert.ok(m[1].includes('utm_medium=guide'));
+  assert.ok(m[1].includes('utm_content=stop-claude-code-deleting-files'));
+});
