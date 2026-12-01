@@ -29,6 +29,8 @@ const CURSOR_PROJECT_HOOKS = [
   { lifecycle: 'beforeSubmitPrompt', subcommand: 'cursor-prompt', extra: { timeout: 20 } },
   { lifecycle: 'afterShellExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
   { lifecycle: 'afterMCPExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
+  // cursor-stop reads the turn's response text, which only afterAgentResponse records.
+  { lifecycle: 'afterAgentResponse', subcommand: 'cursor-record', extra: { timeout: 10 } },
   { lifecycle: 'stop', subcommand: 'cursor-stop', extra: { timeout: 15, loop_limit: 1 } },
 ];
 

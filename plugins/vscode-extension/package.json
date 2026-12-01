@@ -2,7 +2,7 @@
   "name": "thumbgate",
   "displayName": "ThumbGate",
   "description": "Deterministic pre-action checks, feedback capture, and MCP guardrails for AI coding agents in VS Code-compatible IDEs.",
-  "version": "1.60.0",
+  "version": "1.61.0",
   "publisher": "igorganapolsky",
   "license": "MIT",
   "icon": "assets/logo-400x400.png",
@@ -10,7 +10,7 @@
     "color": "#0f172a",
     "theme": "dark"
   },
-  "homepage": "https://thumbgate-production.up.railway.app/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
+  "homepage": "https://thumbgate.ai/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
   "repository": {
     "type": "git",
     "url": "https://github.com/IgorGanapolsky/ThumbGate.git",

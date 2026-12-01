@@ -33,6 +33,12 @@
         "timeout": 10
       }
     ],
+    "afterAgentResponse": [
+      {
+        "command": "node bin/cli.js cursor-record",
+        "timeout": 10
+      }
+    ],
     "stop": [
       {
         "command": "node bin/cli.js cursor-stop",

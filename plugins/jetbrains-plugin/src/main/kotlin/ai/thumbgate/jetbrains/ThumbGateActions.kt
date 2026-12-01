@@ -8,7 +8,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import java.nio.file.Files
 import java.nio.file.Path
 
-private const val DASHBOARD_URL = "https://thumbgate-production.up.railway.app/dashboard?utm_source=jetbrains&utm_medium=plugin&utm_campaign=dashboard"
+private const val DASHBOARD_URL = "https://thumbgate.ai/dashboard?utm_source=jetbrains&utm_medium=plugin&utm_campaign=dashboard"
 
 class ThumbGateInitProjectAction : AnAction() {
     override fun actionPerformed(event: AnActionEvent) {

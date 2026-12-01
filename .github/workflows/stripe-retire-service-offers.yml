@@ -1,0 +1,55 @@
+name: Stripe Retire Service Offers
+
+# Deactivates the Stripe Payment Links for the retired one-time service offers
+# ($499 diagnostic / Workflow Gate, $1,500 Setup Sprint, turnkey) and archives
+# their products. Dry-run unless dispatched with mode=apply. Reversible in Stripe.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'apply or dry-run'
+        type: choice
+        required: true
+        default: 'dry-run'
+        options:
+          - dry-run
+          - apply
+  push:
+    branches:
+      - claude/project-thread-jplq17
+    paths:
+      - 'scripts/stripe-retire-service-offers.js'
+      - '.github/workflows/stripe-retire-service-offers.yml'
+
+concurrency:
+  group: stripe-retire-service-offers
+  cancel-in-progress: false
+
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Dry-run (no writes)
+        if: ${{ github.event_name == 'push' || inputs.mode == 'dry-run' }}
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: node scripts/stripe-retire-service-offers.js
+
+      - name: Apply (only via workflow_dispatch with mode=apply)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'apply' }}
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: node scripts/stripe-retire-service-offers.js --apply
