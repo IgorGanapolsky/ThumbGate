@@ -38,6 +38,6 @@ Add to `.mcp.json` in your project root:
 
 ## Links
 
-- [Documentation](https://thumbgate-production.up.railway.app/guide?utm_source=claude-code)
-- [Pro Plan](https://thumbgate-production.up.railway.app/pricing?utm_source=claude-code)
+- [Documentation](https://thumbgate.ai/guide?utm_source=claude-code)
+- [Pro Plan](https://thumbgate.ai/pricing?utm_source=claude-code)
 - [GitHub](https://github.com/IgorGanapolsky/ThumbGate)

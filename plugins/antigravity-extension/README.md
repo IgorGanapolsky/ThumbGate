@@ -36,6 +36,6 @@ Add to your workspace `.vscode/mcp.json`:
 
 ## Links
 
-- [Documentation](https://thumbgate-production.up.railway.app/guide?utm_source=antigravity)
-- [Pro Plan](https://thumbgate-production.up.railway.app/pricing?utm_source=antigravity)
+- [Documentation](https://thumbgate.ai/guide?utm_source=antigravity)
+- [Pro Plan](https://thumbgate.ai/pricing?utm_source=antigravity)
 - [GitHub](https://github.com/IgorGanapolsky/ThumbGate)
