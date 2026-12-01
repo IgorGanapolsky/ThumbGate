@@ -119,7 +119,7 @@
       "name": "What is free and what does Pro add?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is __PRO_PRICE_LABEL__ for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."
+        "text": "Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers."
       }
     },
     {
@@ -343,7 +343,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
   <tr><td>Auto-generates rules</td><td>Auto-promotes a warning rule from repeated thumbs-downs</td><td>Not compared</td><td>No</td></tr>
   <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Cursor, OpenCode</td><td>Claude Code, Cursor, Windsurf, Cline</td><td>Claude, Cursor</td></tr>
   <tr><td>Install</td><td><code>npx thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
-<tr><td>Cost</td><td>Free local CLI; Pro __PRO_PRICE_LABEL__</td><td>Free</td><td>Free tier + paid</td></tr>
+<tr><td>Cost</td><td>Free local CLI; Pro $__PRO_PRICE_DOLLARS__/month</td><td>Free</td><td>Free tier + paid</td></tr>
 </table>
 
 <h2>Common Scenarios</h2>
@@ -436,7 +436,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h3>Which agents does ThumbGate enforce in?</h3>
 <p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
 <h3>What is free and what does Pro add?</h3>
-<p>Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is __PRO_PRICE_LABEL__ for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
+<p>Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
 <h3>What leaves my machine?</h3>
 <p>The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 </section>

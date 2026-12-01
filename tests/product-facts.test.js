@@ -90,8 +90,13 @@ test('nothing listed as not shipped is described as available on buyer pages', (
     for (const item of data.notShipped) {
       const page = path.join(tmp, 'public', 'pricing.html');
       const original = fs.readFileSync(page, 'utf8');
-      fs.appendFileSync(page, `\n<p>${item[0].toUpperCase()}${item.slice(1)} are available on Pro.</p>\n`);
-      assert.ok(facts.run({ root: tmp }).some((p) => p.includes('pricing.html') && p.includes(item)), `a page selling "${item}" fails the check`);
+      for (const claim of [`${item[0].toUpperCase()}${item.slice(1)} are available on Pro.`, `${item} are available on Pro with no extra setup.`]) {
+        fs.appendFileSync(page, `\n<p>${claim}</p>\n`);
+        assert.ok(facts.run({ root: tmp }).some((p) => p.includes('pricing.html') && p.includes(item)), `"${claim}" fails the check`);
+        fs.writeFileSync(page, original);
+      }
+      fs.appendFileSync(page, `\n<p>${item[0].toUpperCase()}${item.slice(1)} are not shipped.</p>\n`);
+      assert.deepEqual(facts.run({ root: tmp }), [], `"${item} are not shipped" passes`);
       fs.writeFileSync(page, original);
     }
   } finally {

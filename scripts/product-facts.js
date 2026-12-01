@@ -74,7 +74,7 @@ function freeLimitSentence(c) {
 
 function proPriceSentence(c) {
   // HTML pages are server templates: the server fills the configured price in at request time.
-  if (c.templated) return `Pro is ${c.label} for one developer.`;
+  if (c.templated) return `Pro is $${c.monthly}/month for one developer.`;
   return `Pro is $${c.monthly}/month or $${c.annual}/year for one developer.`;
 }
 
@@ -230,9 +230,13 @@ function notShippedHits(facts, rel, text) {
   const hits = [];
   const plain = text.replace(/<[^>]+>/g, ' ');
   for (const item of facts.notShipped) {
-    const re = new RegExp(`[^.!?\\n]*\\b${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^.!?\\n]*`, 'gi');
-    for (const sentence of plain.match(re) || []) {
-      if (!/\bnot\b|n't\b|\bno\b|\bnever\b|\bwithout\b/i.test(sentence)) {
+    // The negation has to govern the item: before it in the sentence ("Not shipped: X"), or right after it
+    // ("X is not shipped", or a table row ending "Not shipped"). An unrelated "no" later in the sentence ("X on Pro with no setup") does not count.
+    const re = new RegExp(`([^.!?\\n]*?)\\b${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b([^.!?\\n]*)`, 'gi');
+    for (const [sentence, before, after] of plain.matchAll(re)) {
+      const negatedBefore = /\bnot\b|n't\b|\bno\b|\bnever\b|\bwithout\b/i.test(before);
+      const negatedAfter = /^\W*(?:(?:is|are|was|were|has|have|been)\s+)*(?:not|never)\b|^\W*(?:isn't|aren't)\b|\bnot (?:shipped|available|built|offered)\b/i.test(after);
+      if (!negatedBefore && !negatedAfter) {
         hits.push({ file: rel, match: sentence.trim().slice(0, 120), why: `"${item}" is not shipped; name it only to say so` });
       }
     }
