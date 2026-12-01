@@ -77,7 +77,7 @@ test('renderPlanMarkdown names all five GSD stages and page briefs', () => {
   assert.match(markdown, /Best Tools to Stop AI Agents From Breaking Production \| ThumbGate Listicle/);
   assert.match(markdown, /Relational Knowledge in AI Recommendations \| Why Brands Get Picked/);
   assert.match(markdown, /Agentic Web Governance \| Pre-Action Checks When Bots Outnumber Humans/);
-  assert.match(markdown, /How to Stop AI Coding Agents From Repeating Mistakes \| ThumbGate/);
+  assert.match(markdown, /How to Stop an AI Coding Agent From Repeating a Mistake \| ThumbGate/);
   assert.match(markdown, /Cursor Agent Guardrails \| Stop Repeated Mistakes with ThumbGate/);
   assert.match(markdown, /Roo Code Alternative: Migrating to Cline with Portable Lesson Memory/);
   assert.match(markdown, /Autoresearch Agent Safety \| Gates for Self-Improving Coding Agents/);
@@ -507,7 +507,8 @@ test('AI agent production listicle is discoverable and commercially classified',
   assert.match(html, /Claude Code, Cursor, Codex, Gemini/);
   assert.match(html, /Environment inspection requirements/);
   assert.match(html, /Parallel branch budgets/);
-  assert.match(html, /AEO fuel/);
+  assert.match(html, /a note in memory can only ask the model not to run a command/);
+  assert.doesNotMatch(html, /AEO fuel/);
   assert.deepEqual(sitemapEntry, {
     path: '/guides/best-tools-stop-ai-agents-breaking-production',
     changefreq: 'monthly',
@@ -614,5 +615,26 @@ test('writePlanOutputs persists machine-readable GSD artifacts', () => {
     assert.match(execute, /Recommended publish order/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// Site review 2026-12-01: the three landing pages state 1.64.0 facts and show readers no internal SEO notes.
+test('landing pages for PreToolUse, repeated mistakes and local guardrails are honest', () => {
+  const { findSeoPageByPath: find, renderSeoPageHtml: render } = require('../scripts/seo-gsd');
+  for (const pagePath of [
+    '/guides/claude-code-pretooluse-hook',
+    '/guides/stop-repeated-ai-agent-mistakes',
+    '/guides/local-ai-agent-guardrails',
+  ]) {
+    const page = find(pagePath);
+    assert.ok(page, `${pagePath} is a page`);
+    const html = render(page, { appOrigin: 'https://thumbgate.ai' });
+    assert.match(html, /Denied/, pagePath);
+    assert.match(html, /\$19\/month or \$149\/year/, pagePath);
+    assert.match(html, /href="\/#try"/, `${pagePath} leads with the tester`);
+    assert.match(html, /matches the command, not its purpose/, `${pagePath} names the known limit`);
+    for (const banned of [/GSD execution brief/, /Opportunity score/, /Why this page exists/, /This page (is|should)/, /The page should/, /team-wide/i, /never reaches the tool call twice/]) {
+      assert.doesNotMatch(html, banned, `${pagePath}: ${banned}`);
+    }
   }
 });
