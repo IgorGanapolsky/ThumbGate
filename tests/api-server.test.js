@@ -4644,7 +4644,7 @@ test('dashboard API uses human feedback consistently across stats, dashboard and
     assert.equal(checkpoint.reviewDelta.feedbackAdded, 0);
     assert.equal(checkpoint.reviewDelta.lessonsAdded, 0);
     const afterReview = new Date(Date.parse(checkpoint.reviewState.reviewedAt) + 1000).toISOString();
-    fs.appendFileSync(feedbackPath, JSON.stringify({ id: 'human-after', signal: 'down', reviewOrigin: 'human', tags: ['auto-hook', 'unknown'], context: 'Human feedback after review', timestamp: afterReview }) + '\n');
+    fs.appendFileSync(feedbackPath, JSON.stringify({ id: 'human-after', signal: 'down', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], context: 'Human feedback after review', timestamp: afterReview }) + '\n');
     const refreshed = await fetch(apiUrl('/v1/dashboard/review-state'), { headers: authHeader });
     assert.equal(refreshed.status, 200);
     const after = await refreshed.json();
