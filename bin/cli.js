@@ -1772,7 +1772,7 @@ function upgradeLines() {
   const rl = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
   const lines = ['', 'ThumbGate Pro', '─'.repeat(50)];
   const inTrial = rl.isInTrialPeriod();
-  if (!inTrial && rl.isProTier()) {
+  if (rl.isPaidPro()) {
     lines.push('This install already has Pro: every learned rule stays active, with recall, lesson search and exports.');
     lines.push('Manage billing: https://thumbgate.ai/portal', '');
     return lines;

@@ -73,7 +73,10 @@ function trialDaysRemaining() {
   return Math.max(0, Math.ceil(TRIAL_DAYS - age));
 }
 
-function isProTier(authContext) {
+// Paid Pro (or the maintainer's own machine), not counting the 7-day trial. Callers that word
+// "you already have Pro" vs "your trial ends" need this, because a key activated during the
+// trial still leaves isInTrialPeriod() true.
+function isPaidPro(authContext) {
   if (authContext && authContext.tier === 'pro') return true;
   if (process.env.THUMBGATE_API_KEY) return true;
   if (process.env.THUMBGATE_NO_RATE_LIMIT === '1') return true;
@@ -92,6 +95,11 @@ function isProTier(authContext) {
     const { isProLicensed } = require('./license');
     if (isProLicensed()) return true;
   } catch (_) {}
+  return false;
+}
+
+function isProTier(authContext) {
+  if (isPaidPro(authContext)) return true;
   // 7-day reverse trial: new installs get full Pro access, then hit a clear
   // hosted-sync/unlimited-rules pay moment while the product is still fresh.
   if (isInTrialPeriod()) return true;
@@ -263,6 +271,7 @@ function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATE
 }
 
 module.exports = {
+  isPaidPro,
   checkLimit,
   getUsage,
   getInstallAgeDays,

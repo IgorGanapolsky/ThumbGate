@@ -43,6 +43,19 @@ test('a licensed install is told it already has Pro instead of being sold it', (
   assert.doesNotMatch(res.stdout, /1\. Buy:/);
 });
 
+test('a key activated during the 7-day trial is still told it has Pro, not that the trial ends', () => {
+  const res = runUpgrade({ THUMBGATE_API_KEY: 'tg_test_key', THUMBGATE_NO_TRIAL: '0' }, (home) => {
+    const id = path.join(home, '.thumbgate', 'install-id');
+    fs.mkdirSync(path.dirname(id), { recursive: true });
+    fs.writeFileSync(id, 'test-install');
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    fs.utimesSync(id, dayAgo, dayAgo);
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /already has Pro/);
+  assert.doesNotMatch(res.stdout, /trial|1\. Buy:/i);
+});
+
 test('cap messages point at npx thumbgate upgrade and no longer sell the free dashboard', () => {
   const cli = fs.readFileSync(CLI, 'utf8');
   assert.match(cli, /What Pro adds and how to activate it: npx thumbgate upgrade/);
