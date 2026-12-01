@@ -121,3 +121,7 @@ Reviewer run `subagent:ac9dd15eb9918ad67`. It ran `matchesGate` against the real
 | M5 | Major | Conflict with the earlier "learned rules warn" statement; owner decisions not linked. | Decision record `docs/decisions/2026-12-01-one-thumb-blocks.md` linked; code comment updated. |
 | M6 | Major | Rollback left one-thumb `hardDeny` gates in place. | Rollback section with a clean-up command; gates record `humanCount`. |
 | N1-N5 | Nit | Double state read; missing Slack methods and `xoxc-`; window covers any recipient; small sample; no receipts. | Single read; `postEphemeral` and `xoxc-` added, `files.upload` recorded; "any recipient" trade-off; 20-sample minimum; receipts in the PR body. |
+
+## Note (2026-12-01, stack PR 3)
+
+The change shipped as three PRs (#5528 docs, #5530 parts 3-5, parts 1-2 last). Revisions 10 and later only change rollback, size-limit and message wording after readiness passes 2 and 3; this review's verdict, given on the hash in the front matter, still stands.

@@ -34,3 +34,7 @@ Five parts: a new hard-block gate `outbound-message-as-user` that an evidence fi
 
 verdict: GO
 blockers: 0
+
+## Note (2026-12-01, stack PR 3)
+
+The change shipped as three PRs (#5528 docs, #5530 parts 3-5, parts 1-2 last). Revisions 10 and later only change rollback, size-limit and message wording after readiness passes 2 and 3; this review's verdict, given on the hash in the front matter, still stands.

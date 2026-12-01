@@ -2,8 +2,8 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md
-doc_sha256: 507a1efe101ac0074e0597b65214a4f0014a34f3b8cd00b4f073d50a65623d17
-reviewer_run: subagent:ace296540c5034d07
+doc_sha256: 19ce55a2819b58ce17c4291ee57969e9e9d404d69f003ea4c3b19339e01e8946
+reviewer_run: subagent:a7cda351f2257954c
 verdict: GO
 blockers: 0
 ---
@@ -11,6 +11,19 @@ blockers: 0
 # Implementation-readiness review (Goldfish)
 
 Persona `vendor/elephant-goldfish-model/agents/implementation_readiness.md`, standard `resources/document_standards/feature-spec-standard.md`. Each pass is a new subagent with no conversation history, given the doc, the adversarial record (latest round GO) and the repository. The code was already written on the branch, so each pass checked the plan, files, tests, rollback and release steps against it. Reviewer wording is condensed, not changed in meaning.
+
+## Pass 3: GO (0 Blockers) on doc_sha256 19ce55a2… (revision 10, stack PR 3)
+
+A new subagent (`subagent:a7cda351f2257954c`) read revision 10 and the working tree of the parts 1-2 PR. It found the code matches the doc on every point checked and pass 2's follow-ups resolved, with two Majors in the new rollback text. Both were fixed, then the same reviewer re-read the Rollback section twice and returned GO with no new findings on the final hash.
+
+| # | Severity | Finding | Resolution |
+|---|---|---|---|
+| M1 | Major | The new `listStores()` one-liner printed `[object Object]`. | Now `listStores().map((s)=>s.dir)`. |
+| M2 | Major | Rollback still described one PR. | Per-PR and per-part rollback: parts 1-2 PR (touches no part 5 file, checked with git), #5530 via ce6762c. |
+| N1 | Nit | A #5513 gate from guessed thumbs only gets no `humanCount`. | Stated; it keeps `hardDeny`, as before the change. |
+| N2 | Nit | Part-1-only rollback named the condition, not the gate, and skipped tests. | Names `outbound-message-as-user` and the two tests. |
+| N3 | Nit | "Or, if a full revert" was ambiguous; "the merge commit" unnamed. | Reworded; names ce6762c. |
+| N4 | Nit | Plan step 3 wording (webhook "warns", floor check, state path) is slightly stronger than the tests. | Follow-up; behaviour unchanged. |
 
 ## Pass 2: GO (0 Blockers, 1 Major, 4 Nits) on doc_sha256 507a1efe… (revision 9, commit efe9daa)
 
