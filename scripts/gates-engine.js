@@ -3132,7 +3132,7 @@ function expandShellVariables(command) {
   return expanded === text ? '' : expanded;
 }
 
-function buildMatchSurfaces(toolName, toolInput = {}) {
+function buildMatchSurfaces(toolName, toolInput = {}, options = {}) {
   const name = String(toolName || '').trim();
   const command = String(toolInput.command || '').trim();
   const filePath = String(toolInput.file_path || toolInput.path || '').trim();
@@ -3156,13 +3156,16 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
     push(v);
     if (name) push(`${name} ${v}`);
   }
-  // An HTTP tool's request body is what actually goes out (a Teams or Slack message), so gates read it too.
-  for (const key of ['body', 'data', 'json', 'payload']) {
-    if (toolInput[key] == null) continue;
-    const raw = typeof toolInput[key] === 'string' ? toolInput[key] : safeJson(toolInput[key]);
-    const v = String(raw).slice(0, 4000);
-    push(v);
-    if (name) push(`${name} ${[toolInput.method, toolInput.url].filter(Boolean).join(' ')} ${v}`.trim());
+  // An HTTP tool's request body is what actually goes out (a Teams or Slack message). Only gates that judge an
+  // outgoing request read it: a body that merely mentions `send_message` must not look like an email send.
+  if (options.includeRequestBody) {
+    const target = toolInput.url || toolInput.endpoint || '';
+    for (const key of ['body', 'data', 'json', 'payload']) {
+      if (toolInput[key] == null) continue;
+      const raw = typeof toolInput[key] === 'string' ? toolInput[key] : safeJson(toolInput[key]);
+      const v = String(raw).slice(0, 4000);
+      push(`${name} ${[toolInput.method, target].filter(Boolean).join(' ')} ${v}`.trim());
+    }
   }
   if (/(?:browseros[-_]neo|browser_(?:type|fill|navigate|click)|zernio|linkedin|bluesky|threads|reddit)/i.test(name)) {
     for (const key of ['code', 'text', 'value', 'post', 'caption']) {
@@ -3174,6 +3177,8 @@ function buildMatchSurfaces(toolName, toolInput = {}) {
   }
   return surfaces;
 }
+
+const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send']);
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
@@ -3231,7 +3236,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     if (isPlainHttpRead(probe)) return { matched: false };
   }
   // Primary text for audit/reasoning: prefer command, then tool name (MCP).
-  const matchSurfaces = buildMatchSurfaces(toolName, toolInput);
+  const matchSurfaces = buildMatchSurfaces(toolName, toolInput, { includeRequestBody: REQUEST_BODY_GATE_IDS.has(gate.id) });
   let matchText = matchSurfaces[0] || String(toolName || '');
 
   // Claw/hybrid support: enrich matchText with claw metadata (for EnterpriseClaw/OpenShell/Perplexity hybrid agents)

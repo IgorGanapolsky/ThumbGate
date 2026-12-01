@@ -48,6 +48,15 @@ test('an HTTP tool request body is read', () => {
     url: 'https://graph.microsoft.com/v1.0/chats/1/messages',
     body: { body: { content: 'hello team' } },
   }));
+  assert.ok(hits(chatGate, 'http_request', {
+    method: 'POST',
+    endpoint: 'https://graph.microsoft.com/v1.0/chats/1/messages',
+    body: { body: { content: 'hello' } },
+  }), 'endpoint alias');
+});
+
+test('a body that only mentions a send tool is not an email send', () => {
+  assert.ok(!hits(emailGate, 'mcp__github__create_issue', { body: 'send_message is confusing; rename it' }));
 });
 
 test('reading Teams messages is not a send', () => {
