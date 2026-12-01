@@ -192,3 +192,10 @@ test('review fixes: only blocking gates count, old lessons are unobserved, not-c
     assert.deepEqual(sc.loadThumbs([dir]).map((t) => t.id), ['real']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('proof_scorecard is local-only: the hosted /mcp endpoint neither lists nor runs it', async () => {
+  const stdio = require('../adapters/mcp/server-stdio');
+  assert.ok(stdio.LOCAL_ONLY_TOOLS.has('proof_scorecard'));
+  assert.ok(!stdio.getExposedTools(undefined, { hosted: true }).some((t) => t.name === 'proof_scorecard'));
+  await assert.rejects(stdio.callTool('proof_scorecard', {}, { serverName: 'mcp-http' }), /only available over local stdio/);
+});

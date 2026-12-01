@@ -77,6 +77,7 @@ function backtest(pattern, { calls, downs }) {
 function decide(result) {
   if (!result) return { status: 'warn', reason: 'pattern did not compile' };
   if (result.scanned < MIN_SCANNED_CALLS) return { status: 'warn', reason: `only ${result.scanned} calls in 30 days of transcripts; need ${MIN_SCANNED_CALLS} to backtest` };
+  if (!result.matches) return { status: 'warn', reason: `no call in ${result.scanned} transcript calls matches this pattern, so it has no backtest evidence yet` };
   if (result.falsePct >= MAX_FALSE_PCT) return { status: 'warn', reason: `would have blocked ${result.falseBlocks} of ${result.matches} matching calls the person let through (${result.falsePct}%)` };
   return { status: 'enabled', reason: `backtest: ${result.falseBlocks} false blocks in ${result.matches} matching calls out of ${result.scanned} (${result.falsePct}%)` };
 }

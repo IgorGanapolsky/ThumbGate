@@ -41,6 +41,10 @@ test('backtest: the thumbed-down call is a catch, every other match is a false b
   assert.match(ltc.decide(noisy).reason, /1 of 2 matching calls/);
 
   assert.equal(ltc.decide(ltc.backtest(pattern, { calls: calls.slice(-2), downs })).status, 'warn', 'too little history to prove it');
+
+  const unseen = ltc.backtest(pattern, { calls: calls.filter((c) => !c.command.startsWith('npm')), downs });
+  assert.equal(unseen.matches, 0);
+  assert.equal(ltc.decide(unseen).status, 'warn', 'no matching call means no evidence, so no block');
 });
 
 test('end to end: a backtested check blocks the repeat, an unproven one only warns, an override demotes it', async () => {
