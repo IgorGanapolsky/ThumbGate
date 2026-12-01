@@ -3266,7 +3266,24 @@ const GIT_RUNS_OPTION = /^--(?:ext-diff|exec|upload-pack|receive-pack|config|exe
  */
 // Inside quotes these still end or chain a command in a shell that quotes differently: PowerShell (also hosted as
 // "Bash" after tool-name canonicalisation) and cmd.exe, which does not treat ' as a quote at all.
-const QUOTED_CHAIN_CHARS = new Set([';', '&', '|', '<', '>', '^']);
+// `%` is cmd.exe's variable expansion, which runs before cmd splits on `&`.
+const QUOTED_CHAIN_CHARS = new Set([';', '&', '|', '<', '>', '^', '%']);
+
+/**
+ * True when a shell that quotes differently from bash could read a chained command into this text: any character
+ * outside printable ASCII (PowerShell's curly quotes), or a chain or expansion character inside a bash-quoted span.
+ * Checked before every other shortcut, the notes-only write included (adversarial round 9).
+ */
+function hasForeignShellHazard(text) {
+  if (/[^\x20-\x7e\t\r\n]/.test(text)) return true;
+  let quote = null;
+  for (const ch of text) {
+    if (quote && QUOTED_CHAIN_CHARS.has(ch)) return true;
+    if (quote) { if (ch === quote) quote = null; continue; }
+    if (ch === "'" || ch === '"') quote = ch;
+  }
+  return false;
+}
 
 function isPlainShellText(text) {
   // PowerShell reads curly quotes as quotes, so any non-ASCII character desyncs a bash reading of the quoting.
@@ -3281,7 +3298,7 @@ function isPlainShellText(text) {
       continue;
     }
     if (ch === "'" || ch === '"') { quote = ch; continue; }
-    if (!/[A-Za-z0-9 \t\-_./=:,@%+]/.test(ch)) return false;
+    if (!/[A-Za-z0-9 \t\-_./=:,@+]/.test(ch)) return false;
   }
   return quote === null;
 }
@@ -3332,8 +3349,9 @@ function splitUnquoted(text) {
  * process substitution, unknown program or unbalanced quote counts as running, so an unsure case stays checked.
  */
 function chatEndpointInRunningSegment(command) {
-  if (isNotesOnlyWrite(command)) return false;
   const text = String(command || '');
+  if (hasForeignShellHazard(text)) return true;
+  if (isNotesOnlyWrite(command)) return false;
   // Only a single line is judged, and anything whose quoting could differ from bash counts as running: a `#` that
   // starts a word (a comment's apostrophe would desync the quote tracking), ANSI-C or locale quotes, substitutions.
   if (/[\r\n]/.test(text)) return true;

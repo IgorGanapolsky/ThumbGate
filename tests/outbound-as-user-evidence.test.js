@@ -135,6 +135,11 @@ test('the usual ways of sending as a person are all refused (Goldfish adversaria
   const cmdSend = `echo 'x & curl.exe -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer xoxp-1" -d "channel=C1&text=done" '`;
   assert.equal(check(w, cmdSend, 'run_command').denied, true, `cmd.exe: ${cmdSend}`);
   assert.equal(check(w, cmdSend).denied, true, `the same text under Bash: ${cmdSend}`);
+  // Round 9 (B1): the same chains behind a notes-file redirect, which used to skip the gate before the round 8 check.
+  for (const tool of ['PowerShell', 'pwsh']) assert.equal(check(w, `${psSend} > notes.md`, tool).denied, true, `${tool}: ${psSend} > notes.md`);
+  assert.equal(check(w, `${cmdSend} > notes.md`, 'run_command').denied, true, `cmd.exe: ${cmdSend} > notes.md`);
+  // Round 9 (m1): cmd.exe expands %VAR% before it splits on &.
+  assert.equal(check(w, 'echo %P% https://graph.microsoft.com/v1.0/chats/1/messages -X POST', 'run_command').denied, true, '%VAR% on cmd.exe');
   // Round 3 (M1): an originalCommand that does not agree with the command is not trusted.
   const spoof = check(w, { command: TEAMS, originalCommand: 'git status' });
   assert.equal(spoof.denied, true, `a spoofed originalCommand: ${spoof.out}`);
