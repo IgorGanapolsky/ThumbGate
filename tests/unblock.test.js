@@ -187,6 +187,6 @@ test('secret-path pins one file\'s flagged lines; a new key in the same file sti
   spawnSync('git', ['add', '.'], { cwd: repo });
   const again = scanStagedForCommit('Bash', commit, repo);
   assert.ok(again && again.findings.length === 1, 'a new key line in the same file is still caught');
-  fs.writeFileSync(path.join(repo, 'k.pem'), '-----BEGIN RSA PRIVATE KEY-----\nabc\n');
+  fs.writeFileSync(path.join(repo, 'k.pem'), ['-----BEGIN RSA', 'PRIVATE KEY-----'].join(' ') + '\nabc\n');
   assert.equal(unblock.unblockGate({ gateId: 'secret-path', file: 'k.pem', reason: 'trying to allow a private key file', cwd: repo }).refused, true);
 });
