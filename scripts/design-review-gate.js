@@ -245,6 +245,25 @@ function docCovers(text, file) {
   return new RegExp(`(^|[^\\w./-])${escaped}($|[^\\w/-]|\\.(?![\\w]))`).test(text);
 }
 
+/** When a change touches the vendored EGM copy, every file must match MANIFEST.sha256 and the manifest must match the pin. */
+function verifyVendor(files, read, policy) {
+  const up = policy.upstream || {};
+  if (!up.path || !files.some((f) => f.path.startsWith(`${up.path}/`))) return [];
+  const manifest = read(`${up.path}/MANIFEST.sha256`);
+  if (manifest == null) return [`${up.path}/MANIFEST.sha256 is missing.`];
+  const problems = [];
+  if (up.manifestSha256 && crypto.createHash('sha256').update(manifest).digest('hex') !== up.manifestSha256) {
+    problems.push(`${up.path}/MANIFEST.sha256 does not match the hash pinned in the policy. Vendored EGM files are not edited here; update them from upstream with a reviewed design.`);
+  }
+  for (const line of manifest.trim().split('\n')) {
+    const [hash, rel] = line.trim().split(/\s+/);
+    if (!rel) continue;
+    const text = read(path.posix.join(up.path, rel.replace(/^\.\//, '')));
+    if (text == null || crypto.createHash('sha256').update(text).digest('hex') !== hash) problems.push(`Vendored file ${rel} differs from MANIFEST.sha256.`);
+  }
+  return problems;
+}
+
 function linkedDocs(body) {
   const docs = [];
   for (const m of String(body || '').matchAll(LINK_RE)) {
@@ -275,9 +294,16 @@ function evaluate({ files = [], body = '', read, policy, revisions = null, readB
     notes.push('No gate-logic, release or billing file changed. Design review not required.');
     return { ...base, required: false, ok: true };
   }
-  if (changedLines < (policy.minChangedLines || 0)) {
+  const zero = protectedFiles.filter((file) => matchesAny(file, (policy.zeroThreshold && policy.zeroThreshold.paths) || []));
+  base.zeroThresholdFiles = zero;
+  if (!zero.length && changedLines < (policy.minChangedLines || 0)) {
     notes.push(`${changedLines} changed line(s) in ${protectedFiles.length} protected file(s), under the ${policy.minChangedLines}-line threshold. Design review not required.`);
     return { ...base, required: false, ok: true };
+  }
+  const vendorProblems = verifyVendor(files, read, policy);
+  if (vendorProblems.length) {
+    base.problems.push(...vendorProblems);
+    return { ...base, required: true, ok: false };
   }
   const docs = linkedDocs(body);
   base.docs = docs;
@@ -297,8 +323,9 @@ function evaluate({ files = [], body = '', read, policy, revisions = null, readB
       r.problems.push('This change does not change the doc\'s reviewed text (a new stamp or whitespace does not count). A GO covers the change it was reviewed with; update the doc for this change, re-run readiness and stamp again.');
     }
     const block = parseVerdictBlock(read(doc) || '');
-    const readinessPath = block && block.reviews.readiness;
-    if (readinessPath && !touched.has(readinessPath)) r.problems.push(`The readiness report \`${readinessPath}\` is not part of this change. Run readiness again for this change.`);
+    for (const [id, reportPath] of Object.entries((block && block.reviews) || {})) {
+      if (!touched.has(reportPath)) r.problems.push(`The ${id} report \`${reportPath}\` is not part of this change. Every Goldfish review runs again for a new change.`);
+    }
     return r;
   });
   const passing = results.filter((r) => r.problems.length === 0);
@@ -353,11 +380,12 @@ function readerAt(head, cwd) {
 }
 
 /** (doc) => Set of doc hashes for every committed revision of the doc reachable from head. */
-function revisionHashesAt(head, cwd) {
+function revisionHashesAt(head, cwd, base = null) {
   return (doc) => {
     const hashes = new Set();
     try {
-      const commits = git(['log', '--format=%H', head, '--', doc], cwd).split('\n').filter(Boolean);
+      const range = base ? `${base}..${head}` : head;
+      const commits = git(['log', '--format=%H', range, '--', doc], cwd).split('\n').filter(Boolean);
       for (const sha of commits) {
         try {
           hashes.add(docHash(git(['show', `${sha}:${doc}`], cwd)));
@@ -496,8 +524,15 @@ function main(argv = process.argv.slice(2)) {
     }
     // On a PR the branch history holds every revision a reviewer read. After a
     // squash merge it does not, so pushes skip the earlier-revision check.
-    const revisions = process.env.PR_BODY != null ? revisionHashesAt(head, root) : null;
-    const result = evaluate({ files, body, read: readerAt(head, root), readBase: base ? readerAt(base, root) : () => null, policy, revisions });
+    let mergeBase = null;
+    try {
+      mergeBase = base ? git(['merge-base', base, head], root).trim() : null;
+    } catch {
+      mergeBase = base;
+    }
+    // Earlier revisions a reviewer read must be commits of THIS change.
+    const revisions = process.env.PR_BODY != null ? revisionHashesAt(head, root, mergeBase) : null;
+    const result = evaluate({ files, body, read: readerAt(head, root), readBase: mergeBase ? readerAt(mergeBase, root) : () => null, policy, revisions });
     report(result, { summaryFile: process.env.GITHUB_STEP_SUMMARY });
     return result.ok ? 0 : 1;
   }
@@ -507,6 +542,7 @@ function main(argv = process.argv.slice(2)) {
 
 module.exports = {
   splitStamp,
+  verifyVendor,
   areasFor,
   docCovers,
   docHash,

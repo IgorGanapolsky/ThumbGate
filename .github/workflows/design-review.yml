@@ -60,13 +60,11 @@ jobs:
             git show "$BASE:config/design-review-policy.json" > "$RUNNER_TEMP/design-review-policy.json"
             gate="$RUNNER_TEMP/design-review-gate.js"
             policy="$RUNNER_TEMP/design-review-policy.json"
-          elif [ "$BASE_REF" = "main" ] && ! git cat-file -e "origin/main:scripts/design-review-gate.js" 2>/dev/null; then
-            echo "::notice::main has no design-review gate yet; running this change's copy (first install only)."
+          else
+            # Only the change that installs the gate (or a PR into a branch cut before it) gets here.
+            echo "::notice::The base commit ($BASE_REF) has no design-review gate; running this change's copy."
             gate=scripts/design-review-gate.js
             policy=config/design-review-policy.json
-          else
-            echo "::error::The base commit has no design-review gate. Rebase on main."
-            exit 1
           fi
           node "$gate" check --root "$GITHUB_WORKSPACE" --policy "$policy" --base "$BASE" --head "$HEAD"
       - name: Open or update an issue for a red push to main

@@ -75,7 +75,11 @@
       "adapters/**/*-gate.js",
       "scripts/ship-policy.js",
       "config/ship-policy.json",
-      ".github/workflows/ship-gate.yml"
+      ".github/workflows/ship-gate.yml",
+      ".github/workflows/agent-automerge.yml",
+      ".github/workflows/dependabot-automerge.yml",
+      ".github/workflows/merge-branch.yml",
+      ".github/workflows/contributor-pr-dispatch.yml"
     ],
     "release": [
       "scripts/sync-version.js",
@@ -91,7 +95,12 @@
       "scripts/deploy-policy.js",
       "scripts/deploy-gcp.sh",
       ".github/workflows/deploy-verify.yml",
-      ".github/workflows/npm-published-versions.yml"
+      ".github/workflows/npm-published-versions.yml",
+      "scripts/.npmignore",
+      "scripts/publish-decision.js",
+      "scripts/verify-npm-githead.js",
+      "scripts/check-npm-published-versions.js",
+      "scripts/npm-oidc-cli-floor.js"
     ],
     "billing": [
       "scripts/*stripe*",
@@ -123,5 +132,25 @@
   "excludePaths": [
     "tests/**",
     "**/*.md"
-  ]
+  ],
+  "zeroThreshold": {
+    "$comment": "Any edit to these, however small, needs a reviewed design: they decide what the gates and reviews mean.",
+    "paths": [
+      "vendor/elephant-goldfish-model/**",
+      ".claude/agents/egm-*.md",
+      ".claude/commands/egm-*.md",
+      ".claude/commands/design-review.md",
+      ".claude/skills/design-review/**",
+      ".cursor/agents/egm-*.md",
+      ".cursor/commands/egm-*.md",
+      ".cursor/commands/design-review.md",
+      ".cursor/rules/egm.mdc",
+      "scripts/design-review-gate.js",
+      "config/design-review-policy.json",
+      ".github/workflows/design-review.yml",
+      "scripts/ship-policy.js",
+      "config/ship-policy.json",
+      ".github/workflows/ship-gate.yml"
+    ]
+  }
 }

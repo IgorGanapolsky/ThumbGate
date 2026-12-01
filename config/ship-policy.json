@@ -47,6 +47,11 @@
     ".claude/skills/**",
     ".claude/rules/**",
     ".claude/commands/**",
+    ".claude/agents/**",
+    ".cursor/**",
+    "vendor/elephant-goldfish-model/**",
+    "config/design-review-policy.json",
+    "scripts/design-review-gate.js",
     "CLAUDE.md",
     "AGENTS.md",
     "REVIEW.md",
@@ -188,7 +193,8 @@
     "tests/test-suite-parity.test.js",
     "tests/never-bypass-branch-protection.test.js",
     "tests/sync-repository-rulesets.test.js",
-    "tests/ship-policy.test.js"
+    "tests/ship-policy.test.js",
+    "tests/design-review-gate.test.js"
   ],
   "maxSelectedTests": 60,
   "optionalChecks": [
@@ -209,6 +215,9 @@
   "expectedChecks": [
     "design-review"
   ],
+  "expectedCheckWorkflows": {
+    "design-review": "Design review"
+  },
   "checkWaitMinutes": 12,
   "scanExcludePaths": [
     "**/*.md",
