@@ -3766,6 +3766,16 @@ function hookAutoCapture() {
     timestamp: promptEnvelope.timestamp,
     source: 'claude-user-prompt',
   });
+  // The turn this thumb rates: the person's last request and the agent's reply to it, from the transcript.
+  // null when there is no transcript (another agent): then the capture works as before.
+  const thumbsUpPattern = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+  let transcriptPath = null;
+  let rated = null;
+  try {
+    transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH
+      || thumbsUpPattern.findTranscript({ sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID, projectDir: promptEnvelope.projectDir || CWD });
+    rated = thumbsUpPattern.ratedTurn(transcriptPath, { signal });
+  } catch { /* no transcript: the thumb is still logged */ }
   // A thumbs-down is about the shell command the agent just ran. Attach it so repeated thumbs-downs on one command
   // can become a gate (without it the entry names no action and auto-promotion has nothing to match).
   let failedCommand;
@@ -3782,6 +3792,8 @@ function hookAutoCapture() {
         sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
       }) || undefined;
     } catch { /* no recent command is fine */ }
+    // Only a command from the rated turn: a 👎 on a reply is not about a shell command from an older turn.
+    if (failedCommand && rated && !thumbsUpPattern.commandInTurn(rated, failedCommand)) failedCommand = undefined;
   }
   // A bare 👍 names nothing: take what was approved from the transcript (the last request and the answer to it),
   // so the thumbs-up saves a reusable pattern instead of "Reusable memory: not created". The transcript path is read
@@ -3791,8 +3803,7 @@ function hookAutoCapture() {
   const { assessFeedbackActionability } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
   if (signal === 'up' && (genericFeedback || !assessFeedbackActionability({ signal: 'positive', context: prompt, whatWorked: prompt }).promotable)) {
     try {
-      const transcriptPath = JSON.parse(rawStdin || '{}').transcript_path || process.env.CLAUDE_TRANSCRIPT_PATH;
-      approved = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern')).patternFromTranscript(transcriptPath);
+      approved = thumbsUpPattern.patternFromTranscript(transcriptPath);
     } catch { /* no transcript: the thumbs-up is still logged */ }
   }
   const result = processInlineFeedback({
@@ -3803,6 +3814,7 @@ function hookAutoCapture() {
     whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
     failedCommand,
     sourceEvent,
+    ratedTurn: rated ? { request: rated.request, reply: rated.reply } : undefined,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({

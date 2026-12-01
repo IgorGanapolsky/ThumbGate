@@ -2,7 +2,7 @@
 
 Doctor: `npx thumbgate intent-governed-execution --intent="…" --json`
 
-Steals the **process shape** from [CyberStrikeAI](https://github.com/Ed1s0nZ/CyberStrikeAI) (surfaced by [@tom_doerr](https://x.com/tom_doerr/status/2094509419929174170)): natural-language intent becomes **governed execution**, human oversight gates high risk, and evidence returns to operational memory.
+Steals the **process shape** from CyberStrikeAI (surfaced by [@tom_doerr](https://x.com/tom_doerr/status/2094509419929174170)): natural-language intent becomes **governed execution**, human oversight gates high risk, and evidence returns to operational memory.
 
 This is compare-not-clone. It does **not** install CyberStrikeAI, CloudWeGo Eino, WebShell, C2, or pentest recipe packs. Not affiliated.
 

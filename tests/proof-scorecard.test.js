@@ -49,6 +49,18 @@ test('bar 1: a later call ThumbGate did not stop is a repeat; a stopped one is a
   assert.equal(r.preventedAttempts, 1);
   assert.equal(r.repeatPct, 50);
   assert.deepEqual(r.repeats.map((x) => x.id).sort(), ['fb_force', 'fb_tag']);
+  // Against the no-ThumbGate baseline (EMNLP 2026 self-modeling paper, Sec. 2.2): reset was tried again too.
+  assert.deepEqual([r.attempted, r.baselinePct, r.preventionSkill], [3, 75, 0.33]);
+});
+
+test('bar 1: a low repeat rate with no attempt is not read as prevention', () => {
+  const downs = [down('fb_pub', 10, { lastAction: { command: 'npm publish --access public' } })];
+  const r = sc.computeRepeatRate({ downs, calls: [], now: NOW });
+  assert.deepEqual([r.repeatPct, r.attempted, r.baselinePct, r.preventionSkill], [0, 0, 0, null]);
+  assert.match(sc.judge('repeatRate', r).reading, /no lesson was tried again/);
+  const stopped = sc.computeRepeatRate({ downs, calls: [{ at: NOW - 5 * DAY, command: 'npm publish --access public', denied: true }], now: NOW });
+  assert.deepEqual([stopped.repeatPct, stopped.baselinePct, stopped.preventionSkill], [0, 100, 1]);
+  assert.match(sc.judge('repeatRate', stopped).reading, /without the stops 100% would have come back/);
 });
 
 test('bar 1: an audit row the gate allowed counts as a repeat, a deny does not', () => {
