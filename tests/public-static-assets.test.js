@@ -1,3 +1,4 @@
+const { isNoindexPath } = require('../scripts/seo-index-policy');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -479,15 +480,14 @@ test('HEAD /codex-enterprise responds 200 with html content-type (no body)', asy
   assert.match(res.headers.get('content-type') || '', /text\/html/);
 });
 
-test('GET /sitemap.xml includes /codex-enterprise at priority 0.85', async () => {
+test('GET /sitemap.xml leaves out the pruned /codex-enterprise', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
-  assert.match(xml, /<loc>[^<]*\/codex-enterprise<\/loc>/, 'sitemap must list /codex-enterprise');
+  assert.doesNotMatch(xml, /<loc>[^<]*\/codex-enterprise<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   // The new entry uses priority 0.85 — guards against accidental priority drift.
   const entry = xml.match(/<url>\s*<loc>[^<]*\/codex-enterprise<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'codex-enterprise <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('GET /sitemap.xml includes /chatgpt-app at priority 0.85', async () => {
@@ -500,9 +500,9 @@ test('GET /sitemap.xml includes /chatgpt-app at priority 0.85', async () => {
   assert.match(entry[0], /<priority>0\.85<\/priority>/);
 });
 
-test('the AI FinOps learn page is served, listed in the sitemap, and claims no budget enforcement', async () => {
+test('the AI FinOps learn page is served, kept out of the sitemap, and claims no budget enforcement', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/ai-finops-agent-spend-guardrails<\/loc>/, 'sitemap must list the AI FinOps learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/ai-finops-agent-spend-guardrails<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/ai-finops-agent-spend-guardrails`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -510,9 +510,9 @@ test('the AI FinOps learn page is served, listed in the sitemap, and claims no b
   assert.match(html, /does not cap tokens or dollars/i, 'the page says plainly what the gates do not do');
 });
 
-test('the review-then-post learn page is served, listed, and names only the shipped send gate', async () => {
+test('the review-then-post learn page is served, kept out of the sitemap, and names only the shipped send gate', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/review-then-post-agent-outbound-gate<\/loc>/, 'sitemap must list the review-then-post learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/review-then-post-agent-outbound-gate<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/review-then-post-agent-outbound-gate`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -522,9 +522,9 @@ test('the review-then-post learn page is served, listed, and names only the ship
   assert.match(html, /not affiliated with or endorsed by HeyCatch/);
 });
 
-test('the Claude Ship rules learn page is served, listed, and describes only shipped gates', async () => {
+test('the Claude Ship rules learn page is served, kept out of the sitemap, and describes only shipped gates', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/claude-ship-agent-pr-rules<\/loc>/, 'sitemap must list the Claude Ship rules learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/claude-ship-agent-pr-rules<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/claude-ship-agent-pr-rules`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -534,9 +534,9 @@ test('the Claude Ship rules learn page is served, listed, and describes only shi
   assert.match(html, /not affiliated with or endorsed by Anthropic/);
 });
 
-test('the Claude desktop apps learn page is served, listed, and says the app does not enforce', async () => {
+test('the Claude desktop apps learn page is served, kept out of the sitemap, and says the app does not enforce', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/claude-artifact-desktop-apps<\/loc>/, 'sitemap must list the Claude desktop apps learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/claude-artifact-desktop-apps<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/claude-artifact-desktop-apps`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -546,9 +546,9 @@ test('the Claude desktop apps learn page is served, listed, and says the app doe
   assert.match(html, /not affiliated with or endorsed by Anthropic/);
 });
 
-test('the Mellum reasoning-mode learn page is served, listed, cites sources, and names the real env var', async () => {
+test('the Mellum reasoning-mode learn page is served, kept out of the sitemap, cites sources, and names the real env var', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/mellum-instruct-no-thinking-routing<\/loc>/, 'sitemap must list the Mellum learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/mellum-instruct-no-thinking-routing<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/mellum-instruct-no-thinking-routing`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -558,9 +558,9 @@ test('the Mellum reasoning-mode learn page is served, listed, cites sources, and
   assert.match(html, /not affiliated with or endorsed by JetBrains/);
 });
 
-test('the streamed lesson retrieval learn page is served, listed, cites sources, and names the real env var', async () => {
+test('the streamed lesson retrieval learn page is served, kept out of the sitemap, cites sources, and names the real env var', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/long-context-streamed-lesson-retrieval<\/loc>/, 'sitemap must list the streamed retrieval learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/long-context-streamed-lesson-retrieval<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/long-context-streamed-lesson-retrieval`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -570,9 +570,9 @@ test('the streamed lesson retrieval learn page is served, listed, cites sources,
   assert.match(html, /not affiliated with or endorsed by Google/);
 });
 
-test('the Siren sandbox-escape learn page is served, in the sitemap, cites the primary source, and names only real gates', async () => {
+test('the Siren sandbox-escape learn page is served, kept out of the sitemap, cites the primary source, and names only real gates', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/siren-agent-sandbox-escape-gates<\/loc>/, 'sitemap must list the Siren learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/siren-agent-sandbox-escape-gates<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/siren-agent-sandbox-escape-gates`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -585,9 +585,9 @@ test('the Siren sandbox-escape learn page is served, in the sitemap, cites the p
   for (const id of named) assert.ok(gateIds.includes(id), `page names ${id}, which must be a real default gate`);
 });
 
-test('the trigger-audit learn page is served, in the sitemap, cites arXiv 2611.26450, and names a real CLI command', async () => {
+test('the trigger-audit learn page is served, kept out of the sitemap, cites arXiv 2611.26450, and names a real CLI command', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/trigger-audit-learned-rules<\/loc>/, 'sitemap must list the trigger-audit learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/trigger-audit-learned-rules<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/trigger-audit-learned-rules`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -599,9 +599,9 @@ test('the trigger-audit learn page is served, in the sitemap, cites arXiv 2611.2
   assert.ok(findCommand('gate-audit'), 'gate-audit must be a real CLI command');
 });
 
-test('the Shirudo learn page is served, in the sitemap, cites OpenAI, and claims only shipped protection', async () => {
+test('the Shirudo learn page is served, kept out of the sitemap, cites OpenAI, and claims only shipped protection', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/openai-shirudo-shields-for-agent-actions<\/loc>/, 'sitemap must list the Shirudo learn page');
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/openai-shirudo-shields-for-agent-actions<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/openai-shirudo-shields-for-agent-actions`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -613,9 +613,9 @@ test('the Shirudo learn page is served, in the sitemap, cites OpenAI, and claims
   assert.ok(gateIds.includes('self-protect-config'), 'the page names a real default gate');
 });
 
-test('the post-quantum receipts learn page is served, in the sitemap, cites Fortinet and NIST, and names real commands', async () => {
+test('the post-quantum receipts learn page is served, kept out of the sitemap, cites Fortinet and NIST, and names real commands', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.match(sitemap, /<loc>[^<]*\/learn\/post-quantum-signed-agent-receipts<\/loc>/);
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/post-quantum-signed-agent-receipts<\/loc>/, 'pruned from search in config/seo-index-policy.json');
   const res = await fetch(`${origin}/learn/post-quantum-signed-agent-receipts`);
   assert.equal(res.status, 200);
   const html = await res.text();
@@ -652,13 +652,12 @@ test('HEAD /agents-cost-savings responds 200 with html content-type', async () =
   assert.match(res.headers.get('content-type') || '', /text\/html/);
 });
 
-test('GET /sitemap.xml includes /agents-cost-savings at priority 0.85', async () => {
+test('GET /sitemap.xml leaves out the pruned /agents-cost-savings', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/agents-cost-savings<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'agents-cost-savings <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('GET /ai-malpractice-prevention serves the legal-vertical landing HTML', async () => {
@@ -691,28 +690,24 @@ test('HEAD /ai-malpractice-prevention responds 200 with html content-type', asyn
   assert.match(res.headers.get('content-type') || '', /text\/html/);
 });
 
-test('GET /sitemap.xml includes /ai-malpractice-prevention at priority 0.9', async () => {
+test('GET /sitemap.xml leaves out the pruned /ai-malpractice-prevention', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/ai-malpractice-prevention<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'ai-malpractice-prevention <url> block must exist');
-  // Priority 0.9 (higher than 0.85 sibling pages) — this is our highest-value
-  // single landing surface because the legal-vertical TAM is large and the
-  // pages where the FAQ engages partners directly are gold for SEO.
-  assert.match(entry[0], /<priority>0\.9<\/priority>/);
+  // Pruned 2026-12-01: the buyer is the individual developer, not legal teams (config/seo-index-policy.json).
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
-test('GET /sitemap.xml includes background-agent control layer at priority 0.85', async () => {
+test('GET /sitemap.xml leaves out the pruned background-agent control layer', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/learn\/background-agent-control-layer<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'background-agent-control-layer <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
-test('GET /sitemap.xml includes enterprise and deterministic workflow learning pages', async () => {
+test('GET /sitemap.xml leaves out the pruned enterprise and deterministic workflow learning pages', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
@@ -721,8 +716,7 @@ test('GET /sitemap.xml includes enterprise and deterministic workflow learning p
     'deterministic-agent-workflows',
   ]) {
     const entry = xml.match(new RegExp(`<url>\\s*<loc>[^<]*/learn/${slug}</loc>[\\s\\S]*?</url>`));
-    assert.ok(entry, `${slug} <url> block must exist`);
-    assert.match(entry[0], /<priority>0\.85<\/priority>/);
+    assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
   }
 });
 
@@ -773,13 +767,12 @@ test('GET /compare/bumblebee serves the hand-written comparison page', async () 
   assert.match(html, /Output format/);
 });
 
-test('GET /sitemap.xml includes the bumblebee comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned bumblebee comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/bumblebee<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/bumblebee <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('GET /compare/anthropic-containment serves the hand-written comparison page', async () => {
@@ -800,13 +793,12 @@ test('GET /compare/anthropic-containment serves the hand-written comparison page
   assert.match(html, /software you build yourself is often the weakest/);
 });
 
-test('GET /sitemap.xml includes the anthropic-containment comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned anthropic-containment comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/anthropic-containment<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/anthropic-containment <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('comparison pages cross-link so crawlers can discover the full set', async () => {
@@ -840,13 +832,12 @@ test('GET /compare/oak-and-sparrow-gatekeeper serves the hand-written comparison
   assert.match(html, /deterministic enforcement/);
 });
 
-test('GET /sitemap.xml includes the oak-and-sparrow-gatekeeper comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned oak-and-sparrow-gatekeeper comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/oak-and-sparrow-gatekeeper<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/oak-and-sparrow-gatekeeper <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('comparison pages link back to oak-and-sparrow-gatekeeper for discovery', async () => {
@@ -881,13 +872,12 @@ test('GET /learn/ac-dc-runtime-enforcement serves the hand-written learn page', 
   assert.match(html, /PreToolUse/);
 });
 
-test('GET /sitemap.xml includes /learn/ac-dc-runtime-enforcement at priority 0.85', async () => {
+test('GET /sitemap.xml leaves out the pruned /learn/ac-dc-runtime-enforcement', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/learn\/ac-dc-runtime-enforcement<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'ac-dc-runtime-enforcement <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('background-agent-control-layer links to ac-dc-runtime-enforcement for discovery', async () => {
@@ -915,13 +905,12 @@ test('GET /compare/arcjet serves the hand-written comparison page', async () => 
   assert.match(html, /outbound/);
 });
 
-test('GET /sitemap.xml includes the arcjet comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned arcjet comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/arcjet<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/arcjet <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('comparison pages link back to arcjet for discovery', async () => {
@@ -973,7 +962,7 @@ test('GET /sitemap.xml includes /learn/feedback-loop-vs-decision-layer at priori
   assert.match(entry[0], /<priority>0\.9<\/priority>/);
 });
 
-test('GET /guides/hermes-agent-guardrails serves the Hermes positioning guide and lists it in sitemap', async () => {
+test('GET /guides/hermes-agent-guardrails serves the Hermes positioning guide and keeps it out of the sitemap', async () => {
   const [guideRes, sitemapRes] = await Promise.all([
     fetch(`${origin}/guides/hermes-agent-guardrails`),
     fetch(`${origin}/sitemap.xml`),
@@ -989,10 +978,10 @@ test('GET /guides/hermes-agent-guardrails serves the Hermes positioning guide an
 
   assert.equal(sitemapRes.status, 200);
   const sitemap = await sitemapRes.text();
-  assert.match(sitemap, /<loc>[^<]*\/guides\/hermes-agent-guardrails<\/loc>/);
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/guides\/hermes-agent-guardrails<\/loc>/, 'pruned from search in config/seo-index-policy.json');
 });
 
-test('GET /guides/agent-context-governance serves context governance guide and lists it in sitemap', async () => {
+test('GET /guides/agent-context-governance serves context governance guide and keeps it out of the sitemap', async () => {
   const [guideRes, sitemapRes] = await Promise.all([
     fetch(`${origin}/guides/agent-context-governance`),
     fetch(`${origin}/sitemap.xml`),
@@ -1011,7 +1000,7 @@ test('GET /guides/agent-context-governance serves context governance guide and l
 
   assert.equal(sitemapRes.status, 200);
   const sitemap = await sitemapRes.text();
-  assert.match(sitemap, /<loc>[^<]*\/guides\/agent-context-governance<\/loc>/);
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/guides\/agent-context-governance<\/loc>/, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('background-agent-control-layer links to feedback-loop-vs-decision-layer for discovery', async () => {
@@ -1037,13 +1026,12 @@ test('GET /compare/anthropic-claude-for-legal serves the hand-written comparison
   assert.match(html, /Rule promotion/);
 });
 
-test('GET /sitemap.xml includes the anthropic-claude-for-legal comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned anthropic-claude-for-legal comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/anthropic-claude-for-legal<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/anthropic-claude-for-legal <url> block must exist');
-  assert.match(entry[0], /<priority>0\.9<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('comparison pages link back to anthropic-claude-for-legal for discovery', async () => {
@@ -1124,7 +1112,7 @@ test('GET /sitemap.xml lists every public/compare/*.html page', async () => {
   assert.equal(res.status, 200);
   const xml = await res.text();
 
-  const missing = comparePages.filter(
+  const missing = comparePages.filter((p) => !isNoindexPath(p)).filter(
     (p) => !new RegExp(`<loc>[^<]*${p.replace(/[/-]/g, (c) => `\\${c}`)}</loc>`).test(xml),
   );
   assert.deepEqual(missing, [], `comparison pages missing from sitemap: ${missing.join(', ')}`);
@@ -1144,7 +1132,7 @@ test('GET /sitemap.xml lists every public/guides/*.html page', async () => {
   assert.equal(res.status, 200);
   const xml = await res.text();
 
-  const missing = guidePages.filter(
+  const missing = guidePages.filter((p) => !isNoindexPath(p)).filter(
     (p) => !new RegExp(`<loc>[^<]*${p.replace(/[/-]/g, (c) => `\\${c}`)}</loc>`).test(xml),
   );
   assert.deepEqual(missing, [], `guide pages missing from sitemap: ${missing.join(', ')}`);
@@ -1167,7 +1155,7 @@ test('GET /compare hub links to every public/compare/*.html page', async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
 
-  const missing = comparePages.filter(
+  const missing = comparePages.filter((p) => !isNoindexPath(p)).filter(
     (p) => !new RegExp(`href="${p.replace(/[/-]/g, (c) => `\\${c}`)}"`).test(html),
   );
   assert.deepEqual(missing, [], `comparison pages missing from the /compare hub: ${missing.join(', ')}`);
@@ -1198,13 +1186,12 @@ test('GET /compare/cloudflare-writeguard serves the hand-written comparison page
   assert.match(html, /href="\/compare\/oak-and-sparrow-gatekeeper"/);
 });
 
-test('GET /sitemap.xml includes the cloudflare-writeguard comparison page', async () => {
+test('GET /sitemap.xml leaves out the pruned cloudflare-writeguard comparison page', async () => {
   const res = await fetch(`${origin}/sitemap.xml`);
   assert.equal(res.status, 200);
   const xml = await res.text();
   const entry = xml.match(/<url>\s*<loc>[^<]*\/compare\/cloudflare-writeguard<\/loc>[\s\S]*?<\/url>/);
-  assert.ok(entry, 'compare/cloudflare-writeguard <url> block must exist');
-  assert.match(entry[0], /<priority>0\.85<\/priority>/);
+  assert.equal(entry, null, 'pruned from search in config/seo-index-policy.json');
 });
 
 test('every URL in /sitemap.xml resolves locally (no 404s handed to crawlers)', async () => {
