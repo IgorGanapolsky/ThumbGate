@@ -12,6 +12,9 @@ let cachedSonarInstalled;
 
 const SECRET_PATTERNS = [
   { id: 'anthropic_api_key', label: 'Anthropic API key', regex: /\bsk-ant-[a-z0-9_-]{20,}\b/gi },
+  // Current OpenAI keys (`sk-proj-`, `sk-svcacct-`, `sk-admin-`) hold `-` and `_`, so the legacy
+  // alphanumeric-only pattern below never matches them. Keep this one first for the precise label.
+  { id: 'openai_project_key', label: 'OpenAI project key', regex: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])/g },
   { id: 'openai_api_key', label: 'OpenAI API key', regex: /\bsk-[A-Za-z0-9]{24,}\b/g },
   { id: 'github_pat', label: 'GitHub personal access token', regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g },
   { id: 'github_fine_grained_pat', label: 'GitHub fine-grained token', regex: /\bgithub_pat_(?=[A-Za-z_]*\d)[A-Za-z0-9_]{20,}\b/g }, // a real one always holds digits; `github_pat_for_your_app` placeholders do not,

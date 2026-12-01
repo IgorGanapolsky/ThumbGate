@@ -59,7 +59,7 @@ const SECRET_REDACTION_PATTERNS = [
 
   // Anthropic / OpenAI. Run before the legacy `sk-` pattern so the precise label wins.
   { id: 'anthropic_api_key', label: 'Anthropic API key', regex: /\bsk-ant-[A-Za-z0-9_-]{16,}/g },
-  { id: 'openai_project_key', label: 'OpenAI project key', regex: /\bsk-proj-[A-Za-z0-9_-]{16,}/g },
+  { id: 'openai_project_key', label: 'OpenAI project key', regex: /\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{16,}/g },
   { id: 'openai_api_key', label: 'OpenAI API key', regex: /\bsk-[A-Za-z0-9]{20,}/g },
 
   // GitHub tokens.
