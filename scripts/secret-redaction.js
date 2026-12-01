@@ -82,6 +82,14 @@ const SECRET_REDACTION_PATTERNS = [
     regex: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9._-]{8,}\.[A-Za-z0-9._-]{8,}/g,
   },
 
+  // An explicit Authorization header: whatever follows the scheme is a credential, digits or not.
+  {
+    id: 'bearer_token',
+    label: 'Bearer token',
+    regex: /\b(Authorization\s*:\s*(?:Bearer|Token|Basic))\s+[a-z0-9._~+/=-]{8,}/gi,
+    replace: (_m, header) => `${header} ${REDACTED('bearer_token')}`,
+  },
+
   // `Authorization: Bearer <token>` style. Keep the scheme word, redact the credential.
   {
     id: 'bearer_token',

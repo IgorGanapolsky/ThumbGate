@@ -98,3 +98,29 @@ test('prose is not redacted as a secret; real tokens still are', () => {
   assert.equal(scanText('# GH_PAT=github_pat_for_your_fine_grained_token_here').detected, false);
   assert.equal(scanText(pat).detected, true);
 });
+
+test('review fix: an explicit Authorization header is redacted even without digits', () => {
+  for (const header of [`Authorization: Bearer ${'a'.repeat(24)}`, `authorization: token ${'b'.repeat(20)}`, `-H "Authorization: Basic ${'c'.repeat(12)}"`]) {
+    const out = redactSecrets(header);
+    assert.ok(out.includes('[REDACTED:bearer_token]'), out);
+  }
+});
+
+test('review fix: a warn-only check listed first cannot hide a later block in strict mode', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'mask-'));
+  const primary = path.join(dir, 'primary.json');
+  const harness = path.join(dir, 'harness.json');
+  fs.writeFileSync(primary, JSON.stringify({ version: 1, gates: [{ id: 'note-deploy', toolNames: ['Bash'], pattern: 'ship-it-now', action: 'warn', message: 'heads up' }] }));
+  fs.writeFileSync(harness, JSON.stringify({ version: 1, gates: [{ id: 'harness-no-ship', toolNames: ['Bash'], pattern: 'ship-it-now', action: 'block', message: 'harness says no' }] }));
+  const prev = { strict: process.env.THUMBGATE_STRICT_ENFORCEMENT, harness: process.env.THUMBGATE_HARNESS_CONFIG };
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  process.env.THUMBGATE_HARNESS_CONFIG = harness;
+  try {
+    const result = engine.evaluateGates('Bash', { command: 'ship-it-now' }, primary);
+    assert.equal(result && result.decision, 'deny', JSON.stringify(result));
+    assert.equal(result.gate, 'harness-no-ship');
+  } finally {
+    if (prev.strict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT; else process.env.THUMBGATE_STRICT_ENFORCEMENT = prev.strict;
+    if (prev.harness === undefined) delete process.env.THUMBGATE_HARNESS_CONFIG; else process.env.THUMBGATE_HARNESS_CONFIG = prev.harness;
+  }
+});

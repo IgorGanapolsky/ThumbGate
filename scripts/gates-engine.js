@@ -4644,6 +4644,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   const skipMetrics = METRIC_SKIP_TOOLS.includes(toolName);
 
   const sharedAffectedAsync = extractAffectedFiles(toolName, toolInput);
+  let pendingWarn = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffectedAsync, governanceState, constraints });
@@ -4657,6 +4658,11 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
 
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
+    // After a warning, a later gate decides only when its result is stronger than that warning: a block that stays a
+    // block (strict mode, a hard block, a gate earned by thumbs-downs) or an approval. A block the warn-by-default
+    // posture would turn into a warning anyway leaves the first warning in place.
+    if (pendingWarn && !(gate.action === 'approve'
+      || (gate.action === 'block' && (isStrictEnforcement() || gate.hardDeny === true || isDefaultHardBlock({ decision: 'deny', gate: gate.id }))))) continue;
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
       recordWarnOnlyFire(gate.id);
       recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
@@ -4777,13 +4783,18 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     }
 
     if (gate.action === 'warn') {
+      if (pendingWarn) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
-      return result;
+      // A warning does not end the list: a later gate that blocks or asks for approval on the same call still
+      // decides it, so a warn-only check listed earlier can never hide a stronger one.
+      pendingWarn = result;
+      continue;
     }
   }
+  if (pendingWarn) return pendingWarn;
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
   const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
@@ -4998,6 +5009,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
   }
   const sharedAffected = extractAffectedFiles(toolName, toolInput);
+  let pendingWarn = null;
   for (const listedGate of config.gates) {
     if (!gateAppliesToProject(listedGate, execution.projectKey)) continue;
     const matchDetails = matchGate(listedGate, toolName, toolInput, { ...execution, affected: sharedAffected, governanceState, constraints });
@@ -5011,6 +5023,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
 
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
+    // After a warning, a later gate decides only when its result is stronger than that warning: a block that stays a
+    // block (strict mode, a hard block, a gate earned by thumbs-downs) or an approval. A block the warn-by-default
+    // posture would turn into a warning anyway leaves the first warning in place.
+    if (pendingWarn && !(gate.action === 'approve'
+      || (gate.action === 'block' && (isStrictEnforcement() || gate.hardDeny === true || isDefaultHardBlock({ decision: 'deny', gate: gate.id }))))) continue;
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
       recordWarnOnlyFire(gate.id);
       recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message: `owner override active for ${gate.id}`, severity: gate.severity, source: 'admin-override' });
@@ -5107,13 +5124,18 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     if (gate.action === 'warn') {
+      if (pendingWarn) continue;
       recordStat(gate.id, 'warn', gate, { ...execution, toolName, toolInput });
       const result = { decision: 'warn', gate: gate.id, message, severity: gate.severity, reasoning };
       const auditRecord = recordAuditEvent({ ...execution, toolName, toolInput, decision: 'warn', gateId: gate.id, message, severity: gate.severity, source: 'gates-engine' });
       auditToFeedback(auditRecord, execution);
-      return result;
+      // A warning does not end the list: a later gate that blocks or asks for approval on the same call still
+      // decides it, so a warn-only check listed earlier can never hide a stronger one.
+      pendingWarn = result;
+      continue;
     }
   }
+  if (pendingWarn) return pendingWarn;
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
