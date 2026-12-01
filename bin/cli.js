@@ -749,10 +749,36 @@ const SUPPORTED_AGENTS = {
   cline: { hookAgent: false, setup: () => setupCline() },
   amp: { hookAgent: false, setup: () => setupAmp() },
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
+  pax: { hookAgent: false, setup: () => setupPax() },
 };
 
 function setupCursor() {
   return mergeMcpJson(path.join(CWD, '.cursor', 'mcp.json'), 'Cursor', 'project');
+}
+
+// Pydantic AI Pax: a `before_tool` command in the project's .clai/settings.json hooks table (exit 2 blocks).
+// Pax keeps project hooks off until `/plugins enable project_hooks`, and turns them off again whenever the table changes.
+function setupPax() {
+  const settingsPath = path.join(CWD, '.clai', 'settings.json');
+  let settings = {};
+  if (fs.existsSync(settingsPath)) {
+    try { settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')) || {}; } catch (err) {
+      console.error(`  Pax: ${path.relative(CWD, settingsPath)} is not valid JSON (${err.message}); left unchanged`);
+      process.exitCode = 1;
+      return false;
+    }
+  }
+  settings.hooks = settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {};
+  const before = Array.isArray(settings.hooks.before_tool) ? settings.hooks.before_tool : [];
+  const wired = before.some((h) => /pax-gate|pax-hook-gate/.test(JSON.stringify(h && h.command)));
+  if (wired) return false;
+  const entry = canonicalCodexCliEntry(['pax-gate']);
+  settings.hooks.before_tool = [...before, { command: [entry.command, ...entry.args], timeout: 30 }];
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+  console.log(`  Pax: added ThumbGate before_tool hook to ${path.relative(CWD, settingsPath)}`);
+  console.log('       In Pax run: /plugins enable project_hooks');
+  return true;
 }
 
 function setupForge() {
@@ -1135,6 +1161,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     },
     { agent: 'amp', name: 'Amp', detect: [() => whichExists('amp'), () => fs.existsSync(path.join(HOME, '.amp'))], setup: setupAmp },
     { agent: 'cursor', name: 'Cursor', detect: [() => fs.existsSync(path.join(HOME, '.cursor', 'mcp.json')), () => fs.existsSync(path.join(CWD, '.cursor'))], setup: setupCursor },
+    { agent: 'pax', name: 'Pydantic AI Pax', detect: [() => whichExists('pax'), () => whichExists('clai'), () => fs.existsSync(path.join(CWD, '.clai')), () => fs.existsSync(path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'pydantic-ai-pax'))], setup: setupPax },
     { agent: 'forge', name: 'ForgeCode', detect: [() => whichExists('forge'), () => fs.existsSync(path.join(CWD, 'forge.yaml'))], setup: setupForge },
     { agent: 'cline', name: 'Cline', detect: [
       () => fs.existsSync(path.join(CWD, '.clinerules')),
@@ -4250,6 +4277,7 @@ function help() {
   // Internal / hook commands (called by agent runtime, not operator-facing schema).
   console.log('Internal hooks (called by agent runtime):');
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
+  console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
   console.log('  statusline-render     Render ThumbGate Claude status line');
@@ -4765,6 +4793,14 @@ switch (COMMAND) {
       const reason = `ThumbGate could not check this command (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
       process.stdout.write(JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason }) + '\n');
       process.exit(2);
+    });
+    break;
+  }
+  case 'pax-gate': {
+    // Pydantic AI Pax before_tool adapter: reads Pax's {event, tool_name, args, cwd} JSON; exit 2 blocks, stderr goes to the model.
+    require('../scripts/pax-hook-gate').runPaxGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
     });
     break;
   }
