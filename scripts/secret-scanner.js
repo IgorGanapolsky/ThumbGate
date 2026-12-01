@@ -356,12 +356,14 @@ function heuristicScanText(text, source = 'text') {
 
 // Committed env templates (.env.example and friends) hold placeholders. They are exempt only for a local read
 // (classifySecretPath(path, { allowTemplateEnv: true })), never for an upload, pipe or transfer, and never
-// when the template is a symlink (it could point at the real .env).
+// when the template is a symlink or hard link (it could be the real .env under another name).
 const TEMPLATE_ENV_FILE_RE = /(^|\/)\.env\.(?:example|sample|template|dist|defaults|tpl)$/i;
 function isPlainTemplateEnvFile(filePath) {
   if (!TEMPLATE_ENV_FILE_RE.test(filePath)) return false;
   try {
-    return !fs.lstatSync(filePath).isSymbolicLink();
+    // Not a symlink and not a hard link (nlink 1): either could make the template another name for the real .env.
+    const stat = fs.lstatSync(filePath);
+    return !stat.isSymbolicLink() && stat.nlink === 1;
   } catch {
     return true; // a missing template has nothing to read
   }

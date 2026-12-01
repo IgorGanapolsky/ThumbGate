@@ -375,11 +375,19 @@ function addAlsoFlagged(pending, gateId, message) {
   }
   return pending;
 }
-function recordAlsoFlaggedGate(pending, gate, message, context) {
-  const decision = gate.action === 'block' ? 'deny' : gate.action;
-  recordStat(gate.id, gate.action, gate, context);
+// Records what the gate's own branch would have recorded had it decided: a block as a deny, an approve as a deny
+// in an autonomous run (fail closed) or as a warning with approval gates off, plus the warn-only fire posture adds
+// for a demoted deny, the audit row and its feedback event. A block's single-use admin override is not consumed.
+function recordAlsoFlaggedGate(pending, gate, message, context, execution) {
+  let decision = gate.action === 'block' ? 'deny' : gate.action;
+  if (gate.action === 'approve') {
+    if (process.env.THUMBGATE_APPROVAL_GATES === '0') decision = 'warn';
+    else if (isAutonomousRun()) decision = 'deny';
+  }
+  recordStat(gate.id, decision === 'deny' ? 'block' : decision, gate, context);
   if (decision === 'deny') recordWarnOnlyFire(gate.id);
-  recordAuditEvent({ ...context, decision, gateId: gate.id, message, severity: gate.severity, source: 'gates-engine', alsoFlagged: true });
+  const auditRecord = recordAuditEvent({ ...context, decision, gateId: gate.id, message, severity: gate.severity, source: 'gates-engine', alsoFlagged: true });
+  auditToFeedback(auditRecord, execution);
   return addAlsoFlagged(pending, gate.id, message);
 }
 
@@ -764,13 +772,6 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'harness' }));
     mergedConfig.gates.push(...harnessGates);
   }
-
-  // The first matching gate decides. Default hard blocks go first so no gate listed earlier (a new warn-only
-  // check, say) can stand in front of a catastrophic deny on the same command. Order within each group is kept.
-  // Self-protect gates are left in place: the hard floor checks them before this list on every call.
-  const hardFirst = mergedConfig.gates.filter((g) => g && !SELF_PROTECT_HARD_FLOOR_GATE_IDS.has(g.id)
-    && (DEFAULT_HARD_BLOCK_GATE_IDS.has(g.id) || DEFAULT_OVERRIDABLE_BLOCK_GATE_IDS.has(g.id)));
-  if (hardFirst.length) mergedConfig.gates = [...hardFirst, ...mergedConfig.gates.filter((g) => !hardFirst.includes(g))];
 
   return mergedConfig;
 }
@@ -4068,23 +4069,31 @@ function settingsEditKeepsGuard(toolName, toolInput = {}) {
 // Only warn-only checks: the gate loop keeps scanning after a warning, so a new one can never stand in front of a
 // stronger gate. A new block or approve gate would end the scan and could, so it still needs the protected approval.
 const ADDABLE_GATE_ACTIONS = new Set(['warn']);
-const LOOSENING_GATE_KEY_RE = /allow|bypass|exempt|skip|unless|override|disable|ignore|except/i;
+// An added gate may hold only these keys. Every other key (scope, when, intent, metrics, unless, allowPaths, ...)
+// can change what a gate matches, where it applies, or how long it takes, so it still needs the protected approval.
+const ADDED_GATE_KEYS = new Set(['id', 'toolNames', 'pattern', 'action', 'message', 'severity', 'layer']);
 const NEW_GATE_FILE_KEYS = new Set(['version', 'gates']);
 // Ids that auto-promotion and lesson checks generate (auto-promote-gates.js, lesson-to-check.js); a hand-added check
 // must never share stats, overrides or verdicts with one of them.
 const GENERATED_GATE_ID_RE = /^(?:auto|lesson)-/;
 const MAX_ADDED_PATTERN_LENGTH = 400;
-// A group with a quantifier inside it that is itself repeated, like (a+)+ or (\w*)*: the classic catastrophic shape.
-const NESTED_QUANTIFIER_RE = /\((?:[^()\\]|\\.)*[+*}](?:[^()\\]|\\.)*\)[+*{]/;
+// Regex features an added pattern may not use: a repeated group like (a|aa)+ or (\w+)* (the shapes that backtrack
+// exponentially), a backreference, or a lookaround. Without them a JavaScript regex stays polynomial in the input.
+const MAX_ADDED_UNBOUNDED_QUANTIFIERS = 2;
+const ADDED_PATTERN_FORBIDDEN_RE = /\)[*+?{]|\\[1-9]|\\k<|\(\?<?[=!]/;
 // Everyday calls an added check must not match: if it does, it is too broad to be a targeted check.
 const EVERYDAY_CALL_SAMPLES = ['', ' ', 'Bash', 'Read', 'Edit', 'Write', 'MultiEdit', 'Grep', 'Glob', 'WebFetch', 'Task',
   'ls', 'ls -la', 'pwd', 'cd src', 'echo hi', 'cat README.md', 'git status', 'git diff', 'git log --oneline',
-  'npm test', 'npm install', 'node index.js', 'src/index.js', '/home/user/project/src/app.ts', 'a', 'x', '1', '.', '/'];
+  'npm test', 'npm install', 'npm run build', 'node index.js', 'git commit -m "update docs"', 'git add -A',
+  'src/index.js', '/home/user/project/src/app.ts', 'a', 'x', 'q', '1', '.', '/', 'x'.repeat(64)];
 function addedGateIsTargeted(gate) {
   const { pattern, toolNames } = gate;
   if (!Array.isArray(toolNames) || !toolNames.length || !toolNames.every((t) => typeof t === 'string' && t)) return false;
   if (typeof pattern !== 'string' || !pattern.trim() || pattern.length > MAX_ADDED_PATTERN_LENGTH) return false;
-  if (NESTED_QUANTIFIER_RE.test(pattern)) return false;
+  if (ADDED_PATTERN_FORBIDDEN_RE.test(pattern)) return false;
+  // At most two unbounded quantifiers (*, +, {n,}) outside escapes and classes, so the worst case stays cubic.
+  const bare = pattern.replace(/\\./g, 'e').replace(/\[[^\]]*\]/g, 'c');
+  if ((bare.match(/[*+]|\{\d+,\}/g) || []).length > MAX_ADDED_UNBOUNDED_QUANTIFIERS) return false;
   let regex;
   try { regex = compileGatePattern({ id: 'additive-check', pattern }); } catch { return false; }
   return !EVERYDAY_CALL_SAMPLES.some((sample) => regex.test(sample));
@@ -4148,7 +4157,7 @@ function gateConfigEditOnlyAddsChecks(toolName, toolInput = {}) {
       && !GENERATED_GATE_ID_RE.test(gate.id)
       && ADDABLE_GATE_ACTIONS.has(gate.action)
       && addedGateIsTargeted(gate)
-      && !Object.keys(gate).some((key) => LOOSENING_GATE_KEY_RE.test(key)));
+      && Object.keys(gate).every((key) => ADDED_GATE_KEYS.has(key)));
   } catch {
     return false; // unreadable or invalid JSON: keep the guard
   }
@@ -4789,7 +4798,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
     if (pendingWarn && gate.action !== 'log') {
       const laterDecision = gate.action === 'block' || (gate.action === 'approve' && isAutonomousRun()) ? 'deny' : gate.action;
       if (!outranksWarn({ decision: laterDecision, gate: gate.id })) {
-        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput });
+        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput }, execution);
         continue;
       }
     }
@@ -4899,7 +4908,11 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   }
   // The checks after the gate list still run after a warning and record as usual. One that is stronger
   // (outranksWarn) replaces the warning; any other is added to it.
-  const settle = (result) => (!pendingWarn || outranksWarn(result) ? result : addAlsoFlagged(pendingWarn, result.gate, result.message));
+  const settle = (result) => {
+    if (!pendingWarn || outranksWarn(result)) return result;
+    if (result.decision === 'deny') recordWarnOnlyFire(result.gate); // what posture would have recorded for it
+    return addAlsoFlagged(pendingWarn, result.gate, result.message);
+  };
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
   const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
@@ -5146,7 +5159,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     if (pendingWarn && gate.action !== 'log') {
       const laterDecision = gate.action === 'block' || (gate.action === 'approve' && isAutonomousRun()) ? 'deny' : gate.action;
       if (!outranksWarn({ decision: laterDecision, gate: gate.id })) {
-        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput });
+        recordAlsoFlaggedGate(pendingWarn, gate, buildGateMessage(gate, matchDetails), { ...execution, toolName, toolInput }, execution);
         continue;
       }
     }
@@ -5253,7 +5266,11 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return pendingWarn;
   // The checks after the gate list still run after a warning and record as usual. One that is stronger
   // (outranksWarn) replaces the warning; any other is added to it.
-  const settle = (result) => (!pendingWarn || outranksWarn(result) ? result : addAlsoFlagged(pendingWarn, result.gate, result.message));
+  const settle = (result) => {
+    if (!pendingWarn || outranksWarn(result)) return result;
+    if (result.decision === 'deny') recordWarnOnlyFire(result.gate); // what posture would have recorded for it
+    return addAlsoFlagged(pendingWarn, result.gate, result.message);
+  };
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
   const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {

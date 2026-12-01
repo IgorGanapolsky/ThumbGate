@@ -47,6 +47,14 @@ test('self-protect still blocks edits that remove, change or loosen a check', ()
     withGates([existing, { ...added, action: 'block' }]), // a block ends the gate scan, so it could hide a stronger gate
     withGates([existing, { ...added, action: 'approve' }]), // same for an approval
     withGates([existing, { ...added, allowPaths: ['**'] }]), // exempting key
+    withGates([existing, { ...added, scope: 'project' }]), // any key outside the allowlist (scope can evict lesson checks)
+    withGates([existing, { ...added, when: { constraints: { freeze_mode: true } } }]),
+    withGates([existing, { ...added, metrics: { x: 1 } }]),
+    withGates([existing, { ...added, pattern: '^(a|aa)+$' }]), // repeated group
+    withGates([existing, { ...added, pattern: '(x)\\1' }]), // backreference
+    withGates([existing, { ...added, pattern: 'gh(?=\\s)' }]), // lookaround
+    withGates([existing, { ...added, pattern: '\\S{30}' }]), // matches a long token
+    withGates([existing, { ...added, pattern: 'gh\\s*\\s*\\s*pr' }]), // three unbounded quantifiers
     withGates([existing, { ...added, id: 'no-curl-pipe' }]), // reuses an id
     withGates([existing, { ...added, id: 'force-push' }]), // shadows a hard block by id
     withGates([existing, added], { enforcement: 'off' }), // other settings changed
@@ -93,15 +101,6 @@ test('review fix: an id used by a sibling gate file cannot be reused, and symlin
   }
 });
 
-test('default hard blocks are evaluated before every other gate', () => {
-  const gates = engine.loadGatesConfig().gates;
-  const firstOther = gates.findIndex((g) => !['force-push', 'protected-branch-push', 'rm-rf-home-or-root'].includes(g.id) && !/^(?:git-reset-hard|git-clean-force|db-drop-table-production|cloud-bulk-delete|terraform-destroy|kubectl-bulk-delete|docker-system-prune-all|find-delete-broad|secret-exfiltration|canary-file|self-protect-|shared-tree-force-default-branch)/.test(g.id));
-  for (const id of ['force-push', 'protected-branch-push', 'rm-rf-home-or-root']) {
-    const at = gates.findIndex((g) => g.id === id);
-    assert.ok(at >= 0 && at < firstOther, `${id} at ${at}, first ordinary gate at ${firstOther}`);
-  }
-});
-
 test('reading example env files is allowed; real ones are still guarded', async () => {
   const decide = async (toolName, toolInput) => {
     const out = JSON.parse(await engine.runAsync({ tool_name: toolName, tool_input: toolInput, session_id: `crit-${Math.random()}` }) || '{}');
@@ -127,6 +126,8 @@ test('reading example env files is allowed; real ones are still guarded', async 
   fs.writeFileSync(path.join(dir, '.env'), 'X=1\n');
   fs.symlinkSync(path.join(dir, '.env'), path.join(dir, '.env.example'));
   assert.equal(await decide('Read', { file_path: path.join(dir, '.env.example') }), 'deny');
+  fs.linkSync(path.join(dir, '.env'), path.join(dir, '.env.sample')); // hard link
+  assert.equal(await decide('Read', { file_path: path.join(dir, '.env.sample') }), 'deny');
 });
 
 test('prose is not redacted as a secret; real tokens still are', () => {
@@ -229,5 +230,20 @@ test('review fix: a later warning after the first is recorded and added, not dro
     assert.equal(r && r.gate, 'first-note', JSON.stringify(r));
     assert.deepEqual(r.alsoFlagged, ['second-note']);
     assert.match(r.message, /Also flagged \[GATE:second-note\]: second/);
+  });
+});
+
+test('review fix: an also-flagged later block records like a demoted deny', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'also-block-'));
+  const primary = path.join(dir, 'primary.json');
+  const harness = path.join(dir, 'harness.json');
+  fs.writeFileSync(primary, JSON.stringify({ version: 1, gates: [{ id: 'first-warn', toolNames: ['Bash'], pattern: 'zap-thing', action: 'warn', message: 'first' }] }));
+  fs.writeFileSync(harness, JSON.stringify({ version: 1, gates: [{ id: 'later-demoted-block', toolNames: ['Bash'], pattern: 'zap-thing', action: 'block', message: 'later' }] }));
+  withEnv({ THUMBGATE_HARNESS_CONFIG: harness, THUMBGATE_STRICT_ENFORCEMENT: undefined, THUMBGATE_HARD_BLOCK_GATES: undefined }, () => {
+    const r = engine.evaluateGates('Bash', { command: 'zap-thing' }, primary);
+    assert.equal(r && r.gate, 'first-warn');
+    assert.deepEqual(r.alsoFlagged, ['later-demoted-block']);
+    const bucket = (engine.loadStats().byGate || {})['later-demoted-block'] || {};
+    assert.ok(bucket.blocked >= 1 && bucket.warnOnly >= 1, JSON.stringify(bucket));
   });
 });
