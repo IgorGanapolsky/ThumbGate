@@ -124,3 +124,16 @@ test('the git-at-agent-scale benchmark runs and measures every operation it repo
     assert.ok(out.results[key].p95Ms >= out.results[key].medianMs, key);
   }
 });
+
+test('git-at-agent-scale reports reproducible timings and states where each module is used', () => {
+  const post = read('public', 'blog', 'git-at-agent-scale.html');
+  assert.match(post, /href="\/assets\/blog-article\.css"/);
+  for (const part of [/The short version/, /class="toc"/, /How we measured/, /What this does not do/, /class="table-wrap"/, /<figcaption>/]) {
+    assert.match(post, part);
+  }
+  assert.match(post, /bench\/git-at-agent-scale\.bench\.js/);
+  assert.match(post, /not in the default check/);
+  // The Aug 19 table's unreproducible speedup claims stay gone.
+  assert.doesNotMatch(post, /213x|312x|149x/);
+  assert.doesNotMatch(post, /<style>/);
+});
