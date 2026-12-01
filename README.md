@@ -20,7 +20,7 @@
 
 ## What it does
 
-**ThumbGate blocks risky actions and unchecked claims** in AI coding agents. One wrong tool call can wipe a directory, leak a key, or push broken code.
+**ThumbGate checks an AI coding agent's actions before they run.** Catastrophic commands and secret leaks are denied; your thumbs-downs become checks on the next matching command. One wrong tool call can wipe a directory, leak a key, or push broken code.
 
 ThumbGate is the local-first **Pre-Action Checks** engine for AI coding agents. It runs in the PreToolUse hook to evaluate the proposed tool call before execution — so costly mistakes can be caught before they happen.
 
@@ -177,13 +177,13 @@ npx -y thumbgate serve
 
 | You give | What ThumbGate does |
 |----------|---------------------|
-| 👎 typed in the agent session right after a command | Puts a hold on that command: the agent gets a warning with your reason before it tries it again. A second 👎 on the same command makes it a learned rule that warns every time. Since 1.59.0 neither refuses the command by default; `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*` or `THUMBGATE_STRICT_ENFORCEMENT=1` makes them deny. |
+| 👎 typed in the agent session right after a command | Puts a hold on that command: the agent gets a warning with your reason before it tries it again. A second 👎 on the same command makes it a learned rule that warns every time. In 1.63.0 neither refuses the command by default. Strict mode denies the hold until you say to go on; the learned rule stays a Warning. `THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold,auto-*` makes both deny. From the next release one 👎 makes a rule that denies the next run. |
 | 👎 from the CLI with only a sentence of context (no command attached) | Saves a lesson the agent sees before a matching action. On the third matching 👎, a check fires: a warning by default, a block with `THUMBGATE_STRICT_ENFORCEMENT=1`. |
 | 👍 with one sentence of context | Saves a success lesson and counts it in your stats. It does not create, loosen or lift a check. |
 | 👍 or 👎 with no context and no command | Logged only. Nothing is stored or promoted. |
 | 👍 right after a command, with auto-approve on (opt-in) | The next call with the same pattern (for example `npm test`, `git status`) skips Claude Code's permission prompt. Hard blocks still win, a later 👎 on the pattern revokes it, and chained commands, `sudo`, `rm`, force-push, `curl -k` and `Write` are never auto-approved. In Claude Code auto mode the approval also skips the auto-mode classifier (tested on 2.1.332), so git commands that can discard work (`checkout`, `restore`, `reset`, `stash`, `rebase`, `commit --amend`) only match the exact command you gave 👍. Turn on with `npx thumbgate auto-approve on`; see what it learned with `npx thumbgate auto-approve status`. |
 
-Example: the agent runs `npm run deploy:staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `npm run deploy:staging` gets a warning, with your reason, before it runs. You thumbs-down it a second time, and it becomes a learned rule that warns on every later run (and denies in strict mode). A later 👍 on the same command is saved as a success lesson, and the rule stays in place.
+Example: the agent runs `npm run deploy:staging` and you type *"thumbs down: that pushed to the wrong environment"*. The next `npm run deploy:staging` gets a warning, with your reason, before it runs. You thumbs-down it a second time, and it becomes a learned rule that warns on every later run. A later 👍 on the same command is saved as a success lesson, and the rule stays in place.
 
 ### Holds, and how to release or remove a gate
 
@@ -227,15 +227,15 @@ Pro operators can invoke `search_lessons` through MCP and use `npx thumbgate les
 
 ### How enforcement works
 
-It **hard-blocks detected secret leaks and two direct self-disable command classes by default** — commands that terminate the ThumbGate gate process or enable its bypass environment override. It also denies catastrophic commands by default: force-push, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `DROP TABLE`, `find / -delete`, and cloud or cluster wipes (`terraform destroy`, `kubectl delete`, `aws s3 rm`). Since 1.59.0 every other gate, including 👎 holds and rules learned from 👎, **warns and counts its fires** (`npx thumbgate gate-stats`). `THUMBGATE_HARD_BLOCK_GATES=<gate,gate>` turns chosen gates back into blocks. Set `THUMBGATE_STRICT_ENFORCEMENT=1` for strict enforcement (warnings become hard denies).
+It **hard-blocks detected secret leaks and two direct self-disable command classes by default** — commands that terminate the ThumbGate gate process or enable its bypass environment override. It also denies catastrophic commands by default: force-push, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `DROP TABLE`, `find / -delete`, and cloud or cluster wipes (`terraform destroy`, `kubectl delete`, `aws s3 rm`). Since 1.59.0 every other gate, including 👎 holds and rules learned from 👎, **warns and counts its fires** (`npx thumbgate gate-stats`). `THUMBGATE_HARD_BLOCK_GATES=<gate,gate>` turns chosen gates back into blocks. Set `THUMBGATE_STRICT_ENFORCEMENT=1` for strict mode: most Warnings become Denied, but a rule learned from one 👎 stays a Warning. The [product facts](#product-facts) table lists each case.
 
 | Verdict | Default behavior |
 |---------|------------------|
 | ⛔ **Hard-block** | Detected secret leaks; process-kill/environment-override self-disable; changes to the `hooks` section of Claude settings; catastrophic commands (force-push, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `DROP TABLE`, `find / -delete`, cloud and cluster wipes) |
-| 👎 **Warn + log** | 👎 holds, rules learned from 👎, fetch-and-run, spend and email sends, vulnerability and license findings, other matching rules (become hard denies with `THUMBGATE_STRICT_ENFORCEMENT=1`) |
+| 👎 **Warn + log** | 👎 holds, rules learned from 👎, fetch-and-run, spend and email sends, vulnerability and license findings, other matching rules (most become Denied in strict mode; see [product facts](#product-facts)) |
 | 👍 **Allow** | Everything else |
 
-**Accepted feedback is stored as local lessons.** Repeated concrete failures become prevention rules that warn by default and block in strict mode. The model is not retrained. Prompt evaluation (`npx thumbgate eval`) turns accepted feedback into reusable eval cases and local proof reports.
+**Accepted feedback is stored as local lessons.** Repeated concrete failures become prevention rules that warn by default. The model is not retrained. Prompt evaluation (`npx thumbgate eval`) turns accepted feedback into reusable eval cases and local proof reports.
 
 **Honest disclaimer:** ThumbGate does not update model weights. It intercepts tool calls at runtime. Local-first — no cloud required for the enforcement path.
 
@@ -289,7 +289,7 @@ flowchart LR
 ⛔ rm-rf-home-or-root  → hard-block (default)
 ⛔ db-drop-table-production → hard-block (default)
 ⚠️ thumbs-down-hold    → warn; hard-block under strict
-⚠️ auto-* (learned)    → warn; hard-block under strict
+⚠️ auto-* (learned)    → warn, also under strict (deny from the next release)
 ⚠️ protected-branch    → warn; hard-block under strict
 ⚠️ unresolved-threads  → warn; hard-block under strict
 ⚠️ package-lock-reset  → warn; hard-block under strict
@@ -402,6 +402,52 @@ Which gates were actually denied on which host. Generated by `npm run compat:mat
 
 
 ---
+
+<a id="product-facts"></a>
+<!-- product-facts:facts-md:start -->
+## Product facts (verified 2026-12-01, npm 1.63.0)
+
+Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
+
+- **Warning**: The agent sees the check and your reason. The command can still run.
+- **Denied**: The hook stops the command before it runs.
+- **Strict mode**: THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.
+- **Advisory**: The agent is asked to run the check itself, so nothing stops a command it skips.
+
+| Situation | Default install | Strict mode | Plan | Status |
+| --- | --- | --- | --- | --- |
+| `git push --force`, `git reset --hard`, `git clean -fdx`, `rm -rf` on home or root, `find / -delete`, `DROP TABLE` | Denied | Denied | Free | Shipped (1.59.0) |
+| `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
+| Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
+| Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
+| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push`) | Denied | Free | Next release (after 1.63.0) |
+| In 1.63.0 (on npm now): the same command again, right after you give it a thumbs-down | Warning, with your reason | Denied until you say "go ahead" or give a thumbs-up | Free | Shipped (1.59.0) |
+| In 1.63.0: a command you gave one thumbs-down, in a later session | Warning, with your reason | Warning, with your reason | Free (3 active learned rules), Pro (unlimited) | Shipped (1.59.0) |
+| From the next release: a command you gave a thumbs-down, each time it runs again (a rule that would have blocked your past safe calls stays a Warning) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Next release (after 1.63.0) |
+| A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
+| Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
+| Claude Code says "deployed" or "live" with no production output in the reply (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
+| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Not caught. A learned rule matches the command, not its purpose. | Not caught | Free | Known limit |
+| Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
+
+| Agent | How | Enforcement |
+| --- | --- | --- |
+| Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
+| Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
+| Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
+| Pydantic AI Pax | before_tool hook | Denied and Warning |
+| Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
+
+**Free:** Free keeps 3 active learned rules and records 2 thumbs a day (10 in total) after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); All supported agents.
+
+**Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
+
+**Not shipped in any plan:** Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
+
+**Teams:** Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+
+**What leaves your machine:** The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.
+<!-- product-facts:facts-md:end -->
 
 ## Pricing & buyer paths
 
