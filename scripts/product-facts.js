@@ -230,7 +230,9 @@ function applyBlock(text, name, body) {
 //   "No team-shared rules", "without team-shared rules"   (negation right before the item)
 //   "Not shipped in any plan: X, Y, Z"                     (a negated "shipped/available" lead-in ending in a colon list)
 //   "X is not shipped", or a table row whose next cell is "Not shipped"
-// Any other "no" or "not" in the sentence ("No extra setup: X on Pro", "X on Pro, not available elsewhere") does not count.
+// Any other "no" or "not" in the sentence ("No extra setup: X on Pro", "X on Pro, not available elsewhere") does not count,
+// and a sentence that also says the item is available somewhere ("not on Free, but available on Pro") always fails.
+const AFFIRMED_AVAILABLE = /(?<!\b(?:not|no|never)\s+)(?<!n't\s+)\b(?:available|included|offered|shipped|ships|unlock(?:s|ed)?)\b/i;
 const NEGATED_RIGHT_BEFORE = /\b(?:no|not|never|without)\s+$/i;
 const NEGATED_LIST_LEAD = /\b(?:not|no|never)\b[^:|]*\b(?:shipped|available|included|offered|built)\b[^:|]*:\s*(?:[^,:|]*,\s*)*$/i;
 const NEGATED_RIGHT_AFTER = /^\s*(?:is|are)\s+(?:not|never)\b|^\s*(?:isn't|aren't)\b/i;
@@ -245,7 +247,8 @@ function notShippedHits(facts, rel, text) {
     for (const [sentence, before, after] of plain.matchAll(re)) {
       const governed = NEGATED_RIGHT_BEFORE.test(before) || NEGATED_LIST_LEAD.test(before)
         || NEGATED_RIGHT_AFTER.test(after) || NEXT_CELL_NOT_SHIPPED.test(after);
-      if (!governed) {
+      const affirmed = AFFIRMED_AVAILABLE.test(`${before} ${after}`.replace(/\|/g, ' '));
+      if (!governed || affirmed) {
         hits.push({ file: rel, match: sentence.replace(/\s*\|\s*/g, ' ').trim().slice(0, 120), why: `"${item}" is not shipped; name it only to say so` });
       }
     }

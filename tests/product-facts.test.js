@@ -95,6 +95,7 @@ test('nothing listed as not shipped is described as available on buyer pages', (
         `${item} are available on Pro with no extra setup.`,
         `No extra setup is needed: ${item} are available on Pro.`,
         `${item} are available on Pro, not available on Free.`,
+        `${item[0].toUpperCase()}${item.slice(1)} are not available on Free, but are available on Pro.`,
       ]) {
         fs.appendFileSync(page, `\n<p>${claim}</p>\n`);
         assert.ok(facts.run({ root: tmp }).some((p) => p.includes('pricing.html') && p.includes(item)), `"${claim}" fails the check`);
