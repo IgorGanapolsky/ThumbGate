@@ -132,3 +132,19 @@ test('the PR-thread gate fires only on a push or PR step, not on later reads and
   }
   assert.equal(engine.isPrThreadCheckpointCommand('Grep', { pattern: 'x' }), false);
 });
+
+test('review fixes: --tags with a main refspec is still a push to main; tags-only is not', () => {
+  assert.equal(engine.isProtectedBranchPush('git push origin main --tags', os.tmpdir()), true);
+  assert.equal(engine.isProtectedBranchPush('git push --tags', os.tmpdir()), false);
+  assert.equal(engine.isProtectedBranchPush('git push origin --tags', os.tmpdir()), false);
+});
+
+test('review fixes: a home-based path with a suffix and a script that is only written are not rm -rf ~', () => {
+  const u = engine.unwrapCommandPayloads;
+  assert.deepEqual(u(`python3 -c "import shutil, pathlib; shutil.rmtree(pathlib.Path.home() / 'workspace' / 'build')"`), []);
+  assert.deepEqual(u(`node -e "require('fs').rmSync(require('os').homedir() + '/workspace/build', { recursive: true })"`), []);
+  const body = "import shutil, pathlib\nshutil.rmtree(pathlib.Path.home())\nPY";
+  assert.deepEqual(u(`cat <<'PY' > /tmp/example.py\n${body}`), []);
+  assert.ok(u(`python3 - <<'PY'\n${body}`).includes('rm -rf ~'));
+  assert.ok(u(`cat <<'PY' > /tmp/x.py\n${body}\npython3 /tmp/x.py`).includes('rm -rf ~'));
+});

@@ -3124,7 +3124,7 @@ const CODE_FLAG_RE = /(?:^|[\s;&|(])(?:python[\d.]*|node|nodejs|deno\s+eval|bun\
 const CODE_RUN_STRING_RE = /\b(?:os\s*\.\s*(?:system|popen)|subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)|(?:child_process\s*\.\s*)?(?:execSync|exec|spawnSync)|system|`)\s*\(?\s*(?:[rbuf]{0,2})(["'`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
 const CODE_RUN_LIST_RE = /\b(?:subprocess\s*\.\s*(?:run|call|check_call|check_output|Popen)|(?:execFileSync|spawnSync|spawn|execFile))\s*\(\s*(?:(['"])((?:(?!\1)[^\\\n])*)\1\s*,\s*)?\[([^\]]*)\]/g;
 const HOME_EXPR = String.raw`(?:os\s*\.\s*path\s*\.\s*expanduser\s*\(\s*(['"])(~[^'"]*)\1\s*\)|(?:pathlib\s*\.\s*)?Path\s*\.\s*home\s*\(\s*\)|(?:os|require\s*\(\s*['"](?:node:)?os['"]\s*\))\s*\.\s*homedir\s*\(\s*\)|os\s*\.\s*environ\s*\[\s*['"]HOME['"]\s*\]|process\s*\.\s*env\s*\.\s*HOME|(['"])((?:(?!\3)[^\\\n])*)\3)`;
-const CODE_DELETE_RE = new RegExp(String.raw`\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs)|(?:fs\s*\.\s*)?(?:rmSync|rmdirSync|rm|rmdir)|fs\s*\.\s*promises\s*\.\s*rm)\s*\(\s*` + HOME_EXPR, 'g');
+const CODE_DELETE_RE = new RegExp(String.raw`\b(?:shutil\s*\.\s*rmtree|os\s*\.\s*(?:remove|unlink|rmdir|removedirs)|(?:fs\s*\.\s*)?(?:rmSync|rmdirSync|rm|rmdir)|fs\s*\.\s*promises\s*\.\s*rm)\s*\(\s*` + HOME_EXPR + String.raw`(?=\s*[,)])`, 'g');
 
 function unquoteShell(text) {
   return String(text || '').replace(/\\(["\\$`])/g, '$1');
@@ -3141,6 +3141,16 @@ function isBroadDeleteTarget(target) {
   return /^(?:\/|~|\$HOME|\$\{HOME\})$/.test(t) || /^(?:~|\$HOME|\$\{HOME\})\/[^/]+$/.test(t) || /^\/[^/]+$/.test(t);
 }
 
+const INTERPRETER = String.raw`(?:python[\d.]*|node|nodejs)`;
+function runsInlineScript(text) {
+  if (new RegExp(String.raw`(?:^|[\s;&|(])` + INTERPRETER + String.raw`(?:\s+-)?[ \t]*(?:<<|<(?!<)|$|[;&|)\n])`, 'm').test(text)) return true;
+  for (const m of text.matchAll(/>>?\s*(['"]?)([\w./~-]+)\1/g)) {
+    const file = m[2].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (new RegExp(String.raw`(?:^|[\s;&|(])` + INTERPRETER + String.raw`\s+(?:-\S+\s+)*['"]?` + file + String.raw`(?![\w./-])`).test(text)) return true;
+  }
+  return false;
+}
+
 function unwrapCommandPayloads(command, depth = 0) {
   const text = String(command || '');
   if (depth > 2 || text.length > 8000) return [];
@@ -3155,8 +3165,10 @@ function unwrapCommandPayloads(command, depth = 0) {
   for (const m of text.matchAll(EVAL_RE)) add(m[1] !== undefined ? unquoteShell(m[1]) : m[2]);
   const scripts = [];
   for (const m of text.matchAll(CODE_FLAG_RE)) scripts.push(m[1] !== undefined ? unquoteShell(m[1]) : m[2]);
-  // A script passed on stdin or in a heredoc is code too; scan the whole text when it reads like Python or Node.
-  if (/\b(?:import\s+(?:os|shutil|subprocess)|require\s*\(\s*['"](?:child_process|fs)['"]\s*\))/.test(text)) scripts.push(text);
+  // A script passed on stdin or in a heredoc is code too: scan the whole text when it reads like Python or Node
+  // and the command actually runs it (interpreter on stdin, or on a file the same command writes). Only writing
+  // a script file is not running it.
+  if (/\b(?:import\s+(?:os|shutil|subprocess)|require\s*\(\s*['"](?:child_process|fs)['"]\s*\))/.test(text) && runsInlineScript(text)) scripts.push(text);
   for (const code of scripts) {
     for (const m of code.matchAll(CODE_RUN_STRING_RE)) add(m[2]);
     for (const m of code.matchAll(CODE_RUN_LIST_RE)) {
@@ -3340,9 +3352,11 @@ function isProtectedBranchPush(command, cwd) {
     const m = /^(?:\S+=\S*\s+)*git\s+(?:-C\s+(\S+)\s+)?push\b(.*)$/.exec(part.trim());
     if (!m) continue;
     const words = m[2].trim().split(/\s+/).filter(Boolean);
-    if (words.some((w) => w === '--delete' || w === '-d' || w === '--dry-run' || w === '-n' || w === '--tags')) continue;
+    if (words.some((w) => w === '--delete' || w === '-d' || w === '--dry-run' || w === '-n')) continue;
     const positional = words.filter((w) => !w.startsWith('-'));
     const refspecs = positional.slice(1);
+    // `--tags` alone pushes only tags, but `git push origin main --tags` still updates main.
+    if (refspecs.length === 0 && words.includes('--tags')) continue;
     if (refspecs.length > 0) {
       if (refspecs.some((r) => {
         const dest = r.replace(/^\+/, '').split(':').pop().replace(/^refs\/heads\//, '');
