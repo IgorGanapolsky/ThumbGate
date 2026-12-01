@@ -92,3 +92,40 @@ VERDICT: NO-GO. BLOCKERS: 2. The findings, condensed, with how draft 3 resolves 
 - **N6.** Moot: there are no timeout rows anymore.
 - **N7.** Fixed: no `vm` context and no audit rows.
 - **N8.** Fixed: the tail-only read is listed under Accepted trade-offs.
+
+---
+
+# Adversarial review, round 3 (draft 3, sha256 d30516141e2fa390104bdf3aea2d2454fdc28d26d7d8f1103f0ff1758bd849be, reviewer run ab965913459f0f20f)
+
+VERDICT: NO-GO. BLOCKERS: 2. These findings are open. Per the design-review skill, a third NO-GO is escalated to the coordinator instead of looping.
+
+## Blockers
+
+- **B1.** `proposedSession` comes from `CLAUDE_SESSION_ID`, which the CLI never sets for itself. The real variable is `CLAUDE_CODE_SESSION_ID`, and either one can be forged. So the proposing session's own runs count as "other" sessions.
+  - *Proposed fix:* find the proposing sessions in the corpus by their `thumbgate propose-check --id=<id>` call, exclude them, and refuse to activate when that call isn't found.
+- **B2.** An announcement is marked as seen once printed, so a headless `claude -p` session start uses it up. The mark file in `~/.thumbgate/cache` isn't protected.
+  - *Proposed fix:* repeat each event at every session start for 7 days and in the status line, keep the mark in the store under a protected name, and only advance it on interactive startup.
+
+## Majors
+
+- **M1.** For `~/.thumbgate/projects/<name>` stores, the backtest scope is wider than the calls that get notes, which dilutes the noise rate.
+- **M2.** `getAutoGatesPath()` reads `process.cwd()`, not `input.cwd`, and the hook-cost line understates the cost.
+- **M3.** Unsetting `HOME` and setting `USERPROFILE` gets past the override refusal.
+  - *Proposed fix:* build the corpus environment from `os.userInfo().homedir` only.
+- **M4.** `touch` keeps the lock fresh forever, so withdraw fails and the run is blocked.
+  - *Proposed fix:* write the pid into the lock; withdraw merges after its retries.
+- **M5.** The id is still free text the agent chooses. List it in Risks and allow at most 4 segments.
+- **M6.** An exception in `withProposedNotes` outside `notesFor` replaces the hook output.
+  - *Proposed fix:* wrap the whole function.
+- **M7.** Event rows aren't re-validated before they are announced.
+
+## Nits
+
+- N1: the caller list.
+- N2: SessionStart output when there are no reminders.
+- N3: the `inject` route through scripts.
+- N4: Windows open flags.
+- N5: the stale-lock race.
+- N6: the `DENIED_RESULT` bias.
+- N7: the pattern-safety claim is stronger than stated (it holds).
+- N8: the CUJ 4 wording.
