@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-const { uninstall, stripThumbGate, formatReport } = require('../scripts/uninstall');
+const { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate } = require('../scripts/uninstall');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 
@@ -106,4 +106,36 @@ test('an agent cannot run thumbgate uninstall; a dry run is allowed', () => {
   } finally {
     w.done();
   }
+});
+
+test('an MCP server is ThumbGate only by its name or launcher, never by an unrelated path', () => {
+  assert.ok(launchesThumbGate({ command: 'sh', args: ['-lc', 'exec ~/.thumbgate/runtime/node_modules/.bin/thumbgate serve'] }));
+  assert.ok(launchesThumbGate({ command: 'npx', args: ['-y', 'thumbgate@latest', 'serve'] }));
+  assert.ok(launchesThumbGate({ command: 'node', args: ['adapters/mcp/server-stdio.js'] }));
+  assert.ok(!launchesThumbGate({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/home/user/ThumbGate'] }));
+  assert.ok(!launchesThumbGate({ command: 'node', args: ['server.js'], env: { NOTES: 'thumbgate' }, cwd: '/home/user/ThumbGate' }));
+  const { next, removed } = stripThumbGate({
+    mcpServers: {
+      files: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/home/user/ThumbGate'] },
+      guard: { command: 'npx', args: ['-y', 'thumbgate', 'serve'] },
+    },
+  });
+  assert.deepEqual(Object.keys(next.mcpServers), ['files']);
+  assert.deepEqual(removed, ['mcpServers.guard']);
+});
+
+test('the user-level Cursor hooks file that init --agent cursor writes is a candidate', () => {
+  const files = candidateFiles({ home: '/h', projectDir: '/p' });
+  assert.ok(files.includes(path.join('/h', '.cursor', 'hooks.json')));
+});
+
+test('the self-protection gate exempts only the exact --dry-run argument', () => {
+  const gates = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config', 'gates', 'default.json'), 'utf8'));
+  const gate = (gates.gates || gates).find((g) => g && typeof g.pattern === 'string' && g.pattern.includes('uninstall\\b'));
+  assert.ok(gate, 'the self-protection gate covers thumbgate uninstall');
+  const re = new RegExp(gate.pattern);
+  assert.ok(re.test('npx thumbgate uninstall'));
+  assert.ok(re.test('npx thumbgate uninstall --dry-run=false'), 'a look-alike flag does not exempt the real uninstall');
+  assert.ok(re.test('npx thumbgate uninstall --dry-runx'));
+  assert.ok(!re.test('npx thumbgate uninstall --dry-run'));
 });

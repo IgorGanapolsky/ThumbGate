@@ -6,7 +6,7 @@
  *
  * Removes every hook entry whose command mentions thumbgate, a ThumbGate status line and the ThumbGate MCP server from
  *   ~/.claude/settings.json, ~/.claude/settings.local.json, <project>/.claude/settings.json,
- *   <project>/.claude/settings.local.json, <project>/.cursor/hooks.json, <project>/.mcp.json and Cursor's mcp.json.
+ *   <project>/.claude/settings.local.json, <project>/.cursor/hooks.json, ~/.cursor/hooks.json, <project>/.mcp.json and Cursor's mcp.json.
  * Other hooks, other settings and your lessons are kept. `.thumbgate/` is listed so you can delete it yourself.
  *
  * It is meant to be run by you in a terminal. Run from inside an agent, ThumbGate's own guard denies it, on purpose.
@@ -21,6 +21,22 @@ const path = require('node:path');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
 
+// What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (npx thumbgate serve,
+// thumbgate@latest, .bin/thumbgate), the ~/.thumbgate runtime, or the repo's adapters/mcp/server-stdio.js.
+// A path that merely contains a folder named ThumbGate (a filesystem server's root) is not a launcher.
+const THUMBGATE_LAUNCHER = [
+  /(?:^|[\s'"])(?:@[\w.-]+\/)?thumbgate(?:@[^\s'"]*)?(?=[\s'";|&]|$)/i,
+  /node_modules[\\/](?:\.bin[\\/])?(?:@[\w.-]+[\\/])?thumbgate(?![\w-])/i,
+  /\.thumbgate[\\/]/i,
+  /adapters[\\/]mcp[\\/]server-stdio\.js$/i,
+];
+
+function launchesThumbGate(server) {
+  if (!server || typeof server !== 'object') return false;
+  const parts = [server.command, ...(Array.isArray(server.args) ? server.args : [])].filter((p) => typeof p === 'string');
+  return parts.some((part) => THUMBGATE_LAUNCHER.some((re) => re.test(part)));
+}
+
 function homeDir(env = process.env) {
   return env.HOME || env.USERPROFILE || os.homedir();
 }
@@ -32,6 +48,8 @@ function candidateFiles({ home, projectDir }) {
     path.join(projectDir, '.claude', 'settings.json'),
     path.join(projectDir, '.claude', 'settings.local.json'),
     path.join(projectDir, '.cursor', 'hooks.json'),
+    // init --agent cursor wires the hooks here (scripts/auto-wire-hooks.js cursorHooksJsonPath).
+    path.join(home, '.cursor', 'hooks.json'),
     // MCP registrations matter: a ThumbGate MCP server that still starts would re-wire the hooks (self-heal).
     path.join(projectDir, '.mcp.json'),
     path.join(projectDir, '.cursor', 'mcp.json'),
@@ -75,7 +93,7 @@ function stripThumbGate(settings) {
   }
   if (next.mcpServers && typeof next.mcpServers === 'object') {
     for (const name of Object.keys(next.mcpServers)) {
-      if (MENTIONS_THUMBGATE.test(name) || MENTIONS_THUMBGATE.test(JSON.stringify(next.mcpServers[name]))) {
+      if (MENTIONS_THUMBGATE.test(name) || launchesThumbGate(next.mcpServers[name])) {
         removed.push(`mcpServers.${name}`);
         delete next.mcpServers[name];
       }
@@ -126,7 +144,7 @@ function formatReport(result) {
   return lines.join('\n');
 }
 
-module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles };
+module.exports = { uninstall, stripThumbGate, formatReport, candidateFiles, launchesThumbGate };
 
 if (require.main === module) {
   const result = uninstall({ dryRun: process.argv.includes('--dry-run') });
