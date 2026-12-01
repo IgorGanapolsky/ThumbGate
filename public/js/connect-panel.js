@@ -23,8 +23,8 @@
     {
       "id": "protected-branch-push",
       "action": "block",
-      "pattern": "git\\s+push\\s+(?:\\S+\\s+)?(?:develop|main|master)\\b",
-      "message": "Direct push to protected branch. Use feature branches and PRs.",
+      "pattern": "\\bgit\\s+(?:-C\\s+\\S+\\s+)?push\\b(?:[^;&|\\n]*\\s(?:\\+|\\S*:)?(?:refs/heads/)?(?:main|master|develop)(?=[\\s;&|]|$)|\\s*(?=[;&|\\n]|$))",
+      "message": "Push to main, master or develop is blocked. Push a branch and open a PR. If this repo's owner allows direct pushes, run `thumbgate unblock protected-branch-push --reason \"<why>\" --ttl 1h`.",
       "source": "default"
     },
     {

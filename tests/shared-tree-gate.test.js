@@ -50,7 +50,7 @@ const DENY = [
 const ALLOW = [
   'git status', 'git diff', 'git log --oneline', 'git stash list', 'git stash show', 'git branch -a',
   'git worktree add ../w -b feat', 'git add .', 'git commit -m "x"', 'git commit -m "reset the stash before checkout"',
-  'git push --force-with-lease origin feature/x', 'git push origin feature/x', 'git push',
+  'git push --force-with-lease origin feature/x', 'git push origin feature/x', 'git push origin HEAD:feature/y',
   'grep -rn "git stash" docs/', 'git log --grep=reset --oneline', 'echo "never git reset or git checkout here"', 'wc -l notes-about-stash.md',
 ];
 

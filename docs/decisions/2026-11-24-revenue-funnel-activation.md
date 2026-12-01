@@ -90,6 +90,33 @@ Results are appended below as they come in.
 
 The business check on Dec 1 and Dec 8 stays as written above.
 
+**2026-12-01 16:17 UTC: Dec 1 business check.** Production 1.60.0 (build 0bb6184). Sources: `/v1/metrics/real`,
+`/v1/admin/money` (Stripe-backed, read in the owner's browser).
+
+| Metric | Baseline 2026-11-24 | 2026-12-01 |
+|---|---|---|
+| `activationFunnel.upsellShownInstalls` (30d) | 0 | **1** |
+| `activationFunnel.firstBlockCheckoutViews` (30d) | 0 | **2** |
+| `cliCheckoutClicks` / `cliCheckoutPaidPageViews` | 0 / 0 | 0 / 0 |
+| `firstBlockedToolCall.count` (30d / 7d) | 0 on Nov 24; 117 / 34 on Nov 25 after the KPI fix | 137 / 40 |
+| Activated installs seen on a build that can show the line (≥ 1.40.14) | 0 of 261 (1 on ≥ 1.40.10) | at least 10 of 288 (`upsellCapableActivatedInstalls` 10) |
+| `usage30d.byVersion.unknown` (unknown version: no version field sent) | 225 | 244 |
+| `runtimeSkewInstalls` | not measured | 0 |
+| Human checkouts 7d / 30d, paid | 2 / 2, 0 | 1 / 3, 0 |
+| Paying customers, MRR | 0, $0 | 0, $0 |
+
+The business check's counts move off zero (shown 1, first-block checkout views 2), but nobody has paid, and it
+does not pass as written: both numbers are 30-day aggregates over every install that sent the event, not only
+new installs, so they cannot show that new installs reached the line. That attribution is still open.
+One shown install is also far below the ten-install threshold above, so the line's copy and placement stay
+undecided; reach is the first thing to fix, not the only suspect.
+`upsellCapableActivatedInstalls` = 10 is a lower bound on reach: it counts only activated installs whose hook
+events carry a version, and leaves out unactivated installs and the 244 with an unknown version, which Loop 3
+treats as a measurement gap rather than proof of old builds. Following revised rule 3, the next loop is version
+reach. `runtimeSkewInstalls` = 0 with 244 unknown-version installs leaves open whether the loop 2 MCP-side
+notice reaches them: it may not, or the skew telemetry may not fire for them (Loop 3 found pinned hooks the
+original skew check missed). That loop starts by measuring which of the two it is. Re-check on Dec 8.
+
 ## Loop 2 (same day): get old installs onto the current version
 
 **Observation.** `usage30d.byVersion`: 225 of 261 active installs send no version (builds older than
