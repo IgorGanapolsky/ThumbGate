@@ -4,6 +4,11 @@
 
 ### Minor Changes
 
+- 9c834ad: ThumbGate now enforces in cloud agents, not only on the laptop. `npx thumbgate cloud-setup` wires the user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and Claude project threads; run it from the cloud environment's setup script. `--cursor` writes a project `.cursor/hooks.json` for Cursor cloud agents, and this repo now ships one. A thumbs-down typed in a cloud chat is captured in that session and holds the action at once; with `THUMBGATE_API_KEY` set it is also forwarded to the hosted store, which the laptop pulls with `sync-hosted`. New warn-only check: a public social post with no hashtags or no link gets a warning before it goes out (`THUMBGATE_SOCIAL_POST_CHECK=0` turns it off). Catastrophic commands and secrets still block; everything else warns.
+  
+  Microsoft Teams messages sent through the Graph API (agent tools, MCP servers, curl or the Graph cmdlets) now get a warning before they go out, naming a missing @mention tag or link. Never blocks; `THUMBGATE_TEAMS_SEND_CHECK=0` turns it off.
+  
+  Cursor hard-denies catastrophic Shell calls on `preToolUse` too; installs and self-heal add it, `--cursor` adds the MCP server.
 - 947a1fc: Thumbs-ups become golden examples. The daily cycle saves each thumbs-up with a recorded command to `golden-examples.jsonl` and checks later Claude Code calls of the same kind (same program and subcommand) against it: a call done the approved way passes. The pass rate is bar 4 of `thumbgate scorecard`. Thumbs-ups about replies are saved as prose examples and not evaluated.
 - 632ff0f: Close two gaps an agent could use to get around its goal (ideas from Geoffrey Hinton's lecture "Are we Creating Alien Beings?"):
   
@@ -16,6 +21,9 @@
 
 ### Patch Changes
 
+- f95b107: Blog posts get a long-form template: a short summary up front, numbered contents, the method before any number, a "What this does not do" section, captioned wide figures, footnotes and related posts (`public/assets/blog-article.css`, `public/assets/blog-article.js`, style guide in `docs/BLOG_STYLE_GUIDE.md`).
+- 0f38346: "No LLM in the gate" is rewritten in the long-form blog template, with corrected default verdicts (force-push and `rm -rf` on home or root are denied; learned checks warn until a 30-day backtest earns a block) and the Dec 1 corpus numbers: 0 of 67 ordinary calls wrongly denied, 27 of 27 catastrophic calls denied.
+- 68f2860: "Process over outcome" is rewritten in the long-form blog template with the reward-hacking corpus results (17 of 17 ways to fake a green run flagged, 0 of 14 honest test edits) and the backtest bar learned checks must pass before they block. The blog index shows updated dates, author and read time for both rewritten posts.
 - 170324a: The status bar now counts every thumb in the project's own feedback store, whatever project key a capture stamped on it. On 1 Dec one `~/workspace/projects` store held thumbs under four keys (an MCP server started in `/`, the parent folder, a nested repo, the folder itself) and the bar counted one. A typed thumb stays a thumb after distillation rewrites its context, the agent's capture of the same thumb seconds later is not counted twice, captures with no explicit cwd take the key of the project whose store they land in, and `feedback_stats` returns the bar's own totals (tested to match).
 - aee8bc7: Gates now see chat messages sent to people: a new warn-only `outbound-chat-send` gate covers Microsoft Teams (Graph chat and channel messages, Office webhooks), Slack, Discord and Telegram sends. URLs held in shell variables are expanded before matching, HTTP tool request bodies are read, and Graph `/sendMail` is caught by the email floor. Workflow-sentinel warnings now name their top reasons.
 - 66835c4: A typed 👍/👎 is now tied to the reply it rates and the request behind it, read from the Claude Code transcript. A thumbs-down only carries a shell command when that command ran in the rated turn, and a thumb with no rated turn is still counted but makes no lesson.
