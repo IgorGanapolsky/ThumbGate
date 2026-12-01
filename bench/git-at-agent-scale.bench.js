@@ -36,6 +36,7 @@ function makeRepo() {
   git(['config', 'user.email', 'bench@example.invalid'], dir);
   git(['config', 'user.name', 'bench'], dir);
   git(['config', 'core.hooksPath', path.join(dir, '.git', 'no-hooks')], dir);
+  git(['config', 'commit.gpgsign', 'false'], dir);
   for (let i = 0; i < FILES; i += 1) {
     const sub = path.join(dir, 'src', `m${i % 40}`);
     fs.mkdirSync(sub, { recursive: true });
