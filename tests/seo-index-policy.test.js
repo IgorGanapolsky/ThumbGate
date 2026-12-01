@@ -50,3 +50,20 @@ test('aliases of a pruned page carry the same noindex', () => {
     assert.equal(isNoindexPath(target), true, `${alias} points at ${target}, which must be pruned`);
   }
 });
+
+test('the honest comparison page names each alternative, its price and what ThumbGate does not do', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'compare', 'claude-code-correction-tools.html'), 'utf8');
+  for (const name of ['Dippy', 'claude-smart', 'Claude Toolkit', 'Pushary', 'withHuman', 'Claude Code memory']) {
+    assert.ok(html.includes(name), `${name} is compared`);
+  }
+  assert.match(html, /\$19\.99\/year/);
+  assert.match(html, /From \$9\.99\/month/);
+  assert.match(html, /\$20\/user\/month/);
+  assert.match(html, /\$19\/month or \$149\/year/);
+  assert.match(html, /<h2>When Claude Code alone is enough<\/h2>/);
+  assert.match(html, /<h2>What ThumbGate does not do<\/h2>/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/compare\/claude-code-correction-tools" \/>/);
+  // uninstall ships after npm 1.64.0, so the page must not offer it as available today
+  assert.match(html, /from the next npm release, remove it with <code>npx thumbgate uninstall<\/code>/);
+  assert.equal(isNoindexPath('/compare/claude-code-correction-tools'), false);
+});
