@@ -3195,14 +3195,14 @@ function unwrapCommandPayloads(command, depth = 0) {
   return found;
 }
 
-// True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
-// it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
 function trimTrailingNewlines(text) {
   let end = text.length;
   while (end > 0 && text[end - 1] === '\n') end -= 1;
   return text.slice(0, end);
 }
 
+// True only when every part of a command is `cd`, or echo/printf writing into a notes file. Such text mentions things;
+// it does not do them. Anything unsure (pipe, substitution, comment, other program or file type) is false.
 function isNotesOnlyWrite(command) {
   const text = String(command || '');
   // `cat >> notes.md <<'TAG'` with a quoted tag and nothing after the closing line: the body is only data.
