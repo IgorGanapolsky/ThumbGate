@@ -92,3 +92,47 @@ test('MCP capture_feedback and search_lessons meet in the routed store, not the 
     Object.assign(process.env, saved);
   }
 });
+
+test('MCP capture_feedback: an ownerCorrections route counts a relayed human correction as the owner\'s; other routes do not', async () => {
+  const home = tmp('tg-home-owner-');
+  const owner = tmp('tg-owner-');
+  const plain = tmp('tg-plain-');
+  for (const dir of [owner, plain]) fs.mkdirSync(path.join(dir, '.thumbgate'));
+  const saved = { ...process.env };
+  Object.assign(process.env, {
+    HOME: home,
+    THUMBGATE_STORE_ROUTES: JSON.stringify({ routes: [
+      { tags: ['owner-rules'], projectDir: owner, ownerCorrections: true },
+      { tags: ['plain-rules'], projectDir: plain },
+    ] }),
+  });
+  for (const key of ['THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_PROJECT_DIR', 'CLAUDE_PROJECT_DIR', 'RAILWAY_VOLUME_MOUNT_PATH']) delete process.env[key];
+  const lastEntry = (dir) => {
+    const lines = fs.readFileSync(path.join(dir, '.thumbgate', 'feedback-log.jsonl'), 'utf8').trim().split('\n');
+    return JSON.parse(lines[lines.length - 1]);
+  };
+  const capture = (tags, reviewOrigin) => __test__.callToolInner('capture_feedback', {
+    signal: 'down',
+    context: 'Agent signed in with an account the owner said not to use.',
+    whatWentWrong: 'Used the wrong account for a sign-in.',
+    whatToChange: 'Check the account is the owner\'s personal one before signing in.',
+    tags, ...(reviewOrigin ? { reviewOrigin } : {}),
+  });
+  let __test__;
+  try {
+    ({ __test__ } = require('../adapters/mcp/server-stdio'));
+    await capture(['owner-rules'], 'human');
+    const relayed = lastEntry(owner);
+    assert.equal(relayed.reviewOrigin, 'human');
+    assert.ok(relayed.tags.includes('owner-relayed'));
+
+    await capture(['owner-rules']);
+    assert.equal(lastEntry(owner).reviewOrigin, 'automated', 'no human claim, no owner thumb');
+
+    await capture(['plain-rules'], 'human');
+    assert.equal(lastEntry(plain).reviewOrigin, 'automated', 'a route without ownerCorrections never vouches');
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+  }
+});

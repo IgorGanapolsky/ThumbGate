@@ -466,6 +466,12 @@ function toCaptureFeedbackTextResult(result) {
   if (reminder) {
     blocks.push({ type: 'text', text: reminder });
   }
+  if (result && result.goldfish && Array.isArray(result.goldfish.problems)) {
+    blocks.push({
+      type: 'text',
+      text: `Goldfish check: ${result.goldfish.problems.map((p) => `${p.check}: ${p.reason}`).join('; ')}. ${result.goldfish.hint}`,
+    });
+  }
   return { content: blocks, structuredContent: result };
 }
 
@@ -1162,8 +1168,11 @@ async function callToolInner(name, args) {
       // args unchanged when there is no matching receipt (non-breaking).
       const pairedFeedback = pairFeedbackWithReceipt(args);
       // A tag route (scripts/feedback-paths.js, routeForTags) wins: the caller asked for that store whatever folder is open.
-      const routedDir = require('../../scripts/feedback-paths').routeForTags(args.tags);
+      const route = require('../../scripts/feedback-paths').routeEntryForTags(args.tags);
+      const routedDir = route ? route.projectDir : null;
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
+      // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
+      const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1174,8 +1183,11 @@ async function callToolInner(name, args) {
         // An agent calling this tool is not a person. A call is a person's thumb only when it carries the
         // user-prompt hook's tag, which the hook adds when the thumb came from the person's own message.
         // Everything else is recorded as automated, whatever the caller says.
+        // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
+        // those carry an owner-relayed tag so they stay auditable.
+        ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
         reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
-          : (args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs') ? 'human' : 'automated'),
+          : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated'),
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }

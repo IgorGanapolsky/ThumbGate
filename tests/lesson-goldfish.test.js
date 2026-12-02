@@ -55,6 +55,12 @@ test('readiness: a mistake with no fix, or a fix that repeats the mistake', () =
   // Same thing written only inside content, as older captures did (the fix is a truncated copy of the mistake).
   assert.ok(reasons({ category: 'error', content: `What went wrong: ${copy}\nHow to avoid: ${copy.slice(0, 60)}` })
     .some((r) => /repeats the mistake/.test(r)));
+  // A fix that opens with the mistake and then adds what to do is a real fix (CodeRabbit, #5591).
+  assert.deepEqual(reasons({
+    category: 'error',
+    whatWentWrong: 'Pushed to main with failing tests.',
+    whatToChange: 'Pushed to main with failing tests. Run npm test before git push.',
+  }), []);
   // Thumbs-ups have no readiness check: what worked is the lesson.
   assert.deepEqual(reasons({ signal: 'positive', whatWorked: 'Rebased onto the commit before the leak and proved the tree was unchanged.' }), []);
 });

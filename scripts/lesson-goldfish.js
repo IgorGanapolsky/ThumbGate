@@ -136,8 +136,8 @@ function checkLesson(lesson) {
     const mistake = mistakeText(lesson);
     if (!fix && !RULE_WORDS.test(text)) {
       problems.push({ check: 'readiness', reason: 'says what went wrong but not what to do next time' });
-    } else if (fix && mistake && normalized(fix) && (normalized(mistake).startsWith(normalized(fix))
-      || normalized(fix).startsWith(normalized(mistake)))) {
+    } else if (fix && mistake && normalized(fix) && normalized(mistake).startsWith(normalized(fix))) {
+      // An exact or truncated copy of the mistake. A fix that starts with the mistake and then adds what to do is fine.
       problems.push({ check: 'readiness', reason: 'the "what to change" just repeats the mistake' });
     } else if (!fix && RULE_WORDS.test(text) && n < MIN_WORDS * 2) {
       problems.push({ check: 'readiness', reason: 'no separate fix, and too short to carry one' });
