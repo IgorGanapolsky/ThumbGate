@@ -292,7 +292,7 @@ LINE="${LINE:+${LINE} · }ThumbGate v${TG_VERSION} · ${TG_TIER}"
 # One counter across every project on this machine, so a thumb given elsewhere is never invisible.
 ALL_LABEL=""
 if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DOWN" != "$DOWN" ) ]]; then
-  ALL_LABEL=" · ${D}all projects ${ALL_UP}👍 ${ALL_DOWN}👎${RST}"
+  ALL_LABEL=" · ${D}all projects on machine ${ALL_UP}👍 ${ALL_DOWN}👎${RST}"
 fi
 if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   if [[ "${HUMAN_COUNTS_UNAVAILABLE:-0}" = "1" ]]; then
@@ -308,11 +308,12 @@ if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   printf '%b\n' "$LINE"
 else
   LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}${ALL_LABEL}"
-  # One scorecard, the same numbers `thumbgate effect` prints: repeat mistakes after a lesson, and blocks overridden.
+  # One scorecard, the same numbers `thumbgate effect` prints, worded so it reads without the docs:
+  # how often the same mistake came back after its lesson was shown, and how often a block was overridden.
   EFFECT=""
-  [[ -n "${LE_PER100:-}" ]] && EFFECT="${LE_PER100} repeats/100 lessons (${LE_INJ})"
+  [[ -n "${LE_PER100:-}" ]] && EFFECT="mistake repeated after ${LE_PER100}% of ${LE_INJ} lessons shown"
   [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_BLOCKS} blocks overridden"
-  [[ -n "$EFFECT" ]] && LINE="${LINE} · ${D}effect: ${EFFECT}${RST}"
+  [[ -n "$EFFECT" ]] && LINE="${LINE} · ${D}${EFFECT}${RST}"
 
   # Control Tower alerts (if any)
   [[ "${SLO_V:-0}" -gt 0 ]] && LINE="${LINE} ${R}${SLO_V} SLO${RST}"

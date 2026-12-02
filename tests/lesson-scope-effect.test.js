@@ -65,7 +65,8 @@ test('the status line shows the effect scorecard with blocks overridden', () => 
   const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
     input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
   });
-  assert.match(out, /effect: 12\.5 repeats\/100 lessons \(8\), 15% of 20 blocks overridden/);
+  assert.match(out, /mistake repeated after 12\.5% of 8 lessons shown, 15% of 20 blocks overridden/);
+  assert.doesNotMatch(out, /repeats\/100|effect:/, 'the old jargon is gone');
 });
 
 test('the dashboard data carries the effect report and the page renders it', () => {
