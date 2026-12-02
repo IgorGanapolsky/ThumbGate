@@ -241,6 +241,7 @@ const LIFT_WORDS = { helps: 'lessons cut repeats', hurts: 'repeats went UP after
 
 function formatLessonLift(lift) {
   if (!lift) return [];
+  if (lift.verdict === 'unavailable') return ['  Lesson lift: unavailable (the thumbs-downs could not be read)'];
   const arm = (name, a) => `${name} ${a.repeats}/${a.units}${a.repeatPct == null ? '' : ` (${a.repeatPct}%)`}`;
   const counts = [arm('lesson on it', lift.arms.relevant), arm('only unrelated lessons', lift.arms.placebo), arm('no lesson', lift.arms.none)].join(', ');
   const lines = [`  Same mistake back in the ${lift.windowDays} days after the first ${lift.exposureDays} day(s): ${counts}`];
@@ -348,7 +349,7 @@ function computeBlockOverrides(rows, { windowMs = DEFAULT_WINDOW_MS } = {}) {
   return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates };
 }
 
-function buildEffectReport({ feedbackDir, auditLogPath, downs = [], lessonEffect = null, lessonLift = null, windowMs, now } = {}) {
+function buildEffectReport({ feedbackDir, auditLogPath, downs, lessonEffect = null, lessonLift = null, windowMs, now } = {}) {
   const auditPath = auditLogPath || path.join(feedbackDir, 'audit-trail.jsonl');
   const injections = readInjections([feedbackDir]);
   const bySurface = {};
@@ -358,8 +359,9 @@ function buildEffectReport({ feedbackDir, auditLogPath, downs = [], lessonEffect
     bySurface[surface] = (bySurface[surface] || 0) + 1;
   }
   return {
-    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs)), bySurface },
-    lift: lessonLift || computeLessonLift(injections, downs, { now }),
+    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs || [])), bySurface },
+    // No lift and no thumbs supplied means the thumbs could not be read: say so, never "not enough data".
+    lift: lessonLift || (Array.isArray(downs) ? computeLessonLift(injections, downs, { now }) : { verdict: 'unavailable' }),
     blocks: computeBlockOverrides(readJsonl(auditPath), { windowMs }),
   };
 }

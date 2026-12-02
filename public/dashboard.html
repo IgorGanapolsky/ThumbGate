@@ -1909,6 +1909,7 @@ function effectScorecardText(effect) {
 
 // Lesson lift against a control (arXiv 2611.34751): did the mistake come back less often with a lesson on it?
 function liftText(lift) {
+  if (lift && lift.verdict === 'unavailable') return ' Lesson lift: unavailable (the thumbs-downs could not be read).';
   if (!lift || !lift.arms) return '';
   if (lift.verdict === 'insufficient-data') return ' Lesson lift: not enough data yet (' + lift.arms.relevant.units + ' tagged thumbs-downs had a lesson on them; ' + lift.minPerArm + ' needed per side).';
   var sign = function(x) { return (x > 0 ? '+' : '') + x; };

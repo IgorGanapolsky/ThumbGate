@@ -166,3 +166,12 @@ test('a held-out lesson (THUMBGATE_LESSON_HOLDOUT) was never shown, so it does n
   assert.equal(held.arms.relevant.units, 0);
   assert.equal(held.arms.none.units, 1);
 });
+
+// CodeRabbit on #5573: a report built without thumbs (they failed to load) must not look like sparse data.
+test('no thumbs supplied reads as unavailable, an empty list as not enough data', () => {
+  const missing = buildEffectReport({ feedbackDir: '/nonexistent-tg-dir', lessonEffect: { injections: 0, repeatMisses: 0, repeatMissesPer100: null } });
+  assert.equal(missing.lift.verdict, 'unavailable');
+  assert.match(formatEffectReport(missing), /Lesson lift: unavailable/);
+  const empty = buildEffectReport({ feedbackDir: '/nonexistent-tg-dir', downs: [], lessonEffect: { injections: 0, repeatMisses: 0, repeatMissesPer100: null } });
+  assert.equal(empty.lift.verdict, 'insufficient-data');
+});

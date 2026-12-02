@@ -295,6 +295,9 @@ function computeHumanCounts(options = {}) {
   }
   // The agent's record of the same thumb seconds later is that thumb again, not a second repeat; its tags and words
   // still explain a bare thumb, so they are merged into it rather than dropped.
+  // Lift counts the person's thumbs only: an agent-recorded mistake must not fill an arm or count as a repeat
+  // (CodeRabbit on #5573). Same objects, so tags merged in below still reach the person's thumb.
+  const humanDowns = [...downs];
   for (const row of recordedMistakes) {
     const at = rowTime(row);
     if (at === null) continue;
@@ -306,7 +309,7 @@ function computeHumanCounts(options = {}) {
   const injections = readInjections(injectionDirs);
   const lessonEffect = computeLessonEffect(injections, downs);
   // Lift against a control (arXiv 2611.34751) is for `thumbgate effect` and the dashboard, not the status line.
-  const lessonLift = options.withLift ? computeLessonLift(injections, downs) : undefined;
+  const lessonLift = options.withLift ? computeLessonLift(injections, humanDowns) : undefined;
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.
   let blockEffect = null;
   try {
