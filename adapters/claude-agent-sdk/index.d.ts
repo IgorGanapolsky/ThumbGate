@@ -25,3 +25,26 @@ export function scrubToolResponse(response: unknown, options?: ThumbgateHookOpti
 export function findInjection(text: string): string[];
 export function stripInjection(text: string): string;
 export const INJECTION_PATTERNS: RegExp[];
+
+// thumbgate/adapters/claude-agent-sdk/memory-tool.js
+export interface MemoryToolOptions {
+  /** Folder that stands in for /memories. Default ./.thumbgate/memories */
+  root?: string;
+  /** ThumbGate feedback folder for memory-tool-log.jsonl and the rules file. Resolved from cwd when left out; null turns logging off. */
+  feedbackDir?: string | null;
+  cwd?: string;
+  /** Largest file Claude may write, in characters. Default 100000. */
+  maxFileChars?: number;
+  /** Most characters one view returns. Default 40000. */
+  maxViewChars?: number;
+  /** Redact secrets before writing. Default true. */
+  redact?: boolean;
+  /** Serve /memories/thumbgate-rules.md (read-only). Default true. */
+  thumbgateRules?: boolean;
+}
+export interface MemoryTool {
+  definition: { type: 'memory_20250818'; name: 'memory' };
+  root: string;
+  execute(input: Record<string, unknown>): { content: string; isError: boolean };
+  pruneStale(options?: { days?: number }): string[];
+}
