@@ -199,3 +199,17 @@ None of these is in the design-review policy's gate-logic, release or billing li
 
   An `env FOO=1 git push --force …` thumbs-down keys and blocks as `git push --force origin`, but the drafted pattern is anchored after `^`, `[;&|]` or `sudo`, so it misses the `env`-prefixed form itself. Broad coverage of these comes from the default hard-block gates.
 - **Free-plan gate limit.** A severity block uses a learned-gate slot like any other lesson check.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 79dcf75c6e6f55162da650b14e88559a468d00e176f692538e459e39484a88e8
+author_run: session_01XTbxEWq6XrYCQfypPSsLBK
+stamped_at: 2026-12-02T21:20:54Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-02-severity-aware-blocking/comprehension.md
+report_sha256 comprehension: 11950b70876baf13b9a674a0980e868e7db1f4a1e5a5c965740c1136e98213d4
+review adversarial: docs/designs/reviews/2026-12-02-severity-aware-blocking/adversarial.md
+report_sha256 adversarial: f0084401df7d75d121487ca210ee19671adedd8e3a2004fa2fe9b9d677989b5d
+review readiness: docs/designs/reviews/2026-12-02-severity-aware-blocking/readiness.md
+report_sha256 readiness: a71736eebc001fa0baeddd8cd69f7388b4328d15290cee4afc57003a6afaa957
+-->
