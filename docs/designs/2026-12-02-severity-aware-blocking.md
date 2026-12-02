@@ -60,7 +60,7 @@ Make the repeat rule severity-aware, judged on the same text the block will cove
      The match is exact, per 4-word key, as in the register. More than 90 days ahead is ignored with a warning in `summary.warnings`.
    - **Switch.** `THUMBGATE_SEVERITY_BLOCK=0` turns the rule off on one machine.
    - **Release.** On every run, an enabled check with `promotedBy: 'severity'` whose count no longer reaches its current threshold goes back to warn. The reason is "severity block released: …". It is not demoted: no `demotedAt`, no sibling demotion and no false-positive row, because nothing showed it wrong.
-5. **Same safety as the repeat rule.** A severity-earned block is `promotedBy: 'severity'`. The re-backtest and demotion branch that runs for `'repeat'` also runs for `'severity'`. The false-positive log row carries `promotedBy: 'severity'`. One block per pattern per store (`coveredBy`) and `thumbgate unblock` apply unchanged.
+5. **Same safety as the repeat rule.** (An *override* is an audit row where the person let a blocked call through with `thumbgate unblock`, or re-ran it and it was allowed; a *fire* is an audit row where the check blocked. `overridesSince` counts both since `enabledAt`.) A severity-earned block is `promotedBy: 'severity'`. The re-backtest and demotion branch that runs for `'repeat'` also runs for `'severity'`. The false-positive log row carries `promotedBy: 'severity'`. One block per pattern per store (`coveredBy`) and `thumbgate unblock` apply unchanged.
 6. **Messages say why.**
    - The check message: "ThumbGate: `git push --force origin …` is a critical mistake (config/risk-tolerance.json) and the person thumbed it down once, so it is blocked now. Do it another way, or ask them first." The count is the real one ("twice" for high).
    - The capture note (`feedback-loop.js` `repeatEnforcementFor`) uses `blockThreshold` for the key instead of the fixed 3, so it no longer says "at 3 it becomes a block" for a high key.
@@ -127,6 +127,7 @@ None of these is in the design-review policy's gate-logic, release or billing li
   - export `blockThresholdFor(key, { env, now })` from lesson-to-check;
   - the advice note reads "has N of T thumbs-downs; at T it becomes a block";
   - the live note says "(critical)" or "(high)" when `promotedBy === 'severity'`.
+- **`docs/RISK_MANAGEMENT_SCORECARD.md`**: row "KRI/KCI pairs and pause commitment (2.2.3, 2.2.4)" cites the severity block as evidence and is re-scored.
 - **`config/risk-tolerance.json`** `$comment`: one sentence saying lesson-to-check uses the tolerance as the block count for recorded commands whose key is in a severity family.
 - **Tests** (node:test, temp stores, fast path `calls: []` and `audit: []` unless stated):
   1. One recorded `git push --force origin main` enables a check with `promotedBy: 'severity'` and key `git push --force origin`.
