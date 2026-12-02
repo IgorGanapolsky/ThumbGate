@@ -828,6 +828,14 @@ const CLI_COMMANDS = [
       { name: 'json',    type: 'boolean', description: 'Output as JSON' },
     ],
   },
+  {
+    name: 'lesson-drift',
+    description: 'Report lessons that only name project files which no longer exist (report-only)',
+    group: 'discovery',
+    flags: [
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
 
   // -------------------------------------------------------------------------
   // Gates

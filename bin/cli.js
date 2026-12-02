@@ -3956,6 +3956,16 @@ function sessionStart() {
   const reminderLines = [];
   if (selfReviewLine) reminderLines.push(selfReviewLine);
 
+  // Right after a compaction Claude Code runs SessionStart with "source":"compact" on stdin. Re-show the lessons this
+  // session already saw, since the summary dropped the reminders that carried them.
+  try {
+    let stdinText = '';
+    if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
+    const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
+    const lines = carryover.carryoverReminder({ hookInput: carryover.readHookInput(stdinText), cwd: CWD });
+    if (lines.length > 0) reminderLines.push(...lines);
+  } catch (_) { /* never blocks a session start */ }
+
   // Active hard-block rules from gate-program.md
   try {
     const { readGateProgram, extractBlockPatterns } = require(path.join(PKG_ROOT, 'scripts', 'meta-agent-loop'));
@@ -5089,6 +5099,11 @@ switch (COMMAND) {
   case 'notes': {
     const { cli: notesCli } = require(path.join(PKG_ROOT, 'scripts', 'implementation-notes'));
     notesCli(process.argv.slice(3));
+    break;
+  }
+  case 'lesson-drift': {
+    const driftArgs = parseArgs(process.argv.slice(3));
+    console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-drift')).run({ cwd: CWD, json: Boolean(driftArgs.json) }));
     break;
   }
   case 'lesson-health':
