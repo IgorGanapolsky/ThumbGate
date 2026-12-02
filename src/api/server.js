@@ -3305,7 +3305,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
-<p class="choice-note">The free CLI keeps working either way. Buying for a team? See the <a href="/pilot" style="display:inline;color:#22d3ee">team pilot</a>.</p>
+<p class="choice-note">The free CLI keeps working either way. Buying for a team? See the <a href="/pilot" style="display:inline;color:#22d3ee">team pilot</a>. Pro is for one developer; hosted team sync and a hosted org dashboard are not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>
 <script>
