@@ -71,11 +71,15 @@ test('the status-line counter reads the agent-recorded mistake as a repeat, but 
     fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify({
       id: 'm1', signal: 'negative', reviewOrigin: 'automated', actionType: 'store-mistake', projectKey: 'unassigned',
       context: 'Told Jason it was shipped again with no evidence for the claim', timestamp: new Date(T0 + 3600000).toISOString(),
+      tags: ['wrangler'],
     })}\n`);
     const { computeHumanCounts } = require('../scripts/statusline-human-counts');
-    const counts = computeHumanCounts({ cwd: project, projectDir: project, env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_PROJECT_DIR: project } });
+    const counts = computeHumanCounts({ withLift: true, cwd: project, projectDir: project, env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_PROJECT_DIR: project } });
     assert.equal(counts.down, 0, 'an agent record is not the person\'s thumb');
     assert.equal(counts.lessonEffect.repeatMisses, 1);
+    // ...but it is never a unit of lesson lift (CodeRabbit on #5573): only the person's thumbs fill the arms.
+    const { relevant, placebo, none } = counts.lessonLift.arms;
+    assert.equal(relevant.units + placebo.units + none.units + counts.lessonLift.open + counts.lessonLift.early, 0);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 

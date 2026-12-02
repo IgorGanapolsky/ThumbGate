@@ -81,6 +81,15 @@ test('the dashboard data carries the effect report and the page renders it', () 
   assert.match(html, /id="effectScorecard"/);
   assert.match(html, /renderSelfImprovement\(data\.selfImprovement, data\.effect\)/);
   const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'dashboard.js'), 'utf8');
-  assert.match(src, /buildEffectReport\(\{ feedbackDir, lessonEffect \}\)/);
+  assert.match(src, /buildEffectReport\(\{ feedbackDir, lessonEffect, lessonLift \}\)/);
+  assert.match(src, /withLift: true/);
+  // The rendered words, not just the function name (CodeRabbit on #5573).
+  const fnSrc = html.match(/function liftText\(lift\) \{[\s\S]*?\n\}/)[0];
+  const liftText = new Function(`${fnSrc}; return liftText;`)();
+  assert.match(liftText({ verdict: 'helps', control: 'placebo', liftPts: 40, ci95Pts: [22.5, 57.5], arms: { relevant: { units: 40 } }, minPerArm: 10 }),
+    /Lesson lift vs unrelated lessons: \+40 points \(95% CI \+22\.5 to \+57\.5\), lessons cut repeats\./);
+  assert.match(liftText({ verdict: 'insufficient-data', arms: { relevant: { units: 3 } }, minPerArm: 10 }), /not enough data yet \(3 tagged/);
+  assert.match(liftText({ verdict: 'unavailable' }), /unavailable/);
+  assert.equal(liftText(null), '');
   assert.match(src, /computeHumanCounts\(/);
 });
