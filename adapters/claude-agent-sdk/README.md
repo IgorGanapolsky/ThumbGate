@@ -55,7 +55,8 @@ Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool
 runs on your side: Claude asks to view or edit files under `/memories`, and your code does it. `memory-tool.js` is a
 ready handler backed by a local folder, with ThumbGate's checks on each write. Nothing uses it until you wire it in.
 
-In Claude Code, Cursor or any MCP client, set `THUMBGATE_MEMORY_TOOL=1` in the ThumbGate MCP server's `env` and the
+In Claude Code, Cursor or any MCP client, run `npx thumbgate init --memory-tool` (or answer yes when `init` asks), or set
+`THUMBGATE_MEMORY_TOOL=1` in the ThumbGate MCP server's `env`, and the
 same handler is served as the `claude_memory` tool, stored in the project's `.thumbgate/memories` (or
 `THUMBGATE_MEMORY_DIR`). It is local stdio only; the hosted `/mcp` endpoint never lists it. This repo's own `.mcp.json`
 turns it on.
@@ -68,16 +69,19 @@ const memory = createMemoryTool({ root: './agent-memory' });
 const client = new Anthropic();
 const messages = [{ role: 'user', content: 'Pick up where we left off on the release checklist.' }];
 
-for (;;) {
-  const res = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 4096, tools: [memory.definition], messages });
-  messages.push({ role: 'assistant', content: res.content });
-  const uses = res.content.filter((b) => b.type === 'tool_use' && b.name === 'memory');
-  if (!uses.length) break;
-  messages.push({ role: 'user', content: uses.map((b) => {
-    const r = memory.execute(b.input);
-    return { type: 'tool_result', tool_use_id: b.id, content: r.content, is_error: r.isError };
-  }) });
+async function main() {
+  for (;;) {
+    const res = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 4096, tools: [memory.definition], messages });
+    messages.push({ role: 'assistant', content: res.content });
+    const uses = res.content.filter((b) => b.type === 'tool_use' && b.name === 'memory');
+    if (!uses.length) return res;
+    messages.push({ role: 'user', content: uses.map((b) => {
+      const r = memory.execute(b.input);
+      return { type: 'tool_result', tool_use_id: b.id, content: r.content, is_error: r.isError };
+    }) });
+  }
 }
+main().then((res) => console.log(res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n')));
 ```
 
 | What it does | Why |
@@ -88,6 +92,10 @@ for (;;) {
 | Serves `/memories/thumbgate-rules.md`, read-only, from this project's learned rules | Claude views memory before anything else, so it sees your thumbs-down rules first. Turn off with `thumbgateRules: false` |
 | Appends each operation (command, path, size, never the text) to `memory-tool-log.jsonl` in the ThumbGate feedback folder | A searchable record of what the agent remembered and when |
 | `memory.pruneStale({ days: 90 })` deletes files nobody viewed or edited in that time | Old notes drift; the docs suggest expiring them |
+
+Each memory command sends one anonymous ping per process: the command name and `sdk` or `mcp`, never a path or
+file text. It goes through ThumbGate's CLI telemetry, so `THUMBGATE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off, as
+does `createMemoryTool({ telemetry: false })`.
 
 Results use the wording the memory tool docs give (for example `File created successfully at: /memories/x.md`), and
 errors come back with `isError: true`.
