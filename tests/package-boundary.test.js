@@ -1026,8 +1026,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.96 -> 11.98 MB (2026-12-02): block-proofs.js, `thumbgate prove-blocks` (~16 KB). Measured 11,972,387.
   // 11.98 -> 12.01 MB (2026-12-02, #5628): silent self-update (scripts/runtime-delegate.js; cooldown, provenance,
   // self-test and rollback in scripts/runtime-auto-update.js).
-  manifest.unpackedSize <= 12_010_000,
-  `npm package should stay <= 12.01 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.01 -> 12.02 MB (2026-12-02, #5610): one-line thumbed-down action example under each pre-action lesson. Measured 12,011,589.
+  manifest.unpackedSize <= 12_020_000,
+  `npm package should stay <= 12.02 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
