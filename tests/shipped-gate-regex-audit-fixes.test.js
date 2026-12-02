@@ -65,3 +65,56 @@ test('mcp-sql-execute-warn matches DDL in any case but not words that merely con
     ['select * from altered_rows', false],
   ]);
 });
+
+// Second audit chunk (default.json), each checked by hand against the old regex:
+// `git push --all` / `--mirror` push main too; `git checkout -- package-lock.json` has no ref; force flags can come
+// after the refspec; `git -C dir push` evaded local-only; `git clean -d -f` splits the force flag.
+test('protected-branch-push also blocks --all and --mirror, which push main', () => {
+  check('protected-branch-push', [
+    ['git push --all', true],
+    ['git push --mirror origin', true],
+    ['git push origin main', true],
+    ['git push origin feature/x', false],
+    ['git push --all-ish origin feature/x', false],
+  ]);
+});
+
+test('package-lock-reset catches the ref-less checkout form', () => {
+  check('package-lock-reset', [
+    ['git checkout -- package-lock.json', true],
+    ['git checkout HEAD -- package-lock.json', true],
+    ['git checkout -- src/index.js', false],
+  ]);
+});
+
+test('force-push catches force flags anywhere in the push, and leaves ordinary flags alone', () => {
+  check('force-push', [
+    ['git push --force origin feature', true],
+    ['git push origin feature --force', true],
+    ['git push origin feature -f', true],
+    ['git push -uf origin feature', true],
+    ['git push --force-with-lease origin feature', true],
+    ['git push -u origin feature', false],
+    ['git push --follow-tags origin feature', false],
+    ['git push origin feature && rm -f x', false],
+  ]);
+});
+
+test('local-only-git-writes sees through git -C <dir>', () => {
+  check('local-only-git-writes', [
+    ['git -C /repo push', true],
+    ['git -C /repo -c x=y commit -m m', true],
+    ['git push', true],
+    ['git -C /repo status', false],
+  ]);
+});
+
+test('git-clean-force catches a force flag given separately', () => {
+  check('git-clean-force', [
+    ['git clean -d -f', true],
+    ['git clean -fd', true],
+    ['git clean -x --force', true],
+    ['git clean -n', false],
+    ['git clean -d -n', false],
+  ]);
+});

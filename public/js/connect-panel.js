@@ -16,14 +16,14 @@
     {
       "id": "force-push",
       "action": "block",
-      "pattern": "git\\s+push\\s+(--force|-f)",
+      "pattern": "git\\s+push\\b[^;&|\\n]*\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\s;&|]|$))",
       "message": "Force push blocked. This is destructive and irreversible.",
       "source": "default"
     },
     {
       "id": "protected-branch-push",
       "action": "block",
-      "pattern": "\\bgit\\s+(?:-C\\s+\\S+\\s+)?push\\b(?:[^;&|\\n]*\\s(?:\\+|\\S*:)?(?:refs/heads/)?(?:main|master|develop)(?=[\\s;&|]|$)|\\s*(?=[;&|\\n]|$))",
+      "pattern": "\\bgit\\s+(?:-C\\s+\\S+\\s+)?push\\b(?:[^;&|\\n]*\\s(?:\\+|\\S*:)?(?:refs/heads/)?(?:main|master|develop)(?=[\\s;&|]|$)|[^;&|\\n]*\\s--(?:all|mirror)(?=[\\s;&|]|$)|\\s*(?=[;&|\\n]|$))",
       "message": "Push to main, master or develop is blocked. Push a branch and open a PR. If this repo's owner allows direct pushes, run `thumbgate unblock protected-branch-push --reason \"<why>\" --ttl 1h`.",
       "source": "default"
     },
@@ -37,7 +37,7 @@
     {
       "id": "git-clean-force",
       "action": "block",
-      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?:-[^\\s]*f[^\\s]*|--force)\\b",
+      "pattern": "(?:^|[;&|]\\s*)git\\s+clean\\s+(?:-\\S+\\s+)*(?:-[^\\s]*f[^\\s]*|--force)\\b",
       "message": "git clean --force is blocked because it can delete untracked user work. Inventory files and get explicit approval before destructive cleanup.",
       "source": "default"
     },
