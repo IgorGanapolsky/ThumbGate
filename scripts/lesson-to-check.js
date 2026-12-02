@@ -248,6 +248,70 @@ function measuredNoisy(result) {
   return Boolean(result && result.scanned >= MIN_SCANNED_CALLS && result.matches > 0 && result.falsePct >= MAX_FALSE_PCT);
 }
 
+// Severity-aware blocking (docs/designs/2026-12-02-severity-aware-blocking.md, SaferAI 2.2.4). The declared risk
+// tolerance (config/risk-tolerance.json) says a critical mistake class needs a block at its first thumbs-down. A check
+// whose own key (the exact family its pattern blocks) matches a critical command pattern therefore blocks at the
+// first qualifying thumbs-down instead of the third. Qualifying: the command came from a direct field (not the
+// lastAction fallback, not a Clairic extraction, and failedCommand only when the thumbs-down is not about a claim),
+// its own key is this key, it is inside the tolerance window, and the key has 3+ words. A same-store sibling that was
+// demoted, measured noisy, or logged as a false positive in the last 90 days stops it. Overrides do not demote a
+// severity block (the blocked agent can produce them); a noisy backtest does. Ways out, owned by the person: an
+// acceptance for `command:<key>`, or THUMBGATE_SEVERITY_BLOCK=0. Both release a live block on a full run.
+const FALSE_POSITIVE_MEMORY_DAYS = 90;
+
+function directCommand(down) {
+  if (!down || typeof down !== 'object') return null;
+  let raw = (down.toolInput && down.toolInput.command) || (down.tool_input && down.tool_input.command) || down.command || null;
+  if (!raw && down.failedCommand) {
+    let aboutAClaim = false;
+    try { aboutAClaim = require('./claim-gate-rules').isClaimComplaint(down.context || down.whatWentWrong || down.promptText || ''); } catch { aboutAClaim = false; }
+    if (!aboutAClaim) raw = down.failedCommand;
+  }
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  return text.length >= 4 ? text : null;
+}
+
+function severityPolicy(env = process.env) {
+  if (env.THUMBGATE_SEVERITY_BLOCK === '0') return null;
+  try { return require('./risk-register').loadTolerance({ env }); } catch { return null; }
+}
+
+/** { threshold, severity } for a check key. Only a critical key gets less than REPEAT_BLOCK_MIN. */
+function blockThreshold(key, policy, now = Date.now(), warnings = []) {
+  const base = { threshold: REPEAT_BLOCK_MIN, severity: 'moderate' };
+  if (!policy || !key || key.startsWith('tool:') || key.split(' ').length < 3) return base;
+  try {
+    const rr = require('./risk-register');
+    if (rr.activeAcceptance(`command:${key}`, policy, now, warnings)) return base;
+    if (rr.commandSeverity(key, policy) !== 'critical') return base;
+    const tol = Number(policy.tolerance && policy.tolerance.critical);
+    return { threshold: Math.min(REPEAT_BLOCK_MIN, Math.max(1, Number.isFinite(tol) ? tol : REPEAT_BLOCK_MIN)), severity: 'critical' };
+  } catch { return base; }
+}
+
+/** Block threshold for a key on this machine, for callers that have only a key. */
+function blockThresholdFor(key, { env = process.env, now = Date.now() } = {}) {
+  return blockThreshold(key, severityPolicy(env), now);
+}
+
+/** A same-store check on the same pattern that was demoted or measured noisy, or a recent false-positive row for it. */
+function siblingEvidenceAgainst(data, check, falsePositives, now = Date.now()) {
+  const since = now - FALSE_POSITIVE_MEMORY_DAYS * DAY;
+  if (falsePositives.some((r) => r && r.pattern === check.pattern && (Date.parse(r.at || '') || 0) >= since)) return true;
+  return data.checks.some((c) => c !== check && c.pattern === check.pattern && (c.demotedAt || measuredNoisy(c.backtest)));
+}
+
+/** Thumbs-downs since `since` whose own direct command has exactly this key. */
+function qualifyingCount(key, downs, since) {
+  const ids = new Set();
+  for (const d of downs) {
+    if (!(Number(d.at) >= since)) continue;
+    const c = directCommand(d);
+    if (c && sc.commandKey(c) === key) ids.add(String(d.id || d.at));
+  }
+  return ids.size;
+}
+
 function logFalsePositive(feedbackDir, row) {
   try {
     fs.mkdirSync(feedbackDir, { recursive: true });
@@ -265,7 +329,7 @@ function loadFalsePositives(feedbackDir) {
  * One pass over every store: draft and backtest a check for each thumbs-down that has none, re-test
  * warn checks (history grows), demote enabled checks that real overrides proved wrong.
  */
-function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply = true, calls: givenCalls, audit: givenAudit } = {}) {
+function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply = true, release = true, calls: givenCalls, audit: givenAudit } = {}) {
   const dirs = stores || sc.listStores({ env });
   const thumbs = sc.loadThumbs(dirs, { env });
   const downs = thumbs.filter((t) => t.sig === 'down');
@@ -273,7 +337,11 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
   // backtest runs, so only the repeat rule can enable a check, and the next full run backtests it.
   const calls = Array.isArray(givenCalls) ? givenCalls : sc.loadTranscriptCommands({ env, since: now - 30 * DAY }).calls;
   const audit = Array.isArray(givenAudit) ? givenAudit : sc.loadAudit(dirs, now - 30 * DAY);
-  const summary = { thumbsDown: downs.length, noCommand: 0, drafted: 0, revised: 0, enabled: 0, warn: 0, demoted: 0, repeatEnabled: 0, changes: [] };
+  const summary = { thumbsDown: downs.length, noCommand: 0, drafted: 0, revised: 0, enabled: 0, warn: 0, demoted: 0, repeatEnabled: 0, severityEnabled: 0, released: 0, warnings: [], changes: [] };
+  const policy = severityPolicy(env);
+  if (policy && Array.isArray(policy.warnings)) summary.warnings.push(...policy.warnings);
+  const fpCache = new Map();
+  const falsePositivesOf = (dir) => { if (!fpCache.has(dir)) fpCache.set(dir, loadFalsePositives(dir)); return fpCache.get(dir); };
   const demote = (dir, check, reason, extra = {}) => {
     check.status = 'warn';
     check.demotedAt = nowIso;
@@ -315,7 +383,40 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
     }
     const repeats = repeatCount(key, downs);
     check.repeats = repeats;
-    if (check.status === 'enabled') {
+    const sev = (command && !toolTarget) ? blockThreshold(key, policy, now, summary.warnings) : { threshold: REPEAT_BLOCK_MIN, severity: 'moderate' };
+    check.severity = sev.severity;
+    check.threshold = sev.threshold;
+    const since = now - (policy ? policy.windowDays : 30) * DAY;
+    const qualifying = sev.threshold < REPEAT_BLOCK_MIN ? qualifyingCount(key, downs, since) : 0;
+    const severityQualifies = () => sev.threshold < REPEAT_BLOCK_MIN && qualifying >= sev.threshold
+      && !siblingEvidenceAgainst(data, check, falsePositivesOf(dir), now);
+    if (check.status === 'enabled' && check.promotedBy === 'severity' && release && repeats >= REPEAT_BLOCK_MIN && !severityQualifies()) {
+      // Held by the repeat rule now: it becomes an ordinary repeat block, so overrides count again (readiness round 2, Major 1).
+      check.promotedBy = 'repeat';
+      check.message = `ThumbGate: the person thumbed down \`${key} …\` ${repeats} times, so it is blocked now. Do it another way, or ask them first.`;
+      summary.changes.push({ id, to: 'enabled', reason: `severity block now held by the repeat rule (${repeats} thumbs-downs)`, promotedBy: 'repeat' });
+    }
+    if (check.status === 'enabled' && check.promotedBy === 'severity' && release && repeats < REPEAT_BLOCK_MIN && !severityQualifies()) {
+      // Released, not demoted: nothing showed it wrong (an acceptance, the switch, the window, or a sibling's evidence).
+      const cause = !policy ? 'THUMBGATE_SEVERITY_BLOCK=0'
+        : sev.threshold >= REPEAT_BLOCK_MIN ? 'not a critical key any more, or an acceptance covers it'
+          : qualifying < sev.threshold ? `no qualifying thumbs-down in the last ${policy.windowDays} days`
+            : 'a sibling check on the same pattern was demoted or proved noisy';
+      check.status = 'warn';
+      check.releasedAt = nowIso;
+      delete check.promotedBy;
+      check.reason = `severity block released: ${cause}`;
+      check.message = `ThumbGate lesson: the person thumbed down \`${key} …\` (severity block released: ${cause}).`;
+      summary.released += 1;
+      summary.changes.push({ id, to: 'warn', reason: check.reason });
+    } else if (check.status === 'enabled' && check.promotedBy === 'severity') {
+      // Overrides are not counted here: the blocked agent can produce them. Measured history can still demote it.
+      const result = check.toolNames ? null : backtest(check.pattern, { calls, downs });
+      if (measuredNoisy(result)) {
+        check.backtest = { ...result, at: nowIso };
+        demote(dir, check, `severity block demoted: it would have blocked ${result.falseBlocks} of ${result.matches} matching calls the person let through (${result.falsePct}%)`, { examples: result.examples });
+      }
+    } else if (check.status === 'enabled') {
       const { fires, overridden } = overridesSince(check, audit);
       if (overridden > 0 && (overridden / Math.max(fires, 1)) * 100 >= MAX_FALSE_PCT) {
         demote(dir, check, `overridden ${overridden} of ${fires} blocks since it was enabled`, { fires, overridden });
@@ -351,6 +452,9 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
       if (verdict.status === 'warn' && repeats >= REPEAT_BLOCK_MIN && !measuredNoisy(evidence)) {
         verdict = { status: 'enabled', reason: `thumbed down ${repeats} times (${REPEAT_BLOCK_MIN}+ counted repeats); ${verdict.reason}` };
         promotedBy = 'repeat';
+      } else if (verdict.status === 'warn' && !measuredNoisy(evidence) && severityQualifies()) {
+        verdict = { status: 'enabled', reason: `critical mistake: ${qualifying} qualifying thumbs-down${qualifying === 1 ? '' : 's'} in ${policy.windowDays} days, at or over the declared tolerance of ${sev.threshold} (config/risk-tolerance.json); ${verdict.reason}` };
+        promotedBy = 'severity';
       }
       if (fresh || !check.backtest) check.backtest = result ? { ...result, at: nowIso } : null;
       if (fresh || verdict.status === 'enabled' || !check.reason) check.reason = verdict.reason;
@@ -363,6 +467,12 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
         check.enabledAt = nowIso;
         check.promotedBy = promotedBy;
         delete check.coveredBy;
+        if (promotedBy === 'severity') {
+          const times = qualifying === 1 ? 'once' : qualifying === 2 ? 'twice' : `${qualifying} times`;
+          check.message = `ThumbGate: \`${key} …\` is a critical mistake (config/risk-tolerance.json) and the person thumbed it down ${times} in the last ${policy.windowDays} days, so it is blocked now. Do it another way, or ask them first.`;
+          delete check.releasedAt;
+          summary.severityEnabled += 1;
+        }
         if (promotedBy === 'repeat') {
           const what = check.toolNames ? `${check.toolNames[0]} on ${key.slice(key.indexOf(' ') + 1)}` : `\`${key} …\``;
           check.message = `ThumbGate: the person thumbed down ${what} ${repeats} times, so it is blocked now. Do it another way, or ask them first.`;
@@ -373,6 +483,7 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
     }
     summary[check.status === 'enabled' ? 'enabled' : 'warn'] += 1;
   }
+  summary.warnings = [...new Set(summary.warnings)];
   if (apply) for (const [dir, data] of byStore) saveChecks(dir, data);
   return summary;
 }
@@ -406,5 +517,6 @@ function gatesFromChecks(feedbackDir) {
 
 module.exports = {
   FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
-  decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks,
+  decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks, directCommand, blockThreshold, blockThresholdFor,
+  siblingEvidenceAgainst, qualifyingCount, FALSE_POSITIVE_MEMORY_DAYS,
 };
