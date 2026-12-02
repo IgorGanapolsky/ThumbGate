@@ -5,6 +5,7 @@
 ### Minor Changes
 
 - 50785f0: Measure what a lesson is worth. Set `THUMBGATE_LESSON_HOLDOUT=0.1` and ThumbGate holds back prompt lessons for about 1 session in 10 (logged, not shown; gates still enforce). `thumbgate effect` then compares how often the same mistake came back with and without the lesson and reports "Lesson worth: N fewer repeats per 100" with a 95% interval once each arm has 20+ rows. Off by default. Idea from Gao & Bi, "What Is a Theory Worth to an LLM Solver?" (arXiv 2611.34751).
+- 0f15176: Opt-in handler for Claude's memory tool (`memory_20250818`) in `adapters/claude-agent-sdk/memory-tool.js`: paths stay under `/memories`, secrets are redacted before anything is written, file and view sizes are capped, `/memories/thumbgate-rules.md` shows the project's learned rules read-only, each operation is logged without its text, and `pruneStale` expires old notes.
 - 9f96a62: Add `thumbgate rule-audit`: one long-context pass over every learned rule (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only, dry run by default (`--send` to call the model), secret- and PII-redacted before send, and findings naming rule ids that are not in the input are dropped. Uses SubQ Savant when `SUBQ_API_KEY` is set, or any OpenAI-compatible endpoint via `THUMBGATE_AUDIT_BASE_URL`, `THUMBGATE_AUDIT_API_KEY` and `THUMBGATE_AUDIT_MODEL`.
 
 ## 1.64.2
