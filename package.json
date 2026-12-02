@@ -1674,9 +1674,6 @@
     "test-exclude": {
       "glob": "14.0.6",
       "minimatch": "11.0.8"
-    },
-    "onnxruntime-node": {
-      "tar": "8.0.0"
     }
   },
   "mcpName": "io.github.IgorGanapolsky/thumbgate",
