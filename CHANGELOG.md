@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.66.0
+
+### Minor Changes
+
+- 2fce8a6: The Claude memory tool handler is now also an MCP tool, `claude_memory`, so Claude Code, Cursor and other MCP clients can keep notes in `/memories` with ThumbGate's checks (paths stay under `/memories`, secrets redacted, sizes capped, learned rules shown read-only). Off by default: set `THUMBGATE_MEMORY_TOOL=1` in the ThumbGate MCP server's `env`. Notes are stored in the project's `.thumbgate/memories` (or `THUMBGATE_MEMORY_DIR`). Local stdio only; the hosted `/mcp` endpoint never lists or runs it.
+- d3ace86: New `thumbgate lesson-consolidate`: finds near-duplicate lessons (same signal, near-identical text) and lessons about files that are gone. It only reports by default; `--apply` marks them demoted, which every lesson reader already skips, after saving a backup of `memory-log.jsonl` next to it. Nothing is deleted.
+  
+  New `thumbgate sessions <query>`: searches this project's past Claude Code sessions (every word must match), shows short secret-redacted snippets, and lists the ThumbGate lessons each session was shown. Read-only and local; `--all-projects` widens it, and folders excluded from ThumbGate are never read.
+- 952f1c3: Lessons shown before a tool call now fit that call. The recent-mistakes and recurring-rules blocks are no longer pasted before every call: each line must share a file, command term or meaningful words with the call, and all lesson blocks together show at most 2 lines. Recurring patterns read as rules ("When running `launchctl unload …`, restart it with launchctl kickstart.") built from the person's corrections instead of cut-off quotes of old replies; a pattern with no correction reads "Do not repeat this mistake: …". One capture now counts once (its attributed copies no longer turn 3 captures into "seen 9x").
+- b6b2075: Repeated mistakes become real blocks. A thumbs-down capture now says truthfully what blocks: a thumbed-down command that its auto-promoted gate already blocks says so instead of "advice only", and three thumbs-downs on the same command, or on the same tool and file (Write, Edit or an MCP tool with a path or URL), enable one blocking check right away. A backtest that shows the pattern also hitting 2%+ of calls the person let through keeps it a warning, a later backtest or override demotes it, and every demotion is logged to `lesson-check-false-positives.jsonl`. Prose-only thumbs-downs still never block.
+
+### Patch Changes
+
+- 0ba89f4: Hosted signups now join the SendPulse list through the embedded "ThumbGate site signup" form, so new subscribers get the ThumbGate confirmation email instead of SendPulse's generic one. `SENDPULSE_FORM_HASH` overrides the form; `SENDPULSE_FORM_URL` + `SENDPULSE_FORM_SENDER` still select a legacy simple form.
+
 ## 1.65.0
 
 ### Minor Changes
