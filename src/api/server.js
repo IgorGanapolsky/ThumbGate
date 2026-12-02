@@ -3528,6 +3528,41 @@ function getTrackedLinkTarget(slug) {
     : null;
 }
 
+// npm's latest published ThumbGate, cached for 10 minutes. Uses the abbreviated registry document
+// (~250 KB) instead of the full one (~11 MB); its `modified` time is when the newest version was published.
+const NPM_LATEST_TTL_MS = 10 * 60 * 1000;
+let npmLatestCache = { at: 0, value: null };
+let npmLatestFetcher = () => new Promise((resolve, reject) => {
+  const req = https.get('https://registry.npmjs.org/thumbgate', {
+    headers: { Accept: 'application/vnd.npm.install-v1+json', 'User-Agent': 'thumbgate-site' },
+    timeout: 5000,
+  }, (res) => {
+    let body = '';
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => { body += chunk; });
+    res.on('end', () => {
+      if (res.statusCode !== 200) return reject(new Error(`npm ${res.statusCode}`));
+      try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+    });
+  });
+  req.on('timeout', () => req.destroy(new Error('npm timeout')));
+  req.on('error', reject);
+});
+
+async function getNpmLatestRelease(now = Date.now()) {
+  if (npmLatestCache.value && now - npmLatestCache.at < NPM_LATEST_TTL_MS) return npmLatestCache.value;
+  try {
+    const doc = await npmLatestFetcher();
+    const version = String(doc?.['dist-tags']?.latest || '');
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no latest');
+    const value = { version, publishedAt: doc.modified || null, source: 'npm' };
+    npmLatestCache = { at: now, value };
+    return value;
+  } catch {
+    return npmLatestCache.value; // stale beats nothing; null on a cold start
+  }
+}
+
 function applyTrackedLinkDefaults(destinationUrl, target) {
   for (const [key, value] of Object.entries(target.defaults || {})) {
     if (!destinationUrl.searchParams.has(key)) {
@@ -10486,6 +10521,17 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       return;
     }
 
+    // The homepage's "latest release" badge reads this, so it shows what npm serves, never the repo's
+    // unpublished package.json version (Igor, 2026-12-02: the footer said 1.70.0 while npm had 1.69.0).
+    if (isGetLikeRequest && pathname === '/v1/version/latest') {
+      const latest = await getNpmLatestRelease();
+      sendJson(res, latest ? 200 : 503, latest || { error: 'npm registry unavailable' }, {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      });
+      return;
+    }
+
     if (isGetLikeRequest && pathname === '/health') {
       // History (2026-05-12): /health used to return status: 'ok' unconditionally
       // with zero downstream checks. Uptime monitors saw "healthy" when Stripe
@@ -14609,6 +14655,8 @@ module.exports = {
   __test__: {
     injectSiteFunnelScript,
     isSiteFunnelSkippedPath,
+    getNpmLatestRelease,
+    setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,
