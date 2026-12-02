@@ -253,6 +253,7 @@
     "scripts/explore.js",
     "scripts/export-databricks-bundle.js",
     "scripts/export-dpo-pairs.js",
+    "scripts/recovery-pairs.js",
     "scripts/transcript-incident.js",
     "scripts/export-hf-dataset.js",
     "scripts/external-customer-audit.js",
