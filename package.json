@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.68.0",
+  "version": "1.69.0",
   "description": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -416,6 +416,7 @@
     "scripts/compaction-carryover.js",
     "scripts/lesson-drift.js",
     "scripts/lesson-consolidate.js",
+    "scripts/memory-export.js",
     "scripts/lesson-goldfish.js",
     "scripts/session-search.js",
     "scripts/self-improve.js",
@@ -690,7 +691,8 @@
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
     "public/admin.html",
-    "scripts/hook-coexistence-doctor.js"
+    "scripts/hook-coexistence-doctor.js",
+    "scripts/auto-mode-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",
@@ -957,7 +959,7 @@
     "test:repeat-metric": "node --test tests/repeat-metric.test.js",
     "test:self-improve": "node --test tests/self-improve.test.js",
     "test:rule-mutation": "node --test tests/rule-mutation.test.js",
-    "test:claude-agent-sdk": "node --test tests/claude-agent-sdk-adapter.test.js tests/claude-memory-tool.test.js tests/mcp-claude-memory.test.js tests/memory-tool-telemetry.test.js tests/init-memory-tool.test.js tests/readme-memory-tool-example.test.js",
+    "test:claude-agent-sdk": "node --test tests/claude-agent-sdk-adapter.test.js tests/claude-memory-tool.test.js tests/mcp-claude-memory.test.js tests/memory-tool-telemetry.test.js tests/init-memory-tool.test.js tests/readme-memory-tool-example.test.js tests/memory-controls.test.js",
     "test:verify-stop-ralph": "node --test tests/verify-stop-ralph.test.js",
     "test:receipt-chain": "node --test tests/receipt-chain.test.js tests/receipt-pq.test.js",
     "test:noop-detect": "node --test tests/noop-detect.test.js",
