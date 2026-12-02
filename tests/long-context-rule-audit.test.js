@@ -147,11 +147,18 @@ test('mergeFindings keeps the most confident copy of the same finding', () => {
 
 test('--config-gates adds the shipped gates from config/gates', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cfg-gates-'));
-  fs.writeFileSync(path.join(root, 'a.json'), JSON.stringify({ version: 1, gates: [{ id: 'shipped-one', action: 'block', pattern: 'rm\\s+-rf\\s+/', message: 'no' }] }));
+  const longPattern = `(?:${Array.from({ length: 80 }, (_, i) => `alt${i}`).join('|')})`;
+  fs.writeFileSync(path.join(root, 'a.json'), JSON.stringify({ version: 1, gates: [
+    { id: 'shipped-one', action: 'block', pattern: 'rm\\s+-rf\\s+/', message: 'no' },
+    { id: 'scoped', action: 'block', pattern: '.*', toolNames: ['Edit'], requireTaskScope: true, message: 'scope' },
+    { id: 'long', action: 'warn', pattern: longPattern, message: 'long' },
+  ] }));
   fs.writeFileSync(path.join(root, 'broken.json'), '{');
   const { feedbackDir, cwd } = fixture();
   const input = audit.buildAuditInput({ feedbackDir, cwd, includeConfigGates: true, configGatesDir: root });
-  assert.equal(input.counts.configGates, 1);
+  assert.equal(input.counts.configGates, 3);
   assert.match(input.text, /## Shipped gates[\s\S]*a\.json \| shipped-one \| block/);
+  assert.ok(input.text.includes('| {"toolNames":["Edit"],"requireTaskScope":true} |'), 'applicability conditions are kept');
+  assert.ok(input.text.includes(longPattern), 'long patterns are not cut');
   assert.ok(audit.collectConfigGates().length > 10, 'the repo ships real gates');
 });

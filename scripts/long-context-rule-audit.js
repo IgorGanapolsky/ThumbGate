@@ -47,7 +47,11 @@ function resolveProvider(env = process.env, args = {}) {
   return { name: 'none', baseUrl: '', model, apiKey: '' };
 }
 
-/** Gates shipped in config/gates/*.json (the defaults every install starts with). */
+// Fields the gate engine uses to decide whether a gate applies; without them two gates can look identical.
+const APPLICABILITY_FIELDS = ['trigger', 'toolNames', 'when', 'unless', 'requireTaskScope', 'scopeMode', 'requireProtectedApproval',
+  'protectedGlobs', 'requireBranchGovernance', 'requireReleaseReadiness', 'unlessEvidenceFile'];
+
+/** Gates shipped in config/gates/*.json (the defaults every install starts with). Public repo content: not redacted. */
 function collectConfigGates(root = path.join(__dirname, '..', 'config', 'gates')) {
   const out = [];
   let files = [];
@@ -56,7 +60,10 @@ function collectConfigGates(root = path.join(__dirname, '..', 'config', 'gates')
     let doc;
     try { doc = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')); } catch { continue; }
     for (const g of Array.isArray(doc && doc.gates) ? doc.gates : []) {
-      if (g && g.id) out.push({ file, id: String(g.id), action: g.action || '', pattern: g.pattern || '', message: g.message || '' });
+      if (!g || !g.id) continue;
+      const applies = {};
+      for (const k of APPLICABILITY_FIELDS) if (g[k] !== undefined) applies[k] = g[k];
+      out.push({ file, id: String(g.id), action: g.action || '', pattern: g.pattern || '', message: g.message || '', applies });
     }
   }
   return out;
@@ -69,8 +76,11 @@ function buildAuditInput({ feedbackDir, cwd = process.cwd(), includeLessons = tr
   const configGates = includeConfigGates ? collectConfigGates(configGatesDir) : [];
   const lines = [];
   if (configGates.length) {
-    lines.push('## Shipped gates (file | id | action | pattern | message)');
-    for (const g of configGates) lines.push(`- ${g.file} | ${clean(g.id, 80)} | ${g.action} | ${clean(g.pattern, 600)} | ${clean(g.message, 400)}`);
+    // Full patterns (a cut regex reads as broken) and the conditions that decide when each gate applies.
+    lines.push('## Shipped gates (file | id | action | pattern | applies-when JSON | message)');
+    for (const g of configGates) {
+      lines.push(`- ${g.file} | ${g.id} | ${g.action} | ${g.pattern} | ${JSON.stringify(g.applies)} | ${clean(g.message, 400)}`);
+    }
     lines.push('');
   }
   lines.push('## Gates (id | action | pattern | message)');
