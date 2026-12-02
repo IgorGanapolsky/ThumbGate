@@ -855,6 +855,18 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'prove-blocks',
+    description: 'Re-check every recorded block with a small checker separate from the gate engine; flags blocks that cannot be re-derived or that match across two commands; report only',
+    group: 'discovery',
+    flags: [
+      { name: 'days', type: 'number', description: 'How far back to read the decision log (default 30)' },
+      { name: 'warn', type: 'boolean', description: 'Also re-check warnings, not only blocks' },
+      { name: 'file', type: 'string', description: 'Read this audit-trail.jsonl instead of the project log' },
+      { name: 'strict', type: 'boolean', description: 'Exit 1 when a pattern block cannot be re-derived' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'lesson-goldfish',
     description: 'Goldfish check: flag lessons a fresh session could not use (lean on the chat, no fix, nothing concrete); report only',
     group: 'discovery',
