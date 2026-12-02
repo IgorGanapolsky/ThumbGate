@@ -11,9 +11,16 @@
 // - Any OpenAI-compatible Chat Completions endpoint works. SubQ Savant (4M-token context) is used when SUBQ_API_KEY
 //   is set; otherwise THUMBGATE_AUDIT_BASE_URL + THUMBGATE_AUDIT_API_KEY + THUMBGATE_AUDIT_MODEL pick the provider.
 
+const fs = require('fs');
+const path = require('path');
+
 const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
 const SUBQ_MODEL = 'subq-savant-latest';
 const DEFAULT_MAX_FINDINGS = 25;
+// Launch-day SubQ Savant dropped or ran out of output on 150k-472k-token requests but answered small ones in seconds,
+// so the audit is sent in chunks. Each chunk is a separate request with a capped output; findings are merged.
+const DEFAULT_CHUNK_TOKENS = 40000;
+const DEFAULT_MAX_OUTPUT_TOKENS = 20000; // SubQ asks for max_tokens above 16k: reasoning bills against it.
 const CATEGORIES = ['conflict', 'dead', 'overlap', 'unclear'];
 
 const SYSTEM_PROMPT = [
@@ -25,6 +32,7 @@ const SYSTEM_PROMPT = [
   '- overlap: two or more rules with the same intent that should be merged.',
   '- unclear: a rule an agent could not follow because it does not say what to do.',
   'Quote the rule ids you mean. Do not invent ids. If unsure, give confidence below 0.5.',
+  'Spend little effort on hidden reasoning: report only what the text shows, and stop when done.',
   'Return only JSON: {"findings":[{"category":"conflict|dead|overlap|unclear","ids":["..."],"confidence":0.0,"explanation":"...","suggested_fix":"..."}]}',
 ].join('\n');
 
@@ -39,11 +47,32 @@ function resolveProvider(env = process.env, args = {}) {
   return { name: 'none', baseUrl: '', model, apiKey: '' };
 }
 
+/** Gates shipped in config/gates/*.json (the defaults every install starts with). */
+function collectConfigGates(root = path.join(__dirname, '..', 'config', 'gates')) {
+  const out = [];
+  let files = [];
+  try { files = fs.readdirSync(root).filter((f) => f.endsWith('.json')).sort(); } catch { return out; }
+  for (const file of files) {
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')); } catch { continue; }
+    for (const g of Array.isArray(doc && doc.gates) ? doc.gates : []) {
+      if (g && g.id) out.push({ file, id: String(g.id), action: g.action || '', pattern: g.pattern || '', message: g.message || '' });
+    }
+  }
+  return out;
+}
+
 /** Collect and redact the rules. Uses the same reader and redaction as `thumbgate export-rules`. */
-function buildAuditInput({ feedbackDir, cwd = process.cwd(), includeLessons = true, now } = {}) {
+function buildAuditInput({ feedbackDir, cwd = process.cwd(), includeLessons = true, includeConfigGates = false, configGatesDir, now } = {}) {
   const { collectRules, clean } = require('./cloud-rules-export');
   const model = collectRules({ feedbackDir, cwd, includeLessons, now });
+  const configGates = includeConfigGates ? collectConfigGates(configGatesDir) : [];
   const lines = [];
+  if (configGates.length) {
+    lines.push('## Shipped gates (file | id | action | pattern | message)');
+    for (const g of configGates) lines.push(`- ${g.file} | ${clean(g.id, 80)} | ${g.action} | ${clean(g.pattern, 600)} | ${clean(g.message, 400)}`);
+    lines.push('');
+  }
   lines.push('## Gates (id | action | pattern | message)');
   for (const g of model.gates) lines.push(`- ${clean(g.id, 80)} | ${g.action} | ${clean(g.pattern, 400)} | ${clean(g.message, 400)}`);
   lines.push('', '## Claim rules (id | message)');
@@ -54,12 +83,54 @@ function buildAuditInput({ feedbackDir, cwd = process.cwd(), includeLessons = tr
   model.lessons.forEach((l, i) => lines.push(`- lesson-${i + 1} | ${l.signal} | ${clean(l.context, 400)}`));
   const text = `${lines.join('\n')}\n`;
   const counts = {
+    configGates: configGates.length,
     gates: model.gates.length,
     claims: model.claims.length,
     prevention: model.prevention.length,
     lessons: model.lessons.length,
   };
   return { text, counts, approxTokens: Math.ceil(text.length / 4) };
+}
+
+/**
+ * Split the input into chunks of at most maxTokens (~4 chars a token), cutting only between lines and repeating the
+ * current section heading at the top of each chunk. Rules in different chunks are not compared with each other.
+ */
+function chunkAuditText(text, maxTokens = DEFAULT_CHUNK_TOKENS) {
+  const maxChars = Math.max(200, Math.floor(maxTokens * 4));
+  if (text.length <= maxChars) return [text];
+  const chunks = [];
+  let cur = [];
+  let curLen = 0;
+  let heading = '';
+  const flush = () => {
+    if (cur.some((l) => l.startsWith('- '))) chunks.push(`${cur.join('\n')}\n`);
+    cur = [];
+    curLen = 0;
+  };
+  for (const line of text.split('\n')) {
+    if (line.startsWith('## ')) heading = line;
+    const add = line.length + 1;
+    if (curLen + add > maxChars && cur.length) {
+      flush();
+      if (heading && line !== heading) { cur.push(heading); curLen = heading.length + 1; }
+    }
+    cur.push(line.slice(0, maxChars));
+    curLen += Math.min(add, maxChars + 1);
+  }
+  flush();
+  return chunks;
+}
+
+/** Merge chunk findings: one entry per category + id set, keeping the most confident. */
+function mergeFindings(lists, maxFindings = DEFAULT_MAX_FINDINGS) {
+  const byKey = new Map();
+  for (const f of lists.flat()) {
+    const key = `${f.category}|${[...f.ids].sort().join(',')}`;
+    const prev = byKey.get(key);
+    if (!prev || f.confidence > prev.confidence) byKey.set(key, f);
+  }
+  return [...byKey.values()].sort((a, b) => b.confidence - a.confidence).slice(0, maxFindings);
 }
 
 function parseFindings(content, maxFindings = DEFAULT_MAX_FINDINGS) {
@@ -90,54 +161,78 @@ function keepGroundedFindings(findings, inputText) {
 }
 
 async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env, args = {}, fetchImpl = globalThis.fetch, now } = {}) {
-  const input = buildAuditInput({ feedbackDir, cwd, includeLessons: !args['no-lessons'], now });
+  const input = buildAuditInput({ feedbackDir, cwd, includeLessons: !args['no-lessons'], includeConfigGates: Boolean(args['config-gates']), now });
   const provider = resolveProvider(env, args);
-  const base = { counts: input.counts, approxTokens: input.approxTokens, provider: { name: provider.name, baseUrl: provider.baseUrl, model: provider.model } };
-  const total = input.counts.gates + input.counts.claims + input.counts.prevention + input.counts.lessons;
-  if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first.' };
-  if (!send) return { ...base, sent: false, findings: [], note: 'Dry run: nothing was sent. Add --send to run the audit.' };
+  const chunkTokens = Number(args['chunk-tokens']) > 0 ? Number(args['chunk-tokens']) : DEFAULT_CHUNK_TOKENS;
+  const chunks = chunkAuditText(input.text, chunkTokens);
+  const base = { counts: input.counts, approxTokens: input.approxTokens, chunks: chunks.length, provider: { name: provider.name, baseUrl: provider.baseUrl, model: provider.model } };
+  const total = Object.values(input.counts).reduce((a, b) => a + b, 0);
+  if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first, or add --config-gates to audit the shipped gates.' };
+  if (!send) return { ...base, sent: false, findings: [], note: `Dry run: nothing was sent. Add --send to run the audit (${chunks.length} request${chunks.length === 1 ? '' : 's'}).` };
   if (provider.name === 'none') {
     throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_AUDIT_MODEL.');
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');
-  // No temperature: SubQ Savant rejects any value but 1, and the provider default is fine for an audit.
-  const body = {
-    model: provider.model,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: `${input.text}\nReturn the JSON findings.` },
-    ],
-  };
+  const maxFindings = Number(args['max-findings']) || DEFAULT_MAX_FINDINGS;
+  const maxTokens = Number(args['max-tokens']) > 0 ? Number(args['max-tokens']) : DEFAULT_MAX_OUTPUT_TOKENS;
   const timeoutMs = Number(args.timeout) > 0 ? Number(args.timeout) * 1000 : 600000;
-  const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
-    body: JSON.stringify(body),
-    signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const msg = (json && json.error && json.error.message) || `HTTP ${res.status}`;
-    throw new Error(`Provider error: ${msg}`);
+  const lists = [];
+  const errors = [];
+  const usage = { prompt_tokens: 0, completion_tokens: 0 };
+  let dropped = 0;
+  let parseErrors = 0;
+  for (let i = 0; i < chunks.length; i += 1) {
+    // No temperature: SubQ Savant rejects any value but 1. Low reasoning effort keeps output for the answer.
+    const body = {
+      model: provider.model,
+      max_tokens: maxTokens,
+      response_format: { type: 'json_object' },
+      ...(provider.name === 'subq' ? { reasoning_effort: 'low' } : {}),
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: `${chunks[i]}\nReturn the JSON findings.` },
+      ],
+    };
+    try {
+      const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
+        body: JSON.stringify(body),
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
+      if (json.usage) {
+        usage.prompt_tokens += Number(json.usage.prompt_tokens) || 0;
+        usage.completion_tokens += Number(json.usage.completion_tokens) || 0;
+      }
+      const content = json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
+      const { findings, parseError } = parseFindings(content, maxFindings);
+      if (parseError) parseErrors += 1;
+      const grounded = keepGroundedFindings(findings, chunks[i]);
+      dropped += findings.length - grounded.length;
+      lists.push(grounded);
+    } catch (err) {
+      errors.push(`chunk ${i + 1}/${chunks.length}: ${String(err && err.message ? err.message : err).slice(0, 200)}`);
+    }
   }
-  const content = json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
-  const { findings, parseError } = parseFindings(content, Number(args['max-findings']) || DEFAULT_MAX_FINDINGS);
-  const grounded = keepGroundedFindings(findings, input.text);
+  if (errors.length === chunks.length) throw new Error(`Provider error on every request: ${errors[0]}`);
   return {
     ...base,
     sent: true,
-    findings: grounded,
-    dropped: findings.length - grounded.length,
-    usage: json.usage || null,
-    ...(parseError ? { parseError } : {}),
+    findings: mergeFindings(lists, maxFindings),
+    dropped,
+    usage,
+    ...(errors.length ? { errors } : {}),
+    ...(parseErrors ? { parseError: `${parseErrors} of ${chunks.length} replies were not JSON` } : {}),
   };
 }
 
 function formatReport(result) {
   const c = result.counts;
-  const out = [`Rules read: ${c.gates} gates, ${c.claims} claim rules, ${c.prevention} learned rules, ${c.lessons} lessons (~${result.approxTokens.toLocaleString('en-US')} tokens).`];
+  const out = [`Rules read: ${c.configGates ? `${c.configGates} shipped gates, ` : ''}${c.gates} gates, ${c.claims} claim rules, ${c.prevention} learned rules, ${c.lessons} lessons (~${result.approxTokens.toLocaleString('en-US')} tokens).`];
+  if (result.chunks > 1) out.push(`Sent as ${result.chunks} requests; rules in different requests are not compared with each other.`);
   out.push(`Provider: ${result.provider.name === 'none' ? 'not set' : `${result.provider.name} (${result.provider.model || 'no model'})`}`);
   if (!result.sent) {
     out.push(result.note);
@@ -149,6 +244,7 @@ function formatReport(result) {
     out.push('', `[${f.category}] ${f.ids.join(', ')} (confidence ${f.confidence.toFixed(2)})`, `  ${f.explanation}`);
     if (f.suggestedFix) out.push(`  Fix: ${f.suggestedFix}`);
   }
+  if (result.errors) out.push('', `${result.errors.length} request(s) failed: ${result.errors.join('; ')}`);
   if (result.dropped) out.push('', `${result.dropped} finding(s) dropped because they named rule ids that do not exist.`);
   out.push('', 'Report only: no rule was edited, disabled or promoted.');
   return out.join('\n');
@@ -159,7 +255,11 @@ module.exports = {
   SUBQ_MODEL,
   SYSTEM_PROMPT,
   resolveProvider,
+  DEFAULT_CHUNK_TOKENS,
+  collectConfigGates,
   buildAuditInput,
+  chunkAuditText,
+  mergeFindings,
   parseFindings,
   keepGroundedFindings,
   runRuleAudit,

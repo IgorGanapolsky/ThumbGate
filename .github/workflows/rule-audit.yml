@@ -1,0 +1,69 @@
+name: Weekly rule audit
+
+# Once a week, ask a long-context model (SubQ Savant when the SUBQ_API_KEY secret is set) to read every gate shipped
+# in config/gates and report gates that conflict, can never fire, or duplicate each other. Report only: nothing is
+# changed. Findings go to the job summary and to one open `rule-audit` issue, so the zero-backlog routine verifies
+# them by hand. Small chunked requests with capped output (`--chunk-tokens`, `--max-tokens`) because SubQ dropped
+# 150k+ token requests on launch day. Cost: the shipped gates are ~8k tokens, well under a cent a run.
+on:
+  schedule:
+    - cron: '23 14 * * 1' # Mondays 9:23 AM ET
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: rule-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Audit shipped gates
+        id: audit
+        env:
+          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
+          THUMBGATE_NO_TELEMETRY: '1'
+        run: |
+          fb="$(mktemp -d)"
+          if [ -z "$SUBQ_API_KEY" ]; then
+            echo "SUBQ_API_KEY secret is not set; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
+            THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons --send --json --chunk-tokens=30000 --timeout=900 > audit.json || true
+          node -e '
+            const fs = require("fs");
+            let r = {};
+            try { r = JSON.parse(fs.readFileSync("audit.json", "utf8")); } catch {}
+            const { formatReport } = require("./scripts/long-context-rule-audit");
+            const text = r.counts ? formatReport(r) : "Audit failed: no result. See the step log.";
+            fs.writeFileSync("audit.md", "```\n" + text + "\n```\n");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings=${(r.findings || []).length}\n`);
+          '
+          cat audit.md >> "$GITHUB_STEP_SUMMARY"
+      - name: File findings for a human check
+        if: steps.audit.outputs.findings != '' && steps.audit.outputs.findings != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          body="$(printf 'Weekly `thumbgate rule-audit --config-gates` found %s possible problem(s) in the shipped gates. Model output: verify each one by hand before changing a gate.\n\n%s\n\nRun: %s/%s/actions/runs/%s' "${{ steps.audit.outputs.findings }}" "$(cat audit.md)" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+          gh label create rule-audit --color 5319e7 --description 'Weekly long-context rule audit findings' --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label rule-audit --state open --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Rule audit: shipped gates to check" --label rule-audit --body "$body"
+          fi
