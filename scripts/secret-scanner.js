@@ -504,6 +504,18 @@ function looksLikePath(token) {
   return token.includes('/') || token.startsWith('.') || token.startsWith('~') || token.startsWith('..');
 }
 
+// `cat id_rsa` or `cat config.js` (no `./`) names a file in cwd just like `cat ./id_rsa`.
+// Treat a bare operand as a path when it is a known secret filename or an existing file.
+function looksLikeBareFileOperand(token, cwd) {
+  if (!token || !/^[A-Za-z0-9_][A-Za-z0-9_.@+,-]*$/.test(token)) return false;
+  if (classifySecretPath(token)) return true;
+  try {
+    return fs.statSync(path.join(cwd || process.cwd(), token)).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function resolvePathToken(token, cwd) {
   const normalized = String(token || '').trim();
   if (!normalized) return null;
@@ -746,7 +758,7 @@ function scanCommandReadFiles(command, cwd, provider) {
   for (const rawToken of tokens.slice(1)) {
     // `cat $(echo f)` tokenizes as `$(echo` + `f)`: drop substitution brackets so the file is still scanned.
     const token = String(rawToken).replace(/^(?:\$\(|<\(|`)+/, '').replace(/[)`]+$/, '');
-    if (!looksLikePath(token)) continue;
+    if (!looksLikePath(token) && !looksLikeBareFileOperand(token, cwd)) continue;
     const resolved = resolvePathToken(token, cwd);
     const local = commandStaysLocal(command);
     const fileScan = scanFile(resolved, { provider, allowTemplateEnv: local });
