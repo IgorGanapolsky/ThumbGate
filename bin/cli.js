@@ -5192,6 +5192,18 @@ switch (COMMAND) {
     }));
     break;
   }
+  case 'memory-export': {
+    const exportArgs = parseArgs(process.argv.slice(3));
+    try {
+      console.log(require(path.join(PKG_ROOT, 'scripts', 'memory-export')).run({
+        cwd: CWD, out: typeof exportArgs.out === 'string' ? exportArgs.out : undefined, json: Boolean(exportArgs.json),
+      }));
+    } catch (err) {
+      console.error(err.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
   case 'lesson-goldfish':
   case 'goldfish': {
     const goldfishArgs = parseArgs(process.argv.slice(3));

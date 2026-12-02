@@ -93,6 +93,10 @@ main().then((res) => console.log(res.content.filter((b) => b.type === 'text').ma
 | Appends each operation (command, path, size, never the text) to `memory-tool-log.jsonl` in the ThumbGate feedback folder | A searchable record of what the agent remembered and when |
 | `memory.pruneStale({ days: 90 })` deletes files nobody viewed or edited in that time | Old notes drift; the docs suggest expiring them |
 
+Read-only access: `createMemoryTool({ readOnly: true })`, or `THUMBGATE_MEMORY_TOOL=read` for the MCP tool, lets Claude view
+memory and your rules while every write is refused. To take everything with you, `npx thumbgate memory-export [--out dir]`
+writes one Markdown file per lesson, `rules.md` and the memory-tool notes, with secrets redacted.
+
 Each memory command sends one anonymous ping per process: the command name and `sdk` or `mcp`, never a path or
 file text. It goes through ThumbGate's CLI telemetry, so `THUMBGATE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off, as
 does `createMemoryTool({ telemetry: false })`.
