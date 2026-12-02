@@ -67,7 +67,10 @@ async function evaluateGateCheck(input = {}, options = {}) {
     });
   }
 
-  const output = withWarnings(await gatesEngine.runAsync(input), warnings);
+  // A one-shot hook process would load the local embedding model (~250-450 ms) on every tool call just to
+  // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
+  const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
+  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons }), warnings);
   // Opt-in (`thumbgate auto-approve on`): a call you gave a thumbs-up skips the permission prompt.
   // Only ever upgrades a call every check above already let through.
   const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
