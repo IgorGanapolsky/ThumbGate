@@ -150,7 +150,7 @@ test('repository rows are self-evidenced and failed rows are never capped', () =
 });
 
 test('citation assessment accepts receipts and rejects prose', () => {
-  for (const ok of ['https://thumbgate.ai/health', 'buildSha 35df641', 'run 46776377429', 'PR #5552', 'docs/ops/x.md', 'pi_3NxAbCdEfGh', ['see', 'https://x.io/a']]) {
+  for (const ok of ['https://thumbgate.ai/health', 'buildSha 35df641', 'run 46776377429', 'PR #5552', 'docs/ops/x.md', 'pi_3NxAbCdEfGh', 'cs_live_a1AbCdEfGhIjKlMnOpQrStUv', 'cs_test_a1AbCdEfGh', ['see', 'https://x.io/a']]) {
     assert.equal(assessCitation(ok).cited, true, String(ok));
   }
   for (const bad of [undefined, null, '', 'verified in prod', 'verified in 2024', 'deadbeef', { note: 'done' }]) {

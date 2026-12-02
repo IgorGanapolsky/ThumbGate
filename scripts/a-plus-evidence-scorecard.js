@@ -32,7 +32,7 @@ const RECEIPT_PATTERNS = [
   { kind: 'url', re: /\bhttps?:\/\/[^\s/$.?#][^\s]*/i },
   { kind: 'sha', re: /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/i },
   { kind: 'id', re: /(?:#\d{2,}\b|\b(?:run|job|issue|pr|pull|ticket)[\s_:#-]*\d{3,}\b)/i },
-  { kind: 'provider-id', re: /\b(?:pi|ch|in|cs|sub|cus|txn)_[A-Za-z0-9]{8,}\b/ },
+  { kind: 'provider-id', re: /\b(?:pi|ch|in|cs|sub|cus|txn)_(?:(?:live|test)_)?[A-Za-z0-9]{8,}\b/ },
   { kind: 'path', re: /(?:^|\s)(?:\.{0,2}\/)?[\w.-]+\/[\w./-]*\.[a-z0-9]{1,8}\b/i },
 ];
 
