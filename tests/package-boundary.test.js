@@ -579,9 +579,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 787 -> 788 (2026-12-02): scripts/secret-approve-once.js, the person's approve-once for look-alike secrets.
     // 788 -> 789 (2026-12-02): scripts/memory-export.js (`thumbgate memory-export`). npm pack --dry-run: 789.
     // 789 -> 790 (2026-12-02): scripts/lesson-goldfish-model.js (`thumbgate lesson-goldfish --fresh-model`, opt-in).
-    // 790 -> 791 (2026-12-02): scripts/block-proofs.js (`thumbgate prove-blocks`, report-only proof check of recorded blocks).
-    manifest.fileCount <= 791,
-    `npm package should stay <= 791 files, got ${manifest.fileCount}`
+    // 790 -> 791 (2026-12-02): scripts/recovery-pairs.js (`thumbgate recovery`, #5618). npm pack --dry-run: 791.
+    // 791 -> 792 (2026-12-02): scripts/block-proofs.js (`thumbgate prove-blocks`, report-only proof check of recorded blocks).
+    manifest.fileCount <= 792,
+    `npm package should stay <= 792 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1018,9 +1019,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.88 -> 11.89 MB (2026-12-02): memory-export.js and the read-only memory tool mode. Measured 11,879,289.
   // 11.89 -> 11.90 MB (2026-12-02): severity-aware blocking (#5613), upsell on warn (#5617) and the 1.70.0 changelog; both PRs landed without this bump. Measured 11,896,712.
   // 11.90 -> 11.92 MB (2026-12-02): lesson-goldfish-model.js, opt-in fresh-model Goldfish (~8 KB).
-  // 11.92 -> 11.94 MB (2026-12-02): block-proofs.js, `thumbgate prove-blocks` (~14 KB). Measured 11,930,484.
-  manifest.unpackedSize <= 11_940_000,
-  `npm package should stay <= 11.94 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.92 -> 11.95 MB (2026-12-02, #5618): recovery-pairs.js (`thumbgate recovery`, export-dpo --include-recovery). Measured 11,931,511.
+  // 11.95 -> 11.97 MB (2026-12-02): block-proofs.js, `thumbgate prove-blocks` (~15 KB). Measured 11,956,976.
+  manifest.unpackedSize <= 11_970_000,
+  `npm package should stay <= 11.97 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

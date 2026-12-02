@@ -15,7 +15,7 @@
     {
       "id": "deploy-force-push-main",
       "layer": "Execution",
-      "pattern": "git\\s+push\\s+.*--force(?!-with-lease)|git\\s+push\\s+--force(?!-with-lease).*main|git\\s+push\\s+--force(?!-with-lease).*master",
+      "pattern": "git\\s+push\\s+.*--force(?!-with-lease)|git\\s+push\\s+--force(?!-with-lease).*main|git\\s+push\\s+--force(?!-with-lease).*master|git\\s+push(?=[^;&|\\n]*\\s-[a-zA-Z]*f[a-zA-Z]*(?:\\s|$))(?=[^;&|\\n]*\\s(?:\\S*:)?(?:refs/heads/)?(?:main|master)(?:\\s|$))",
       "toolNames": ["Bash"],
       "action": "block",
       "severity": "critical",

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.72.0
+
+### Minor Changes
+
+- 9e69388: Secret check: an AWS ARN no longer reads as a secret, and a call blocked only by the "likely secret assignment" heuristic can be let through once by the person. ThumbGate shows the person (never the agent) a one-time code; typing `approve S-xxxxxxxx` in chat lets that exact call run once within 10 minutes. Known-format tokens, Sonar findings and content from files or staged changes still always block. Every grant, miss and use is audited. Codes appear only in Claude Code run by a person and in Cursor's `beforeShellExecution` hook; other hosts keep the plain block. Off switch: `THUMBGATE_SECRET_APPROVE_ONCE=0`.
+
+## 1.71.0
+
+### Minor Changes
+
+- 21d38db: `thumbgate lesson-goldfish --fresh-model` (opt-in) has a zero-context model read each lesson cold and say whether a new session could act on it, the real Goldfish from Google's Elephant-Goldfish Model. Dry run unless `--send`; lessons are redacted like `export-rules`, sent in batches of 40 to SubQ or any OpenAI-compatible endpoint (same setup as `rule-audit`), and the report shows where the model and the text check disagree. Report only.
+- c880ed0: Critical mistakes block at the first thumbs-down. A directly recorded command whose own key is in a critical class (force push, `rm -rf`, `git reset --hard`, `npm publish`, secret reads, SQL drops, money moves; `config/risk-tolerance.json`) now becomes a blocking check at once instead of after three thumbs-downs. High and moderate commands keep the repeat rule. A noisy backtest still demotes it; overrides are audited but do not end it. An owned acceptance for `command:<key>` or `THUMBGATE_SEVERITY_BLOCK=0` releases it, and it lapses 30 days after the last qualifying thumbs-down.
+
+### Patch Changes
+
+- 21d38db: `thumbgate lesson-goldfish --all-projects` checks every lesson on the machine, including older lessons saved before they carried a project. Run in a folder with no lessons of its own, it now says so and points to `--all-projects` instead of printing "0 lessons, 100% pass".
+- 21d38db: The Goldfish check no longer flags a copied "what to change" when the mistake was itself written as a rule ("Never ..."), which still teaches. A fresh-model read of 80 real lessons agreed with the text check on 68 (up from 59).
+- 0b3167e: When a free install learns a rule past the 3-rule cap, the message now says which rule it was ("this was rule #4, so it is saved but not enforced"), and an anonymous `rule_cap_hit` event (cap and rule count only, never rule text; off with `THUMBGATE_NO_TELEMETRY=1`) lets the public funnel count how many installs reach that point.
+- 41c4828: The once-a-week Pro line now also shows after a gate warning ("ThumbGate just flagged ..."), not only after a hard block. Since hard blocks became catastrophic-only, the line almost never showed. Same 7-day budget, same opt-out (`THUMBGATE_NO_UPSELL=1`), and the model still reads only the warning.
+
 ## 1.70.0
 
 ### Minor Changes
