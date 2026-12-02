@@ -1161,7 +1161,9 @@ async function callToolInner(name, args) {
       // action receipt (this action -> this outcome) before promotion. Returns
       // args unchanged when there is no matching receipt (non-breaking).
       const pairedFeedback = pairFeedbackWithReceipt(args);
-      const captureCwd = resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
+      // A tag route (scripts/feedback-paths.js, routeForTags) wins: the caller asked for that store whatever folder is open.
+      const routedDir = require('../../scripts/feedback-paths').routeForTags(args.tags);
+      const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1175,15 +1177,18 @@ async function callToolInner(name, args) {
         reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
           : (args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs') ? 'human' : 'automated'),
       // Store it in the same project the record is attributed to, not the server's launch folder.
-      }, captureCwd ? { cwd: captureCwd } : {}));
+      }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
     case 'feedback_summary':
       return toTextResult(feedbackSummary(Number(args.recent || 20), { humanOnly: true, projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey }));
     case 'search_lessons': {
       const module = loadPrivateMcpModule('lessonSearch');
       if (!module) return unavailablePrivateMcpFeature('search_lessons');
+      // Same route as capture_feedback, so a routed lesson is found where it was written.
+      const routedDir = require('../../scripts/feedback-paths').routeForTags(args.tags);
       return toTextResult(module.searchLessons(args.query || '', {
-        projectKey: require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)).projectKey,
+        projectKey: require('../../scripts/project-identity').resolveLocalProject(routedDir || resolveWorkspaceCwd(args.cwd)).projectKey,
+        ...(routedDir ? { feedbackDir: getFeedbackPaths({ projectDir: routedDir, cwd: routedDir }).FEEDBACK_DIR } : {}),
         limit: Number(args.limit || 10),
         category: args.category,
         tags: Array.isArray(args.tags) ? args.tags : [],

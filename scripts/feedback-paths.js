@@ -332,6 +332,40 @@ function resolveFallbackArtifactPath(fileName, options = {}) {
   return fallbackPaths[0] || null;
 }
 
+// Tag-routed stores (opt-in). An MCP server started from the home folder files a capture under the project the
+// last hook touched (recentHookProjectDir), while search_lessons reads the server's own folder. A caller that is
+// not that hooked session (a cloud agent reaching the desktop MCP) then writes lessons where its own searches
+// never look, and into whichever repo happened to be open. A route pins captures and tag searches carrying a
+// listed tag to one project folder, for both the store and the project key, so they always meet.
+//
+// Config: THUMBGATE_STORE_ROUTES (JSON) or ~/.thumbgate/store-routes.json
+//   { "routes": [ { "tags": ["personal"], "projectDir": "/abs/folder" } ] }
+// The first route sharing any tag wins. A route whose projectDir is not an existing absolute folder is ignored.
+function readStoreRoutesConfig(env) {
+  if (env.THUMBGATE_STORE_ROUTES) return JSON.parse(env.THUMBGATE_STORE_ROUTES);
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const file = path.join(home, '.thumbgate', 'store-routes.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+}
+
+function loadStoreRoutes(options = {}) {
+  const env = options.env || process.env;
+  let config;
+  try { config = readStoreRoutesConfig(env); } catch { return []; }
+  const routes = config && Array.isArray(config.routes) ? config.routes : [];
+  return routes
+    .filter((r) => r && Array.isArray(r.tags) && r.tags.length && typeof r.projectDir === 'string')
+    .filter((r) => path.isAbsolute(r.projectDir) && fs.existsSync(r.projectDir) && fs.statSync(r.projectDir).isDirectory())
+    .map((r) => ({ tags: r.tags.map(String), projectDir: path.resolve(r.projectDir) }));
+}
+
+function routeForTags(tags, options = {}) {
+  if (!Array.isArray(tags) || !tags.length) return null;
+  const wanted = new Set(tags.map(String));
+  const route = loadStoreRoutes(options).find((r) => r.tags.some((t) => wanted.has(t)));
+  return route ? route.projectDir : null;
+}
+
 // `thumbgate init` keeps ThumbGate's local state (.thumbgate/: database, logs, install id) out of
 // git. 2026-11-30 user report: in a new repo with no .gitignore, those files ended up staged.
 
@@ -361,6 +395,8 @@ function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
 }
 
 module.exports = {
+  loadStoreRoutes,
+  routeForTags,
   PROJECT_ROOT,
   HOME,
   buildFeedbackPathsFromDir,
