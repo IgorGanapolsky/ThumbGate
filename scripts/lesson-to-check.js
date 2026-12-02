@@ -409,7 +409,10 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
       check.message = `ThumbGate lesson: the person thumbed down \`${key} …\` (severity block released: ${cause}).`;
       summary.released += 1;
       summary.changes.push({ id, to: 'warn', reason: check.reason });
-    } else if (check.status === 'enabled' && check.promotedBy === 'severity') {
+    }
+    // A released check falls through to the not-enabled branch in the same run, so a backtest or the repeat rule that
+    // earns the block on its own keeps it blocking without a gap (Codex review on #5613).
+    if (check.status === 'enabled' && check.promotedBy === 'severity') {
       // Overrides are not counted here: the blocked agent can produce them. Measured history can still demote it.
       const result = check.toolNames ? null : backtest(check.pattern, { calls, downs });
       if (measuredNoisy(result)) {
@@ -467,6 +470,10 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
         check.enabledAt = nowIso;
         check.promotedBy = promotedBy;
         delete check.coveredBy;
+        if (check.releasedAt) {
+          check.message = `ThumbGate lesson: the person thumbed down \`${key} …\`; a backtest of the last 30 days shows blocking it is safe.`;
+          delete check.releasedAt;
+        }
         if (promotedBy === 'severity') {
           const times = qualifying === 1 ? 'once' : qualifying === 2 ? 'twice' : `${qualifying} times`;
           check.message = `ThumbGate: \`${key} …\` is a critical mistake (config/risk-tolerance.json) and the person thumbed it down ${times} in the last ${policy.windowDays} days, so it is blocked now. Do it another way, or ask them first.`;

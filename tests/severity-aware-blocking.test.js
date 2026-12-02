@@ -247,3 +247,18 @@ test('sibling evidence: a recent false-positive row or a sibling with a noisy st
   noisy.run();
   assert.equal(noisy.blocks().length, 0, 'a sibling measured noisy');
 });
+
+test('a released severity block that a clean backtest earns on its own stays blocking in the same run', (t) => {
+  const cmd = 'git reset --hard origin/main';
+  const { run, blocks, feedbackDir, env } = sandbox(t, [down('fb1', 1, cmd)]);
+  run();
+  assert.equal(blocks().length, 1);
+  const calls = [];
+  for (let i = 0; i < 60; i += 1) calls.push({ at: NOW - (i % 20 + 2) * DAY, command: `git status ${i}` });
+  calls.push({ at: NOW - DAY - 60 * 1000, command: cmd });
+  ltc.runLessonToCheck({ env: { ...env, THUMBGATE_SEVERITY_BLOCK: '0' }, stores: [feedbackDir], now: NOW, calls, audit: [] });
+  assert.equal(blocks().length, 1, 'no gap: the backtest holds it');
+  const check = ltc.loadChecks(feedbackDir).checks[0];
+  assert.equal(check.promotedBy, 'backtest');
+  assert.doesNotMatch(check.message, /released/);
+});
