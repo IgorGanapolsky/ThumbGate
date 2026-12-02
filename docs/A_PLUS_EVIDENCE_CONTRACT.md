@@ -52,3 +52,42 @@ until the evidence file proves the exact candidate is live, provider holdouts
 and calibration pass, production p95/cost and failure drills pass, tenant
 isolation has external review, and real buyers produce value-conversation,
 payment-ask, and reconciled external-payment evidence.
+
+## Evidence cap and grade floor
+
+A claim of done, passing or profitable is not evidence. Every row in the live
+evidence file that claims a production, provider, security-review or commercial
+pass must cite a receipt under `evidence["<area>/<check>"]`: a URL, a commit
+SHA, a run, issue or PR id, a provider object id, or a repo-relative file path.
+
+- A row with no citation, or with a citation that is only a sentence, is
+  **capped**: it does not count as passed.
+- An area with a capped row cannot score above the **floor: 6/10 (D)**, however
+  many other rows pass.
+- The cap reason prints under `## Evidence caps` and beside the blocker, so a
+  fail explains itself the way the other gate failures do.
+- Repository and deterministic-eval rows are scanned by the scorecard in the
+  same run, so that scan is their evidence.
+
+```json
+{
+  "production": { "feedbackLoopVerified": true },
+  "evidence": {
+    "self_improvement/live_feedback": "https://github.com/IgorGanapolsky/ThumbGate/actions/runs/46776377429"
+  }
+}
+```
+
+### Cases the rule caught before it shipped here
+
+These come from the A+ Loop method, which now ships inside this checker
+(issue #5551):
+
+| Claim | What the receipt showed |
+|---|---|
+| "The ledger is current" | The ledger's newest row was days older than the claim. |
+| "These listings are open" | The listings pointed at events whose dates had already passed. |
+| "The course dashboard shows N students" | The number came from a template email, not from the dashboard itself. |
+
+Each one read as done in a sentence and failed the moment a receipt was asked
+for. That is the case the cap exists for.
