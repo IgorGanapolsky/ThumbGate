@@ -92,7 +92,7 @@ function computeLessonEffect(injections, downs) {
     repeatMissesPer100: per100(injectedRepeats, injected),
   };
   if (arms.held > 0) result.holdout = lessonWorth(arms);
-  const dose = lessonDose(injections, repeated);
+  const dose = lessonDose(injections, prepared);
   if (dose) result.dose = dose;
   return result;
 }
@@ -115,15 +115,38 @@ function wilson(k, n) {
   return [Math.round(Math.max(0, mid - half) * 1000) / 10, Math.round(Math.min(1, mid + half) * 1000) / 10];
 }
 
-function lessonDose(injections, repeated) {
+// The outcome is matched for each top-lesson unit on its own: the same tag on a later thumbs-down, or 3+ shared words
+// within the 7-day window. The "nearest injection" rule used above is skipped here, because a lesson shown again
+// lower down on a later prompt would take the match away from the unit, and that only happens at higher doses.
+function doseUnitRepeated(injection, downs) {
+  return downs.some((down) => {
+    if (!(down.at > injection.at)) return false;
+    if (down.tags.some((tag) => injection.tags.includes(tag))) return true;
+    if (down.at - injection.at > WORD_MATCH_WINDOW_MS || down.terms.size === 0) return false;
+    const terms = Array.isArray(injection.terms) ? injection.terms : [];
+    return terms.filter((t) => down.terms.has(t)).length >= MIN_SHARED_TERMS;
+  });
+}
+
+// Is arm a's rate below arm b's beyond chance? Normal approximation for a difference of two proportions, using
+// both arms' uncertainty (prompts treated as independent: approximate).
+function clearlyBelow(a, b) {
+  const pa = a.repeats / a.units;
+  const pb = b.repeats / b.units;
+  const se = Math.sqrt((pa * (1 - pa)) / a.units + (pb * (1 - pb)) / b.units);
+  if (se === 0) return pa < pb;
+  return pb - pa > 1.96 * se;
+}
+
+function lessonDose(injections, downs) {
   const byDose = new Map();
-  injections.forEach((injection, i) => {
-    if (injection.dose == null || injection.rank !== 1) return;
+  for (const injection of injections) {
+    if (injection.dose == null || injection.rank !== 1) continue;
     const arm = byDose.get(injection.dose) || { dose: injection.dose, units: 0, repeats: 0 };
     arm.units += 1;
-    if (repeated.has(i)) arm.repeats += 1;
+    if (doseUnitRepeated(injection, downs || [])) arm.repeats += 1;
     byDose.set(injection.dose, arm);
-  });
+  }
   if (byDose.size === 0) return null;
   const arms = [...byDose.values()].sort((a, b) => a.dose - b.dose).map((arm) => ({
     ...arm,
@@ -137,11 +160,17 @@ function lessonDose(injections, repeated) {
   if (shown.length < 2) return out;
   const best = shown.reduce((a, b) => (b.per100 < a.per100 ? b : a));
   out.bestDose = best.dose;
-  // The fewest lessons whose rate sits inside the best arm's interval: as good as we can tell, and less to read.
-  out.fewestAsGood = shown.find((arm) => arm.per100 <= best.ci95[1]).dose;
+  // The fewest lessons not clearly worse than the best dose: as good as we can tell, and less to read.
+  out.fewestAsGood = shown.find((arm) => !clearlyBelow(best, arm)).dose;
+  const first = shown[0];
+  const last = shown[shown.length - 1];
+  if (best !== first && best !== last && clearlyBelow(best, first) && clearlyBelow(best, last)) out.shape = 'u-shaped';
+  else if (clearlyBelow(last, first)) out.shape = 'more-helps';
+  else if (clearlyBelow(first, last)) out.shape = 'more-hurts';
+  else out.shape = 'flat';
   // Paper's summary number: fit log2(rate) = a + b log2(k) over k >= 1 and report (2^b - 1) x 100. Zero rates have
-  // no log, so the fit needs every shown arm above zero.
-  if (shown.every((arm) => arm.repeats > 0)) {
+  // no log, so every shown arm must be above zero; and a power law cannot bend back up, so a U gets no slope.
+  if (out.shape !== 'u-shaped' && shown.every((arm) => arm.repeats > 0)) {
     const xs = shown.map((arm) => Math.log2(arm.dose));
     const ys = shown.map((arm) => Math.log2(arm.repeats / arm.units));
     const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -150,14 +179,6 @@ function lessonDose(injections, repeated) {
     const beta = sxx === 0 ? 0 : xs.reduce((a, x, j) => a + (x - mx) * (ys[j] - my), 0) / sxx;
     out.changePerDoublingPct = Math.round((2 ** beta - 1) * 1000) / 10;
   }
-  const first = shown[0];
-  const last = shown[shown.length - 1];
-  if (best !== first && best !== last && first.per100 > best.ci95[1] && last.per100 > best.ci95[1]) out.shape = 'u-shaped';
-  else if (last.per100 < first.ci95[0]) out.shape = 'more-helps';
-  else if (last.per100 > first.ci95[1]) out.shape = 'more-hurts';
-  else out.shape = 'flat';
-  // A power law cannot bend back up, so its slope says nothing about a U.
-  if (out.shape === 'u-shaped') out.changePerDoublingPct = null;
   return out;
 }
 

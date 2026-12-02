@@ -59,21 +59,19 @@ test('run shows the dose, keeps the same top lesson, and logs dose and rank', ()
   }
 });
 
-function units(dose, n, repeats) {
-  const rows = [];
-  for (let i = 0; i < n; i += 1) rows.push({ dose, rank: 1 });
-  return { rows, hits: repeats };
-}
-
+// Each top-lesson unit gets its own tag; a later thumbs-down with that tag is a repeat.
 function build(spec) {
   const injections = [];
-  const repeated = new Set();
+  const downs = [];
   for (const [dose, n, hits] of spec) {
-    const { rows } = units(dose, n, hits);
-    rows.forEach((row, j) => { if (j < hits) repeated.add(injections.length); injections.push(row); });
-    injections.push({ dose, rank: 2 }); // rank 2 rows never count
+    for (let j = 0; j < n; j += 1) {
+      const tag = `d${dose}-u${j}`;
+      injections.push({ at: 1, dose, rank: 1, tags: [tag], terms: [] });
+      if (j < hits) downs.push({ at: 2, tags: [tag], terms: new Set() });
+    }
+    injections.push({ at: 1, dose, rank: 2, tags: [`side-${dose}`], terms: [] }); // rank 2 rows never count
   }
-  return lessonDose(injections, repeated);
+  return lessonDose(injections, downs);
 }
 
 test('too few prompts per dose says so', () => {
@@ -124,4 +122,21 @@ test('the effect report reads dose rows from the log end to end', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a lesson shown lower down on a later prompt does not take the repeat away from its top-lesson unit', () => {
+  const terms = ['railway', 'health', 'deploy', 'buildsha'];
+  const injections = [
+    { at: 1, dose: 3, rank: 1, tags: [], terms },
+    { at: 5, dose: 3, rank: 2, tags: [], terms },
+  ];
+  const downs = [{ at: 9, tags: [], terms: new Set(terms) }];
+  const dose = lessonDose(injections, downs);
+  assert.equal(dose.arms[0].repeats, 1);
+});
+
+test('a big arm against a small noisy arm is not called an effect', () => {
+  const dose = build([[1, 1000, 500], [2, 20, 9]]);
+  assert.equal(dose.shape, 'flat');
+  assert.equal(dose.fewestAsGood, 1);
 });
