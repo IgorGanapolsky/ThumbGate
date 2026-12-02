@@ -415,9 +415,38 @@ function main(argv = process.argv.slice(2), { env = process.env, now = Date.now(
   return code;
 }
 
+// Pause pre-commitment at session start (SaferAI 2.2.4). Pure: turns a register into reminder lines. Only classes over
+// tolerance appear; accepted and controlled classes never do. The agent is told to stop autonomous work in that class
+// until it has a blocking check or an owned, expiring acceptance. It is a notice, not a block: refusing tool calls is
+// gate logic and stays with gates-engine and lesson-to-check.
+function pauseNotice(reg, { max = 5 } = {}) {
+  const over = (reg && Array.isArray(reg.classes) ? reg.classes : []).filter((c) => c.status === 'over');
+  if (over.length === 0) return [];
+  const lines = [
+    `ThumbGate risk pause: ${over.length} mistake class${over.length === 1 ? ' is' : 'es are'} over the declared risk tolerance with no blocking check.`,
+    'Do not act autonomously in these classes. Ask the person first, or add a blocking check (thumbgate lesson-to-check) or an owned, expiring acceptance in risk-tolerance.json:',
+  ];
+  over.slice(0, max).forEach((c, i) => {
+    lines.push(`  ${i + 1}. ${c.key} (${c.severity}, ${c.count - c.covered} uncovered, tolerance ${c.threshold})`);
+  });
+  if (over.length > max) lines.push(`  ...and ${over.length - max} more: thumbgate risk-register`);
+  return lines;
+}
+
+function sessionPauseLines({ env = process.env, now = Date.now(), stores } = {}) {
+  if (env.THUMBGATE_RISK_PAUSE === '0') return [];
+  const dirs = stores || sc.listStores({ env });
+  const downs = sc.loadThumbs(dirs, { env }).filter((t) => t.sig === 'down');
+  if (downs.length === 0) return [];
+  const { checks, tested } = loadControls(dirs);
+  const policy = loadTolerance({ env });
+  const reg = buildRegister({ downs, gates: sc.loadGatePatterns(dirs), checks, tested, policy, now, days: policy.windowDays });
+  return pauseNotice(reg);
+}
+
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
   DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, PROVENANCE_TAGS, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
-  checkApplies, buildRegister, formatRegister, parseDays, main,
+  checkApplies, buildRegister, formatRegister, parseDays, main, pauseNotice, sessionPauseLines,
 };

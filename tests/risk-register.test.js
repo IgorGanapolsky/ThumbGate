@@ -307,3 +307,26 @@ test('an owner-relayed correction counts as the owner\'s thumbs-down and is rate
   assert.equal(reg.classes[0].severity, 'critical');
   assert.equal(code, 2, 'a critical relayed correction with no block pauses --strict');
 });
+
+test('session-start pause notice lists only classes over tolerance, and can be switched off', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-pause-'));
+  const store = path.join(tmp, '.thumbgate');
+  fs.mkdirSync(store, { recursive: true });
+  const row = { id: 'fb1', signal: 'negative', reviewOrigin: 'human', timestamp: new Date(NOW - 3 * DAY).toISOString(), tags: ['secret'], context: 'pasted a token' };
+  fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify(row)}\n`);
+  const env = { HOME: tmp, CLAUDE_CONFIG_DIR: path.join(tmp, '.claude') };
+  const lines = rr.sessionPauseLines({ env, now: NOW, stores: [store] });
+  assert.match(lines[0], /risk pause: 1 mistake class is over/);
+  assert.ok(lines.some((l) => /tag:secret \(critical, 1 uncovered, tolerance 1\)/.test(l)), lines.join('\n'));
+  assert.deepEqual(rr.sessionPauseLines({ env: { ...env, THUMBGATE_RISK_PAUSE: '0' }, now: NOW, stores: [store] }), []);
+  assert.deepEqual(rr.sessionPauseLines({ env, now: NOW + 60 * DAY, stores: [store] }), [], 'outside the window there is nothing to pause');
+});
+
+test('pauseNotice ignores within, accepted and controlled classes and caps the list', () => {
+  assert.deepEqual(rr.pauseNotice({ classes: [{ key: 'a', status: 'within' }, { key: 'b', status: 'accepted' }, { key: 'c', status: 'controlled' }] }), []);
+  assert.deepEqual(rr.pauseNotice(null), []);
+  const many = Array.from({ length: 7 }, (_, i) => ({ key: `k${i}`, status: 'over', severity: 'high', count: 2, covered: 0, threshold: 2 }));
+  const lines = rr.pauseNotice({ classes: many });
+  assert.equal(lines.filter((l) => /^ {2}\d\./.test(l)).length, 5);
+  assert.match(lines[lines.length - 1], /and 2 more/);
+});
