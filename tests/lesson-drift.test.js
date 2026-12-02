@@ -53,3 +53,30 @@ test('cli: lesson-drift --json prints a report', () => {
   assert.ok(Number.isInteger(report.checked));
   assert.ok(Array.isArray(report.drifted));
 });
+
+test('#5624: a lesson pointing into a retired folder under home is drifted; consolidate --apply demotes it', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-home-')));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-proj-'));
+  try {
+    fs.mkdirSync(path.join(home, '.thumbgate'));
+    const lessons = [
+      { id: 'old', title: 'Read the local checkout first', content: 'Read ~/workspace/thumbgate before describing ThumbGate.' },
+      { id: 'ok', title: 'Cache path', content: 'Write the cache to ~/.thumbgate/cache.json.' },
+      { id: 'npm', title: 'Use the package', content: 'Run thumbgate --help or npm view thumbgate.' },
+    ];
+    const { drifted } = findDriftedLessons(lessons, { cwd, home });
+    assert.deepEqual(drifted.map((d) => d.id), ['old']);
+    assert.equal(drifted[0].missing[0], path.join(home, 'workspace', 'thumbgate'));
+    const log = path.join(cwd, 'memory-log.jsonl');
+    fs.writeFileSync(log, lessons.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const { applyPlan } = require('../scripts/lesson-consolidate');
+    const res = applyPlan(log, [{ id: 'old', reason: 'drifted' }]);
+    assert.equal(res.demoted, 1);
+    const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(rows.find((r) => r.id === 'old').demoted, true);
+    assert.ok(!rows.find((r) => r.id === 'npm').demoted);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});

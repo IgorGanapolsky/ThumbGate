@@ -582,8 +582,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 790 -> 791 (2026-12-02): scripts/recovery-pairs.js (`thumbgate recovery`, #5618). npm pack --dry-run: 791.
     // 791 -> 792 (2026-12-02): scripts/block-proofs.js (`thumbgate prove-blocks`, report-only proof check of recorded blocks).
     // 792 -> 793 (2026-12-02, #5628): scripts/runtime-delegate.js (older install copies hand off to the self-updating runtime).
-    manifest.fileCount <= 793,
-    `npm package should stay <= 793 files, got ${manifest.fileCount}`
+    // 793 -> 794 (2026-12-02, #5629): scripts/context-budget.js (one per-session lesson budget, required by gate-check and the prompt hook).
+    manifest.fileCount <= 794,
+    `npm package should stay <= 794 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

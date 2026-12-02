@@ -693,7 +693,9 @@ function main() {
   const autogate = maybeRegisterPrCommitGate(toolName, effectiveInput);
 
   if (lessons.length > 0) {
-    return allowWithContext(formatInjectableReminder(lessons));
+    // Shared with gate-check and the prompt hook: a lesson another hook already showed this session is not repeated.
+    const { text } = require('./context-budget').budgetText(formatInjectableReminder(lessons), { sessionId: input.session_id || input.sessionId || '' });
+    if (text) return allowWithContext(text);
   }
   if (autogate) {
     return allowWithContext([
