@@ -688,7 +688,8 @@
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
     "public/admin.html",
-    "scripts/hook-coexistence-doctor.js"
+    "scripts/hook-coexistence-doctor.js",
+    "scripts/auto-mode-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",

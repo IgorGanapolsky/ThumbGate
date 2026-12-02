@@ -574,9 +574,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js (`thumbgate lesson-consolidate`) and scripts/session-search.js (`thumbgate sessions`).
     // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
     // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js (`thumbgate lesson-goldfish`, report-only Goldfish check of lessons).
+    // 786 -> 787 (2026-12-02): scripts/auto-mode-doctor.js, the `thumbgate doctor` auto mode check (#5595), which landed unshipped.
     // 784 -> 786 (2026-12-02): scripts/risk-register.js and config/risk-tolerance.json (`thumbgate risk-register`). npm pack --dry-run: 786.
-    manifest.fileCount <= 786,
-    `npm package should stay <= 786 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 787,
+    `npm package should stay <= 787 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

@@ -336,7 +336,7 @@ const path = require('node:path');
 // scripts/lesson-drift.js (#5577), and scripts/long-context-rule-audit.js (#5571); bin/cli.js requires all three scripts. Measured 780.
 // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js and scripts/session-search.js, public shell CLI commands.
 // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (public shell CLI).
-const BASELINE_FILE_COUNT = 786; // 784 -> 786 (2026-12-02): scripts/auto-mode-doctor.js (`thumbgate doctor` auto mode check, public shell) + public/learn/claude-code-auto-mode-default.html (marketing). // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
+const BASELINE_FILE_COUNT = 787; // 786 -> 787 (2026-12-02): scripts/auto-mode-doctor.js, `thumbgate doctor` auto mode check (#5595, public shell). // 784 -> 786 (2026-12-02): scripts/risk-register.js + config/risk-tolerance.json (#5592). // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
