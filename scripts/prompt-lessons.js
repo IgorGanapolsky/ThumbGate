@@ -124,14 +124,22 @@ function selectPromptLessons(lessons, prompt, { limit = MAX_PROMPT_LESSONS } = {
 }
 
 function formatPromptReminder(lessons) {
+  // Say which way each lesson points. A thumbs-up lesson printed bare reads like a warning, and Anthropic's memory
+  // research (Nov 2026) found that memory built from failures alone gives a smaller gain than memory of what worked too.
   const lines = (lessons || []).map((lesson, index) => {
-    let text = lessonText(lesson).replace(/\s+/g, ' ');
+    const up = lessonSignal(lesson) === 'up';
+    let text = lessonText(lesson).replace(/\s+/g, ' ').replace(/^(?:SUCCESS|MISTAKE|FAILURE|LESSON)\s*:\s*/i, '');
     if (text.length > MAX_LESSON_CHARS) text = `${text.slice(0, MAX_LESSON_CHARS - 1).trim()}…`;
     const seen = Math.max(1, Number(lesson.occurrences) || 1);
-    return `${index + 1}. [scope: ${lessonScope(lesson)}${seen > 1 ? `; came up ${seen} times` : ''}] ${text}`;
+    const count = seen > 1 ? `; ${up ? 'worked' : 'came up'} ${seen} times` : '';
+    // A thumbs-down lesson usually shows its fix (whatToChange / howToAvoid), which is advice to follow, not a thing
+    // to avoid; only the bare mistake text gets "Avoid".
+    const corrective = !up && Boolean(String(lesson.whatToChange || lesson.howToAvoid || '').trim());
+    const label = up ? 'Keep doing' : (corrective ? 'Do instead' : 'Avoid');
+    return `${index + 1}. ${label} [scope: ${lessonScope(lesson)}${count}] ${text}`;
   });
   if (lines.length === 0) return '';
-  return ['<system-reminder>', 'ThumbGate lessons that match this task (read before the first tool call):', ...lines, '</system-reminder>'].join('\n');
+  return ['<system-reminder>', 'ThumbGate lessons that match this task, from earlier thumbs-up (keep doing) and thumbs-down (do instead / avoid). Read before the first tool call:', ...lines, '</system-reminder>'].join('\n');
 }
 
 function holdoutRate(env = process.env) {

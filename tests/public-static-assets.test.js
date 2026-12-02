@@ -629,6 +629,21 @@ test('the post-quantum receipts learn page is served, kept out of the sitemap, c
   assert.equal(typeof receipts.generateMlDsaKey, 'function');
 });
 
+test('the SubQ Savant learn page is served, kept out of the sitemap, cites SubQ docs, and names a real command', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/gate-long-context-agents-subq-savant<\/loc>/, 'pruned from search in config/seo-index-policy.json');
+  const res = await fetch(`${origin}/learn/gate-long-context-agents-subq-savant`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /docs\.subq\.ai\/using-the-api\/models\//, 'SubQ model and price statements trace to SubQ docs');
+  assert.match(html, /not affiliated with or endorsed by Subquadratic/i);
+  assert.match(html, /What this does not do/);
+  assert.match(html, /SubQ's own figures; we did not reproduce them/, 'vendor benchmarks are labelled as vendor claims');
+  const audit = require('../scripts/long-context-rule-audit');
+  assert.equal(audit.SUBQ_BASE_URL, 'https://api.subq.ai/v1', 'the endpoint the page names is the one the code calls');
+  assert.equal(typeof audit.runRuleAudit, 'function');
+});
+
 test('GET /agents-cost-savings serves the FinOps-for-AI landing HTML', async () => {
   const [routeRes, htmlRes] = await Promise.all([
     fetch(`${origin}/agents-cost-savings`),
