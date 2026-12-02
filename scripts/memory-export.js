@@ -12,11 +12,12 @@ function slug(text, max = 40) {
   return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max) || 'lesson';
 }
 
+// Redact the whole rendered document (front matter included), not only the prose fields.
 function lessonMarkdown(lesson, redact) {
   const { signalOf } = require('./lesson-consolidate');
-  const field = (label, value) => (typeof value === 'string' && value.trim() ? [`## ${label}`, '', redact(value.trim()), ''] : []);
+  const field = (label, value) => (typeof value === 'string' && value.trim() ? [`## ${label}`, '', value.trim(), ''] : []);
   const tags = Array.isArray(lesson.tags) ? lesson.tags.filter((t) => typeof t === 'string') : [];
-  return [
+  return redact([
     '---',
     `id: ${JSON.stringify(String(lesson.id))}`,
     `signal: ${signalOf(lesson)}`,
@@ -24,13 +25,41 @@ function lessonMarkdown(lesson, redact) {
     tags.length ? `tags: ${JSON.stringify(tags)}` : null,
     '---',
     '',
-    `# ${redact(String(lesson.title || lesson.content || lesson.id).split('\n')[0].slice(0, 120))}`,
+    `# ${String(lesson.title || lesson.content || lesson.id).split('\n')[0].slice(0, 120)}`,
     '',
     ...field('Lesson', lesson.content),
     ...field('What went wrong', lesson.whatWentWrong),
     ...field('What to change', lesson.whatToChange),
     ...field('What worked', lesson.whatWorked),
-  ].filter((line) => line !== null).join('\n');
+  ].filter((line) => line !== null).join('\n'));
+}
+
+// The full rule set, uncapped and untruncated (export-rules keeps a prompt-sized summary; this is the archive).
+function codeSpan(text) {
+  const t = String(text).replace(/\s+/g, ' ');
+  return t.includes('`') ? `\`\` ${t} \`\`` : `\`${t}\``;
+}
+
+function rulesMarkdown(model) {
+  const one = (text) => String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  const out = ['# ThumbGate rules for this project', '', 'Every learned rule, in full. Gates are regexes on the command or tool input.', ''];
+  const section = (title, rows, line) => out.push(`## ${title}`, '', ...(rows.length ? rows.map(line) : ['_None._']), '');
+  const gateLine = (g) => `- ${[g.id ? `**${one(g.id)}**` : '', g.pattern ? codeSpan(g.pattern) : '', one(g.message)].filter(Boolean).join(': ')}`;
+  section('Blocked', model.gates.filter((g) => g.action === 'block'), gateLine);
+  section('Warn or ask first', model.gates.filter((g) => g.action !== 'block'), gateLine);
+  section('Claim rules', model.claims, (c) => `- ${one(c.message)}`);
+  section('Learned rules', model.prevention, (r) => `- ${one(r.detail)} (${one(r.title)})`);
+  out.push(`_${model.gates.length} gates, ${model.claims.length} claim rules, ${model.prevention.length} learned rules._`);
+  return `${out.join('\n')}\n`;
+}
+
+function isInside(child, parent) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function realOrResolved(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
 }
 
 // Copy regular files only (never follow a symlink out of the folder), redacting text on the way.
@@ -67,6 +96,13 @@ function run({ cwd = process.cwd(), out, json = false, env = process.env, now = 
 
   const stamp = now.toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const target = path.resolve(cwd, out || `thumbgate-memory-export-${stamp}`);
+  // Never write into the memory store: the copy would walk its own output and the export would change the store.
+  const realTarget = path.join(realOrResolved(path.dirname(target)), path.basename(target));
+  for (const store of [memoriesDir, feedbackDir]) {
+    if (isInside(realTarget, realOrResolved(store)) || isInside(target, path.resolve(store))) {
+      throw new Error(`${target} is inside the ThumbGate store (${store}); pass --out <folder outside it>`);
+    }
+  }
   if (fs.existsSync(target) && fs.readdirSync(target).length) {
     throw new Error(`${target} already exists and is not empty; pass --out <new folder>`);
   }
@@ -85,7 +121,7 @@ function run({ cwd = process.cwd(), out, json = false, env = process.env, now = 
   try {
     const exportMod = require('./cloud-rules-export');
     const collected = exportMod.collectRules({ feedbackDir, cwd });
-    fs.writeFileSync(path.join(target, 'rules.md'), redact(exportMod.renderMarkdown(collected)));
+    fs.writeFileSync(path.join(target, 'rules.md'), redact(rulesMarkdown(collected)));
     rules = 1;
   } catch { /* no rules yet */ }
 
@@ -109,4 +145,4 @@ function run({ cwd = process.cwd(), out, json = false, env = process.env, now = 
   return `Exported ${summary.lessons} lessons, ${summary.notes} memory notes${rules ? ' and rules.md' : ''} to ${target}`;
 }
 
-module.exports = { run, lessonMarkdown, slug };
+module.exports = { run, lessonMarkdown, rulesMarkdown, slug };

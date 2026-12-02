@@ -100,3 +100,26 @@ test('THUMBGATE_MEMORY_TOOL=read lists claude_memory and serves it read-only', a
     }
   }
 });
+
+test('memory-export: front matter is redacted, rules are exported in full, and --out inside the store is refused', () => {
+  const { lessonMarkdown, rulesMarkdown } = require('../scripts/memory-export');
+  const { redactSecrets } = require('../scripts/secret-redaction');
+  const md = lessonMarkdown({ id: 'x', signal: 'negative', title: 't', tags: [fakeToken()] }, (t) => redactSecrets(String(t)));
+  assert.ok(!md.includes(fakeToken()), 'tags redacted');
+
+  const long = `^git push .*${'a'.repeat(400)}$`;
+  const gates = Array.from({ length: 45 }, (_, i) => ({ id: `g${i}`, action: 'block', pattern: i === 0 ? long : `p${i}`, message: `m${i}` }));
+  const rules = rulesMarkdown({ gates, claims: [], prevention: [], lessons: [] });
+  assert.ok(rules.includes(long), 'pattern not truncated');
+  assert.match(rules, /\*\*g44\*\*/, 'more than 40 rules kept');
+
+  const cwd = tmp('tg-mexport-in-');
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: tmp('tg-mexport-fb2-'), THUMBGATE_NO_TELEMETRY: '1' };
+  for (const k of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR', 'THUMBGATE_MEMORY_DIR']) delete env[k];
+  fs.mkdirSync(path.join(cwd, '.thumbgate', 'memories'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.thumbgate', 'memories', 'a.md'), 'a\n');
+  const res = spawnSync(process.execPath, [CLI, 'memory-export', '--out', '.thumbgate/memories/export'], { cwd, env, encoding: 'utf8', timeout: 60_000 });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /inside the ThumbGate store/);
+  assert.ok(!fs.existsSync(path.join(cwd, '.thumbgate', 'memories', 'export')), 'nothing written into the store');
+});
