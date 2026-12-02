@@ -571,9 +571,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 777 -> 779 (2026-12-02): scripts/compaction-carryover.js (lessons re-shown after compaction) and scripts/lesson-drift.js (`thumbgate lesson-drift`).
     // 779 -> 780 (2026-12-02): scripts/long-context-rule-audit.js (#5571) plus the learn page from #5576; the two #5577 scripts were
     //   missing from files until now, so bin/cli.js could not load them from npm. Measured 780.
-    // 780 -> 781 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
-    manifest.fileCount <= 781,
-    `npm package should stay <= 781 files, got ${manifest.fileCount}`
+    // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js (`thumbgate lesson-consolidate`) and scripts/session-search.js (`thumbgate sessions`).
+    // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
+    manifest.fileCount <= 783,
+    `npm package should stay <= 783 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -992,8 +993,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   bin/cli.js (measured 11,717,038 with v1.65.0).
   // 11.73 -> 11.75 MB (2026-12-02): repeat thumbs-downs become blocks (scripts/lesson-to-check.js tool targets,
   //   repeat counts and false-positive log; feedback-loop enforcement notes, ~12 KB, no new files). Measured 11,740,886.
-  manifest.unpackedSize <= 11_750_000,
-  `npm package should stay <= 11.75 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.75 -> 11.76 MB (2026-12-02): lesson-consolidate.js and session-search.js (measured 11,757,534).
+  // 11.76 -> 11.77 MB (2026-12-02): scripts/action-lesson-filter.js and lessons written as rules (~9 KB, +1 file).
+  //   Measured 11,766,346.
+  manifest.unpackedSize <= 11_770_000,
+  `npm package should stay <= 11.77 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
