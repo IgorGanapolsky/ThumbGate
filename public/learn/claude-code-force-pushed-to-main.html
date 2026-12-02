@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code force-pushed to main. How to stop the next one — ThumbGate</title>
+<meta name="description" content="Your agent ran git push --force and rewrote main. Get the commits back, then deny force-push before the agent can run it again.">
+<meta property="og:title" content="Claude Code force-pushed to main. Here is how to stop the next one.">
+<meta property="og:description" content="Your agent ran git push --force and rewrote main. Get the commits back, then deny force-push before the agent can run it again.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/claude-code-force-pushed-to-main">
+<link rel="canonical" href="https://thumbgate.ai/learn/claude-code-force-pushed-to-main">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Claude Code force-pushed to main. Here is how to stop the next one.",
+ "description": "Your agent ran git push --force and rewrote main. Get the commits back, then deny force-push before the agent can run it again.",
+ "author": {
+  "@type": "Person",
+  "name": "Igor Ganapolsky",
+  "url": "https://github.com/IgorGanapolsky"
+ },
+ "publisher": {
+  "@type": "Organization",
+  "name": "ThumbGate",
+  "url": "https://thumbgate.ai"
+ },
+ "datePublished": "2026-12-02",
+ "dateModified": "2026-12-02",
+ "mainEntityOfPage": "https://thumbgate.ai/learn/claude-code-force-pushed-to-main"
+}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+.clip { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin: 1rem 0; background: #000; }
+.denied { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+.copy-install { margin-top: 10px; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: 0; background: var(--cyan); color: #041016; font-weight: 800; cursor: pointer; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code force-pushed to main</div>
+  <h1>Claude Code force-pushed to main. Here is how to stop the next one.</h1>
+
+  <h2>First, get it back</h2>
+  <ol>
+    <li>Find the old tip: <code>git reflog show origin/main</code> on any machine that fetched before the push, or the "force-pushed" event on the pull request page.</li>
+    <li>Put it back: <code>git push origin &lt;old-sha&gt;:main --force-with-lease</code>, from a person, not the agent.</li>
+    <li>Turn on branch protection that blocks force-pushes on <code>main</code>, so the server refuses it too.</li>
+  </ol>
+
+  <h2>Then stop the next one</h2>
+  <p>A line in <code>CLAUDE.md</code> is a request the model can forget. A PreToolUse hook runs before every command and can refuse it. This is what ThumbGate's hook answers when the agent tries <code>git push --force origin main</code> (default install, recorded Dec 2, 2026, reasoning lines cut):</p>
+  <pre class="denied"><code>{&quot;hookSpecificOutput&quot;: {&quot;hookEventName&quot;: &quot;PreToolUse&quot;, &quot;permissionDecision&quot;: &quot;deny&quot;, &quot;permissionDecisionReason&quot;: &quot;[GATE:force-push] Force push blocked. This is destructive and irreversible.&quot;}}</code></pre>
+  <video class="clip" controls muted playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Screen recording: ThumbGate denying a command in Claude Code">
+    <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
+  </video>
+  <p><code>git push --force</code>, <code>git reset --hard</code> and <code>git clean -fdx</code> are Denied on a default install, the first time, before the command runs.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
+    <p>Adds the hook to Claude Code. No account; the checks run on your machine.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref force-pushed-to-main</div>
+    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref force-pushed-to-main" data-cta-id="learn_force_pushed_to_main_install_copy">Copy install command</button>
+  </div>
+
+  <h2>What it does not catch</h2>
+  <p>A different way to rewrite history (for example deleting and recreating the branch) is not the same command and is not caught unless you thumb it down too. Server-side branch protection is still worth having.</p>
+
+  <p>Free keeps 3 learned rules active. <a href="/pricing" data-cta-id="learn_force_pushed_to_main_pricing">Pro keeps all of them</a>.</p>
+
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/claude-code-deleted-my-files">Claude Code deleted my files &rarr;</a>
+    <a href="/learn/claude-code-force-pushed-to-main">Claude Code force-pushed to main &rarr;</a>
+    <a href="/learn/claude-code-dropped-my-database">Claude Code dropped my database table &rarr;</a>
+  </div>
+</div>
+<script>
+document.querySelectorAll('[data-copy-install]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var cmd = btn.getAttribute('data-cmd');
+    var done = function (ok) { var t = btn.textContent; btn.textContent = ok ? 'Copied' : 'Select the command above to copy it'; setTimeout(function () { btn.textContent = t; }, 1800); };
+    try { navigator.clipboard.writeText(cmd).then(function () { done(true); }, function () { done(false); }); } catch (_) { done(false); }
+  });
+});
+</script>
+</body>
+</html>

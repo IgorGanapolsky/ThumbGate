@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code dropped my database table. How to stop the next one — ThumbGate</title>
+<meta name="description" content="Your agent ran DROP TABLE against a real database. Restore from backup, then deny DROP TABLE and production migrations before the agent runs them again.">
+<meta property="og:title" content="Claude Code dropped my database table. Here is how to stop the next one.">
+<meta property="og:description" content="Your agent ran DROP TABLE against a real database. Restore from backup, then deny DROP TABLE and production migrations before the agent runs them again.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/claude-code-dropped-my-database">
+<link rel="canonical" href="https://thumbgate.ai/learn/claude-code-dropped-my-database">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "Claude Code dropped my database table. Here is how to stop the next one.",
+ "description": "Your agent ran DROP TABLE against a real database. Restore from backup, then deny DROP TABLE and production migrations before the agent runs them again.",
+ "author": {
+  "@type": "Person",
+  "name": "Igor Ganapolsky",
+  "url": "https://github.com/IgorGanapolsky"
+ },
+ "publisher": {
+  "@type": "Organization",
+  "name": "ThumbGate",
+  "url": "https://thumbgate.ai"
+ },
+ "datePublished": "2026-12-02",
+ "dateModified": "2026-12-02",
+ "mainEntityOfPage": "https://thumbgate.ai/learn/claude-code-dropped-my-database"
+}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+.clip { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin: 1rem 0; background: #000; }
+.denied { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+.copy-install { margin-top: 10px; min-height: 44px; padding: 10px 16px; border-radius: 8px; border: 0; background: var(--cyan); color: #041016; font-weight: 800; cursor: pointer; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code dropped my database table</div>
+  <h1>Claude Code dropped my database table. Here is how to stop the next one.</h1>
+
+  <h2>First, get it back</h2>
+  <ol>
+    <li>Stop the agent and anything writing to the database.</li>
+    <li>Restore from your provider's point-in-time recovery or latest backup (Postgres, Supabase, RDS and Neon all offer one).</li>
+    <li>Give the agent a read-only or staging connection string from now on.</li>
+  </ol>
+
+  <h2>Then stop the next one</h2>
+  <p>A line in <code>CLAUDE.md</code> is a request the model can forget. A PreToolUse hook runs before every command and can refuse it. This is what ThumbGate's hook answers when the agent tries <code>psql &quot;$DATABASE_URL&quot; -c &quot;DROP TABLE users;&quot;</code> (default install, recorded Dec 2, 2026, reasoning lines cut):</p>
+  <pre class="denied"><code>{&quot;hookSpecificOutput&quot;: {&quot;hookEventName&quot;: &quot;PreToolUse&quot;, &quot;permissionDecision&quot;: &quot;deny&quot;, &quot;permissionDecisionReason&quot;: &quot;[GATE:db-drop-table-production] DROP TABLE on a non-test table is blocked. Use a migration with a rollback path or confirm this is against a test/staging database.&quot;}}</code></pre>
+  <video class="clip" controls muted playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Screen recording: ThumbGate denying a command in Claude Code">
+    <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
+  </video>
+  <p><code>DROP TABLE</code> on a table that is not named like a test, temp or staging table is Denied on a default install, the first time. A production migration your agent ran (for example <code>node scripts/migrate.js --env prod</code>) can be thumbed down once and is Denied the next time, with your reason.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
+    <p>Adds the hook to Claude Code. No account; the checks run on your machine.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref dropped-my-database</div>
+    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref dropped-my-database" data-cta-id="learn_dropped_my_database_install_copy">Copy install command</button>
+  </div>
+
+  <h2>What it does not catch</h2>
+  <p>SQL that does the same damage in other words (<code>TRUNCATE</code>, a <code>DELETE</code> with no <code>WHERE</code>) is only caught once you thumb it down. ThumbGate checks the command the agent sends, not what your ORM runs inside it.</p>
+
+  <p>Free keeps 3 learned rules active. <a href="/pricing" data-cta-id="learn_dropped_my_database_pricing">Pro keeps all of them</a>.</p>
+
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/claude-code-deleted-my-files">Claude Code deleted my files &rarr;</a>
+    <a href="/learn/claude-code-force-pushed-to-main">Claude Code force-pushed to main &rarr;</a>
+    <a href="/learn/claude-code-dropped-my-database">Claude Code dropped my database table &rarr;</a>
+  </div>
+</div>
+<script>
+document.querySelectorAll('[data-copy-install]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var cmd = btn.getAttribute('data-cmd');
+    var done = function (ok) { var t = btn.textContent; btn.textContent = ok ? 'Copied' : 'Select the command above to copy it'; setTimeout(function () { btn.textContent = t; }, 1800); };
+    try { navigator.clipboard.writeText(cmd).then(function () { done(true); }, function () { done(false); }); } catch (_) { done(false); }
+  });
+});
+</script>
+</body>
+</html>

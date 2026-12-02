@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>How to Stop AI Agents From Force-Pushing to Main — ThumbGate</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
-<meta name="description" content="Your AI coding agent just force-pushed to main. Again. Here is how to flag it at the pre-action layer in two minutes — and hard-block it in strict mode.">
+<meta name="description" content="Your AI coding agent just force-pushed to main. Again. Here is how to deny it at the pre-action layer in two minutes.">
 <meta name="keywords" content="AI agent force push, Claude Code force push prevention, git push force main, AI coding agent git safety, pre-action checks, ThumbGate">
 <meta property="og:title" content="How to Stop AI Agents From Force-Pushing to Main">
-<meta property="og:description" content="Flag force-push to main for your AI coding agent with a pre-action check — and hard-block it in strict mode.">
+<meta property="og:description" content="Deny force-push to main for your AI coding agent with a pre-action check that runs before the command.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/learn/stop-ai-agent-force-push">
 <link rel="canonical" href="https://thumbgate.ai/learn/stop-ai-agent-force-push">
@@ -18,7 +18,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "How to Stop AI Agents From Force-Pushing to Main",
-  "description": "Flag force-push to main for your AI coding agent with a pre-action check — and hard-block it in strict mode.",
+  "description": "Deny force-push to main for your AI coding agent with a pre-action check that runs before the command.",
   "author": {
     "@type": "Person",
     "name": "Igor Ganapolsky",
@@ -57,13 +57,13 @@
   <h1>How to Stop AI Agents From Force-Pushing to Main</h1>
   <p style="color:var(--muted);">2 min read &middot; Works with Claude Code, Cursor, Codex, and any MCP agent</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Your AI agent will force-push to main and prompt rules won't stop it. A PreToolUse hook flags and logs the attempt by default, and hard-blocks it in strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). Two minutes to wire up.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Your AI agent will force-push to main and prompt rules won't stop it. ThumbGate's PreToolUse hook denies <code>git push --force</code> on a default install, before the command runs. Two minutes to wire up.</div>
 
   <h2>The problem</h2>
   <p>You write <code>never force-push to main</code> in your CLAUDE.md. Your agent reads it. Then it force-pushes to main anyway. Prompt rules are suggestions. Agents can and do ignore them when the context window fills up or when a chain of reasoning overrides the instruction.</p>
 
   <div class="callout callout-red">
-    <strong>Real example:</strong> A developer lost 14 commits when their Claude Code agent ran <code>git push --force origin main</code> during a rebase. The CLAUDE.md said "never force-push." The agent did it anyway.
+    <strong>How it happens:</strong> mid-rebase, the agent hits a rejected push and decides <code>git push --force origin main</code> is the fix. Whatever teammates pushed since the agent last pulled is gone from the remote. If this already happened to you, see <a href="/learn/claude-code-force-pushed-to-main">how to recover a force-pushed main</a>.
   </div>
 
   <h2>Why prompt rules fail</h2>
@@ -74,7 +74,7 @@
   </ul>
 
   <h2>The fix: a pre-action check</h2>
-  <p>A pre-action check intercepts the tool call <em>before</em> it executes. It pattern-matches the command against known-bad actions. By default it flags and logs the attempt so you see it; in strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) it hard-blocks the call at the MCP hook layer, outside the agent's reasoning chain.</p>
+  <p>A pre-action check intercepts the tool call <em>before</em> it executes. It pattern-matches the command against known-bad actions. Force-push is one of the catastrophic commands ThumbGate denies by default, at the hook layer, outside the agent's reasoning chain. Most other checks warn and log first.</p>
 
   <h3>Step 1: Install ThumbGate</h3>
   <pre><code>npx thumbgate init</code></pre>
@@ -82,21 +82,17 @@
 
   <h3>Step 2: Give feedback</h3>
   <p>The next time your agent tries a force-push (or anything dangerous), give it a thumbs-down with context:</p>
-  <pre><code>👎 "Never force-push to main. This destroyed 14 commits last time."</code></pre>
+  <pre><code>👎 "Never push to main directly, open a PR."</code></pre>
 
   <h3>Step 3: Check auto-generates</h3>
-  <p>ThumbGate captures the feedback, matches it against the tool call pattern, and auto-generates a prevention rule. After repeated failures (configurable), it promotes to a hard check:</p>
-  <pre><code># Auto-generated prevention rule
-pattern: "git push --force"
-target_branch: "main"
-action: WARN            # flags + logs by default; hard-blocks under THUMBGATE_STRICT_ENFORCEMENT=1
-reason: "Force-push to main flagged — destroyed 14 commits (2026-03-15)"</code></pre>
+  <p>Force-push needs no feedback: it is denied from the first run. Your thumbs-down covers the related habits you care about, like pushing straight to main. ThumbGate captures the feedback, matches it against the command, and saves a learned rule that denies the next attempt. This is the reply Claude Code gets for a force-push on a default install:</p>
+  <pre><code>"permissionDecision":"deny","permissionDecisionReason":"[GATE:force-push] …"</code></pre>
 
   <h3>Step 4: Check fires on every future attempt</h3>
-  <p>The PreToolUse hook checks every <code>Bash</code> tool call. If it matches <code>git push --force</code> targeting <code>main</code>, the attempt is flagged and logged before execution by default, and hard-blocked in strict mode. Either way the agent receives the reason and adapts.</p>
+  <p>The PreToolUse hook checks every <code>Bash</code> tool call. If it matches <code>git push --force</code>, the call is denied before it executes. The agent receives the reason and adapts, usually by opening a pull request instead.</p>
 
   <div class="callout">
-    <strong>Key difference:</strong> Prompt rules ask nicely and get compressed out of context. Pre-action checks run at the hook layer, outside the agent's reasoning chain — so the attempt is always caught and logged, and in strict mode it is hard-blocked rather than merely flagged.
+    <strong>Key difference:</strong> Prompt rules ask nicely and get compressed out of context. Pre-action checks run at the hook layer, outside the agent's reasoning chain, so a force-push is denied however the agent reasoned its way there.
   </div>
 
   <h2>What about other dangerous actions?</h2>
