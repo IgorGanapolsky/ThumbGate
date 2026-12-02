@@ -374,12 +374,12 @@ runs at 20-50 ms, so 1.2-3 seconds in the prompt hook, within Cursor's 10-second
 verdict: GO
 doc_sha256: 6b72ca6179f165750d23fcf329ab7f04aff93d52e0b98b98ca7f3858d3b9e758
 author_run: session_01XTbxEach21ZttuHd5bSd3Z
-stamped_at: 2026-12-02T20:52:52Z
+stamped_at: 2026-12-02T21:09:01Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-02-secret-approve-once/comprehension.md
 report_sha256 comprehension: f08da3d1a8216ea9d32ead25f6299385913a4df1fb853e9f5b246126d2c4015b
 review adversarial: docs/designs/reviews/2026-12-02-secret-approve-once/adversarial.md
 report_sha256 adversarial: 8358631c7a126cb709607e489aef67d1f826be58ac4f8ba80b214565c196d0d0
 review readiness: docs/designs/reviews/2026-12-02-secret-approve-once/readiness.md
-report_sha256 readiness: 0d056126830ce19ede7aa6439d65df8b7d83d8290b7fdf4e175b1de2f0b55ddf
+report_sha256 readiness: c08e61ba87488e7694b917b1e78a9cefed58c4aaa82230509eda4a740e9d9bd7
 -->
