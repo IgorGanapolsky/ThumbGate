@@ -578,8 +578,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 784 -> 786 (2026-12-02): scripts/risk-register.js and config/risk-tolerance.json (`thumbgate risk-register`). npm pack --dry-run: 786.
     // 787 -> 788 (2026-12-02): scripts/secret-approve-once.js, the person's approve-once for look-alike secrets.
     // 788 -> 789 (2026-12-02): scripts/memory-export.js (`thumbgate memory-export`). npm pack --dry-run: 789.
-    manifest.fileCount <= 789,
-    `npm package should stay <= 789 files, got ${manifest.fileCount}`
+    // 789 -> 790 (2026-12-02): scripts/lesson-goldfish-model.js (`thumbgate lesson-goldfish --fresh-model`, opt-in).
+    manifest.fileCount <= 790,
+    `npm package should stay <= 790 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1015,8 +1016,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.87 -> 11.88 MB (2026-12-02): scripts/auto-mode-doctor.js now ships (it was left out of files in #5595). Measured 11,871,768.
   // 11.88 -> 11.89 MB (2026-12-02): memory-export.js and the read-only memory tool mode. Measured 11,879,289.
   // 11.89 -> 11.90 MB (2026-12-02): severity-aware blocking (#5613), upsell on warn (#5617) and the 1.70.0 changelog; both PRs landed without this bump. Measured 11,896,712.
-  manifest.unpackedSize <= 11_900_000,
-  `npm package should stay <= 11.90 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.90 -> 11.92 MB (2026-12-02): lesson-goldfish-model.js, opt-in fresh-model Goldfish (~8 KB).
+  manifest.unpackedSize <= 11_920_000,
+  `npm package should stay <= 11.92 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
