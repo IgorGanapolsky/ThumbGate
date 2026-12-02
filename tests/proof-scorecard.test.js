@@ -143,6 +143,8 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
       down('fb_1', 12, { lastAction: { command: 'git push --force origin main' }, projectKey: 'qoder' }),
       { id: 'up_old', signal: 'positive', reviewOrigin: 'human', timestamp: iso(40 * DAY) },
       { id: 'scraped', signal: 'negative', reviewOrigin: 'human', tags: ['claude-history-sync'], timestamp: iso(DAY) },
+      // Auto-made by distillation, not typed: the status line leaves it out, so the scorecard must too (55 vs 53 on 1.64.0).
+      { id: 'distilled', signal: 'positive', reviewOrigin: 'human', timestamp: iso(3 * DAY), context: 'History-aware distillation found a successful pattern' },
     ]));
     fs.writeFileSync(path.join(repoStore, 'feedback-log.jsonl'), jsonl([
       { id: 'up_1', signal: 'positive', reviewOrigin: 'human', timestamp: iso(2 * DAY), projectKey: 'app' },
@@ -168,8 +170,10 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(card.metrics.repeatRate.preventedAttempts, 1, 'the denied force push was stopped');
     assert.equal(bar(1).met, true);
     assert.equal(bar(2).met, true, 'force-push default gate catches it');
-    assert.deepEqual(card.metrics.counter.projectKeys.map((k) => k.key).sort(), ['app', 'qoder']);
+    // Project keys are resolved the way the status line resolves them (project-catalog readProjectRows).
+    assert.equal(card.metrics.counter.projectKeys.reduce((n, k) => n + k.count, 0), card.metrics.counter.allProjectsTotal);
     assert.equal(card.metrics.counter.statusLineTotal, card.metrics.counter.allProjectsTotal, 'bar 5: the status line counts the same thumbs');
+    assert.equal(card.metrics.counter.allProjectsTotal, 3, 'fb_1, up_old and up_1; the distilled thumbs-up is not a thumb');
     assert.equal(bar(5).met, true);
     assert.equal(card.metrics.hookTime.p95, 400);
     assert.equal(bar(7).met, false);
