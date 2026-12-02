@@ -336,7 +336,7 @@ const path = require('node:path');
 // scripts/lesson-drift.js (#5577), and scripts/long-context-rule-audit.js (#5571); bin/cli.js requires all three scripts. Measured 780.
 // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js and scripts/session-search.js, public shell CLI commands.
 // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (public shell CLI).
-const BASELINE_FILE_COUNT = 785; // 784 -> 785 (2026-12-02): scripts/memory-export.js (`thumbgate memory-export`). // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
+const BASELINE_FILE_COUNT = 787; // 785 -> 787 (2026-12-02): merge with risk-register.js + config/risk-tolerance.json from main. // 784 -> 785 (2026-12-02): scripts/memory-export.js (`thumbgate memory-export`). // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
