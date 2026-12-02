@@ -6,7 +6,7 @@
     {
       "id": "db-drop-table-production",
       "layer": "Execution",
-      "pattern": "DROP\\s+TABLE(?!.*test|.*tmp|.*temp|.*_test|.*staging)",
+      "pattern": "(?i)DROP\\s+TABLE(?!\\s+(?:IF\\s+EXISTS\\s+)?[\\w.\"`\\[\\]]*?(?<![a-z0-9])(?:test|tmp|temp|staging)(?![a-z0-9]))",
       "toolNames": ["Bash"],
       "action": "block",
       "severity": "critical",

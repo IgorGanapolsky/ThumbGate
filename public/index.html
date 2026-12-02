@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.71.0">
+  <meta name="thumbgate-version" content="1.72.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
@@ -199,6 +199,9 @@
     #also-works-with { padding: 40px 0 8px; }
     .hero { padding: clamp(48px, 6vw, 80px) 0 56px; }
     .hero-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(340px, 0.92fr); gap: clamp(42px, 7vw, 88px); align-items: start; }
+    .release-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; margin: 0 0 10px; padding: 3px 10px; border: 1px solid var(--line, #2a3340); border-radius: 999px; color: var(--muted, #9aa4b2); font: 600 12px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; text-decoration: none; }
+    .release-badge strong { color: var(--green); font-weight: 800; }
+    .release-badge:hover { color: var(--text, #e6edf3); }
     .eyebrow, .section-kicker { color: var(--green); font: 800 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.13em; text-transform: uppercase; }
     h1 { max-width: 760px; margin: 18px 0; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.04em; }
     .hero-lede { max-width: 650px; margin: 0 0 24px; color: #c5ceda; font-size: clamp(18px, 2vw, 22px); line-height: 1.5; }
@@ -741,6 +744,7 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
+          <a class="release-badge" href="https://www.npmjs.com/package/thumbgate?activeTab=versions" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release on npm<strong data-release-version></strong><span data-release-date></span></a>
           <div class="eyebrow">Checks AI coding actions before they run · Claude Code first</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
@@ -914,7 +918,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span>ThumbGate · MIT License · npm v1.71.0</span>
+      <span>ThumbGate · MIT License · v1.72.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -1218,5 +1222,19 @@ $ ... "terraform destroy" | thumbgate gate-check
 <script src="/js/connect-panel.js" defer></script>
 <script src="/tg-analytics.js"></script>
 <script>if (typeof tgUtm === 'function') tgUtm();</script>
+<script>
+// Latest release, read live from npm through /v1/version/latest (never the site build's own version).
+(function () {
+  var badge = document.querySelector('[data-release-badge]');
+  if (!badge || !window.fetch) return;
+  fetch('/v1/version/latest', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    if (!d || !/^\d+\.\d+\.\d+$/.test(d.version || '')) return;
+    badge.firstChild.nodeValue = 'Latest release ';
+    badge.querySelector('[data-release-version]').textContent = 'v' + d.version;
+    var when = d.publishedAt ? new Date(d.publishedAt) : null;
+    if (when && !isNaN(when)) badge.querySelector('[data-release-date]').textContent = '· ' + when.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }).catch(function () {});
+})();
+</script>
 </body>
 </html>
