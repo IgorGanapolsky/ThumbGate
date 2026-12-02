@@ -1366,11 +1366,12 @@ async function callToolInner(name, args) {
       };
     }
     case 'claude_memory': {
-      // Memory tool backend (adapters/claude-agent-sdk/memory-tool.js), rooted in this project's .thumbgate/memories.
+      // Memory tool backend (adapters/claude-agent-sdk/memory-tool.js), rooted in the selected project's
+      // .thumbgate/memories (THUMBGATE_PROJECT_DIR, CLAUDE_PROJECT_DIR or the saved active project).
       const { createMemoryTool } = require('../claude-agent-sdk/memory-tool');
-      const root = process.env.THUMBGATE_MEMORY_DIR
-        || path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.thumbgate', 'memories');
-      const result = createMemoryTool({ root }).execute(args);
+      const projectDir = require('../../scripts/feedback-paths').resolveProjectDir();
+      const root = process.env.THUMBGATE_MEMORY_DIR || path.join(projectDir, '.thumbgate', 'memories');
+      const result = createMemoryTool({ root, cwd: projectDir }).execute(args);
       return { content: [{ type: 'text', text: result.content }], isError: Boolean(result.isError) };
     }
     case 'proof_scorecard': {

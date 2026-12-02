@@ -42,3 +42,14 @@ test('on: listed locally, never on the hosted endpoint, and round-trips a note w
     assert.ok(!fs.existsSync(path.join(path.dirname(dir), 'outside.md')));
   });
 });
+
+test('default root follows the selected project (THUMBGATE_PROJECT_DIR), not the launcher cwd', () => {
+  const projA = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mem-a-'));
+  const projB = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-mem-b-'));
+  const run = (projectDir) => withEnv({ THUMBGATE_MEMORY_TOOL: '1', THUMBGATE_MEMORY_DIR: undefined, THUMBGATE_PROJECT_DIR: projectDir, CLAUDE_PROJECT_DIR: undefined }, () =>
+    stdio.callTool('claude_memory', { command: 'create', path: '/memories/scope.md', file_text: `project ${path.basename(projectDir)}\n` }));
+  return run(projA).then(() => run(projB)).then(() => {
+    assert.match(fs.readFileSync(path.join(projA, '.thumbgate', 'memories', 'scope.md'), 'utf8'), new RegExp(path.basename(projA)));
+    assert.match(fs.readFileSync(path.join(projB, '.thumbgate', 'memories', 'scope.md'), 'utf8'), new RegExp(path.basename(projB)));
+  });
+});
