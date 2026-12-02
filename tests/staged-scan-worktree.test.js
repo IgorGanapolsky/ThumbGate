@@ -157,3 +157,23 @@ test('scanStagedForCommit shares the budget across its git calls (a slow git use
     w.done();
   }
 });
+
+// Final readiness review: a full output buffer (ENOBUFS) is a size cause, and the combined message keeps both parts.
+test('a full git output buffer gets "smaller parts" advice', () => {
+  const full = fakeSpawn(() => ({ error: Object.assign(new Error('buffer'), { code: 'ENOBUFS' }) }));
+  const res = git(['diff', '--cached'], process.cwd(), { spawn: full.spawn, now: () => 0, deadline: 20000 });
+  assert.match(res.cause, /^over 16 MB of changes: ENOBUFS/);
+  assert.match(incompleteReason([res.cause]), /smaller parts/);
+  assert.equal(scanBudgetMs({ THUMBGATE_COMMIT_SCAN_MS: 'abc' }), 20000);
+});
+
+test('a found secret plus an unfinished scan keeps the secret advice and adds the cause', () => {
+  const { buildSecretGuardResult } = require('../scripts/gates-engine');
+  const res = buildSecretGuardResult({ findings: [
+    { id: 'aws_access_key', label: 'AWS access key', source: 'staged-commit', path: 'config.js' },
+    { id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null, reason: incompleteReason(['scan time budget of 20 s used up']) },
+  ] }, { toolName: 'Bash', toolInput: { command: 'git commit -m x' } });
+  assert.match(res.message, /^Blocked because the action appears to expose secret material/);
+  assert.match(res.message, /Remove the value/);
+  assert.match(res.message, /could not finish checking this commit for secrets/);
+});

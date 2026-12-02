@@ -2,11 +2,22 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-02-field-false-blocks.md
-doc_sha256: 9e7673709409d9af09e8a7678e0fe82ca39c1a2728fb92742a24a5cf7e691d10
-reviewer_run: subagent:a82cd391c3bd04b3a
+doc_sha256: 97ee3be647f49bbc3f4c52f58cfe41757315fa3e9b4d3567f75431bc833f0656
+reviewer_run: subagent:a05453719933bfb13
 verdict: GO
 blockers: 0
 ---
+
+Round 3 (implementation readiness, fresh reviewer) on the final doc 97ee3be6, with the code, all three review records, the tests, the changeset and package.json. Every stated resolution from earlier rounds confirmed in the code. Settings, budget message, skip rule, pattern and test lists match the doc. No new path lets a commit with a staged secret run unscanned.
+
+## Majors
+1. The ENOBUFS cause ("over 16 MB of changes") is a size cause and gets "smaller parts"; the doc names two size causes. Behaviour judged right; a test now asserts it. Doc wording is a follow-up.
+2. The combined message (found secret plus unfinished scan) was untested: a test now asserts the secret prefix, "Remove the value" and "could not finish checking" together.
+
+## Nits (accepted, follow-ups)
+Call count can be 7 with `-i` plus a same-command `git add -A` (the budget still caps it); the reason's wrapper text is not quoted in the doc; ENOENT with an existing folder (git missing from PATH) gets retry advice; package.json not in Files; the session-folder risk lists 3 of 6 characters; `'abc'` setting now tested, the slow-git test is POSIX-only (CI runs Linux); zsh glob qualifiers and `<(...)` are not excluded from the lone-commit skip (pre-existing); the 50 s cap does not count time spent before the scan.
+
+# Round 2
 
 Round 2 (implementation readiness, fresh reviewer) on doc 9e767370. Round-1 Blocker B1 confirmed resolved in code and tested end to end through gate-check. Budget, git settings, cause text, advice, skip rule, kill pattern, test counts and changeset all matched the doc.
 
