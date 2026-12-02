@@ -180,3 +180,31 @@ test('runtime refresh installs locally even when npm_config_global is inherited'
   assert.equal(args[args.indexOf('--prefix') + 1], '/tmp/x');
   assert.equal(args.at(-1), 'thumbgate@1.54.0');
 });
+
+test('checkLatest remembers npm latest for the status line, even when the runtime is current', async () => {
+  const home = tmpHome();
+  const dir = path.join(home, '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.70.0');
+  await au.checkLatest(dir, { latestVersion: () => '1.70.0', refresh: async () => {}, now: 1000 });
+  const state = au.readState(path.join(path.dirname(dir), au.RUNTIME_AUTO_UPDATE_STATE_FILE));
+  assert.equal(state.latestVersion, '1.70.0');
+  assert.equal(state.latestSeenAt, 1000);
+});
+
+test('status line says "→ x.y.z available" only when npm has a newer release than this install', () => {
+  const home = tmpHome();
+  const env = { HOME: home, USERPROFILE: home };
+  const file = au.stateFile(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const { getStatuslineMeta } = require('../scripts/statusline-meta');
+  const pkgVersion = require('../package.json').version;
+  const [maj, min] = pkgVersion.split('.').map(Number);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: `${maj}.${min + 1}.0` }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, `${maj}.${min + 1}.0`);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: pkgVersion }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, '');
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: 'not-a-version' }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, '');
+  const sh = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'statusline.sh'), 'utf8');
+  assert.match(sh, /TG_VERSION_LABEL="v\$\{TG_VERSION\} → \$\{TG_LATEST\} available"/);
+});
