@@ -65,18 +65,24 @@ function sessionCap(env = process.env) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : SESSION_CAP;
 }
 
-// The same lesson printed by two hooks differs in its bullet, number or arrow: compare the words.
+// The same lesson printed by two hooks differs in its bullet, number, arrow, the prompt hook's label
+// ("Do instead [scope: this project; came up 3 times]"), a "MISTAKE:" prefix and where each hook truncates it:
+// compare the words, and only the first KEY_CHARS of them.
+const KEY_CHARS = 80;
 function normalizeLine(line) {
   return String(line || '')
     .replace(/^\s*(?:\d+\.|[•\-*→↳]|\[ThumbGate\])\s*/u, '')
+    .replace(/^(?:Keep doing|Do instead|Avoid)\s+\[scope:[^\]]*\]\s*/i, '')
+    .replace(/^(?:SUCCESS|MISTAKE|FAILURE|LESSON)\s*:\s*/i, '')
     .replace(/\s+\[[^\]]*\]\s*$/, '') // trailing tag list "[git, push]"
+    .replace(/…\s*$/u, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
 }
 
 function lineKey(line) {
-  return crypto.createHash('sha256').update(normalizeLine(line)).digest('hex').slice(0, 24);
+  return crypto.createHash('sha256').update(normalizeLine(line).slice(0, KEY_CHARS)).digest('hex').slice(0, 24);
 }
 
 function expandHome(p, home) {
@@ -130,33 +136,51 @@ function budgetText(text, { sessionId, env = process.env, now = Date.now(), home
   session.offered = (session.offered || 0) + input.length;
 
   const lines = input.split('\n');
-  const keep = new Array(lines.length).fill(true);
+  const isSub = (l) => /^\s{2,}[→↳]/u.test(l);
+  // Pass 1: what each line is. 'pass' lines are kept and never counted (blank, wrappers, warnings, headers, short).
+  const status = lines.map((line) => {
+    if (!line.trim() || WRAPPER.test(line) || WARN_OR_GATE.test(line)) return 'pass';
+    if (HEADER.test(line) && normalizeLine(line).length < 120) return 'pass'; // judged by what is under them
+    if (staleHomePath(line, { home: home || os.homedir(), exists })) return 'stale';
+    if (normalizeLine(line).length < MIN_LINE_CHARS) return 'pass';
+    return session.seen[lineKey(line)] ? 'seen' : 'new';
+  });
+  const parentOf = lines.map(() => -1);
+  for (let i = 1, p = -1; i < lines.length; i += 1) {
+    if (isSub(lines[i])) parentOf[i] = p;
+    else if (lines[i].trim()) p = i;
+  }
+  // Pass 2: caps, in order. A sub-line goes with a parent that is gone (stale, or over the cap); a new sub-line under
+  // a title already shown keeps that title as its context (charged again, not counted as new).
   let callChars = 0;
   let dropped = 0;
   let staleDropped = 0;
   let overCap = false;
+  const keep = new Array(lines.length).fill(false);
+  const charge = (i) => {
+    if (callChars + lines[i].length > CALL_CAP || session.chars + lines[i].length > cap) {
+      overCap = overCap || session.chars + lines[i].length > cap;
+      return false;
+    }
+    callChars += lines[i].length;
+    session.chars += lines[i].length;
+    return true;
+  };
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    if (!line.trim() || WRAPPER.test(line) || WARN_OR_GATE.test(line)) continue;
-    if (HEADER.test(line) && normalizeLine(line).length < 120) continue; // headers are judged by what is under them
-    if (staleHomePath(line, { home: home || os.homedir(), exists })) { keep[i] = false; staleDropped += 1; continue; }
-    const norm = normalizeLine(line);
-    if (norm.length < MIN_LINE_CHARS) continue;
-    const key = lineKey(line);
-    if (session.seen[key]) { keep[i] = false; dropped += 1; continue; }
-    if (callChars + line.length > CALL_CAP || session.chars + line.length > cap) {
-      keep[i] = false; dropped += 1; overCap = overCap || session.chars + line.length > cap; continue;
+    const st = status[i];
+    const p = parentOf[i];
+    if (st === 'pass') { keep[i] = p === -1 || status[p] === 'pass' || keep[p]; continue; }
+    if (st === 'stale' || (p !== -1 && status[p] === 'stale')) { staleDropped += st === 'stale' ? 1 : 0; continue; }
+    if (st === 'seen') { dropped += 1; continue; }
+    // st === 'new'
+    if (p !== -1 && status[p] !== 'pass' && !keep[p]) {
+      if (status[p] !== 'seen' || !charge(p)) { dropped += 1; continue; }
+      keep[p] = true; dropped -= 1; // the title comes back as context for its new advice
     }
-    callChars += line.length;
-    session.chars += line.length;
-    session.seen[key] = 1;
+    if (!charge(i)) { dropped += 1; continue; }
+    keep[i] = true;
   }
-  // A dropped line's sub-lines ("    → advice", "    ↳ note") go with it.
-  for (let i = 1; i < lines.length; i += 1) {
-    if (!keep[i - 1] && /^\s{2,}[→↳]/u.test(lines[i]) && keep[i]) {
-      keep[i] = false;
-    }
-  }
+  for (let i = 0; i < lines.length; i += 1) if (keep[i] && status[i] === 'new') session.seen[lineKey(lines[i])] = 1;
   // Headers with nothing kept under them, then empty wrappers.
   for (let i = 0; i < lines.length; i += 1) {
     if (!keep[i] || !HEADER.test(lines[i]) || WARN_OR_GATE.test(lines[i]) || normalizeLine(lines[i]).length >= 120) continue;

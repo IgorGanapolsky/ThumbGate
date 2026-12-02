@@ -3891,9 +3891,8 @@ function hookAutoCapture() {
         sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
         cwd: promptEnvelope.projectDir || CWD,
       });
-      const shown = reminder && require(path.join(PKG_ROOT, 'scripts', 'context-budget'))
-        .budgetText(reminder, { sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' }).text;
-      if (shown) process.stdout.write(`${shown}\n`);
+      // run() applies the session's context budget itself, before it logs which lessons were shown.
+      if (reminder) process.stdout.write(`${reminder}\n`);
     } catch { /* a lesson lookup never blocks a prompt */ }
     return;
   }

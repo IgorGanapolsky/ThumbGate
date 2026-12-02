@@ -25,8 +25,11 @@ test('a lesson shown by one hook is not repeated by another hook in the same ses
   const { env } = home(t);
   const first = cb.budgetText(pluginBlock(LESSON), { sessionId: 's1', env });
   assert.match(first.text, /force-push/);
+  // Codex review on #5629: advice the session has not seen yet is shown, with its title as context.
   const second = cb.budgetText(`${gateBlock(LESSON, 'push without --force')}\n[GATE:force-push] WARNING: force push`, { sessionId: 's1', env });
-  assert.equal(second.text, '[GATE:force-push] WARNING: force push', 'lesson, its advice and its empty header are gone; the warning stays');
+  assert.match(second.text, /force-push to main[\s\S]*push without --force[\s\S]*\[GATE:force-push\]/);
+  const third = cb.budgetText(`${gateBlock(LESSON, 'push without --force')}\n[GATE:force-push] WARNING: force push`, { sessionId: 's1', env });
+  assert.equal(third.text, '[GATE:force-push] WARNING: force push', 'lesson, its advice and its empty header are gone; the warning stays');
   assert.equal(cb.budgetText(pluginBlock(LESSON), { sessionId: 's1', env }).text, '', 'an empty reminder is dropped whole');
   assert.match(cb.budgetText(pluginBlock(LESSON), { sessionId: 'other', env }).text, /force-push/, 'another session sees it');
 });
@@ -116,4 +119,44 @@ test('replay of a 673-block session: injected characters drop by more than half,
   assert.ok(before > 150000, `model is the size of the report: ${before}`);
   assert.ok(after <= before / 2, `at least half removed: ${after} of ${before}`);
   assert.equal(shown.size, offered.size, 'every lesson that matched is still shown once');
+});
+
+// Codex review on #5629: the real prompt-hook formatter adds "Do instead [scope: ...]" and truncates differently.
+test('a lesson printed by the real prompt-hook and plugin-hook formatters is shown once', (t) => {
+  const { env } = home(t);
+  const { formatPromptReminder } = require('../scripts/prompt-lessons');
+  const { formatInjectableReminder } = require('../scripts/lesson-hook-relevance');
+  const lesson = { id: 'l1', signal: 'negative', content: `MISTAKE: ${LESSON} ${'Then check the required checks before merging anything. '.repeat(5)}`, whatToChange: 'Open a PR and wait for green CI.', occurrences: 3, tags: ['git'] };
+  const first = cb.budgetText(formatPromptReminder([lesson]), { sessionId: 's1', env });
+  assert.match(first.text, /Open a PR and wait for green CI/);
+  const second = cb.budgetText(formatInjectableReminder([lesson]), { sessionId: 's1', env });
+  assert.equal(second.text, '', `shown once across formatters, got: ${second.text}`);
+});
+
+// Codex review on #5629: a lesson the budget held back is not logged as shown.
+test('prompt-lessons logs only the lessons the budget let through', (t) => {
+  const { dir, env } = home(t);
+  const fb = path.join(dir, 'fb');
+  fs.mkdirSync(fb);
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(dir).projectKey;
+  const rows = [
+    { id: 'a', signal: 'negative', content: 'Never force-push to main when publishing the release branch.', tags: ['git', 'publish'], timestamp: '2026-12-01T00:00:00Z', projectKey },
+  ];
+  fs.writeFileSync(path.join(fb, 'memory-log.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const saved = { ...process.env };
+  Object.assign(process.env, env, { THUMBGATE_FEEDBACK_DIR: fb });
+  try {
+    const pl = require('../scripts/prompt-lessons');
+    const prompt = 'force-push the release branch and publish it';
+    const once = pl.run({ prompt, sessionId: 'sx', cwd: dir });
+    const twice = pl.run({ prompt, sessionId: 'sx', cwd: dir });
+    const logged = fs.existsSync(path.join(fb, 'lesson-injections.jsonl'))
+      ? fs.readFileSync(path.join(fb, 'lesson-injections.jsonl'), 'utf8').trim().split('\n').filter(Boolean) : [];
+    assert.match(once, /force-push/);
+    assert.equal(twice, '', 'the repeat is held back');
+    assert.equal(logged.length, 1, 'only the real exposure is logged');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 });
