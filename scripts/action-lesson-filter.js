@@ -87,12 +87,15 @@ function lessonAction(lesson) {
 /**
  * The indented example line for a mistake lesson, or '' when it recorded no action. Same privacy rule as the
  * lesson text (lesson-hook-relevance.presentableLesson): an email, phone number or street address that is not
- * already in the current call is never shown.
+ * already in the current call is never shown, and neither is an action holding markup or a pasted transcript.
  */
 function exampleLine(lesson, actionContext) {
   let text = lessonAction(lesson);
   if (!text) return '';
-  const { presentableLesson } = require('./lesson-hook-relevance');
+  const { presentableLesson, stripLessonMarkup } = require('./lesson-hook-relevance');
+  // The privacy and transcript checks look at markup-stripped text, so an action holding markup (pasted content,
+  // tags, attributes) could hide a contact from them. Show only actions with nothing to strip.
+  if (stripLessonMarkup(text) !== text) return '';
   if (!presentableLesson({ title: text, advice: '' }, actionContext)) return '';
   if (text.length > MAX_EXAMPLE_CHARS) text = `${text.slice(0, MAX_EXAMPLE_CHARS - 1)}…`;
   return `\n    ✗ thumbed down: \`${text.replace(/`/g, "'")}\``;

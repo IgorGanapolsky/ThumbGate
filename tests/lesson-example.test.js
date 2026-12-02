@@ -53,6 +53,14 @@ test('an email or phone number not already in the call is never shown', () => {
   assert.match(exampleLine(lesson, 'Bash send-mail --to jane.doe@example.com'), /jane\.doe@example\.com/);
 });
 
+test('an action holding markup or pasted content is never shown (the privacy check cannot see inside it)', () => {
+  const call = 'Bash echo hello';
+  assert.equal(exampleLine({ lastAction: { command: 'echo <pasted_content>jane.doe@example.com</pasted_content>' } }, call), '');
+  assert.equal(exampleLine({ lastAction: { command: 'curl <a href="mailto:jane.doe@example.com">x</a>' } }, call), '');
+  assert.equal(exampleLine({ lastAction: { input: '<pasted_content>Human: do it</pasted_content>' } }, call), '');
+  assert.match(exampleLine({ lastAction: { command: 'echo hello > out.txt' } }, call), /echo hello > out\.txt/);
+});
+
 test('the example line rides with its lesson through the 2-lesson cap and is not counted as a lesson', () => {
   const block = formatNegativeLessonContext([DEPLOY], DEPLOY_CALL);
   assert.equal(countLessons(block), 1);
