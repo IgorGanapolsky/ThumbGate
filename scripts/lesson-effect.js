@@ -55,8 +55,11 @@ const MIN_SHARED_TERMS = 3;
 const WORD_MATCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 // downs: [{ at: ms, tags: [...], text?: string }] — the person's thumbs-downs (and the agent's own records of them).
-function computeLessonEffect(injections, downs) {
-  const prepared = downs.map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
+// downs null/undefined means the thumbs could not be read: the dose analysis then says so instead of reporting a
+// shape from no outcomes. options.now closes the dose window (defaults to the current time).
+function computeLessonEffect(injections, downs, options = {}) {
+  const thumbsRead = Array.isArray(downs);
+  const prepared = (thumbsRead ? downs : []).map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
   const repeated = new Set();
   injections.forEach((injection, i) => {
     if (injection.tags.length === 0) return;
@@ -83,6 +86,8 @@ function computeLessonEffect(injections, downs) {
   injections.forEach((injection, i) => {
     const hit = repeated.has(i);
     if (!injection.heldOut) { injected += 1; if (hit) injectedRepeats += 1; }
+    // With the dose experiment a shown prompt may log 1 lesson and a held one 3; compare top lessons only.
+    if (Number.isInteger(injection.rank) && injection.rank > 1) return;
     if (injection.holdoutArm === 'held' || (injection.heldOut && !injection.holdoutArm)) { arms.held += 1; if (hit) arms.heldRepeats += 1; }
     else if (injection.holdoutArm === 'shown') { arms.shown += 1; if (hit) arms.shownRepeats += 1; }
   });
@@ -92,8 +97,9 @@ function computeLessonEffect(injections, downs) {
     repeatMissesPer100: per100(injectedRepeats, injected),
   };
   if (arms.held > 0) result.holdout = lessonWorth(arms);
-  const dose = lessonDose(injections, prepared);
-  if (dose) result.dose = dose;
+  if (injections.some((injection) => injection.dose != null)) {
+    result.dose = thumbsRead ? lessonDose(injections, prepared, { now: options.now }) : { shape: 'unavailable' };
+  }
   return result;
 }
 
@@ -120,9 +126,9 @@ function wilson(k, n) {
 // lower down on a later prompt would take the match away from the unit, and that only happens at higher doses.
 function doseUnitRepeated(injection, downs) {
   return downs.some((down) => {
-    if (!(down.at > injection.at)) return false;
+    if (!(down.at > injection.at) || down.at - injection.at > DOSE_WINDOW_MS) return false;
     if (down.tags.some((tag) => injection.tags.includes(tag))) return true;
-    if (down.at - injection.at > WORD_MATCH_WINDOW_MS || down.terms.size === 0) return false;
+    if (down.terms.size === 0) return false;
     const terms = Array.isArray(injection.terms) ? injection.terms : [];
     return terms.filter((t) => down.terms.has(t)).length >= MIN_SHARED_TERMS;
   });
@@ -138,16 +144,22 @@ function clearlyBelow(a, b) {
   return pb - pa > 1.96 * se;
 }
 
-function lessonDose(injections, downs) {
+// One window for tag and word matches, the same length as the lift analysis's repeat window. A unit whose window has
+// not closed yet is left out and counted as open, so a newer arm cannot look better just for being newer.
+const DOSE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function lessonDose(injections, downs, { now = Date.now() } = {}) {
   const byDose = new Map();
+  let open = 0;
   for (const injection of injections) {
     if (injection.dose == null || injection.rank !== 1) continue;
+    if (injection.at + DOSE_WINDOW_MS > now) { open += 1; continue; }
     const arm = byDose.get(injection.dose) || { dose: injection.dose, units: 0, repeats: 0 };
     arm.units += 1;
     if (doseUnitRepeated(injection, downs || [])) arm.repeats += 1;
     byDose.set(injection.dose, arm);
   }
-  if (byDose.size === 0) return null;
+  if (byDose.size === 0) return { arms: [], open, minPerArm: MIN_ARM, bestDose: null, fewestAsGood: null, changePerDoublingPct: null, shape: 'insufficient-data' };
   const arms = [...byDose.values()].sort((a, b) => a.dose - b.dose).map((arm) => ({
     ...arm,
     per100: Math.round((arm.repeats / arm.units) * 1000) / 10,
@@ -155,7 +167,7 @@ function lessonDose(injections, downs) {
     enoughData: arm.units >= MIN_ARM,
   }));
   const ready = arms.filter((arm) => arm.enoughData);
-  const out = { arms, minPerArm: MIN_ARM, bestDose: null, fewestAsGood: null, changePerDoublingPct: null, shape: 'insufficient-data' };
+  const out = { arms, open, minPerArm: MIN_ARM, bestDose: null, fewestAsGood: null, changePerDoublingPct: null, shape: 'insufficient-data' };
   const shown = ready.filter((arm) => arm.dose >= 1);
   if (shown.length < 2) return out;
   const best = shown.reduce((a, b) => (b.per100 < a.per100 ? b : a));
@@ -191,14 +203,16 @@ const DOSE_WORDS = {
 
 function formatLessonDose(dose) {
   if (!dose) return [];
+  if (dose.shape === 'unavailable') return ['  Lesson dose: unavailable (the thumbs-downs could not be read)'];
+  const openLine = dose.open > 0 ? [`    ${dose.open} prompt(s) still inside their 7-day window, not counted yet`] : [];
   const arm = (a) => `${a.dose === 0 ? 'none (held)' : a.dose} ${a.repeats}/${a.units} (${a.per100} per 100)`;
-  const lines = [`  Lesson dose experiment, top lesson's mistake back: ${dose.arms.map(arm).join(', ')}`];
+  const lines = [`  Lesson dose experiment, top lesson's mistake back within 7 days: ${dose.arms.length ? dose.arms.map(arm).join(', ') : 'no closed prompts yet'}`];
   if (dose.shape === 'insufficient-data') {
-    lines.push(`  Lesson dose: not enough data yet (needs ${dose.minPerArm}+ prompts in at least two doses of 1 or more)`);
+    lines.push(`  Lesson dose: not enough data yet (needs ${dose.minPerArm}+ prompts in at least two doses of 1 or more)`, ...openLine);
     return lines;
   }
   const doubling = dose.changePerDoublingPct == null ? '' : `, ${dose.changePerDoublingPct > 0 ? '+' : ''}${dose.changePerDoublingPct}% per doubling`;
-  lines.push(`  Lesson dose: ${DOSE_WORDS[dose.shape]}${doubling}. Best ${dose.bestDose}; fewest as good ${dose.fewestAsGood}`);
+  lines.push(`  Lesson dose: ${DOSE_WORDS[dose.shape]}${doubling}. Best ${dose.bestDose}; fewest as good ${dose.fewestAsGood}`, ...openLine);
   return lines;
 }
 
@@ -466,7 +480,7 @@ function buildEffectReport({ feedbackDir, auditLogPath, downs, lessonEffect = nu
     bySurface[surface] = (bySurface[surface] || 0) + 1;
   }
   return {
-    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs || [])), bySurface },
+    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs, { now })), bySurface },
     // No lift and no thumbs supplied means the thumbs could not be read: say so, never "not enough data".
     lift: lessonLift || (Array.isArray(downs) ? computeLessonLift(injections, downs, { now }) : { verdict: 'unavailable' }),
     blocks: computeBlockOverrides(readJsonl(auditPath), { windowMs }),

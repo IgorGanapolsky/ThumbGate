@@ -115,7 +115,7 @@ test('the effect report reads dose rows from the log end to end', () => {
     const downs = [];
     for (let i = 0; i < 10; i += 1) downs.push({ at: later, tags: [`one-${i}`] });
     for (let i = 0; i < 2; i += 1) downs.push({ at: later, tags: [`two-${i}`] });
-    const report = buildEffectReport({ feedbackDir: dir, downs });
+    const report = buildEffectReport({ feedbackDir: dir, downs, now: Date.parse('2026-12-20T00:00:00Z') });
     assert.deepEqual(report.lessons.dose.arms.map((a) => [a.dose, a.units, a.repeats]), [[1, MIN_ARM, 10], [2, MIN_ARM, 2]]);
     assert.equal(report.lessons.dose.shape, 'more-helps');
     assert.match(formatEffectReport(report), /Lesson dose: more lessons beside the top one cut repeats/);
@@ -139,4 +139,48 @@ test('a big arm against a small noisy arm is not called an effect', () => {
   const dose = build([[1, 1000, 500], [2, 20, 9]]);
   assert.equal(dose.shape, 'flat');
   assert.equal(dose.fewestAsGood, 1);
+});
+
+test('prompts whose 7-day window is still open are left out and counted as open', () => {
+  const now = 100 * 86400000;
+  const injections = [];
+  for (let i = 0; i < 30; i += 1) injections.push({ at: 1, dose: 1, rank: 1, tags: [`old-${i}`], terms: [] });
+  for (let i = 0; i < 30; i += 1) injections.push({ at: now - 86400000, dose: 2, rank: 1, tags: [`new-${i}`], terms: [] });
+  const downs = [];
+  for (let i = 0; i < 12; i += 1) downs.push({ at: 2, tags: [`old-${i}`], terms: new Set() });
+  const dose = lessonDose(injections, downs, { now });
+  assert.equal(dose.open, 30);
+  assert.deepEqual(dose.arms.map((a) => a.dose), [1]);
+  assert.equal(dose.shape, 'insufficient-data', 'the newer arm cannot look better just for being newer');
+  assert.match(formatLessonDose(dose).join('\n'), /30 prompt\(s\) still inside their 7-day window/);
+});
+
+test('a thumbs-down after the 7-day window does not count as a repeat', () => {
+  const day = 86400000;
+  const dose = lessonDose([{ at: 0, dose: 1, rank: 1, tags: ['x'], terms: [] }], [{ at: 8 * day, tags: ['x'], terms: new Set() }], { now: 30 * day });
+  assert.equal(dose.arms[0].repeats, 0);
+});
+
+test('without thumbs the dose line says unavailable instead of a shape', () => {
+  const { computeLessonEffect } = require('../scripts/lesson-effect');
+  const rows = [];
+  for (let i = 0; i < 25; i += 1) rows.push({ at: 1, dose: 1, rank: 1, tags: [`a${i}`], terms: [] }, { at: 1, dose: 2, rank: 1, tags: [`b${i}`], terms: [] });
+  const effect = computeLessonEffect(rows, undefined);
+  assert.equal(effect.dose.shape, 'unavailable');
+  assert.match(formatLessonDose(effect.dose).join('\n'), /unavailable/);
+  assert.equal(computeLessonEffect([{ at: 1, tags: ['x'], terms: [] }], undefined).dose, undefined, 'no dose rows, no dose line');
+});
+
+test('the holdout comparison counts top lessons only when ranks are logged', () => {
+  const { computeLessonEffect } = require('../scripts/lesson-effect');
+  const rows = [];
+  for (let i = 0; i < 20; i += 1) rows.push({ at: 1, tags: [`s${i}`], terms: [], heldOut: false, holdoutArm: 'shown', dose: 1, rank: 1 });
+  for (let i = 0; i < 20; i += 1) {
+    for (let r = 1; r <= 3; r += 1) rows.push({ at: 1, tags: [`h${i}-${r}`], terms: [], heldOut: true, holdoutArm: 'held', dose: 0, rank: r });
+  }
+  const downs = [];
+  for (let i = 0; i < 20; i += 1) downs.push({ at: 2, tags: [`s${i}`] }, { at: 2, tags: [`h${i}-1`] });
+  const effect = computeLessonEffect(rows, downs);
+  assert.equal(effect.holdout.held, 20);
+  assert.equal(effect.holdout.worthPer100, 0);
 });
