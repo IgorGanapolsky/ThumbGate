@@ -1245,7 +1245,7 @@
     "test:semantic-dedup": "node --test tests/semantic-dedup.test.js",
     "test:fs-utils": "node --test tests/fs-utils.test.js",
     "test:lesson-reranker": "node --test tests/lesson-reranker.test.js",
-    "test:harness-selector": "node --test tests/harness-selector.test.js",
+    "test:harness-selector": "node --test tests/harness-selector.test.js tests/warehouse-catalog-delete.test.js",
     "test:thumbgate-bench": "node --test tests/thumbgate-bench.test.js",
     "thumbgate:bench": "node scripts/thumbgate-bench.js",
     "thumbgate:bench:programbench": "node scripts/thumbgate-bench.js --programbench-smoke",
