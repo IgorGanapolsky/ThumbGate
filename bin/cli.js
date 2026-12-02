@@ -1483,6 +1483,7 @@ function capture() {
         feedbackId: ev.id,
         memoryId: mem.id,
         actionType: ev.actionType,
+        ...(result.goldfish && { goldfish: result.goldfish }),
       }, null, 2));
       return;
     }
@@ -1493,6 +1494,10 @@ function capture() {
     console.log(`  Signal      : ${ev.signal} (${ev.actionType})`);
     console.log(`  Memory ID   : ${mem.id}`);
     console.log(`  Storage     : JSONL log + LanceDB vector index`);
+    if (result.goldfish) {
+      console.log(`  Goldfish    : a fresh session could not use this lesson as written (${result.goldfish.problems.map((p) => p.reason).join('; ')}).`);
+      console.log('                Capture it again with --what-to-change="<what to do instead>" naming the file, command or tool.');
+    }
     if (capLimit.used != null && capLimit.limit != null && capLimit.limit !== Infinity) {
       const pct = Math.round((capLimit.used / capLimit.limit) * 100);
       console.log(`  Usage       : ${capLimit.used}/${capLimit.limit} captures today (${pct}%)`);
