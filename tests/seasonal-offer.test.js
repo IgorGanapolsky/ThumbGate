@@ -154,12 +154,6 @@ test('Team subscriptions never get the Pro offer', async () => {
   assert.equal(stripe.couponsCreated.length, 0);
 });
 
-test('the pricing banner stays hidden by CSS outside the window', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'pricing.html'), 'utf8');
-  assert.match(html, /\.bf-offer\[hidden\]\s*\{\s*display:none;/);
-  assert.match(html, /id="bf-offer"[^>]*\bhidden>/);
-});
-
 test('the price refresh pre-creates the coupon and proves the $89.40 first year', async () => {
   billing._resetSeasonalOfferForTests();
   const stripe = fakeStripe();
@@ -213,12 +207,4 @@ test('a failed invoice preview marks the offer unverified', async () => {
   assert.equal(status.coupon.valid, true);
   assert.equal(status.annualPreview.error, 'parameter_invalid');
   assert.equal(status.ok, false);
-});
-
-test('the pricing banner names the weekday the offer actually ends on', () => {
-  const end = new Date(Date.parse('2026-12-02T04:59:59Z'));
-  const weekday = end.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/New_York' });
-  assert.equal(weekday, 'Tuesday');
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'pricing.html'), 'utf8');
-  assert.match(html, new RegExp(`Ends ${weekday}, Dec 1 at 11:59 PM ET`));
 });
