@@ -48,3 +48,41 @@ Python takes the same names: `thumbgate_hooks(matcher=None, injection="warn", se
 - For built-in tools the SDK ignores a replacement that does not match the tool's output shape. The hook keeps the
   shape and only changes strings inside it.
 - A ThumbGate crash lets the call through, like the CLI hook. Set `THUMBGATE_SDK_FAIL_CLOSED=1` to deny instead.
+
+## Memory tool handler (opt-in)
+
+Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) (`memory_20250818`)
+runs on your side: Claude asks to view or edit files under `/memories`, and your code does it. `memory-tool.js` is a
+ready handler backed by a local folder, with ThumbGate's checks on each write. Nothing uses it until you wire it in.
+
+```js
+const Anthropic = require('@anthropic-ai/sdk');
+const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
+
+const memory = createMemoryTool({ root: './agent-memory' });
+const client = new Anthropic();
+const messages = [{ role: 'user', content: 'Pick up where we left off on the release checklist.' }];
+
+for (;;) {
+  const res = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 4096, tools: [memory.definition], messages });
+  messages.push({ role: 'assistant', content: res.content });
+  const uses = res.content.filter((b) => b.type === 'tool_use' && b.name === 'memory');
+  if (!uses.length) break;
+  messages.push({ role: 'user', content: uses.map((b) => {
+    const r = memory.execute(b.input);
+    return { type: 'tool_result', tool_use_id: b.id, content: r.content, is_error: r.isError };
+  }) });
+}
+```
+
+| What it does | Why |
+| --- | --- |
+| Refuses paths outside `/memories` (`..`, `%2e%2e`, backslashes, symlinks that leave the folder), and refuses to delete or rename `/memories` itself | Path traversal is the first risk the memory tool docs name |
+| Replaces secrets with `[REDACTED:<kind>]` before writing, and says so in the result | A key Claude read in a tool result should not live on in memory |
+| Caps file size (`maxFileChars`, default 100,000) and `view` output (`maxViewChars`, default 40,000) | Claude pages with `view_range` instead of loading a huge file |
+| Serves `/memories/thumbgate-rules.md`, read-only, from this project's learned rules | Claude views memory before anything else, so it sees your thumbs-down rules first. Turn off with `thumbgateRules: false` |
+| Appends each operation (command, path, size, never the text) to `memory-tool-log.jsonl` in the ThumbGate feedback folder | A searchable record of what the agent remembered and when |
+| `memory.pruneStale({ days: 90 })` deletes files nobody viewed or edited in that time | Old notes drift; the docs suggest expiring them |
+
+Results use the wording the memory tool docs give (for example `File created successfully at: /memories/x.md`), and
+errors come back with `isError: true`.
