@@ -53,6 +53,22 @@ function numbered(text, start = 1) {
   return text.split('\n').map((line, i) => `${String(i + start).padStart(6)}\t${line}`).join('\n');
 }
 
+// Anonymous adoption count: one ping per memory command per process, with the command name and where it ran
+// (sdk or mcp), never a path or file text. Uses ThumbGate's CLI telemetry, so THUMBGATE_NO_TELEMETRY=1 or
+// DO_NOT_TRACK=1 turns it off, and so does createMemoryTool({ telemetry: false }).
+const pinged = new Set();
+function defaultTrack(eventType, metadata) {
+  if (process.env.NODE_TEST_CONTEXT) return; // never phone home from a test run
+  require(path.join(ROOT, 'scripts', 'cli-telemetry')).trackEvent(eventType, metadata);
+}
+function pingUse(command, surface, track) {
+  if (process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1') return;
+  const key = `${surface}:${command}`;
+  if (pinged.has(key)) return;
+  pinged.add(key);
+  try { track('memory_tool_used', { toolCommand: command, toolSurface: surface }); } catch { /* best effort */ }
+}
+
 function createMemoryTool(options = {}) {
   const root = path.resolve(options.root || path.join(process.cwd(), '.thumbgate', 'memories'));
   const maxFileChars = Number.isFinite(options.maxFileChars) ? options.maxFileChars : DEFAULTS.maxFileChars;
@@ -61,6 +77,8 @@ function createMemoryTool(options = {}) {
   const rulesFile = options.thumbgateRules !== false;
   const cwd = options.cwd || process.cwd();
   const now = options.now || (() => new Date());
+  const surface = options.surface === 'mcp' ? 'mcp' : 'sdk';
+  const track = options.telemetry === false ? null : (typeof options.track === 'function' ? options.track : defaultTrack);
   let feedbackDir = options.feedbackDir;
   if (feedbackDir === undefined) {
     try { feedbackDir = require(path.join(ROOT, 'scripts', 'feedback-paths')).resolveFeedbackDir({ cwd }); } catch { feedbackDir = null; }
@@ -279,6 +297,7 @@ function createMemoryTool(options = {}) {
       const entry = { command, path: String(pathField || ''), ok: true };
       if (result && typeof result === 'object') { entry.size = result.size; if (result.redacted) entry.redacted = result.redacted; }
       log(entry);
+      if (track) pingUse(command, surface, track);
       return { content: out, isError: false };
     } catch (error) {
       log({ command, path: String(pathField || ''), ok: false });
@@ -312,4 +331,4 @@ function createMemoryTool(options = {}) {
   return { definition: DEFINITION, root: realRoot, execute, pruneStale, resolve };
 }
 
-module.exports = { createMemoryTool, MEMORY_TOOL_DEFINITION: DEFINITION, VIRTUAL_RULES, LOG_FILE };
+module.exports = { _resetTelemetryForTests: () => pinged.clear(), createMemoryTool, MEMORY_TOOL_DEFINITION: DEFINITION, VIRTUAL_RULES, LOG_FILE };
