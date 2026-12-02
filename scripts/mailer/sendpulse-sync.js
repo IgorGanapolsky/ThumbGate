@@ -5,12 +5,13 @@
 // upgrade sequence. Two ways in:
 //   1. REST API, when SENDPULSE_API_USER_ID, SENDPULSE_API_SECRET and
 //      SENDPULSE_ADDRESS_BOOK_ID are all set.
-//   2. Otherwise, on hosted deployments, the list's public subscription form
-//      (no secrets: the same URL an embedded <form> posts to). SendPulse sends
-//      its own confirm-subscription email first (double opt-in).
-//      Needs SENDPULSE_FORM_SENDER (the form's public "sender" value);
-//      SENDPULSE_FORM_URL overrides the list's form, SENDPULSE_FORM_DISABLED=1
-//      turns it off.
+//   2. Otherwise, on hosted deployments, the list's public embedded form
+//      "ThumbGate site signup" (id 256708; no secrets: the same request the
+//      form's own script sends from thumbgate.ai). SendPulse sends that form's
+//      ThumbGate confirmation email first (double opt-in).
+//      SENDPULSE_FORM_HASH overrides the form; SENDPULSE_FORM_DISABLED=1 turns
+//      it off. Setting SENDPULSE_FORM_URL (+ SENDPULSE_FORM_SENDER) instead
+//      uses a legacy simple form, which sends SendPulse's generic email.
 // Never throws: always resolves to { synced, reason }.
 
 const TOKEN_URL = 'https://api.sendpulse.com/oauth/access_token';
@@ -19,10 +20,13 @@ const TOKEN_SAFETY_MS = 60 * 1000;
 const REQUEST_TIMEOUT_MS = 8000;
 const VALID_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@.]{2,63}$/;
 
-// Public form for the "ThumbGate signups" list (id 891056). Not a secret: it is
-// what SendPulse's embeddable form HTML posts to.
-const DEFAULT_FORM_URL = 'https://login.sendpulse.com/forms/simple/u/eyJ1c2VyX2lkIjo5NTgwMjkwLCJhZGRyZXNzX2Jvb2tfaWQiOjg5MTA1NiwibGFuZyI6ImVuIn0=';
 const FORM_REFERER = 'https://thumbgate.ai/';
+// Embedded form "ThumbGate site signup" for the same list. Its hash is public:
+// it sits in the embed snippet on the page.
+const DEFAULT_FORM_HASH = 'cb9675e2bba095231e141f3cbd96a0b547fbc91f45e59cb34f08ef26f555f1c5';
+const EMBED_SUBMIT_URL = 'https://web.webformscr.com/members/forms/jsonp-submit';
+const FORM_SITE = 'thumbgate.ai';
+const FORM_SITE_KEY = `sform[${Buffer.from('autoSite').toString('base64')}]`;
 
 let cachedToken = null; // { value, expiresAt }
 
@@ -41,12 +45,17 @@ function isHosted(env) {
 function getFormConfig(env = process.env) {
   if (String(env.SENDPULSE_FORM_DISABLED || '') === '1') return null;
   const explicitUrl = String(env.SENDPULSE_FORM_URL || '').trim();
-  if (!explicitUrl && (!isHosted(env) || env.NODE_TEST_CONTEXT)) return null;
-  const url = explicitUrl || DEFAULT_FORM_URL;
-  if (!/^https:\/\/login\.sendpulse\.com\/forms\//.test(url)) return null;
-  const sender = String(env.SENDPULSE_FORM_SENDER || '').trim();
-  if (!sender) return null;
-  return { url, sender };
+  const explicitHash = String(env.SENDPULSE_FORM_HASH || '').trim();
+  if (!explicitUrl && !explicitHash && (!isHosted(env) || env.NODE_TEST_CONTEXT)) return null;
+  if (explicitUrl && !explicitHash) {
+    if (!/^https:\/\/login\.sendpulse\.com\/forms\//.test(explicitUrl)) return null;
+    const sender = String(env.SENDPULSE_FORM_SENDER || '').trim();
+    if (!sender) return null;
+    return { kind: 'simple', url: explicitUrl, sender };
+  }
+  const hash = explicitHash || DEFAULT_FORM_HASH;
+  if (!/^[a-f0-9]{32,128}$/.test(hash)) return null;
+  return { kind: 'embedded', hash };
 }
 
 function isConfigured(env = process.env) {
@@ -121,7 +130,48 @@ function cleanVariables(variables) {
  * @param {object} [opts.env]
  * @param {number} [opts.timeoutMs] per-request timeout, headers and body included (default 8000)
  */
+// The embedded form answers JSONP: cb({"status":"success",...}).
+async function submitEmbeddedForm(form, email, doFetch, timeoutMs) {
+  const params = new URLSearchParams({
+    'sform[email]': email,
+    'sform[hash]': form.hash,
+    sform_lang: 'en',
+    [FORM_SITE_KEY]: FORM_SITE,
+    callback: 'tgSubmit',
+  });
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error('timeout'));
+    }, timeoutMs || REQUEST_TIMEOUT_MS);
+  });
+  const work = (async () => {
+    const res = await doFetch(`${EMBED_SUBMIT_URL}?${params}`, {
+      method: 'GET',
+      headers: { Referer: FORM_REFERER },
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    let text = '';
+    try { text = await res.text(); } catch { text = ''; }
+    return { ok: res.ok, status: res.status, text };
+  })();
+  let res;
+  try {
+    res = await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+    work.catch(() => {});
+  }
+  if (!res.ok) return { synced: false, reason: `form_http_${res.status}` };
+  const match = /"status"\s*:\s*"([a-z_]+)"/.exec(res.text || '');
+  if (!match || match[1] !== 'success') return { synced: false, reason: `form_status_${match ? match[1] : 'unknown'}` };
+  return { synced: true, reason: null, via: 'form' };
+}
+
 async function submitSubscriptionForm(form, email, doFetch, timeoutMs) {
+  if (form.kind === 'embedded') return submitEmbeddedForm(form, email, doFetch, timeoutMs);
   const body = new URLSearchParams({ email, sender: form.sender }).toString();
   const res = await fetchJsonWithTimeout(doFetch, form.url, {
     method: 'POST',
