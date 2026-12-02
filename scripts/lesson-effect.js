@@ -552,8 +552,49 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } =
   };
 }
 
+// Field report, 2 Dec 2026: an agent counted 500 "blocks" for one gate by counting the gate's name in injected lesson
+// text; the tool results showed 32 real refusals. Mentions are not refusals. This counts decisions from the
+// decision log (audit-trail.jsonl): `deny` is a refusal (the tool call did not run), `warn` is a note on a call that
+// ran. Overrides and allows are not counted. `sessionId` narrows it to one session.
+function decisionCounts(rows, { since = 0, sessionId = '' } = {}) {
+  const byGate = new Map();
+  let refused = 0;
+  let warned = 0;
+  for (const row of rows || []) {
+    if (!row || (row.decision !== 'deny' && row.decision !== 'warn')) continue;
+    const at = Date.parse(row.timestamp || '');
+    if (!Number.isFinite(at) || at < since) continue;
+    if (sessionId && row.sessionId !== sessionId) continue;
+    const id = row.gateId || 'unnamed';
+    const entry = byGate.get(id) || { gateId: id, refused: 0, warned: 0 };
+    if (row.decision === 'deny') { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
+    byGate.set(id, entry);
+  }
+  const gates = [...byGate.values()].sort((a, b) => b.refused - a.refused || b.warned - a.warned || a.gateId.localeCompare(b.gateId));
+  return { refused, warned, gates };
+}
+
+function readDecisions(feedbackDir, { hours = 24, sessionId = '', now = Date.now() } = {}) {
+  if (!feedbackDir) return null;
+  const file = path.join(feedbackDir, 'audit-trail.jsonl');
+  if (!fs.existsSync(file)) return null;
+  const rows = readJsonl(file, { maxBytes: 4 * 1024 * 1024 });
+  return { hours: sessionId ? null : hours, sessionId: sessionId || null, ...decisionCounts(rows, { since: sessionId ? 0 : now - hours * 3600 * 1000, sessionId }) };
+}
+
+function formatDecisions(d) {
+  if (!d) return [];
+  const scope = d.sessionId ? `session ${d.sessionId}` : `last ${d.hours} h`;
+  const list = (key) => d.gates.filter((g) => g[key] > 0).slice(0, 8).map((g) => `${g.gateId} ${g[key]}`).join(', ');
+  const out = [`Decisions (${scope}, from the decision log):`];
+  out.push(`  Refused (the tool call did not run): ${d.refused}${d.refused ? ` (${list('refused')})` : ''}`);
+  out.push(`  Warned (the call ran with a note): ${d.warned}${d.warned ? ` (${list('warned')})` : ''}`);
+  out.push('  A gate name inside a lesson or warning text is a mention, not a refusal; only "Refused" counts refusals.');
+  return out;
+}
+
 module.exports = {
-  ineffectiveLessons,
+  ineffectiveLessons, decisionCounts, readDecisions, formatDecisions,
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,

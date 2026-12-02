@@ -6,6 +6,7 @@ const path = require('path');
 const { getAutoGatesPath } = require('./auto-promote-gates');
 const { computeBayesErrorRate } = require('./bayes-optimal-gate');
 const { sequencePathFor } = require('./risk-scorer');
+const { readDecisions, formatDecisions } = require('./lesson-effect');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const MANUAL_GATES_PATH = path.join(PROJECT_ROOT, 'config', 'gates', 'default.json');
@@ -112,6 +113,7 @@ function calculateStats(options = {}) {
     bayesErrorRate,
     calibration,
     firstTimeFixRate,
+    decisions: options.feedbackDir ? readDecisions(options.feedbackDir, { hours: options.hours, sessionId: options.sessionId }) : null,
     gates: allGates,
   };
 }
@@ -243,6 +245,7 @@ function formatStats(stats) {
   lines.push(`  Actions warned: ${stats.totalWarned}`);
   lines.push(`  Top blocked gate: ${stats.topBlocked ? `${stats.topBlocked.id} (${stats.topBlocked.occurrences || 0} blocks)` : 'none'}`);
   lines.push(`  Last promotion: ${formatLastPromotion(stats.lastPromotion)}`);
+  lines.push(...formatDecisions(stats.decisions));
   lines.push('  Time saved: not measured (`thumbgate effect` reports blocks later overridden)');
   lines.push(`  Bayes error rate: ${formatBayesErrorRate(stats.bayesErrorRate)}`);
   lines.push(`  First-time fix rate: ${formatFirstTimeFixRate(stats.firstTimeFixRate)}`);
