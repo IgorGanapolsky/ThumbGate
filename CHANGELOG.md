@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.68.0
+
+### Minor Changes
+
+- fb806a2: New `thumbgate lesson-goldfish` (alias `goldfish`): the Goldfish check from Google's Elephant-Goldfish Model, applied to your lessons. A lesson is written in one session and read by the next one, which never saw the chat. Each lesson is read the way that fresh session reads it: does it stand on its own (not too thin, no "your last message" or "as I said", a known cause), does a thumbs-down carry a fix that is more than the mistake restated, and does it name anything a check could match (a file, command, URL, tool, PR number). Report only; nothing is edited. `--all` lists every flagged lesson, `--json` for scripts.
+- a7a2ec4: `thumbgate scorecard` borrows SaferAI's risk-tracker method: each bar sits under one of four dimensions (identification, analysis, treatment, governance), shows progress on SaferAI's stepped 0-100 scale beside its strict pass/fail points (an unmet bar is capped at 90), names the log it was read from, and gives the next step that would raise it. The card also prints the measured ceiling (points lost on measured bars vs points waiting on unmeasured ones), a method version, a "not an audit" scope note, and links to the new /learn/proof-scorecard-method page. The nine bars and their points are unchanged.
+
+### Patch Changes
+
+- f67863e: Opt-in store routes for the MCP server. List tags and a project folder in `~/.thumbgate/store-routes.json` (or `THUMBGATE_STORE_ROUTES`), for example `{"routes":[{"tags":["personal"],"projectDir":"/Users/me/personal"}]}`. A `capture_feedback` or tag `search_lessons` call carrying one of those tags then uses that folder's store and project key, instead of whichever repo a hook last touched. Before this, a caller outside the hooked session (a cloud agent using the desktop MCP) could file a lesson in an unrelated repo's store, where its own searches never found it.
+- bf5d763: A gate in the owner's own extra-gates file (`~/.config/thumbgate/extra-gates.json` or `THUMBGATE_EXTRA_GATES`) with `"action": "block"` and `"hardDeny": true` now refuses the call, the same as a block earned from the owner's thumbs-down. Gates in that file without `hardDeny` still only warn, as before.
+  
+  A `hardDeny` owner gate is now checked before the built-in warn gates, so a command that also matches a warning (for example `open -a "Google Chrome" <url>` and `deny-network-egress`) is still refused.
+
 ## 1.67.0
 
 ### Minor Changes
