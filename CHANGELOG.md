@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.67.0
+
+### Minor Changes
+
+- d22ff74: Claude's memory tool is easier to try and its use is countable. `npx thumbgate init --memory-tool` turns on the `claude_memory` MCP tool in the project's `.mcp.json`, and `init` asks once (y/N) on a real terminal; `--no-memory-tool` skips the question, and re-running `init` keeps the setting when it refreshes the launcher. The README and a new learn page carry a copy-paste Messages API loop that uses ThumbGate as the `memory_20250818` backend, and a test runs that snippet as pasted. Each memory command now sends one anonymous ping per process (command name and `sdk` or `mcp`, never a path or text) through the existing CLI telemetry, so `THUMBGATE_NO_TELEMETRY=1`, `DO_NOT_TRACK=1` or `createMemoryTool({ telemetry: false })` turns it off; the hosted telemetry summary reports memory-tool installs by command and surface.
+
+### Patch Changes
+
+- c71c287: Three smaller fixes from real use. A capture is stamped with the session's own folder (CLAUDE_PROJECT_DIR, or the folder hooks last saw), not the folder the MCP server started in, and a subfolder of an umbrella git repo with no remote (such as ~/workspace) is named by that subfolder ("projects"), not by the umbrella or a stray package.json. A bare thumbs-down keeps the reply it rates as what went wrong instead of an older message ("It ignored a prior instruction: …"). In a folder listed in excluded-stores.txt the status line says "excluded folder" instead of "no human feedback".
+
 ## 1.66.0
 
 ### Minor Changes
