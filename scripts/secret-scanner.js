@@ -323,10 +323,19 @@ function isCodePropertyAccessValue(rawMatch, nextChar) {
   return /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/.test(rhs);
 }
 
-function shouldSkipGenericAssignment(patternId, rawMatch, nextChar) {
+// An AWS ARN names a resource, it is not a credential: `arn:aws:secretsmanager:us-east-1:123:secret:prod/app-AbCd`
+// reads as `secret:<long value>` to the heuristic. Only the generic heuristic skips it; a real key inside the same
+// call is still caught by its own pattern.
+// The ARN resource part allows only ARN characters (no = & ; ?), and the match must use `:` (`secret:<name>`), so
+// `arn:…:token=<value>` or `?r=arn:…&password=<value>` is still flagged.
+const ARN_TOKEN_RE = /(?:^|[\s"'=(,])arn:aws(?:-cn|-us-gov)?:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:[A-Za-z0-9/_.:+@-]*$/i;
+const ARN_RESOURCE_MATCH_RE = /^[A-Za-z_-]+:[A-Za-z0-9/_.+@-]+$/;
+
+function shouldSkipGenericAssignment(patternId, rawMatch, nextChar, before = '') {
   if (patternId !== 'generic_assignment') return false;
   const lowered = rawMatch.toLowerCase();
   if (lowered.includes('sk_test_') || lowered.includes('test_token')) return true;
+  if (ARN_RESOURCE_MATCH_RE.test(rawMatch) && ARN_TOKEN_RE.test(before.slice(-200))) return true;
   return isCodePropertyAccessValue(rawMatch, nextChar);
 }
 
@@ -338,7 +347,7 @@ function heuristicScanText(text, source = 'text') {
     let match = pattern.regex.exec(input);
     while (match) {
       const nextChar = input[match.index + match[0].length] || '';
-      if (!shouldSkipGenericAssignment(pattern.id, match[0], nextChar)) {
+      if (!shouldSkipGenericAssignment(pattern.id, match[0], nextChar, input.slice(Math.max(0, match.index - 200), match.index))) {
         findings.push({
           id: pattern.id,
           label: pattern.label,
