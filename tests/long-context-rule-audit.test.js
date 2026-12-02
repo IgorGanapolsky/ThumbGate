@@ -1,0 +1,99 @@
+'use strict';
+
+// `thumbgate rule-audit` sends the learned rules to a long-context model and prints conflicts, dead rules and overlaps.
+// These tests pin the safety properties: dry run by default, redaction before send, report-only, and findings that
+// name rule ids not in the input are dropped.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const audit = require('../scripts/long-context-rule-audit');
+
+const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
+// Built at runtime so the repo's secret scanners don't flag a fixture as a real token.
+const FAKE_TOKEN = ['gh', 'p_', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('');
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-rule-audit-'));
+  const feedbackDir = path.join(root, 'fb');
+  const cwd = path.join(root, 'repo');
+  fs.mkdirSync(feedbackDir, { recursive: true });
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.writeFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), JSON.stringify({
+    version: 1,
+    gates: [
+      { id: 'ask-before-publish', active: true, action: 'warn', pattern: 'npm\\s+publish', message: 'Ask before publishing' },
+      { id: 'publish-dup', active: true, action: 'warn', pattern: 'npm publish', message: `Ask first. token ${FAKE_TOKEN}` },
+    ],
+  }));
+  fs.writeFileSync(path.join(feedbackDir, 'prevention-rules.md'), '# Prevention Rules\n\n## git-workflow\n- Rule: ask before publishing a release\n');
+  return { feedbackDir, cwd };
+}
+
+function fakeFetch(reply, calls = []) {
+  return async (url, init) => {
+    calls.push({ url, init });
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: reply } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }) };
+  };
+}
+
+test('dry run is the default and sends nothing', async () => {
+  const { feedbackDir, cwd } = fixture();
+  const calls = [];
+  const result = await audit.runRuleAudit({ feedbackDir, cwd, env: { SUBQ_API_KEY: 'k' }, fetchImpl: fakeFetch('{}', calls) });
+  assert.equal(result.sent, false);
+  assert.equal(calls.length, 0);
+  assert.equal(result.counts.gates, 2);
+  assert.equal(result.provider.name, 'subq');
+  assert.match(audit.formatReport(result), /Dry run: nothing was sent/);
+});
+
+test('--send redacts secrets, omits temperature, and keeps only grounded findings', async () => {
+  const { feedbackDir, cwd } = fixture();
+  const calls = [];
+  const reply = JSON.stringify({ findings: [
+    { category: 'overlap', ids: ['ask-before-publish', 'publish-dup'], confidence: 0.9, explanation: 'Same intent.', suggested_fix: 'Merge them.' },
+    { category: 'dead', ids: ['made-up-id'], confidence: 0.8, explanation: 'Invented.' },
+    { category: 'style', ids: ['ask-before-publish'], confidence: 0.9, explanation: 'Not a category.' },
+  ] });
+  const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: fakeFetch(reply, calls) });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, `${audit.SUBQ_BASE_URL}/chat/completions`);
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(body.model, audit.SUBQ_MODEL);
+  assert.equal('temperature' in body, false, 'SubQ Savant rejects any temperature but 1');
+  assert.ok(!calls[0].init.body.includes(FAKE_TOKEN), 'secrets are redacted before send');
+  assert.equal(result.sent, true);
+  assert.equal(result.findings.length, 1);
+  assert.deepEqual(result.findings[0].ids, ['ask-before-publish', 'publish-dup']);
+  assert.equal(result.dropped, 1);
+  const report = audit.formatReport(result);
+  assert.match(report, /\[overlap\] ask-before-publish, publish-dup/);
+  assert.match(report, /Report only: no rule was edited/);
+  // Report-only: the gates file is untouched.
+  assert.equal(JSON.parse(fs.readFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), 'utf8')).gates.length, 2);
+});
+
+test('a custom OpenAI-compatible endpoint wins over SubQ, and --send without a provider fails clearly', async () => {
+  const p = audit.resolveProvider({ SUBQ_API_KEY: 'k', THUMBGATE_AUDIT_BASE_URL: 'http://localhost:8080/v1/', THUMBGATE_AUDIT_MODEL: 'm' });
+  assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'custom', baseUrl: 'http://localhost:8080/v1', model: 'm' });
+  const { feedbackDir, cwd } = fixture();
+  await assert.rejects(audit.runRuleAudit({ feedbackDir, cwd, send: true, env: {}, fetchImpl: fakeFetch('{}') }), /No provider/);
+});
+
+test('parseFindings tolerates fenced JSON and rejects prose', () => {
+  assert.equal(audit.parseFindings('```json\n{"findings":[{"category":"dead","ids":["a"],"confidence":2}]}\n```').findings[0].confidence, 1);
+  assert.match(audit.parseFindings('no json here').parseError, /not JSON/);
+});
+
+test('CLI: rule-audit dry run prints counts and sends nothing', () => {
+  const { feedbackDir, cwd } = fixture();
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', DO_NOT_TRACK: '1', SUBQ_API_KEY: '', THUMBGATE_SUBQ_API_KEY: '', THUMBGATE_AUDIT_BASE_URL: '' };
+  const out = JSON.parse(execFileSync(process.execPath, [CLI, 'rule-audit', '--json'], { cwd, env, encoding: 'utf8' }));
+  assert.equal(out.sent, false);
+  assert.equal(out.counts.gates, 2);
+  assert.equal(out.provider.name, 'none');
+});
