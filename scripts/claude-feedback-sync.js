@@ -298,6 +298,24 @@ function syncClaudeHistoryFeedback(options = {}) {
         timestamp: candidate.timestampMs,
         source: 'claude-history',
       });
+      // A 👎 in history is about the turn right before it. Read that turn from the session's transcript, as the live
+      // hook does, so the row names what went wrong and the shell command that caused it. Without it, a history
+      // thumbs-down is just the words "thumbs down" and can never become a check (Mac scorecard, 2 Dec 2026).
+      let rated = null;
+      let failedCommand;
+      if (candidate.signal === 'down') {
+        try {
+          const { findTranscript, ratedTurn } = require('./thumbs-up-pattern');
+          rated = ratedTurn(
+            findTranscript({ sessionId: candidate.sessionId, projectDir: candidate.projectDir, home: options.home }),
+            { before: candidate.timestampMs, signal: 'down' },
+          );
+          // A 👎 on what the agent said (an unchecked claim) is not about its last command.
+          const aboutAClaim = (() => { try { return require('./claim-gate-rules').isClaimComplaint(candidate.promptText); } catch { return false; } })();
+          const shell = rated && !aboutAClaim ? [...(rated.calls || [])].reverse().find((c) => c.name === 'Bash' && String(c.summary || '').trim()) : null;
+          if (shell) failedCommand = String(shell.summary).trim();
+        } catch { /* no transcript: the thumbs-down is still logged */ }
+      }
       // A bare 👍 in history names nothing: read what it approved from that session's transcript.
       let approved = null;
       if (candidate.signal === 'up' && !assessFeedbackActionability({ signal: 'positive', context: candidate.promptText, whatWorked: candidate.promptText }).promotable) {
@@ -314,6 +332,8 @@ function syncClaudeHistoryFeedback(options = {}) {
         context: candidate.promptText, // kept as typed: the dedupe against hook captures matches on it
         whatWentWrong: candidate.signal === 'down' ? candidate.promptText : undefined,
         whatWorked: candidate.signal === 'up' ? (approved ? approved.whatWorked : candidate.promptText) : undefined,
+        failedCommand,
+        ratedTurn: rated ? { request: rated.request, reply: rated.reply } : undefined,
         tags: ['claude-history-sync', 'auto-capture-fallback'],
         sourceEvent,
         reviewOrigin: 'human',
