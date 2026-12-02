@@ -811,7 +811,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">One command, one restart, one check.</h2>
         <ol class="install-steps">
           <li><strong>Install.</strong> In your project folder:
-            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+            <pre class="cc-cmd"><code>npx thumbgate init --agent claude --ref home</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
             <p class="hero-note">Adds ThumbGate's hooks and status line to <code>~/.claude/settings.json</code> and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
           <li><strong>Restart Claude Code.</strong> The status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
           <li><strong>Check it works.</strong>
@@ -1099,16 +1099,15 @@ $ ... "terraform destroy" | thumbgate gate-check
 
 <script>
   (function () {
-    var CMD = 'npx thumbgate init --agent claude';
-    // A visitor from a Bluesky link gets the same command with a label so the install can be counted.
-    // The VAR=value form is not valid in Windows shells, so Windows keeps the plain command.
-    if (new URLSearchParams(location.search).get('utm_source') === 'bluesky' && !/Win/.test(navigator.userAgent)) {
-      var label = 'THUMBGATE_INSTALL_SOURCE=bluesky ';
-      CMD = label + CMD;
-      document.querySelectorAll('pre.cc-cmd code').forEach(function (code) {
-        code.textContent = code.textContent.replace('npx thumbgate init', label + 'npx thumbgate init');
-      });
-    }
+    var BASE = 'npx thumbgate init --agent claude';
+    // Every copied install says where it came from (--ref <campaign or page>), so `thumbgate init` can report it.
+    // A flag, not an environment variable, so the same command works in Windows shells too.
+    var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+    if (REF.length < 2) REF = 'home';
+    var CMD = BASE + ' --ref ' + REF;
+    document.querySelectorAll('pre.cc-cmd code').forEach(function (code) {
+      code.textContent = code.textContent.replace(/npx thumbgate init --agent claude(?: --ref [a-z0-9_-]+)?/, CMD);
+    });
     function legacyCopy() {
       var ta = document.createElement('textarea');
       ta.value = CMD;

@@ -1063,7 +1063,7 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>npx thumbgate init --agent claude --ref home<\/code>/g) || []).length, 1);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /npx thumbgate gate-check<\/code>/);
