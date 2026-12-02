@@ -846,6 +846,15 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'lesson-goldfish',
+    description: 'Goldfish check: flag lessons a fresh session could not use (lean on the chat, no fix, nothing concrete); report only',
+    group: 'discovery',
+    flags: [
+      { name: 'all', type: 'boolean', description: 'List every flagged lesson, not only the first 20' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'sessions',
     description: 'Search past Claude Code sessions for this project and show the lessons each one was shown',
     group: 'discovery',

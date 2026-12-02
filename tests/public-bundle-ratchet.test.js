@@ -335,7 +335,8 @@ const path = require('node:path');
 // 777 -> 780 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js (#5574), scripts/compaction-carryover.js and
 // scripts/lesson-drift.js (#5577), and scripts/long-context-rule-audit.js (#5571); bin/cli.js requires all three scripts. Measured 780.
 // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js and scripts/session-search.js, public shell CLI commands.
-const BASELINE_FILE_COUNT = 783; // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
+// 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (public shell CLI).
+const BASELINE_FILE_COUNT = 784; // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, landed on main without this bump.
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
