@@ -129,3 +129,18 @@ test('a tag on most thumbs-downs is ignored as a mistake class, and capture-path
   const { specificTags } = require('../scripts/lesson-effect');
   assert.deepEqual(specificTags(['auto-capture-fallback', 'rest-fallback', 'wrangler']), ['wrangler']);
 });
+
+// Codex review on #5573: keeping young units that already repeated (and dropping young ones that did not) made the
+// rate depend on when you look. Only whole windows count, so moving `now` inside a window changes nothing.
+test('a young thumbs-down is left out whether or not it already repeated', () => {
+  const downs = [
+    { at: T0, tags: ['old'] }, { at: T0 + DAY, tags: ['old'] },
+    { at: T0 + 30 * DAY, tags: ['young'] }, { at: T0 + 31 * DAY, tags: ['young'] },
+    { at: T0 + 30 * DAY, tags: ['quiet'] },
+  ];
+  const early = computeLessonLift([], downs, { now: T0 + 33 * DAY });
+  const late = computeLessonLift([], downs, { now: T0 + 36 * DAY });
+  assert.equal(early.open, 3);
+  assert.deepEqual(early.arms.none, { units: 2, repeats: 1, repeatPct: 50 });
+  assert.deepEqual(late.arms.none, early.arms.none, 'moving now inside the open windows changes nothing');
+});

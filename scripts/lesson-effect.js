@@ -94,8 +94,8 @@ function computeLessonEffect(injections, downs) {
 //    context, just not about this mistake). Arm "none": no lesson was shown at all.
 //  - Lift = repeat rate in the control arm minus repeat rate in the relevant arm, in percentage points. The control
 //    is placebo when it has enough units, else none. A positive lift means lessons about the mistake cut repeats.
-//  - A unit whose window has not closed yet (and had no repeat) is left out, so recent thumbs are not counted as
-//    "never came back" too early. Thumbs-downs with no specific tag cannot be classed and are only counted.
+//  - A unit whose full window has not passed yet is left out, whether or not it already repeated, so every arm is
+//    judged on whole windows only. Thumbs-downs with no specific tag cannot be classed and are only counted.
 //
 // This is observational, not a randomized trial: lessons are retrieved because they look relevant, so the arms can
 // differ in other ways. Read the verdict as "consistent with", and only when both arms have minPerArm units.
@@ -164,7 +164,9 @@ function computeLessonLift(injections, downs, options = {}) {
     if (down.tags.length === 0) { unclassified += 1; return; }
     const shares = (tags) => tags.some((tag) => down.tags.includes(tag));
     const repeat = thumbs.slice(i + 1).find((later) => later.at > down.at && later.at - down.at <= windowMs && shares(later.tags));
-    if (!repeat && down.at + windowMs > now) { open += 1; return; }
+    // Every unit whose full window has not passed is left out, repeated or not; keeping only the repeated ones
+    // would give young cohorts only repeats and bias the arm with more recent thumbs (Codex review, #5573).
+    if (down.at + windowMs > now) { open += 1; return; }
     const end = repeat ? repeat.at : down.at + windowMs;
     const during = shown.filter((inj) => inj.at > down.at && inj.at < end);
     let arm = 'none';
