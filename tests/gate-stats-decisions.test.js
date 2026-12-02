@@ -46,6 +46,8 @@ test('cli: gate-stats reads the project decision log', () => {
     { timestamp: at(5), decision: 'deny', gateId: 'force-push', sessionId: 'abc' },
     { timestamp: at(4), decision: 'warn', gateId: 'pr-thread-check', sessionId: 'abc' },
     { timestamp: at(3), decision: 'warn', gateId: 'pr-thread-check', sessionId: 'other' },
+    // A deny row from a gate warn-by-default turns into a warning: the call ran (Codex on #5636).
+    { timestamp: at(2), decision: 'deny', gateId: 'pr-thread-check', sessionId: 'abc' },
   ];
   fs.writeFileSync(path.join(feedbackDir, 'audit-trail.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
   const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
@@ -54,5 +56,19 @@ test('cli: gate-stats reads the project decision log', () => {
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Decisions \(session abc, from the decision log\)/);
   assert.match(out.stdout, /Refused \(the tool call did not run\): 1 \(force-push 1\)/);
-  assert.match(out.stdout, /Warned \(the call ran with a note\): 1 \(pr-thread-check 1\)/);
+  assert.match(out.stdout, /Warned \(the call ran with a note\): 2 \(pr-thread-check 2\)/);
+  const strict = spawnSync(process.execPath, [cli, 'gate-stats', '--session=abc'], { cwd, env: { ...env, THUMBGATE_STRICT_ENFORCEMENT: '1' }, encoding: 'utf8', timeout: 60000 });
+  assert.equal(strict.status, 0, strict.stderr);
+  assert.match(strict.stdout, /Refused \(the tool call did not run\): 2 \((force-push 1, pr-thread-check 1|pr-thread-check 1, force-push 1)\)/);
+});
+
+test('a deny the posture turns into a warning counts as warned, and a cut-off log says so', () => {
+  const rows = [
+    { timestamp: at(2), decision: 'deny', gateId: 'force-push' },
+    { timestamp: at(1), decision: 'deny', gateId: 'pr-thread-check' },
+  ];
+  const d = decisionCounts(rows, { keepsDeny: (id) => id === 'force-push' });
+  assert.deepEqual([d.refused, d.warned], [1, 1]);
+  const text = formatDecisions({ hours: 24, sessionId: null, truncated: true, ...d }).join('\n');
+  assert.match(text, /Only the newest 64 MB of the decision log were read/);
 });

@@ -61,13 +61,28 @@ function prepareDowns(downs) {
   return (Array.isArray(downs) ? downs : []).map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
 }
 
-// Indexes of the injections that a later thumbs-down shows did not stop the mistake.
-function repeatedInjections(injections, prepared) {
+// Indexes of the injections that a later thumbs-down shows did not stop the mistake. `nearestOnly` (used to demote
+// lessons) credits each thumbs-down to the one nearest earlier showing that shares a tag, within a week, so one
+// late failure cannot mark every earlier showing as a repeat (Codex on #5636).
+function repeatedInjections(injections, prepared, { nearestOnly = false } = {}) {
   const repeated = new Set();
-  injections.forEach((injection, i) => {
-    if (injection.tags.length === 0) return;
-    if (prepared.some((down) => down.at > injection.at && down.tags.some((tag) => injection.tags.includes(tag)))) repeated.add(i);
-  });
+  if (nearestOnly) {
+    for (const down of prepared) {
+      if (down.tags.length === 0) continue;
+      let nearest = -1;
+      injections.forEach((injection, i) => {
+        if (injection.heldOut || !(injection.at < down.at && down.at - injection.at <= WORD_MATCH_WINDOW_MS)) return;
+        if (!injection.tags.some((tag) => down.tags.includes(tag))) return;
+        if (nearest === -1 || injection.at > injections[nearest].at) nearest = i;
+      });
+      if (nearest !== -1) repeated.add(nearest);
+    }
+  } else {
+    injections.forEach((injection, i) => {
+      if (injection.tags.length === 0) return;
+      if (prepared.some((down) => down.at > injection.at && down.tags.some((tag) => injection.tags.includes(tag)))) repeated.add(i);
+    });
+  }
   for (const down of prepared) {
     if (down.terms.size === 0) continue;
     let nearest = -1;
@@ -524,7 +539,7 @@ function formatEffectReport(report) {
 // context on every match and teaches nothing. Returns those lessons, worst first, plus the repeat rate of the
 // remaining shown lessons (a projection: the real number is the rate measured after they stop being shown).
 function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } = {}) {
-  const repeated = repeatedInjections(injections, prepareDowns(downs));
+  const repeated = repeatedInjections(injections, prepareDowns(downs), { nearestOnly: true });
   const byLesson = new Map();
   let shown = 0;
   let repeats = 0;
@@ -554,9 +569,11 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } =
 
 // Field report, 2 Dec 2026: an agent counted 500 "blocks" for one gate by counting the gate's name in injected lesson
 // text; the tool results showed 32 real refusals. Mentions are not refusals. This counts decisions from the
-// decision log (audit-trail.jsonl): `deny` is a refusal (the tool call did not run), `warn` is a note on a call that
-// ran. Overrides and allows are not counted. `sessionId` narrows it to one session.
-function decisionCounts(rows, { since = 0, sessionId = '' } = {}) {
+// decision log (audit-trail.jsonl). A `deny` row is written before the enforcement posture runs, and warn-by-default
+// (or simulation) turns most denials into warnings, so a `deny` counts as a refusal only when `keepsDeny(gateId)`
+// says the posture keeps it (Codex on #5636); the rest count as warnings. `warn` is a note on a call that ran.
+// Overrides and allows are not counted. `sessionId` narrows it to one session.
+function decisionCounts(rows, { since = 0, sessionId = '', keepsDeny = () => true } = {}) {
   const byGate = new Map();
   let refused = 0;
   let warned = 0;
@@ -567,19 +584,35 @@ function decisionCounts(rows, { since = 0, sessionId = '' } = {}) {
     if (sessionId && row.sessionId !== sessionId) continue;
     const id = row.gateId || 'unnamed';
     const entry = byGate.get(id) || { gateId: id, refused: 0, warned: 0 };
-    if (row.decision === 'deny') { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
+    if (row.decision === 'deny' && keepsDeny(id)) { entry.refused += 1; refused += 1; } else { entry.warned += 1; warned += 1; }
     byGate.set(id, entry);
   }
   const gates = [...byGate.values()].sort((a, b) => b.refused - a.refused || b.warned - a.warned || a.gateId.localeCompare(b.gateId));
   return { refused, warned, gates };
 }
 
-function readDecisions(feedbackDir, { hours = 24, sessionId = '', now = Date.now() } = {}) {
+// Whether the current enforcement posture keeps a gate's denial (scripts/gates-engine.js applyEnforcementPosture):
+// default hard blocks always; every gate under strict/live mode; nothing else.
+function postureKeepsDeny(env = process.env) {
+  let engine = null;
+  try { engine = require('./gates-engine'); } catch { return () => true; }
+  const mode = engine.resolveGovernanceMode(env);
+  return (gateId) => engine.isDefaultHardBlock({ gate: gateId }) || mode === 'live';
+}
+
+const DECISION_LOG_MAX_BYTES = 64 * 1024 * 1024;
+
+function readDecisions(feedbackDir, { hours = 24, sessionId = '', now = Date.now(), keepsDeny = postureKeepsDeny() } = {}) {
   if (!feedbackDir) return null;
   const file = path.join(feedbackDir, 'audit-trail.jsonl');
   if (!fs.existsSync(file)) return null;
-  const rows = readJsonl(file, { maxBytes: 4 * 1024 * 1024 });
-  return { hours: sessionId ? null : hours, sessionId: sessionId || null, ...decisionCounts(rows, { since: sessionId ? 0 : now - hours * 3600 * 1000, sessionId }) };
+  // Read the whole log up to 64 MB; past that, say the count covers only the newest 64 MB instead of passing a
+  // partial count off as complete (Codex on #5636).
+  let truncated = false;
+  try { truncated = fs.statSync(file).size > DECISION_LOG_MAX_BYTES; } catch { /* unreadable: counts stay 0 */ }
+  const rows = readJsonl(file, { maxBytes: DECISION_LOG_MAX_BYTES });
+  const counts = decisionCounts(rows, { since: sessionId ? 0 : now - hours * 3600 * 1000, sessionId, keepsDeny });
+  return { hours: sessionId ? null : hours, sessionId: sessionId || null, truncated, ...counts };
 }
 
 function formatDecisions(d) {
@@ -589,6 +622,7 @@ function formatDecisions(d) {
   const out = [`Decisions (${scope}, from the decision log):`];
   out.push(`  Refused (the tool call did not run): ${d.refused}${d.refused ? ` (${list('refused')})` : ''}`);
   out.push(`  Warned (the call ran with a note): ${d.warned}${d.warned ? ` (${list('warned')})` : ''}`);
+  if (d.truncated) out.push('  Only the newest 64 MB of the decision log were read; older decisions are not counted.');
   out.push('  A gate name inside a lesson or warning text is a mention, not a refusal; only "Refused" counts refusals.');
   return out;
 }

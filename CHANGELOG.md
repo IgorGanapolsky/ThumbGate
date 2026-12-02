@@ -11,6 +11,8 @@
 
 ### Patch Changes
 
+- Review follow-ups to #5636: `gate-stats` counts a denial as a refusal only when the current enforcement mode keeps it (warn-by-default turns most denials into warnings, so those count as warnings), reads up to 64 MB of the decision log and says when it read less, and `lesson-consolidate` credits each thumbs-down to the one nearest showing of a lesson within a week, so one late mistake cannot demote a lesson that worked.
+
 - 6a3b766: Homepage footer shows the version published on npm, not the unpublished repo version.
 
 ## 1.73.1

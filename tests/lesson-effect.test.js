@@ -138,6 +138,19 @@ test('an agent record seconds after a bare typed thumbs-down explains it instead
 
 // Field report, 2 Dec 2026: 25.1 repeat mistakes per 100 lessons shown. A lesson shown 3+ times with the same
 // mistake back after at least half of them is not changing behavior.
+test('ineffectiveLessons credits one late thumbs-down to at most one nearby showing', () => {
+  // Codex on #5636: three good showings in January and one matching thumbs-down in December must not demote it.
+  const { ineffectiveLessons } = require('../scripts/lesson-effect');
+  const day = 24 * 60 * 60 * 1000;
+  const injections = [0, 1, 2].map((i) => ({ at: Date.UTC(2026, 0, 5) + i * day, lessonId: 'useful', tags: ['force-push'], terms: [] }));
+  const late = ineffectiveLessons(injections, [{ at: Date.UTC(2026, 11, 1), tags: ['force-push'], text: '' }]);
+  assert.deepEqual(late.ineffective, []);
+  assert.equal(late.before.repeats, 0);
+  const soon = ineffectiveLessons(injections, [{ at: Date.UTC(2026, 0, 8), tags: ['force-push'], text: '' }]);
+  assert.deepEqual(soon.ineffective, []);
+  assert.equal(soon.before.repeats, 1);
+});
+
 test('ineffectiveLessons finds lessons that are shown but do not stop the mistake', () => {
   const { ineffectiveLessons } = require('../scripts/lesson-effect');
   const day = 24 * 60 * 60 * 1000;
