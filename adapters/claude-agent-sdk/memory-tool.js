@@ -78,6 +78,8 @@ function createMemoryTool(options = {}) {
   const cwd = options.cwd || process.cwd();
   const now = options.now || (() => new Date());
   const surface = options.surface === 'mcp' ? 'mcp' : 'sdk';
+  // Read-only access: Claude can view memory (and your rules) but every write is refused.
+  const readOnly = options.readOnly === true;
   const track = options.telemetry === false ? null : (typeof options.track === 'function' ? options.track : defaultTrack);
   let feedbackDir = options.feedbackDir;
   if (feedbackDir === undefined) {
@@ -290,6 +292,10 @@ function createMemoryTool(options = {}) {
     if (!handler) {
       log({ command: String(command || ''), path: String(pathField || ''), ok: false });
       return { content: `Error: Unknown memory command ${command}`, isError: true };
+    }
+    if (readOnly && command !== 'view') {
+      log({ command, path: String(pathField || ''), ok: false, readOnly: true });
+      return { content: `Error: Memory is read-only here. Only view works; ${command} was not run.`, isError: true };
     }
     try {
       const result = handler(input);

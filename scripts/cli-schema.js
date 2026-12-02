@@ -846,11 +846,25 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'memory-export',
+    description: 'Export everything ThumbGate remembers for this project as Markdown: one file per lesson, rules.md and memory-tool notes (secrets redacted, read-only)',
+    group: 'discovery',
+    flags: [
+      { name: 'out', type: 'string', description: 'Folder to write (default thumbgate-memory-export-<time>)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'lesson-goldfish',
     description: 'Goldfish check: flag lessons a fresh session could not use (lean on the chat, no fix, nothing concrete); report only',
     group: 'discovery',
     flags: [
       { name: 'all', type: 'boolean', description: 'List every flagged lesson, not only the first 20' },
+      { name: 'all-projects', type: 'boolean', description: 'Check every lesson on this machine, not only this project' },
+      { name: 'fresh-model', type: 'boolean', description: 'Opt-in: a zero-context model reads each lesson (same provider setup as rule-audit); dry run unless --send' },
+      { name: 'send', type: 'boolean', description: 'With --fresh-model: send the redacted lessons to the provider' },
+      { name: 'batch-size', type: 'number', description: 'With --fresh-model: lessons per request (default 40)' },
+      { name: 'model', type: 'string', description: 'With --fresh-model: model id (default: SubQ Savant, or THUMBGATE_AUDIT_MODEL)' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },

@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.70.0
+
+### Minor Changes
+
+- 90cca98: `thumbgate init --ref <source>` records where the install command came from (the website now shows one per page, for example `--ref home`), sent with the anonymous usage events and saved once like `THUMBGATE_INSTALL_SOURCE`. On thumbgate.ai, Get Pro now goes straight to Stripe Checkout after one click, the Pro checkout page is one Pay button with a plain refund line, and install copies, tester runs and every `data-cta-id` click are counted.
+- 0c45210: Memory controls. `npx thumbgate memory-export [--out <dir>]` writes everything ThumbGate remembers for the project to a folder of Markdown files: one file per active lesson (with id, signal, time and tags), `rules.md` with the learned rules, and the notes Claude kept through the memory tool. Secrets are redacted, demoted lessons and other projects' lessons are left out, and nothing in the store changes; it refuses to write into a non-empty folder. The memory tool also gets a read-only mode: `THUMBGATE_MEMORY_TOOL=read` lists `claude_memory` but refuses every write (`createMemoryTool({ readOnly: true })` in code), so an agent can read notes and rules without changing them.
+- 4e39dda: `thumbgate rule-audit` now sends big rule sets as several small requests (`--chunk-tokens`, default 8k), streamed, with a capped output (`--max-tokens`, default 17k) and low reasoning effort on SubQ, then merges the findings; one failed request no longer loses the rest. `--config-gates` adds the gates shipped in config/gates. A weekly workflow audits the shipped gates and files findings for a human check.
+
+## 1.69.0
+
+### Minor Changes
+
+- db4c288: Claude Code auto mode fit. Anthropic made auto mode the default for new sessions on Pro, Max, Ultra and Team plans, and in auto mode it sets aside allow rules broad enough to run arbitrary code (like `Bash(python:*)`) so those calls still reach its classifier. ThumbGate now does the same: with 👍 auto-approve on, a learned approval for an interpreter or one-off package runner (python, node, bash, npx, uvx, `npm exec`, `uv run`...) is left to the auto-mode classifier instead of skipping it. Other modes keep the approval. `thumbgate doctor` gains a "Claude Code auto mode" section (also in `--json` as `autoMode`): whether your mode is pinned or auto mode is turned off, broad allow rules that auto mode sets aside, and whether ThumbGate's auto-approve can skip the classifier.
+- 9e371f5: Capturing feedback now runs the same Goldfish check as `thumbgate lesson-goldfish` on the new lesson. When a fresh session could not use it as written (it points at the chat, is too thin, or its fix just repeats the mistake), the capture result says so while the writing session still has the context to fix it: a `goldfish` field in the result, its own text block in the MCP `capture_feedback` reply, and a line in `thumbgate capture` output. Warn only: the lesson is saved either way.
+- 5e5a13d: New `thumbgate risk-register` (alias `tolerance`): a risk tolerance declared in advance, after SaferAI's Frontier Risk Management Tracker. Your thumbs-downs from the last 30 days are grouped into mistake classes (same command or same specific tag), rated by declared severity (`config/risk-tolerance.json`), and every class over its tolerance without a blocking check is listed with its feedback ids and next step. Critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Coverage is judged per thumbs-down; lessons, warnings and linked tests do not count as blocks. `~/.thumbgate/risk-tolerance.json` can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. `--strict` exits 2 while any class is over tolerance.
+- 55ad8e4: New warn-only check `warehouse-catalog-delete` in the db-write harness. It flags commands that wipe a whole data warehouse or lake catalog: `DROP DATABASE` / `DROP SCHEMA` (any case, including SQL sent through `aws athena`, `aws redshift-data`, `duckdb` or `psql`), `aws glue delete-*` and `batch-delete-*`, `aws redshift delete-cluster`, `aws redshift-serverless delete-namespace|workgroup`, `aws athena delete-work-group` and `bq rm`. Reads such as `SELECT`, `get-tables` and `describe-clusters` stay quiet. Warn only: the command still runs.
+- 00e8fd0: `thumbgate session-start` now tells the agent which mistake classes are over the declared risk tolerance with no blocking check, and to stop autonomous work in them until a check or an owned acceptance exists. Turn it off with `THUMBGATE_RISK_PAUSE=0`.
+
+### Patch Changes
+
+- 8dac599: A store route can now say `"ownerCorrections": true`. A `capture_feedback` call on that route marked `reviewOrigin: "human"` is then saved as the owner's own thumb, tagged `owner-relayed`, so corrections the owner relays through an agent count in their numbers. Only the owner's route file (`~/.thumbgate/store-routes.json` or `THUMBGATE_STORE_ROUTES`) can turn this on; without it an agent's claim is still recorded as automated.
+- f1ffef3: `thumbgate risk-register` counts corrections the owner relayed through an agent (tagged `owner-relayed` on an `ownerCorrections` route) like any other thumbs-down, and rates them by their mistake tag: provenance tags (`owner-relayed`, `claude-ai-project`, `igor-rules`) no longer form mistake classes of their own.
+- f34d780: Add `config/risk-taxonomy.json`: every built-in gate mapped to one of 10 named risks, each with a severity, harm model, KRI, KCI and an owner per severity, enforced by `tests/risk-taxonomy.test.js`.
+
 ## 1.68.0
 
 ### Minor Changes

@@ -57,8 +57,11 @@ function proFeature() {
   return `enforcement of every rule you learn (Free enforces ${cap})`;
 }
 
-function buildLine(gateId) {
-  return `ThumbGate just stopped ${stoppedPhrase(gateId)}. Pro adds ${proFeature()} - ${upsellUrl(gateId)}`;
+// A warning is shown too: since Dec 1 hard denies are catastrophic-only, so a deny-only line almost
+// never showed (11 eligible, 2 shown, 0 clicks in 7 days). The once-per-7-days budget is shared.
+function buildLine(gateId, kind = 'deny') {
+  const verb = kind === 'warn' ? 'flagged' : 'stopped';
+  return `ThumbGate just ${verb} ${stoppedPhrase(gateId)}. Pro adds ${proFeature()} - ${upsellUrl(gateId)}`;
 }
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
@@ -100,12 +103,12 @@ function defaultTrack(eventType, metadata, env) {
   try { require('./cli-telemetry').trackEventDetached(eventType, metadata); } catch { /* best-effort */ }
 }
 
-function shown(gate, shownCount, track, env) {
-  try { track('first_block_upsell_shown', { gateId: gate ? String(gate).slice(0, 120) : null, shownCount }, env); } catch { /* best-effort */ }
-  return { show: true, line: buildLine(gate) };
+function shown(gate, shownCount, track, env, kind) {
+  try { track('first_block_upsell_shown', { gateId: gate ? String(gate).slice(0, 120) : null, shownCount, kind }, env); } catch { /* best-effort */ }
+  return { show: true, line: buildLine(gate, kind) };
 }
 
-function maybeUpsell({ gate, env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
+function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
   try {
     if (env.THUMBGATE_NO_UPSELL === '1') return { show: false, reason: 'opt-out' };
     if (CI_VARS.some((name) => env[name])) return { show: false, reason: 'ci' };
@@ -127,7 +130,7 @@ function maybeUpsell({ gate, env = process.env, now = Date.now(), stateDir, exem
       } catch (err) {
         return { show: false, reason: err && err.code === 'EEXIST' ? 'claimed-elsewhere' : 'state-unwritable' };
       }
-      return shown(gate, 1, track, env);
+      return shown(gate, 1, track, env, kind);
     }
 
     if (state.corrupt) {
@@ -151,7 +154,7 @@ function maybeUpsell({ gate, env = process.env, now = Date.now(), stateDir, exem
     } catch {
       return { show: false, reason: 'state-unwritable' };
     }
-    return shown(gate, next.shownCount, track, env);
+    return shown(gate, next.shownCount, track, env, kind);
   } catch {
     return { show: false, reason: 'error' };
   }
@@ -163,7 +166,7 @@ function gateIdFromReason(reason) {
 }
 
 /**
- * Add `systemMessage` to a hook response object when it is a real deny and the line is due.
+ * Add `systemMessage` to a hook response object when it is a real deny or a gate warning and the line is due.
  * Returns the same object (mutated) or an untouched one; never throws.
  * `gateOverride` names a block that carries no [GATE:id] prefix (a learned-lesson block).
  */
@@ -171,12 +174,14 @@ function attachUpsell(response, options = {}) {
   try {
     if (!response || typeof response !== 'object' || response.systemMessage) return response;
     const hook = response.hookSpecificOutput || {};
-    const reason = String(hook.permissionDecisionReason || response.reason || '');
-    if (hook.permissionDecision !== 'deny') return response;
+    const isDeny = hook.permissionDecision === 'deny';
+    const warning = !hook.permissionDecision && /^\[GATE:[^\]]+\] WARNING:/.test(String(hook.additionalContext || ''));
+    if (!isDeny && !warning) return response;
+    const reason = String(isDeny ? (hook.permissionDecisionReason || response.reason || '') : hook.additionalContext);
     if (/APPROVAL REQUIRED/.test(reason)) return response;
     const gate = options.gateOverride || gateIdFromReason(reason);
     if (!gate || gate === 'financial-control') return response;
-    const result = maybeUpsell({ ...options, gate });
+    const result = maybeUpsell({ ...options, gate, kind: isDeny ? 'deny' : 'warn' });
     if (result.show) response.systemMessage = result.line;
     return response;
   } catch {

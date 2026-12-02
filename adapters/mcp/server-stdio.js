@@ -280,7 +280,8 @@ const OPT_IN_TOOLS = { claude_memory: 'THUMBGATE_MEMORY_TOOL' };
 
 function optInEnabled(toolName, env = process.env) {
   const flag = OPT_IN_TOOLS[toolName];
-  return !flag || env[flag] === '1';
+  // '1' turns a tool on; THUMBGATE_MEMORY_TOOL=read turns claude_memory on read-only (view works, writes refused).
+  return !flag || env[flag] === '1' || (toolName === 'claude_memory' && env[flag] === 'read');
 }
 
 function getExposedTools(profileName = getActiveMcpProfile(), options = {}) {
@@ -348,7 +349,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.68.0' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.70.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1388,7 +1389,7 @@ async function callToolInner(name, args) {
       const { createMemoryTool } = require('../claude-agent-sdk/memory-tool');
       const projectDir = require('../../scripts/feedback-paths').resolveProjectDir();
       const root = process.env.THUMBGATE_MEMORY_DIR || path.join(projectDir, '.thumbgate', 'memories');
-      const result = createMemoryTool({ root, cwd: projectDir, surface: 'mcp' }).execute(args);
+      const result = createMemoryTool({ root, cwd: projectDir, surface: 'mcp', readOnly: process.env.THUMBGATE_MEMORY_TOOL === 'read' }).execute(args);
       return { content: [{ type: 'text', text: result.content }], isError: Boolean(result.isError) };
     }
     case 'proof_scorecard': {

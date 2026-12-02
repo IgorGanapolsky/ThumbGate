@@ -84,9 +84,8 @@ test('catastrophic gates are hard floors in the engine, as the pricing table say
 
 test('social proof counts people who ran the CLI, never downloads or stars', () => {
   // Igor's third review (1 Dec 2026): 9.6k weekly downloads were mostly our own releases and CI; about 41 real users.
-  const line = (index.match(/<p class="hero-note" id="adoption-line">([\s\S]*?)<\/p>/) || [])[1] || '';
-  assert.match(line, /41 CLI installs reported in, and 30 of them reached a real gated tool call/);
-  assert.match(line, /href="\/blog\/downloads-are-not-users"/);
+  // 2026-12-02: the homepage no longer quotes install counts (41 installs read as "nobody uses it"); the blog keeps them.
+  assert.doesNotMatch(index, /id="adoption-line"|41 CLI installs/);
   const blog = fs.readFileSync(path.join(ROOT, 'public', 'blog', 'downloads-are-not-users.html'), 'utf8');
   assert.match(blog, /41 CLI installs/);
   assert.match(blog, /30<\/strong> of those 41 hit a real gated tool call/);

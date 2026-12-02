@@ -92,15 +92,13 @@ describe('/checkout/pro bot guard', () => {
     assert.equal(res.status, 200);
     const body = await res.text();
     assert.match(body, /Start ThumbGate Pro/);
-    assert.match(body, /Not sure yet\? Send the workflow first/);
-    assert.match(body, /href="\/#workflow-sprint-intake"/);
+    // One Pay button and a plain refund line: no upsells, survey or internal funnel wording.
     assert.match(body, /checkout_interstitial_cta_clicked/);
-    assert.match(body, /aria-label="Checkout feedback"/);
-    assert.match(body, /data-reason="price_unclear"/);
-    assert.match(body, /data-reason="need_more_proof"/);
-    assert.match(body, /data-reason="need_team_plan"/);
-    assert.match(body, /reason_not_buying/);
     assert.match(body, /checkout_interstitial_abandoned/);
+    assert.doesNotMatch(body, /Send the workflow first|workflow-sprint-intake/);
+    assert.doesNotMatch(body, /data-reason=|reason_not_buying|Checkout feedback/);
+    assert.doesNotMatch(body, /playbook-999|bundle-49|attributable buyer intent|tell a person from a crawler/);
+    assert.match(body, /we refund your first payment within 7 days/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
     assert.doesNotMatch(body, /Pay \$1 first rule/);
     assert.doesNotMatch(body, /Pay \$19 quick read/);
@@ -132,7 +130,7 @@ describe('/checkout/pro bot guard', () => {
     assert.doesNotMatch(body, /name="cta_id" value="pricing_pro"/);
     assert.doesNotMatch(body, /name="billing_cycle" value="annual"/);
     assert.doesNotMatch(body, /name="landing_path" value="\/pricing"/);
-    assert.match(body, /href="\/#workflow-sprint-intake"/);
+    assert.doesNotMatch(body, /href="\/#workflow-sprint-intake"/);
     assert.doesNotMatch(body, /checkout_interstitial_first_failure_rule_checkout/);
     assert.doesNotMatch(body, /checkout_interstitial_quick_read_checkout/);
     assert.doesNotMatch(body, /checkout_interstitial_workflow_teardown_checkout/);
@@ -167,7 +165,7 @@ describe('/checkout/pro bot guard', () => {
       assert.equal(res.status, 200);
       const body = await res.text();
       assert.match(body, /Pay \$19\/mo with Stripe/);
-      assert.match(body, /Not sure yet\? Send the workflow first/);
+      assert.doesNotMatch(body, /Not sure yet\? Send the workflow first/);
       assert.doesNotMatch(body, /https:\/\/buy\.stripe\.com\/28E00j3Uge1E2dzgWL3sI2J/);
       assert.doesNotMatch(body, /https:\/\/buy\.stripe\.com\/6oU00j8aw2iWdWh9uj3sI2K/);
       assert.doesNotMatch(body, /href=""/);
@@ -263,11 +261,9 @@ describe('/checkout/pro bot guard', () => {
       },
     });
     const body = await res.text();
-    assert.match(body, /<form action="\/checkout\/pro" method="POST"/);
-    assert.match(body, /name="confirm" value="1"/);
-    assert.match(body, /name="customer_email"[^>]*required/);
+    assert.match(body, /<form action="\/go\/pro-direct" method="POST"/);
+    assert.doesNotMatch(body, /name="customer_email"[^>]*required/);
     assert.doesNotMatch(body, /<form action="https:\/\/buy\.stripe\.com\//);
-    assert.match(body, /attributable buyer intent/);
   });
 
   it('returns HTML interstitial for link-preview bots (Slackbot, LinkedInBot, Twitterbot)', async () => {
@@ -340,7 +336,7 @@ describe('/checkout/pro bot guard', () => {
         },
       });
       assert.equal(res.status, 200);
-      assert.match(await res.text(), /name="customer_email"[^>]*required/);
+      assert.match(await res.text(), /data-i="pro_checkout_direct_stripe"/);
       assert.equal(
         readFunnelEvents().filter((entry) => entry.eventType === 'checkout_interstitial_bypass_redirect').length,
         0,
@@ -370,9 +366,7 @@ describe('/checkout/pro bot guard', () => {
       });
       assert.equal(res.status, 200);
       const body = await res.text();
-      assert.match(body, /aria-label="Checkout feedback"/);
-      assert.match(body, /data-reason="price_unclear"/);
-      assert.match(body, /reason_not_buying/);
+      assert.match(body, /pro_checkout_direct_stripe/);
 
       const events = readFunnelEvents();
       const event = events.find((entry) =>
@@ -471,7 +465,7 @@ describe('/checkout/pro bot guard', () => {
     });
     assert.equal(res.status, 200, `expected intent form, got ${res.status}`);
     const body = await res.text();
-    assert.match(body, /name="customer_email"[^>]*required/);
+    assert.match(body, /data-i="pro_checkout_direct_stripe"/);
   });
 
   it('does not let confirm=1 without email create a checkout session', async () => {
@@ -485,7 +479,7 @@ describe('/checkout/pro bot guard', () => {
     });
     assert.equal(res.status, 200);
     const body = await res.text();
-    assert.match(body, /name="customer_email"[^>]*required/);
+    assert.match(body, /data-i="pro_checkout_direct_stripe"/);
 
     const events = readFunnelEvents();
     assert.ok(

@@ -195,12 +195,32 @@ function severityOf(key, classDowns, policy) {
   let best = 'moderate';
   for (const d of classDowns) {
     const found = commandFor(d);
-    const command = found ? headCommand(found.command) : '';
-    if (!command) continue;
-    if (policy.severity.critical.patterns.some((p) => p.regex.test(command))) return 'critical';
-    if (policy.severity.high.patterns.some((p) => p.regex.test(command))) best = 'high';
+    const level = found ? commandSeverity(found.command, policy) : 'moderate';
+    if (level === 'critical') return 'critical';
+    if (level === 'high') best = 'high';
   }
   return best;
+}
+
+/** Severity of one command (or a command key) from the declared patterns, judged on its head command. */
+function commandSeverity(text, policy) {
+  const command = headCommand(String(text || ''));
+  if (!command || !policy || !policy.severity) return 'moderate';
+  if (policy.severity.critical.patterns.some((p) => p.regex.test(command))) return 'critical';
+  if (policy.severity.high.patterns.some((p) => p.regex.test(command))) return 'high';
+  return 'moderate';
+}
+
+/** The unexpired acceptance for a class key, or null. More than MAX_ACCEPT_DAYS ahead is ignored with a warning. */
+function activeAcceptance(classKey, policy, now = Date.now(), warnings = []) {
+  return ((policy && policy.accepted) || []).find((a) => {
+    if (a.class !== classKey || Date.parse(a.expires) <= now) return false;
+    if (Date.parse(a.expires) - now > MAX_ACCEPT_DAYS * DAY) {
+      warnings.push(`risk acceptance for ${classKey} ignored: it expires more than ${MAX_ACCEPT_DAYS} days ahead (${a.expires.slice(0, 10)})`);
+      return false;
+    }
+    return true;
+  }) || null;
 }
 
 /** Enabled lesson checks (lesson-checks.json, status 'enabled') and linked tests (lesson-tests.jsonl) from every store. */
@@ -282,14 +302,7 @@ function buildRegister({ downs = [], gates = [], checks = [], tested = new Set()
     const covered = covers.filter(Boolean).length;
     const uncovered = count - covered;
     const threshold = pol.tolerance[severity];
-    const acceptance = (pol.accepted || []).find((a) => {
-      if (a.class !== key || Date.parse(a.expires) <= now) return false;
-      if (Date.parse(a.expires) - now > MAX_ACCEPT_DAYS * DAY) {
-        warnings.push(`risk acceptance for ${key} ignored: it expires more than ${MAX_ACCEPT_DAYS} days ahead (${a.expires.slice(0, 10)})`);
-        return false;
-      }
-      return true;
-    }) || null;
+    const acceptance = activeAcceptance(key, pol, now, warnings);
     let status;
     if (uncovered === 0) status = 'controlled';
     else if (acceptance) status = 'accepted';
@@ -448,5 +461,5 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = {
   DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, PROVENANCE_TAGS, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
-  checkApplies, buildRegister, formatRegister, parseDays, main, pauseNotice, sessionPauseLines,
+  checkApplies, buildRegister, formatRegister, parseDays, main, pauseNotice, sessionPauseLines, commandSeverity, activeAcceptance,
 };

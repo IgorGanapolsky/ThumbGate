@@ -1456,7 +1456,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     if (!key) {
       return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. No command or file was recorded with it, so no block can match it yet.' };
     }
-    ltc.runLessonToCheck({ stores: [feedbackDir], calls: [], audit: [] });
+    ltc.runLessonToCheck({ stores: [feedbackDir], calls: [], audit: [], release: false });
     const checks = ltc.loadChecks(feedbackDir).checks.filter((c) => c.key === key);
     const repeats = Math.max(1, ...checks.map((c) => Number(c.repeats) || 0));
     const shown = key.startsWith('tool:') ? key.slice(5) : `\`${key} …\``;
@@ -1474,13 +1474,17 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const live = checks.find((c) => c.status === 'enabled' && !c.coveredBy);
     if (live) {
       if (!enforced(live.id)) return capped(live.id);
-      return { blocking: true, repeats, gateId: live.id, key, note: `${shown} has been thumbed down ${times}, so ThumbGate now blocks it (gate ${live.id}).` };
+      const why = live.promotedBy === 'severity' ? ' and it is a critical mistake (config/risk-tolerance.json)' : '';
+      return { blocking: true, repeats, gateId: live.id, key, note: `${shown} has been thumbed down ${times}${why}, so ThumbGate now blocks it (gate ${live.id}).` };
     }
     const demoted = checks.find((c) => c.demotedAt);
     if (demoted) {
       return { blocking: false, repeats, key, note: `Advice only: the block on ${shown} was demoted (${demoted.reason}).` };
     }
-    return { blocking: false, repeats, key, note: `Advice only for now: ${shown} has ${repeats} of ${ltc.REPEAT_BLOCK_MIN} thumbs-downs; at ${ltc.REPEAT_BLOCK_MIN} it becomes a block.` };
+    // lesson-to-check stores each check's block threshold (critical keys block sooner); the next one above the count applies.
+    const ahead = checks.map((c) => Number(c.threshold)).filter((n) => Number.isFinite(n) && n > repeats);
+    const at = ahead.length ? Math.min(...ahead) : ltc.REPEAT_BLOCK_MIN;
+    return { blocking: false, repeats, key, note: `Advice only for now: ${shown} has ${repeats} of ${at} thumbs-downs; at ${at} it becomes a block.` };
   } catch {
     return null;
   }

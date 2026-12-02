@@ -687,7 +687,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Turn Claude Code corrections into checks before the next command\.<\/h1>/i);
+  assert.match(hero, /<h1>Thumbs-down a bad command once\. Claude Code will not run it again\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
@@ -1063,7 +1063,7 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>npx thumbgate init --agent claude --ref home<\/code>/g) || []).length, 1);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /npx thumbgate gate-check<\/code>/);
