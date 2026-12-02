@@ -5324,13 +5324,20 @@ switch (COMMAND) {
     try {
       coexistence = require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).coexistenceReport(CWD);
     } catch { /* coexistence is advisory; doctor still reports the rest */ }
+    let autoMode = null;
+    try {
+      autoMode = require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).autoModeReport(CWD);
+    } catch { /* auto-mode fit is advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
+      }
+      if (autoMode) {
+        process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.

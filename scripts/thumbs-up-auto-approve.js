@@ -54,6 +54,21 @@ const EXACT_ONLY_GIT = /^(?:checkout|restore|reset|rebase|switch|stash|rm|worktr
 const READ_ONLY_GIT_FORMS = /^git\s+stash\s+(?:list|show)$/i;
 const NEVER_AUTO_TOOLS = /^(?:Write|NotebookEdit)$/i;
 
+// Auto mode: Claude Code sets aside allow rules "broad enough to grant arbitrary code
+// execution (e.g. python:*)" so those calls still reach its classifier
+// (https://claude.com/resources/articles/auto-mode-default-in-claude-code). A ThumbGate
+// allow skips that classifier, so in auto mode a 👍 never covers an interpreter or a
+// one-off package runner: the call goes to the classifier instead of being approved here.
+const ARBITRARY_CODE_PROGRAMS = /^(?:node|nodejs|python\d*(?:\.\d+)?|pypy\d*|ruby|perl|php|bash|sh|zsh|fish|dash|ksh|deno|bun|bunx|tsx|ts-node|pwsh|powershell|lua|Rscript|osascript|npx|pnpx|uvx|pipx)$/i;
+const ARBITRARY_CODE_SUBCOMMANDS = /^(?:npm\s+(?:exec|x)|pnpm\s+(?:dlx|exec)|yarn\s+(?:dlx|exec)|uv\s+run)$/i;
+
+function isArbitraryCodeRunner(command) {
+  const tokens = tokenize(command);
+  if (!tokens.length) return false;
+  if (ARBITRARY_CODE_PROGRAMS.test(tokens[0])) return true;
+  return ARBITRARY_CODE_SUBCOMMANDS.test(tokens.slice(0, 2).join(' '));
+}
+
 function isTrue(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
 }
@@ -272,6 +287,8 @@ function applyAutoApprove(output, input = {}, options = {}) {
     if (isDeniedOutput(parsed)) return output;
     const toolName = input.tool_name || input.toolName;
     const toolInput = input.tool_input || input.toolInput || {};
+    if (input.permission_mode === 'auto' && /^(?:Bash|Shell|run_shell_command|exec_command)$/i.test(String(toolName || ''))
+      && isArbitraryCodeRunner(toolInput.command || toolInput.cmd)) return output;
     const approval = approvalFor(toolName, toolInput, { cwd: input.cwd, ...options });
     if (!approval) return output;
     const times = approval.thumbsUp === 1 ? 'once' : `${approval.thumbsUp} times`;
@@ -326,7 +343,7 @@ function runCli(args = [], options = {}) {
     log(`ThumbGate auto-approve is ${sub.toUpperCase()} (${file}).`);
     if (sub === 'on') {
       log('A tool call you give 👍 is approved automatically next time. Hard blocks still win, and a 👎 on the same pattern revokes it.');
-      log('In Claude Code auto mode, an auto-approved call also skips the auto-mode classifier. git commands that can discard work (checkout, restore, reset, stash, rebase...) only match the exact command you gave 👍.');
+      log('In Claude Code auto mode, an auto-approved call also skips the auto-mode classifier. git commands that can discard work (checkout, restore, reset, stash, rebase...) only match the exact command you gave 👍, and interpreters and package runners (python, node, npx...) are left to the classifier.');
     }
     return 0;
   }
@@ -351,6 +368,7 @@ module.exports = {
   applyAutoApprove,
   approvalFor,
   commandKey,
+  isArbitraryCodeRunner,
   isNeverAutoCommand,
   keyForCall,
   learnedPatterns,
