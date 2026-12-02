@@ -918,7 +918,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span>ThumbGate · MIT License · v1.73.1</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.73.1</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -1226,9 +1226,13 @@ $ ... "terraform destroy" | thumbgate gate-check
 // Latest release, read live from npm through /v1/version/latest (never the site build's own version).
 (function () {
   var badge = document.querySelector('[data-release-badge]');
-  if (!badge || !window.fetch) return;
+  if (!badge || !window.fetch) return; // the footer swap below also needs the badge's fetch
   fetch('/v1/version/latest', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d || !/^\d+\.\d+\.\d+$/.test(d.version || '')) return;
+    // The footer is stamped with the repo version at build time, which can be ahead of npm for ~10 min
+    // after a release (or longer if a publish fails), so it shows the published version too.
+    var footer = document.querySelector('[data-footer-version]');
+    if (footer) footer.textContent = 'ThumbGate · MIT License · v' + d.version;
     badge.firstChild.nodeValue = 'Latest release ';
     badge.querySelector('[data-release-version]').textContent = 'v' + d.version;
     var when = d.publishedAt ? new Date(d.publishedAt) : null;
