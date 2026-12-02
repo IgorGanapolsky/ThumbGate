@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.69.0
+
+### Minor Changes
+
+- db4c288: Claude Code auto mode fit. Anthropic made auto mode the default for new sessions on Pro, Max, Ultra and Team plans, and in auto mode it sets aside allow rules broad enough to run arbitrary code (like `Bash(python:*)`) so those calls still reach its classifier. ThumbGate now does the same: with 👍 auto-approve on, a learned approval for an interpreter or one-off package runner (python, node, bash, npx, uvx, `npm exec`, `uv run`...) is left to the auto-mode classifier instead of skipping it. Other modes keep the approval. `thumbgate doctor` gains a "Claude Code auto mode" section (also in `--json` as `autoMode`): whether your mode is pinned or auto mode is turned off, broad allow rules that auto mode sets aside, and whether ThumbGate's auto-approve can skip the classifier.
+- 9e371f5: Capturing feedback now runs the same Goldfish check as `thumbgate lesson-goldfish` on the new lesson. When a fresh session could not use it as written (it points at the chat, is too thin, or its fix just repeats the mistake), the capture result says so while the writing session still has the context to fix it: a `goldfish` field in the result, its own text block in the MCP `capture_feedback` reply, and a line in `thumbgate capture` output. Warn only: the lesson is saved either way.
+- 5e5a13d: New `thumbgate risk-register` (alias `tolerance`): a risk tolerance declared in advance, after SaferAI's Frontier Risk Management Tracker. Your thumbs-downs from the last 30 days are grouped into mistake classes (same command or same specific tag), rated by declared severity (`config/risk-tolerance.json`), and every class over its tolerance without a blocking check is listed with its feedback ids and next step. Critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Coverage is judged per thumbs-down; lessons, warnings and linked tests do not count as blocks. `~/.thumbgate/risk-tolerance.json` can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. `--strict` exits 2 while any class is over tolerance.
+
+### Patch Changes
+
+- 8dac599: A store route can now say `"ownerCorrections": true`. A `capture_feedback` call on that route marked `reviewOrigin: "human"` is then saved as the owner's own thumb, tagged `owner-relayed`, so corrections the owner relays through an agent count in their numbers. Only the owner's route file (`~/.thumbgate/store-routes.json` or `THUMBGATE_STORE_ROUTES`) can turn this on; without it an agent's claim is still recorded as automated.
+- f1ffef3: `thumbgate risk-register` counts corrections the owner relayed through an agent (tagged `owner-relayed` on an `ownerCorrections` route) like any other thumbs-down, and rates them by their mistake tag: provenance tags (`owner-relayed`, `claude-ai-project`, `igor-rules`) no longer form mistake classes of their own.
+
 ## 1.68.0
 
 ### Minor Changes
