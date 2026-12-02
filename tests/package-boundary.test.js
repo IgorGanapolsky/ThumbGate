@@ -1019,8 +1019,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.89 -> 11.90 MB (2026-12-02): severity-aware blocking (#5613), upsell on warn (#5617) and the 1.70.0 changelog; both PRs landed without this bump. Measured 11,896,712.
   // 11.90 -> 11.92 MB (2026-12-02): lesson-goldfish-model.js, opt-in fresh-model Goldfish (~8 KB).
   // 11.92 -> 11.95 MB (2026-12-02, #5618): recovery-pairs.js (`thumbgate recovery`, export-dpo --include-recovery). Measured 11,931,511.
-  manifest.unpackedSize <= 11_950_000,
-  `npm package should stay <= 11.95 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.95 -> 11.96 MB (2026-12-02, #5608): lesson dose experiment in prompt-lessons.js + lesson-effect.js (arXiv 2611.40122). Measured 11,952,541.
+  manifest.unpackedSize <= 11_960_000,
+  `npm package should stay <= 11.96 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
