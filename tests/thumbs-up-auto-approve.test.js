@@ -225,3 +225,18 @@ test('in auto mode the reason says the classifier is skipped too', () => {
   const out = auto.applyAutoApprove(allowed, { ...bash('npm test'), permission_mode: 'auto' }, opts);
   assert.match(JSON.parse(out).hookSpecificOutput.permissionDecisionReason, /auto-mode classifier/);
 });
+
+test('auto mode: a 👍 on an interpreter or package runner is left to the classifier', () => {
+  const cmds = ['python scripts/build.py', 'node scripts/x.js', 'npx some-pkg', 'bash deploy.sh', 'uv run task', 'npm exec foo'];
+  const opts = setup(cmds.map((c) => up('Bash', c)), { enabled: true });
+  for (const cmd of cmds) {
+    assert.equal(auto.isArbitraryCodeRunner(cmd), true, cmd);
+    // Auto mode: no ThumbGate allow, so Claude Code's classifier still reviews the call.
+    assert.equal(auto.applyAutoApprove(allowed, { ...bash(cmd), permission_mode: 'auto' }, opts), allowed, cmd);
+    // Other modes keep the learned approval.
+    assert.equal(decision(auto.applyAutoApprove(allowed, { ...bash(cmd), permission_mode: 'default' }, opts)), 'allow', cmd);
+  }
+  for (const cmd of ['npm test', 'git status', 'npm run build', 'ls -la']) {
+    assert.equal(auto.isArbitraryCodeRunner(cmd), false, cmd);
+  }
+});
