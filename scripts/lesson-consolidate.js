@@ -89,14 +89,18 @@ function findDuplicateGroups(lessons, { threshold = SIMILARITY } = {}) {
 }
 
 /** What --apply would change: [{ id, reason }]. */
-function buildPlan(lessons, { cwd = process.cwd() } = {}) {
+function buildPlan(lessons, { cwd = process.cwd(), effect = null } = {}) {
   const plan = new Map();
   const groups = findDuplicateGroups(lessons);
   for (const g of groups) for (const d of g.duplicates) plan.set(String(d.id), `duplicate_of:${g.keep.id}`);
   const { findDriftedLessons } = require('./lesson-drift');
   const { drifted } = findDriftedLessons(lessons, { cwd });
   for (const d of drifted) if (d.id && !plan.has(d.id)) plan.set(d.id, `drifted_files_gone:${d.missing.slice(0, 3).join(',')}`);
-  return { groups, drifted, changes: [...plan].map(([id, reason]) => ({ id, reason })) };
+  // Shown again and again, and the same mistake came back after most showings: it is not changing behavior.
+  const active = new Set(lessons.filter(isActive).map((l) => String(l.id)));
+  const ineffective = ((effect && effect.ineffective) || []).filter((s) => active.has(String(s.lessonId)));
+  for (const s of ineffective) if (!plan.has(String(s.lessonId))) plan.set(String(s.lessonId), `ineffective:${s.repeats}/${s.shown}`);
+  return { groups, drifted, ineffective, changes: [...plan].map(([id, reason]) => ({ id, reason })) };
 }
 
 /** Mark the planned lessons demoted in one memory-log.jsonl, after a backup. Returns { file, backup, demoted }. */
@@ -123,13 +127,33 @@ function applyPlan(file, changes, { now = new Date(), match = () => true } = {})
   return { file, backup, demoted };
 }
 
+// Injections and the person's thumbs-downs from this store, for lessonEffect.ineffectiveLessons.
+function readEffect(dir, projectKey) {
+  try {
+    const effect = require('./lesson-effect');
+    const injections = effect.readInjections([dir]);
+    if (!injections.length) return null;
+    const rows = require('./project-catalog').readProjectRows(dir, 'feedback-log.jsonl', { projectKey });
+    const downs = [];
+    for (const row of rows) {
+      const signal = String((row && (row.signal || row.feedback)) || '').toLowerCase();
+      if (!['negative', 'down', 'thumbs_down'].includes(signal)) continue;
+      const at = Date.parse(row.timestamp || row.createdAt || '');
+      if (!Number.isFinite(at)) continue;
+      downs.push({ at, tags: row.tags, text: require('./statusline-human-counts').downText(row) });
+    }
+    return effect.ineffectiveLessons(injections, downs);
+  } catch { return null; }
+}
+
 function run({ cwd = process.cwd(), apply = false, json = false, env = process.env } = {}) {
   const { resolveFeedbackDir } = require('./feedback-paths');
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
   const lessons = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', { projectKey });
-  const plan = buildPlan(lessons, { cwd });
+  const effect = readEffect(dir, projectKey);
+  const plan = buildPlan(lessons, { cwd, effect });
   let applied = null;
   if (apply && plan.changes.length) {
     // Lessons can live in the root store or a nested project store: apply to every store the plan read from, and
@@ -152,11 +176,17 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
     duplicateGroups: plan.groups.length,
     duplicates: plan.groups.reduce((n, g) => n + g.duplicates.length, 0),
     drifted: plan.drifted.length,
+    ineffective: plan.ineffective.length,
+    repeatMissesPer100: effect ? effect.before.per100 : null,
+    repeatMissesPer100WithoutIneffective: effect ? effect.withoutIneffective.per100 : null,
     changes: plan.changes,
     applied,
   };
   if (json) return JSON.stringify(report, null, 2);
-  const lines = [`Lesson consolidation: ${report.checked} active lessons, ${report.duplicates} duplicates in ${report.duplicateGroups} groups, ${report.drifted} about files that are gone.`];
+  const lines = [`Lesson consolidation: ${report.checked} active lessons, ${report.duplicates} duplicates in ${report.duplicateGroups} groups, ${report.drifted} about files that are gone, ${report.ineffective} shown 3+ times with the same mistake back after at least half.`];
+  if (effect && effect.before.per100 != null && report.ineffective) {
+    lines.push(`  Repeat mistakes per 100 lessons shown: ${effect.before.per100} now, ${effect.withoutIneffective.per100} over the rest (a projection; measure again after a week).`);
+  }
   for (const g of plan.groups.slice(0, 10)) {
     lines.push(`  keep ${String(g.keep.id).slice(0, 12)}  ${lessonText(g.keep).slice(0, 80)}  (+${g.duplicates.length} same)`);
   }

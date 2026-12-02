@@ -103,3 +103,41 @@ test('apply reaches a nested project store, and never a same-id row of another p
   assert.equal(nestedRows.filter((r) => r.demoted).length, 1);
   assert.doesNotMatch(fs.readFileSync(path.join(feedbackDir, 'memory-log.jsonl'), 'utf8'), /"demoted":true/);
 });
+
+test('cli: a lesson shown 3+ times with the same mistake back each time is demoted as ineffective', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-eff-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-eff-fb-'));
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const lessons = [
+    { id: 'useless', signal: 'negative', content: 'Never force-push to main.', timestamp: '2026-11-01T00:00:00Z', projectKey },
+    { id: 'works', signal: 'negative', content: 'Run the migration dry-run first.', timestamp: '2026-11-01T00:00:00Z', projectKey },
+  ];
+  const day = 24 * 60 * 60 * 1000;
+  const injections = [];
+  const downs = [];
+  for (let i = 0; i < 4; i += 1) {
+    const t = Date.UTC(2026, 10, 2) + i * day;
+    injections.push({ injectedAt: new Date(t).toISOString(), lessonId: 'useless', tags: ['force-push'] });
+    injections.push({ injectedAt: new Date(t).toISOString(), lessonId: 'works', tags: ['migration-dry-run'] });
+    downs.push({ signal: 'negative', timestamp: new Date(t + 60000).toISOString(), tags: ['force-push'], projectKey });
+  }
+  const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  const file = path.join(feedbackDir, 'memory-log.jsonl');
+  fs.writeFileSync(file, jsonl(lessons));
+  fs.writeFileSync(path.join(feedbackDir, 'lesson-injections.jsonl'), jsonl(injections));
+  fs.writeFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), jsonl(downs));
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const report = spawnSync(process.execPath, [cli, 'lesson-consolidate', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(report.status, 0, report.stderr);
+  const parsed = JSON.parse(report.stdout.slice(report.stdout.indexOf('{')));
+  assert.equal(parsed.ineffective, 1);
+  assert.equal(parsed.repeatMissesPer100, 50);
+  assert.equal(parsed.repeatMissesPer100WithoutIneffective, 0);
+  assert.deepEqual(parsed.changes, [{ id: 'useless', reason: 'ineffective:4/4' }]);
+  const applied = spawnSync(process.execPath, [cli, 'lesson-consolidate', '--apply'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.match(applied.stdout, /Repeat mistakes per 100 lessons shown: 50 now, 0 over the rest/);
+  const after = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(after.filter((r) => r.demoted).map((r) => [r.id, r.demoteReason]), [['useless', 'ineffective:4/4']]);
+});
