@@ -999,9 +999,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured 11,766,346.
   // 11.77 MB (2026-12-02): plus the opt-in claude_memory MCP tool (~3 KB, no new files). Measured 11,769,270.
   // 11.77 -> 11.78 MB (2026-12-02): session-folder project name, bare thumbs-down keeps the rated reply, excluded-folder status line.
-  // 11.78 -> 11.79 MB (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (~10 KB). Measured 11,785,448.
-  manifest.unpackedSize <= 11_790_000,
-  `npm package should stay <= 11.79 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.78 -> 11.79 MB (2026-12-02): memory tool README section and copy-paste example, init --memory-tool, adoption ping. Measured 11,781,757.
+  // 11.79 -> 11.80 MB (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (~10 KB).
+  manifest.unpackedSize <= 11_800_000,
+  `npm package should stay <= 11.80 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
