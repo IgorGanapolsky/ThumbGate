@@ -6582,7 +6582,7 @@ function buildBehavioralContext(toolName, toolInput) {
 function buildRecentCorrectiveActionsContext(options = {}) {
   const maxAgeMs = typeof options.maxAgeMs === 'number' ? options.maxAgeMs : 24 * 60 * 60 * 1000;
   const limit = typeof options.limit === 'number' ? options.limit : 3;
-  const { fitsAction } = require('./action-lesson-filter');
+  const { fitsAction, exampleLine, actionContextOf } = require('./action-lesson-filter');
 
   let resolveFeedbackDir;
   try {
@@ -6637,7 +6637,8 @@ function buildRecentCorrectiveActionsContext(options = {}) {
     const content = String(m.content || '');
     const avoidMatch = content.match(/How to avoid:\s*([^\n]+)/i);
     const advice = avoidMatch ? avoidMatch[1].trim().slice(0, 220) : null;
-    return advice ? `  • ${title}\n    → ${advice}` : `  • ${title}`;
+    const example = exampleLine(m, actionContextOf(options.toolName, options.toolInput));
+    return (advice ? `  • ${title}\n    → ${advice}` : `  • ${title}`) + example;
   });
   const approved = recent.filter((m) => m.category === 'learning').map((m) => {
     const title = String(m.title || '').replace(/^(SUCCESS|LEARNING):\s*/, '').slice(0, 140);
@@ -6752,7 +6753,7 @@ function formatNegativeLessonContext(lessons, options = {}) {
   const formatted = negative.map((l) => {
     const { advice } = shown.get(l);
     const title = shown.get(l).title.slice(0, 140);
-    const body = advice ? `  • ${title}\n    → ${advice}` : `  • ${title}`;
+    const body = (advice ? `  • ${title}\n    → ${advice}` : `  • ${title}`) + require('./action-lesson-filter').exampleLine(l, options.actionContext);
     const notes = [l.graph?.lineageNote, l.graph?.conflictNote].filter(Boolean);
     return body + notes.map(note => `\n    ↳ ${String(note).slice(0, 220)}`).join('');
   });

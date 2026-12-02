@@ -68,4 +68,36 @@ function capLessonBlocks(blocks, max = MAX_LESSONS_PER_CALL) {
   });
 }
 
-module.exports = { MAX_LESSONS_PER_CALL, actionContextOf, fitsAction, countLessons, capLessonBlocks };
+// One concrete example per lesson (after Hochlehnert, Wiedemer et al., "Video models are in-context learners",
+// arXiv 2611.40122, Google DeepMind, Nov 2026). Their 0-shot prompts stated the rule in full text and the model
+// still failed; a single example cut the error in 31 of 32 prompt formats, and an example of the output alone
+// helped nearly as much as an input-output pair. Lessons shown before a tool call were the 0-shot case: a rule
+// sentence, never the action that earned the thumbs-down. When the lesson recorded that action (lastAction,
+// captured bounded and secret-redacted), this adds it as one indented line under the lesson, next to the fix.
+
+const MAX_EXAMPLE_CHARS = 100;
+
+function lessonAction(lesson) {
+  const action = lesson && lesson.lastAction && typeof lesson.lastAction === 'object' ? lesson.lastAction : null;
+  if (!action) return '';
+  const raw = [action.command, action.input, action.file].find((v) => typeof v === 'string' && v.trim());
+  return raw ? raw.replace(/\s+/g, ' ').trim() : '';
+}
+
+/**
+ * The indented example line for a mistake lesson, or '' when it recorded no action. Same privacy rule as the
+ * lesson text (lesson-hook-relevance.presentableLesson): an email, phone number or street address that is not
+ * already in the current call is never shown.
+ */
+function exampleLine(lesson, actionContext) {
+  let text = lessonAction(lesson);
+  if (!text) return '';
+  const { presentableLesson } = require('./lesson-hook-relevance');
+  if (!presentableLesson({ title: text, advice: '' }, actionContext)) return '';
+  if (text.length > MAX_EXAMPLE_CHARS) text = `${text.slice(0, MAX_EXAMPLE_CHARS - 1)}…`;
+  return `\n    ✗ thumbed down: \`${text.replace(/`/g, "'")}\``;
+}
+
+module.exports = {
+  MAX_LESSONS_PER_CALL, actionContextOf, fitsAction, countLessons, capLessonBlocks, MAX_EXAMPLE_CHARS, lessonAction, exampleLine,
+};
