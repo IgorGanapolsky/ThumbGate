@@ -12,7 +12,7 @@
 //     it ("your last message", "as I said"), or records that nobody knows what was wrong.
 //   - readiness (mistakes only): is there something to do next time, and is it more than the mistake restated?
 //   - concrete: does it name anything a check could match (a file, command, URL, tool, PR number, identifier)? A lesson
-//     with nothing concrete can only ever be advice; it can't become a backtested check (thumbgate lesson-to-check, which
+//     with nothing concrete can only ever be advice; it can't become a backtested check (scripts/lesson-to-check.js, which
 //     is the adversarial step: a check blocks only after its backtest passes).
 //
 // Report-only. It never edits, demotes or deletes a lesson; rewrite or retire the flagged ones yourself.
