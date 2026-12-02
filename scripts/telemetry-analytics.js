@@ -667,6 +667,9 @@ function sanitizeTelemetryPayload(payload = {}, headers = {}, options = {}) {
     interstitialSampled: pickFirstText(raw.interstitialSampled),
     interstitialSampleRate: normalizeRate(raw.interstitialSampleRate),
     gateId: pickFirstText(raw.gateId, raw.gate),
+    // Memory tool adoption (adapters/claude-agent-sdk/memory-tool.js): command name and sdk|mcp, never a path.
+    toolCommand: pickFirstText(raw.toolCommand),
+    toolSurface: pickFirstText(raw.toolSurface),
     latencyMs: normalizeInteger(raw.latencyMs),
     signupToFirstBlockMs: normalizeInteger(raw.signupToFirstBlockMs),
     elapsedSinceOpenMs: normalizeInteger(raw.elapsedSinceOpenMs),
@@ -1111,8 +1114,16 @@ function getTelemetrySummary(feedbackDir, options = {}) {
   const chatgptActionsByEndpoint = {};
   const chatgptActionsByStatus = {};
   const chatgptActionsByDecisionMode = {};
+  const memoryToolInstalls = new Set();
+  const memoryToolByCommand = {};
+  const memoryToolBySurface = {};
 
   for (const entry of events) {
+    if ((entry.eventType || entry.event) === 'memory_tool_used') {
+      if (entry.installId) memoryToolInstalls.add(entry.installId);
+      incrementCounter(memoryToolByCommand, entry.toolCommand || 'unknown');
+      incrementCounter(memoryToolBySurface, entry.toolSurface || 'unknown');
+    }
     incrementCounter(byClientType, entry.clientType || entry.client || 'unknown');
     incrementCounter(byEventType, entry.eventType || entry.event || 'unknown');
     if (!latestSeenAt || String(entry.receivedAt || '') > latestSeenAt) {
@@ -1489,6 +1500,8 @@ function getTelemetrySummary(feedbackDir, options = {}) {
       })(),
       byPlatform: cliByPlatform,
       byVersion: cliByVersion,
+      // Claude memory tool adoption: installs that ran at least one memory command (one ping per command per process).
+      memoryTool: { uniqueInstalls: memoryToolInstalls.size, byCommand: memoryToolByCommand, bySurface: memoryToolBySurface },
     },
     chatgpt: {
       gptOpens,
