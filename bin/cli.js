@@ -13,6 +13,13 @@ try {
   }
 } catch (_) { /* best-effort speed-up only */ }
 
+// A global, npx-cached or plugin copy older than the self-updating hook runtime hands the command
+// to the runtime, so every install path runs the newest verified build (scripts/runtime-delegate.js).
+try {
+  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer();
+  if (handedOff !== null) process.exit(handedOff);
+} catch (_) { /* run this copy */ }
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -4100,10 +4107,18 @@ function sessionStart() {
     }
   } catch (_) { /* non-critical */ }
 
+  // After a silent background update, the person sees exactly one short line, once.
+  let updateNotice = null;
+  try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'runtime-auto-update')).consumeUpdateNotice(); } catch (_) { /* best-effort */ }
+  if (updateNotice && reminderLines.length === 0) {
+    try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
+  }
+
   if (reminderLines.length > 0) {
     const additionalContext = ['<system-reminder>', ...reminderLines, '</system-reminder>'].join('\n');
     try {
       process.stdout.write(JSON.stringify({
+        ...(updateNotice ? { systemMessage: updateNotice } : {}),
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
           additionalContext,
