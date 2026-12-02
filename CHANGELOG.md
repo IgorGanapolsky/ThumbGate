@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.64.1
+
+### Patch Changes
+
+- 658f1b2: A+ evidence scorecard: a production, provider, security or commercial pass that cites no receipt (URL, SHA, run id or file path), or only a sentence, is now capped. It does not count as passed, its area cannot score above the 6/10 (D) floor, and the cap reason prints in the output. Landing checks now match the one-install-path homepage.
+- 963fe49: Pricing page footer links the operator framework again; five test files that failed on clean main now match current product facts (#5555).
+- 6c5184f: Free installs no longer stop recording thumbs after 10 in total. Free still records 2 thumbs a day and keeps 3 learned rules active; Pro keeps every learned rule active, with recall, lesson search and exports. Capture receipts now warn against the daily cap ("1 free thumb left today"), and every page, the README and the plugin listing drop the total cap.
+- 3cca025: Faster hooks outside a git repository. A gate-check from a folder with no `.git` above it used to start git five times, and on macOS also `ioreg`, on every tool call (about 110 ms on the owner's Mac). Now it starts none: those lookups would fail anyway, so they are skipped unless `GIT_DIR` or `GIT_WORK_TREE` is set. The Mac hardware UUID used for local project identity is read from `ioreg` once and then from `~/.thumbgate/cache/platform-uuid`.
+- dc13fed: The scorecard and the status line now count thumbs from one shared list (`collectAllProjectsThumbs` in `scripts/statusline-human-counts.js`), so the scorecard no longer counts thumbs-ups that history distillation made up, and the "one counter" bar compares a count with itself.
+- 75cdb11: Secret guard: a file read through a command substitution (`cat $(echo test/fixture.mjs)`) is scanned again. The tokenizer left the path as `fixture.mjs)`, so the file was never opened and a likely-secret match was allowed; it is now denied like any other non-local read.
+- 90be729: Rewrite the Claude Code PreToolUse hook and "stop repeated mistakes" guides against the 1.64.0 facts, add a local AI agent guardrails guide, and stop generated guides from showing internal SEO notes to readers. Unblock examples now include the required `--reason`.
+- 68b08e3: Pages written for a news hook, an unrelated product or a buyer ThumbGate does not sell to now send `X-Robots-Tag: noindex, follow` and leave `/sitemap.xml`. They stay online for anyone with the link. The list, with a reason for each group, is `config/seo-index-policy.json`.
+- 735f3c5: New `npx thumbgate uninstall` (and `--dry-run`): removes ThumbGate's hooks, status line and MCP server entry from Claude Code and Cursor settings (user and project), keeps every other hook and setting, and lists `.thumbgate/` so you can delete your lessons yourself. An agent cannot run it: the self-protection gate now denies `thumbgate uninstall` from inside an agent, like `npm uninstall thumbgate`; a dry run is allowed.
+- 90e3d9e: New `npx thumbgate upgrade`: shows how many thumbs this machine has recorded against the free caps, that 3 learned rules stay active, what Pro adds, and the two steps to get it (buy, then `npx thumbgate activate <key>`). A licensed install is told it already has Pro. Cap messages now point to it. The capture receipt no longer says "limit reached" when one thumb is still left, and the upgrade message no longer lists the local dashboard as a Pro feature (it is free).
+
 ## 1.64.0
 
 ### Minor Changes
