@@ -1635,6 +1635,8 @@ function gitToplevel(cwd) {
     .map((v) => v || '').join('\0');
   const stamp = nearestGitMarker(cwd);
   if (!stamp) return gitToplevelUncached(cwd);
+  // Not inside any repository (real path, bare repos and GIT_DIR/GIT_WORK_TREE checked): git would fail, so skip the spawn.
+  if (stamp.startsWith('none:') && require('./project-identity').outsideAnyRepo(cwd)) return null;
   const hit = gitToplevelCache.get(key);
   if (hit && hit.stamp === stamp) return hit.root;
   const root = gitToplevelUncached(cwd);
