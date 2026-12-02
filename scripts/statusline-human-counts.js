@@ -30,8 +30,13 @@ const CORROBORATION_MS = 90 * 1000;
 // What the person said went wrong. The rated request and reply are left out: a lesson is injected because it shares
 // words with the request, and the reply answers that request, so either would make every thumbs-down on a turn that
 // had a lesson look like a repeat (round 2 review, M3). A bare thumbs-down with no words can only match by tag.
+const BARE_THUMB_REPLY_RE = /^The reply to ".*" was thumbed down: /s;
+
 function downText(row) {
-  const said = [row.whatWentWrong, row.whatToChange].filter((t) => typeof t === 'string' && t);
+  // A bare thumb's whatWentWrong is the rated reply copied in for display, not the person's words: shared topic
+  // words in it do not show the same mistake happened again (Codex review, #5584).
+  const said = [row.whatWentWrong, row.whatToChange]
+    .filter((t) => typeof t === 'string' && t && !BARE_THUMB_REPLY_RE.test(t));
   if (!said.length && typeof row.context === 'string' && !/^Thumbs-(?:down|up) on the reply to "/.test(row.context)) said.push(row.context);
   return said.join(' ');
 }
@@ -279,7 +284,8 @@ function excludedSessionFolder(options = {}) {
   const env = options.env || process.env;
   try {
     const registry = require('./feedback-store-registry');
-    const dir = options.cwd || env.CLAUDE_PROJECT_DIR || env.PWD || process.cwd();
+    // The same project the counts below read (THUMBGATE_PROJECT_DIR from statusline.sh first), so the two agree.
+    const dir = resolveProjectDir({ cwd: options.cwd || process.cwd(), env, projectDir: options.projectDir });
     return registry.isExcludedStore(dir, env) ? dir : null;
   } catch { return null; }
 }
@@ -393,4 +399,4 @@ function applyHumanCounts(stats = {}, options = {}) {
   return out;
 }
 
-module.exports = { computeHumanCounts, computeAllProjectsCounts, collectAllProjectsThumbs, collectHumanRows, applyHumanCounts, NOT_COUNTED_FILE };
+module.exports = { computeHumanCounts, downText, computeAllProjectsCounts, collectAllProjectsThumbs, collectHumanRows, applyHumanCounts, NOT_COUNTED_FILE };

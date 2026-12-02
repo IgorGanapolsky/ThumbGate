@@ -107,3 +107,22 @@ test('6: an excluded folder says "excluded folder", not "no human feedback"', (t
   fs.mkdirSync(elsewhere);
   assert.notEqual(computeHumanCounts({ cwd: elsewhere, env: { ...process.env, CLAUDE_PROJECT_DIR: elsewhere, PWD: elsewhere } }).excludedFolder, true);
 });
+
+test('6b: the excluded check follows THUMBGATE_PROJECT_DIR like the counts do', (t) => {
+  const { home } = isolate(t);
+  const excluded = path.join(home, 'workspace', 'projects', 'client-app');
+  const elsewhere = path.join(home, 'other');
+  fs.mkdirSync(excluded, { recursive: true });
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.mkdirSync(path.join(home, '.thumbgate'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'excluded-stores.txt'), '~/workspace/projects\n');
+  const { computeHumanCounts } = require('../scripts/statusline-human-counts');
+  const counts = computeHumanCounts({ env: { ...process.env, THUMBGATE_PROJECT_DIR: excluded, CLAUDE_PROJECT_DIR: '', PWD: elsewhere } });
+  assert.equal(counts.excludedFolder, true);
+});
+
+test('4b: the rated reply copied into a bare thumb is not evidence of a repeated mistake', () => {
+  const { downText } = require('../scripts/statusline-human-counts');
+  assert.equal(downText({ whatWentWrong: 'The reply to "roll back the migration" was thumbed down: database migration rollback steps', context: 'Thumbs-down on the reply to "roll back the migration": database migration rollback steps' }), '');
+  assert.equal(downText({ whatWentWrong: 'dropped the database without asking' }), 'dropped the database without asking');
+});
