@@ -40,11 +40,22 @@ function pathExists(p, cwd) {
 }
 
 /** Lessons whose referenced project files are all gone. Lessons with no checkable path are left alone. */
-function findDriftedLessons(lessons, { cwd = process.cwd() } = {}) {
+function findDriftedLessons(lessons, { cwd = process.cwd(), home = require('node:os').homedir() } = {}) {
+  const { staleHomePath } = require('./context-budget');
   const drifted = [];
   let checked = 0;
   for (const lesson of lessons || []) {
     if (!lesson || lesson.pruned || lesson.demoted) continue;
+    // #5624: a lesson that sends agents into a folder under home that is gone (a retired checkout) is drifted, even
+    // though that folder is outside this project.
+    const text = [lesson.title, lesson.content, lesson.whatToChange, lesson.howToAvoid, lesson.whatWentWrong, lesson.whatWorked]
+      .filter((t) => typeof t === 'string').join('\n');
+    const goneFolder = staleHomePath(text, { home });
+    if (goneFolder) {
+      checked += 1;
+      drifted.push({ id: String(lesson.id || ''), title: String(lesson.title || lesson.content || '').slice(0, 120), missing: [goneFolder] });
+      continue;
+    }
     const results = referencedPaths(lesson).map((p) => ({ path: p, exists: pathExists(p, cwd) })).filter((r) => r.exists !== null);
     if (results.length === 0) continue;
     checked += 1;
