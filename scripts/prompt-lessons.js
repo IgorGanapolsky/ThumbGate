@@ -132,10 +132,14 @@ function formatPromptReminder(lessons) {
     if (text.length > MAX_LESSON_CHARS) text = `${text.slice(0, MAX_LESSON_CHARS - 1).trim()}…`;
     const seen = Math.max(1, Number(lesson.occurrences) || 1);
     const count = seen > 1 ? `; ${up ? 'worked' : 'came up'} ${seen} times` : '';
-    return `${index + 1}. ${up ? 'Keep doing' : 'Avoid'} [scope: ${lessonScope(lesson)}${count}] ${text}`;
+    // A thumbs-down lesson usually shows its fix (whatToChange / howToAvoid), which is advice to follow, not a thing
+    // to avoid; only the bare mistake text gets "Avoid".
+    const corrective = !up && Boolean(String(lesson.whatToChange || lesson.howToAvoid || '').trim());
+    const label = up ? 'Keep doing' : (corrective ? 'Do instead' : 'Avoid');
+    return `${index + 1}. ${label} [scope: ${lessonScope(lesson)}${count}] ${text}`;
   });
   if (lines.length === 0) return '';
-  return ['<system-reminder>', 'ThumbGate lessons that match this task, from earlier thumbs-up (keep doing) and thumbs-down (avoid). Read before the first tool call:', ...lines, '</system-reminder>'].join('\n');
+  return ['<system-reminder>', 'ThumbGate lessons that match this task, from earlier thumbs-up (keep doing) and thumbs-down (do instead / avoid). Read before the first tool call:', ...lines, '</system-reminder>'].join('\n');
 }
 
 function holdoutRate(env = process.env) {

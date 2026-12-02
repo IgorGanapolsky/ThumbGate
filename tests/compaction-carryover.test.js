@@ -41,6 +41,12 @@ test('lists this session’s lessons newest first, once each, skipping other ses
   assert.doesNotMatch(lines.join('\n'), /system-reminder/);
 });
 
+test('held-out rows (never shown) are not carried over', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-carry-'));
+  writeInjections(dir, [{ sessionId: 's', lessonId: 'l1', heldOut: true }, { sessionId: 's', lessonId: 'l2' }]);
+  assert.deepEqual(carry.sessionLessonIds(dir, 's'), ['l2']);
+});
+
 test('respects the limit', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-carry-'));
   writeInjections(dir, [{ sessionId: 's', lessonId: 'l1' }, { sessionId: 's', lessonId: 'l2' }]);

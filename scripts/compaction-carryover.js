@@ -44,7 +44,8 @@ function sessionLessonIds(feedbackDir, sessionId) {
   for (const line of lines) {
     let row;
     try { row = JSON.parse(line); } catch { continue; }
-    if (row && row.sessionId === sessionId && row.lessonId && !ids.includes(row.lessonId)) ids.push(row.lessonId);
+    // A held-out row was logged for the lesson-worth experiment but never shown; carrying it would leak into the control arm.
+    if (row && row.sessionId === sessionId && row.lessonId && row.heldOut !== true && !ids.includes(row.lessonId)) ids.push(row.lessonId);
   }
   return ids;
 }
