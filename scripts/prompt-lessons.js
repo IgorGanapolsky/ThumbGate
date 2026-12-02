@@ -11,6 +11,12 @@ const crypto = require('node:crypto');
 const MAX_PROMPT_LESSONS = 3;
 const MAX_LESSON_CHARS = 220;
 const INJECTION_LOG = 'lesson-injections.jsonl';
+// Opt-in holdout (after Gao & Bi, "What Is a Theory Worth to an LLM Solver?", arXiv 2611.34751, Meta, Nov 2026):
+// the paper only trusts a theory's value when it is measured against a no-theory arm on the same problems. Here,
+// THUMBGATE_LESSON_HOLDOUT=0.1 holds back the matched lessons on about 1 prompt in 10, logs them with
+// heldOut: true, and prints nothing, so `lesson-effect` can compare how often the same mistake came back with and
+// without the lesson. Off by default. Capped at 0.5. Only the prompt reminder is held back: gates still enforce.
+const MAX_HOLDOUT = 0.5;
 const STOP_WORDS = new Set([
   'about', 'after', 'again', 'also', 'always', 'because', 'before', 'being', 'could', 'does', 'doing', 'done', 'each',
   'from', 'have', 'here', 'into', 'just', 'like', 'make', 'more', 'need', 'only', 'other', 'over', 'please', 'should',
@@ -128,7 +134,24 @@ function formatPromptReminder(lessons) {
   return ['<system-reminder>', 'ThumbGate lessons that match this task (read before the first tool call):', ...lines, '</system-reminder>'].join('\n');
 }
 
-function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surface = 'prompt', now = new Date() } = {}) {
+function holdoutRate(env = process.env) {
+  const rate = Number.parseFloat(env.THUMBGATE_LESSON_HOLDOUT || '');
+  if (!Number.isFinite(rate) || rate <= 0) return 0;
+  return Math.min(rate, MAX_HOLDOUT);
+}
+
+// One arm per session: a lesson shown earlier in a session stays in its context, so a later prompt in the same
+// session cannot be a clean no-lesson case. Without a session id the prompt decides, so a retried hook still
+// lands in the same arm.
+function isHeldOut({ sessionId = '', prompt = '' } = {}, rate = holdoutRate()) {
+  if (!(rate > 0)) return false;
+  const key = String(sessionId || '') ? `session:${sessionId}` : `prompt:${prompt}`;
+  const digest = crypto.createHash('sha256').update(`holdout:${key}`).digest();
+  return digest.readUInt32BE(0) / 0x100000000 < rate;
+}
+
+// arm: 'shown' or 'held' when the row is part of a holdout experiment (only those rows are compared), else none.
+function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surface = 'prompt', now = new Date(), heldOut = false, arm = '' } = {}) {
   if (!lessons.length) return [];
   fs.mkdirSync(feedbackDir, { recursive: true });
   const promptHash = crypto.createHash('sha256').update(String(prompt)).digest('hex').slice(0, 16);
@@ -142,6 +165,8 @@ function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surf
     // A few of the lesson's own words, so a later thumbs-down about the same thing counts as a repeat even when
     // neither carries a specific tag (lesson-effect.js).
     terms: (() => { try { return promptTerms(lessonText(lesson)).slice(0, 16); } catch { return []; } })(),
+    ...(heldOut ? { heldOut: true } : {}),
+    ...(arm ? { holdoutArm: arm } : {}),
   }));
   fs.appendFileSync(path.join(feedbackDir, INJECTION_LOG), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
   return rows;
@@ -171,8 +196,10 @@ function run({ prompt, sessionId, cwd }) {
   const rows = require('./project-catalog').readProjectRows(feedbackDir, 'memory-log.jsonl', { projectKey });
   const chosen = selectPromptLessons(rows, prompt);
   if (chosen.length === 0) return '';
-  logInjections(feedbackDir, chosen, { sessionId, prompt });
-  return formatPromptReminder(chosen);
+  const rate = holdoutRate();
+  const heldOut = isHeldOut({ sessionId, prompt }, rate);
+  logInjections(feedbackDir, chosen, { sessionId, prompt, heldOut, arm: rate > 0 ? (heldOut ? 'held' : 'shown') : '' });
+  return heldOut ? '' : formatPromptReminder(chosen);
 }
 
 if (require.main === module) {
@@ -184,4 +211,4 @@ if (require.main === module) {
   } catch { /* a lesson lookup never blocks a prompt */ }
 }
 
-module.exports = { MAX_PROMPT_LESSONS, INJECTION_LOG, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
+module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, INJECTION_LOG, holdoutRate, isHeldOut, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
