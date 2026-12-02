@@ -167,9 +167,37 @@ function parseCommitFlags(flags) {
   return opts;
 }
 
-function git(args, dir) {
-  const res = spawnSync('git', args, { cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: 10000 });
-  if (res.error || res.signal) return { ok: false, incomplete: true, out: '' }; // too large, timed out, killed
+// A clean commit from a worktree under macOS /private/tmp was refused as "scan incomplete" (#5622, 2 Dec 2026). What
+// could make that so, and is handled here:
+//  - git started in a folder the hook could not enter (a symlinked or since-moved path): spawn fails with ENOENT,
+//    EACCES or ENOTDIR before git runs. That says nothing about the commit's size, so retry once from the folder's
+//    real path with `git -C`, and if git still cannot start there, do not call it incomplete: the commit itself runs
+//    in that folder and would fail the same way.
+//  - the first scan of a fresh worktree waits on git's file-system monitor daemon or rebuilds the untracked cache,
+//    and ran past the old 10 s limit. The scan now turns both off for its own read-only calls and allows 30 s.
+// Only a real limit (time out, output over 16 MB, killed) still counts as incomplete, and the reason now names it.
+const GIT_TIMEOUT_MS = 30000;
+const SCAN_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false'];
+const CANNOT_START = new Set(['ENOENT', 'EACCES', 'ENOTDIR', 'EPERM']);
+
+function realDir(dir) {
+  try { return fs.realpathSync(dir); } catch { return null; }
+}
+
+function git(args, dir, { spawn = spawnSync } = {}) {
+  const run = (cwd, extra = []) => spawn('git', [...SCAN_CONFIG, ...extra, ...args], { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: GIT_TIMEOUT_MS });
+  let res = run(dir);
+  if (res.error && CANNOT_START.has(res.error.code)) {
+    const real = dir && realDir(dir);
+    if (real) res = run(process.cwd(), ['-C', real]);
+    if (res.error && CANNOT_START.has(res.error.code)) return { ok: false, incomplete: false, out: '' };
+  }
+  if (res.error || res.signal) {
+    const cause = res.error && res.error.code === 'ENOBUFS' ? 'over 16 MB of changes'
+      : res.error && res.error.code === 'ETIMEDOUT' ? `git took over ${GIT_TIMEOUT_MS / 1000} s`
+        : `git stopped (${(res.error && res.error.code) || res.signal})`;
+    return { ok: false, incomplete: true, cause, out: '' };
+  }
   if (res.status !== 0) return { ok: false, incomplete: false, out: '' }; // not a repo, bad pathspec: never block
   return { ok: true, incomplete: false, out: res.stdout || '' };
 }
@@ -243,18 +271,18 @@ function stagedByCommandLines(dir, args) {
   }
   if (wholeTree) {
     const tracked = git(['diff', baseTree(dir), ...DIFF_FLAGS], dir);
-    if (tracked.incomplete) incomplete = true;
+    if (tracked.incomplete) incomplete = tracked.cause;
     lines.push(...addedLines(tracked.out));
     const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir);
-    if (untracked.incomplete) incomplete = true;
+    if (untracked.incomplete) incomplete = untracked.cause;
     const names = untracked.out.split('\0').filter(Boolean);
-    if (names.length > MAX_UNTRACKED_FILES) incomplete = true;
+    if (names.length > MAX_UNTRACKED_FILES) incomplete = `over ${MAX_UNTRACKED_FILES} untracked files`;
     for (const n of names.slice(0, MAX_UNTRACKED_FILES)) files.add(path.resolve(dir, n));
   }
   for (const abs of files) {
     try {
       const st = fs.statSync(abs);
-      if (st.size > MAX_BUFFER) { incomplete = true; continue; }
+      if (st.size > MAX_BUFFER) { incomplete = `${path.basename(abs)} is over 16 MB`; continue; }
       const rel = path.relative(dir, abs);
       for (const text of fs.readFileSync(abs, 'utf8').split('\n')) lines.push({ file: rel, text });
     } catch { /* unreadable: git add would fail on it too */ }
@@ -308,12 +336,12 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
     const lines = [];
     for (const args of diffs) {
       const res = git(args, dir);
-      if (res.incomplete) incomplete = true;
+      if (res.incomplete) incomplete = res.cause;
       lines.push(...addedLines(res.out)); // git diff names files from the repository root
     }
     if (staged.length) {
       const extra = stagedByCommandLines(dir, staged);
-      if (extra.incomplete) incomplete = true;
+      if (extra.incomplete) incomplete = extra.incomplete;
       // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
       // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
       for (const line of extra.lines) {
@@ -335,10 +363,10 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   }
   if (incomplete) {
     findings.push({ id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null,
-      reason: 'the commit is too large or slow to scan for secrets; commit it in smaller parts' });
+      reason: `the commit could not be fully scanned for secrets (${incomplete}); commit it in smaller parts` });
   }
   if (!findings.length) return null;
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };
 }
 
-module.exports = { scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
+module.exports = { git, scanStagedForCommit, matchLines, commitInvocations, diffArgsFor, parseCommitFlags, addedLines, tokenize };
