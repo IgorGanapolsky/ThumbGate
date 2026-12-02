@@ -11,6 +11,11 @@
   New `thumbgate lesson-drift [--json]`: lists lessons that only name project files which no longer exist, so they can be retired or rewritten (report-only).
 - 9f96a62: Add `thumbgate rule-audit`: one long-context pass over every learned rule (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only, dry run by default (`--send` to call the model), secret- and PII-redacted before send, and findings naming rule ids that are not in the input are dropped. Uses SubQ Savant when `SUBQ_API_KEY` is set, or any OpenAI-compatible endpoint via `THUMBGATE_AUDIT_BASE_URL`, `THUMBGATE_AUDIT_API_KEY` and `THUMBGATE_AUDIT_MODEL`.
 
+### Patch Changes
+
+- 05b42f7: `thumbgate effect` and the dashboard now show lesson lift against a control: how often the same mistake came back with a lesson on it versus with only unrelated lessons or no lesson, with a 95% bootstrap interval, and "not enough data yet" below 10 thumbs-downs per side (idea from arXiv 2611.34751). Capture-path tags (`auto-capture-fallback`, `rest-fallback`) no longer count as a mistake class, which had inflated "repeat misses per 100".
+- 13ef8a7: Ship `scripts/long-context-rule-audit.js`, `scripts/compaction-carryover.js` and `scripts/lesson-drift.js` in the npm package; `bin/cli.js` requires them, and they were missing from `package.json` files.
+
 ## 1.64.2
 
 ### Patch Changes
