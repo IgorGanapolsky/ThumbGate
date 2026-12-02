@@ -573,8 +573,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     //   missing from files until now, so bin/cli.js could not load them from npm. Measured 780.
     // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js (`thumbgate lesson-consolidate`) and scripts/session-search.js (`thumbgate sessions`).
     // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
-    manifest.fileCount <= 783,
-    `npm package should stay <= 783 files, got ${manifest.fileCount}`
+    // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js (`thumbgate lesson-goldfish`, report-only Goldfish check of lessons).
+    manifest.fileCount <= 784,
+    `npm package should stay <= 784 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -998,8 +999,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured 11,766,346.
   // 11.77 MB (2026-12-02): plus the opt-in claude_memory MCP tool (~3 KB, no new files). Measured 11,769,270.
   // 11.77 -> 11.78 MB (2026-12-02): session-folder project name, bare thumbs-down keeps the rated reply, excluded-folder status line.
-  manifest.unpackedSize <= 11_780_000,
-  `npm package should stay <= 11.78 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.78 -> 11.79 MB (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (~10 KB). Measured 11,785,448.
+  manifest.unpackedSize <= 11_790_000,
+  `npm package should stay <= 11.79 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
