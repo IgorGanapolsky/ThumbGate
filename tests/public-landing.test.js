@@ -1081,3 +1081,9 @@ test('the hero shows the latest npm release, read live from /v1/version/latest',
   assert.match(landingPage, /fetch\('\/v1\/version\/latest'/);
   assert.doesNotMatch(hero, /data-release-version>v\d/, 'no hard-coded version that can go stale');
 });
+
+test('homepage footer swaps the build version for the live npm version', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  assert.match(html, /<span data-footer-version>ThumbGate · MIT License · v\d+\.\d+\.\d+<\/span>/);
+  assert.match(html, /querySelector\('\[data-footer-version\]'\)/);
+});
