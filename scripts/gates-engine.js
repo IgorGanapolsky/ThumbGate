@@ -5427,9 +5427,12 @@ function buildSecretRemediation(toolName = '', toolInput = {}, findings = []) {
 
 function buildSecretGuardResult(scanResult, context = {}) {
   const remediation = buildSecretRemediation(context.toolName, context.toolInput || {}, scanResult.findings || []);
+  const findings = scanResult.findings || [];
+  // An unfinished commit scan alone found no secret: do not say it did (#5622).
+  const onlyUnfinished = findings.length > 0 && findings.every((f) => f && f.id === 'staged_scan_incomplete');
   const summary = buildSafeSummary(
-    scanResult.findings,
-    'Blocked because the action appears to expose secret material'
+    findings,
+    onlyUnfinished ? 'Blocked because the commit could not be checked for secrets' : 'Blocked because the action appears to expose secret material'
   );
   return {
     decision: 'deny',

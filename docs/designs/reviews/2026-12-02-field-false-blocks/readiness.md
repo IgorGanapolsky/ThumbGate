@@ -2,11 +2,23 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-02-field-false-blocks.md
-doc_sha256: 15e12ff369b8835edd66c448a7aeadcbba174bc168a51ae855de9ab07226ab5e
-reviewer_run: subagent:a739b8696f9c2b0a9
-verdict: NO-GO
-blockers: 1
+doc_sha256: 9e7673709409d9af09e8a7678e0fe82ca39c1a2728fb92742a24a5cf7e691d10
+reviewer_run: subagent:a82cd391c3bd04b3a
+verdict: GO
+blockers: 0
 ---
+
+Round 2 (implementation readiness, fresh reviewer) on doc 9e767370. Round-1 Blocker B1 confirmed resolved in code and tested end to end through gate-check. Budget, git settings, cause text, advice, skip rule, kill pattern, test counts and changeset all matched the doc.
+
+## Majors and resolutions
+1. Comprehension record was stale: comprehension re-run on 9e767370 (GO).
+2. New refusal for `~user`/glob folders not in Risks and its retry advice useless: literal-path advice for "folder missing", listed in Risks.
+3. The shared-budget wiring in `scanStagedForCommit` had no test: a test now puts a slow fake `git` on PATH with a 1 s budget and asserts "budget used up" and a run near 1 s. Writing it found an unbudgeted git call (the allow-list root lookup, 5 s); it now goes through the budgeted `git()`.
+
+## Nits
+Full message quoted (and its prefix fixed); the cause names its folder; the resolved-path skip edge case in Risks; the environment-dependent timeout test now passes its own deadline; the budget regex accepts decimals.
+
+# Round 1
 
 Round 1 (implementation readiness, fresh reviewer) on doc 15e12ff3, with the code, both tests, the changeset and the secret-guard path in scripts/gates-engine.js. Pattern text, 20 s default, 50 s cap, fsmonitor and lock settings, cause format, advice by cause, the `[$~*?[{]` skip rule and the test counts all matched the doc. Every earlier Major was fixed and tested or listed in Risks.
 

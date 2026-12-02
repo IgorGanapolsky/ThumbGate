@@ -2,11 +2,26 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-02-field-false-blocks.md
-doc_sha256: 170dd427ce642324cb909e464db196a1af5960357a2cb71f9b19f0e0509beb26
-reviewer_run: subagent:a1d3d494e5923970a
+doc_sha256: 9e7673709409d9af09e8a7678e0fe82ca39c1a2728fb92742a24a5cf7e691d10
+reviewer_run: subagent:a9ead8017a9dfb039
 verdict: GO
 blockers: 0
 ---
+
+Round 2 (naive reader, fresh reviewer) on doc 9e767370: read the doc first, then checked it against staged-secret-gate.js, gates-engine.js, the kill pattern and the three test files. Every section could be paraphrased; no Blockers.
+
+## Majors and resolutions
+- M1 "every cause" not true in `stagedByCommandLines` (overwrote one variable): it now collects all causes; only `baseTree()` still drops one, listed in Risks.
+- M2 cause format did not cover budget, untracked and 16 MB causes: the doc now lists all four shapes.
+- M3 the agent still read "appears to expose secret material": the summary now says "the commit could not be checked for secrets" when the unfinished scan is the only finding; the doc quotes the whole message.
+- M4 new refusals for `~user`, glob and brace folders had no justification and wrong (retry) advice: "folder missing" now gets literal-path advice and no retry advice; Plan says why the refusal is on purpose; Risks lists it with the workaround.
+- M5 the budget covers git calls only: the doc says so and why file reads stay bounded (500 files, 16 MB each).
+- M6 the time-out numbers did not reconcile: corrected to up to 6 calls per commit; one call still stops at 10 s, so Cursor is no worse; the code comment and Risks agree.
+
+## Nits
+Review-process terms linked to the skill; `prove-blocks --warn` and warn mode explained; the gate's purpose stated where first named; the setting given in milliseconds with an example; the budget paragraph split; the diagnostic log named; the throw-lets-through behaviour stated; a nested `$(` example; the `$` lookahead explained; `test:feedback-reward` explained; why read-only git takes `index.lock` explained.
+
+# Round 1
 
 Comprehension review (persona agents/comprehension.md, REVIEW mode). Read the doc only, no code.
 

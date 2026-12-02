@@ -81,10 +81,10 @@ test('git that cannot start is still incomplete (a chained command may create th
 
 test('the scan turns off the file-system monitor and takes no optional locks', () => {
   const seen = fakeSpawn(() => ({ status: 0, stdout: '' }));
-  git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn });
+  git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn, now: () => 0, deadline: 20000 });
   assert.ok(seen.calls[0].args.includes('core.fsmonitor=false'));
   assert.equal(seen.calls[0].opts.env.GIT_OPTIONAL_LOCKS, '0');
-  assert.ok(seen.calls[0].opts.timeout <= 20000);
+  assert.equal(seen.calls[0].opts.timeout, 10000, 'one call still stops at 10 s (Cursor allows a hook 10 s)');
 });
 
 test('a real time out is still incomplete, names its cause, and does not advise splitting the commit', () => {
@@ -107,10 +107,13 @@ test('the scan shares one time budget: each call gets the time left, and a spent
   const spent = git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn, now: () => 17000, deadline: 17000 });
   assert.equal(seen.calls.length, 1, 'git is not started once the budget is spent');
   assert.equal(spent.incomplete, true);
-  assert.match(spent.cause, /scan time budget of \d+ s used up/);
+  assert.match(spent.cause, /scan time budget of [\d.]+ s used up/);
   assert.doesNotMatch(incompleteReason([spent.cause]), /smaller parts/);
   assert.match(incompleteReason(['over 500 untracked files']), /smaller parts/);
   assert.match(incompleteReason(['a.bin is over 16 MB', spent.cause]), /a\.bin is over 16 MB; scan time budget/, 'every cause is named');
+  const missing = incompleteReason(['git stopped: ENOENT, 1 ms, git diff, folder missing (/x/~a/repo)']);
+  assert.match(missing, /literal path/);
+  assert.doesNotMatch(missing, /retry it/, 'a retry cannot help a folder the shell has to expand');
 });
 
 test('the budget setting stays under the host hook time-out', () => {
@@ -130,4 +133,27 @@ test('a lone commit into a shell-expanded folder (~user, glob, braces) is not sk
     // A plain missing folder in a lone commit still fails by itself and is not refused.
     assert.equal(scanStagedForCommit('Bash', { command: `git -C ${w.root}/nope commit -m x` }, w.repo), null);
   } finally { w.done(); }
+});
+
+test('scanStagedForCommit shares the budget across its git calls (a slow git uses it up)', (t) => {
+  const w = world();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-slow-git-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nexec sleep 2\n');
+  fs.chmodSync(path.join(bin, 'git'), 0o755);
+  const saved = { PATH: process.env.PATH, MS: process.env.THUMBGATE_COMMIT_SCAN_MS };
+  process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  process.env.THUMBGATE_COMMIT_SCAN_MS = '1000';
+  try {
+    const started = Date.now();
+    const res = scanStagedForCommit('Bash', { command: 'git commit -a -m x' }, w.wt);
+    const reason = res.findings.find((f) => f.id === 'staged_scan_incomplete').reason;
+    // The first call (rev-parse in baseTree) times out and its cause is dropped (listed in the doc's Risks).
+    assert.match(reason, /scan time budget of 1 s used up/, 'later calls find the budget spent instead of getting their own');
+    assert.ok(Date.now() - started < 3000, 'the whole scan stays near the 1 s budget');
+  } finally {
+    process.env.PATH = saved.PATH;
+    if (saved.MS === undefined) delete process.env.THUMBGATE_COMMIT_SCAN_MS; else process.env.THUMBGATE_COMMIT_SCAN_MS = saved.MS;
+    w.done();
+  }
 });

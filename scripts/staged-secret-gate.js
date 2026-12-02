@@ -172,14 +172,15 @@ function parseCommitFlags(flags) {
 // the next refusal say exactly what happened:
 //  - the scan's own git calls turn off git's file-system monitor (a fresh worktree can wait on its daemon) and take
 //    no optional locks (GIT_OPTIONAL_LOCKS=0: a read never waits on, or writes, index.lock next to a parallel agent);
-//  - one time budget for the whole scan (20 s, THUMBGATE_COMMIT_SCAN_MS up to 50 s) instead of 10 s per call, so a
-//    slow first call has room and five slow calls cannot outlast the host's 60 s hook time-out (which would let the
-//    commit through); the cap keeps the setting under that time-out too;
+//  - one time budget for all git calls of the scan (20 s, THUMBGATE_COMMIT_SCAN_MS up to 50 s) on top of the 10 s per
+//    call, so up to six slow calls per commit (and several commits per command) cannot outlast the host's 60 s hook
+//    time-out (which would let the commit through); the cap keeps the setting under that time-out too;
 //  - every incomplete verdict names its cause: error code or signal, milliseconds, and whether the folder existed.
 // A scan that did not finish still refuses: git that could not start counts as not finished, as before.
 const SCAN_CONFIG = ['-c', 'core.fsmonitor=false'];
 const DEFAULT_SCAN_BUDGET_MS = 20000;
 const MAX_SCAN_BUDGET_MS = 50000; // under Claude Code's default 60 s hook time-out
+const PER_CALL_MS = 10000; // as before: one git call never runs past Cursor's 10 s hook time-out
 let scanDeadline = 0;
 
 function scanBudgetMs(env = process.env) {
@@ -192,7 +193,7 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
   if (remaining <= 0) return { ok: false, incomplete: true, cause: `scan time budget of ${scanBudgetMs() / 1000} s used up`, out: '' };
   const started = now();
   const res = spawn('git', [...SCAN_CONFIG, ...args], {
-    cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: remaining,
+    cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: Math.min(remaining, PER_CALL_MS),
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   });
   if (res.error || res.signal) {
@@ -201,7 +202,7 @@ function git(args, dir, { spawn = spawnSync, now = Date.now, deadline = scanDead
     let folder = 'folder exists';
     try { if (dir && !fs.existsSync(dir)) folder = 'folder missing'; } catch { /* unknown */ }
     const what = code === 'ENOBUFS' ? 'over 16 MB of changes' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
-    return { ok: false, incomplete: true, cause: `${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}`, out: '' };
+    return { ok: false, incomplete: true, cause: `${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}${dir ? ` (${dir})` : ''}`, out: '' };
   }
   if (res.status !== 0) return { ok: false, incomplete: false, out: '' }; // not a repo, bad pathspec: never block
   return { ok: true, incomplete: false, out: res.stdout || '' };
@@ -261,7 +262,7 @@ function addedLines(diffText) {
 // working tree (tracked changes plus untracked files).
 function stagedByCommandLines(dir, args) {
   const lines = [];
-  let incomplete = false;
+  const causes = [];
   const files = new Set();
   let wholeTree = false;
   let afterDashDash = false;
@@ -276,23 +277,23 @@ function stagedByCommandLines(dir, args) {
   }
   if (wholeTree) {
     const tracked = git(['diff', baseTree(dir), ...DIFF_FLAGS], dir);
-    if (tracked.incomplete) incomplete = tracked.cause;
+    if (tracked.incomplete) causes.push(tracked.cause);
     lines.push(...addedLines(tracked.out));
     const untracked = git(['ls-files', '--others', '--exclude-standard', '-z'], dir);
-    if (untracked.incomplete) incomplete = untracked.cause;
+    if (untracked.incomplete) causes.push(untracked.cause);
     const names = untracked.out.split('\0').filter(Boolean);
-    if (names.length > MAX_UNTRACKED_FILES) incomplete = `over ${MAX_UNTRACKED_FILES} untracked files`;
+    if (names.length > MAX_UNTRACKED_FILES) causes.push(`over ${MAX_UNTRACKED_FILES} untracked files`);
     for (const n of names.slice(0, MAX_UNTRACKED_FILES)) files.add(path.resolve(dir, n));
   }
   for (const abs of files) {
     try {
       const st = fs.statSync(abs);
-      if (st.size > MAX_BUFFER) { incomplete = `${path.basename(abs)} is over 16 MB`; continue; }
+      if (st.size > MAX_BUFFER) { causes.push(`${path.basename(abs)} is over 16 MB`); continue; }
       const rel = path.relative(dir, abs);
       for (const text of fs.readFileSync(abs, 'utf8').split('\n')) lines.push({ file: rel, text });
     } catch { /* unreadable: git add would fail on it too */ }
   }
-  return { lines, incomplete };
+  return { lines, causes };
 }
 
 function matchLines(lines) {
@@ -319,12 +320,15 @@ function matchLines(lines) {
 }
 
 // Returns a scan result in the shape the secret guard already handles, or null.
-// Every cause is named; size causes advise splitting the commit, time and start causes advise a retry.
+// Every cause is named. Advice by cause: a missing folder (not created yet, or written with ~user, a glob or braces
+// that only the shell expands) needs the literal path; size causes need a smaller commit; time causes, a retry.
 function incompleteReason(causes) {
   const all = [...new Set(causes)].join('; ');
-  return causes.every((c) => /16 MB|untracked files/.test(c))
-    ? `the commit could not be fully scanned for secrets (${all}); commit it in smaller parts`
-    : `the commit could not be fully scanned for secrets (${all}); retry it, and if it repeats, run \`git status\` in that folder to see why git is slow there`;
+  const advice = [];
+  if (causes.some((c) => /folder missing/.test(c))) advice.push('give the commit its folder as a literal path that exists now (`cd /full/path && git commit`), or create the folder in an earlier tool call');
+  if (causes.some((c) => /16 MB|untracked files/.test(c))) advice.push('commit it in smaller parts');
+  if (causes.some((c) => !/folder missing|16 MB|untracked files/.test(c))) advice.push('retry it, and if it repeats, run `git status` in that folder to see why git is slow there');
+  return `the commit could not be fully scanned for secrets (${all}); ${advice.join('; ')}`;
 }
 
 function scanStagedForCommit(toolName, toolInput, cwd) {
@@ -351,7 +355,9 @@ function scanInvocations(invocations, command) {
     const diffs = diffArgsFor(flags, dir);
     if (!diffs) continue;
     let root = null;
-    try { root = require('./secret-allow').repoRootFor(dir); } catch { /* no allow list */ }
+    // Same as secret-allow's repoRootFor, but inside the scan's time budget.
+    const top = git(['rev-parse', '--show-toplevel'], dir);
+    if (top.ok && top.out.trim()) root = top.out.trim();
     const lines = [];
     for (const args of diffs) {
       const res = git(args, dir);
@@ -360,7 +366,7 @@ function scanInvocations(invocations, command) {
     }
     if (staged.length) {
       const extra = stagedByCommandLines(dir, staged);
-      if (extra.incomplete) causes.push(extra.incomplete);
+      causes.push(...extra.causes);
       // Same-command `git add` reads files relative to the folder the command runs in; name them from the root
       // like git diff does, so an allow stored as src/k.js matches a file added as k.js from src/.
       for (const line of extra.lines) {
