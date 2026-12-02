@@ -5207,6 +5207,14 @@ switch (COMMAND) {
   case 'lesson-goldfish':
   case 'goldfish': {
     const goldfishArgs = parseArgs(process.argv.slice(3));
+    if (goldfishArgs['fresh-model']) {
+      // Opt-in: a zero-context model reads each lesson. Dry run unless --send; report only.
+      require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).runFreshModel({
+        cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
+        allProjects: Boolean(goldfishArgs['all-projects']), send: Boolean(goldfishArgs.send), args: goldfishArgs,
+      }).then((out) => console.log(out), (err) => { console.error(err && err.message ? err.message : err); process.exitCode = 1; });
+      break;
+    }
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).run({
       cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
       allProjects: Boolean(goldfishArgs['all-projects']),

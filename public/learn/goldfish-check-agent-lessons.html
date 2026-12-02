@@ -96,13 +96,14 @@
   <ol>
     <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
     <li>Check every lesson in this project: <code>npx thumbgate lesson-goldfish</code> (<code>--all</code> lists every flag, <code>--all-projects</code> checks every lesson on the machine, <code>--json</code> for scripts).</li>
+    <li>Want a real Goldfish? <code>npx thumbgate lesson-goldfish --fresh-model --send</code> has a fresh model with no context read each lesson cold (opt-in; uses the same provider setup as <code>thumbgate rule-audit</code>, redacts secrets first, and without <code>--send</code> only shows what it would send).</li>
     <li>Rewrite what it flags, or retire it with <code>npx thumbgate lesson-consolidate</code>.</li>
   </ol>
 
   <h2>What this does not do</h2>
   <ul>
     <li>It never edits, demotes or deletes a lesson. It prints what a fresh reader would trip on.</li>
-    <li>It is a text check, not a model reading your lessons. A lesson can pass and still be weak. It sends nothing anywhere.</li>
+    <li>By default it is a text check, not a model reading your lessons, and it sends nothing anywhere. A lesson can pass and still be weak; <code>--fresh-model</code> is the opt-in second opinion.</li>
     <li>It is not a gate. Gates are unchanged.</li>
   </ul>
 

@@ -861,6 +861,10 @@ const CLI_COMMANDS = [
     flags: [
       { name: 'all', type: 'boolean', description: 'List every flagged lesson, not only the first 20' },
       { name: 'all-projects', type: 'boolean', description: 'Check every lesson on this machine, not only this project' },
+      { name: 'fresh-model', type: 'boolean', description: 'Opt-in: a zero-context model reads each lesson (same provider setup as rule-audit); dry run unless --send' },
+      { name: 'send', type: 'boolean', description: 'With --fresh-model: send the redacted lessons to the provider' },
+      { name: 'batch-size', type: 'number', description: 'With --fresh-model: lessons per request (default 40)' },
+      { name: 'model', type: 'string', description: 'With --fresh-model: model id (default: SubQ Savant, or THUMBGATE_AUDIT_MODEL)' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },

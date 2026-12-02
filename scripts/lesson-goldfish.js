@@ -200,16 +200,26 @@ function format(report, { all = false, allProjects = false } = {}) {
   return lines.join('\n');
 }
 
-function run({ cwd = process.cwd(), json = false, all = false, allProjects = false, env = process.env } = {}) {
+function readLessons({ cwd = process.cwd(), allProjects = false, env = process.env } = {}) {
   const { resolveFeedbackDir } = require('./feedback-paths');
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
   // --all-projects reads every lesson in the store, including older lessons saved before they carried a project.
-  const rows = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', allProjects ? {} : { projectKey });
-  const report = auditLessons(rows);
+  return require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', allProjects ? {} : { projectKey });
+}
+
+function run({ cwd = process.cwd(), json = false, all = false, allProjects = false, env = process.env } = {}) {
+  const report = auditLessons(readLessons({ cwd, allProjects, env }));
   if (json) return JSON.stringify(report, null, 2);
   return format(report, { all, allProjects });
 }
 
-module.exports = { checkLesson, auditLessons, lessonText, format, run };
+/** --fresh-model: a zero-context model reads each lesson (scripts/lesson-goldfish-model.js). Dry run unless send. */
+async function runFreshModel({ cwd = process.cwd(), json = false, all = false, allProjects = false, send = false, args = {}, env = process.env, fetchImpl } = {}) {
+  const model = require('./lesson-goldfish-model');
+  const result = await model.runFreshModel({ rows: readLessons({ cwd, allProjects, env }), send, env, args, ...(fetchImpl ? { fetchImpl } : {}) });
+  return json ? JSON.stringify(result, null, 2) : model.formatFreshModel(result, { all });
+}
+
+module.exports = { checkLesson, auditLessons, lessonText, format, readLessons, run, runFreshModel };
