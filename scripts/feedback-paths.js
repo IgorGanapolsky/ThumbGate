@@ -341,6 +341,10 @@ function resolveFallbackArtifactPath(fileName, options = {}) {
 // Config: THUMBGATE_STORE_ROUTES (JSON) or ~/.thumbgate/store-routes.json
 //   { "routes": [ { "tags": ["personal"], "projectDir": "/abs/folder" } ] }
 // The first route sharing any tag wins. A route whose projectDir is not an existing absolute folder is ignored.
+// `"ownerCorrections": true` on a route says the owner relays their own corrections through agents with these tags
+// (a project thread passing on what they wrote): a capture_feedback call on that route marked reviewOrigin "human"
+// then counts as the owner's thumb, tagged owner-relayed. Only the owner's own config file can say this; a caller's
+// claim alone cannot (owner decision, 2 Dec 2026).
 function readStoreRoutesConfig(env) {
   if (env.THUMBGATE_STORE_ROUTES) return JSON.parse(env.THUMBGATE_STORE_ROUTES);
   const home = env.HOME || env.USERPROFILE || os.homedir();
@@ -356,13 +360,17 @@ function loadStoreRoutes(options = {}) {
   return routes
     .filter((r) => r && Array.isArray(r.tags) && r.tags.length && typeof r.projectDir === 'string')
     .filter((r) => path.isAbsolute(r.projectDir) && fs.existsSync(r.projectDir) && fs.statSync(r.projectDir).isDirectory())
-    .map((r) => ({ tags: r.tags.map(String), projectDir: path.resolve(r.projectDir) }));
+    .map((r) => ({ tags: r.tags.map(String), projectDir: path.resolve(r.projectDir), ownerCorrections: r.ownerCorrections === true }));
+}
+
+function routeEntryForTags(tags, options = {}) {
+  if (!Array.isArray(tags) || !tags.length) return null;
+  const wanted = new Set(tags.map(String));
+  return loadStoreRoutes(options).find((r) => r.tags.some((t) => wanted.has(t))) || null;
 }
 
 function routeForTags(tags, options = {}) {
-  if (!Array.isArray(tags) || !tags.length) return null;
-  const wanted = new Set(tags.map(String));
-  const route = loadStoreRoutes(options).find((r) => r.tags.some((t) => wanted.has(t)));
+  const route = routeEntryForTags(tags, options);
   return route ? route.projectDir : null;
 }
 
@@ -397,6 +405,7 @@ function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
 module.exports = {
   loadStoreRoutes,
   routeForTags,
+  routeEntryForTags,
   PROJECT_ROOT,
   HOME,
   buildFeedbackPathsFromDir,
