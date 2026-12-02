@@ -1005,8 +1005,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.80 -> 11.81 MB (2026-12-02): SaferAI-style scorecard (progress, dimensions, evidence, next steps)
   // plus the /learn/proof-scorecard-method page (~9 KB).
   // 11.81 -> 11.84 MB (2026-12-02): scripts/risk-register.js, config/risk-tolerance.json, risk-register CLI help. Measured 11,833,411.
-  manifest.unpackedSize <= 11_840_000,
-  `npm package should stay <= 11.84 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.84 -> 11.86 MB (2026-12-02): scripts/auto-mode-doctor.js (Claude Code auto mode check in
+  // `thumbgate doctor`) plus /learn/claude-code-auto-mode-default (~16 KB).
+  manifest.unpackedSize <= 11_860_000,
+  `npm package should stay <= 11.86 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
