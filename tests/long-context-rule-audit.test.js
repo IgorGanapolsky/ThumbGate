@@ -111,7 +111,8 @@ test('chunking: big inputs go out as several small requests with capped output, 
   assert.equal(calls.length, result.chunks);
   for (const c of calls) {
     const body = JSON.parse(c.init.body);
-    assert.equal(body.max_tokens, 20000);
+    assert.equal(body.max_tokens, 17000);
+    assert.equal(body.stream, true, 'SubQ requests stream so the connection stays alive');
     assert.equal(body.reasoning_effort, 'low');
     assert.ok(body.messages[1].content.length <= 2000 * 4 + 200, 'each request stays under the chunk size');
     assert.match(body.messages[1].content, /^## /, 'each chunk starts with its section heading');
@@ -161,4 +162,28 @@ test('--config-gates adds the shipped gates from config/gates', () => {
   assert.ok(input.text.includes('| {"toolNames":["Edit"],"requireTaskScope":true} |'), 'applicability conditions are kept');
   assert.ok(input.text.includes(longPattern), 'long patterns are not cut');
   assert.ok(audit.collectConfigGates().length > 10, 'the repo ships real gates');
+});
+
+test('streamed (SSE) replies are read: content deltas joined, usage kept', async () => {
+  const { feedbackDir, cwd } = fixture();
+  const reply = JSON.stringify({ findings: [{ category: 'overlap', ids: ['ask-before-publish', 'publish-dup'], confidence: 0.7, explanation: 'Same.' }] });
+  const half = Math.floor(reply.length / 2);
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'thinking' } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: reply.slice(0, half) } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: reply.slice(half) }, finish_reason: 'stop' }] })}`,
+    `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 9 } })}`,
+    'data: [DONE]',
+    '',
+  ].join('\n');
+  const bytes = new TextEncoder().encode(sse);
+  const streamFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'text/event-stream; charset=utf-8' },
+    body: { getReader: () => { let sent = false; return { read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: bytes })) }; } },
+  });
+  const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: streamFetch });
+  assert.equal(result.findings.length, 1);
+  assert.deepEqual(result.usage, { prompt_tokens: 50, completion_tokens: 9 });
 });

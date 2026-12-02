@@ -3,7 +3,7 @@ name: Weekly rule audit
 # Once a week, ask a long-context model (SubQ Savant when the SUBQ_API_KEY secret is set) to read every gate shipped
 # in config/gates and report gates that conflict, can never fire, or duplicate each other. Report only: nothing is
 # changed. Findings go to the job summary and to one open `rule-audit` issue, so the zero-backlog routine verifies
-# them by hand. Small chunked requests with capped output (`--chunk-tokens`, `--max-tokens`) because SubQ dropped
+# them by hand. Small streamed requests with capped output (`--chunk-tokens`, `--max-tokens`) because SubQ dropped
 # 150k+ token requests on launch day. Cost: the shipped gates are ~8k tokens, well under a cent a run.
 on:
   schedule:
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,7 +43,7 @@ jobs:
             THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons --send --json --chunk-tokens=30000 --timeout=900 > audit.json || true
+          THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons --send --json --timeout=1800 > audit.json || true
           node -e '
             const fs = require("fs");
             let r = {};

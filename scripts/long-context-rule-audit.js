@@ -17,10 +17,11 @@ const path = require('path');
 const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
 const SUBQ_MODEL = 'subq-savant-latest';
 const DEFAULT_MAX_FINDINGS = 25;
-// Launch-day SubQ Savant dropped or ran out of output on 150k-472k-token requests but answered small ones in seconds,
-// so the audit is sent in chunks. Each chunk is a separate request with a capped output; findings are merged.
-const DEFAULT_CHUNK_TOKENS = 40000;
-const DEFAULT_MAX_OUTPUT_TOKENS = 20000; // SubQ asks for max_tokens above 16k: reasoning bills against it.
+// Launch-day SubQ Savant generated slowly (~7 tokens/s, reasoning included) and connections without traffic were cut
+// at ~10 minutes, so 15k-472k-token requests never answered. The audit is therefore sent in small chunks, each a
+// separate streamed request (the stream keeps the connection alive) with a capped output; findings are merged.
+const DEFAULT_CHUNK_TOKENS = 8000;
+const DEFAULT_MAX_OUTPUT_TOKENS = 17000; // SubQ asks for max_tokens above 16k: reasoning bills against it.
 const CATEGORIES = ['conflict', 'dead', 'overlap', 'unclear'];
 
 const SYSTEM_PROMPT = [
@@ -170,6 +171,42 @@ function keepGroundedFindings(findings, inputText) {
   return findings.filter((f) => f.ids.every((id) => inputText.includes(id)));
 }
 
+/** Read a Chat Completions reply, streamed (SSE) or plain JSON. Throws on an HTTP error. */
+async function readReply(res) {
+  const type = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '');
+  if (res.ok && type.includes('text/event-stream') && res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let content = '';
+    let usage = null;
+    const take = (line) => {
+      const t = line.trim();
+      if (!t.startsWith('data:')) return;
+      const data = t.slice(5).trim();
+      if (!data || data === '[DONE]') return;
+      let ev;
+      try { ev = JSON.parse(data); } catch { return; }
+      if (ev.usage) usage = ev.usage;
+      const delta = ev.choices && ev.choices[0] && ev.choices[0].delta;
+      if (delta && typeof delta.content === 'string') content += delta.content;
+    };
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { take(buf.slice(0, i)); buf = buf.slice(i + 1); }
+    }
+    take(buf);
+    return { content, usage };
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
+  const message = json && json.choices && json.choices[0] && json.choices[0].message;
+  return { content: message && message.content, usage: json.usage || null };
+}
+
 async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env, args = {}, fetchImpl = globalThis.fetch, now } = {}) {
   const input = buildAuditInput({ feedbackDir, cwd, includeLessons: !args['no-lessons'], includeConfigGates: Boolean(args['config-gates']), now });
   const provider = resolveProvider(env, args);
@@ -186,7 +223,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');
   const maxFindings = Number(args['max-findings']) || DEFAULT_MAX_FINDINGS;
   const maxTokens = Number(args['max-tokens']) > 0 ? Number(args['max-tokens']) : DEFAULT_MAX_OUTPUT_TOKENS;
-  const timeoutMs = Number(args.timeout) > 0 ? Number(args.timeout) * 1000 : 600000;
+  const timeoutMs = Number(args.timeout) > 0 ? Number(args.timeout) * 1000 : 1800000;
   const lists = [];
   const errors = [];
   const usage = { prompt_tokens: 0, completion_tokens: 0 };
@@ -198,7 +235,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
       model: provider.model,
       max_tokens: maxTokens,
       response_format: { type: 'json_object' },
-      ...(provider.name === 'subq' ? { reasoning_effort: 'low' } : {}),
+      ...(provider.name === 'subq' ? { reasoning_effort: 'low', stream: true, stream_options: { include_usage: true } } : {}),
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: `${chunks[i]}\nReturn the JSON findings.` },
@@ -211,13 +248,11 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
         body: JSON.stringify(body),
         signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((json && json.error && json.error.message) || `HTTP ${res.status}`);
-      if (json.usage) {
-        usage.prompt_tokens += Number(json.usage.prompt_tokens) || 0;
-        usage.completion_tokens += Number(json.usage.completion_tokens) || 0;
+      const { content, usage: u } = await readReply(res);
+      if (u) {
+        usage.prompt_tokens += Number(u.prompt_tokens) || 0;
+        usage.completion_tokens += Number(u.completion_tokens) || 0;
       }
-      const content = json && json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
       const { findings, parseError } = parseFindings(content, maxFindings);
       if (parseError) parseErrors += 1;
       const grounded = keepGroundedFindings(findings, chunks[i]);
