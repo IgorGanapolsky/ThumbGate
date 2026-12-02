@@ -181,6 +181,21 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(bar(9).met, true);
     assert.equal(card.score, card.bars.reduce((s, b) => s + b.score, 0));
     assert.match(sc.formatScorecard(card), /proof scorecard: \d+\/100/);
+    // SaferAI-style: each unmet bar names the step that raises it; met bars carry none.
+    assert.equal(bar(1).nextStep, null);
+    assert.equal(bar(7).nextStep, sc.NEXT_STEPS.hookTime.failing);
+    assert.equal(card.measuredCeiling + card.unmeasuredPoints, 100);
+    assert.equal(card.measuredCeiling, card.bars.filter((b) => b.measured).reduce((s, b) => s + b.points, 0));
+    const text = sc.formatScorecard(card);
+    assert.match(text, /Next: Run `npx thumbgate doctor`/);
+    assert.match(text, /Within reach: \d+\/100 on the \d+ measured bars/);
+    assert.ok(text.includes(sc.SCOPE_NOTE));
+    assert.equal(card.methodVersion, sc.METHOD_VERSION);
+    assert.equal(card.dimensions.reduce((s, d) => s + d.points, 0), 100);
+    assert.equal(card.dimensions.reduce((s, d) => s + d.score, 0), card.score);
+    assert.ok(card.progress >= card.score, 'progress gives partial credit, so it is never below the pass/fail score');
+    assert.match(text, /By dimension:/);
+    assert.match(text, /Evidence: /);
 
     sc.recordHistory(card, env);
     const rows = fs.readFileSync(path.join(home, '.thumbgate', sc.HISTORY_LOG), 'utf8').trim().split('\n');
@@ -214,4 +229,38 @@ test('proof_scorecard is local-only: the hosted /mcp endpoint neither lists nor 
   assert.ok(stdio.LOCAL_ONLY_TOOLS.has('proof_scorecard'));
   assert.ok(!stdio.getExposedTools(undefined, { hosted: true }).some((t) => t.name === 'proof_scorecard'));
   await assert.rejects(stdio.callTool('proof_scorecard', {}, { serverName: 'mcp-http' }), /only available over local stdio/);
+});
+
+test('next steps: every bar has both an unmeasured and a failing step, and met bars get none', () => {
+  for (const b of sc.BARS) {
+    const steps = sc.NEXT_STEPS[b.key];
+    assert.ok(steps && steps.unmeasured && steps.failing, `bar ${b.n} (${b.key}) has next steps`);
+    assert.equal(sc.nextStepFor(b.key, { met: true, measured: true }), null);
+    assert.equal(sc.nextStepFor(b.key, { met: false, measured: false }), steps.unmeasured);
+    assert.equal(sc.nextStepFor(b.key, { met: false, measured: true }), steps.failing);
+  }
+  assert.equal(sc.nextStepFor('nope', { met: false, measured: true }), null);
+});
+
+test('SaferAI-style progress: stepped scale, met is 100, unmet never 100, unmeasured is null', () => {
+  assert.deepEqual(sc.PROGRESS_STEPS, [0, 10, 25, 50, 75, 90, 100]);
+  assert.equal(sc.toStep(0.556), 50);
+  assert.equal(sc.toStep(0.99), 90);
+  assert.equal(sc.toStep(-1), 0);
+  assert.equal(sc.progressFor('repeatRate', {}, { measured: false, met: false }), null);
+  assert.equal(sc.progressFor('repeatRate', {}, { measured: true, met: true }), 100);
+  // 8 of 18 came back (Igor's Mac, 1 Dec): 55.6% held, step 50.
+  assert.equal(sc.progressFor('repeatRate', { repeated: 8, matchable: 18 }, { measured: true, met: false }), 50);
+  assert.equal(sc.progressFor('repeatRate', { repeated: 0, matchable: 18 }, { measured: true, met: false }), 90, 'an unmet bar is capped at 90');
+  assert.equal(sc.progressFor('hookTime', { p95: 1101 }, { measured: true, met: false }), 10);
+  assert.equal(sc.progressFor('falseBlocks', { overridden: 2, blocks: 100 }, { measured: true, met: false }), 75);
+});
+
+test('every bar sits under a SaferAI dimension and names its evidence; card carries method version', () => {
+  for (const b of sc.BARS) {
+    assert.ok(sc.DIMENSIONS[b.dimension], `bar ${b.n} has a dimension`);
+    assert.ok(b.evidence && b.evidence.length > 10, `bar ${b.n} names its evidence`);
+  }
+  assert.equal(sc.BARS.reduce((s, b) => s + b.points, 0), 100);
+  assert.match(sc.METHOD_VERSION, /^\d+\.\d+\.\d+$/);
 });

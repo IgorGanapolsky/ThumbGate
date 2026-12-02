@@ -605,16 +605,118 @@ function computeWarnNoise(audit) {
 // ---------------------------------------------------------------- scoring
 
 const BARS = [
-  { n: 1, key: 'repeatRate', points: 25, bar: 'Thumbed-down mistakes come back within 30 days < 5% of the time' },
-  { n: 2, key: 'lessonChecks', points: 20, bar: 'Every thumbs-down has a check or test that catches it' },
-  { n: 3, key: 'falseBlocks', points: 10, bar: 'Under 2% of blocks overridden, each one named' },
-  { n: 4, key: 'golden', points: 10, bar: 'Thumbs-ups are golden examples new work is checked against' },
-  { n: 5, key: 'counter', points: 5, bar: 'One counter across all projects' },
-  { n: 6, key: 'approval', points: 15, bar: 'Approval rate rises month over month' },
-  { n: 7, key: 'hookTime', points: 5, bar: 'Hooks add under 200 ms per tool call (p95)' },
-  { n: 8, key: 'contradictions', points: 5, bar: 'No contradictory stats' },
-  { n: 9, key: 'warnNoise', points: 5, bar: 'Under 10 warnings per session' },
+  { n: 1, key: 'repeatRate', points: 25, dimension: 'treatment', evidence: 'feedback-log.jsonl thumbs-downs replayed against Bash calls in ~/.claude/projects transcripts and audit-trail.jsonl denies (60 days)', bar: 'Thumbed-down mistakes come back within 30 days < 5% of the time' },
+  { n: 2, key: 'lessonChecks', points: 20, dimension: 'identification', evidence: 'feedback-log.jsonl thumbs-downs matched to blocking gate patterns and lesson-tests.jsonl links', bar: 'Every thumbs-down has a check or test that catches it' },
+  { n: 3, key: 'falseBlocks', points: 10, dimension: 'analysis', evidence: 'audit-trail.jsonl blocks followed by an override within an hour (30 days)', bar: 'Under 2% of blocks overridden, each one named' },
+  { n: 4, key: 'golden', points: 10, dimension: 'identification', evidence: 'golden-examples.jsonl and golden-eval-results.jsonl', bar: 'Thumbs-ups are golden examples new work is checked against' },
+  { n: 5, key: 'counter', points: 5, dimension: 'governance', evidence: 'feedback-log.jsonl across every store vs the status line all-projects count', bar: 'One counter across all projects' },
+  { n: 6, key: 'approval', points: 15, dimension: 'governance', evidence: 'feedback-log.jsonl human thumbs, last 30 days vs the 30 before', bar: 'Approval rate rises month over month' },
+  { n: 7, key: 'hookTime', points: 5, dimension: 'treatment', evidence: '~/.thumbgate/hook-timing.jsonl (or audit-trail latencyMs)', bar: 'Hooks add under 200 ms per tool call (p95)' },
+  { n: 8, key: 'contradictions', points: 5, dimension: 'governance', evidence: 'thumbgate stats trend fields', bar: 'No contradictory stats' },
+  { n: 9, key: 'warnNoise', points: 5, dimension: 'analysis', evidence: 'warn-budget shown-warnings log, else audit-trail.jsonl warn fires per session', bar: 'Under 10 warnings per session' },
 ];
+
+// The card's own method version, so a reader can tell which rules a score was graded under
+// (SaferAI dates and versions its methodology). Bump it whenever a bar, weight or step changes.
+const METHOD_VERSION = '1.1.0';
+
+// SaferAI groups its 65 criteria under four risk-management dimensions. Each bar sits under one.
+const DIMENSIONS = {
+  identification: 'Risk identification: every mistake becomes a known, named risk',
+  analysis: 'Risk analysis: checks are tuned so they stop real mistakes and stay out of the way',
+  treatment: 'Risk treatment: checks actually stop the mistake, fast',
+  governance: 'Governance: the numbers are honest, consistent and trending the right way',
+};
+
+// SaferAI's stepped grading scale: 0 not addressed, 10 barely, 25 partly, 50 moderately,
+// 75 well, 90 excellently, 100 exemplary. Finer at the ends than in the middle.
+const PROGRESS_STEPS = [0, 10, 25, 50, 75, 90, 100];
+
+function toStep(fraction) {
+  const pct = Math.max(0, Math.min(1, Number(fraction) || 0)) * 100;
+  let step = 0;
+  for (const s of PROGRESS_STEPS) if (pct >= s) step = s;
+  return step;
+}
+
+/**
+ * How far a bar is toward its target on the stepped scale. A met bar is 100, an unmeasured bar is
+ * null, and an unmet bar never reaches 100 (capped at 90), so progress can't paper over a fail.
+ * The headline score stays all-or-nothing per bar; progress is shown beside it.
+ */
+function progressFor(key, m, verdict) {
+  if (!verdict.measured) return null;
+  if (verdict.met) return 100;
+  const ratio = (a, b) => (b > 0 ? a / b : 0);
+  let f = 0;
+  switch (key) {
+    case 'repeatRate': f = 1 - ratio(m.repeated, m.matchable); break;
+    case 'lessonChecks': f = ratio(Math.min(m.enforced, m.within24h), m.thumbsDown); break;
+    case 'falseBlocks': f = 1 - ratio(m.overridden, m.blocks) * 10; break; // 10% overridden is 0
+    case 'golden': f = m.evals ? m.passPct / 100 : 0.1; break;
+    case 'counter': f = ratio(Math.min(m.statusLineTotal, m.allProjectsTotal), Math.max(m.statusLineTotal, m.allProjectsTotal)); break;
+    case 'approval': f = ratio(m.last30Pct, m.prior30Pct); break;
+    case 'hookTime': f = ratio(200, m.p95); break;
+    case 'contradictions': f = 0; break;
+    case 'warnNoise': f = ratio(10, m.medianPerSession); break;
+    default: f = 0;
+  }
+  return Math.min(90, toStep(f));
+}
+
+// What raises each bar, borrowed from SaferAI's risk-management tracker (tracker.safer-ai.org),
+// which pairs every grade with the concrete step that would raise it. `unmeasured` is how to get
+// the bar measured at all; `failing` is how to meet it once it is measured.
+const NEXT_STEPS = {
+  repeatRate: {
+    unmeasured: 'Give a thumbs-down right after the reply that ran the bad command, so the lesson carries a command that can be matched later.',
+    failing: 'Run `npx thumbgate improve` so lessons that keep coming back are proposed as checks, and read "Mistakes that came back" below.',
+  },
+  lessonChecks: {
+    unmeasured: 'Thumbs-down one real mistake; this bar starts counting from the first one.',
+    failing: 'Run `npx thumbgate improve` to turn each unchecked thumbs-down into a check, within 24 hours of the thumb.',
+  },
+  falseBlocks: {
+    unmeasured: 'Nothing to do: no block fired in 30 days. The bar is measured once a check stops a call.',
+    failing: 'Run `npx thumbgate improve`; it proposes warn for checks people keep overriding (`--apply` applies it).',
+  },
+  golden: {
+    unmeasured: 'Thumbs-up a reply you would want repeated; it is saved as a golden example.',
+    failing: 'Run `npx thumbgate improve` so the golden-example eval runs and new work is checked against the examples.',
+  },
+  counter: {
+    unmeasured: 'Install the ThumbGate status line (`npx thumbgate init`) so its all-projects count can be compared.',
+    failing: 'Run `npx thumbgate doctor`; the status line and the feedback stores disagree on the all-projects count.',
+  },
+  approval: {
+    unmeasured: 'Keep rating replies: this bar needs thumbs in both of the last two 30-day windows.',
+    failing: 'Open `npx thumbgate lessons` and turn this month\'s repeated thumbs-downs into checks.',
+  },
+  hookTime: {
+    unmeasured: 'Run a session with the PreToolUse hook installed (`npx thumbgate init`) so hook timing is recorded.',
+    failing: 'Run `npx thumbgate doctor` to check the hook wiring; timings come from ~/.thumbgate/hook-timing.jsonl.',
+  },
+  contradictions: {
+    unmeasured: 'Run `npx thumbgate stats` once so feedback stats exist on this machine.',
+    failing: 'Open an issue at github.com/IgorGanapolsky/ThumbGate/issues: two trend fields disagree, which is a ThumbGate bug.',
+  },
+  warnNoise: {
+    unmeasured: 'Run a session with the hook installed; this bar reads warnings per session from the audit trail.',
+    failing: 'Run `npx thumbgate inventory` to see which checks fire most, then retire the ones that never catch a mistake.',
+  },
+};
+
+/** The step that would raise this bar, or null when it is already met. */
+function nextStepFor(key, verdict) {
+  if (verdict.met) return null;
+  const steps = NEXT_STEPS[key];
+  if (!steps) return null;
+  return verdict.measured ? steps.failing : steps.unmeasured;
+}
+
+// Like SaferAI's caveat that it grades published frameworks, not compliance: this card grades
+// the logs on one machine. It is not an audit of the agent or of the code it wrote.
+const SCOPE_NOTE = 'Graded from the ThumbGate logs on this machine. It is not an audit of the agent or of the code it wrote.';
 
 /** Bar 1 against its no-ThumbGate baseline (see computeRepeatRate). */
 function baselineReading(m) {
@@ -679,12 +781,28 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
   };
   const bars = BARS.map((b) => {
     const verdict = judge(b.key, metrics[b.key]);
-    return { ...b, ...verdict, score: verdict.met ? b.points : 0 };
+    return { ...b, ...verdict, score: verdict.met ? b.points : 0, progress: progressFor(b.key, metrics[b.key], verdict), nextStep: nextStepFor(b.key, verdict) };
   });
+  // SaferAI's overall rating: the weighted average of criterion grades. Unmeasured bars count as 0.
+  const progress = Math.round(bars.reduce((s, b) => s + (b.progress || 0) * b.points, 0) / 100);
+  const dimensions = Object.keys(DIMENSIONS).map((id) => {
+    const own = bars.filter((b) => b.dimension === id);
+    const points = own.reduce((s, b) => s + b.points, 0);
+    return { id, label: DIMENSIONS[id], score: own.reduce((s, b) => s + b.score, 0), points, progress: points ? Math.round(own.reduce((s, b) => s + (b.progress || 0) * b.points, 0) / points) : 0 };
+  });
+  // SaferAI shows "35% today vs 59% with every best practice". The honest version here: points
+  // that wait on a bar being measured, split from points lost on bars that are measured.
+  const ceiling = bars.filter((b) => b.measured).reduce((s, b) => s + b.points, 0);
   return {
     generatedAt: new Date(now).toISOString(),
     score: bars.reduce((s, b) => s + b.score, 0),
     measuredBars: bars.filter((b) => b.measured).length,
+    methodVersion: METHOD_VERSION,
+    progress,
+    dimensions,
+    measuredCeiling: ceiling,
+    unmeasuredPoints: 100 - ceiling,
+    scope: SCOPE_NOTE,
     bars,
     metrics,
     sources: { stores: dirs, transcripts: { root: transcripts.root, files: transcripts.files, bashCalls: transcripts.calls.length }, auditRows30d: audit30.length },
@@ -702,6 +820,8 @@ function headline(card) {
   return {
     at: card.generatedAt,
     score: card.score,
+    progress: card.progress,
+    methodVersion: card.methodVersion,
     repeatPct: m.repeatRate.repeatPct,
     repeatBaselinePct: m.repeatRate.baselinePct,
     preventionSkill: m.repeatRate.preventionSkill,
@@ -726,12 +846,19 @@ function lastWeek(env = process.env, now = Date.now()) {
 }
 
 function formatScorecard(card, previous = null) {
-  const lines = [`ThumbGate proof scorecard: ${card.score}/100 (${card.measuredBars}/9 bars measured)`, ''];
+  const lines = [`ThumbGate proof scorecard: ${card.score}/100 (${card.measuredBars}/9 bars measured), progress ${card.progress}% (method ${card.methodVersion})`, ''];
   for (const b of card.bars) {
     const mark = b.met ? 'PASS' : b.measured ? 'FAIL' : 'NOT MEASURED';
     lines.push(`${String(b.n).padStart(2)}. [${mark}] ${b.score}/${b.points}  ${b.bar}`);
-    lines.push(`      ${b.reading}`);
+    lines.push(`      ${b.reading}${b.progress == null ? '' : ` (progress ${b.progress}%)`}`);
+    lines.push(`      Evidence: ${b.evidence}`);
+    if (b.nextStep) lines.push(`      Next: ${b.nextStep}`);
   }
+  lines.push('', 'By dimension:');
+  for (const d of card.dimensions) lines.push(`  ${d.id.padEnd(14)} ${d.score}/${d.points} points, progress ${d.progress}%`);
+  lines.push('', `Within reach: ${card.measuredCeiling}/100 on the ${card.measuredBars} measured bars; ${card.unmeasuredPoints} points wait on bars that are not measured yet.`);
+  lines.push(card.scope);
+  lines.push('Method and changelog: https://thumbgate.ai/learn/proof-scorecard-method. Found a wrong number? https://github.com/IgorGanapolsky/ThumbGate/issues');
   if (previous) {
     const now = headline(card);
     const fmt = (v, unit = '') => (v == null ? '–' : `${v}${unit}`);
@@ -779,7 +906,7 @@ function main(argv = process.argv.slice(2)) {
 if (require.main === module) main();
 
 module.exports = {
-  BARS, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
+  BARS, NEXT_STEPS, SCOPE_NOTE, nextStepFor, METHOD_VERSION, DIMENSIONS, PROGRESS_STEPS, toStep, progressFor, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
   listStores, loadThumbs, loadAudit, loadTranscriptCommands, recordedCommand, commandKey, commandMatchesKey, specificTags,
   computeRepeatRate, computeLessonChecks, loadGatePatterns, computeFalseBlocks, computeGolden, computeCounter,
   computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,

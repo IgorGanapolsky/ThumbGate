@@ -466,6 +466,12 @@ function toCaptureFeedbackTextResult(result) {
   if (reminder) {
     blocks.push({ type: 'text', text: reminder });
   }
+  if (result && result.goldfish && Array.isArray(result.goldfish.problems)) {
+    blocks.push({
+      type: 'text',
+      text: `Goldfish check: ${result.goldfish.problems.map((p) => `${p.check}: ${p.reason}`).join('; ')}. ${result.goldfish.hint}`,
+    });
+  }
   return { content: blocks, structuredContent: result };
 }
 

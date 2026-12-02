@@ -2,6 +2,8 @@
 
 Self-assessed on 2 Dec 2026 using the four dimensions and the scoring scale of SaferAI's [Frontier Risk Management Tracker](https://tracker.safer-ai.org/methodology/). SaferAI did not rate ThumbGate and has not reviewed this page. Their tracker rates frontier AI companies' published safety frameworks; ThumbGate is a tool, not a lab, so the governance criteria fit only loosely and the overall number must not be compared with the companies on their tracker.
 
+This page rates ThumbGate as a whole, from the repository. The measured, per-machine view is `thumbgate scorecard`, which places its nine bars under the same four dimensions (method: `public/learn/proof-scorecard-method.html`), and `thumbgate risk-register`, which checks each mistake class against the declared tolerance.
+
 **Why use their method at all:** it is the most concrete public rubric for "is risk managed, or only talked about". Its two rules worth keeping are (1) every score cites evidence, and (2) the scale is coarse at the middle and fine at the ends, so a vague claim cannot earn a precise-looking number.
 
 Scale (SaferAI's steps): 0 not mentioned · 10 barely acknowledged · 25 partially addressed · 50 moderately addressed with a structured approach · 75 well addressed, minor gaps · 90 complete and mature · 100 exemplary.

@@ -1002,9 +1002,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.77 -> 11.78 MB (2026-12-02): session-folder project name, bare thumbs-down keeps the rated reply, excluded-folder status line.
   // 11.78 -> 11.79 MB (2026-12-02): memory tool README section and copy-paste example, init --memory-tool, adoption ping. Measured 11,781,757.
   // 11.79 -> 11.80 MB (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (~10 KB).
-  // 11.80 -> 11.83 MB (2026-12-02): scripts/risk-register.js, config/risk-tolerance.json, risk-register CLI help. Measured 11,821,631.
-  manifest.unpackedSize <= 11_830_000,
-  `npm package should stay <= 11.83 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.80 -> 11.81 MB (2026-12-02): SaferAI-style scorecard (progress, dimensions, evidence, next steps)
+  // plus the /learn/proof-scorecard-method page (~9 KB).
+  // 11.81 -> 11.84 MB (2026-12-02): scripts/risk-register.js, config/risk-tolerance.json, risk-register CLI help. Measured 11,833,411.
+  manifest.unpackedSize <= 11_840_000,
+  `npm package should stay <= 11.84 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
