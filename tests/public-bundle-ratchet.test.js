@@ -332,7 +332,9 @@ const path = require('node:path');
 // 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`)
 // 774 -> 776 (2026-12-02): scripts/seo-index-policy.js + config/seo-index-policy.json, required by src/api/server.js for noindex/sitemap policy (#5545), which landed without this bump.
 // 776 -> 777 (2026-12-02): public/learn/gate-long-context-agents-subq-savant.html, learn page (marketing, #5576).
-const BASELINE_FILE_COUNT = 777;
+// 777 -> 781 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js (#5574), scripts/compaction-carryover.js and
+// scripts/lesson-drift.js (#5577), and scripts/long-context-rule-audit.js (#5571); bin/cli.js requires all three scripts. Measured 781.
+const BASELINE_FILE_COUNT = 781;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
