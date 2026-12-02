@@ -982,8 +982,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.65 -> 11.67 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints and the plain-words
   //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,662,495.
   // 11.67 -> 11.68 MB (2026-12-01): scripts/uninstall.js for `npx thumbgate uninstall` (~6 KB, +1 file).
-  manifest.unpackedSize <= 11_680_000,
-  `npm package should stay <= 11.68 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.68 -> 11.70 MB (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, its types and README section (~14 KB).
+  manifest.unpackedSize <= 11_700_000,
+  `npm package should stay <= 11.70 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
