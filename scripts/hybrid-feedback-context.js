@@ -420,6 +420,9 @@ function buildHybridState(opts) {
         patternMap[patKey] = { count: 0, lastSeen: 0, sources: [], text: norm, words };
       }
       patternMap[patKey].count++;
+      patternMap[patKey].feedbackCount = (patternMap[patKey].feedbackCount || 0) + 1;
+      const rule = ruleFromEntry(entry);
+      if (rule && !patternMap[patKey].rule) patternMap[patKey].rule = rule;
       const ts = getTimestampMs(entry.timestamp);
       if (ts > patternMap[patKey].lastSeen) patternMap[patKey].lastSeen = ts;
       patternMap[patKey].sources.push('feedbackLog');
@@ -470,7 +473,13 @@ function buildHybridState(opts) {
     if (!patternMap[patKey].sources.includes('attributedFeedback')) {
       patternMap[patKey].sources.push('attributedFeedback');
     }
-    if (!alreadyCounted) patternMap[patKey].count++;
+    // An attributed row is a copy of a capture already in the feedback log (two per capture): it only counts
+    // when the log itself has no row for this pattern (2 Dec 2026: 3 captures read "seen 9x").
+    if (!alreadyCounted && !patternMap[patKey].feedbackCount) patternMap[patKey].count++;
+    if (!patternMap[patKey].rule) {
+      const rule = ruleFromEntry(entry);
+      if (rule) patternMap[patKey].rule = rule;
+    }
     const ts = getTimestampMs(entry.timestamp);
     if (ts > patternMap[patKey].lastSeen) patternMap[patKey].lastSeen = ts;
   }
@@ -511,21 +520,93 @@ function buildHybridState(opts) {
 function deriveConstraints(state, max) {
   const limit = max !== undefined ? max : 5;
   const constraints = [];
+  const seen = new Set();
+  const add = (line) => {
+    const key = line.toLowerCase();
+    if (seen.has(key) || constraints.length >= limit) return;
+    seen.add(key);
+    constraints.push(line);
+  };
 
-  // Top recurring patterns become constraints
-  for (const pattern of (state.recurringNegativePatterns || []).slice(0, limit)) {
-    const truncated = pattern.text.length > 100 ? pattern.text.slice(0, 100) + '...' : pattern.text;
-    constraints.push(`Avoid: "${truncated}" (seen ${pattern.count}x)`);
+  // Each recurring pattern is shown as one rule ("When <trigger>, <action>"), built from the corrections that
+  // formed it. A pattern with no correction to act on is left out: a cut-off quote of an old reply is not
+  // something an agent can follow (Igor, 2 Dec 2026).
+  for (const pattern of state.recurringNegativePatterns || []) {
+    if (!pattern.rule) continue;
+    add(`${formatRuleLine(pattern.rule)} (seen ${pattern.count}x)`);
   }
 
-  // Prevention rules fill remaining slots
-  const remaining = limit - constraints.length;
-  for (const rule of (state.preventionRules || []).slice(0, remaining)) {
-    const truncated = rule.length > 100 ? rule.slice(0, 100) + '...' : rule;
-    constraints.push(`Rule: ${truncated}`);
+  // Prevention rules fill remaining slots, whole sentences only.
+  for (const rule of state.preventionRules || []) {
+    const action = ruleText(rule);
+    if (action) add(`Rule: ${sentence(action)}`);
   }
 
   return constraints.slice(0, limit);
+}
+
+const RULE_MAX_CHARS = 160;
+// Text that quotes the conversation back instead of saying what to do.
+const QUOTED_REPLY = /^\s*(?:["'\u201c\u2018`]|thumbs?[- ]?(?:down|up)\b|avoid:|it ignored a prior instruction|follow the earlier instruction|<)/i;
+
+function ruleText(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim()
+    .replace(/^thumbs?[- ]?(?:down|up)\s*[:\-\u2013\u2014]\s*/i, '') // the label, not the lesson
+    .replace(/[.;:,\s]+$/, '');
+  if (text.length < 8 || QUOTED_REPLY.test(text) || looksLikeSerializedFragment(text)) return null;
+  if (text.length <= RULE_MAX_CHARS) return text;
+  // Cut at a word boundary and mark it, never mid-word.
+  const cut = text.slice(0, RULE_MAX_CHARS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 40)).trim()}…`;
+}
+
+function lowerFirst(text) {
+  return /^(?!I\s)[A-Z](?:[a-z]|\s)/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+}
+
+function sentence(text) {
+  const t = text.trim();
+  return /[.!?…]$/.test(t) ? t : `${t}.`;
+}
+
+/**
+ * The trigger and action a correction states, or null when it states no action.
+ * Trigger: the structured rule's condition, else the recorded command or tool target, else what went wrong.
+ */
+function ruleFromEntry(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const sr = entry.structuredRule && typeof entry.structuredRule === 'object' ? entry.structuredRule : null;
+  const action = ruleText((sr && sr.action && sr.action.description) || entry.whatToChange || entry.what_to_change
+    || (String(entry.content || '').match(/How to avoid:\s*([^\n]+)/i) || [])[1]);
+  if (!action) {
+    // No correction was given: state the mistake itself as a plain sentence, never as a quote.
+    const wrong = ruleText(entry.whatWentWrong || entry.what_went_wrong);
+    return wrong ? { trigger: null, action: null, mistake: wrong, kind: 'mistake-only' } : null;
+  }
+  const la = entry.lastAction && typeof entry.lastAction === 'object' ? entry.lastAction : null;
+  let trigger = ruleText(sr && sr.trigger && sr.trigger.condition);
+  let kind = 'condition';
+  if (!trigger && la && typeof la.command === 'string' && la.command.trim()) {
+    const words = la.command.trim().split(/\s+/).slice(0, 4).join(' ');
+    trigger = `running \`${words.length > 60 ? `${words.slice(0, 60)}…` : words}\``;
+    kind = 'action';
+  } else if (!trigger && la && la.tool && la.tool !== 'unknown' && la.file) {
+    trigger = `using ${la.tool} on ${path.basename(String(la.file))}`;
+    kind = 'action';
+  }
+  if (!trigger) {
+    const wrong = ruleText(entry.whatWentWrong || entry.what_went_wrong);
+    if (wrong) { trigger = wrong; kind = 'mistake'; }
+  }
+  return { trigger: trigger ? lowerFirst(trigger) : null, action: lowerFirst(action), kind };
+}
+
+function formatRuleLine(rule) {
+  if (rule.kind === 'mistake-only') return `Do not repeat this mistake: ${sentence(rule.mistake)}`;
+  const action = sentence(rule.action);
+  if (!rule.trigger) return `Always: ${action}`;
+  if (rule.kind === 'mistake') return `To avoid ${rule.trigger.replace(/[.!?…]$/, '')}: ${action}`;
+  return `When ${rule.trigger.replace(/[.!?…]$/, '')}, ${action}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,6 +1117,8 @@ module.exports = {
   evaluateCompiledGuards,
   evaluatePretoolFromState,
   deriveConstraints,
+  ruleFromEntry,
+  formatRuleLine,
   buildAdditionalContext,
   // Internal helpers (exposed for testing)
   normalize,

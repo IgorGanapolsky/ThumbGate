@@ -230,11 +230,12 @@ function selectInjectableLessons(lessons, options = {}) {
 }
 
 /** Lessons not yet shown in this session; marks the ones returned. Without a session id nothing is remembered. */
-function takeUnseenLessons(lessons, { sessionId, seenDir, now = Date.now() } = {}) {
-  if (!sessionId || lessons.length === 0) return lessons;
+// `max` limits how many are returned; only those are marked seen, so a lesson cut by the per-call cap shows later.
+function takeUnseenLessons(lessons, { sessionId, seenDir, now = Date.now(), max = Infinity } = {}) {
+  if (!sessionId || lessons.length === 0) return lessons.slice(0, max);
   const storePath = seenStorePath(sessionId, seenDir);
   const seen = readSeen(storePath);
-  const unseen = lessons.filter((l) => !seen[lessonIdentity(l)]);
+  const unseen = lessons.filter((l) => !seen[lessonIdentity(l)]).slice(0, max);
   if (unseen.length) {
     for (const l of unseen) seen[lessonIdentity(l)] = now;
     try { writeSeen(storePath, seen); } catch { /* remembering never blocks a call */ }
