@@ -87,19 +87,20 @@ function computeLessonEffect(injections, downs) {
 // that does nothing to a 20% rate. The paper only credits a stated theory when it beats both no theory and an
 // irrelevant theory, with a 95% bootstrap interval. The same idea, on logs ThumbGate already writes:
 //
-//  - A unit is one thumbs-down D with specific tags. The outcome is whether a later thumbs-down sharing one of D's
-//    specific tags came within windowMs (the same mistake class came back).
-//  - Arm "relevant": before that repeat (or the window's end), a lesson sharing a specific tag with D was shown.
-//    Arm "placebo": only lessons with no shared tag were shown (the paper's IRRELEVANT control: the agent got
-//    context, just not about this mistake). Arm "none": no lesson was shown at all.
+//  - A unit is one thumbs-down D with specific tags. Landmark design (Codex review on #5573): exposure is fixed in
+//    the first exposureMs after D, and the outcome is counted only after that, so arm membership cannot depend on
+//    the outcome. Outcome: a later thumbs-down sharing one of D's specific tags in the windowMs after the landmark.
+//  - Arm "relevant": a lesson sharing a specific tag with D was shown in the exposure period. Arm "placebo": only
+//    lessons with no shared tag were shown (the paper's IRRELEVANT control: the agent got context, just not about
+//    this mistake). Arm "none": no lesson was shown at all.
 //  - Lift = repeat rate in the control arm minus repeat rate in the relevant arm, in percentage points. The control
 //    is placebo when it has enough units, else none. A positive lift means lessons about the mistake cut repeats.
-//  - A unit whose full window has not passed yet is left out, whether or not it already repeated, so every arm is
-//    judged on whole windows only. Thumbs-downs with no specific tag cannot be classed and are only counted.
+//  - Left out: a unit whose mistake came back inside the exposure period (counted as early), and a unit whose full
+//    window has not passed yet, repeated or not (counted as open). Untagged thumbs-downs are only counted.
 //
 // This is observational, not a randomized trial: lessons are retrieved because they look relevant, so the arms can
 // differ in other ways. Read the verdict as "consistent with", and only when both arms have minPerArm units.
-const LIFT_DEFAULTS = { windowMs: 7 * 24 * 60 * 60 * 1000, minPerArm: 10, resamples: 2000, seed: 20261202, maxTagShare: 0.2 };
+const LIFT_DEFAULTS = { exposureMs: 24 * 60 * 60 * 1000, windowMs: 7 * 24 * 60 * 60 * 1000, minPerArm: 10, resamples: 2000, seed: 20261202, maxTagShare: 0.2 };
 
 // A tag on more than maxTagShare of the tagged thumbs-downs (and on at least 5) names a project or a capture path,
 // not a mistake class: with it, every later thumb would count as the same mistake coming back.
@@ -144,7 +145,7 @@ function bootstrapDiff(control, treated, resamples, rand) {
 const toPts = (x) => Math.round(x * 1000) / 10;
 
 function computeLessonLift(injections, downs, options = {}) {
-  const { windowMs, minPerArm, resamples, seed, maxTagShare } = { ...LIFT_DEFAULTS, ...options };
+  const { exposureMs, windowMs, minPerArm, resamples, seed, maxTagShare } = { ...LIFT_DEFAULTS, ...options };
   const now = Number.isFinite(options.now) ? options.now : Date.now();
   const raw = (downs || [])
     .map((down) => ({ at: down.at, tags: specificTags(down.tags) }))
@@ -160,26 +161,29 @@ function computeLessonLift(injections, downs, options = {}) {
   const arms = { relevant: [], placebo: [], none: [] };
   let unclassified = 0;
   let open = 0;
+  let early = 0;
   thumbs.forEach((down, i) => {
     if (down.tags.length === 0) { unclassified += 1; return; }
+    const landmark = down.at + exposureMs;
+    if (landmark + windowMs > now) { open += 1; return; }
     const shares = (tags) => tags.some((tag) => down.tags.includes(tag));
-    const repeat = thumbs.slice(i + 1).find((later) => later.at > down.at && later.at - down.at <= windowMs && shares(later.tags));
-    // Every unit whose full window has not passed is left out, repeated or not; keeping only the repeated ones
-    // would give young cohorts only repeats and bias the arm with more recent thumbs (Codex review, #5573).
-    if (down.at + windowMs > now) { open += 1; return; }
-    const end = repeat ? repeat.at : down.at + windowMs;
-    const during = shown.filter((inj) => inj.at > down.at && inj.at < end);
+    const later = thumbs.slice(i + 1).filter((t) => t.at > down.at && shares(t.tags));
+    if (later.some((t) => t.at <= landmark)) { early += 1; return; }
+    const repeat = later.some((t) => t.at <= landmark + windowMs);
+    const during = shown.filter((inj) => inj.at > down.at && inj.at <= landmark);
     let arm = 'none';
     if (during.some((inj) => shares(inj.tags))) arm = 'relevant';
     else if (during.length > 0) arm = 'placebo';
-    arms[arm].push(Boolean(repeat));
+    arms[arm].push(repeat);
   });
   const result = {
     windowDays: Math.round((windowMs / 86400000) * 10) / 10,
+    exposureDays: Math.round((exposureMs / 86400000) * 10) / 10,
     minPerArm,
     arms: { relevant: armStats(arms.relevant), placebo: armStats(arms.placebo), none: armStats(arms.none) },
     unclassified,
     open,
+    early,
     broadTags: [...broad].sort(),
     control: null,
     liftPts: null,
@@ -207,7 +211,7 @@ function formatLessonLift(lift) {
   if (!lift) return [];
   const arm = (name, a) => `${name} ${a.repeats}/${a.units}${a.repeatPct == null ? '' : ` (${a.repeatPct}%)`}`;
   const counts = [arm('lesson on it', lift.arms.relevant), arm('only unrelated lessons', lift.arms.placebo), arm('no lesson', lift.arms.none)].join(', ');
-  const lines = [`  Same mistake back within ${lift.windowDays} days: ${counts}`];
+  const lines = [`  Same mistake back in the ${lift.windowDays} days after the first ${lift.exposureDays} day(s): ${counts}`];
   if (lift.verdict === 'insufficient-data') {
     lines.push(`  Lesson lift: not enough data yet (needs ${lift.minPerArm} tagged thumbs-downs with a lesson on them and ${lift.minPerArm} without)`);
   } else {

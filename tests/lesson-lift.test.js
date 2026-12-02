@@ -2,17 +2,19 @@
 
 // 2 Dec 2026: lesson lift against a control, borrowed from arXiv 2611.34751 ("What Is a Theory Worth to an LLM
 // Solver?"): a lesson is credited only when the same mistake comes back less often with it than without it.
+// Landmark design: what was shown in the first day after a thumbs-down decides the arm; only repeats after that
+// day count, so the arm can never depend on the outcome it is measuring.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { computeLessonLift, formatLessonLift, buildEffectReport, formatEffectReport } = require('../scripts/lesson-effect');
+const { computeLessonLift, formatLessonLift, buildEffectReport, formatEffectReport, specificTags } = require('../scripts/lesson-effect');
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.parse('2026-10-01T10:00:00Z');
 const NOW = T0 + 60 * DAY;
 
-// n mistake classes, each its own tag; every class gets one thumbs-down at its start time, a repeat if asked,
-// and a lesson in between (on the same tag, or on an unrelated tag) if asked.
+// n mistake classes, each its own tag: one thumbs-down at its start, a lesson an hour later (on the same tag, or on
+// an unrelated tag) if asked, and a repeat on day 3 for every repeatEvery-th class.
 function scenario({ classes, lesson, repeatEvery, offset = 0 }) {
   const downs = [];
   const injections = [];
@@ -20,9 +22,9 @@ function scenario({ classes, lesson, repeatEvery, offset = 0 }) {
     const tag = `${lesson}-class-${i}`;
     const start = T0 + offset + i * 60000;
     downs.push({ at: start, tags: [tag, 'thumbs-down'] });
-    if (lesson === 'relevant') injections.push({ at: start + 1000, tags: [tag] });
-    if (lesson === 'placebo') injections.push({ at: start + 1000, tags: ['unrelated-topic'] });
-    if (i % repeatEvery === 0) downs.push({ at: start + DAY, tags: [tag] });
+    if (lesson === 'relevant') injections.push({ at: start + DAY / 24, tags: [tag] });
+    if (lesson === 'placebo') injections.push({ at: start + DAY / 24, tags: ['unrelated-topic'] });
+    if (i % repeatEvery === 0) downs.push({ at: start + 3 * DAY, tags: [tag] });
   }
   return { downs, injections };
 }
@@ -31,35 +33,47 @@ function merge(...parts) {
   return { downs: parts.flatMap((p) => p.downs), injections: parts.flatMap((p) => p.injections) };
 }
 
-test('each thumbs-down lands in the right arm by what was shown before the mistake came back', () => {
+test('the arm comes from what was shown in the first day; only repeats after that day count', () => {
   const downs = [
-    { at: T0, tags: ['dotloop'] }, { at: T0 + DAY, tags: ['dotloop'] }, // repeat
-    { at: T0, tags: ['railway'] }, // no repeat
-    { at: T0, tags: ['stripe'] }, // no repeat, saw only other topics' lessons
+    { at: T0, tags: ['dotloop'] }, { at: T0 + 3 * DAY, tags: ['dotloop'] }, // lesson in day 1, back on day 3
+    { at: T0, tags: ['railway'] }, // unrelated lesson in day 1, never back
+    { at: T0, tags: ['stripe'] }, { at: T0 + DAY / 2, tags: ['stripe'] }, // back within the first day: early
     { at: T0, tags: ['thumbs-down'] }, // generic only: unclassified
-    { at: NOW - DAY, tags: ['fresh'] }, // window still open
+    { at: NOW - 3 * DAY, tags: ['fresh'] }, // window still open
   ];
   const injections = [
-    { at: T0 + 1000, tags: ['dotloop'] },
-    { at: T0 + 2 * DAY, tags: ['unrelated'] }, // after dotloop's repeat, inside railway's and stripe's windows
+    { at: T0 + DAY / 24, tags: ['dotloop'] },
+    { at: T0 + 2 * DAY, tags: ['railway'] }, // after the first day: does not count for railway
   ];
   const lift = computeLessonLift(injections, downs, { now: NOW });
-  // dotloop#1 relevant + repeated; dotloop#2 (the repeat itself) saw the unrelated lesson, no repeat -> placebo;
-  // railway and stripe saw only the unrelated lesson -> placebo.
+  // dotloop#1: relevant, repeated. railway: saw dotloop's lesson only -> placebo. dotloop#2 and stripe#2: no lesson
+  // in their first day -> none. stripe#1: early. fresh: open.
   assert.deepEqual(lift.arms.relevant, { units: 1, repeats: 1, repeatPct: 100 });
-  assert.deepEqual(lift.arms.placebo, { units: 3, repeats: 0, repeatPct: 0 });
+  assert.deepEqual(lift.arms.placebo, { units: 1, repeats: 0, repeatPct: 0 });
+  assert.deepEqual(lift.arms.none, { units: 2, repeats: 0, repeatPct: 0 });
+  assert.equal(lift.early, 1);
   assert.equal(lift.unclassified, 1);
   assert.equal(lift.open, 1);
   assert.equal(lift.verdict, 'insufficient-data');
   assert.equal(lift.liftPts, null);
 });
 
-test('a lesson shown after the mistake already came back does not count for that mistake', () => {
-  const downs = [{ at: T0, tags: ['dotloop'] }, { at: T0 + DAY, tags: ['dotloop'] }];
-  const lift = computeLessonLift([{ at: T0 + 2 * DAY, tags: ['dotloop'] }], downs, { now: NOW });
-  assert.equal(lift.arms.none.units, 1); // the first thumb had no lesson before its repeat
-  assert.equal(lift.arms.relevant.units, 1); // the second one did, and nothing came back after it
-  assert.equal(lift.arms.relevant.repeats, 0);
+// Codex review on #5573: ending the exposure search at the repeat let early failures become controls and survivors
+// become treated, so a lesson delivered after every repeat still read as +100 points.
+test('a lesson delivered after the mistakes already came back earns no credit', () => {
+  const downs = [];
+  const injections = [];
+  for (let i = 0; i < 40; i += 1) {
+    const tag = `class-${i}`;
+    const start = T0 + i * 60000;
+    downs.push({ at: start, tags: [tag] });
+    if (i % 2 === 0) downs.push({ at: start + DAY / 2, tags: [tag] }); // back before any lesson
+    injections.push({ at: start + 2 * DAY, tags: [tag] }); // every class gets its lesson on day 2
+  }
+  const lift = computeLessonLift(injections, downs, { now: NOW });
+  assert.equal(lift.arms.relevant.units, 0, 'no lesson was shown in any first day');
+  assert.equal(lift.early, 20);
+  assert.notEqual(lift.verdict, 'helps');
 });
 
 test('lessons that cut repeats against unrelated lessons read as helps, with an interval above zero', () => {
@@ -105,7 +119,7 @@ test('with too few unrelated-lesson units the control falls back to no lesson', 
 
 test('the effect report prints the arms and says plainly when there is not enough data', () => {
   const lines = formatLessonLift(computeLessonLift([], [{ at: T0, tags: ['dotloop'] }], { now: NOW }));
-  assert.match(lines[0], /Same mistake back within 7 days: lesson on it 0\/0, only unrelated lessons 0\/0, no lesson 0\/1 \(0%\)/);
+  assert.match(lines[0], /Same mistake back in the 7 days after the first 1 day\(s\): lesson on it 0\/0, only unrelated lessons 0\/0, no lesson 0\/1 \(0%\)/);
   assert.match(lines[1], /not enough data yet/);
 
   const data = merge(
@@ -118,15 +132,14 @@ test('the effect report prints the arms and says plainly when there is not enoug
 });
 
 // 2 Dec 2026, first run on the real stores: 'auto-capture-fallback' sat on 80 of 119 thumbs-downs, so every later
-// thumb counted as the same mistake coming back (no-lesson repeats 98%). A capture-path or project tag is not a class.
+// thumb counted as the same mistake coming back. A capture-path or project tag is not a mistake class.
 test('a tag on most thumbs-downs is ignored as a mistake class, and capture-path tags are generic', () => {
   const downs = [];
-  for (let i = 0; i < 10; i += 1) downs.push({ at: T0 + i * DAY, tags: ['some-project', `class-${i}`] });
-  const lift = computeLessonLift([], downs, { now: NOW + 100 * DAY });
+  for (let i = 0; i < 10; i += 1) downs.push({ at: T0 + i * 2 * DAY, tags: ['some-project', `class-${i}`] });
+  const lift = computeLessonLift([], downs, { now: NOW });
   assert.deepEqual(lift.broadTags, ['some-project']);
   assert.equal(lift.arms.none.repeats, 0, 'a shared project tag alone is not a repeat');
   assert.match(formatLessonLift(lift).join('\n'), /Ignored as too broad to be one mistake: some-project/);
-  const { specificTags } = require('../scripts/lesson-effect');
   assert.deepEqual(specificTags(['auto-capture-fallback', 'rest-fallback', 'wrangler']), ['wrangler']);
 });
 
@@ -134,12 +147,12 @@ test('a tag on most thumbs-downs is ignored as a mistake class, and capture-path
 // rate depend on when you look. Only whole windows count, so moving `now` inside a window changes nothing.
 test('a young thumbs-down is left out whether or not it already repeated', () => {
   const downs = [
-    { at: T0, tags: ['old'] }, { at: T0 + DAY, tags: ['old'] },
-    { at: T0 + 30 * DAY, tags: ['young'] }, { at: T0 + 31 * DAY, tags: ['young'] },
+    { at: T0, tags: ['old'] }, { at: T0 + 2 * DAY, tags: ['old'] },
+    { at: T0 + 30 * DAY, tags: ['young'] }, { at: T0 + 32 * DAY, tags: ['young'] },
     { at: T0 + 30 * DAY, tags: ['quiet'] },
   ];
-  const early = computeLessonLift([], downs, { now: T0 + 33 * DAY });
-  const late = computeLessonLift([], downs, { now: T0 + 36 * DAY });
+  const early = computeLessonLift([], downs, { now: T0 + 35 * DAY });
+  const late = computeLessonLift([], downs, { now: T0 + 37 * DAY });
   assert.equal(early.open, 3);
   assert.deepEqual(early.arms.none, { units: 2, repeats: 1, repeatPct: 50 });
   assert.deepEqual(late.arms.none, early.arms.none, 'moving now inside the open windows changes nothing');
