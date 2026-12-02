@@ -170,4 +170,4 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
   return lines.join('\n');
 }
 
-module.exports = { findDuplicateGroups, buildPlan, applyPlan, run };
+module.exports = { findDuplicateGroups, buildPlan, applyPlan, run, lessonText, signalOf, isActive };
