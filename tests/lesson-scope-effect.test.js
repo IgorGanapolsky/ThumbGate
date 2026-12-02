@@ -22,8 +22,14 @@ test('each lesson names its scope, narrowest first', () => {
 
 test('the injected text shows the scope and how often the mistake came up', () => {
   const out = formatPromptReminder([{ tags: ['railway'], occurrences: 3, whatToChange: 'Curl health before saying a Railway deploy is live.' }]);
-  assert.match(out, /^1\. \[scope: railway work; came up 3 times\] Curl health/m);
+  assert.match(out, /^1\. Avoid \[scope: railway work; came up 3 times\] Curl health/m);
   assert.doesNotMatch(formatPromptReminder([{ tags: ['railway'], whatToChange: 'Curl health first on railway.' }]), /came up/);
+});
+
+test('a thumbs-up lesson reads as keep doing, without its SUCCESS prefix', () => {
+  const out = formatPromptReminder([{ signal: 'positive', tags: ['railway'], occurrences: 2, content: 'SUCCESS: Ran the dry-run before the migration.' }]);
+  assert.match(out, /^1\. Keep doing \[scope: railway work; worked 2 times\] Ran the dry-run/m);
+  assert.match(out, /thumbs-up \(keep doing\) and thumbs-down \(avoid\)/);
 });
 
 test('a near-copy and a lesson pulling the other way are dropped; the repeated mistake ranks first', () => {

@@ -568,8 +568,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`, the documented removal step).
     // 774 -> 776 (2026-12-01): scripts/seo-index-policy.js and config/seo-index-policy.json, the noindex list the hosted server reads (+2).
     // 776 -> 777 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, the opt-in Claude memory tool handler.
-    manifest.fileCount <= 777,
-    `npm package should stay <= 777 files, got ${manifest.fileCount}`
+    // 777 -> 779 (2026-12-02): scripts/compaction-carryover.js (lessons re-shown after compaction) and scripts/lesson-drift.js (`thumbgate lesson-drift`).
+    manifest.fileCount <= 779,
+    `npm package should stay <= 779 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -983,8 +984,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,662,495.
   // 11.67 -> 11.68 MB (2026-12-01): scripts/uninstall.js for `npx thumbgate uninstall` (~6 KB, +1 file).
   // 11.68 -> 11.70 MB (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, its types and README section (~14 KB).
-  manifest.unpackedSize <= 11_700_000,
-  `npm package should stay <= 11.70 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.70 -> 11.71 MB (2026-12-02): compaction-carryover.js and lesson-drift.js (~9 KB, +2 files).
+  manifest.unpackedSize <= 11_710_000,
+  `npm package should stay <= 11.71 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
