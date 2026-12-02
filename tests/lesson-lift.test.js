@@ -157,3 +157,12 @@ test('a young thumbs-down is left out whether or not it already repeated', () =>
   assert.deepEqual(early.arms.none, { units: 2, repeats: 1, repeatPct: 50 });
   assert.deepEqual(late.arms.none, early.arms.none, 'moving now inside the open windows changes nothing');
 });
+
+test('a held-out lesson (THUMBGATE_LESSON_HOLDOUT) was never shown, so it does not put a thumbs-down in a lesson arm', () => {
+  const downs = [{ at: T0, tags: ['dotloop'] }];
+  const shown = computeLessonLift([{ at: T0 + DAY / 24, tags: ['dotloop'] }], downs, { now: NOW });
+  const held = computeLessonLift([{ at: T0 + DAY / 24, tags: ['dotloop'], heldOut: true }], downs, { now: NOW });
+  assert.equal(shown.arms.relevant.units, 1);
+  assert.equal(held.arms.relevant.units, 0);
+  assert.equal(held.arms.none.units, 1);
+});
