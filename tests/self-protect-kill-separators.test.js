@@ -28,11 +28,25 @@ test('killing ThumbGate is still caught, including through $(...) and backticks 
     'kill -9 $(cat ~/.thumbgate/runtime/pid)',
     'echo stop; pkill -f "node .*budget-enforcer"',
     'sudo kill -9 12 && pkill -f thumbgate',
+    // Adversarial review, 2 Dec 2026: a | inside a quoted -f regex and a nested $(...) are still the same kill.
+    "pkill -f 'node .*(mcp-server|thumbgate)'",
+    'pkill -f "hook-pre-tool-use|gates-engine"',
+    "killall -r 'x|budget-enforcer'",
+    'kill $(cat "$(npm root -g)/thumbgate/runtime/pid")',
+    'kill -9 $(pgrep -f "$(echo thumbgate)")',
+    "kill $(pgrep -f 'node (x|thumbgate)')",
   ]) assert.equal(re.test(command), true, command);
 });
 
-test('many subshells in one kill do not make the pattern slow', () => {
-  const started = Date.now();
-  re.test(`kill ${'$(a) '.repeat(5000)}; echo done`);
-  assert.ok(Date.now() - started < 500);
+test('many subshells, nested subshells and quotes in one kill do not make the pattern slow', () => {
+  for (const command of [
+    `kill ${'$(a) '.repeat(5000)}; echo done`,
+    `kill ${'$(a $(b)) '.repeat(3000)}; echo done`,
+    `kill ${"'a|b' ".repeat(5000)}; echo done`,
+    `kill ${'"a|b" '.repeat(5000)}; echo done`,
+  ]) {
+    const started = Date.now();
+    re.test(command);
+    assert.ok(Date.now() - started < 500, command.slice(0, 30));
+  }
 });

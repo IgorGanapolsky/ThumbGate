@@ -167,36 +167,39 @@ function parseCommitFlags(flags) {
   return opts;
 }
 
-// A clean commit from a worktree under macOS /private/tmp was refused as "scan incomplete" (#5622, 2 Dec 2026). What
-// could make that so, and is handled here:
-//  - git started in a folder the hook could not enter (a symlinked or since-moved path): spawn fails with ENOENT,
-//    EACCES or ENOTDIR before git runs. That says nothing about the commit's size, so retry once from the folder's
-//    real path with `git -C`, and if git still cannot start there, do not call it incomplete: the commit itself runs
-//    in that folder and would fail the same way.
-//  - the first scan of a fresh worktree waits on git's file-system monitor daemon or rebuilds the untracked cache,
-//    and ran past the old 10 s limit. The scan now turns both off for its own read-only calls and allows 30 s.
-// Only a real limit (time out, output over 16 MB, killed) still counts as incomplete, and the reason now names it.
-const GIT_TIMEOUT_MS = 30000;
-const SCAN_CONFIG = ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false'];
-const CANNOT_START = new Set(['ENOENT', 'EACCES', 'ENOTDIR', 'EPERM']);
+// #5622 (2 Dec 2026): a clean commit from a worktree under macOS /private/tmp was refused as "scan incomplete". The
+// macOS cause was not reproduced (on Linux the same layout scans clean), so this removes the two likely ones and makes
+// the next refusal say exactly what happened:
+//  - the scan's own git calls turn off git's file-system monitor (a fresh worktree can wait on its daemon) and take
+//    no optional locks (GIT_OPTIONAL_LOCKS=0: a read never waits on, or writes, index.lock next to a parallel agent);
+//  - one time budget for the whole scan (20 s, THUMBGATE_COMMIT_SCAN_MS) instead of 10 s per call, so a slow first
+//    call has room and five slow calls cannot outlast the host's hook time-out (which would let the commit through);
+//  - every incomplete verdict names its cause: error code or signal, milliseconds, and whether the folder existed.
+// A scan that did not finish still refuses: git that could not start counts as not finished, as before.
+const SCAN_CONFIG = ['-c', 'core.fsmonitor=false'];
+const DEFAULT_SCAN_BUDGET_MS = 20000;
+let scanDeadline = 0;
 
-function realDir(dir) {
-  try { return fs.realpathSync(dir); } catch { return null; }
+function scanBudgetMs(env = process.env) {
+  const n = Number(env.THUMBGATE_COMMIT_SCAN_MS);
+  return Number.isFinite(n) && n >= 1000 ? Math.min(n, 120000) : DEFAULT_SCAN_BUDGET_MS;
 }
 
-function git(args, dir, { spawn = spawnSync } = {}) {
-  const run = (cwd, extra = []) => spawn('git', [...SCAN_CONFIG, ...extra, ...args], { cwd, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: GIT_TIMEOUT_MS });
-  let res = run(dir);
-  if (res.error && CANNOT_START.has(res.error.code)) {
-    const real = dir && realDir(dir);
-    if (real) res = run(process.cwd(), ['-C', real]);
-    if (res.error && CANNOT_START.has(res.error.code)) return { ok: false, incomplete: false, out: '' };
-  }
+function git(args, dir, { spawn = spawnSync, now = Date.now } = {}) {
+  const remaining = scanDeadline ? scanDeadline - now() : scanBudgetMs();
+  if (remaining <= 0) return { ok: false, incomplete: true, cause: `scan time budget of ${scanBudgetMs() / 1000} s used up`, out: '' };
+  const started = now();
+  const res = spawn('git', [...SCAN_CONFIG, ...args], {
+    cwd: dir, encoding: 'utf8', maxBuffer: MAX_BUFFER, timeout: remaining,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+  });
   if (res.error || res.signal) {
-    const cause = res.error && res.error.code === 'ENOBUFS' ? 'over 16 MB of changes'
-      : res.error && res.error.code === 'ETIMEDOUT' ? `git took over ${GIT_TIMEOUT_MS / 1000} s`
-        : `git stopped (${(res.error && res.error.code) || res.signal})`;
-    return { ok: false, incomplete: true, cause, out: '' };
+    const code = (res.error && res.error.code) || res.signal;
+    const ms = now() - started;
+    let folder = 'folder exists';
+    try { if (dir && !fs.existsSync(dir)) folder = 'folder missing'; } catch { /* unknown */ }
+    const what = code === 'ENOBUFS' ? 'over 16 MB of changes' : code === 'ETIMEDOUT' ? 'git ran out of time' : 'git stopped';
+    return { ok: false, incomplete: true, cause: `${what}: ${code}, ${ms} ms, git ${args[0]}, ${folder}`, out: '' };
   }
   if (res.status !== 0) return { ok: false, incomplete: false, out: '' }; // not a repo, bad pathspec: never block
   return { ok: true, incomplete: false, out: res.stdout || '' };
@@ -320,6 +323,11 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   if (typeof command !== 'string' || !/\bgit\b[\s\S]*\bcommit\b/.test(command)) return null;
   const invocations = commitInvocations(command, cwd);
   if (!invocations.length) return null;
+  scanDeadline = Date.now() + scanBudgetMs();
+  try { return scanInvocations(invocations, command); } finally { scanDeadline = 0; }
+}
+
+function scanInvocations(invocations, command) {
 
   const findings = [];
   const seenFindings = new Set();
@@ -363,7 +371,9 @@ function scanStagedForCommit(toolName, toolInput, cwd) {
   }
   if (incomplete) {
     findings.push({ id: 'staged_scan_incomplete', label: 'Commit scan incomplete', source: 'staged-commit', path: null,
-      reason: `the commit could not be fully scanned for secrets (${incomplete}); commit it in smaller parts` });
+      reason: /16 MB|untracked files/.test(incomplete)
+        ? `the commit could not be fully scanned for secrets (${incomplete}); commit it in smaller parts`
+        : `the commit could not be fully scanned for secrets (${incomplete}); retry it, and if it repeats, run \`git status\` in that folder to see why git is slow there` });
   }
   if (!findings.length) return null;
   return { detected: true, provider: 'staged-commit', toolName: 'Bash', findings, commandHash: null, fileHashes: [] };

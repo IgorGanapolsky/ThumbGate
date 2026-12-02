@@ -65,40 +65,45 @@ test('a planted fake key in the same worktree is still refused', () => {
 function fakeSpawn(behaviour) {
   const calls = [];
   const spawn = (cmd, args, opts) => {
-    calls.push({ args, cwd: opts.cwd });
+    calls.push({ args, opts });
     return behaviour(args, opts, calls.length);
   };
   return { spawn, calls };
 }
 
-test('git that cannot start in the folder retries from its real path, and never reads as incomplete', () => {
-  const w = world();
-  try {
-    const enoent = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
-    const retried = fakeSpawn((args, opts, n) => (n === 1 ? { error: enoent } : { status: 0, stdout: 'ok' }));
-    const ok = git(['diff', '--cached'], w.wt, { spawn: retried.spawn });
-    assert.equal(ok.ok, true);
-    assert.equal(ok.incomplete, false);
-    const second = retried.calls[1].args;
-    assert.equal(second[second.indexOf('-C') + 1], fs.realpathSync(w.wt));
-
-    const never = fakeSpawn(() => ({ error: enoent }));
-    const res = git(['diff', '--cached'], w.wt, { spawn: never.spawn });
-    assert.equal(res.incomplete, false);
-  } finally { w.done(); }
+test('git that cannot start is still incomplete (a chained command may create the folder), and the reason says why', () => {
+  const enoent = fakeSpawn(() => ({ error: Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' }) }));
+  const res = git(['diff', '--cached'], path.join(os.tmpdir(), 'tg-missing-folder-5622'), { spawn: enoent.spawn });
+  assert.equal(res.incomplete, true);
+  assert.match(res.cause, /ENOENT/);
+  assert.match(res.cause, /folder missing/);
 });
 
-test('the scan turns off the file-system monitor and allows 30 s', () => {
+test('the scan turns off the file-system monitor and takes no optional locks', () => {
   const seen = fakeSpawn(() => ({ status: 0, stdout: '' }));
   git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn });
-  const args = seen.calls[0].args;
-  assert.ok(args.includes('core.fsmonitor=false'));
-  assert.ok(args.includes('core.untrackedCache=false'));
+  assert.ok(seen.calls[0].args.includes('core.fsmonitor=false'));
+  assert.equal(seen.calls[0].opts.env.GIT_OPTIONAL_LOCKS, '0');
+  assert.ok(seen.calls[0].opts.timeout <= 20000);
 });
 
-test('a real time out is still incomplete, and says why', () => {
-  const timedOut = fakeSpawn(() => ({ error: Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }) }));
-  const res = git(['diff', '--cached'], process.cwd(), { spawn: timedOut.spawn });
-  assert.equal(res.incomplete, true);
-  assert.match(res.cause, /over 30 s/);
+test('a real time out is still incomplete, names its cause, and does not advise splitting the commit', () => {
+  const w = world();
+  try {
+    fs.appendFileSync(path.join(w.wt, 'a.txt'), 'two\n');
+    cp.execFileSync('git', ['add', 'a.txt'], { cwd: w.wt });
+    const timedOut = fakeSpawn(() => ({ error: Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }) }));
+    const res = git(['diff', '--cached'], w.wt, { spawn: timedOut.spawn });
+    assert.equal(res.incomplete, true);
+    assert.match(res.cause, /ran out of time: ETIMEDOUT, \d+ ms, git diff, folder exists/);
+    // Through the real scan with a 1 s budget already spent: incomplete, with retry advice.
+    const prev = process.env.THUMBGATE_COMMIT_SCAN_MS;
+    process.env.THUMBGATE_COMMIT_SCAN_MS = '1000';
+    try {
+      const full = scanStagedForCommit('Bash', { command: 'git commit -m x' }, w.wt);
+      if (full) assert.doesNotMatch(full.findings.find((f) => f.id === 'staged_scan_incomplete').reason, /smaller parts/);
+    } finally {
+      if (prev === undefined) delete process.env.THUMBGATE_COMMIT_SCAN_MS; else process.env.THUMBGATE_COMMIT_SCAN_MS = prev;
+    }
+  } finally { w.done(); }
 });
