@@ -73,7 +73,7 @@
   <p>SubQ's launch email also claims 20x lower cost than Sonnet, a first token in 45 seconds at 4M tokens, and 84.5% on AA-LCR. Those are SubQ's own figures; we did not reproduce them.</p>
 
   <h2>Why context is not enforcement</h2>
-  <p>A long-context agent can hold a whole codebase and a long history of tool output. That makes it better at knowing what it should not do. It does not make it unable to do it. A model that read your rule "never force-push main" four million tokens ago can still emit <code>git push --force</code>. ThumbGate's gates run in the PreToolUse hook, outside the model, and match the actual command before it runs. That stays true however big the context gets.</p>
+  <p>A long-context agent can hold a whole codebase and a long history of tool output. That makes it better at knowing what it should not do. It does not make it unable to do it. A model that read your rule "never force-push main" four million tokens ago can still emit a force-push to main. ThumbGate's gates run in the PreToolUse hook, outside the model, and match the actual command before it runs. That stays true however big the context gets.</p>
   <p>Where a long context does help is the other direction: reading every rule at once. Rules grow one thumbs-down at a time, and nobody re-reads the whole set. Two rules can contradict each other, a regex can drift so it never matches, and three lessons can say the same thing.</p>
 
   <h2>What we did with it</h2>
