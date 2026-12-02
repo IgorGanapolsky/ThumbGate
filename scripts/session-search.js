@@ -76,10 +76,11 @@ function sessionItems(file) {
 
 function snippet(text, term) {
   const { redactSecrets } = require('./secret-redaction');
-  const flat = String(text).replace(/\s+/g, ' ');
+  // Redact the whole text first: cropping before redaction can cut off the prefix (password=, sk-...) a pattern needs.
+  const flat = redactSecrets(String(text)).replace(/\s+/g, ' ');
   const at = Math.max(0, flat.toLowerCase().indexOf(term) - 40);
   const cut = flat.slice(at, at + SNIPPET);
-  return redactSecrets(`${at > 0 ? '…' : ''}${cut}${at + SNIPPET < flat.length ? '…' : ''}`);
+  return `${at > 0 ? '…' : ''}${cut}${at + SNIPPET < flat.length ? '…' : ''}`;
 }
 
 function listSessionFiles({ cwd, env, allProjects }) {

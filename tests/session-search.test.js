@@ -49,6 +49,16 @@ test('finds this project’s matching sessions, with redacted snippets and the l
   assert.doesNotMatch(JSON.stringify(migrate), /sk-live-abcdefghijklmnop/);
 });
 
+test('a secret just before the match is redacted even when the snippet crops its prefix', () => {
+  const { cwd, transcripts } = setup();
+  const dir = path.join(transcripts, projectDirName(cwd));
+  const pad = 'x'.repeat(30);
+  fs.writeFileSync(path.join(dir, 'sess-4.jsonl'), JSON.stringify({ type: 'user', timestamp: '2026-12-01T11:00:00Z', message: { content: `${pad} password=abcdefghijklmnopqrstuvwx completed deploy` } }));
+  const res = searchSessions({ query: 'deploy', cwd, env: { THUMBGATE_TRANSCRIPTS_DIR: transcripts } });
+  assert.equal(res.sessions.length, 1);
+  assert.doesNotMatch(JSON.stringify(res), /abcdefghijklmnopqrstuvwx/);
+});
+
 test('every term must match; --all-projects widens the search; empty query finds nothing', () => {
   const { cwd, transcripts } = setup();
   const env = { THUMBGATE_TRANSCRIPTS_DIR: transcripts };

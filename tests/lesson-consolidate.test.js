@@ -79,3 +79,27 @@ test('cli: report-only by default, --apply demotes', () => {
   const after = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(after.filter((r) => r.demoted).map((r) => r.id), ['x1']);
 });
+
+test('apply reaches a nested project store, and never a same-id row of another project', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nested-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nfb-'));
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const nested = path.join(feedbackDir, 'projects', 'app');
+  fs.mkdirSync(nested, { recursive: true });
+  const mine = [
+    { id: 'n1', signal: 'negative', content: SAME, timestamp: '2026-12-01T00:00:00Z', projectKey },
+    { id: 'n2', signal: 'negative', content: SAME, timestamp: '2026-12-01T01:00:00Z', projectKey },
+  ];
+  fs.writeFileSync(path.join(nested, 'memory-log.jsonl'), `${mine.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const other = { id: 'n1', signal: 'negative', content: SAME, projectKey: 'local_someoneelse' };
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify(other)}\n`);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'lesson-consolidate', '--apply', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout.slice(res.stdout.indexOf('{')));
+  assert.equal(report.duplicates, 1);
+  assert.equal(report.applied.demoted, 1);
+  const nestedRows = fs.readFileSync(path.join(nested, 'memory-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(nestedRows.filter((r) => r.demoted).length, 1);
+  assert.doesNotMatch(fs.readFileSync(path.join(feedbackDir, 'memory-log.jsonl'), 'utf8'), /"demoted":true/);
+});

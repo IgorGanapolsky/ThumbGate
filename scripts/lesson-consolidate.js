@@ -100,7 +100,7 @@ function buildPlan(lessons, { cwd = process.cwd() } = {}) {
 }
 
 /** Mark the planned lessons demoted in one memory-log.jsonl, after a backup. Returns { file, backup, demoted }. */
-function applyPlan(file, changes, { now = new Date() } = {}) {
+function applyPlan(file, changes, { now = new Date(), match = () => true } = {}) {
   const byId = new Map(changes.map((c) => [c.id, c.reason]));
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return { file, backup: null, demoted: 0 }; }
@@ -110,7 +110,7 @@ function applyPlan(file, changes, { now = new Date() } = {}) {
     let row;
     try { row = JSON.parse(line); } catch { return line; }
     const reason = row && byId.get(String(row.id));
-    if (!reason || row.demoted === true) return line;
+    if (!reason || row.demoted === true || !match(row)) return line;
     demoted += 1;
     return JSON.stringify({ ...row, demoted: true, demoteReason: reason, consolidatedAt: now.toISOString() });
   });
@@ -130,7 +130,23 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
   const projectKey = resolveLocalProject(cwd).projectKey;
   const lessons = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', { projectKey });
   const plan = buildPlan(lessons, { cwd });
-  const applied = apply && plan.changes.length ? applyPlan(path.join(dir, 'memory-log.jsonl'), plan.changes) : null;
+  let applied = null;
+  if (apply && plan.changes.length) {
+    // Lessons can live in the root store or a nested project store: apply to every store the plan read from, and
+    // only to rows of this project, so a lesson with the same id in another project is never touched.
+    const catalog = require('./project-catalog');
+    const { projectForRecord } = require('./project-identity');
+    const attribution = catalog.accountAttribution(dir, {});
+    const now = new Date();
+    const results = catalog.signalPaths(dir, 'memory-log.jsonl').map((file) => applyPlan(file, plan.changes, {
+      now,
+      match: (row) => projectForRecord(row, catalog.attributionForFile(attribution, file)).projectKey === projectKey,
+    }));
+    applied = {
+      demoted: results.reduce((n, r) => n + r.demoted, 0),
+      backups: results.filter((r) => r.backup).map((r) => ({ file: r.file, backup: r.backup })),
+    };
+  }
   const report = {
     checked: lessons.filter(isActive).length,
     duplicateGroups: plan.groups.length,
@@ -146,7 +162,8 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
   }
   if (plan.groups.length > 10) lines.push(`  ... and ${plan.groups.length - 10} more groups`);
   if (applied) {
-    lines.push(`Demoted ${applied.demoted} lessons. Backup: ${applied.backup || 'none needed'}. To undo, copy the backup over ${applied.file}.`);
+    lines.push(`Demoted ${applied.demoted} lessons.`);
+    for (const b of applied.backups) lines.push(`  Backup: ${b.backup} (to undo, copy it over ${b.file})`);
   } else if (plan.changes.length) {
     lines.push(`Report only. Run with --apply to demote these ${plan.changes.length} lessons (a backup is saved first; nothing is deleted).`);
   }
