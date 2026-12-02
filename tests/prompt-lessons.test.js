@@ -33,7 +33,7 @@ test('setup: store three dotloop lessons and one unrelated lesson', () => {
 test('the real hook prints the dotloop lessons for a dotloop prompt and logs each injection', () => {
   const input = JSON.stringify({ session_id: 'sess_test_1', cwd: ROOT, prompt: 'Please sign a dotloop form for the Pilarte contract' });
   const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'hook-auto-capture'], {
-    cwd: ROOT, input, encoding: 'utf8', env: { ...process.env, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '' },
+    cwd: ROOT, input, encoding: 'utf8', env: { ...process.env, HOME: tmp, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '' },
   });
   assert.match(out, /ThumbGate lessons that match this task/);
   const numbered = out.split('\n').filter((line) => /^\d\. /.test(line));
@@ -48,7 +48,7 @@ test('the real hook prints the dotloop lessons for a dotloop prompt and logs eac
 test('a prompt with no matching topic injects nothing and logs nothing', () => {
   const before = fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').split('\n').filter(Boolean).length;
   const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'hook-auto-capture'], {
-    cwd: ROOT, input: JSON.stringify({ session_id: 'sess_test_2', cwd: ROOT, prompt: 'Explain how photosynthesis works' }), encoding: 'utf8', env: { ...process.env, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '' },
+    cwd: ROOT, input: JSON.stringify({ session_id: 'sess_test_2', cwd: ROOT, prompt: 'Explain how photosynthesis works' }), encoding: 'utf8', env: { ...process.env, HOME: tmp, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '' },
   });
   assert.doesNotMatch(out, /ThumbGate lessons/);
   assert.equal(fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').split('\n').filter(Boolean).length, before);
@@ -71,7 +71,7 @@ test('with THUMBGATE_LESSON_DOSE the real hook shows the session dose and logs d
   const before = fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').split('\n').filter(Boolean).length;
   const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'hook-auto-capture'], {
     cwd: ROOT, input: JSON.stringify({ session_id: sessionId, cwd: ROOT, prompt: 'Please sign a dotloop form for the Pilarte contract' }), encoding: 'utf8',
-    env: { ...process.env, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '', THUMBGATE_LESSON_DOSE: '1,3' },
+    env: { ...process.env, HOME: tmp, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '', THUMBGATE_LESSON_DOSE: '1,3' },
   });
   assert.equal(out.split('\n').filter((line) => /^\d\. /.test(line)).length, 1, out);
   const rows = fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').trim().split('\n').slice(before).map((line) => JSON.parse(line));
