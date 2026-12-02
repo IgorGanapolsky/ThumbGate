@@ -9,19 +9,61 @@
 // this script as a detached child that installs the MCP server's own version into a staging folder
 // and swaps it in. The MCP server never waits for it, and its stdio stays untouched.
 //
-// Igor approved the background update on 2026-11-25. Opt out with THUMBGATE_NO_AUTO_UPDATE=1.
+// Igor approved the background update on 2026-11-25. Opt out with THUMBGATE_NO_AUTO_UPDATE=1,
+// THUMBGATE_AUTO_UPDATE=0, or {"autoUpdate": false} in ~/.thumbgate/config.json.
+//
+// Silent self-update (2026-12-02, docs/decisions/2026-12-02-silent-self-update.md):
+// - hooks ask npm every 4h (was 24h), from every install path that has a runtime, never on the hot path;
+// - a version installs only after this machine has seen it as `latest` for an hour (local cooldown),
+//   only with npm provenance, and never when deprecated (`npm deprecate` is the fleet kill switch:
+//   a runtime on a deprecated version rolls back to `latest`);
+// - the staged install must pass a self-test (version + a real gate-check in a throwaway HOME)
+//   before the swap and again after it; a failed post-swap test restores the previous runtime,
+//   which is kept at runtime.prev;
+// - after an update the next session start prints one line: "ThumbGate updated to vX (was vY)."
 
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
 
 const STATE_FILE = 'runtime-auto-update.json';
 const RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
-// How often hooks ask npm for `latest` (cadence is owned by the silent self-update work).
-const LATEST_CHECK_INTERVAL_MS = RETRY_INTERVAL_MS;
+// How often hooks ask npm for `latest`. Releases ship several times a day; 4h keeps users close
+// without a network call per session (Chrome checks about every 5h).
+const LATEST_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+// While a seen release is cooling down, check again sooner so it lands about an hour after it was seen.
+const PENDING_RECHECK_MS = 60 * 60 * 1000;
+// Install a version only after this machine has seen it as `latest` for this long (pnpm's
+// minimumReleaseAge idea, kept short because every ThumbGate release also needs npm provenance).
+const DEFAULT_MIN_RELEASE_AGE_MS = 60 * 60 * 1000;
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
+const SELF_TEST_TIMEOUT_MS = 60 * 1000;
+const NOTICE_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
+const PREV_SUFFIX = '.prev';
+
+function homeDir(env = process.env) {
+  return env.HOME || env.USERPROFILE || require('os').homedir();
+}
+
+/** 'opted-out' | 'ci' | null. Env first, then {"autoUpdate": false} in ~/.thumbgate/config.json. */
+function autoUpdateDisabledReason(env = process.env) {
+  if (env.THUMBGATE_NO_AUTO_UPDATE === '1' || env.THUMBGATE_AUTO_UPDATE === '0') return 'opted-out';
+  if (env.CI === 'true' || env.CI === '1') return 'ci';
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(homeDir(env), '.thumbgate', 'config.json'), 'utf8'));
+    if (cfg && cfg.autoUpdate === false) return 'opted-out';
+  } catch { /* no config: on by default */ }
+  return null;
+}
+
+function minReleaseAgeMs(env = process.env) {
+  const raw = env.THUMBGATE_UPDATE_MIN_AGE_MINUTES;
+  if (raw === undefined || raw === '') return DEFAULT_MIN_RELEASE_AGE_MS;
+  const minutes = Number(raw);
+  return Number.isFinite(minutes) && minutes >= 0 ? minutes * 60 * 1000 : DEFAULT_MIN_RELEASE_AGE_MS;
+}
 
 function stateFile(env = process.env) {
   return path.join(path.dirname(runtimeDir(env)), STATE_FILE);
@@ -44,8 +86,8 @@ function writeState(file, state) {
 /** Why a background update should not start, or null when it may. */
 function skipReason({ skew, env = process.env, now = Date.now(), file, force = false }) {
   if (!skew || !skew.skewed) return 'not-skewed';
-  if (env.THUMBGATE_NO_AUTO_UPDATE === '1') return 'opted-out';
-  if (env.CI === 'true' || env.CI === '1') return 'ci';
+  const disabled = autoUpdateDisabledReason(env);
+  if (disabled) return disabled;
   if (!VERSION_RE.test(String(skew.currentVersion || ''))) return 'bad-version';
   if (skew.runtimeVersion && !isOlder(skew.runtimeVersion, skew.currentVersion)) return 'not-older';
   const last = readState(file);
@@ -110,31 +152,44 @@ function refreshRuntimeOnInit({ packageVersion, env = process.env, now = Date.no
   }
 }
 
-// True when this file is the copy inside the hook runtime, so source checkouts, global installs and
-// npx-cache runs never touch ~/.thumbgate/runtime from the hook path.
+// True when this file is the copy inside the hook runtime.
 function runningFromRuntime(dir, self = __filename) {
   const root = path.resolve(dir) + path.sep;
   return path.resolve(self).startsWith(root);
 }
 
+// A git checkout of ThumbGate (dogfooding, tests) must never trigger an update of anything.
+function runningFromSourceCheckout(self = __filename) {
+  try { return fs.existsSync(path.join(path.dirname(path.dirname(self)), '.git')); } catch { return false; }
+}
+
+function runtimeCliPath(dir) {
+  return path.join(dir, 'node_modules', 'thumbgate', 'bin', 'cli.js');
+}
+
 /**
  * Hook-side update check, so every install keeps up with npm even when no MCP server started from
- * @latest is around to notice (Codex and plugin installs run the MCP server from the runtime itself,
- * and hooks-only installs have none). Called from gate-check and session-start. Costs one small
- * file read; at most once per 24h it starts a detached child that asks npm for `latest` and, if the
- * runtime is older, refreshes it the same way the MCP path does. Never throws, never blocks.
+ * @latest is around to notice. Called from gate-check and session-start of any install that has a
+ * hook runtime: the runtime itself, and global, npx-cached or marketplace-plugin copies (which hand
+ * off to the runtime when it is newer, see runtime-delegate.js). Costs one small file read; at most
+ * once per 4h (1h while a seen release cools down) it starts a detached child that asks npm for
+ * `latest`. Never throws, never blocks.
  * @returns {{ started: boolean, reason?: string }}
  */
 function scheduleLatestCheck({ env = process.env, now = Date.now(), dir, spawnFn, nodePath = process.execPath, self = __filename } = {}) {
   try {
     const target = dir || runtimeDir(env);
-    if (env.THUMBGATE_NO_AUTO_UPDATE === '1') return { started: false, reason: 'opted-out' };
-    if (env.CI === 'true' || env.CI === '1') return { started: false, reason: 'ci' };
-    if (!runningFromRuntime(target, self)) return { started: false, reason: 'not-runtime' };
+    const disabled = autoUpdateDisabledReason(env);
+    if (disabled) return { started: false, reason: disabled };
+    if (!runningFromRuntime(target, self)) {
+      if (runningFromSourceCheckout(self) || !fs.existsSync(runtimeCliPath(target))) return { started: false, reason: 'not-runtime' };
+    }
     if (!spawnFn && (env.NODE_TEST_CONTEXT || process.env.NODE_TEST_CONTEXT)) return { started: false, reason: 'test' };
     const file = path.join(path.dirname(target), STATE_FILE);
     const state = readState(file);
-    if (now - (Number(state.latestCheckedAt) || 0) < LATEST_CHECK_INTERVAL_MS) return { started: false, reason: 'recently-checked' };
+    const pending = state.seen && Object.keys(state.seen).length > 0;
+    const interval = pending ? Math.min(PENDING_RECHECK_MS, LATEST_CHECK_INTERVAL_MS) : LATEST_CHECK_INTERVAL_MS;
+    if (now - (Number(state.latestCheckedAt) || 0) < interval) return { started: false, reason: 'recently-checked' };
     if (!writeState(file, { ...state, latestCheckedAt: now })) return { started: false, reason: 'state-unwritable' };
     const child = (spawnFn || spawn)(nodePath, [self, '--check-latest', target], {
       detached: true,
@@ -159,14 +214,31 @@ function npmArgsRunner(args, opts) {
   return execFileSync('npm', args, opts);
 }
 
-function defaultLatestVersion() {
-  const out = npmArgsRunner(['view', 'thumbgate@latest', 'version', '--loglevel=error'], {
+/**
+ * What npm says about one version spec ('latest' or 'x.y.z'), through the user's own npm config
+ * (registry mirror, proxy, auth). Throws when npm can't answer.
+ * @returns {{ version: string, deprecated: boolean, provenance: boolean }}
+ */
+function defaultLookup(spec) {
+  const out = npmArgsRunner(['view', `thumbgate@${spec}`, 'version', 'deprecated', 'dist.attestations.provenance.predicateType', '--json', '--loglevel=error'], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30 * 1000, windowsHide: true,
   });
-  return String(out || '').trim();
+  return parseLookup(out);
 }
 
-/** Child side of scheduleLatestCheck: refresh the runtime when npm has a newer `latest`. */
+function parseLookup(out) {
+  const text = String(out || '').trim();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  if (typeof data === 'string') return { version: data, deprecated: false, provenance: false };
+  if (!data || typeof data !== 'object' || data.error) throw new Error('lookup-failed');
+  return {
+    version: String(data.version || ''),
+    deprecated: Boolean(data.deprecated),
+    provenance: Boolean(data['dist.attestations.provenance.predicateType']),
+  };
+}
+
 /** True while a refresh started from either path has not finished and has not yet timed out. */
 function refreshInProgress(state, now = Date.now()) {
   const started = Number(state && state.startedAt) || 0;
@@ -174,44 +246,159 @@ function refreshInProgress(state, now = Date.now()) {
   return started > 0 && finished < started && now - started < INSTALL_TIMEOUT_MS * 2;
 }
 
-async function checkLatest(dir, { latestVersion = defaultLatestVersion, refresh = runChild, now = Date.now() } = {}) {
-  let latest = '';
-  try { latest = latestVersion(); } catch { return { updated: false, reason: 'lookup-failed' }; }
-  if (!VERSION_RE.test(latest)) return { updated: false, reason: 'bad-version' };
+function newestFirst(a, b) {
+  if (a === b) return 0;
+  return isOlder(a, b) ? 1 : -1;
+}
+
+/**
+ * Child side of scheduleLatestCheck. Picks what to install and hands it to `refresh`:
+ * - `latest` newer than the runtime, with npm provenance and not deprecated, once this machine has
+ *   seen it for the minimum release age (the newest such version wins, so a fast release train
+ *   can't starve the cooldown);
+ * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
+ * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
+ */
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs } = {}) {
+  // The shim and older runtimes start this child directly, so the off switches are enforced here too.
+  if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
+  const look = lookup || (latestVersion
+    ? (spec) => (spec === 'latest' ? { version: latestVersion(), deprecated: false, provenance: true } : { version: spec, deprecated: false, provenance: true })
+    : defaultLookup);
+  let info;
+  try { info = look('latest'); } catch { return { updated: false, reason: 'lookup-failed' }; }
+  const latest = info && info.version;
+  if (!VERSION_RE.test(String(latest || ''))) return { updated: false, reason: 'bad-version' };
   const file = path.join(path.dirname(dir), STATE_FILE);
   // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
   writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now });
   const current = readRuntimeVersion(dir);
-  if (!current || !isOlder(current, latest)) return { updated: false, reason: 'current' };
+  if (!current) return { updated: false, reason: 'current' };
+
+  let target = null;
+  let rollback = false;
+  if (!isOlder(current, latest)) {
+    if (current === latest || info.deprecated) return { updated: false, reason: 'current' };
+    // The runtime is ahead of `latest`: only move back when its own version was pulled (deprecated).
+    let mine = null;
+    try { mine = look(current); } catch { /* offline: stay */ }
+    if (!mine || !mine.deprecated) return { updated: false, reason: 'current' };
+    target = latest;
+    rollback = true;
+  } else {
+    if (info.deprecated) return { updated: false, reason: 'latest-deprecated' };
+    if (!info.provenance && env.THUMBGATE_UPDATE_ALLOW_UNSIGNED !== '1') return { updated: false, reason: 'no-provenance' };
+    const state = readState(file);
+    const seen = {};
+    for (const [v, at] of Object.entries(state.seen || {})) {
+      if (VERSION_RE.test(v) && isOlder(current, v) && Number(at) > 0) seen[v] = Number(at);
+    }
+    if (!seen[latest]) seen[latest] = now;
+    const age = minAgeMs === undefined ? minReleaseAgeMs(env) : minAgeMs;
+    const ready = Object.keys(seen).filter((v) => now - seen[v] >= age).sort(newestFirst);
+    const kept = Object.keys(seen).sort(newestFirst).slice(0, 10);
+    writeState(file, { ...state, seen: Object.fromEntries(kept.map((v) => [v, seen[v]])) });
+    if (!ready.length) return { updated: false, reason: 'cooling-down', pending: latest };
+    target = ready[0];
+    if (target !== latest) {
+      // An older candidate was checked when it was `latest`; make sure it was not pulled since.
+      let again = null;
+      try { again = look(target); } catch { return { updated: false, reason: 'lookup-failed' }; }
+      if (!again || again.deprecated) return { updated: false, reason: 'latest-deprecated' };
+    }
+  }
+
   // Same lock the MCP path uses: skip while another refresh is still running, then take it.
   const last = readState(file);
   if (refreshInProgress(last, now)) return { updated: false, reason: 'refresh-in-progress' };
-  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: latest })) return { updated: false, reason: 'state-unwritable' };
-  await refresh([dir, latest, 'hook']);
-  return { updated: true, from: current, to: latest };
+  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: target })) return { updated: false, reason: 'state-unwritable' };
+  await refresh(rollback ? [dir, target, 'rollback', '--allow-downgrade'] : [dir, target, 'hook']);
+  return rollback ? { updated: true, from: current, to: target, rollback: true } : { updated: true, from: current, to: target };
 }
 
 // `--location=project --global=false`: a refresh started from `npm i -g` inherits npm_config_global=true
 // (and npm_config_location=global on npm 9+), which would
 // put the package under <prefix>/lib/node_modules instead of <prefix>/node_modules.
-function defaultInstallArgs(prefix, version) {
-  return ['install', '--prefix', prefix, '--location=project', '--global=false', '--no-save', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error', `thumbgate@${version}`];
+function defaultInstallArgs(prefix, version, { ignoreScripts = false } = {}) {
+  const args = ['install', '--prefix', prefix, '--location=project', '--global=false', '--no-save', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'];
+  if (ignoreScripts) args.push('--ignore-scripts');
+  args.push(`thumbgate@${version}`);
+  return args;
 }
 
+// npm 12 refuses dependency install scripts that no allowScripts entry approves (EALLOWSCRIPTS under
+// strict-allow-scripts), and some machines set ignore-scripts policies of their own. ThumbGate's hooks
+// don't need any install script, so a second try skips them; the self-test decides if the result works.
 function defaultInstall(prefix, version) {
-  npmArgsRunner(defaultInstallArgs(prefix, version), { stdio: 'ignore', timeout: INSTALL_TIMEOUT_MS, windowsHide: true });
+  const opts = { stdio: 'ignore', timeout: INSTALL_TIMEOUT_MS, windowsHide: true };
+  try {
+    npmArgsRunner(defaultInstallArgs(prefix, version), opts);
+  } catch {
+    npmArgsRunner(defaultInstallArgs(prefix, version, { ignoreScripts: true }), opts);
+  }
+}
+
+const SELF_TEST_PAYLOAD = JSON.stringify({
+  hook_event_name: 'PreToolUse',
+  tool_name: 'Read',
+  tool_input: { file_path: 'README.md' },
+});
+
+/**
+ * Run the installed CLI the way a hook does, in a throwaway HOME so nothing real is touched:
+ * `version` must print the expected version and a harmless gate-check must exit 0 with JSON.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+function defaultSelfTest(dir, version, { nodePath = process.execPath, env = process.env } = {}) {
+  const cli = runtimeCliPath(dir);
+  if (!fs.existsSync(cli)) return { ok: false, reason: 'no-cli' };
+  const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'thumbgate-selftest-'));
+  const testEnv = {
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+    THUMBGATE_NO_AUTO_UPDATE: '1',
+    THUMBGATE_NO_DELEGATE: '1',
+    THUMBGATE_NO_TELEMETRY: '1',
+    THUMBGATE_SELF_IMPROVE: '0',
+    THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'),
+  };
+  const run = (args, input) => spawnSync(nodePath, [cli, ...args], {
+    cwd: home, env: testEnv, input, encoding: 'utf8', timeout: SELF_TEST_TIMEOUT_MS, windowsHide: true,
+  });
+  try {
+    const v = run(['version']);
+    if (v.status !== 0 || String(v.stdout || '').trim().split('\n').pop().trim() !== version) return { ok: false, reason: 'self-test-version' };
+    const g = run(['gate-check'], SELF_TEST_PAYLOAD);
+    if (g.status !== 0) return { ok: false, reason: 'self-test-gate' };
+    // gate-check reports its own crashes as valid JSON (fail-open for the agent), so a parseable
+    // answer is not enough: an internal error, or any decision on a harmless Read, fails the test.
+    const out = String(g.stdout || '').trim();
+    if (/\[ThumbGate Error\]/.test(out) || /gate-check error/.test(String(g.stderr || ''))) return { ok: false, reason: 'self-test-gate' };
+    let parsed;
+    try { parsed = JSON.parse(out.split('\n').pop() || '{}'); } catch { return { ok: false, reason: 'self-test-gate' }; }
+    const hso = (parsed && parsed.hookSpecificOutput) || {};
+    if (parsed && (parsed.decision === 'block' || hso.permissionDecision === 'deny')) return { ok: false, reason: 'self-test-gate' };
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: 'self-test-error' };
+  } finally {
+    try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
 }
 
 /**
- * Install `version` into a staging folder next to `dir`, check it, then swap it in, so hooks
- * running during the install keep the old runtime. Never throws.
+ * Install `version` into a staging folder next to `dir`, self-test it, then swap it in, so hooks
+ * running during the install keep the old runtime. The old runtime is kept at `<dir>.prev`; if the
+ * swapped-in runtime fails the same self-test it is put back. Never throws.
  * @returns {{ ok: boolean, before: string|null, after?: string|null, reason?: string }}
  */
-function refreshRuntime(dir, version, { install = defaultInstall } = {}) {
+function refreshRuntime(dir, version, { install = defaultInstall, selfTest = defaultSelfTest, allowDowngrade = false } = {}) {
   const before = readRuntimeVersion(dir);
   const stamp = `${process.pid}-${Date.now()}`;
   const staging = `${dir}.next-${stamp}`;
-  const retired = `${dir}.old-${stamp}`;
+  const prev = `${dir}${PREV_SUFFIX}`;
+  const failed = `${dir}.failed-${stamp}`;
   const cleanup = (p) => { try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* best effort */ } };
   try {
     fs.mkdirSync(staging, { recursive: true });
@@ -221,24 +408,40 @@ function refreshRuntime(dir, version, { install = defaultInstall } = {}) {
       cleanup(staging);
       return { ok: false, before, reason: 'verify-failed' };
     }
-    // A parallel refresh may have installed something newer meanwhile: never swap a downgrade in.
+    const preTest = selfTest(staging, version) || {};
+    if (!preTest.ok) {
+      cleanup(staging);
+      return { ok: false, before, reason: preTest.reason || 'self-test-failed' };
+    }
+    // A parallel refresh may have installed something newer meanwhile: never swap a downgrade in
+    // (unless this is a rollback away from a deprecated version).
     const live = readRuntimeVersion(dir);
-    if (live && !isOlder(live, version)) {
+    if (live && !isOlder(live, version) && !(allowDowngrade && live !== version)) {
       cleanup(staging);
       return { ok: false, before, reason: 'not-older' };
     }
     let moved = false;
     if (fs.existsSync(dir)) {
-      fs.renameSync(dir, retired);
+      cleanup(prev);
+      fs.renameSync(dir, prev);
       moved = true;
     }
     try {
       fs.renameSync(staging, dir);
     } catch (err) {
-      if (moved) { try { fs.renameSync(retired, dir); } catch { /* leave retired for next try */ } }
+      if (moved) { try { fs.renameSync(prev, dir); } catch { /* leave prev for next try */ } }
       throw err;
     }
-    if (moved) cleanup(retired);
+    const postTest = selfTest(dir, version) || {};
+    if (!postTest.ok && moved) {
+      // Roll back: the old runtime worked before this swap.
+      try {
+        fs.renameSync(dir, failed);
+        fs.renameSync(prev, dir);
+      } catch { /* leave what we have; next check retries */ }
+      cleanup(failed);
+      return { ok: false, before, after: readRuntimeVersion(dir), reason: 'rolled-back' };
+    }
     return { ok: true, before, after: readRuntimeVersion(dir) };
   } catch {
     cleanup(staging);
@@ -246,12 +449,38 @@ function refreshRuntime(dir, version, { install = defaultInstall } = {}) {
   }
 }
 
+/**
+ * One short line for the next session start after an update, shown once. Never throws.
+ * @returns {string|null}
+ */
+function consumeUpdateNotice({ env = process.env, now = Date.now(), dir } = {}) {
+  try {
+    const file = path.join(path.dirname(dir || runtimeDir(env)), STATE_FILE);
+    const state = readState(file);
+    const notice = state.notice;
+    if (!notice || notice.shownAt || !VERSION_RE.test(String(notice.to || ''))) return null;
+    if (now - (Number(notice.at) || 0) > NOTICE_MAX_AGE_MS) return null;
+    writeState(file, { ...state, notice: { ...notice, shownAt: now } });
+    const was = VERSION_RE.test(String(notice.from || '')) ? ` (was v${notice.from})` : '';
+    return `ThumbGate updated to v${notice.to}${was}.`;
+  } catch {
+    return null;
+  }
+}
+
 async function runChild(argv) {
   const [dir, version, source] = argv;
   if (!dir || !VERSION_RE.test(String(version || ''))) return;
-  const result = refreshRuntime(dir, version);
+  const allowDowngrade = argv.includes('--allow-downgrade');
+  const result = refreshRuntime(dir, version, { allowDowngrade });
   const file = path.join(path.dirname(dir), STATE_FILE);
-  writeState(file, { ...readState(file), finishedAt: Date.now(), ok: result.ok, reason: result.reason || null, after: result.after || null });
+  const state = readState(file);
+  const next = { ...state, finishedAt: Date.now(), ok: result.ok, reason: result.reason || null, after: result.after || null };
+  if (result.ok && result.after && result.after !== result.before) {
+    next.notice = { from: result.before || null, to: result.after, at: Date.now() };
+    if (next.seen) delete next.seen[result.after];
+  }
+  writeState(file, next);
   // This child exits as soon as the work is done, so wait for the ping (about 3s at most).
   // The server keeps `reason` (as reasonCode) and `version`, so success is sent as reason "updated".
   try {
@@ -266,17 +495,23 @@ async function runChild(argv) {
 }
 
 module.exports = {
-  defaultInstallArgs,
-  refreshInProgress,
-  scheduleRuntimeAutoUpdate,
-  scheduleLatestCheck,
-  refreshRuntimeOnInit,
+  autoUpdateDisabledReason,
   checkLatest,
-  runningFromRuntime,
+  consumeUpdateNotice,
+  defaultInstallArgs,
+  defaultSelfTest,
+  minReleaseAgeMs,
+  parseLookup,
+  readState,
+  refreshInProgress,
   refreshRuntime,
+  refreshRuntimeOnInit,
+  runningFromRuntime,
+  runtimeCliPath,
+  scheduleLatestCheck,
+  scheduleRuntimeAutoUpdate,
   skipReason,
   stateFile,
-  readState,
   LATEST_CHECK_INTERVAL_MS,
   RUNTIME_AUTO_UPDATE_STATE_FILE: STATE_FILE,
 };
