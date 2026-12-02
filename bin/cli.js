@@ -1079,8 +1079,13 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.error(`Unknown --agent "${args.agent}". Supported: ${Object.keys(SUPPORTED_AGENTS).join(', ')}`);
     process.exit(1);
   }
+  // --ref <word>: which page or campaign the install command came from. Saved once as the install source.
+  try {
+    const source = require('../scripts/cli-telemetry').refToInstallSourceEnv(args, process.env);
+    if (source) process.env.THUMBGATE_INSTALL_SOURCE = source;
+  } catch (_) { /* best-effort */ }
   if (args.help || args.h) {
-    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com]');
+    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com] [--ref <source>]');
     console.log('');
     console.log('Scaffold ThumbGate in the current project and wire detected agent integrations.');
     console.log('');
@@ -1089,6 +1094,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --wire-hooks             Wire hooks only; do not scaffold project files');
     console.log('  --import-agent-plugins   Also import optional agent plugins when supported');
     console.log('  --email <email>          Subscribe installer to the setup guide and trial reminders');
+    console.log('  --ref <source>           Where you found the command (for example home); sent with anonymous usage events');
     console.log('  --memory-tool            Turn on Claude\'s memory tool backed by ThumbGate (asked once on a terminal)');
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
@@ -4042,6 +4048,15 @@ function sessionStart() {
     }
   } catch (_) { /* non-critical */ }
 
+  // Risk pause (SaferAI 2.2.4): mistake classes over the declared tolerance with no blocking check (scripts/risk-register.js).
+  try {
+    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines();
+    if (pause.length > 0) {
+      if (reminderLines.length > 0) reminderLines.push('');
+      reminderLines.push(...pause);
+    }
+  } catch (_) { /* never blocks a session start */ }
+
   // MCP + lessons-store wiring — make unattended RAG-loop gaps loud at boot
   try {
     const { wiringReport } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
@@ -5336,13 +5351,20 @@ switch (COMMAND) {
     try {
       coexistence = require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).coexistenceReport(CWD);
     } catch { /* coexistence is advisory; doctor still reports the rest */ }
+    let autoMode = null;
+    try {
+      autoMode = require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).autoModeReport(CWD);
+    } catch { /* auto-mode fit is advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
+      }
+      if (autoMode) {
+        process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.

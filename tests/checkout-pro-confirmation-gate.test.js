@@ -84,35 +84,19 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     });
     assert.equal(res.status, 200, 'real-browser bare GET should render the intent form');
     const body = await res.text();
-    assert.match(body, /action="\/checkout\/pro" method="POST"/);
-    assert.match(body, /name="confirm" value="1"/);
-    assert.match(body, /name="customer_email"[^>]*required/);
-    assert.match(body, /pro_checkout_direct_stripe/);
+    // One button straight to Stripe: no email form, upsells or internal wording (2026-12-02 roast).
+    assert.doesNotMatch(body, /action="\/checkout\/pro" method="POST"/);
     assert.match(body, /\/go\/pro-direct/);
     assert.match(body, /Pay \$19\/mo with Stripe/);
-    assert.match(body, /\/go\/playbook-999\?/);
-    assert.match(body, /Buy the \$9\.99 playbook, once/);
-    assert.match(body, /\/go\/bundle-49\?/);
-    assert.match(body, /Buy the \$49 bundle, once/);
+    assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);
-    assert.match(body, /<button type="submit" class="secondary">Email a receipt, then pay/);
-    assert.match(body, /attributable buyer intent/);
-    assert.match(body, /Cancel anytime\. Refund within 7 days of the first charge if a documented platform defect makes ThumbGate unusable/);
+    assert.match(body, /Cancel anytime\. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days/);
+    assert.match(body, /href="\/pilot"/);
     assert.doesNotMatch(body, /bot-deflects/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
-    const directAt = body.indexOf('data-i="pro_checkout_direct_stripe"');
-    const formAt = body.indexOf('<form action="/checkout/pro"');
-    assert.ok(directAt > -1 && directAt < formAt, 'direct Stripe link must render before the email form');
     assert.match(body, /<form action="\/go\/pro-direct" method="POST"[^>]*data-i="pro_checkout_direct_stripe"/);
     assert.match(body, /button\.primary,[^{]*\{[^}]*background:#22d3ee/);
     assert.match(body, /guardForm\(directForm,/);
-    assert.doesNotMatch(body, /\/\^\[\^s@\]\+/);
-    const literal = body.match(/\/\^\[\^\\s@\]\+@\[\^\\s@\]\+\\\.\[\^\\s@\]\+\$\//);
-    assert.ok(literal, 'served email regex must keep \\\\s and \\\\.');
-    const emailPattern = new RegExp(literal[0].slice(1, -1));
-    assert.equal(emailPattern.test('boss@example.com'), true);
-    assert.match(body, /hosted team sync and a hosted org dashboard are not generally available/i);
-    assert.doesNotMatch(body, /Shared hosted lessons and org dashboards are Enterprise/i);
     assert.doesNotMatch(body, /<form action="https:\/\/buy\.stripe\.com\//);
   });
 
@@ -124,7 +108,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     });
     assert.equal(res.status, 200);
     const body = await res.text();
-    assert.match(body, /name="customer_email"[^>]*required/);
+    assert.match(body, /data-i="pro_checkout_direct_stripe"/);
 
     const events = readTelemetry();
     assert.ok(

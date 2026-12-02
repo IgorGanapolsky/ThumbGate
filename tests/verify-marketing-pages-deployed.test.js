@@ -378,8 +378,8 @@ test('manifest contract: shipped config/post-deploy-marketing-pages.json is vali
   );
   const checkout = m.pages.find((p) => p.route === '/checkout/pro');
   assert.ok(checkout, 'manifest must include the revenue-critical Pro checkout route');
-  assert.match(checkout.sentinel, /attributable buyer intent/);
-  assert.ok(checkout.mustNotContain.includes('Optional. Stripe can collect your email on the secure checkout page.'));
+  assert.match(checkout.sentinel, /refund your first payment within 7 days/);
+  assert.ok(checkout.mustNotContain.includes('attributable buyer intent'));
   assert.equal(checkout.userAgent, 'curl/8.0.0');
   const serverSource = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'api', 'server.js'), 'utf8');
   assert.ok(
