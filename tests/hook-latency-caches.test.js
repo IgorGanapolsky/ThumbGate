@@ -39,18 +39,15 @@ test('resolveRepoRoot spawns git once per directory and notices a new repository
   assert.equal(resolveRepoRoot({ cwd: nested }), nested);
 });
 
-test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2 Dec 2026)', (t) => {
+test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2 Dec 2026)', () => {
   // On the owner's Mac each gate-check from a folder with no .git spawned git five times (about 110 ms).
   const { resolveLocalProject, outsideAnyRepo } = require('../scripts/project-identity');
   const saved = { GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
   delete process.env.GIT_DIR; delete process.env.GIT_WORK_TREE;
   // Use the first temp root that really is outside every repository.
   const base = [os.tmpdir(), '/tmp', '/var/tmp'].find((d) => { try { return fs.statSync(d).isDirectory() && outsideAnyRepo(d); } catch { return false; } });
-  if (!base) {
-    Object.entries(saved).forEach(([k, v]) => { if (v !== undefined) process.env[k] = v; });
-    t.skip('every temp root here sits inside a git repository');
-    return;
-  }
+  if (!base) Object.entries(saved).forEach(([k, v]) => { if (v !== undefined) process.env[k] = v; });
+  assert.ok(base, 'needs a temp folder outside every git repository (os.tmpdir(), /tmp or /var/tmp)');
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, 'tg-no-repo-')));
   try {
     let identity;
@@ -168,4 +165,22 @@ test('git file lists are not reused across evaluations', () => {
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), 'policy\n');
   childProcess.execFileSync('git', ['add', 'AGENTS.md'], { cwd: dir });
   assert.ok(extractAffectedFiles('Bash', input).files.some((f) => f.endsWith('AGENTS.md')), 'newly staged file must be seen');
+});
+
+test('a copied platform UUID cache is not trusted on another machine (PR 5560 review)', () => {
+  const { readPlatformUuidCache, writePlatformUuidCache } = require('../scripts/project-identity');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-uuid-'));
+  try {
+    const file = path.join(dir, 'cache', 'platform-uuid');
+    const uuid = '12345678-1234-1234-1234-123456789ABC';
+    writePlatformUuidCache(file, uuid);
+    assert.equal(readPlatformUuidCache(file), uuid, 'the machine that wrote it reads it back');
+    // Same host name, same contents, different file: what a copy of ~/.thumbgate to another Mac looks like.
+    const copy = path.join(dir, 'copy-platform-uuid');
+    fs.copyFileSync(file, copy);
+    assert.equal(fs.readFileSync(copy, 'utf8'), fs.readFileSync(file, 'utf8'));
+    assert.equal(readPlatformUuidCache(copy), null, 'a copied cache misses, so ioreg is asked again');
+    fs.writeFileSync(path.join(dir, 'bare'), uuid);
+    assert.equal(readPlatformUuidCache(path.join(dir, 'bare')), null, 'an unbound cache is never trusted');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
