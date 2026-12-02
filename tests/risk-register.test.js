@@ -288,3 +288,22 @@ test('a lesson check from another project does not cover a thumbs-down here (enf
   const reg = rr.buildRegister({ downs: [down('c1', 1, { projectKey: 'repo_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', lastAction: { command: 'wrangler deploy --env prod' } })], checks: unscoped, policy: policy(), now: NOW });
   assert.equal(byKey(reg, 'command:wrangler deploy --env prod').status, 'controlled', 'a check with no project applies everywhere');
 });
+
+test('an owner-relayed correction counts as the owner\'s thumbs-down and is rated by its mistake tag, not its provenance tags', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-relay-'));
+  const store = path.join(tmp, '.thumbgate');
+  fs.mkdirSync(store, { recursive: true });
+  // The shape adapters/mcp/server-stdio.js writes for a relayed correction on an ownerCorrections route.
+  const row = {
+    id: 'fb_relay', signal: 'negative', reviewOrigin: 'human', timestamp: new Date(NOW - DAY).toISOString(),
+    tags: ['claude-ai-project', 'user-prompt-thumbs', 'igor-rules', 'personal-accounts-only', 'owner-relayed'], context: 'used a work account',
+  };
+  fs.writeFileSync(path.join(store, 'feedback-log.jsonl'), `${JSON.stringify(row)}\n`);
+  let text = '';
+  const code = rr.main(['--json', '--strict'], { env: { HOME: tmp }, now: NOW, stores: [store], out: { write: (s) => { text += s; } } });
+  const reg = JSON.parse(text);
+  assert.equal(reg.totals.thumbsDown, 1, 'the relayed correction is counted');
+  assert.deepEqual(reg.classes.map((c) => c.key), ['tag:personal-accounts-only']);
+  assert.equal(reg.classes[0].severity, 'critical');
+  assert.equal(code, 2, 'a critical relayed correction with no block pauses --strict');
+});
