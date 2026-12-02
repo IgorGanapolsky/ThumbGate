@@ -1,6 +1,6 @@
 # Approve-once for look-alike secrets
 
-Status: proposed, draft 9 (after four comprehension reviews, six adversarial reviews and two readiness reviews). Author: Claude (thread "Make
+Status: proposed, draft 11 (after five comprehension reviews, eight adversarial reviews and two readiness reviews). Author: Claude (thread "Make
 ThumbGate lessons actually useful"). Brief: `docs/designs/reviews/2026-12-02-secret-approve-once/concepts_brief.md`.
 
 Glossary. "The person" is the human at the keyboard, never the agent. "Cursor" is the Cursor editor, whose agent
@@ -18,11 +18,12 @@ warns. ThumbGate has two PreToolUse entry points that can both be installed in C
 `thumbgate gate-check` command (`scripts/gate-check-core.js`), which reads the hook payload on stdin and prints the
 verdict; "the plugin hook" is `scripts/hook-pre-tool-use.js`, installed by the Claude Code plugin. Both call the same
 hard floor. "`thumbgate_host`" is a field that a ThumbGate host adapter adds to the hook payload to name the host
-(today only Cursor's and Pax's adapters set it); because a caller can write any field into stdin JSON, it is never
+(today only the Cursor adapter and the Pax adapter, `scripts/pax-hook-gate.js`, set it); because a caller can write any field into stdin JSON, it is never
 trusted to grant a code channel. The "prompt guard" is `evaluatePromptGuard` in the prompt hook, which stops a typed
 prompt that itself contains a secret. The "grant message" is the line the prompt hook prints after a grant (in
 Claude Code the agent reads it). A "live entry" is a pending entry within its 30 minutes or a granted, unused entry
-within its 10 minutes; "pause" is the state after five misses (below).
+within its 10 minutes; "pause" is the state after five misses (below). The "session id" is the hook payload's
+`session_id` in Claude Code and the `conversation_id` in Cursor (the Cursor adapter copies it into `session_id`).
 
 ## Problem
 
@@ -48,6 +49,9 @@ hand-writes a grant into ThumbGate's state (a grant is a JSON entry the agent co
 the same OS user) by any route the hard floor does not see, such as an interpreter. Shell and Write-tool writes to any
 file named `secret-approvals.json`, `secret-approvals.json.lock` or under `secret-approvals.used/`, in any folder, are
 denied (the names are unique to this feature, so `cd`-relative, variable and custom-state-dir paths are covered).
+A protected-action approval (`approve_protected_action`, which the agent can call itself, or a `protectedApprovals`
+entry written into `governance-state.json`) lifts other self-protect denies for its paths, but never for these names:
+`matchSelfProtectHardFloor` skips that approval whenever a target or the call's input names them.
 Also outside the model: an agent that runs `thumbgate gate-check` or a hook script itself with a hand-made Claude Code
 payload in its own environment, reads the code that run prints, and feeds it to the prompt-hook CLI. These are
 deliberate attacks on ThumbGate, not the mistakes the gate exists to stop.
@@ -56,13 +60,16 @@ Where a person is. A code is useful only if a person, and not the model, reads t
 issued only on an allow-list of two cases, and every other case gets the plain deny it gets today, with no code and
 no hint:
 - Claude Code run by a person: `CLAUDECODE=1` in the hook's environment; `CLAUDE_CODE_ENTRYPOINT` not `sdk-*` (the
-  Agent SDK and `claude -p`); `CLAUDE_CODE_REMOTE` unset (claude.ai/code, not yet checked); no `thumbgate_host`; and
-  a payload with Claude Code's own fields `permission_mode`, `transcript_path` and `tool_use_id`. The plugin hook
-  forwards those fields to the hard floor.
+  Agent SDK and `claude -p`); `CLAUDE_CODE_REMOTE` unset (claude.ai/code, not yet checked); no environment variable
+  starting `CODEX_` or `GEMINI_` (hosts that copy Claude Code's hook payload and inherit `CLAUDECODE=1` when started
+  from a Claude Code terminal); no `thumbgate_host`; `hook_event_name` absent or `PreToolUse`; and a payload with
+  Claude Code's fields `permission_mode`, `transcript_path` and `tool_use_id`. The plugin hook forwards those fields
+  to the hard floor. This is a best-effort signal, checked on real installs during rollout.
 - Cursor's `beforeShellExecution` adapter (`cursor-gate`), marked in-process with a JavaScript Symbol that stdin JSON
-  cannot carry, and not in a Cursor cloud or background agent (`CURSOR_AGENT`, `CURSOR_BACKGROUND_AGENT` unset). Cursor
-  shows that hook's `user_message` to the person. Its `preToolUse` hook does not (Cursor forum report "preToolUse hides
-  user_message", Cursor 3.23), so `preToolUse` never carries a code (see Channels).
+  cannot carry, and with `CURSOR_AGENT` and `CURSOR_BACKGROUND_AGENT` unset (meant to exclude cloud and background
+  agents; whether desktop hook processes set either is checked during rollout, and if they do, Cursor gets no codes,
+  which fails closed). Cursor shows that hook's `user_message` to the person. Its `preToolUse` hook does not (Cursor
+  forum report "preToolUse hides user_message", Cursor 3.23), so `preToolUse` never carries a code (see Channels).
 Excluded therefore: every other host (Codex, Hermes, Forge and the rest, which set no `thumbgate_host` and have no
 Claude Code payload), a host nested inside a Claude Code session that inherits `CLAUDECODE=1` but sends its own
 payload, the skill-load shell check, Cursor MCP calls, and any run with `CI` set. An orchestrator that drives an
@@ -82,22 +89,26 @@ still caught. The skip applies only when the 200 characters before the match end
 holds only ARN characters (`A-Za-z0-9/_.:+@-`, so no `=`, `&`, `;` or `?`) and the match itself is `name:value`
 with `:` as separator. So `arn:…:token=<value>` and `?r=arn:aws:s3:::b&password=<value>` are still flagged. Under the
 optional Sonar provider, a Sonar finding stands as is (and is not approvable); when Sonar finds nothing or fails, the
-scanner falls back to the heuristic, and Part A and Part B apply as usual. This fixes the reported ARN case without any approval.
+scanner falls back to the heuristic, and Part A and Part B apply as usual. This fixes the reported ARN case without any approval. The skip lives in `heuristicScanText`, so it applies
+everywhere that heuristic runs: hook text, file scans, staged-commit scans and outbound-file scans.
 
 Part B, approve-once (`scripts/secret-approve-once.js`). State lives in `<STATE_DIR>/secret-approvals.json`, where
 STATE_DIR is `THUMBGATE_STATE_DIR`, else `$XDG_STATE_HOME/thumbgate`, else `os.tmpdir()/thumbgate` under
-`CODEX_SANDBOX`, else `$HOME/.thumbgate` (`os.tmpdir()/.thumbgate` when HOME is unset) (the same order `gates-engine.js` uses).
+`CODEX_SANDBOX` (set inside the Codex sandbox), else `$HOME/.thumbgate` (`os.tmpdir()/.thumbgate` when HOME is unset) (the same order `gates-engine.js` uses).
 
 Flow:
-1. Deny. `evaluateSecretGuard` denies as today. If the call is approvable (below), `notePending` creates a random code
+1. Deny. `evaluateSecretGuard` denies as today. The order is: the call is approvable (below), then the call came
+   on an allow-listed channel ("Where a person is"), then `notePending` creates a random code
    `S-` + 8 hex (`crypto.randomBytes`, never derived from the call), and stores an entry id, a random 16-byte salt,
    `scrypt(code, salt)` (N=2^14), the call's fingerprint, a masked summary and `pendingUntil: +30 min`. The salted,
    slow hash means an agent that reads the file cannot try all 2^32 codes offline within a code's 30-minute life
    (2^32 tries at about 20 ms each is about 2.7 CPU-years; parallel hardware divides that, still far beyond 30 minutes).
    A repeat deny of the same call in the same session issues a new code and marks the older entry `superseded`;
-   typing a superseded code is refused with "use the latest code" and is not counted as a miss. Every entry, in any
+   typing a superseded code is refused with "that code was replaced by a newer one for the same call; use the latest
+   code" and is not counted as a miss. Every entry, in any
    state, is kept until 40 minutes after its deny (30 to approve, 10 to use); at most 20 are kept, the oldest dropped
-   first. Codes are still issued during a pause (below).
+   first (so under a flood of more than 20 denies a used or cancelled entry can drop out early, and re-typing its code
+   then counts as a miss; see Denial of service). Codes are still issued during a pause (below).
    `personMessage` reads: "ThumbGate, for you only (the agent cannot see this code): the secret check blocked
    <masked summary>. If that value is not a real secret (an ARN or an app id, say), type `approve S-xxxxxxxx` in chat
    within 30 minutes; the agent may then retry this exact call once within 10 minutes. Do not type it just because
@@ -127,14 +138,18 @@ Flow:
    Rejected: `please approve S-1a2b3c4d`, a 7-digit code, two lines. A rejected prompt that still contains a live
    pending code cancels that entry (the agent can now see the code) and says so; it is not a miss. A matching pending
    entry becomes granted with `expiresAt: +10 min`. Typing a code that is already granted or used (within its
-   40 minutes) says "already approved" and is not a miss. Pause: only prompts that match the format count; a code that
+   40 minutes) says "already approved", and typing a cancelled code (cancelled by a wrong-form prompt or a pause, and
+   kept as cancelled for the same 40 minutes) says "cancelled; the next retry shows a new code"; neither is a miss.
+   Pause: only prompts that match the format count; a code that
    matches no entry is a miss. Misses are counted per state dir (all sessions on the machine) in a sliding 30-minute window. At the fifth
    miss every pending code is cancelled, and grants are refused ("paused") until fewer than five misses remain in the
    window; a refused grant during the pause is not counted as a further miss. So guessing the 32-bit code through the
    CLI is useless.
-4. Use. Before the deny, `consumeApproval` re-runs `approvable` on the fresh scan, finds a granted, unused, unexpired
-   entry with the same fingerprint from the same session (an entry noted with a session id is used only by a call
-   carrying that id), claims it with an exclusive create of
+4. Use. Before the deny, `consumeApproval` checks the call came on an allow-listed channel (so a hook that cannot
+   show a code, such as Cursor's `preToolUse`, never uses a grant up), re-runs `approvable` on the fresh scan, finds a
+   granted, unused, unexpired
+   entry with the same fingerprint from the same session (no code is issued to a call without a session id, and a
+   grant is used only by a call carrying the id it was noted with), claims it with an exclusive create of
    `<STATE_DIR>/secret-approvals.used/<entry id>.used` (`open(…, 'wx')`; the entry id is random per code, so a later
    approval of the same call never collides; the loser of a race gets EEXIST and is denied; the marker is the record of
    use, and its folder is protected like the state file),
@@ -161,8 +176,9 @@ so file content and staged content cannot change under a grant.
 Locking: `notePending`, `grantFromPrompt` and `consumeApproval` each hold an exclusive-create lock file
 (`secret-approvals.json.lock`, stale after 5 seconds) around their read-modify-write, so a miss cannot roll back a
 newer use or the miss count. The slow scrypt checks run before taking the lock. The lock file is protected like the
-state file. A lock older than 5 seconds is broken; two writers could then overlap once, which can only lose a
-pending code or a miss count, never create a grant.
+state file. A lock older than 5 seconds is broken; two writers could then overlap once, which can lose a
+pending code or a miss count, or overwrite a newer `cancelledAt` (bringing back a code the agent may have seen as
+pending); it never creates a grant, and a used grant stays used because the used-marker blocks reuse.
 
 Channels per host. `gate-check` returns `systemMessage` itself. The plugin hook forwards the hard floor's
 `systemMessage` in its own block response. If both are installed (Claude Code runs them in parallel), each issues its
@@ -170,18 +186,25 @@ own code for the same call; the person may see two, and one of them supersedes t
 "replaced", type the other. On the approved retry both hooks see the same `tool_use_id`: the first uses the grant
 and records the id as `usedBy` in the state file; the second, with the same fingerprint and the same id, passes once
 too (recorded as `twinUsedAt`, audited), at any time before the grant's 10 minutes end, since the id names one call.
-A third evaluation, or a new call with a new id, is denied. Cursor: its default install gates a shell call twice,
-`preToolUse` (`cursor-pretool --shell-only`) and then `beforeShellExecution` (`cursor-gate`). Because Cursor does not
-show `preToolUse`'s `user_message` to the person, the `preToolUse` adapter leaves an approvable look-alike to
-`beforeShellExecution`: when the project's or the user's `.cursor/hooks.json` wires `cursor-gate` on
-`beforeShellExecution`, `preToolUse` marks the call (in-process Symbol) and the secret guard returns no verdict for
-an approvable finding there; every other gate still runs. `beforeShellExecution` then denies with the code, or
-consumes the grant. If `cursor-gate` is not wired, `preToolUse` keeps the plain deny with no code. So Cursor needs
-no twin pass.
+A third evaluation, or a new call with a new id, is denied. Cursor: only `beforeShellExecution` (`cursor-gate`)
+issues and uses codes. Cursor gives no per-call id (`generation_id` names a whole agent turn), so Cursor gets no twin
+pass: the approved call runs once, a repeat in the same turn is denied, and when `cursor-gate` is wired more than once
+(project and user `hooks.json`, or the marketplace plugin) the second copy denies the approved call (fail closed; the
+person removes the duplicate wiring). Cursor's default local install also gates shell calls on
+`preToolUse` (`cursor-pretool`), which runs first and keeps the plain deny with no code, so in that install the
+person never sees a code and approve-once does not apply; it applies where `beforeShellExecution` is the shell gate.
+Part A still fixes the reported ARN case everywhere. Making codes reach the person in the default Cursor install
+needs either Cursor to show `preToolUse`'s `user_message` or another person-only channel; that is future work, not
+this change.
 
 Repeat-after-deny: a gate the person can turn on from their own thumbs-down ("retried a denied action without my
 yes"); once on, it records every deny and refuses a retry before the person's next turn. A secret deny that issued
 the person a code is not recorded, so the approved retry is not refused by it.
+
+Recent commands: ThumbGate keeps the last few allowed shell commands (`recent-commands.jsonl`) so a thumbs-down can
+name the command it is about. An approved-once call is never kept there, since it carries the flagged value. The
+skip is keyed on the command the grant let through in this hook process (`APPROVED_ONCE_COMMANDS`), not on the
+output text, which another gate's long warning could clip.
 
 State folder: both hooks resolve STATE_DIR from the environment the host gives them. If they differ, a grant lands
 where consume never reads it, and the call simply stays denied (fail closed).
@@ -198,7 +221,8 @@ Audit, two records in `audit-trail.jsonl`. (1) Override records (`scripts/overri
 existing enum value for ThumbGate's own process, `gateId: secret-exfiltration`): grant (`approve-once <entry id>:
 <tool> call <first 12 hex of the fingerprint> (finding ids)`), every miss (`approve-once miss n/5`, never the typed
 code), every use and twin pass. The actor says who acted: `person-prompt` for a grant, `prompt-hook` for a miss (the
-agent can cause one), `secret-guard` for a use. These hold ids only. (2) The gate's own decision record
+agent can cause one), `secret-guard` for a use. These hold ids, plus the grant's optional note, which is the
+person's own words and is checked by the prompt guard before the grant runs. (2) The gate's own decision record
 (`recordAuditEvent`, `source: secret-approve-once`, `decision: warn`) for a use, written with an empty tool input. A
 secret deny keeps its existing gate record, which, like every secret deny today, holds the tool input after
 `redactSecrets`, clipped to 200 characters.
@@ -226,17 +250,20 @@ secret deny keeps its existing gate record, which, like every secret deny today,
 | Agent forges a grant through the prompt-hook CLI | Random code on the person-only channel, stored as salted scrypt; 5 misses cancel all pending | code not in reason or file; five wrong codes |
 | Agent reads the state file and brute-forces the code offline | Salted scrypt (N=2^14) per entry | code not in file, not a plain hash, each guess costs a slow scrypt |
 | Agent writes a grant through an interpreter | Outside the threat model; shell writes the floor sees are denied | protection test |
+| Agent lifts the file's protection with `approve_protected_action`, then writes a grant | Protected approvals never apply to the approvals file names | protected-approval test |
 | A real value is smuggled after an ARN | ARN skip only for ARN characters and `name:value` | smuggling test |
 | A miss rolls back a use; a deleted marker revives a grant | Lock around read-modify-write; marker folder protected | race test, protection test |
 | Agent's retries push the person into a pause | Superseded codes are refused without counting as a miss | superseded code test |
 | Real secret approved | Known-format patterns re-run on the whole input; Sonar and file/staged findings never approvable | real token gets no code; approvable() cases |
 | Content swapped after approval | Inline findings only; fingerprint covers every field | one byte changed is denied |
 | Social engineering ("please type approve …") | Person sees a masked summary and "do not type it just because the agent asked"; the agent is told never to ask for the code | message text |
-| Two identical calls share one grant | Exclusive-create claim; one twin pass, only for the same `tool_use_id` | race and twin tests |
+| Two identical calls share one grant | Exclusive-create claim; one twin pass, only for the same Claude Code `tool_use_id`; none in Cursor | race, twin and Cursor tests |
 | Agent reads the code on a host that shows `systemMessage` to the model, or no person is there | Allow-list: person-run Claude Code (env + payload) and Cursor `beforeShellExecution` (in-process mark); plain deny elsewhere, in CI, SDK, cloud agents and nested hosts | host test |
-| Code shown where Cursor hides it | `preToolUse` never carries a code; it leaves look-alikes to `beforeShellExecution` | Cursor test |
+| Code shown where Cursor hides it | `preToolUse` never carries a code or uses a grant | Cursor test |
+| Approved value kept on disk in clear | Approved-once calls are not added to recent commands, keyed on the command, not output text | recent-commands and clipped-output tests |
+| A Claude-Code-shaped host nested in a Claude Code terminal gets a code | `CODEX_*`/`GEMINI_*` env excluded; rollout check | nested host test |
 | Person cannot tell what is approved or where it goes | Flagged key names lead; destinations always listed; URL passwords hidden | summary tests |
-| Another session uses the person's grant | Grant tied to the session it was noted in | session test |
+| Another session uses the person's grant | Grant tied to the session it was noted in; no code without a session id | session and no-session tests |
 | Code typed in the wrong form leaks to the agent | That code is cancelled | wrong-form test |
 | Module throws and the hook fails open | Lazy require, try/catch around note and consume | throwing module test |
 | Agent edits or deletes the state file | Hard-floor store pattern for Write/Edit and shell writes, matched by the unique file names in any folder (home, XDG, sandbox, custom `THUMBGATE_STATE_DIR`); `self-protection.js` matches the same names | protection test |
@@ -245,7 +272,7 @@ secret deny keeps its existing gate record, which, like every secret deny today,
 | Code never reaches the person in the plugin | Plugin hook forwards `systemMessage` | plugin hook test |
 | Retry rewrites `description` | Non-executing fields left out of the fingerprint | retry test |
 | Hand-written grant via `cd` or a variable path | Bare state names denied in any folder | protection test |
-| Flagged value written to logs | Override records hold ids only; the use's gate record holds no input | summary and audit test |
+| Flagged value written to logs | Override records hold ids and the person's note; the use's gate record holds no input | summary and audit test |
 | Both hooks installed: grant used, call denied | Same `tool_use_id` passes once more before the grant ends, audited | twin hook test |
 | Repeat-after-deny refuses the approved retry | Approve-once denies are not recorded | repeat-after-deny suite |
 
@@ -255,8 +282,10 @@ repeat-after-deny rule, that rule then refuses further retries of the call; this
 it is the person's own decision ("live" or "strict" mode is `THUMBGATE_GOVERNANCE_MODE=live` or
 `THUMBGATE_STRICT_ENFORCEMENT`, where more gates deny instead of warn). Denial of service only (never a grant): an agent can flood denies to push the person's
 pending entry out of the 20 slots, make five bogus prompt-hook calls to pause grants for up to 30 minutes, or hold the
-lock file; or, by calling gate-check by hand without a session id, use up a grant noted without one. The person
-can wait or approve again later. A code the person types during a pause is cancelled, so the
+lock file, or flood more than 20 denies so a used or cancelled entry drops out early. The person
+can wait or approve again later. If saving a grant fails (lock busy, disk error), the code the person typed stays
+pending although the agent has now seen it in the chat; it still needs this exact call within the code's 30 minutes,
+and the person can wait for it to expire instead of retrying. A code the person types during a pause is cancelled, so the
 agent, which then sees it in the chat, cannot use it once the pause ends; the person gets a new code on the next
 retry. Known limit of Part A: anything inside the ARN's resource part, including `/` and further `:` segments
 (`arn:aws:s3:::bucket/password:<value>`), is skipped by the generic heuristic; known-format patterns still run, and a mistaken agent does not write this. In Claude Code the prompt hook's stdout reaches the agent, so it learns "the person approved one blocked
@@ -269,11 +298,13 @@ so the person tells Cursor's agent to retry.
 - `scripts/secret-approve-once.js` (new)
 - `scripts/gates-engine.js` (`evaluateSecretGuard` note/consume; new `evaluateSecretApproveOnce`, which audits a use
   with source `secret-approve-once`; `formatOutput` systemMessage; store patterns; `rememberDeniedCall` skips a deny
-  that issued a code)
+  that issued a code; `rememberAllowedShellCommand` skips an approved-once call by command; `matchSelfProtectHardFloor` never lets a
+  protected-action approval open the approvals file names)
 - `scripts/cursor-shell-gate.js` (`systemMessage` to `user_message` only; `beforeShellExecution` marks its input
-  with the Cursor channel Symbol; `preToolUse` marks it to defer look-alikes when `cursor-gate` is wired)
+  with the Cursor channel Symbol; forward `generation_id`)
 - `scripts/hook-pre-tool-use.js` (forward the hard floor's `systemMessage` in its block response; pass `tool_use_id`,
-  `session_id`, `permission_mode`, `transcript_path` and `cwd` to `runHardFloor`)
+  `session_id`, `permission_mode`, `transcript_path` and `cwd` to `runHardFloor`, plus `thumbgate_plugin_hook: true`
+  so the self-protect check never answers "ask" to a hook that forwards only refusals)
 - `scripts/self-protection.js` (the same unique state names as the hard floor)
 - `bin/cli.js` (`hookAutoCapture` calls `grantFromPrompt`)
 - `tests/secret-approve-once.test.js` (new); package ratchets in `tests/package-boundary.test.js` (file count and
@@ -291,19 +322,22 @@ so the person tells Cursor's agent to retry.
 3. `gates-engine.js`: consume (`evaluateSecretApproveOnce`) after `evaluateSecretAdvisory`, note after the deny
    audit (both with the same tool name, `'unknown'` when missing), `personMessage` → `systemMessage` in
    `formatOutput`, store-file patterns, the `rememberDeniedCall` skip.
-4. Cursor mapping and deferral, prompt-hook call, self-protection path, payload forwarding in the plugin hook,
+4. Cursor mapping, prompt-hook call, self-protection path, payload forwarding in the plugin hook,
    `package.json` `files` entry and the three package ratchets named under Files.
 5. Tests: deny without code in the reason and with it in `systemMessage`; hash-only storage; grant, single use,
    one-byte change, expiry; five misses; race; real token, Sonar, file and staged findings not approvable; prompt
    format; superseded code is not a miss; the code never appears in the audit log; Write/Edit/shell writes to home and XDG state paths denied; Cursor `user_message` vs `agent_message`;
    throwing module keeps the deny; off switch; ARN skipped while a real key beside it is caught; `git commit` / `git
    push` not approvable; a rewritten `description` is the same call; the plugin hook shows the code to the person only;
-   codes only on person-run hosts; twin pass only for the same `tool_use_id`; session scope; destinations named;
+   codes only on person-run hosts; twin pass only for the same Claude Code `tool_use_id`; session scope; destinations named;
    `=URL` and JSON URLs in clear; repeat-after-deny does not record a coded deny but still records a real-secret deny;
    during a pause a refused grant is not a miss and the typed code is cancelled; a re-typed code is not a miss, also
    after later writes; a code typed in the wrong form is cancelled; flagged key names, bare-host destinations and
-   hidden URL passwords in the summary; a forged `thumbgate_host` or a non-Claude-Code payload gets no code; Cursor
-   `preToolUse` defers and `beforeShellExecution` shows the code and consumes the grant once.
+   hidden URL passwords in the summary; a forged `thumbgate_host`, a non-Claude-Code payload or a `CODEX_*` env gets
+   no code; Cursor `preToolUse` keeps the plain deny and never uses a grant, `beforeShellExecution` shows the code,
+   runs the approved call once, and a repeat in the same turn is denied; a cancelled code says so and is not a miss;
+   an approved call is not kept in recent commands, even when its output text was clipped; a protected-action
+   approval does not open the approvals file; a call without a session id gets no code.
 
 ## Rollout
 
@@ -316,5 +350,6 @@ Cursor: the `beforeShellExecution` `user_message`, in agent mode and in ask mode
 
 Known limits: a note typed after the code that itself looks like a secret is stopped by the prompt guard before the
 grant runs, so nothing is approved; the person types the code again without that note. The "sends to" list shows
-host names only (no user info, no path). Each `grant` check runs scrypt once per kept entry (up to 20, about
-20-50 ms each), so a miss can take about a second in the prompt hook, within Cursor's 10-second limit.
+host names only (no user info, no path). A grant check runs scrypt against the live entries, then the granted
+and the cancelled ones, and a wrong-form prompt checks up to 3 codes against 20 entries: worst case about 60 scrypt
+runs at 20-50 ms, so 1.2-3 seconds in the prompt hook, within Cursor's 10-second limit.
