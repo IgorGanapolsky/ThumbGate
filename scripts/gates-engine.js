@@ -6531,7 +6531,7 @@ function formatOutput(result, behavioralContext) {
  * Injected as additionalContext on EVERY tool call so the AI constantly
  * sees its failure patterns — even when no gate blocks.
  */
-function buildBehavioralContext() {
+function buildBehavioralContext(toolName, toolInput) {
   const hybrid = getHybridFeedbackModule();
   if (!hybrid || typeof hybrid.buildHybridState !== 'function') return null;
 
@@ -6541,7 +6541,8 @@ function buildBehavioralContext() {
       return null;
     }
 
-    const constraints = hybrid.deriveConstraints(state, 3);
+    const { fitsAction } = require('./action-lesson-filter');
+    const constraints = hybrid.deriveConstraints(state, 20).filter((c) => fitsAction(c, { toolName, toolInput })).slice(0, 2);
     if (constraints.length === 0) return null;
 
     return `[ThumbGate] Recurring failure patterns (enforce these):\n${constraints.map(c => `  - ${c}`).join('\n')}`;
@@ -6568,6 +6569,7 @@ function buildBehavioralContext() {
 function buildRecentCorrectiveActionsContext(options = {}) {
   const maxAgeMs = typeof options.maxAgeMs === 'number' ? options.maxAgeMs : 24 * 60 * 60 * 1000;
   const limit = typeof options.limit === 'number' ? options.limit : 3;
+  const { fitsAction } = require('./action-lesson-filter');
 
   let resolveFeedbackDir;
   try {
@@ -6606,6 +6608,7 @@ function buildRecentCorrectiveActionsContext(options = {}) {
       if (entry.category !== 'error' && entry.category !== 'learning') continue;
       const ts = entry.timestamp ? Date.parse(entry.timestamp) : NaN;
       if (!Number.isFinite(ts) || ts < cutoff) continue;
+      if (!fitsAction(`${entry.title || ''} ${entry.content || ''}`, { ...options, tags: entry.tags })) continue;
       recent.push(entry);
     } catch {
       // skip malformed line
@@ -6900,7 +6903,7 @@ async function runAsyncCore(rawInput) {
   }
 
   
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext();
+  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult) });
@@ -6920,7 +6923,7 @@ async function runAsyncCore(rawInput) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext();
+  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
@@ -6960,7 +6963,7 @@ function runCore(rawInput) {
   }
 
   
-  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext();
+  const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
   const lessonContext = safeSecretStorageWrite ? null : buildRelevantLessonContext(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult) });
@@ -6980,7 +6983,7 @@ function runCore(rawInput) {
     advisories.push(demoted);
   }
   
-  const recentContext = buildRecentCorrectiveActionsContext();
+  const recentContext = buildRecentCorrectiveActionsContext({ toolName, toolInput });
   const designContext = safeSecretStorageWrite ? null : buildDesignSelfCorrectionContext(toolName, toolInput);
   const combinedContext = combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext);
   return formatOutput(mergeAdvisories(posturedResult, advisories), combinedContext);
@@ -6999,6 +7002,7 @@ function lessonSessionId(input, result) {
 function combineWithSessionDedupe(input, lessonContext, recentContext, behavioralContext, designContext) {
   const { dedupeSessionContext, logInjection } = require('./session-context-dedupe');
   const sessionId = input.session_id || input.sessionId || '';
+  [lessonContext, recentContext, behavioralContext] = require('./action-lesson-filter').capLessonBlocks([lessonContext, recentContext, behavioralContext]);
   const staticContext = mergeContextStrings(recentContext, behavioralContext);
   const injectedStatic = dedupeSessionContext(sessionId, staticContext);
   const before = mergeContextStrings(lessonContext, staticContext, designContext);
