@@ -61,6 +61,9 @@ test('readiness: a mistake with no fix, or a fix that repeats the mistake', () =
     whatWentWrong: 'Pushed to main with failing tests.',
     whatToChange: 'Pushed to main with failing tests. Run npm test before git push.',
   }), []);
+  // A copied fix still teaches when the mistake was itself written as a rule (fresh-model Goldfish sample, 2026-12-02).
+  const rule = 'Never unlink the billing account or swap API keys unless the owner asks for it by name.';
+  assert.deepEqual(reasons({ category: 'error', whatWentWrong: rule, whatToChange: rule }), []);
   // Thumbs-ups have no readiness check: what worked is the lesson.
   assert.deepEqual(reasons({ signal: 'positive', whatWorked: 'Rebased onto the commit before the leak and proved the tree was unchanged.' }), []);
 });
@@ -112,4 +115,38 @@ test('thumbgate lesson-goldfish reads this project\'s lessons and never edits th
   const plain = spawnSync(process.execPath, [cli, 'goldfish'], { cwd, env, encoding: 'utf8', timeout: 60000 });
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, /points at the chat/);
+});
+
+test('--all-projects reads every lesson; an empty project says so instead of "0 lessons, 100% pass"', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-all-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-all-fb-'));
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify({ id: 'o1', signal: 'negative', content: 'thumbs down was for your last message', projectKey: 'some-other-project' })}\n`);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  for (const n of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) delete env[n];
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const here = spawnSync(process.execPath, [cli, 'lesson-goldfish'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(here.status, 0, here.stderr);
+  assert.match(here.stdout, /no lessons saved for this project.*--all-projects/s);
+  const every = spawnSync(process.execPath, [cli, 'lesson-goldfish', '--all-projects', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(every.status, 0, every.stderr);
+  const report = JSON.parse(every.stdout.slice(every.stdout.indexOf('{')));
+  assert.equal(report.checked, 1);
+  assert.deepEqual(report.flagged.map((f) => f.id), ['o1']);
+});
+
+test('--all-projects also reads other registered stores, but never an excluded one (Codex, #5616)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-reg-'));
+  const write = (dir, row) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'memory-log.jsonl'), `${JSON.stringify(row)}\n`); };
+  const here = path.join(home, 'here', '.thumbgate');
+  const other = path.join(home, 'other', '.thumbgate');
+  const secret = path.join(home, 'work', 'client', '.thumbgate');
+  write(here, { id: 'h1', signal: 'negative', whatWentWrong: 'Pushed to main with failing tests.', whatToChange: 'Run npm test before git push.' });
+  write(other, { id: 'x1', signal: 'negative', content: 'thumbs down was for your last message' });
+  write(secret, { id: 's1', signal: 'negative', content: 'thumbs down was for your last message' });
+  fs.mkdirSync(path.join(home, '.thumbgate', 'cache'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.thumbgate', 'cache', 'feedback-stores.json'), JSON.stringify({ stores: [{ dir: other, at: 1 }, { dir: secret, at: 1 }, { dir: here, at: 1 }] }));
+  const env = { HOME: home, THUMBGATE_FEEDBACK_DIR: here, THUMBGATE_EXCLUDED_STORES: path.join(home, 'work') };
+  const { readLessons } = require('../scripts/lesson-goldfish');
+  const ids = readLessons({ cwd: path.join(home, 'here'), allProjects: true, env }).map((r) => r.id).sort();
+  assert.deepEqual(ids, ['h1', 'x1']);
 });
