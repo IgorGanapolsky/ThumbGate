@@ -699,7 +699,7 @@
       "toolNames": [
         "execute_entity"
       ],
-      "pattern": "(?:drop|truncate|alter|grant|revoke)",
+      "pattern": "(?i)\\b(?:drop|truncate|alter|grant|revoke)\\b",
       "action": "warn",
       "message": "SQL MCP execute_entity matches a potentially destructive DDL pattern. Review before proceeding.",
       "severity": "high"
