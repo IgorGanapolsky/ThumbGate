@@ -151,7 +151,15 @@ function excludedKeys() {
   try { return require('./feedback-store-registry').projectKeyFilter(process.env); } catch { return () => false; }
 }
 
-function loadThumbs(stores) {
+function loadThumbs(stores, { env = process.env } = {}) {
+  // The status line's own row filter (typed thumbs, corroborated legacy captures, no auto-made thumbs-ups), so bar 5
+  // compares one counter with itself. The local reader below is only a fallback outside the package.
+  try {
+    const { collectAllProjectsThumbs } = require('./statusline-human-counts');
+    return collectAllProjectsThumbs({ env, onlyDirs: stores }).thumbs
+      .map(({ row, signal, at, dir }) => ({ ...row, id: row.id || `${at}:${signal}:${String(row.context || '').slice(0, 80)}`, at, sig: signal, store: dir }))
+      .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  } catch { /* fall back to reading the logs directly */ }
   const byId = new Map();
   const skip = excludedKeys();
   const notCounted = new Set(stores.flatMap((dir) => readJsonl(path.join(dir, 'not-counted-feedback.jsonl')).map((r) => r && r.id).filter(Boolean).map(String)));
@@ -652,7 +660,7 @@ function judge(key, m) {
 function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackStats, repoRoot } = {}) {
   const dirs = stores || listStores({ env });
   const since = now - WINDOW_DAYS * DAY;
-  const thumbs = loadThumbs(dirs);
+  const thumbs = loadThumbs(dirs, { env });
   const downs = thumbs.filter((t) => t.sig === 'down');
   const ups = thumbs.filter((t) => t.sig === 'up');
   const audit = loadAudit(dirs, now - 60 * DAY);
