@@ -197,12 +197,18 @@ function diskIdentityCacheSet(key, entry) {
     fs.renameSync(tmp, file);
   } catch { /* cache is optional; never fail identity resolution over it */ }
 }
-// True when no .git exists in cwd or any parent and git's location is not set through the environment:
+// True when no .git exists in cwd or any parent of its real path, no parent is itself a bare repository
+// (HEAD, objects/ and refs/, git's own test), and git's location is not set through the environment:
 // then every git lookup below would fail, and each one costs a process spawn on every hook call.
+function looksLikeBareRepo(dir) {
+  try { return fs.statSync(path.join(dir, 'HEAD')).isFile() && fs.statSync(path.join(dir, 'objects')).isDirectory() && fs.statSync(path.join(dir, 'refs')).isDirectory(); } catch { return false; }
+}
 function outsideAnyRepo(cwd) {
   if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) return false;
-  let dir = path.resolve(cwd);
+  let dir;
+  try { dir = fs.realpathSync(path.resolve(String(cwd))); } catch { return false; } // a symlink is judged by its target
   for (let depth = 0; depth < 128; depth += 1) {
+    if (looksLikeBareRepo(dir)) return false;
     try { fs.statSync(path.join(dir, '.git')); return false; } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return false; }
     const parent = path.dirname(dir);
     if (parent === dir) return true;
@@ -320,4 +326,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { outsideAnyRepo, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };

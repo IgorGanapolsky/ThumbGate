@@ -59,6 +59,26 @@ test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the no-git fast path still finds a repository through a symlink and a bare repository (PR 5560 review)', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-link-')));
+  try {
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+    childProcess.execFileSync('git', ['init', '-q'], { cwd: repo });
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(outside);
+    const link = path.join(outside, 'link');
+    fs.symlinkSync(path.join(repo, 'src'), link);
+    const { outsideAnyRepo } = require('../scripts/project-identity');
+    assert.equal(outsideAnyRepo(link), false, 'a symlink into a repo is judged by its target');
+    assert.equal(resolveRepoRoot({ cwd: link }), repo);
+    const bare = path.join(root, 'bare.git');
+    childProcess.execFileSync('git', ['init', '-q', '--bare', bare]);
+    assert.equal(outsideAnyRepo(bare), false, 'a bare repository is a repository');
+    if (!fs.existsSync(path.join(path.dirname(root), '.git'))) assert.equal(outsideAnyRepo(outside), true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('computeExecutableHash finds commands on PATH without spawning which', () => {
   let hash;
   assert.equal(countSpawns('which', () => { hash = computeExecutableHash('node --version'); }), 0);
