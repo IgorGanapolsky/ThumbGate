@@ -1371,7 +1371,7 @@ async function callToolInner(name, args) {
       const { createMemoryTool } = require('../claude-agent-sdk/memory-tool');
       const projectDir = require('../../scripts/feedback-paths').resolveProjectDir();
       const root = process.env.THUMBGATE_MEMORY_DIR || path.join(projectDir, '.thumbgate', 'memories');
-      const result = createMemoryTool({ root, cwd: projectDir }).execute(args);
+      const result = createMemoryTool({ root, cwd: projectDir, surface: 'mcp' }).execute(args);
       return { content: [{ type: 'text', text: result.content }], isError: Boolean(result.isError) };
     }
     case 'proof_scorecard': {
