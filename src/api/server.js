@@ -5315,6 +5315,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/review-then-post-agent-outbound-gate', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/gate-long-context-agents-subq-savant', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-memory-tool-backend', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/proof-scorecard-method', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/claude-code-hooks', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/stacktrace', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/bumblebee', changefreq: 'weekly', priority: '0.85' },
