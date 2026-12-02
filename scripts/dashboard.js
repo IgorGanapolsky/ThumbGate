@@ -2437,8 +2437,9 @@ function generateDashboard(feedbackDir, options = {}) {
   try {
     // Same inputs as `thumbgate effect`: the person's thumbs-downs decide which injected lessons were repeat misses.
     let lessonEffect = null;
-    try { lessonEffect = require('./statusline-human-counts').computeHumanCounts({ env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir } }).lessonEffect; } catch { /* retrieval counts only */ }
-    effect = require('./lesson-effect').buildEffectReport({ feedbackDir, lessonEffect });
+    let lessonLift = null;
+    try { ({ lessonEffect, lessonLift } = require('./statusline-human-counts').computeHumanCounts({ env: { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir }, withLift: true })); } catch { /* retrieval counts only */ }
+    effect = require('./lesson-effect').buildEffectReport({ feedbackDir, lessonEffect, lessonLift });
   } catch { /* optional scorecard */ }
   return {
     operational: {

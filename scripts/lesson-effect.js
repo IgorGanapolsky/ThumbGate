@@ -15,6 +15,8 @@ const INJECTION_LOG = 'lesson-injections.jsonl';
 const GENERIC_TAGS = new Set([
   'thumbs-down', 'thumbs-up', 'user-prompt-thumbs', 'feedback', 'negative', 'positive', 'human', 'user', 'agent',
   'claude-history-sync', 'auto-captured', 'mistake', 'lesson', 'general',
+  // Capture-path tags (2 Dec 2026: on 80 of 119 real thumbs-downs, so every later thumb "repeated" every lesson).
+  'auto-capture-fallback', 'rest-fallback',
 ]);
 
 function specificTags(tags) {
@@ -110,6 +112,151 @@ function lessonWorth({ shown, shownRepeats, held, heldRepeats }) {
   return { ...out, worthPer100: r(diff), ci95: [r(diff - 1.96 * se), r(diff + 1.96 * se)], enoughData: true };
 }
 
+// Lesson lift against a control (2 Dec 2026, borrowed from arXiv 2611.34751, "What Is a Theory Worth to an LLM
+// Solver?"). "Repeat misses per 100" has no baseline: 20 per 100 could be a lesson that halves a 40% repeat rate or one
+// that does nothing to a 20% rate. The paper only credits a stated theory when it beats both no theory and an
+// irrelevant theory, with a 95% bootstrap interval. The same idea, on logs ThumbGate already writes:
+//
+//  - A unit is one thumbs-down D with specific tags. Landmark design (Codex review on #5573): exposure is fixed in
+//    the first exposureMs after D, and the outcome is counted only after that, so arm membership cannot depend on
+//    the outcome. Outcome: a later thumbs-down sharing one of D's specific tags in the windowMs after the landmark.
+//  - Arm "relevant": a lesson sharing a specific tag with D was shown in the exposure period. Arm "placebo": only
+//    lessons with no shared tag were shown (the paper's IRRELEVANT control: the agent got context, just not about
+//    this mistake). Arm "none": no lesson was shown at all.
+//  - Lift = repeat rate in the control arm minus repeat rate in the relevant arm, in percentage points. The control
+//    is placebo when it has enough units, else none. A positive lift means lessons about the mistake cut repeats.
+//  - Left out: a unit whose mistake came back inside the exposure period (counted as early), and a unit whose full
+//    window has not passed yet, repeated or not (counted as open). Untagged thumbs-downs are only counted.
+//
+// This is observational, not a randomized trial: lessons are retrieved because they look relevant, so the arms can
+// differ in other ways. Read the verdict as "consistent with", and only when both arms have minPerArm units.
+const LIFT_DEFAULTS = { exposureMs: 24 * 60 * 60 * 1000, windowMs: 7 * 24 * 60 * 60 * 1000, minPerArm: 10, resamples: 2000, seed: 20261202, maxTagShare: 0.2 };
+
+// A tag on more than maxTagShare of the tagged thumbs-downs (and on at least 5) names a project or a capture path,
+// not a mistake class: with it, every later thumb would count as the same mistake coming back.
+function broadTags(thumbs, maxTagShare) {
+  const tagged = thumbs.filter((down) => down.tags.length > 0);
+  const counts = new Map();
+  for (const down of tagged) for (const tag of new Set(down.tags)) counts.set(tag, (counts.get(tag) || 0) + 1);
+  return new Set([...counts].filter(([, n]) => n >= 5 && n / tagged.length > maxTagShare).map(([tag]) => tag));
+}
+
+// Small seeded generator (mulberry32) so the same logs always give the same interval.
+function seededRandom(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function armStats(outcomes) {
+  const repeats = outcomes.filter(Boolean).length;
+  return { units: outcomes.length, repeats, repeatPct: outcomes.length === 0 ? null : Math.round((repeats / outcomes.length) * 1000) / 10 };
+}
+
+// 95% interval of (control rate - treated rate) by resampling each arm with replacement.
+function bootstrapDiff(control, treated, resamples, rand) {
+  const draw = (arr) => {
+    let k = 0;
+    for (let i = 0; i < arr.length; i += 1) if (arr[Math.floor(rand() * arr.length)]) k += 1;
+    return k / arr.length;
+  };
+  const diffs = [];
+  for (let r = 0; r < resamples; r += 1) diffs.push(draw(control) - draw(treated));
+  diffs.sort((a, b) => a - b);
+  const at = (q) => diffs[Math.min(diffs.length - 1, Math.max(0, Math.floor(q * diffs.length)))];
+  return [at(0.025), at(0.975)];
+}
+
+const toPts = (x) => Math.round(x * 1000) / 10;
+
+function computeLessonLift(injections, downs, options = {}) {
+  const { exposureMs, windowMs, minPerArm, resamples, seed, maxTagShare } = { ...LIFT_DEFAULTS, ...options };
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const raw = (downs || [])
+    .map((down) => ({ at: down.at, tags: specificTags(down.tags) }))
+    .filter((down) => Number.isFinite(down.at))
+    .sort((a, b) => a.at - b.at);
+  const broad = broadTags(raw, maxTagShare);
+  const narrow = (tags) => tags.filter((tag) => !broad.has(tag));
+  const thumbs = raw.map((down) => ({ at: down.at, tags: narrow(down.tags) }));
+  // Held-out rows (THUMBGATE_LESSON_HOLDOUT) were matched but never shown, so they are no exposure here.
+  const shown = (injections || [])
+    .filter((inj) => !inj.heldOut)
+    .map((inj) => ({ at: inj.at, tags: narrow(specificTags(inj.tags)) }))
+    .filter((inj) => Number.isFinite(inj.at))
+    .sort((a, b) => a.at - b.at);
+  const arms = { relevant: [], placebo: [], none: [] };
+  let unclassified = 0;
+  let open = 0;
+  let early = 0;
+  thumbs.forEach((down, i) => {
+    if (down.tags.length === 0) { unclassified += 1; return; }
+    const landmark = down.at + exposureMs;
+    if (landmark + windowMs > now) { open += 1; return; }
+    const shares = (tags) => tags.some((tag) => down.tags.includes(tag));
+    const later = thumbs.slice(i + 1).filter((t) => t.at > down.at && shares(t.tags));
+    if (later.some((t) => t.at <= landmark)) { early += 1; return; }
+    const repeat = later.some((t) => t.at <= landmark + windowMs);
+    const during = shown.filter((inj) => inj.at > down.at && inj.at <= landmark);
+    let arm = 'none';
+    if (during.some((inj) => shares(inj.tags))) arm = 'relevant';
+    else if (during.length > 0) arm = 'placebo';
+    arms[arm].push(repeat);
+  });
+  const result = {
+    windowDays: Math.round((windowMs / 86400000) * 10) / 10,
+    exposureDays: Math.round((exposureMs / 86400000) * 10) / 10,
+    minPerArm,
+    arms: { relevant: armStats(arms.relevant), placebo: armStats(arms.placebo), none: armStats(arms.none) },
+    unclassified,
+    open,
+    early,
+    broadTags: [...broad].sort(),
+    control: null,
+    liftPts: null,
+    ci95Pts: null,
+    verdict: 'insufficient-data',
+  };
+  let control = null;
+  if (arms.placebo.length >= minPerArm) control = 'placebo';
+  else if (arms.none.length >= minPerArm) control = 'none';
+  if (!control || arms.relevant.length < minPerArm) return result;
+  const rate = (arr) => arr.filter(Boolean).length / arr.length;
+  const [lo, hi] = bootstrapDiff(arms[control], arms.relevant, resamples, seededRandom(seed));
+  result.control = control;
+  result.liftPts = toPts(rate(arms[control]) - rate(arms.relevant));
+  result.ci95Pts = [toPts(lo), toPts(hi)];
+  if (lo > 0) result.verdict = 'helps';
+  else if (hi < 0) result.verdict = 'hurts';
+  else result.verdict = 'no-detectable-effect';
+  return result;
+}
+
+const LIFT_WORDS = { helps: 'lessons cut repeats', hurts: 'repeats went UP after lessons', 'no-detectable-effect': 'no clear effect yet' };
+
+function formatLessonLift(lift) {
+  if (!lift) return [];
+  if (lift.verdict === 'unavailable') return ['  Lesson lift: unavailable (the thumbs-downs could not be read)'];
+  const arm = (name, a) => `${name} ${a.repeats}/${a.units}${a.repeatPct == null ? '' : ` (${a.repeatPct}%)`}`;
+  const counts = [arm('lesson on it', lift.arms.relevant), arm('only unrelated lessons', lift.arms.placebo), arm('no lesson', lift.arms.none)].join(', ');
+  const lines = [`  Same mistake back in the ${lift.windowDays} days after the first ${lift.exposureDays} day(s): ${counts}`];
+  if (lift.verdict === 'insufficient-data') {
+    lines.push(`  Lesson lift: not enough data yet (needs ${lift.minPerArm} tagged thumbs-downs with a lesson on them and ${lift.minPerArm} without)`);
+  } else {
+    const sign = (x) => `${x > 0 ? '+' : ''}${x}`;
+    const vs = lift.control === 'placebo' ? 'unrelated lessons' : 'no lesson';
+    lines.push(`  Lesson lift vs ${vs}: ${sign(lift.liftPts)} points (95% CI ${sign(lift.ci95Pts[0])} to ${sign(lift.ci95Pts[1])}), ${LIFT_WORDS[lift.verdict]}`);
+  }
+  if (lift.unclassified > 0) lines.push(`    ${lift.unclassified} thumbs-down(s) had no specific tag, so they could not be matched to a mistake class`);
+  if (lift.broadTags && lift.broadTags.length > 0) lines.push(`    Ignored as too broad to be one mistake: ${lift.broadTags.join(', ')}`);
+  return lines;
+}
+
 // Is ThumbGate helping? (2026-11-30 user report: "nobody can answer 'is it improving you' with a
 // number".) Two numbers, both read from logs ThumbGate already writes:
 //
@@ -202,7 +349,7 @@ function computeBlockOverrides(rows, { windowMs = DEFAULT_WINDOW_MS } = {}) {
   return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates };
 }
 
-function buildEffectReport({ feedbackDir, auditLogPath, downs = [], lessonEffect = null, windowMs } = {}) {
+function buildEffectReport({ feedbackDir, auditLogPath, downs, lessonEffect = null, lessonLift = null, windowMs, now } = {}) {
   const auditPath = auditLogPath || path.join(feedbackDir, 'audit-trail.jsonl');
   const injections = readInjections([feedbackDir]);
   const bySurface = {};
@@ -212,7 +359,9 @@ function buildEffectReport({ feedbackDir, auditLogPath, downs = [], lessonEffect
     bySurface[surface] = (bySurface[surface] || 0) + 1;
   }
   return {
-    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs)), bySurface },
+    lessons: { ...(lessonEffect || computeLessonEffect(injections, downs || [])), bySurface },
+    // No lift and no thumbs supplied means the thumbs could not be read: say so, never "not enough data".
+    lift: lessonLift || (Array.isArray(downs) ? computeLessonLift(injections, downs, { now }) : { verdict: 'unavailable' }),
     blocks: computeBlockOverrides(readJsonl(auditPath), { windowMs }),
   };
 }
@@ -230,6 +379,7 @@ function formatEffectReport(report) {
       ? `  Lesson worth: ${h.worthPer100} fewer repeats per 100 (95% CI ${h.ci95[0]} to ${h.ci95[1]})`
       : `  Lesson worth: not enough data yet (needs ${MIN_ARM}+ in each arm)`);
   }
+  lines.push(...formatLessonLift(report.lift));
   lines.push(`  Blocks: ${blocks.blocks}, later overridden (likely false positives): ${blocks.overridden}${blocks.overriddenPct == null ? '' : ` (${blocks.overriddenPct}%)`}`);
   for (const gate of blocks.gates.filter((g) => g.overridden > 0).slice(0, 5)) {
     lines.push(`    ${gate.gateId}: ${gate.overridden}/${gate.blocks} overridden`);
@@ -240,4 +390,5 @@ function formatEffectReport(report) {
 module.exports = {
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
+  computeLessonLift, formatLessonLift, LIFT_DEFAULTS,
 };
