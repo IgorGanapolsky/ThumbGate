@@ -575,8 +575,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
     // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js (`thumbgate lesson-goldfish`, report-only Goldfish check of lessons).
     // 784 -> 786 (2026-12-02): scripts/risk-register.js and config/risk-tolerance.json (`thumbgate risk-register`). npm pack --dry-run: 786.
-    manifest.fileCount <= 786,
-    `npm package should stay <= 786 files, got ${manifest.fileCount}`
+    // 786 -> 787 (2026-12-02): scripts/secret-approve-once.js, the person's approve-once for look-alike secrets.
+    manifest.fileCount <= 787,
+    `npm package should stay <= 787 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1007,8 +1008,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.81 -> 11.84 MB (2026-12-02): scripts/risk-register.js, config/risk-tolerance.json, risk-register CLI help. Measured 11,833,411.
   // 11.84 -> 11.86 MB (2026-12-02): scripts/auto-mode-doctor.js (Claude Code auto mode check in
   // `thumbgate doctor`) plus /learn/claude-code-auto-mode-default (~16 KB).
-  manifest.unpackedSize <= 11_860_000,
-  `npm package should stay <= 11.86 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.86 -> 11.87 MB (2026-12-02): scripts/secret-approve-once.js and the ARN skip. Measured 11,862,131.
+  manifest.unpackedSize <= 11_870_000,
+  `npm package should stay <= 11.87 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
