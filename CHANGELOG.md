@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.70.0
+
+### Minor Changes
+
+- 90cca98: `thumbgate init --ref <source>` records where the install command came from (the website now shows one per page, for example `--ref home`), sent with the anonymous usage events and saved once like `THUMBGATE_INSTALL_SOURCE`. On thumbgate.ai, Get Pro now goes straight to Stripe Checkout after one click, the Pro checkout page is one Pay button with a plain refund line, and install copies, tester runs and every `data-cta-id` click are counted.
+- 0c45210: Memory controls. `npx thumbgate memory-export [--out <dir>]` writes everything ThumbGate remembers for the project to a folder of Markdown files: one file per active lesson (with id, signal, time and tags), `rules.md` with the learned rules, and the notes Claude kept through the memory tool. Secrets are redacted, demoted lessons and other projects' lessons are left out, and nothing in the store changes; it refuses to write into a non-empty folder. The memory tool also gets a read-only mode: `THUMBGATE_MEMORY_TOOL=read` lists `claude_memory` but refuses every write (`createMemoryTool({ readOnly: true })` in code), so an agent can read notes and rules without changing them.
+- 4e39dda: `thumbgate rule-audit` now sends big rule sets as several small requests (`--chunk-tokens`, default 8k), streamed, with a capped output (`--max-tokens`, default 17k) and low reasoning effort on SubQ, then merges the findings; one failed request no longer loses the rest. `--config-gates` adds the gates shipped in config/gates. A weekly workflow audits the shipped gates and files findings for a human check.
+
 ## 1.69.0
 
 ### Minor Changes

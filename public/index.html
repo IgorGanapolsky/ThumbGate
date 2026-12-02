@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.69.0">
+  <meta name="thumbgate-version" content="1.70.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
@@ -726,6 +726,7 @@
             <button type="button" id="paidLoginSubmitBtn" onclick="window.tgSubmitPaidLogin()" style="min-height:44px;min-width:44px;padding:0 14px;border-radius:8px;border:0;background:var(--cyan);color:#041016;font:800 12px/1 inherit;cursor:pointer;">Unlock</button>
           </div>
           <span id="paidLoginStatus" style="font-size:12px;color:var(--muted);"></span>
+          <span style="font-size:12px;color:var(--muted);max-width:320px;">Sign-in is only for the Pro web dashboard. The CLI and its checks run on your machine with no account.</span>
         </div>
         <div style="display:flex;align-items:center;gap:8px;">
           <a href="/dashboard" style="display:inline-flex;align-items:center;min-height:44px;min-width:44px;font-size:12px;font-weight:700;color:var(--muted);text-decoration:none;padding:0 8px;">Dashboard</a>
@@ -751,14 +752,13 @@
             <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
-          <h1>Turn Claude Code corrections into checks before the next command.</h1>
+          <h1>Thumbs-down a bad command once. Claude Code will not run it again.</h1>
           <p class="hero-lede">Give a command a thumbs-down and ThumbGate denies it the next time your agent tries it, with your reason. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <a class="button-primary" href="#try" data-cta-id="hero_try_preview">Try it on your own commands</a>
-            <button type="button" class="button-pro" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
+            <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
+            <a class="button-pro" href="#try" data-cta-id="hero_try_preview" data-run-sample>Watch it block rm -rf</a>
           </div>
-          <p class="hero-proof">No sign-up: the tester runs in your browser. <a href="/demo" data-cta-id="hero_demo_link">See the 2-minute demo</a> · <a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a> once you need more than 3 learned rules.</p>
-          <p class="hero-note" id="adoption-line">Nov 24 to 30, 2026: 41 CLI installs reported in, and 30 of them reached a real gated tool call. We do not count npm downloads as users. <a href="/blog/downloads-are-not-users">How we count</a>.</p>
+          <p class="hero-proof"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong> <a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>.</p>
         </div>
         <figure class="hero-visual">
           <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, repeat, warn, deny">
@@ -873,7 +873,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 </ul>
 <!-- product-facts:pro-charge:end -->
           <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
-          <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home">Request a 30-day team pilot</a></p>
+          <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home">Team pilot: $500 for 30 days</a></p>
         </aside>
       </div>
     </section>
@@ -914,7 +914,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span>ThumbGate · MIT License · npm v1.69.0</span>
+      <span>ThumbGate · MIT License · npm v1.70.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -933,13 +933,6 @@ $ ... "terraform destroy" | thumbgate gate-check
         <a href="/reports/2026-11">Nov 2026 agent report</a>
         <a href="/llm-context.md">Machine-readable context</a>
       </div>
-    </div>
-    <div class="shell" data-also-by-igor style="margin-top:12px;font-size:14px;">
-      <strong>Also by Igor</strong>
-      <ul style="list-style:none;margin:6px 0 0;padding:0;">
-        <li><a href="https://macyolosafeguards.io/?utm_source=thumbgate" rel="noopener">Mac YOLO Safeguards</a>: Free menu bar app that cleans up what coding agents leave running on your Mac.</li>
-        <li><a href="https://dayglass.io/?utm_source=thumbgate" rel="noopener">Dayglass</a>: Private AI memory for your Mac calls and work, no meeting bot.</li>
-      </ul>
     </div>
     <div class="shell" data-tools-we-use style="margin-top:12px;font-size:14px;">
       <strong>Built with</strong>
@@ -1087,6 +1080,17 @@ $ ... "terraform destroy" | thumbgate gate-check
         if (input) window.setTimeout(function () { input.focus({ preventScroll: true }); }, 400);
       });
     })();
+
+    // "Watch it block rm -rf": open the tester with the sample commands and run it.
+    document.querySelectorAll('[data-run-sample]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        window.setTimeout(function () {
+          const sample = document.getElementById('tg-sample');
+          const run = document.getElementById('tg-run');
+          if (sample && run) { sample.click(); run.click(); }
+        }, 350);
+      });
+    });
 
     if (!serverTelemetryCaptured) {
       sendFirstPartyTelemetry('page_view', { landingPath: '/' });

@@ -20,7 +20,7 @@ const deploymentReadinessHtml = read('public', 'guides', 'ai-deployment-readines
 
 test('homepage explains the enforcement point without an orchestration essay', () => {
   assert.match(indexHtml, /id="how-it-works"/);
-  assert.match(indexHtml, /Turn Claude Code corrections into checks before the next command\./i);
+  assert.match(indexHtml, /Thumbs-down a bad command once\. Claude Code will not run it again\./i);
   assert.match(indexHtml, /Capture feedback/i);
   assert.match(indexHtml, /Remember locally/i);
   assert.match(indexHtml, /Rank and refine/i);

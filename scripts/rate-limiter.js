@@ -253,10 +253,14 @@ function proWouldHaveBlockedSentence(mistake) {
 }
 
 // One plain line shown the moment a free install learns a rule it cannot enforce (rule 4 and up).
-function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES) {
+function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES, ruleNumber = null) {
   const clean = scrubRepeatText(rule);
   if (!clean) return null;
-  return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, so this one is not enforced. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`;
+  // With the rule's number the line says which one fell past the cap ("this was rule #4").
+  const which = Number.isInteger(ruleNumber) && ruleNumber > maxActive
+    ? `and this was rule #${ruleNumber}, so it is saved but not enforced`
+    : 'so this one is not enforced';
+  return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, ${which}. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`;
 }
 
 function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATES) {
