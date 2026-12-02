@@ -110,3 +110,26 @@ test('editSpan marks a small edit as a near miss and a rewrite as not', () => {
   assert.deepEqual(rp.editSpan('npm install --force', 'npm ci'), { removed: 'install --force', added: 'ci', editRatio: 0.67, nearMiss: false });
   assert.equal(rp.editSpan('git push origin main', 'git push -u origin main').nearMiss, true);
 });
+
+test('a private key cut by the prompt length limit is still redacted', () => {
+  const dir = tmpDir();
+  const pem = `-----BEGIN PRIVATE KEY-----\n${'QUJDREVGR0hJSktMTU5PUA'.repeat(120)}\n-----END PRIVATE KEY-----`;
+  const t = transcript(dir, `use this key ${pem}`);
+  rp.observe(fail('npm publish', { transcript_path: t }), { feedbackDir: dir, now: 1000, env: {} });
+  const r = rp.observe(ok('npm publish --access public', { transcript_path: t }), { feedbackDir: dir, now: 2000, env: {} });
+  assert.equal(r.recorded, 'pair');
+  assert.equal(fs.readFileSync(rp.paths(dir).pairs, 'utf8').includes('QUJDREVGR0hJSktMTU5PUA'), false);
+});
+
+test('commands longer than the limit are skipped, never truncated into identical pairs', () => {
+  const dir = tmpDir();
+  const long = `node -e "${'x'.repeat(5000)}"`;
+  assert.equal(rp.observe(fail(`${long} a`), { feedbackDir: dir, now: 1000, env: {} }).recorded, null);
+  assert.equal(rp.observe(ok(`${long} b`), { feedbackDir: dir, now: 2000, env: {} }).recorded, null);
+  const mid = `node -e "${'y'.repeat(600)}"`;
+  rp.observe(fail(`${mid} --a`), { feedbackDir: dir, now: 3000, env: {} });
+  const r = rp.observe(ok(`${mid} --b`), { feedbackDir: dir, now: 4000, env: {} });
+  assert.equal(r.recorded, 'pair');
+  assert.notEqual(r.pair.chosen, r.pair.rejected);
+  assert.ok(r.pair.chosen.endsWith('--b'));
+});

@@ -35,7 +35,8 @@ const { redactSecrets } = require('./secret-redaction');
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_PER_SESSION = 5;
 const MAX_SESSIONS = 30;
-const MAX_CMD = 400;
+// Longer commands are skipped, never truncated: a cut command is not a runnable training target.
+const MAX_CMD = 4000;
 const MIN_JACCARD = 1 / 3;
 const BASH_TOOLS = new Set(['Bash', 'Shell', 'bash']);
 const PROBE_COMMANDS = new Set(['grep', 'rg', 'egrep', 'fgrep', 'ls', 'cat', 'head', 'tail', 'test', '[', '[[', 'which', 'type', 'diff', 'cmp', 'pgrep', 'find', 'stat', 'true', 'false', 'echo', 'pwd', 'sleep', 'wc']);
@@ -121,8 +122,9 @@ function errorSnippet(payload = {}) {
   const text = (typeof payload.error === 'string' && payload.error)
     || (r && typeof r === 'object' && (r.stderr || r.stdout))
     || (typeof r === 'string' ? r : '');
-  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  return redactSecrets((lines.slice(-1)[0] || '').slice(0, 200));
+  // Redact before cutting: a cut can drop the closing delimiter a secret pattern needs.
+  const redactedLines = redactSecrets(String(text || '')).split('\n').map((l) => l.trim()).filter(Boolean);
+  return (redactedLines.slice(-1)[0] || '').slice(0, 200);
 }
 
 /** The person's last plain message before the fix, from the hook's transcript (read only when a pair forms). */
@@ -154,7 +156,7 @@ function lastUserPrompt(transcriptPath) {
       out = content.filter((c) => c && c.type === 'text').map((c) => c.text).join('\n');
     }
     out = out.trim();
-    if (out && !out.startsWith('<')) return redactSecrets(out.slice(0, 2000));
+    if (out && !out.startsWith('<')) return redactSecrets(out).slice(0, 2000);
   }
   return '';
 }
@@ -196,7 +198,7 @@ function observe(payload = {}, options = {}) {
   // Redacted first: the key is stored too, and tokens must never reach the pairs file.
   const raw = redactSecrets(commandOf(payload));
   const key = normalizeCommand(raw);
-  if (!key || isProbe(key)) return { recorded: null };
+  if (!key || isProbe(key) || raw.length > MAX_CMD) return { recorded: null };
   const fail = didFail(payload);
   if (fail === null) return { recorded: null };
   const now = options.now || Date.now();
@@ -206,7 +208,7 @@ function observe(payload = {}, options = {}) {
   if (fail) {
     const pending = readPending(files.pending);
     const list = (pending[sid] || []).filter((f) => now - Number(f.at || 0) <= WINDOW_MS && f.key !== key);
-    list.push({ key, command: redactSecrets(raw.slice(0, MAX_CMD)), error: errorSnippet(payload), at: now, cwd: payload.cwd || '' });
+    list.push({ key, command: raw, error: errorSnippet(payload), at: now, cwd: payload.cwd || '' });
     pending[sid] = list.slice(-MAX_PER_SESSION);
     writePending(files.pending, pending);
     return { recorded: 'failure' };
@@ -244,7 +246,7 @@ function observe(payload = {}, options = {}) {
     sessionId: sid,
     prompt: lastUserPrompt(payload.transcript_path),
     rejected: failed.command,
-    chosen: redactSecrets(raw.slice(0, MAX_CMD)),
+    chosen: raw,
     rejectedKey: failed.key,
     chosenKey: key,
     error: failed.error,
