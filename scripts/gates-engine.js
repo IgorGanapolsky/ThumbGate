@@ -716,8 +716,12 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
       .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'extra-gates' }));
     // The owner's own gates file may mark a block `hardDeny: true`; it then refuses the call like a gate earned from
     // their thumbs-down, without a global THUMBGATE_HARD_BLOCK_GATES env (owner report, 2 Dec 2026).
-    for (const g of extraGates) if (g && g.hardDeny === true && g.action === 'block' && g.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(g.id));
-    mergedConfig.gates.push(...extraGates);
+    // The first matching gate wins, so a hardDeny owner block goes ahead of the built-in warn gates: otherwise
+    // `open -a "Google Chrome" <url>` hits deny-network-egress (warn) first and never reaches the owner block.
+    const isHardDeny = g => g && g.hardDeny === true && g.action === 'block' && g.id;
+    for (const g of extraGates) if (isHardDeny(g)) HARD_DENY_GATE_KEYS.add(hardDenyKey(g.id));
+    mergedConfig.gates.unshift(...extraGates.filter(isHardDeny));
+    mergedConfig.gates.push(...extraGates.filter(g => !isHardDeny(g)));
   }
 
   // Opt-in shared-tree profile: off unless THUMBGATE_SHARED_TREE is 1/true/on.

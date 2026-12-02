@@ -28,3 +28,22 @@ test('extra-gates hardDeny blocks; plain extra gate warns', (t) => {
   assert.equal(gates.gateBlocks('owner-soft-example', {}), false);
   assert.equal(gates.gateBlocks('owner-warn-example', {}), false);
 });
+
+test('a hardDeny owner gate wins over a built-in warn gate that matches the same command', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-extra-order-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'extra-gates.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 1, gates: [
+    { id: 'owner-browser-example', toolNames: ['Bash'], pattern: 'open\\s+-a\\s+"?Google Chrome', action: 'block', hardDeny: true, message: 'use the owner browser' },
+  ] }));
+  const saved = process.env.THUMBGATE_EXTRA_GATES;
+  process.env.THUMBGATE_EXTRA_GATES = file;
+  t.after(() => { if (saved === undefined) delete process.env.THUMBGATE_EXTRA_GATES; else process.env.THUMBGATE_EXTRA_GATES = saved; });
+  const gates = require('../scripts/gates-engine');
+  const config = gates.loadGatesConfig();
+  const ids = config.gates.map((g) => g.id);
+  assert.ok(ids.indexOf('owner-browser-example') < ids.indexOf('deny-network-egress'), 'owner block is checked first');
+  const result = gates.evaluateGates('Bash', { command: 'open -a "Google Chrome" https://example.com' });
+  assert.equal(result && result.decision, 'deny');
+  assert.equal(result.gate, 'owner-browser-example');
+});
