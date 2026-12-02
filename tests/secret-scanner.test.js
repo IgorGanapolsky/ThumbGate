@@ -128,6 +128,31 @@ test('scanBashCommand detects command reads of secret-bearing files', () => {
   }
 });
 
+test('scanBashCommand treats bare filenames in cwd like ./ paths', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-secret-scan-bare-'));
+  const keyHeader = ['-----BEGIN ', 'OPENSSH PRIVATE KEY-----'].join('');
+  const keyFooter = ['-----END ', 'OPENSSH PRIVATE KEY-----'].join('');
+  fs.writeFileSync(path.join(tmpDir, 'id_rsa'), `${keyHeader}\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n${keyFooter}\n`);
+  fs.writeFileSync(path.join(tmpDir, 'settings.txt'), `OPENAI_API_KEY=${buildOpenAiKey()}\n`);
+  fs.writeFileSync(path.join(tmpDir, 'notes.txt'), 'nothing secret here\n');
+  try {
+    for (const command of ['cat id_rsa', 'head -n 5 id_rsa', 'cat key.pem', 'cat settings.txt']) {
+      const result = scanBashCommand(command, { cwd: tmpDir });
+      assert.equal(result.detected, true, `expected bare-filename detection for: ${command}`);
+      assert.ok(
+        result.findings.some((finding) => finding.source === 'command_file'),
+        `expected command file finding for: ${command} (got ${JSON.stringify(result.findings)})`,
+      );
+    }
+    for (const command of ['cat notes.txt', 'cat id_rsa.pub', 'head -n 5 notes.txt']) {
+      const result = scanBashCommand(command, { cwd: tmpDir });
+      assert.equal(result.detected, false, `expected allow for: ${command} (got ${JSON.stringify(result.findings)})`);
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('scanBashCommand preserves quoted and escaped direct file reads', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-secret-scan-direct-'));
   const secretDir = path.join(tmpDir, 'secret files');
