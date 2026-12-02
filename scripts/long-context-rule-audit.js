@@ -307,6 +307,7 @@ module.exports = {
   mergeFindings,
   parseFindings,
   keepGroundedFindings,
+  readReply,
   runRuleAudit,
   formatReport,
 };
