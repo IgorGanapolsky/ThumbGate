@@ -13,7 +13,28 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const SCORECARD_VERSION = '2026-08-01.1';
+const SCORECARD_VERSION = '2026-12-02.1';
+
+/**
+ * Evidence cap and grade floor (issue #5551, folded in from the A+ Loop).
+ *
+ * A row that claims a pass on a non-repository surface (production, provider,
+ * security review, commercial) must cite a receipt in the live evidence file:
+ * a URL, a commit SHA, a run/issue/PR id, or a repo-relative file path. A row
+ * with no citation, or a citation that is only a sentence, is capped: it does
+ * not count as passed, and its area cannot score above the documented floor.
+ * Repository and deterministic-eval rows are scanned by this script in the
+ * same run, so the scan itself is their evidence.
+ */
+const EVIDENCE_FLOOR = Object.freeze({ score: 6, grade: 'D' });
+const SELF_EVIDENCED_CLASSES = new Set(['repository', 'deterministic-eval']);
+const RECEIPT_PATTERNS = [
+  { kind: 'url', re: /\bhttps?:\/\/[^\s/$.?#][^\s]*/i },
+  { kind: 'sha', re: /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/i },
+  { kind: 'id', re: /(?:#\d{2,}\b|\b(?:run|job|issue|pr|pull|ticket)[\s_:#-]*\d{3,}\b)/i },
+  { kind: 'provider-id', re: /\b(?:pi|ch|in|cs|sub|cus|txn)_[A-Za-z0-9]{8,}\b/ },
+  { kind: 'path', re: /(?:^|\s)(?:\.{0,2}\/)?[\w.-]+\/[\w./-]*\.[a-z0-9]{1,8}\b/i },
+];
 
 function read(root, relativePath) {
   try {
@@ -56,13 +77,13 @@ function collectRepositoryEvidence(root = ROOT) {
   }
 
   return {
-    landingVisualLoop: hasAll(landing, [
-      'hero-thumbs',
-      'before-after.svg',
-      'self-improving-thumbs-loop.svg',
-      'Is it really self-improving?',
-    ]),
-    landingBuyerRoutes: hasAll(landing, ['/checkout/pro', '/go/diagnostic-pay'])
+    // The homepage was cut to one install path in #5540: the loop diagrams moved
+    // off the page but stay served from public/assets/diagrams, and the second
+    // buyer route (/go/diagnostic-pay) now lives in buyer-paths, not the hero.
+    landingVisualLoop: landing.includes('hero-thumbs')
+      && ['before-after.svg', 'self-improving-thumbs-loop.svg']
+        .every((file) => fs.existsSync(path.join(root, 'public/assets/diagrams', file))),
+    landingBuyerRoutes: landing.includes('/checkout/pro')
       && hasAll(buyerPaths, ['/go/pro', '/go/sprint', '/diagnostic']),
     feedbackRewardReachable: feedback.includes('scoreFeedbackReward('),
     feedbackPromotionReachable: promotion.includes('promote') && hook.includes('retrieveWithRerankingSync'),
@@ -117,6 +138,56 @@ function check(id, label, passed, evidenceClass, remediation) {
   };
 }
 
+function citationText(citation) {
+  if (citation == null) return '';
+  if (Array.isArray(citation)) return citation.map(citationText).filter(Boolean).join(' ');
+  if (typeof citation === 'object') return Object.values(citation).map(citationText).filter(Boolean).join(' ');
+  return String(citation).trim();
+}
+
+/**
+ * Decide whether a citation is a receipt or only a sentence.
+ * Returns { cited, receipts, reason }.
+ */
+function assessCitation(citation) {
+  const text = citationText(citation);
+  if (!text) return { cited: false, receipts: [], reason: 'no evidence cited' };
+  const receipts = RECEIPT_PATTERNS
+    .filter(({ re }) => re.test(text))
+    .map(({ kind }) => kind);
+  if (receipts.length === 0) {
+    return { cited: false, receipts, reason: 'evidence is only a sentence (no URL, SHA, run id or file path)' };
+  }
+  return { cited: true, receipts, reason: null };
+}
+
+function applyEvidenceCap(area, row, citations) {
+  const key = `${area.id}/${row.id}`;
+  if (SELF_EVIDENCED_CLASSES.has(row.evidenceClass)) {
+    row.evidence = row.passed ? 'repository scan in this run' : null;
+    row.capped = false;
+    row.capReason = null;
+    return row;
+  }
+  const citation = Object.prototype.hasOwnProperty.call(citations, key) ? citations[key] : undefined;
+  row.evidence = citationText(citation) || null;
+  row.capped = false;
+  row.capReason = null;
+  if (!row.passed) return row;
+  const assessed = assessCitation(citation);
+  if (!assessed.cited) {
+    row.passed = false;
+    row.capped = true;
+    row.capReason = `${key} claims a ${row.evidenceClass} pass but ${assessed.reason}; capped at the ${EVIDENCE_FLOOR.grade} floor until evidence["${key}"] cites a receipt`;
+    row.remediation = `Cite a receipt (URL, SHA, run id or file path) for ${key} in the evidence file.`;
+  }
+  return row;
+}
+
+function letterGrade(score) {
+  return score === 10 ? 'A+' : score >= 9 ? 'A' : score >= 8 ? 'B' : score >= 7 ? 'C' : score >= 6 ? 'D' : 'F';
+}
+
 function shaMatches(live = {}) {
   const candidate = String(live.candidateBuildSha || '').trim();
   const deployed = String(live.deployedBuildSha || '').trim();
@@ -128,13 +199,14 @@ function evaluateReadiness({ repo = {}, live = {} } = {}) {
   const retrieval = live.retrieval || {};
   const security = live.security || {};
   const commercial = live.commercial || {};
+  const citations = live.evidence && typeof live.evidence === 'object' ? live.evidence : {};
 
   const areas = [
     {
       id: 'landing_conversion',
       label: 'Landing page and conversion',
       checks: [
-        check('visual_loop', 'Thumb visuals and simple learning diagrams ship', repo.landingVisualLoop, 'repository', 'Ship the visual thumbs-to-gate loop.'),
+        check('visual_loop', 'Thumb visuals ship on the landing page and the learning diagrams stay served', repo.landingVisualLoop, 'repository', 'Ship the visual thumbs-to-gate loop.'),
         check('buyer_routes', 'First-party buyer routes are present', repo.landingBuyerRoutes, 'repository', 'Restore diagnostic, Pro, and sprint buyer routes.'),
         check('live_landing', 'Candidate landing page is verified live', production.landingVerified === true && shaMatches(production), 'production', 'Verify the exact candidate SHA on the live landing page.'),
       ],
@@ -229,9 +301,14 @@ function evaluateReadiness({ repo = {}, live = {} } = {}) {
   ];
 
   for (const area of areas) {
+    for (const row of area.checks) applyEvidenceCap(area, row, citations);
     const passed = area.checks.filter((row) => row.passed).length;
-    area.score = Number((10 * passed / area.checks.length).toFixed(1));
-    area.grade = area.score === 10 ? 'A+' : area.score >= 9 ? 'A' : area.score >= 8 ? 'B' : area.score >= 7 ? 'C' : area.score >= 6 ? 'D' : 'F';
+    const rawScore = Number((10 * passed / area.checks.length).toFixed(1));
+    const capReasons = area.checks.filter((row) => row.capped).map((row) => row.capReason);
+    area.score = capReasons.length ? Math.min(rawScore, EVIDENCE_FLOOR.score) : rawScore;
+    area.capped = capReasons.length > 0;
+    area.capReasons = capReasons;
+    area.grade = letterGrade(area.score);
     area.status = area.score === 10 ? 'verified' : passed === 0 ? 'blocked' : 'partial';
   }
 
@@ -243,11 +320,19 @@ function evaluateReadiness({ repo = {}, live = {} } = {}) {
     target: { score: 10, grade: 'A+' },
     atTarget,
     score,
-    grade: atTarget ? 'A+' : score >= 9 ? 'A' : score >= 8 ? 'B' : score >= 7 ? 'C' : score >= 6 ? 'D' : 'F',
+    grade: atTarget ? 'A+' : letterGrade(score),
+    evidenceFloor: { ...EVIDENCE_FLOOR },
     areas,
+    capped: areas.flatMap((area) => area.capReasons),
     blockers: areas.flatMap((area) => area.checks
       .filter((row) => !row.passed)
-      .map((row) => ({ area: area.id, check: row.id, evidenceClass: row.evidenceClass, remediation: row.remediation }))),
+      .map((row) => ({
+        area: area.id,
+        check: row.id,
+        evidenceClass: row.evidenceClass,
+        remediation: row.remediation,
+        capReason: row.capReason,
+      }))),
   };
 }
 
@@ -260,12 +345,20 @@ function formatMarkdown(report) {
     '',
     '| Area | Score | Grade | Status |',
     '|---|---:|:---:|---|',
-    ...report.areas.map((area) => `| ${area.label} | ${area.score}/10 | ${area.grade} | ${area.status} |`),
+    ...report.areas.map((area) => `| ${area.label} | ${area.score}/10 | ${area.grade} | ${area.status}${area.capped ? ' (evidence cap)' : ''} |`),
     '',
+    ...(report.capped && report.capped.length
+      ? [
+        `## Evidence caps (floor ${report.evidenceFloor.score}/10, ${report.evidenceFloor.grade})`,
+        '',
+        ...report.capped.map((reason) => `- CAPPED: ${reason}`),
+        '',
+      ]
+      : []),
     '## Remaining evidence blockers',
     '',
     ...(report.blockers.length
-      ? report.blockers.map((row) => `- **${row.area}/${row.check}** (${row.evidenceClass}): ${row.remediation}`)
+      ? report.blockers.map((row) => `- **${row.area}/${row.check}** (${row.evidenceClass}): ${row.remediation}${row.capReason ? ` [capped: ${row.capReason}]` : ''}`)
       : ['- None. Every repository, production, provider, security, and commercial check is verified.']),
     '',
   ];
@@ -296,6 +389,8 @@ if (isCliEntrypoint()) main();
 
 module.exports = {
   SCORECARD_VERSION,
+  EVIDENCE_FLOOR,
+  assessCitation,
   collectRepositoryEvidence,
   evaluateReadiness,
   formatMarkdown,
