@@ -571,8 +571,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 777 -> 779 (2026-12-02): scripts/compaction-carryover.js (lessons re-shown after compaction) and scripts/lesson-drift.js (`thumbgate lesson-drift`).
     // 779 -> 780 (2026-12-02): scripts/long-context-rule-audit.js (#5571) plus the learn page from #5576; the two #5577 scripts were
     //   missing from files until now, so bin/cli.js could not load them from npm. Measured 780.
-    manifest.fileCount <= 780,
-    `npm package should stay <= 780 files, got ${manifest.fileCount}`
+    // 780 -> 781 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
+    manifest.fileCount <= 781,
+    `npm package should stay <= 781 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
