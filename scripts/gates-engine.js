@@ -6743,7 +6743,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
       cwd: options.cwd || toolInput?.cwd,
       project: options.project,
     };
-    const lessons = retrieveRelevantLessonsAsync
+    const lessons = retrieveRelevantLessonsAsync && !options.lexicalOnly
       ? await retrieveRelevantLessonsAsync(toolName, actionContext, retrievalOpts)
       : retrieveRelevantLessons(toolName, actionContext, retrievalOpts);
     
@@ -6902,8 +6902,8 @@ function rememberAllowedShellCommand(rawInput, output) {
 
 // Hook-facing entry. The first real block (then at most once per 7 days) carries one upgrade line in
 // the host-shown `systemMessage`; the reason the model reads is untouched. See first-block-upsell.js.
-async function runAsync(rawInput) {
-  const output = await runAsyncCore(rawInput);
+async function runAsync(rawInput, runOptions = {}) {
+  const output = await runAsyncCore(rawInput, runOptions);
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
@@ -6926,7 +6926,7 @@ function mergeAdvisories(result, advisories = []) {
   return { ...result, message: `${result.message} ${message}` };
 }
 
-async function runAsyncCore(rawInput) {
+async function runAsyncCore(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
   if (hardFloor) return formatOutput(hardFloor);
@@ -6956,7 +6956,7 @@ async function runAsyncCore(rawInput) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult) });
+  const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));

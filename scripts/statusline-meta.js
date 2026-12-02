@@ -34,7 +34,7 @@ function resolveActiveTier(licenseResult, apiKey, options, env, homeDir) {
   return 'Free';
 }
 
-// npm's latest as last seen by the hourly background check (scripts/runtime-auto-update.js).
+// npm's latest as last seen by the background check (every 4h) (scripts/runtime-auto-update.js).
 // A file read only: the status line never waits on the network. Empty unless it is newer than `version`.
 function newerPublishedVersion(version, env = process.env) {
   try {
