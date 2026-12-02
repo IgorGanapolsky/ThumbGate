@@ -676,6 +676,19 @@ test('the Goldfish lesson-check learn page is served, in the sitemap, cites Goog
   assert.equal(typeof checkLesson, 'function');
 });
 
+test('the lesson dose learn page is served, in the sitemap, cites the paper, and names a real env var', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/lesson-dose-in-context-examples<\/loc>/);
+  const res = await fetch(`${origin}/learn/lesson-dose-in-context-examples`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /arxiv\.org\/abs\/2611\.40122/);
+  assert.match(html, /What this does not do/);
+  assert.match(html, /THUMBGATE_LESSON_DOSE/);
+  const promptLessons = require('../scripts/prompt-lessons');
+  assert.deepEqual(promptLessons.doseArms({ THUMBGATE_LESSON_DOSE: 'on' }), [1, 2, 3]);
+});
+
 test('GET /agents-cost-savings serves the FinOps-for-AI landing HTML', async () => {
   const [routeRes, htmlRes] = await Promise.all([
     fetch(`${origin}/agents-cost-savings`),
