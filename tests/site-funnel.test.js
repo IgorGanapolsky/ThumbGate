@@ -71,6 +71,19 @@ test('every data-cta-id click and every install copy is one GA4 event and one fi
   assert.equal(gtag[1][2].ref, 'reddit');
   assert.equal(sent.length, 2);
   assert.match(sent[1].text, /"event":"install_copy"/);
+  // The first-party ping must survive the ingestion schema with its CTA id and campaign intact.
+  const { sanitizeTelemetryPayload } = require('../scripts/telemetry-analytics');
+  const stored = sanitizeTelemetryPayload(JSON.parse(sent[0].text), {});
+  assert.equal(stored.eventType, 'cta_click');
+  assert.equal(stored.ctaId, 'hero_demo_link');
+  assert.equal(stored.utmSource, 'reddit');
+  assert.equal(sanitizeTelemetryPayload(JSON.parse(sent[1].text), {}).ctaId, 'hero_install_copy');
+  assert.doesNotMatch(sent[0].text, /site_funnel/, 'no made-up source that would be stored as the utm source');
+});
+
+test('direct checkout leaves unknown UTM values out so the server can restore the landing campaign', () => {
+  assert.doesNotMatch(SCRIPT, /fields\.utm_source = 'website'|utm_medium = 'direct_checkout'/);
+  assert.match(SCRIPT, /if \(!fields\[k\]\) return;/, 'empty values are not posted');
 });
 
 test('links that already report their own click are not counted twice; GPC visitors send nothing', () => {

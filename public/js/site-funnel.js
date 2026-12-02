@@ -33,7 +33,24 @@
     try { if (typeof window.gtag === 'function') window.gtag('event', name, p); } catch (_) {}
     try { if (typeof window.plausible === 'function') window.plausible(name, { props: p }); } catch (_) {}
     try {
-      var body = JSON.stringify({ event: name, page: location.pathname, source: 'site_funnel', props: p });
+      // First-party ingestion (scripts/telemetry-analytics.js) reads camelCase fields; the GA-style
+      // names above are for gtag. `source` is left out on purpose: it would be stored as the utm source.
+      var here = new URLSearchParams(location.search);
+      var utm = storedUtm();
+      var body = JSON.stringify({
+        event: name,
+        clientType: 'web',
+        page: location.pathname,
+        ctaId: p.cta_id || undefined,
+        ctaPlacement: p.cta_placement || p.placement || undefined,
+        utmSource: here.get('utm_source') || utm.utm_source || undefined,
+        utmMedium: here.get('utm_medium') || utm.utm_medium || undefined,
+        utmCampaign: here.get('utm_campaign') || utm.utm_campaign || undefined,
+        utmContent: here.get('utm_content') || utm.utm_content || undefined,
+        planId: p.plan_id || undefined,
+        value: p.value,
+        currency: p.currency
+      });
       if (navigator.sendBeacon) { navigator.sendBeacon('/v1/telemetry/ping', new Blob([body], { type: 'application/json' })); return; }
       fetch('/v1/telemetry/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body, keepalive: true }).catch(function () {});
     } catch (_) {}
@@ -98,9 +115,8 @@
       fields[k] = here.get(k) || utm[k] || '';
     });
     ATTRIBUTION_KEYS.forEach(function (k) { if (params.get(k)) fields[k] = params.get(k); });
-    if (!fields.utm_source) fields.utm_source = 'website';
-    if (!fields.utm_medium) fields.utm_medium = 'direct_checkout';
-    if (!fields.utm_campaign) fields.utm_campaign = annual ? 'pro_annual_149' : 'pro_upgrade';
+    // Unknown UTM values stay absent: /go/pro-direct restores the landing-UTM cookie first,
+    // then fills the tracked link's own defaults (website / checkout_interstitial / campaign).
     fields.cta_id = fields.cta_id || link.getAttribute('data-cta-id') || 'direct_checkout';
     fields.cta_placement = fields.cta_placement || link.getAttribute('data-cta-placement') || location.pathname;
     fields.landing_path = fields.landing_path || location.pathname;
