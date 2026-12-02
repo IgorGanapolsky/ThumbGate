@@ -260,6 +260,8 @@ function newestFirst(a, b) {
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
 async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs } = {}) {
+  // The shim and older runtimes start this child directly, so the off switches are enforced here too.
+  if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
     ? (spec) => (spec === 'latest' ? { version: latestVersion(), deprecated: false, provenance: true } : { version: spec, deprecated: false, provenance: true })
     : defaultLookup);
@@ -369,8 +371,14 @@ function defaultSelfTest(dir, version, { nodePath = process.execPath, env = proc
     if (v.status !== 0 || String(v.stdout || '').trim().split('\n').pop().trim() !== version) return { ok: false, reason: 'self-test-version' };
     const g = run(['gate-check'], SELF_TEST_PAYLOAD);
     if (g.status !== 0) return { ok: false, reason: 'self-test-gate' };
+    // gate-check reports its own crashes as valid JSON (fail-open for the agent), so a parseable
+    // answer is not enough: an internal error, or any decision on a harmless Read, fails the test.
     const out = String(g.stdout || '').trim();
-    try { JSON.parse(out.split('\n').pop() || '{}'); } catch { return { ok: false, reason: 'self-test-gate' }; }
+    if (/\[ThumbGate Error\]/.test(out) || /gate-check error/.test(String(g.stderr || ''))) return { ok: false, reason: 'self-test-gate' };
+    let parsed;
+    try { parsed = JSON.parse(out.split('\n').pop() || '{}'); } catch { return { ok: false, reason: 'self-test-gate' }; }
+    const hso = (parsed && parsed.hookSpecificOutput) || {};
+    if (parsed && (parsed.decision === 'block' || hso.permissionDecision === 'deny')) return { ok: false, reason: 'self-test-gate' };
     return { ok: true };
   } catch {
     return { ok: false, reason: 'self-test-error' };

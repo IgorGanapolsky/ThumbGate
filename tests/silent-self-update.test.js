@@ -138,6 +138,13 @@ test('the real self-test runs the installed CLI: right version and a clean gate-
   assert.deepEqual(au.defaultSelfTest(dir, version), { ok: true });
   assert.deepEqual(au.defaultSelfTest(dir, '0.0.1'), { ok: false, reason: 'self-test-version' });
   assert.deepEqual(au.defaultSelfTest(path.join(home, 'empty'), version), { ok: false, reason: 'no-cli' });
+  // A CLI whose gate engine crashes still prints valid JSON and exits 0; the self-test must reject it.
+  const broken = path.join(home, 'broken');
+  const bin = path.join(broken, 'node_modules', 'thumbgate', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'cli.js'), `if (process.argv[2] === 'version') { console.log(${JSON.stringify(version)}); }
+else { process.stderr.write('gate-check error: boom\\n'); console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[ThumbGate Error] boom' } })); }\n`);
+  assert.deepEqual(au.defaultSelfTest(broken, version), { ok: false, reason: 'self-test-gate' });
   fs.rmSync(home, { recursive: true, force: true });
 });
 
@@ -160,6 +167,15 @@ test('off switches: env vars and ~/.thumbgate/config.json', () => {
   assert.equal(au.autoUpdateDisabledReason({ HOME: home }), 'opted-out');
   const spawnFn = () => { throw new Error('must not spawn'); };
   assert.equal(au.scheduleLatestCheck({ env: { HOME: home }, dir: path.join(home, '.thumbgate', 'runtime'), spawnFn }).reason, 'opted-out');
+});
+
+test('the background child honours every off switch too (the shim starts it directly)', async () => {
+  const { home, dir } = setup();
+  const refresh = async () => { throw new Error('must not refresh'); };
+  const lookup = registry({ latest: signed('1.71.0') });
+  assert.equal((await au.checkLatest(dir, { lookup, refresh, env: { HOME: home, THUMBGATE_AUTO_UPDATE: '0' }, minAgeMs: 0 })).reason, 'opted-out');
+  fs.writeFileSync(path.join(home, '.thumbgate', 'config.json'), JSON.stringify({ autoUpdate: false }));
+  assert.equal((await au.checkLatest(dir, { lookup, refresh, env: { HOME: home }, minAgeMs: 0 })).reason, 'opted-out');
 });
 
 test('scheduleLatestCheck also runs from global/plugin copies when a runtime exists, and rechecks hourly while a release cools down', () => {
