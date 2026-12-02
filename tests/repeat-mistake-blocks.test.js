@@ -157,3 +157,56 @@ test('end to end: 3 thumbs-downs on the same tool and file become one block; the
   assert.equal((await decision('Write', { file_path: path.join(work, 'notes.txt'), content: 'x' })).deny, false, 'another file is untouched');
   assert.equal((await decision('Read', { file_path: target })).deny, false, 'another tool is untouched');
 });
+
+// Codex review on #5578: three ways a block could be claimed or kept that the evidence does not support.
+test('a fast run without transcripts keeps an earlier measured rejection', (t) => {
+  const { feedbackDir, env } = sandbox(t);
+  const now = Date.now();
+  fs.writeFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), jsonl([
+    down('fb1', now - 9 * DAY), down('fb2', now - 8 * DAY), down('fb3', now - 7 * DAY),
+  ]));
+  const calls = [];
+  for (let i = 0; i < 60; i += 1) calls.push({ at: now - (i % 20 + 1) * DAY, command: `git status ${i}` });
+  for (let i = 0; i < 10; i += 1) calls.push({ at: now - (i + 1) * DAY / 2, command: BAD });
+  ltc.runLessonToCheck({ env, stores: [feedbackDir], now, calls, audit: [] });
+  const fast = ltc.runLessonToCheck({ env, stores: [feedbackDir], now: now + 1000, calls: [], audit: [] });
+  assert.equal(fast.repeatEnabled, 0);
+  assert.equal(ltc.gatesFromChecks(feedbackDir).filter((g) => g.action === 'block').length, 0);
+});
+
+test('an override demotes every check on the pattern, so no sibling takes over the block', (t) => {
+  const { feedbackDir, env } = sandbox(t);
+  const now = Date.now();
+  fs.writeFileSync(path.join(feedbackDir, 'feedback-log.jsonl'), jsonl([
+    down('fb1', now - 9 * DAY), down('fb2', now - 8 * DAY), down('fb3', now - 7 * DAY),
+  ]));
+  ltc.runLessonToCheck({ env, stores: [feedbackDir], now, calls: [], audit: [] });
+  const live = ltc.loadChecks(feedbackDir).checks.find((c) => c.status === 'enabled');
+  const at = now + 1000;
+  const audit = [
+    { at, decision: 'deny', gateId: live.id, toolInput: { command: BAD } },
+    { at: at + 1000, decision: 'override', override: { gateId: live.id } },
+  ];
+  const later = ltc.runLessonToCheck({ env, stores: [feedbackDir], now: at + 5000, calls: [], audit });
+  assert.equal(later.demoted, 1);
+  assert.equal(later.repeatEnabled, 0);
+  assert.equal(ltc.gatesFromChecks(feedbackDir).filter((g) => g.action === 'block').length, 0);
+  assert.ok(ltc.loadChecks(feedbackDir).checks.every((c) => c.status === 'warn' && c.demotedAt));
+});
+
+test('the capture does not promise a block the free-tier gate limit leaves unenforced', async (t) => {
+  const { work } = captureSandbox(t);
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  for (const cmd of ['npm publish --access public', 'railway up --detach --service web', 'terraform apply -auto-approve -target x', 'gh release delete v1.0.0 --yes']) {
+    captureFeedback({ signal: 'down', reviewOrigin: 'human', context: `bad ${cmd}`, whatWentWrong: `ran ${cmd}`, lastAction: { tool: 'Bash', command: cmd } });
+  }
+  const target = path.join(work, 'status-band.json');
+  let res;
+  for (let n = 1; n <= 3; n += 1) {
+    res = captureFeedback({ signal: 'down', reviewOrigin: 'human', context: `overwrote it (${n})`, whatWentWrong: 'overwrote the status band config', lastAction: { tool: 'Write', file: target } });
+  }
+  const write = await decision('Write', { file_path: target, content: '{}' });
+  assert.equal(write.deny, false, 'four learned command gates fill the free tier, so the Write check is not loaded');
+  assert.equal(res.enforcement.blocking, false, res.message);
+  assert.match(res.message, /not enforced yet: the free plan's limit/);
+});

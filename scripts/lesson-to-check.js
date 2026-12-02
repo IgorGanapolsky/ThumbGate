@@ -278,6 +278,15 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
     check.status = 'warn';
     check.demotedAt = nowIso;
     check.reason = reason;
+    // Every other check on the same pattern is demoted with it, so a sibling cannot take over the block.
+    const data = byStore.get(dir);
+    for (const sibling of (data ? data.checks : [])) {
+      if (sibling === check || sibling.pattern !== check.pattern || sibling.demotedAt) continue;
+      sibling.status = 'warn';
+      sibling.demotedAt = nowIso;
+      sibling.reason = `demoted with ${check.id}: ${reason}`;
+      delete sibling.coveredBy;
+    }
     summary.demoted += 1;
     summary.changes.push({ id: check.id, to: 'warn', reason });
     logFalsePositive(dir, { at: nowIso, id: check.id, key: check.key, pattern: check.pattern, promotedBy: check.promotedBy || 'backtest', reason, ...extra });
@@ -336,12 +345,15 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
         }
       }
       let promotedBy = 'backtest';
-      if (verdict.status === 'warn' && repeats >= REPEAT_BLOCK_MIN && !measuredNoisy(result)) {
+      // A fast run (no transcripts) has no new evidence: an earlier measured rejection still stands.
+      const fresh = Boolean(result && result.scanned > 0);
+      const evidence = fresh ? result : (check.backtest || result);
+      if (verdict.status === 'warn' && repeats >= REPEAT_BLOCK_MIN && !measuredNoisy(evidence)) {
         verdict = { status: 'enabled', reason: `thumbed down ${repeats} times (${REPEAT_BLOCK_MIN}+ counted repeats); ${verdict.reason}` };
         promotedBy = 'repeat';
       }
-      check.backtest = result ? { ...result, at: nowIso } : null;
-      check.reason = verdict.reason;
+      if (fresh || !check.backtest) check.backtest = result ? { ...result, at: nowIso } : null;
+      if (fresh || verdict.status === 'enabled' || !check.reason) check.reason = verdict.reason;
       const covering = verdict.status === 'enabled' ? coveredBy(data, check) : null;
       if (covering) {
         check.coveredBy = covering.id;

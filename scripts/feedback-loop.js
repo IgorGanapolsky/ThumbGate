@@ -1461,12 +1461,19 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const repeats = Math.max(1, ...checks.map((c) => Number(c.repeats) || 0));
     const shown = key.startsWith('tool:') ? key.slice(5) : `\`${key} …\``;
     const times = `${repeats} time${repeats === 1 ? '' : 's'}`;
+    // Only a gate the engine actually loads blocks: the free tier caps learned gates (Codex review, #5578).
+    let loaded;
+    try { loaded = new Set(require('./gates-engine').loadGatesConfig().gates.filter((g) => g && g.action === 'block').map((g) => g.id)); } catch { loaded = null; }
+    const enforced = (id) => !loaded || loaded.has(id);
+    const capped = (id) => ({ blocking: false, repeats, gateId: id, key, note: `Saved as a block on ${shown} (gate ${id}), but it is not enforced yet: the free plan's limit on learned gates is full. It blocks once a slot frees up, or on Pro.` });
     const auto = autoGateBlocking(feedbackDir, sc.recordedCommand(feedbackEvent));
     if (auto) {
+      if (!enforced(auto.id)) return capped(auto.id);
       return { blocking: true, repeats, gateId: auto.id, key, note: `${shown} is blocked from now on (gate ${auto.id}); thumbed down ${times}.` };
     }
     const live = checks.find((c) => c.status === 'enabled' && !c.coveredBy);
     if (live) {
+      if (!enforced(live.id)) return capped(live.id);
       return { blocking: true, repeats, gateId: live.id, key, note: `${shown} has been thumbed down ${times}, so ThumbGate now blocks it (gate ${live.id}).` };
     }
     const demoted = checks.find((c) => c.demotedAt);
