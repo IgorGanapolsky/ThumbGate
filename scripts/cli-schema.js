@@ -836,6 +836,25 @@ const CLI_COMMANDS = [
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },
+  {
+    name: 'lesson-consolidate',
+    description: 'Find duplicate and drifted lessons; report only unless --apply demotes them (backup saved first)',
+    group: 'discovery',
+    flags: [
+      { name: 'apply', type: 'boolean', description: 'Demote the duplicates and drifted lessons after saving a backup' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
+    name: 'sessions',
+    description: 'Search past Claude Code sessions for this project and show the lessons each one was shown',
+    group: 'discovery',
+    flags: [
+      { name: 'all-projects', type: 'boolean', description: 'Search every project, not only this one' },
+      { name: 'limit', type: 'number', description: 'Max sessions to show (default 5)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
 
   // -------------------------------------------------------------------------
   // Gates
