@@ -35,6 +35,7 @@ test('killing ThumbGate is still caught, including through $(...) and backticks 
     // Adversarial review, 2 Dec 2026: a | inside a quoted -f regex and a nested $(...) are still the same kill.
     "pkill -f 'node .*(mcp-server|thumbgate)'",
     'pkill -f "hook-pre-tool-use|gates-engine"',
+    'pkill -f "\\"\\"|thumbgate"', // escaped quotes before the name (Codex, #5634)
     "killall -r 'x|budget-enforcer'",
     'kill $(cat "$(npm root -g)/thumbgate/runtime/pid")',
     'kill -9 $(pgrep -f "$(echo thumbgate)")',
