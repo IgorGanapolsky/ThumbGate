@@ -846,6 +846,15 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'memory-export',
+    description: 'Export everything ThumbGate remembers for this project as Markdown: one file per lesson, rules.md and memory-tool notes (secrets redacted, read-only)',
+    group: 'discovery',
+    flags: [
+      { name: 'out', type: 'string', description: 'Folder to write (default thumbgate-memory-export-<time>)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'lesson-goldfish',
     description: 'Goldfish check: flag lessons a fresh session could not use (lean on the chat, no fix, nothing concrete); report only',
     group: 'discovery',

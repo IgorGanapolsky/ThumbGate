@@ -317,8 +317,9 @@
       });
       out.appendChild(list);
       out.appendChild(el(doc, 'p', { 'class': 'tg-privacy', text: 'Built-in rules only. Rules you teach with a thumbs-down match the exact command, so a reworded command is not caught.' }));
-      out.appendChild(installOffer(doc, win, 'preview_commands'));
+      out.appendChild(installOffer(doc, win, 'preview_commands', sum.blocked));
       sendTelemetry(win, 'preview_completed', { blocked: sum.blocked, total: sum.total });
+      gaEvent(win, sum.blocked ? 'tester_deny_shown' : 'tester_run', { blocked: sum.blocked, total: sum.total });
     });
 
     // Mode B: safety score
@@ -391,7 +392,16 @@
     host.appendChild(modeB);
   }
 
-  function installOffer(doc, win, placement) {
+  // GA4 copy of a tester event (consent mode decides what GA keeps). GPC/DNT visitors send nothing.
+  function gaEvent(win, name, params) {
+    try {
+      var nav = win.navigator || {};
+      if (nav.globalPrivacyControl === true || nav.doNotTrack === '1' || win.doNotTrack === '1') return;
+      if (typeof win.gtag === 'function') win.gtag('event', name, params || {});
+    } catch (_) { /* best effort */ }
+  }
+
+  function installOffer(doc, win, placement, denied) {
     var agent = AGENTS[0];
     var prompt = starterPrompt(agent);
     var status = el(doc, 'span', { 'class': 'tg-status', role: 'status', 'aria-live': 'polite' });
@@ -402,7 +412,9 @@
         sendTelemetry(win, 'copy_prompt_click', { agent: agent.id, ctaId: 'connect_panel_offer_' + placement, copied: !!ok });
       });
     });
-    var pro = el(doc, 'a', { href: '/checkout/pro?utm_source=connect_panel&utm_medium=owned_page&utm_campaign=' + placement, 'class': 'tg-pro', 'data-cta-id': 'connect_panel_pro_' + placement, text: 'Get Pro for recall and exports' });
+    // Right after the tester shows a deny is the moment the buyer has seen it work: say what paying changes.
+    var proText = denied ? 'Start Pro: every rule you teach stays active (free keeps 3)' : 'Get Pro for recall and exports';
+    var pro = el(doc, 'a', { href: '/checkout/pro?utm_source=connect_panel&utm_medium=owned_page&utm_campaign=' + placement, 'class': 'tg-pro', 'data-cta-id': 'connect_panel_pro_' + placement + (denied ? '_after_deny' : ''), text: proText });
     return el(doc, 'div', { 'class': 'tg-offer' }, [el(doc, 'h3', { text: 'Turn this on for real' }), el(doc, 'div', { 'class': 'tg-row' }, [copy, status]), el(doc, 'p', {}, [doc.createTextNode('Free local gates: '), el(doc, 'code', { text: agent.initCmd }), doc.createTextNode('. ')]), pro]);
   }
 
