@@ -57,9 +57,12 @@ const WORD_MATCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 // downs: [{ at: ms, tags: [...], text?: string }] — the person's thumbs-downs (and the agent's own records of them).
 // downs null/undefined means the thumbs could not be read: the dose analysis then says so instead of reporting a
 // shape from no outcomes. options.now closes the dose window (defaults to the current time).
-function computeLessonEffect(injections, downs, options = {}) {
-  const thumbsRead = Array.isArray(downs);
-  const prepared = (thumbsRead ? downs : []).map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
+function prepareDowns(downs) {
+  return (Array.isArray(downs) ? downs : []).map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
+}
+
+// Indexes of the injections that a later thumbs-down shows did not stop the mistake.
+function repeatedInjections(injections, prepared) {
   const repeated = new Set();
   injections.forEach((injection, i) => {
     if (injection.tags.length === 0) return;
@@ -76,6 +79,13 @@ function computeLessonEffect(injections, downs, options = {}) {
     });
     if (nearest !== -1) repeated.add(nearest);
   }
+  return repeated;
+}
+
+function computeLessonEffect(injections, downs, options = {}) {
+  const thumbsRead = Array.isArray(downs);
+  const prepared = prepareDowns(downs);
+  const repeated = repeatedInjections(injections, prepared);
   // Held-out rows (prompt-lessons.js, THUMBGATE_LESSON_HOLDOUT) were matched but not shown: kept out of the
   // injected counts. Worth compares only rows logged while the experiment ran (holdoutArm 'shown' vs 'held'), so
   // older injections and MCP retrievals, which were never randomized, cannot stand in for the shown arm.
@@ -509,7 +519,41 @@ function formatEffectReport(report) {
   return lines.join('\n');
 }
 
+// Field report, 2 Dec 2026: 25.1 repeat mistakes per 100 lessons shown. A lesson that was shown at least `minShown`
+// times and was followed by the same mistake at least `minRate` of those times is not changing behavior: it costs
+// context on every match and teaches nothing. Returns those lessons, worst first, plus the repeat rate of the
+// remaining shown lessons (a projection: the real number is the rate measured after they stop being shown).
+function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } = {}) {
+  const repeated = repeatedInjections(injections, prepareDowns(downs));
+  const byLesson = new Map();
+  let shown = 0;
+  let repeats = 0;
+  injections.forEach((injection, i) => {
+    if (injection.heldOut) return;
+    shown += 1;
+    if (repeated.has(i)) repeats += 1;
+    if (!injection.lessonId) return;
+    const s = byLesson.get(injection.lessonId) || { lessonId: injection.lessonId, shown: 0, repeats: 0 };
+    s.shown += 1;
+    if (repeated.has(i)) s.repeats += 1;
+    byLesson.set(injection.lessonId, s);
+  });
+  const ineffective = [...byLesson.values()]
+    .filter((s) => s.shown >= minShown && s.repeats / s.shown >= minRate)
+    .sort((a, b) => b.repeats / b.shown - a.repeats / a.shown || b.shown - a.shown);
+  const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
+  const cutShown = ineffective.reduce((n, s) => n + s.shown, 0);
+  const cutRepeats = ineffective.reduce((n, s) => n + s.repeats, 0);
+  return {
+    lessons: byLesson.size,
+    ineffective,
+    before: { shown, repeats, per100: per100(repeats, shown) },
+    withoutIneffective: { shown: shown - cutShown, repeats: repeats - cutRepeats, per100: per100(repeats - cutRepeats, shown - cutShown) },
+  };
+}
+
 module.exports = {
+  ineffectiveLessons,
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,
