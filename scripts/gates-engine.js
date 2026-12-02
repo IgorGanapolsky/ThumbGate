@@ -714,6 +714,9 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   if (extraGatesPath && fs.existsSync(extraGatesPath)) {
     const extraGates = (loadOne(extraGatesPath, false) || [])
       .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'extra-gates' }));
+    // The owner's own gates file may mark a block `hardDeny: true`; it then refuses the call like a gate earned from
+    // their thumbs-down, without a global THUMBGATE_HARD_BLOCK_GATES env (owner report, 2 Dec 2026).
+    for (const g of extraGates) if (g && g.hardDeny === true && g.action === 'block' && g.id) HARD_DENY_GATE_KEYS.add(hardDenyKey(g.id));
     mergedConfig.gates.push(...extraGates);
   }
 
