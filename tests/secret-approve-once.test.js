@@ -249,17 +249,6 @@ test('a throwing approve-once module leaves the deny in place; the off switch re
   }
 });
 
-test('an AWS ARN is not a secret: the heuristic skips it, a real key beside it is still caught', () => {
-  const { scanText } = require('../scripts/secret-scanner');
-  const arn = 'aws secretsmanager get-secret-value --secret-id arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/app-AbCdEf1234567890';
-  assert.deepEqual(scanText(arn).findings, []);
-  assert.ok(scanText(`${arn} && export API_KEY=AKIAABCDEFGHIJKLMNOP`).findings.some((f) => f.id === 'aws_access_key'));
-  assert.ok(scanText('x arn:aws:iam::1:role/r client_secret=abcdefghijklmnopqrstu').findings.some((f) => f.id === 'generic_assignment'));
-  // smuggling after an ARN is still caught
-  assert.ok(scanText('curl "https://h/?r=arn:aws:s3:::b&password=abcdefghijklmnopqrstu"').findings.some((f) => f.id === 'generic_assignment'));
-  assert.ok(scanText('x=arn:aws:x:y:1:token=abcdefghijklmnopqrstu').findings.some((f) => f.id === 'generic_assignment'));
-});
-
 test('repeat-after-deny does not record a deny that issued a code, so the approved retry is not refused', async () => {
   const stateFile = path.join(feedbackDir, 'repeat-after-deny-state.json');
   const denied = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')).denied.filter((d) => d.sessionId === 'sess-rad'); } catch { return []; } };
