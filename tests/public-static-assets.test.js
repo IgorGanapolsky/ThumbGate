@@ -644,6 +644,21 @@ test('the SubQ Savant learn page is served, kept out of the sitemap, cites SubQ 
   assert.equal(typeof audit.runRuleAudit, 'function');
 });
 
+test('the Claude Code auto mode learn page is served, in the sitemap, cites Anthropic, and matches the code', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/claude-code-auto-mode-default<\/loc>/);
+  const res = await fetch(`${origin}/learn/claude-code-auto-mode-default`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /claude\.com\/resources\/articles\/auto-mode-default-in-claude-code/, 'auto mode statements trace to Anthropic');
+  assert.match(html, /not affiliated with or endorsed by Anthropic/i);
+  assert.match(html, /The numbers are Anthropic's own; we did not reproduce them/);
+  assert.match(html, /What this does not do/);
+  const auto = require('../scripts/thumbs-up-auto-approve');
+  assert.equal(auto.isArbitraryCodeRunner('npx some-tool'), true, 'the page says npx is left to the classifier');
+  assert.equal(typeof require('../scripts/auto-mode-doctor').autoModeReport, 'function');
+});
+
 test('GET /agents-cost-savings serves the FinOps-for-AI landing HTML', async () => {
   const [routeRes, htmlRes] = await Promise.all([
     fetch(`${origin}/agents-cost-savings`),
