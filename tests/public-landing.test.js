@@ -687,7 +687,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Turn Claude Code corrections into checks before the next command\.<\/h1>/i);
+  assert.match(hero, /<h1>Thumbs-down a bad command once\. Claude Code will not run it again\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
