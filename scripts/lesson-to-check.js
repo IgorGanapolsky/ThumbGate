@@ -25,7 +25,15 @@
 // one word at a time with the next words of the thumbed-down command, and each candidate is re-verified on
 // the same replay. The first (broadest) candidate that still catches the thumbed-down call and stays under
 // 2% false blocks becomes the blocking pattern; the original draft keeps warning on the wider family. If no
-// candidate passes, the check stays a warning, as before. The replay result also reports skill over the
+// candidate passes, the check stays a warning, as before.
+//
+// Repeat rule (Igor, 2 Dec 2026: "turn repeated mistakes into real blocks"): when the person has thumbed down
+// the same command key REPEAT_BLOCK_MIN (3) or more times, that count is the evidence, and the check blocks
+// even before 30 days of transcripts can backtest it. It never overrides a measured false-block rate: a
+// backtest that shows the pattern also matching 2%+ calls the person let through keeps it a warning (law 12:
+// few false positives). A repeat-earned block is re-backtested on every later run and demoted the moment real
+// history or an override shows it wrong; every demotion is appended to lesson-check-false-positives.jsonl.
+// Prose-only thumbs-downs (no command) never become blocks here: there is nothing to match. The replay result also reports skill over the
 // paper's "dummy predictor" (here: no check at all), (caught - falseBlocks) / caught, so a pass is read
 // against what doing nothing would have scored.
 
@@ -45,6 +53,8 @@ function commandOf(down) {
 }
 
 const FILE = 'lesson-checks.json';
+const FALSE_POSITIVE_LOG = 'lesson-check-false-positives.jsonl';
+const REPEAT_BLOCK_MIN = 3;
 const MAX_FALSE_PCT = 2;
 const MIN_SCANNED_CALLS = 50;
 const INCIDENT_WINDOW_MS = 30 * 60 * 1000;
@@ -188,46 +198,130 @@ function overridesSince(check, audit) {
 }
 
 /**
+ * A thumbs-down on a tool call that is not a shell command (Write, Edit, an MCP tool) still names a clear
+ * target when it recorded a file, path or URL: "tool:<name> <target>". Only the repeat rule can enable such
+ * a check (transcripts are replayed for Bash calls only), and it matches that tool on that target alone.
+ */
+function toolTargetOf(down) {
+  const la = down && down.lastAction && typeof down.lastAction === 'object' ? down.lastAction : null;
+  const tool = la && typeof la.tool === 'string' ? la.tool.trim() : '';
+  if (!tool || tool === 'Bash' || tool === 'unknown' || sc.recordedCommand(down)) return null;
+  let input = la.toolInput && typeof la.toolInput === 'object' ? la.toolInput : null;
+  if (!input && typeof la.input === 'string') { try { input = JSON.parse(la.input); } catch { input = null; } }
+  const raw = la.file || (input && (input.file_path || input.path || input.url)) || '';
+  const target = String(raw).trim();
+  if (target.length < 4 || target.length > 400) return null;
+  return {
+    tool,
+    target,
+    key: `tool:${tool} ${target}`,
+    pattern: `^${escapeRegex(tool)}\\s+${escapeRegex(target)}$`,
+  };
+}
+
+/** The key a thumbs-down counts under: its command key, else its tool target, else null (prose only). */
+function actionKeyOf(down) {
+  const command = commandOf(down);
+  const key = command ? sc.commandKey(command) : null;
+  if (key) return key;
+  const t = toolTargetOf(down);
+  return t ? t.key : null;
+}
+
+/** How many of the person's thumbs-downs were on this key (distinct thumbs, any store). */
+function repeatCount(key, downs) {
+  const ids = new Set();
+  const isTool = key.startsWith('tool:');
+  for (const d of downs) {
+    if (isTool) {
+      if (actionKeyOf(d) === key) ids.add(String(d.id || d.at));
+      continue;
+    }
+    const c = commandOf(d);
+    if (c && sc.commandMatchesKey(c, key)) ids.add(String(d.id || d.at));
+  }
+  return ids.size;
+}
+
+/** The backtest measured enough history to say the pattern also hits calls the person let through. */
+function measuredNoisy(result) {
+  return Boolean(result && result.scanned >= MIN_SCANNED_CALLS && result.matches > 0 && result.falsePct >= MAX_FALSE_PCT);
+}
+
+function logFalsePositive(feedbackDir, row) {
+  try {
+    fs.mkdirSync(feedbackDir, { recursive: true });
+    fs.appendFileSync(path.join(feedbackDir, FALSE_POSITIVE_LOG), `${JSON.stringify(row)}\n`);
+  } catch { /* the log never stops a run */ }
+}
+
+function loadFalsePositives(feedbackDir) {
+  try {
+    return fs.readFileSync(path.join(feedbackDir, FALSE_POSITIVE_LOG), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  } catch { return []; }
+}
+
+/**
  * One pass over every store: draft and backtest a check for each thumbs-down that has none, re-test
  * warn checks (history grows), demote enabled checks that real overrides proved wrong.
  */
-function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply = true } = {}) {
+function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply = true, calls: givenCalls, audit: givenAudit } = {}) {
   const dirs = stores || sc.listStores({ env });
-  const thumbs = sc.loadThumbs(dirs);
+  const thumbs = sc.loadThumbs(dirs, { env });
   const downs = thumbs.filter((t) => t.sig === 'down');
-  const { calls } = sc.loadTranscriptCommands({ env, since: now - 30 * DAY });
-  const audit = sc.loadAudit(dirs, now - 30 * DAY);
-  const summary = { thumbsDown: downs.length, noCommand: 0, drafted: 0, revised: 0, enabled: 0, warn: 0, demoted: 0, changes: [] };
+  // A caller that must stay fast (capture, right after a thumbs-down) passes calls: [] and audit: []: no
+  // backtest runs, so only the repeat rule can enable a check, and the next full run backtests it.
+  const calls = Array.isArray(givenCalls) ? givenCalls : sc.loadTranscriptCommands({ env, since: now - 30 * DAY }).calls;
+  const audit = Array.isArray(givenAudit) ? givenAudit : sc.loadAudit(dirs, now - 30 * DAY);
+  const summary = { thumbsDown: downs.length, noCommand: 0, drafted: 0, revised: 0, enabled: 0, warn: 0, demoted: 0, repeatEnabled: 0, changes: [] };
+  const demote = (dir, check, reason, extra = {}) => {
+    check.status = 'warn';
+    check.demotedAt = nowIso;
+    check.reason = reason;
+    summary.demoted += 1;
+    summary.changes.push({ id: check.id, to: 'warn', reason });
+    logFalsePositive(dir, { at: nowIso, id: check.id, key: check.key, pattern: check.pattern, promotedBy: check.promotedBy || 'backtest', reason, ...extra });
+  };
+  // One blocking check per pattern per store: three thumbs-downs on the same command are one block, not three.
+  const coveredBy = (data, check) => data.checks.find((c) => c !== check && c.status === 'enabled' && c.pattern === check.pattern && !c.coveredBy);
   const byStore = new Map();
   const nowIso = new Date(now).toISOString();
 
   for (const down of downs) {
     const command = commandOf(down);
-    const pattern = command ? draftPattern(command) : null;
+    const toolTarget = command ? null : toolTargetOf(down);
+    const pattern = command ? draftPattern(command) : (toolTarget && toolTarget.pattern);
     if (!pattern) { summary.noCommand += 1; continue; }
     const dir = down.store;
     if (!byStore.has(dir)) byStore.set(dir, loadChecks(dir));
     const data = byStore.get(dir);
-    const key = sc.commandKey(command);
+    const key = toolTarget ? toolTarget.key : sc.commandKey(command);
     const id = checkId(down.id, key);
     let check = data.checks.find((c) => c.id === id);
     if (!check) {
-      check = { id, feedbackId: down.id, ...(sc.recordedCommand(down) ? {} : { commandSource: 'clairic' }), projectKey: down.projectKey || null, key, pattern, action: 'block', status: 'warn', createdAt: nowIso, source: 'lesson-to-check', message: `ThumbGate lesson: the person thumbed down \`${key} …\` on ${new Date(down.at).toISOString().slice(0, 10)}.` };
+      const what = toolTarget ? `${toolTarget.tool} on ${toolTarget.target}` : `\`${key} …\``;
+      check = { id, feedbackId: down.id, ...(toolTarget ? { toolNames: [toolTarget.tool] } : (sc.recordedCommand(down) ? {} : { commandSource: 'clairic' })), projectKey: down.projectKey || null, key, pattern, action: 'block', status: 'warn', createdAt: nowIso, source: 'lesson-to-check', message: `ThumbGate lesson: the person thumbed down ${what} on ${new Date(down.at).toISOString().slice(0, 10)}.` };
       data.checks.push(check);
       summary.drafted += 1;
     }
+    const repeats = repeatCount(key, downs);
+    check.repeats = repeats;
     if (check.status === 'enabled') {
       const { fires, overridden } = overridesSince(check, audit);
       if (overridden > 0 && (overridden / Math.max(fires, 1)) * 100 >= MAX_FALSE_PCT) {
-        check.status = 'warn';
-        check.demotedAt = nowIso;
-        check.reason = `overridden ${overridden} of ${fires} blocks since it was enabled`;
-        summary.demoted += 1;
-        summary.changes.push({ id, to: 'warn', reason: check.reason });
+        demote(dir, check, `overridden ${overridden} of ${fires} blocks since it was enabled`, { fires, overridden });
+      } else if (check.promotedBy === 'repeat') {
+        // Earned by the count, not a backtest: test it now that there may be history, and demote if noisy.
+        const result = check.toolNames ? null : backtest(check.pattern, { calls, downs });
+        if (measuredNoisy(result)) {
+          check.backtest = { ...result, at: nowIso };
+          demote(dir, check, `repeat block demoted: it would have blocked ${result.falseBlocks} of ${result.matches} matching calls the person let through (${result.falsePct}%)`, { examples: result.examples });
+        }
       }
     } else if (!check.demotedAt) {
-      let result = backtest(check.pattern, { calls, downs });
-      let verdict = decide(result);
+      // Transcripts replay Bash calls only, so a tool-target check has no backtest; only the repeat rule enables it.
+      let result = check.toolNames ? null : backtest(check.pattern, { calls, downs });
+      let verdict = check.toolNames ? { status: 'warn', reason: 'no transcript backtest for this tool' } : decide(result);
       if (verdict.status === 'warn' && result && result.scanned >= MIN_SCANNED_CALLS && result.falsePct >= MAX_FALSE_PCT) {
         const draft = result;
         const revision = revise(command, { calls, downs });
@@ -241,12 +335,28 @@ function runLessonToCheck({ env = process.env, now = Date.now(), stores, apply =
           summary.revised += 1;
         }
       }
-      check.backtest = { ...result, at: nowIso };
+      let promotedBy = 'backtest';
+      if (verdict.status === 'warn' && repeats >= REPEAT_BLOCK_MIN && !measuredNoisy(result)) {
+        verdict = { status: 'enabled', reason: `thumbed down ${repeats} times (${REPEAT_BLOCK_MIN}+ counted repeats); ${verdict.reason}` };
+        promotedBy = 'repeat';
+      }
+      check.backtest = result ? { ...result, at: nowIso } : null;
       check.reason = verdict.reason;
-      if (verdict.status === 'enabled') {
+      const covering = verdict.status === 'enabled' ? coveredBy(data, check) : null;
+      if (covering) {
+        check.coveredBy = covering.id;
+        check.reason = `same pattern already blocks as ${covering.id}`;
+      } else if (verdict.status === 'enabled') {
         check.status = 'enabled';
         check.enabledAt = nowIso;
-        summary.changes.push({ id, to: 'enabled', reason: verdict.reason });
+        check.promotedBy = promotedBy;
+        delete check.coveredBy;
+        if (promotedBy === 'repeat') {
+          const what = check.toolNames ? `${check.toolNames[0]} on ${key.slice(key.indexOf(' ') + 1)}` : `\`${key} …\``;
+          check.message = `ThumbGate: the person thumbed down ${what} ${repeats} times, so it is blocked now. Do it another way, or ask them first.`;
+          summary.repeatEnabled += 1;
+        }
+        summary.changes.push({ id, to: 'enabled', reason: verdict.reason, promotedBy });
       }
     }
     summary[check.status === 'enabled' ? 'enabled' : 'warn'] += 1;
@@ -264,6 +374,7 @@ function gatesFromChecks(feedbackDir) {
   const wide = [];
   for (const c of loadChecks(feedbackDir).checks) {
     if (!c || typeof c.pattern !== 'string' || !c.id) continue;
+    if (c.coveredBy) continue; // the same pattern already has its own gate
     const base = {
       message: c.message || `ThumbGate lesson check ${c.id}`,
       severity: 'high',
@@ -271,7 +382,7 @@ function gatesFromChecks(feedbackDir) {
       projectKey: c.projectKey || 'unassigned',
       feedbackId: c.feedbackId,
     };
-    gates.push({ ...base, id: c.id, pattern: c.pattern, action: c.status === 'enabled' ? 'block' : 'warn', proven: c.status === 'enabled' });
+    gates.push({ ...base, id: c.id, pattern: c.pattern, ...(Array.isArray(c.toolNames) ? { toolNames: c.toolNames } : {}), action: c.status === 'enabled' ? 'block' : 'warn', proven: c.status === 'enabled' });
     if (typeof c.warnPattern === 'string' && c.warnPattern !== c.pattern) {
       wide.push({ ...base, id: `${c.id}-wide`, pattern: c.warnPattern, action: 'warn', proven: false });
     }
@@ -282,6 +393,6 @@ function gatesFromChecks(feedbackDir) {
 }
 
 module.exports = {
-  FILE, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
+  FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
   decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks,
 };
