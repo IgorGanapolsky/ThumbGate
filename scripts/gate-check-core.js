@@ -67,12 +67,18 @@ async function evaluateGateCheck(input = {}, options = {}) {
     });
   }
 
-  const output = withWarnings(await gatesEngine.runAsync(input), warnings);
+  // A one-shot hook process would load the local embedding model (~250-450 ms) on every tool call just to
+  // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
+  const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
+  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons }), warnings);
   // Opt-in (`thumbgate auto-approve on`): a call you gave a thumbs-up skips the permission prompt.
   // Only ever upgrades a call every check above already let through.
   const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
   // Each gate warns once per session, at most a handful of warnings per session (scripts/warn-budget.js).
-  return require('./warn-budget').applyWarnBudget(approved, { sessionId: input.session_id || input.sessionId, env }).output;
+  const sessionId = input.session_id || input.sessionId;
+  const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
+  // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
+  return require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
 }
 
 module.exports = { evaluateGateCheck };

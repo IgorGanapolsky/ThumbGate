@@ -5395,8 +5395,13 @@ function buildSecretRemediation(toolName = '', toolInput = {}, findings = []) {
   const vaultList = vaultDirs.join(', ');
 
   if (findings.some((f) => f && f.source === 'staged-commit')) {
-    const files = [...new Set(findings.map((f) => f.path).filter(Boolean))].join(', ');
-    return `This commit would add secret material to git history${files ? ` (${files})` : ''}. Remove the value from the file, read it from an environment variable or ${vaultList} at runtime, run \`git restore --staged <file>\` or re-stage the cleaned file, then commit again. If the key was ever pushed or shared, rotate it.`;
+    // #5622: an unfinished scan is not a found secret; say why it did not finish and what to do, not "remove the key".
+    const incomplete = findings.find((f) => f && f.id === 'staged_scan_incomplete');
+    const notFinished = incomplete ? `ThumbGate could not finish checking this commit for secrets, so it was not run: ${incomplete.reason}.` : '';
+    const found = findings.filter((f) => f && f.source === 'staged-commit' && f.id !== 'staged_scan_incomplete');
+    if (!found.length) return notFinished;
+    const files = [...new Set(found.map((f) => f.path).filter(Boolean))].join(', ');
+    return `This commit would add secret material to git history${files ? ` (${files})` : ''}. Remove the value from the file, read it from an environment variable or ${vaultList} at runtime, run \`git restore --staged <file>\` or re-stage the cleaned file, then commit again. If the key was ever pushed or shared, rotate it.${notFinished ? ` ${notFinished}` : ''}`;
   }
 
   if (EDIT_LIKE_TOOLS && EDIT_LIKE_TOOLS.has(toolName)) {
@@ -5422,9 +5427,12 @@ function buildSecretRemediation(toolName = '', toolInput = {}, findings = []) {
 
 function buildSecretGuardResult(scanResult, context = {}) {
   const remediation = buildSecretRemediation(context.toolName, context.toolInput || {}, scanResult.findings || []);
+  const findings = scanResult.findings || [];
+  // An unfinished commit scan alone found no secret: do not say it did (#5622).
+  const onlyUnfinished = findings.length > 0 && findings.every((f) => f && f.id === 'staged_scan_incomplete');
   const summary = buildSafeSummary(
-    scanResult.findings,
-    'Blocked because the action appears to expose secret material'
+    findings,
+    onlyUnfinished ? 'Blocked because the commit could not be checked for secrets' : 'Blocked because the action appears to expose secret material'
   );
   return {
     decision: 'deny',
@@ -6742,7 +6750,7 @@ async function buildRelevantLessonContextAsync(toolName, toolInput, options = {}
       cwd: options.cwd || toolInput?.cwd,
       project: options.project,
     };
-    const lessons = retrieveRelevantLessonsAsync
+    const lessons = retrieveRelevantLessonsAsync && !options.lexicalOnly
       ? await retrieveRelevantLessonsAsync(toolName, actionContext, retrievalOpts)
       : retrieveRelevantLessons(toolName, actionContext, retrievalOpts);
     
@@ -6901,8 +6909,8 @@ function rememberAllowedShellCommand(rawInput, output) {
 
 // Hook-facing entry. The first real block (then at most once per 7 days) carries one upgrade line in
 // the host-shown `systemMessage`; the reason the model reads is untouched. See first-block-upsell.js.
-async function runAsync(rawInput) {
-  const output = await runAsyncCore(rawInput);
+async function runAsync(rawInput, runOptions = {}) {
+  const output = await runAsyncCore(rawInput, runOptions);
   rememberAllowedShellCommand(rawInput, output);
   rememberDeniedCall(rawInput, output);
   try {
@@ -6925,7 +6933,7 @@ function mergeAdvisories(result, advisories = []) {
   return { ...result, message: `${result.message} ${message}` };
 }
 
-async function runAsyncCore(rawInput) {
+async function runAsyncCore(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
   if (hardFloor) return formatOutput(hardFloor);
@@ -6955,7 +6963,7 @@ async function runAsyncCore(rawInput) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult) });
+  const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));
