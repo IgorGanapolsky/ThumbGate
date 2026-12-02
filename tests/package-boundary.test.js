@@ -567,8 +567,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 772 -> 773 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (evidence-file condition).
     // 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`, the documented removal step).
     // 774 -> 776 (2026-12-01): scripts/seo-index-policy.js and config/seo-index-policy.json, the noindex list the hosted server reads (+2).
-    manifest.fileCount <= 776,
-    `npm package should stay <= 776 files, got ${manifest.fileCount}`
+    // 776 -> 777 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, the opt-in Claude memory tool handler.
+    manifest.fileCount <= 777,
+    `npm package should stay <= 777 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -981,10 +982,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.65 -> 11.67 MB (2026-12-01): outbound-message-as-user gate, evidence-file fingerprints and the plain-words
   //   mention-only check, and scripts/gate-satisfy.js ships for `thumbgate satisfy` (+1 file). Measured 11,662,495.
   // 11.67 -> 11.68 MB (2026-12-01): scripts/uninstall.js for `npx thumbgate uninstall` (~6 KB, +1 file).
-  // 11.68 -> 11.69 MB (2026-12-02): lesson lift against a control in scripts/lesson-effect.js and the dashboard
-  //   scorecard (arXiv 2611.34751; ~6 KB, no new files). Measured 11,680,041.
-  manifest.unpackedSize <= 11_690_000,
-  `npm package should stay <= 11.69 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.68 -> 11.70 MB (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, its types and README section (~14 KB).
+  // 11.70 -> 11.71 MB (2026-12-02): lesson lift against a control in scripts/lesson-effect.js and the dashboard
+  //   scorecard (arXiv 2611.34751; ~6 KB, no new files). Measured 11,706,129.
+  manifest.unpackedSize <= 11_710_000,
+  `npm package should stay <= 11.71 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
