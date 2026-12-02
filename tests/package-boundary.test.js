@@ -1014,8 +1014,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.86 -> 11.87 MB (2026-12-02): scripts/secret-approve-once.js and the ARN skip. Measured 11,862,131.
   // 11.87 -> 11.88 MB (2026-12-02): scripts/auto-mode-doctor.js now ships (it was left out of files in #5595). Measured 11,871,768.
   // 11.88 -> 11.89 MB (2026-12-02): memory-export.js and the read-only memory tool mode. Measured 11,879,289.
-  manifest.unpackedSize <= 11_890_000,
-  `npm package should stay <= 11.89 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.89 -> 11.90 MB (2026-12-02): severity-aware blocking (#5613), upsell on warn (#5617) and the 1.70.0 changelog; both PRs landed without this bump. Measured 11,896,712.
+  manifest.unpackedSize <= 11_900_000,
+  `npm package should stay <= 11.90 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
