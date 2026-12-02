@@ -1431,6 +1431,61 @@ function actionContentFields(lastAction) {
   };
 }
 
+// Right after a thumbs-down: say truthfully whether anything now blocks the action it was about. A command the
+// person thumbed down is usually blocked at once by its auto-promoted gate (hardDeny); otherwise lesson-to-check
+// counts repeats of the command or tool target and, at REPEAT_BLOCK_MIN, enables a block now (no transcript
+// backtest here, so it stays fast; the next full run backtests it). Returns null when the check itself failed.
+function autoGateBlocking(feedbackDir, command) {
+  if (!command) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), 'utf8'));
+    const gates = Array.isArray(data) ? data : (Array.isArray(data.gates) ? data.gates : []);
+    return gates.find((g) => {
+      if (!g || g.hardDeny !== true || g.action !== 'block' || typeof g.pattern !== 'string') return false;
+      try { return new RegExp(g.pattern, 'i').test(command); } catch { return false; }
+    }) || null;
+  } catch { return null; }
+}
+
+function repeatEnforcementFor(feedbackEvent, feedbackDir) {
+  try {
+    if (process.env.THUMBGATE_REPEAT_BLOCKS === '0') return null;
+    const ltc = require('./lesson-to-check');
+    const sc = require('./proof-scorecard');
+    const key = ltc.actionKeyOf(feedbackEvent);
+    if (!key) {
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. No command or file was recorded with it, so no block can match it yet.' };
+    }
+    ltc.runLessonToCheck({ stores: [feedbackDir], calls: [], audit: [] });
+    const checks = ltc.loadChecks(feedbackDir).checks.filter((c) => c.key === key);
+    const repeats = Math.max(1, ...checks.map((c) => Number(c.repeats) || 0));
+    const shown = key.startsWith('tool:') ? key.slice(5) : `\`${key} …\``;
+    const times = `${repeats} time${repeats === 1 ? '' : 's'}`;
+    // Only a gate the engine actually loads blocks: the free tier caps learned gates (Codex review, #5578).
+    let loaded;
+    try { loaded = new Set(require('./gates-engine').loadGatesConfig().gates.filter((g) => g && g.action === 'block').map((g) => g.id)); } catch { loaded = null; }
+    const enforced = (id) => !loaded || loaded.has(id);
+    const capped = (id) => ({ blocking: false, repeats, gateId: id, key, note: `Saved as a block on ${shown} (gate ${id}), but it is not enforced yet: the free plan's limit on learned gates is full. It blocks once a slot frees up, or on Pro.` });
+    const auto = autoGateBlocking(feedbackDir, sc.recordedCommand(feedbackEvent));
+    if (auto) {
+      if (!enforced(auto.id)) return capped(auto.id);
+      return { blocking: true, repeats, gateId: auto.id, key, note: `${shown} is blocked from now on (gate ${auto.id}); thumbed down ${times}.` };
+    }
+    const live = checks.find((c) => c.status === 'enabled' && !c.coveredBy);
+    if (live) {
+      if (!enforced(live.id)) return capped(live.id);
+      return { blocking: true, repeats, gateId: live.id, key, note: `${shown} has been thumbed down ${times}, so ThumbGate now blocks it (gate ${live.id}).` };
+    }
+    const demoted = checks.find((c) => c.demotedAt);
+    if (demoted) {
+      return { blocking: false, repeats, key, note: `Advice only: the block on ${shown} was demoted (${demoted.reason}).` };
+    }
+    return { blocking: false, repeats, key, note: `Advice only for now: ${shown} has ${repeats} of ${ltc.REPEAT_BLOCK_MIN} thumbs-downs; at ${ltc.REPEAT_BLOCK_MIN} it becomes a block.` };
+  } catch {
+    return null;
+  }
+}
+
 function captureFeedback(params, options = {}) {
   options = { ...options, hosted: options.hosted || Boolean(tenantDataScope()) };
   const _captureStart = Date.now();
@@ -2245,6 +2300,13 @@ function captureFeedback(params, options = {}) {
       const gatePrompt = require('./auto-promote-gates').gatePromptFor(feedbackEvent);
       if (gatePrompt) result.gatePrompt = gatePrompt;
     } catch { /* the prompt is advisory */ }
+    // After auto-promotion, so the message says what actually blocks now (2 Dec 2026: every capture said
+    // "advice only" even when its command was already blocked).
+    const enforcement = repeatEnforcementFor(feedbackEvent, FEEDBACK_DIR);
+    if (enforcement) {
+      result.enforcement = enforcement;
+      result.message = `Feedback promoted to reusable memory. ${enforcement.note}`;
+    }
   }
 
   // Auto-export to Obsidian if configured (deferred but tracked)
