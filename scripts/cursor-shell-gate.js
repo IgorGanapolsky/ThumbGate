@@ -50,11 +50,9 @@ function preToolUseVerdictToCursor(verdictText) {
     const reason = String(
       hso.permissionDecisionReason || parsed.reason || 'Blocked by ThumbGate prevention rule.',
     ).trim();
-    // systemMessage is for the person only (an approve-once code): Cursor's user_message, never agent_message.
-    const personOnly = String(parsed.systemMessage || '').trim();
     return {
       permission: 'deny',
-      user_message: personOnly ? `${reason}\n\n${personOnly}` : reason,
+      user_message: reason,
       agent_message: reason,
     };
   }
@@ -67,16 +65,10 @@ function preToolUseVerdictToCursor(verdictText) {
   return out;
 }
 
-// beforeShellExecution shows user_message to the person; preToolUse does not (Cursor 3.23, forum report
-// "preToolUse hides user_message"). So only beforeShellExecution may carry an approve-once code.
-async function runCursorShellGate(stdinText, options = {}) {
+async function runCursorShellGate(stdinText) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-  const input = cursorPayloadToPreToolUse(payload);
-  // Set here, in-process: stdin JSON cannot carry a Symbol. The same Symbol.for key as secret-approve-once.js, so a
-  // broken approve-once module cannot break every Cursor shell call.
-  if (!options.fromPreToolUse) input[Symbol.for('thumbgate.cursorShellPersonChannel')] = true;
-  const verdict = await runAsync(input);
+  const verdict = await runAsync(cursorPayloadToPreToolUse(payload));
   return preToolUseVerdictToCursor(verdict);
 }
 
@@ -123,7 +115,7 @@ async function runCursorPreToolGate(stdinText, options = {}) {
     const input = parseJsonObject(payload.tool_input);
     const command = input.command ?? input.cmd ?? '';
     const cwd = input.working_directory || input.cwd || payload.cwd;
-    return withDecision(await runCursorShellGate(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) }), { fromPreToolUse: true }));
+    return withDecision(await runCursorShellGate(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) })));
   }
   if (options.shellOnly || !/^MCP:/i.test(name)) return { permission: 'allow', decision: 'allow' };
   return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));

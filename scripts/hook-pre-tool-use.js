@@ -89,12 +89,10 @@ function allow() {
   respond({});
 }
 
-function block(reason, personMessage) {
+function block(reason) {
   respond({
     decision: 'block',
     reason,
-    // A person-only line (an approve-once code) rides in systemMessage, which the host shows the person, not the model.
-    ...(personMessage ? { systemMessage: String(personMessage) } : {}),
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
@@ -548,13 +546,6 @@ function main() {
         tool_name: toolName,
         tool_input: effectiveInput,
         session_id: input.session_id || input.sessionId || '',
-        tool_use_id: input.tool_use_id || input.toolUseId || '',
-        // Claude Code payload fields: with CLAUDECODE=1 they mark a person-run session (scripts/secret-approve-once.js).
-        ...(input.permission_mode ? { permission_mode: input.permission_mode } : {}),
-        ...(input.transcript_path ? { transcript_path: input.transcript_path } : {}),
-        ...(input.cwd ? { cwd: input.cwd } : {}),
-        // This hook forwards only refusals, so the hard floor must not answer "ask" here (it would fall through).
-        thumbgate_plugin_hook: true,
         agent_id: input.agent_id || input.agentId || '',
         conversation_id: input.conversation_id || input.conversationId || '',
       },
@@ -575,7 +566,7 @@ function main() {
           process.stdout.write(hardFloorOutput.endsWith('\n') ? hardFloorOutput : `${hardFloorOutput}\n`);
           process.exit(0);
         }
-        return block(hook.permissionDecisionReason || 'ThumbGate hard floor denied this action.', parsed.systemMessage);
+        return block(hook.permissionDecisionReason || 'ThumbGate hard floor denied this action.');
       }
     } catch (err) {
       if (economicAction) {

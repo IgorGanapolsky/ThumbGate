@@ -422,14 +422,12 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
 // (idea borrowed from Shirudo: shields are verified before loading and unauthorized changes
 // are restricted). ThumbGate's own node code writes them directly, not through agent tools.
 const LEARNED_RULE_STORE_DIR = String.raw`(?:\.thumbgate(?:-compat)?\/(?:projects\/[^/\s'";|]+\/)?|\.claude\/memory\/feedback\/)`;
-const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|secret-approvals\.json(?:\.lock)?|secret-approvals\.used(?:\/[^/\s'";|]*)?|prevention-rules\.md|feedback-log\.jsonl)`;
+const LEARNED_RULE_STORE_FILE = String.raw`(?:auto-promoted-gates\.json|claim-gate-rules\.json|send-gate-state\.json|gate-state\.json|prevention-rules\.md|feedback-log\.jsonl)`;
 const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   String.raw`(?:^|\/)(?:config\/gates\/|config\/(?:budget|enforcement|mcp-allowlists)\.json$|\.thumbgate\/config\.json$|thumbgate\.json$)`
   + String.raw`|(?:^|\/)` + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + '$'
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
-  + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
-  // Approve-once state has unique names, so it is matched in any folder (cd-relative, variables, custom state dirs).
-  + String.raw`|(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$`,
+  + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`,
   'i',
 );
 const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh))$/i;
@@ -440,7 +438,7 @@ const LEARNED_RULE_STORE_DIR_ARG = String.raw`^(?:.*\/)?(?:\.thumbgate(?:-compat
 const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
-  + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
+  + String.raw`|\bthumbgate\/gate-state\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
@@ -4263,15 +4261,10 @@ function bashSettingsEditKeepsGuard(command) {
   return files.length >= 2 && new Set(files).size === 1;
 }
 
-// The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
-const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
-
 function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affected = extractAffectedFiles(toolName, toolInput);
   const affectedFiles = affected.files;
-  const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
-    || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles)) return null;
+  if (hasActiveProtectedApproval(loadGovernanceState(), affectedFiles)) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;
@@ -4385,7 +4378,7 @@ function evaluateSelfProtectHardFloor(input = {}) {
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
     // "ask" is used only where Claude Code will show the owner the prompt; anywhere else it stays a refusal.
-    const claudeCode = /[\\/]\.claude[\\/]/.test(String(input.transcript_path || '')) && input.thumbgate_plugin_hook !== true;
+    const claudeCode = /[\\/]\.claude[\\/]/.test(String(input.transcript_path || ''));
     if (claudeCode && !isAutonomousRun() && PROMPTING_PERMISSION_MODES.has(input.permission_mode)) {
       return {
         decision: 'ask',
@@ -5558,9 +5551,6 @@ function evaluateSecretGuard(input = {}) {
   }
   const advisory = evaluateSecretAdvisory(input, scanResult);
   if (advisory) return advisory;
-  // The person's typed `approve S-…` lets this exact look-alike call through once (scripts/secret-approve-once.js).
-  const once = tenantDataScope() ? null : evaluateSecretApproveOnce(input, scanResult);
-  if (once) return once;
   recordStat('secret-exfiltration', 'block', null, {
     toolName: input.tool_name || input.toolName || 'unknown',
     toolInput: input.tool_input || {},
@@ -5581,28 +5571,7 @@ function evaluateSecretGuard(input = {}) {
     source: 'secret-guard',
   });
   auditToFeedback(auditRecord);
-  try { // the code goes only to the person (systemMessage / Cursor user_message), never into the agent's reason
-    const pending = tenantDataScope() ? null : require('./secret-approve-once').notePending(input.tool_name || input.toolName || 'unknown', input.tool_input || {}, scanResult.findings, { input });
-    if (pending) Object.assign(result, { message: result.message + require('./secret-approve-once').agentHint(), personMessage: pending.personMessage });
-  } catch { /* the deny stands */ }
   return result;
-}
-
-// Shell commands let through by an approve-once grant in this process: never written to recent commands.
-const APPROVED_ONCE_COMMANDS = new Set();
-
-function evaluateSecretApproveOnce(input, scanResult) {
-  const toolName = input.tool_name || input.toolName || 'unknown';
-  const toolInput = input.tool_input || {};
-  let entry = null;
-  try { entry = require('./secret-approve-once').consumeApproval(toolName, toolInput, scanResult.findings, { input }); } catch { entry = null; }
-  if (!entry) return null;
-  if (typeof toolInput.command === 'string') APPROVED_ONCE_COMMANDS.add(toolInput.command);
-  const message = 'Allowed once: the person approved this exact call. It looked like a secret; do not repeat it with other values.';
-  // The use record carries no input text: the override log already names the entry and the call's fingerprint.
-  recordStat('secret-exfiltration', 'warn', null, { toolName, toolInput: {} });
-  auditToFeedback(recordAuditEvent({ toolName, toolInput: {}, decision: 'warn', gateId: 'secret-exfiltration', message, severity: 'medium', source: 'secret-approve-once' }));
-  return { decision: 'warn', gate: 'secret-exfiltration', message, severity: 'medium', approvedOnce: true };
 }
 
 const SWARM_CLAIM_LOST_ACTION = 'swarm_claim_lost_exit_3';
@@ -6224,8 +6193,6 @@ function rememberDeniedCall(rawInput, output) {
     if (!/"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(String(output || ''))) return;
     // An admin-override deny has its own approval path; the approved retry must get through.
     if (/Approval request:/.test(String(output))) return;
-    // A secret deny that issued the person an approve-once code: the approved retry must get through.
-    if (/"systemMessage"\s*:\s*"ThumbGate, for you only/.test(String(output))) return;
     require('./auto-promote-gates').repeatAfterDeny.recordDeny(repeatAfterDenyCall(canonicalizeHookInput(rawInput || {})));
   } catch { /* recording a deny is best effort */ }
 }
@@ -6530,7 +6497,6 @@ function formatOutput(result, behavioralContext) {
       permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${reasoningSuffix}${reminderSuffix}${proCta}`,
     };
     const payload = { hookSpecificOutput };
-    if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
     if (result.endTurn) {
       payload.continue = false;
       payload.stopReason = `[GATE:${result.gate}] ${result.message}`;
@@ -6888,8 +6854,6 @@ function rememberAllowedShellCommand(rawInput, output) {
     const toolInput = input.tool_input || input.toolInput || {};
     const command = toolInput.command || toolInput.cmd;
     if (!command || /"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(String(output || ''))) return;
-    // A call the person approved once carried a value the secret check flagged: never keep its text.
-    if (APPROVED_ONCE_COMMANDS.has(command) || /Allowed once: the person approved/.test(String(output || ''))) return;
     const { resolveFeedbackDir } = require('./feedback-paths');
     require('./recent-commands').recordCommand({
       feedbackDir: resolveFeedbackDir({ cwd: input.cwd || process.cwd() }),
@@ -7612,7 +7576,6 @@ module.exports = {
   runHardFloor,
   run,
   runAsync,
-  rememberAllowedShellCommand,
   trackAction,
   hasAction,
   listSessionActions,
