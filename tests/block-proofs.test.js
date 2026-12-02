@@ -103,6 +103,33 @@ test('proveBlocks sorts every decision into a bucket and computes the proof rate
   assert.match(text, /does not show the rule says what you meant/);
 });
 
+test('a pipe inside a command substitution is part of the same command (Codex review)', () => {
+  const cmd = 'kill $(pgrep x | grep thumbgate)';
+  assert.equal(spanCrossesCommands(cmd, 0, cmd.length), false);
+  assert.equal(spanCrossesCommands('kill `pgrep x | grep thumbgate`', 0, 31), false);
+  assert.equal(spanCrossesCommands('kill $(pgrep x); echo thumbgate', 0, 31), true, 'separator after the substitution closes');
+  assert.equal(certifyBlock(KILL, 'Bash', { command: cmd }).crossesCommands, false);
+});
+
+test('engine gates match the same surfaces the engine builds (Codex review)', () => {
+  const { loadGatesConfig, matchGate } = require('../scripts/gates-engine');
+  const gates = loadGatesConfig(path.join(__dirname, '..', 'config', 'gates', 'default.json')).gates;
+  const cases = [
+    // Already-canonical chain: the engine searches each `; ` segment.
+    ['local-only-git-writes', 'Bash', { command: 'echo hi; git commit -m x' }],
+    // HTTP tool: the outbound-message gate reads method, target and body together.
+    ['outbound-message-as-user', 'mcp__http__request', { method: 'POST', url: 'https://graph.microsoft.com/v1.0/chats/x/messages', body: { body: { content: 'ok' } } }],
+  ];
+  for (const [id, toolName, toolInput] of cases) {
+    const gate = gates.find((g) => g.id === id);
+    assert.ok(gate, id);
+    const engineSaysMatch = matchGate(gate, toolName, toolInput, { constraints: { local_only: true } }).matched;
+    const cert = certifyBlock(gate, toolName, toolInput);
+    if (engineSaysMatch) assert.ok(cert, `${id}: engine matched, checker must find the witness`);
+    if (cert) assert.equal(checkCertificate(cert, gate).ok, true, id);
+  }
+});
+
 test('file-path gates are proven on the recorded path', () => {
   const gate = { id: 'env-edit', pattern: '\\.env$' };
   const cert = certifyBlock(gate, 'Edit', { file_path: '/repo/.env' });

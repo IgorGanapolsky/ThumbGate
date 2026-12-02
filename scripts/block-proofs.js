@@ -98,6 +98,9 @@ function checkCertificate(cert, gate) {
 // Untrusted witness search: reuse the engine's own idea of what a gate looks at.
 // ---------------------------------------------------------------------------------------------------------------
 
+// Mirrors gates-engine.js REQUEST_BODY_GATE_IDS (not exported): gates that judge an outgoing HTTP request body.
+const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-as-user']);
+
 function engine() {
   return require('./gates-engine');
 }
@@ -111,7 +114,7 @@ function recordedInput(toolInput = {}) {
   return { field: null, value: '' };
 }
 
-function candidateTexts(toolName, toolInput) {
+function candidateTexts(toolName, toolInput, gate = {}) {
   const { buildMatchSurfaces, canonicalizeCommandForGates } = engine();
   const out = [];
   const push = (text, how) => {
@@ -121,32 +124,44 @@ function candidateTexts(toolName, toolInput) {
   const input = recordedInput(toolInput).value.trim();
   push(input, 'literal');
   let surfaces = [];
-  try { surfaces = buildMatchSurfaces(toolName, toolInput || {}); } catch { surfaces = []; }
+  // Same surfaces the engine builds for this gate: outbound-message gates also read the HTTP method, target and body.
+  const includeRequestBody = REQUEST_BODY_GATE_IDS.has(gate && gate.id);
+  try { surfaces = buildMatchSurfaces(toolName, toolInput || {}, { includeRequestBody }); } catch { surfaces = []; }
   for (const s of surfaces) {
     push(s, 'expanded or unwrapped');
     let canonical = '';
     try { canonical = canonicalizeCommandForGates(s); } catch { canonical = ''; }
-    if (canonical && canonical !== s) {
-      push(canonical, 'canonical form');
-      for (const seg of canonical.split('; ')) push(seg, 'canonical segment');
-    }
+    if (canonical && canonical !== s) push(canonical, 'canonical form');
+    // Like the engine's gateMatchCandidates: each `; ` segment is searched even when the text was already canonical.
+    for (const seg of (canonical || s).split('; ')) push(seg, 'canonical segment');
   }
   return out;
 }
 
-/** True when [start, end) of a shell text holds a command separator outside quotes. */
+/**
+ * True when [start, end) of a shell text holds a command separator outside quotes and outside a command
+ * substitution. `kill $(pgrep x | grep thumbgate)` is one kill: the pipe only computes its argument.
+ */
 function spanCrossesCommands(text, start, end) {
   let quote = null;
+  let depth = 0; // nesting of $( ... ) and backticks
+  let backtick = false;
   for (let i = 0; i < end; i += 1) {
     const ch = text[i];
-    if (quote) {
-      if (ch === '\\' && quote === '"') i += 1;
-      else if (ch === quote) quote = null;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
       continue;
     }
     if (ch === '\\') { i += 1; continue; }
+    if (ch === '$' && text[i + 1] === '(') { depth += 1; i += 1; continue; }
+    if (ch === '`') { backtick = !backtick; continue; }
+    if (depth > 0 && ch === ')' && !quote) { depth -= 1; continue; }
+    if (quote === '"') {
+      if (ch === '"') quote = null;
+      continue;
+    }
     if (ch === "'" || ch === '"') { quote = ch; continue; }
-    if (i < start) continue;
+    if (i < start || depth > 0 || backtick) continue;
     if (ch === ';' || ch === '|' || ch === '\n') return true;
     // `&&` and a background `&` end a command; `2>&1` and `&>file` are redirections, not separators.
     if (ch === '&' && text[i - 1] !== '>' && text[i + 1] !== '>') return true;
@@ -160,7 +175,7 @@ function certifyBlock(gate, toolName, toolInput = {}) {
   let re;
   try { re = kernelCompile(gate.pattern); } catch { return null; }
   const { field, value } = recordedInput(toolInput);
-  for (const { text, how } of candidateTexts(toolName, toolInput)) {
+  for (const { text, how } of candidateTexts(toolName, toolInput, gate)) {
     const m = re.exec(text);
     if (!m) continue;
     const span = [m.index, m.index + m[0].length];
