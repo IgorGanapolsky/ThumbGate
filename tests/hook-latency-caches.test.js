@@ -39,6 +39,26 @@ test('resolveRepoRoot spawns git once per directory and notices a new repository
   assert.equal(resolveRepoRoot({ cwd: nested }), nested);
 });
 
+test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2 Dec 2026)', () => {
+  // On the owner's Mac each gate-check from a folder with no .git spawned git five times (about 110 ms).
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-no-repo-')));
+  try {
+    if (fs.existsSync(path.join(path.dirname(dir), '.git'))) return; // the temp folder sits inside a repo here
+    const { resolveLocalProject } = require('../scripts/project-identity');
+    let identity;
+    const prev = process.cwd();
+    process.chdir(dir); // resolveRepoRoot also tries process.cwd()
+    try {
+      assert.equal(countSpawns('git', () => {
+        assert.equal(resolveRepoRoot({ cwd: dir }), null);
+        identity = resolveLocalProject(dir);
+      }), 0, 'no git spawns outside a repository');
+    } finally { process.chdir(prev); }
+    assert.equal(identity.identitySource, 'local');
+    assert.match(identity.projectKey, /^local_/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('computeExecutableHash finds commands on PATH without spawning which', () => {
   let hash;
   assert.equal(countSpawns('which', () => { hash = computeExecutableHash('node --version'); }), 0);

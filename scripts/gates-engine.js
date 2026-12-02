@@ -1635,6 +1635,8 @@ function gitToplevel(cwd) {
     .map((v) => v || '').join('\0');
   const stamp = nearestGitMarker(cwd);
   if (!stamp) return gitToplevelUncached(cwd);
+  // No .git anywhere above cwd and no GIT_DIR/GIT_WORK_TREE: git would fail, so skip the spawn (a hook is a new process each call).
+  if (stamp.startsWith('none:') && !env.GIT_DIR && !env.GIT_WORK_TREE) return null;
   const hit = gitToplevelCache.get(key);
   if (hit && hit.stamp === stamp) return hit.root;
   const root = gitToplevelUncached(cwd);

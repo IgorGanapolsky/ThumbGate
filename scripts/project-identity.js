@@ -44,7 +44,16 @@ function machineIdentity(options = {}) {
     try { const id = fs.readFileSync(file, 'utf8').trim(); if (id) return id; } catch { /* OS dependent */ }
   }
   if (process.platform === 'darwin') {
-    try { const match = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 1500 }).match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/); if (match) return match[1]; } catch { /* fallback below */ }
+    // The hardware UUID never changes, and every hook is a new process: read ioreg once, then the cached copy.
+    const cached = path.join(os.homedir(), '.thumbgate', 'cache', 'platform-uuid');
+    try { const id = fs.readFileSync(cached, 'utf8').trim(); if (/^[0-9A-Fa-f-]{36}$/.test(id)) return id; } catch { /* first lookup */ }
+    try {
+      const match = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 1500 }).match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
+      if (match) {
+        try { fs.mkdirSync(path.dirname(cached), { recursive: true }); fs.writeFileSync(cached, match[1], { mode: 0o600 }); } catch { /* cache is optional */ }
+        return match[1];
+      }
+    } catch { /* fallback below */ }
   }
   const file = options.machineIdPath || path.join(os.homedir(), '.thumbgate', 'machine-id');
   try { return fs.readFileSync(file, 'utf8').trim(); } catch { /* first local resolution */ }
@@ -188,12 +197,26 @@ function diskIdentityCacheSet(key, entry) {
     fs.renameSync(tmp, file);
   } catch { /* cache is optional; never fail identity resolution over it */ }
 }
+// True when no .git exists in cwd or any parent and git's location is not set through the environment:
+// then every git lookup below would fail, and each one costs a process spawn on every hook call.
+function outsideAnyRepo(cwd) {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE) return false;
+  let dir = path.resolve(cwd);
+  for (let depth = 0; depth < 128; depth += 1) {
+    try { fs.statSync(path.join(dir, '.git')); return false; } catch (error) { if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return false; }
+    const parent = path.dirname(dir);
+    if (parent === dir) return true;
+    dir = parent;
+  }
+  return false;
+}
 function resolveLocalProjectUncached(cwd = process.cwd(), options = {}) {
-  let root = git(cwd, ['rev-parse', '--show-toplevel']) || path.resolve(cwd);
+  const noRepo = outsideAnyRepo(cwd);
+  let root = (noRepo ? '' : git(cwd, ['rev-parse', '--show-toplevel'])) || path.resolve(cwd);
   try { root = fs.realpathSync(root); } catch { return { ...UNASSIGNED }; }
-  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  const remotes = git(root, ['remote']).split('\n').filter(Boolean).sort((a, b) => a.localeCompare(b));
-  const remote = git(root, ['remote', 'get-url', remotes.includes('origin') ? 'origin' : remotes[0] || 'origin']);
+  const common = noRepo ? '' : git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const remotes = noRepo ? [] : git(root, ['remote']).split('\n').filter(Boolean).sort((a, b) => a.localeCompare(b));
+  const remote = noRepo ? '' : git(root, ['remote', 'get-url', remotes.includes('origin') ? 'origin' : remotes[0] || 'origin']);
   if (canonicalRemote(remote)) return projectFromRemote(remote);
   // Common git metadata gives remote-less worktrees the identity of their repository.
   if (common && path.basename(common) === '.git') root = path.dirname(common);
