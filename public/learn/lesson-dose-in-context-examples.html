@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How many lessons should your coding agent see? Measure it like video ICL - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="A new paper (arXiv 2611.40122) shows video models learn from in-context examples, but on harder tasks extra examples interfere. ThumbGate now lets you measure the same curve for your agent's lessons: 1, 2 or 3 per session, opt-in.">
+<meta name="keywords" content="in-context learning, video models in-context learners, arXiv 2611.40122, agent lessons, Claude Code memory, how many examples, lesson dose, ThumbGate">
+<meta property="og:title" content="How many lessons should your coding agent see?">
+<meta property="og:description" content="Video models get better with examples in context, until extra examples start to interfere. Measure the same curve for your agent's lessons.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/lesson-dose-in-context-examples">
+<link rel="canonical" href="https://thumbgate.ai/learn/lesson-dose-in-context-examples">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How many lessons should your coding agent see? Measure it like video ICL",
+  "description": "Applying arXiv 2611.40122 (Video models are in-context learners) to agent memory: measure repeat mistakes against how many lessons were shown.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/lesson-dose-in-context-examples"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does 'Video models are in-context learners' show?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Off-the-shelf video models (Gemini Omni 1.1, Seedance 2.5) get better at a task when examples are placed in the prompt, with no training. On a task built from scratch, error fell 5.9% each time the number of examples doubled. On harder reasoning tasks the curve was often U-shaped: two or three examples were best and more started to interfere."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I measure how many lessons my agent should see?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Set THUMBGATE_LESSON_DOSE=on. Each session is shown 1, 2 or 3 matched lessons. After 20+ prompts per dose, npx thumbgate effect reports whether more lessons cut repeat mistakes, made no difference, or started to interfere, and the fewest lessons that work as well as the best."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent memory</div>
+  <h1>How many lessons should your coding agent see?</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> A new paper shows video models learn from examples in the prompt, like language models do, and that the number of examples matters: often one does most of the work, and on harder tasks more examples start to interfere. Your agent's saved lessons are in-context examples too, and nobody measures how many to show. ThumbGate now can: <code>THUMBGATE_LESSON_DOSE=on</code> shows 1, 2 or 3 lessons per session, and <code>npx thumbgate effect</code> tells you which dose cut repeat mistakes. Off by default.</div>
+
+  <h2>What the paper found</h2>
+  <p><em>Video models are in-context learners</em> (Hochlehnert, Wiedemer, Hayes, Kipf, Kim, Geirhos; arXiv 2611.40122, November 2026) tested two frontier video models, Gemini Omni 1.1 and Seedance 2.5, with no training at all:</p>
+  <ul>
+    <li><strong>Examples help.</strong> On a color-scrambling task the authors built from scratch, so it could not be in training data, zero-shot output was no better than doing nothing. Error fell by 5.9% each time the number of examples doubled (power-law fit, R&sup2; 0.86).</li>
+    <li><strong>Often the first example does most of the work.</strong> When the hard part is the output format, one example settles it. When the model has to infer a rule, error keeps falling over several.</li>
+    <li><strong>More can hurt.</strong> On reasoning tasks the curve was often U-shaped: best at two or three examples, then worse as examples blended into each other.</li>
+    <li><strong>Examples and retries compound.</strong> Picking the best of N attempts worked better with more examples in context. That used a perfect judge, so it is an upper bound.</li>
+  </ul>
+  <p>What it does not show: anything about coding agents or text lessons. The headline framing ("for the first time", a "common developmental path" for intelligence) is the authors' question, not a result. We apply the method by analogy.</p>
+
+  <h2>Your agent's lessons are in-context examples</h2>
+  <p>When you give a coding agent a thumbs-down, ThumbGate saves a lesson. Before the agent's first tool call on a related task, up to three matching lessons are put in its context. Three was a guess. The paper's curve says the right number could be one (less to read, less to interfere) or more, and that it depends on the task. The only way to know for your agent is to measure it.</p>
+
+  <h2>How the dose experiment works</h2>
+  <ol>
+    <li>Set <code>THUMBGATE_LESSON_DOSE=on</code>, or pick doses with a list such as <code>1,3</code>. Each session is assigned one dose by a hash of its id and keeps it.</li>
+    <li>Lessons are picked best-first, so the top lesson is the same at every dose. The arms differ only in how many other lessons sit beside it.</li>
+    <li>ThumbGate watches whether that top lesson's mistake comes back: a later thumbs-down with the same tag, or the same words within a week.</li>
+    <li>After 20+ prompts per dose, <code>npx thumbgate effect</code> prints the repeat rate per dose and calls the shape only when the difference is clear beyond chance: more helps, flat, or U-shaped. It names the fewest lessons that do as well as the best, and the paper's summary number, the change per doubling.</li>
+  </ol>
+  <p>Example output:</p>
+  <pre><code>Lesson dose experiment, top lesson's mistake back: 1 40/100 (40 per 100), 2 10/100 (10 per 100), 3 45/100 (45 per 100)
+Lesson dose: a middle dose works best; more lessons start to interfere. Best 2; fewest as good 2</code></pre>
+  <p>Turn on <code>THUMBGATE_LESSON_HOLDOUT=0.1</code> as well and a held-back session counts as dose 0, the paper's zero-shot baseline.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It changes only the reminder shown before a task. Gates and checks block the same at every dose.</li>
+    <li>It is off by default. A session on a lower dose may miss a lesson it would have seen; that is the cost of knowing.</li>
+    <li>The numbers are approximate: sessions cluster prompts, and "same mistake came back" is a tag-or-words match. Read the shape as a lead, not proof.</li>
+    <li>Nothing is sent anywhere. It reads logs ThumbGate already writes on your machine.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>Add <code>THUMBGATE_LESSON_DOSE=on</code> to your agent's environment.</li>
+    <li>Work as usual, give thumbs, and check <code>npx thumbgate effect</code> after a week or two.</li>
+  </ol>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://arxiv.org/abs/2611.40122" target="_blank" rel="noopener">arXiv 2611.40122: Video models are in-context learners</a></li>
+    <li><a href="https://video-in-context-learning.github.io" target="_blank" rel="noopener">Project page</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/research/video-icl-2611-40122.md" target="_blank" rel="noopener">ThumbGate write-up: findings, hype and limits</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by the paper's authors or their employers.</p>
+
+  <div class="cta-box">
+    <h2>Lessons, measured</h2>
+    <p>Pre-action gates built from your own thumbs-down, and numbers that say whether the lessons work.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=lesson_dose&amp;utm_medium=learn&amp;utm_campaign=video_icl">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/goldfish-check-agent-lessons">Write lessons for a goldfish</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/goldfish-check-agent-lessons">Write agent lessons for a goldfish</a>
+    <a href="/learn/ai-agent-persistent-memory">AI agent persistent memory</a>
+    <a href="/learn/proof-scorecard-method">Proof scorecard method</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>How many lessons? Measure it</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=lesson_dose&amp;utm_medium=learn&amp;utm_campaign=video_icl">Setup guide</a>
+</div>
+
+</body>
+</html>
