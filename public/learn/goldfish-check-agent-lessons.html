@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Write agent lessons for a goldfish: the Goldfish check for Claude Code memory - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Google's Elephant-Goldfish Model validates designs with fresh, zero-context sessions. An AI agent's saved lessons face the same test: the next session reads them without the chat. How ThumbGate checks every lesson, with numbers from a real 700-lesson store.">
+<meta name="keywords" content="Elephant-Goldfish Model, Goldfish check, Claude Code memory, agent lessons, AI coding agent memory, CLAUDE.md lessons, thumbs-down feedback, ThumbGate">
+<meta property="og:title" content="Write agent lessons for a goldfish">
+<meta property="og:description" content="The next session reads your agent's lessons with none of the chat that wrote them. 9% of a real 700-lesson store failed that test. Here is the check.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/goldfish-check-agent-lessons">
+<link rel="canonical" href="https://thumbgate.ai/learn/goldfish-check-agent-lessons">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Write agent lessons for a goldfish: the Goldfish check for Claude Code memory",
+  "description": "Applying Google's Elephant-Goldfish Model to agent memory: every saved lesson is read by a session with zero context, so check it the way a Goldfish would.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/goldfish-check-agent-lessons"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is the Elephant-Goldfish Model?",
+      "acceptedAnswer": {"@type": "Answer", "text": "A method Google open-sourced in October 2026 for AI-assisted software design. The Elephant is a long-context session that holds the design and writes no code. Goldfish are fresh sessions with zero context that read the written design cold: a comprehension check, an adversarial review, and a go/no-go implementation readiness check."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I check my agent's lessons the way a Goldfish would?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate lesson-goldfish. It reads every saved lesson for the current project and flags ones that point at the chat that wrote them, are too thin to mean anything, have no fix, or whose fix just repeats the mistake. It is report-only and changes nothing."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent memory</div>
+  <h1>Write agent lessons for a goldfish</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Google's Elephant-Goldfish Model checks a design by handing it to a fresh session with zero context. If that "Goldfish" can't explain it back, the writing leaned on context the reader never had. An agent's saved lessons have exactly this reader: the next session, which never saw the chat that wrote them. We ran that test on a real store of 700 lessons and 9% failed it. <code>npx thumbgate lesson-goldfish</code> now runs it on yours, and every new thumbs-down is checked as it is saved, while the session that wrote it can still fix it.</div>
+
+  <h2>What Google shipped</h2>
+  <p>In October 2026 Google's open source blog introduced the Elephant-Goldfish Model plugin (Apache-2.0). It splits AI-assisted work in two:</p>
+  <ul>
+    <li><strong>Elephant:</strong> one long session that holds the project context, interviews the developer and drafts a design doc. No code is written there.</li>
+    <li><strong>Goldfish:</strong> stateless sessions with zero context, used only to validate what the Elephant wrote. The post names three: a <em>Comprehension Check</em> (explain the design back), an <em>Antagonistic Review</em> (find edge cases and gaps) and an <em>Implementation Readiness Check</em> (go/no-go on concrete files and signatures).</li>
+  </ul>
+  <p>The point of a Goldfish is that it shares none of the author's blind spots. ThumbGate already uses this for its own risky changes: a design doc must pass three fresh reviews before CI lets gate, release or billing code merge.</p>
+
+  <h2>Your agent's memory is a hand-off to a goldfish</h2>
+  <p>When you give a coding agent a thumbs-down, ThumbGate saves a lesson. The session that wrote it knows exactly what "this" and "your last message" meant. The session that reads it next week does not. That reader is a Goldfish by construction, so the same three checks apply:</p>
+  <ul>
+    <li><strong>Comprehension:</strong> does the lesson stand on its own? It fails if it points at the chat ("the previous reply", "as I said"), is a few words of praise or anger, or records that nobody knows what was wrong.</li>
+    <li><strong>Readiness:</strong> does a thumbs-down say what to do next time, and is that more than the mistake restated?</li>
+    <li><strong>Concrete:</strong> does it name something a check could match: a file, command, URL, tool or PR number? Without that it can only ever be advice. The adversarial step already exists: before a thumbs-down's pattern is allowed to block, ThumbGate backtests it on your last 30 days of real tool calls and keeps it a warning unless fewer than 2% of its matches would have been false blocks.</li>
+  </ul>
+
+  <h2>What we found in a real lesson store</h2>
+  <p>We ran the check, read-only, on one developer's working ThumbGate store: 700 active lessons, written over three months by several agents.</p>
+  <ul>
+    <li><strong>91% passed</strong> (639 of 700).</li>
+    <li><strong>36 thumbs-downs had a "how to avoid" that was the mistake copied word for word.</strong> All 36 were written in November. The lesson looked complete and taught nothing. This was the biggest failure by far, and nobody had noticed it.</li>
+    <li><strong>9</strong> said what went wrong and nothing about what to do.</li>
+    <li><strong>12</strong> were too thin to mean anything to a stranger ("great job", "broke it").</li>
+    <li><strong>3</strong> pointed at the chat that wrote them, and <strong>1</strong> said the person never explained the thumbs-down.</li>
+    <li>Only 29% of thumbs-down lessons (166 of 563) named anything concrete enough to become a check.</li>
+  </ul>
+  <p>Words like "again" or "before" are deliberately not flagged: "do not email that vendor again" is a fine rule.</p>
+
+  <h2>Fix it while the Elephant still remembers</h2>
+  <p>In the Elephant-Goldfish loop, critique goes back to the session that holds the context. For a lesson, that window is short: once the chat ends, nobody can say what "this" meant. So capture now runs the same check on each new lesson and, when it fails, says so in the capture result (a <code>goldfish</code> field, its own line in the MCP reply and in <code>thumbgate capture</code>). The agent that just made the mistake can rewrite it on the spot. The lesson is saved either way; nothing is blocked.</p>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>Check every lesson in this project: <code>npx thumbgate lesson-goldfish</code> (<code>--all</code> lists every flag, <code>--json</code> for scripts).</li>
+    <li>Rewrite what it flags, or retire it with <code>npx thumbgate lesson-consolidate</code>.</li>
+  </ol>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It never edits, demotes or deletes a lesson. It prints what a fresh reader would trip on.</li>
+    <li>It is a text check, not a model reading your lessons. A lesson can pass and still be weak. It sends nothing anywhere.</li>
+    <li>It is not a gate. Gates are unchanged.</li>
+  </ul>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://opensource.googleblog.com/2026/10/introducing-elephant-goldfish-model-plugin.html" target="_blank" rel="noopener">Google Open Source Blog: Introducing the Elephant-Goldfish Model plugin</a></li>
+    <li><a href="https://github.com/google/elephant-goldfish-model" target="_blank" rel="noopener">google/elephant-goldfish-model on GitHub</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/lesson-goldfish.js" target="_blank" rel="noopener">ThumbGate: lesson-goldfish source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Google.</p>
+
+  <div class="cta-box">
+    <h2>Lessons the next session can use</h2>
+    <p>Pre-action gates built from your own thumbs-down, checked before every tool call.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=goldfish_check&amp;utm_medium=learn&amp;utm_campaign=egm">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/ai-agent-persistent-memory">AI agent persistent memory</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/ai-agent-persistent-memory">AI agent persistent memory</a>
+    <a href="/learn/spec-driven-development">Spec-driven development</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Lessons that outlive the chat</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=goldfish_check&amp;utm_medium=learn&amp;utm_campaign=egm">Setup guide</a>
+</div>
+
+</body>
+</html>
