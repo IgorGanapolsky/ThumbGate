@@ -1,0 +1,89 @@
+'use strict';
+
+// Direct-to-Stripe Pro links and funnel events on public pages (2026-12-02 site roast).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { __test__: { injectSiteFunnelScript, isSiteFunnelSkippedPath: isSkippedPath } } = require('../src/api/server');
+
+const SCRIPT = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'site-funnel.js'), 'utf8');
+
+test('the funnel script is added once to public pages and never to checkout or owner pages', () => {
+  const page = '<html><body><a href="/checkout/pro">Get Pro</a></body></html>';
+  const once = injectSiteFunnelScript(page, { pathname: '/' });
+  assert.match(once, /<script src="\/js\/site-funnel\.js" defer><\/script>\n<\/body>/);
+  assert.equal(injectSiteFunnelScript(once, { pathname: '/' }), once, 'not added twice');
+  for (const p of ['/checkout/pro', '/admin', '/admin/growth', '/dashboard', '/success', '/v1/metrics/real']) {
+    assert.equal(isSkippedPath(p), true, p);
+    assert.equal(injectSiteFunnelScript(page, { pathname: p }), page, p);
+  }
+  for (const p of ['/', '/pricing', '/learn/claude-code-deleted-my-files', '/install', '/dashboarding-guide']) {
+    assert.equal(isSkippedPath(p), false, p);
+  }
+});
+
+test('Get Pro posts to the direct Stripe route with a click token, and falls back to the link', () => {
+  assert.match(SCRIPT, /\/v1\/checkout\/click-token/);
+  assert.match(SCRIPT, /'\/go\/pro-annual' : '\/go\/pro-direct'/);
+  assert.match(SCRIPT, /location\.href = url\.toString\(\)/, 'a failed token falls back to the checkout page');
+  assert.match(SCRIPT, /!ev\.isTrusted \|\| !gestureSeen/, 'only a real click goes direct');
+});
+
+function runFunnel({ search = '', pathname = '/', optedOut = false } = {}) {
+  const listeners = {};
+  const sent = [];
+  const gtag = [];
+  const context = {
+    window: { gtag: (...args) => gtag.push(args) },
+    navigator: { globalPrivacyControl: optedOut, sendBeacon: (_url, blob) => { sent.push(blob); return true; } },
+    location: { search, pathname, href: `https://thumbgate.ai${pathname}${search}`, origin: 'https://thumbgate.ai' },
+    document: {
+      addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); },
+      querySelectorAll: () => [],
+    },
+    sessionStorage: { getItem: () => null },
+    URLSearchParams,
+    URL,
+    JSON,
+    Blob: class { constructor(parts) { this.text = parts.join(''); } },
+    fetch: () => Promise.reject(new Error('offline')),
+  };
+  context.window.addEventListener = () => {};
+  context.window.navigator = context.navigator;
+  vm.runInNewContext(SCRIPT, context);
+  const click = (attrs) => {
+    const el = { getAttribute: (k) => (k in attrs ? attrs[k] : null), hasAttribute: (k) => k in attrs };
+    el.closest = () => el;
+    for (const fn of listeners.click || []) fn({ target: el, button: 0, isTrusted: false });
+  };
+  return { click, sent, gtag, context };
+}
+
+test('every data-cta-id click and every install copy is one GA4 event and one first-party ping', () => {
+  const { click, sent, gtag } = runFunnel({ search: '?utm_source=reddit', pathname: '/' });
+  click({ 'data-cta-id': 'hero_demo_link', href: '/demo?x=1' });
+  click({ 'data-cta-id': 'hero_install_copy', 'data-copy-install': '' });
+  assert.deepEqual(gtag.map((g) => g[1]), ['cta_click', 'install_copy']);
+  assert.equal(gtag[0][2].cta_id, 'hero_demo_link');
+  assert.equal(gtag[0][2].href, '/demo');
+  assert.equal(gtag[1][2].ref, 'reddit');
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /"event":"install_copy"/);
+});
+
+test('links that already report their own click are not counted twice; GPC visitors send nothing', () => {
+  const own = runFunnel();
+  own.click({ 'data-cta-id': 'final_pro_checkout', 'data-offer-link': '' });
+  assert.equal(own.gtag.length, 0);
+  const gpc = runFunnel({ optedOut: true });
+  gpc.click({ 'data-cta-id': 'hero_demo_link' });
+  assert.equal(gpc.gtag.length + gpc.sent.length, 0);
+});
+
+test('the install ref is the campaign, else the page name', () => {
+  assert.equal(runFunnel({ search: '?utm_source=Hacker%20News' }).context.window.tgInstallRef(), 'hackernews');
+  assert.equal(runFunnel({ pathname: '/' }).context.window.tgInstallRef(), 'home');
+  assert.equal(runFunnel({ pathname: '/learn/claude-code-deleted-my-files' }).context.window.tgInstallRef(), 'claude-code-deleted-my-files');
+});

@@ -1079,8 +1079,13 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.error(`Unknown --agent "${args.agent}". Supported: ${Object.keys(SUPPORTED_AGENTS).join(', ')}`);
     process.exit(1);
   }
+  // --ref <word>: which page or campaign the install command came from. Saved once as the install source.
+  try {
+    const source = require('../scripts/cli-telemetry').refToInstallSourceEnv(args, process.env);
+    if (source) process.env.THUMBGATE_INSTALL_SOURCE = source;
+  } catch (_) { /* best-effort */ }
   if (args.help || args.h) {
-    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com]');
+    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com] [--ref <source>]');
     console.log('');
     console.log('Scaffold ThumbGate in the current project and wire detected agent integrations.');
     console.log('');
@@ -1089,6 +1094,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --wire-hooks             Wire hooks only; do not scaffold project files');
     console.log('  --import-agent-plugins   Also import optional agent plugins when supported');
     console.log('  --email <email>          Subscribe installer to the setup guide and trial reminders');
+    console.log('  --ref <source>           Where you found the command (for example home); sent with anonymous usage events');
     console.log('  --memory-tool            Turn on Claude\'s memory tool backed by ThumbGate (asked once on a terminal)');
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');

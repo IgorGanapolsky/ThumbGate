@@ -455,9 +455,8 @@ test('/checkout/pro requires explicit email-backed intent before Stripe', async 
   const res = await fetch(`${origin}/checkout/pro`, { redirect: 'manual' });
   assert.equal(res.status, 200, 'expected intent confirmation page');
   const html = await res.text();
-  assert.match(html, /action="\/checkout\/pro" method="POST"/);
-  assert.match(html, /name="confirm" value="1"/);
-  assert.match(html, /name="customer_email"[^>]*required/);
+  assert.match(html, /action="\/go\/pro-direct" method="POST"/);
+  assert.match(html, /data-i="pro_checkout_direct_stripe"/);
   assert.doesNotMatch(html, /<form action="https:\/\/buy\.stripe\.com\//);
 });
 
