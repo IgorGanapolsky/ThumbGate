@@ -1005,8 +1005,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.80 -> 11.81 MB (2026-12-02): SaferAI-style scorecard (progress, dimensions, evidence, next steps)
   // plus the /learn/proof-scorecard-method page (~9 KB).
   // 11.81 -> 11.84 MB (2026-12-02): scripts/risk-register.js, config/risk-tolerance.json, risk-register CLI help. Measured 11,833,411.
-  manifest.unpackedSize <= 11_840_000,
-  `npm package should stay <= 11.84 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.84 -> 11.85 MB (2026-12-02): lesson dose experiment in prompt-lessons.js + lesson-effect.js (arXiv 2611.40122). Measured 11,842,583.
+  manifest.unpackedSize <= 11_850_000,
+  `npm package should stay <= 11.85 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

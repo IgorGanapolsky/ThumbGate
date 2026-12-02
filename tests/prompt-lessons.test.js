@@ -63,3 +63,17 @@ test('selectPromptLessons ignores pruned lessons and one stray shared word', () 
   assert.deepEqual(promptLessons.selectPromptLessons(lessons, 'sign a dotloop form').map((l) => l.id), ['a']);
   assert.deepEqual(promptLessons.selectPromptLessons(lessons, 'review the contract please'), []);
 });
+
+test('with THUMBGATE_LESSON_DOSE the real hook shows the session dose and logs dose and rank', () => {
+  const arms = [1, 3];
+  let sessionId = '';
+  for (let i = 0; i < 50 && !sessionId; i += 1) if (promptLessons.doseFor({ sessionId: `sess_dose_${i}` }, arms) === 1) sessionId = `sess_dose_${i}`;
+  const before = fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').split('\n').filter(Boolean).length;
+  const out = execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'hook-auto-capture'], {
+    cwd: ROOT, input: JSON.stringify({ session_id: sessionId, cwd: ROOT, prompt: 'Please sign a dotloop form for the Pilarte contract' }), encoding: 'utf8',
+    env: { ...process.env, PWD: ROOT, CLAUDE_USER_PROMPT: '', THUMBGATE_USER_PROMPT: '', THUMBGATE_LESSON_DOSE: '1,3' },
+  });
+  assert.equal(out.split('\n').filter((line) => /^\d\. /.test(line)).length, 1, out);
+  const rows = fs.readFileSync(path.join(tmp, promptLessons.INJECTION_LOG), 'utf8').trim().split('\n').slice(before).map((line) => JSON.parse(line));
+  assert.deepEqual(rows.map((row) => [row.dose, row.rank]), [[1, 1]]);
+});

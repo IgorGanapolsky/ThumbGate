@@ -33,7 +33,7 @@ function readInjections(dirs) {
       try {
         const row = JSON.parse(line);
         const at = Date.parse(row.injectedAt || '');
-        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [], heldOut: row.heldOut === true, holdoutArm: row.holdoutArm === 'shown' || row.holdoutArm === 'held' ? row.holdoutArm : '' });
+        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [], heldOut: row.heldOut === true, holdoutArm: row.holdoutArm === 'shown' || row.holdoutArm === 'held' ? row.holdoutArm : '', dose: Number.isInteger(row.dose) && row.dose >= 0 ? row.dose : null, rank: Number.isInteger(row.rank) ? row.rank : null });
       } catch { /* a torn line is skipped */ }
     }
   }
@@ -92,7 +92,93 @@ function computeLessonEffect(injections, downs) {
     repeatMissesPer100: per100(injectedRepeats, injected),
   };
   if (arms.held > 0) result.holdout = lessonWorth(arms);
+  const dose = lessonDose(injections, repeated);
+  if (dose) result.dose = dose;
   return result;
+}
+
+// How many lessons to show (after Hochlehnert et al., "Video models are in-context learners", arXiv 2611.40122):
+// the paper reads error against the number of in-context examples k, fits a power law over k >= 1 and reports the
+// change per doubling of k. It found one example often does most of the work, and U-shaped curves where more
+// examples interfere. Here a unit is the top-ranked lesson of one prompt logged under THUMBGATE_LESSON_DOSE; it is
+// the same lesson whatever the dose, so the arms differ only in how many other lessons sat beside it. The outcome
+// is whether that lesson's mistake came back. Dose 0 is a held-back prompt (only when the holdout also runs).
+// Arms are assigned per session and read as assigned, so a prompt with fewer matching lessons than its dose still
+// counts under its dose. Wilson 95% intervals treat prompts as independent (sessions cluster them: approximate).
+function wilson(k, n) {
+  if (n === 0) return null;
+  const z = 1.96;
+  const p = k / n;
+  const den = 1 + (z * z) / n;
+  const mid = (p + (z * z) / (2 * n)) / den;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / den;
+  return [Math.round(Math.max(0, mid - half) * 1000) / 10, Math.round(Math.min(1, mid + half) * 1000) / 10];
+}
+
+function lessonDose(injections, repeated) {
+  const byDose = new Map();
+  injections.forEach((injection, i) => {
+    if (injection.dose == null || injection.rank !== 1) return;
+    const arm = byDose.get(injection.dose) || { dose: injection.dose, units: 0, repeats: 0 };
+    arm.units += 1;
+    if (repeated.has(i)) arm.repeats += 1;
+    byDose.set(injection.dose, arm);
+  });
+  if (byDose.size === 0) return null;
+  const arms = [...byDose.values()].sort((a, b) => a.dose - b.dose).map((arm) => ({
+    ...arm,
+    per100: Math.round((arm.repeats / arm.units) * 1000) / 10,
+    ci95: wilson(arm.repeats, arm.units),
+    enoughData: arm.units >= MIN_ARM,
+  }));
+  const ready = arms.filter((arm) => arm.enoughData);
+  const out = { arms, minPerArm: MIN_ARM, bestDose: null, fewestAsGood: null, changePerDoublingPct: null, shape: 'insufficient-data' };
+  const shown = ready.filter((arm) => arm.dose >= 1);
+  if (shown.length < 2) return out;
+  const best = shown.reduce((a, b) => (b.per100 < a.per100 ? b : a));
+  out.bestDose = best.dose;
+  // The fewest lessons whose rate sits inside the best arm's interval: as good as we can tell, and less to read.
+  out.fewestAsGood = shown.find((arm) => arm.per100 <= best.ci95[1]).dose;
+  // Paper's summary number: fit log2(rate) = a + b log2(k) over k >= 1 and report (2^b - 1) x 100. Zero rates have
+  // no log, so the fit needs every shown arm above zero.
+  if (shown.every((arm) => arm.repeats > 0)) {
+    const xs = shown.map((arm) => Math.log2(arm.dose));
+    const ys = shown.map((arm) => Math.log2(arm.repeats / arm.units));
+    const mx = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const my = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const sxx = xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+    const beta = sxx === 0 ? 0 : xs.reduce((a, x, j) => a + (x - mx) * (ys[j] - my), 0) / sxx;
+    out.changePerDoublingPct = Math.round((2 ** beta - 1) * 1000) / 10;
+  }
+  const first = shown[0];
+  const last = shown[shown.length - 1];
+  if (best !== first && best !== last && first.per100 > best.ci95[1] && last.per100 > best.ci95[1]) out.shape = 'u-shaped';
+  else if (last.per100 < first.ci95[0]) out.shape = 'more-helps';
+  else if (last.per100 > first.ci95[1]) out.shape = 'more-hurts';
+  else out.shape = 'flat';
+  // A power law cannot bend back up, so its slope says nothing about a U.
+  if (out.shape === 'u-shaped') out.changePerDoublingPct = null;
+  return out;
+}
+
+const DOSE_WORDS = {
+  'u-shaped': 'a middle dose works best; more lessons start to interfere',
+  'more-helps': 'more lessons beside the top one cut repeats',
+  'more-hurts': 'extra lessons make the top lesson work worse',
+  flat: 'no clear difference between doses yet',
+};
+
+function formatLessonDose(dose) {
+  if (!dose) return [];
+  const arm = (a) => `${a.dose === 0 ? 'none (held)' : a.dose} ${a.repeats}/${a.units} (${a.per100} per 100)`;
+  const lines = [`  Lesson dose experiment, top lesson's mistake back: ${dose.arms.map(arm).join(', ')}`];
+  if (dose.shape === 'insufficient-data') {
+    lines.push(`  Lesson dose: not enough data yet (needs ${dose.minPerArm}+ prompts in at least two doses of 1 or more)`);
+    return lines;
+  }
+  const doubling = dose.changePerDoublingPct == null ? '' : `, ${dose.changePerDoublingPct > 0 ? '+' : ''}${dose.changePerDoublingPct}% per doubling`;
+  lines.push(`  Lesson dose: ${DOSE_WORDS[dose.shape]}${doubling}. Best ${dose.bestDose}; fewest as good ${dose.fewestAsGood}`);
+  return lines;
 }
 
 // What a lesson is worth (after Gao & Bi, arXiv 2611.34751: a theory's value is only read against a no-theory
@@ -379,6 +465,7 @@ function formatEffectReport(report) {
       ? `  Lesson worth: ${h.worthPer100} fewer repeats per 100 (95% CI ${h.ci95[0]} to ${h.ci95[1]})`
       : `  Lesson worth: not enough data yet (needs ${MIN_ARM}+ in each arm)`);
   }
+  lines.push(...formatLessonDose(lessons.dose));
   lines.push(...formatLessonLift(report.lift));
   lines.push(`  Blocks: ${blocks.blocks}, later overridden (likely false positives): ${blocks.overridden}${blocks.overriddenPct == null ? '' : ` (${blocks.overriddenPct}%)`}`);
   for (const gate of blocks.gates.filter((g) => g.overridden > 0).slice(0, 5)) {
@@ -390,5 +477,5 @@ function formatEffectReport(report) {
 module.exports = {
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
-  computeLessonLift, formatLessonLift, LIFT_DEFAULTS,
+  computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,
 };
