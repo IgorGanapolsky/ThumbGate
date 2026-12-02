@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.64.2
+
+### Patch Changes
+
+- fbe40d1: A thumbs-down imported from Claude Code history now carries the turn it rated and the shell command it was about, like a live capture, so it can become a check.
+- 50d2d3b: Secret guard: a file named without a directory prefix (`cat id_rsa`, `head key.pem`, `cat config.js` after `cd` into its folder) is scanned like `cat ./id_rsa`. Bare operands were never treated as paths, so known secret filenames and secret-bearing files in the working directory were allowed.
+- c2a5dc1: Status line: "all projects" now reads "all projects on machine", and the effect segment says what it measures ("mistake repeated after 25.8% of 213 lessons shown, 1% of 294 blocks overridden") instead of "effect: 25.8 repeats/100 lessons (213)".
+- f026108: The cached macOS hardware UUID is bound to its own cache file, so a copied ~/.thumbgate never gives two Macs the same local project keys.
+
 ## 1.64.1
 
 ### Patch Changes
