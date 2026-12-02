@@ -347,7 +347,15 @@ function buildStrictDpoPairs(errors, learnings, options = {}) {
         prompt: result.pair.prompt,
         chosen: result.pair.chosen,
         rejected: result.pair.rejected,
-        metadata: { errorId: error.id, sourceFeedbackId: error.sourceFeedbackId, chosenSource: result.pair.chosenSource, rejectedSource: result.pair.rejectedSource, whatWentWrong: result.pair.whatWentWrong },
+        metadata: {
+          errorId: error.id,
+          sourceFeedbackId: error.sourceFeedbackId,
+          chosenSource: result.pair.chosenSource,
+          rejectedSource: result.pair.rejectedSource,
+          whatWentWrong: result.pair.whatWentWrong,
+          // The changed span between the two answers, so a trainer can weight the edit (projected distillation).
+          edit: require('./recovery-pairs').editSpan(result.pair.rejected, result.pair.chosen),
+        },
       });
     } else {
       dropped.push({ id: error.id, kind: 'error', reason: result.reason });
@@ -527,7 +535,16 @@ function runCli() {
   }
 
   const result = exportDpoFromMemories(memories);
-  const jsonl = result.jsonl;
+  let jsonl = result.jsonl;
+  if (args['include-recovery']) {
+    // Pairs the environment judged (failed command, then the agent's own fix). Kept out of `pairs` so the
+    // thumbs pairing counts and the production self-test keep their meaning; appended only on request.
+    const recovery = require('./recovery-pairs');
+    const { rows, skippedByReason } = recovery.toDpoRows(recovery.readPairs(resolveFeedbackDir()));
+    const redacted = rows.map((row) => redactSecretsDeep(row));
+    if (redacted.length) jsonl = (result.pairs.length ? jsonl : '') + toJSONL(redacted);
+    console.error(`Recovery pairs=${redacted.length} skipped=${JSON.stringify(skippedByReason)}`);
+  }
 
   if (args.output) {
     fs.writeFileSync(args.output, jsonl);

@@ -19,6 +19,9 @@ function writeRuntime(dir, version) {
   fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: 'thumbgate', version }));
 }
 
+// The real self-test runs the installed CLI; these fake runtimes have none.
+const PASS = () => ({ ok: true });
+
 const SKEW = { skewed: true, runtimeVersion: '1.39.1', currentVersion: '1.41.0' };
 
 test('scheduleRuntimeAutoUpdate spawns one detached child per 24h with ignored stdio', () => {
@@ -63,25 +66,27 @@ test('refreshRuntime swaps in a verified staged install and keeps the old one on
   const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
   writeRuntime(dir, '1.39.1');
 
-  const bad = au.refreshRuntime(dir, '1.41.0', { install: () => { throw new Error('offline'); } });
+  const bad = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: () => { throw new Error('offline'); } });
   assert.equal(bad.ok, false);
   assert.equal(cu.readRuntimeVersion(dir), '1.39.1');
 
-  const wrong = au.refreshRuntime(dir, '1.41.0', { install: (prefix) => writeRuntime(prefix, '1.40.0') });
+  const wrong = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: (prefix) => writeRuntime(prefix, '1.40.0') });
   assert.deepEqual(wrong, { ok: false, before: '1.39.1', reason: 'verify-failed' });
   assert.equal(cu.readRuntimeVersion(dir), '1.39.1');
 
-  const good = au.refreshRuntime(dir, '1.41.0', { install: (prefix, v) => writeRuntime(prefix, v) });
+  const good = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: (prefix, v) => writeRuntime(prefix, v) });
   assert.deepEqual(good, { ok: true, before: '1.39.1', after: '1.41.0' });
   assert.equal(cu.readRuntimeVersion(dir), '1.41.0');
 
+  // The previous runtime is kept once, for rollback; nothing else is left behind.
   const leftovers = fs.readdirSync(path.dirname(dir)).filter((n) => n !== 'runtime');
-  assert.deepEqual(leftovers, []);
+  assert.deepEqual(leftovers, ['runtime.prev']);
+  assert.equal(cu.readRuntimeVersion(`${dir}.prev`), '1.39.1');
 });
 
 test('refreshRuntime creates the runtime for pinned installs that never had one', () => {
   const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
-  const result = au.refreshRuntime(dir, '1.41.0', { install: (prefix, v) => writeRuntime(prefix, v) });
+  const result = au.refreshRuntime(dir, '1.41.0', { selfTest: PASS, install: (prefix, v) => writeRuntime(prefix, v) });
   assert.deepEqual(result, { ok: true, before: null, after: '1.41.0' });
 });
 
@@ -92,7 +97,7 @@ test('the skew notice says the hooks are updating when a background update start
   assert.ok(notice.includes(cu.UPDATE_COMMAND));
 });
 
-test('scheduleLatestCheck runs only from the hook runtime, once per 24h, detached', () => {
+test('scheduleLatestCheck runs from the hook runtime, once per 4h, detached', () => {
   const home = tmpHome();
   const dir = path.join(home, '.thumbgate', 'runtime');
   const self = path.join(dir, 'node_modules', 'thumbgate', 'scripts', 'runtime-auto-update.js');
@@ -100,6 +105,7 @@ test('scheduleLatestCheck runs only from the hook runtime, once per 24h, detache
   const spawnFn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { on() {}, unref() {} }; };
   const t0 = Date.parse('2026-11-25T12:00:00Z');
 
+  // A copy outside the runtime only checks when a runtime exists to update.
   assert.deepEqual(au.scheduleLatestCheck({ env: {}, now: t0, dir, spawnFn, self: path.join(home, 'src', 'scripts', 'x.js') }),
     { started: false, reason: 'not-runtime' });
   assert.deepEqual(au.scheduleLatestCheck({ env: {}, now: t0, dir, spawnFn, self, nodePath: 'node' }), { started: true });
@@ -108,7 +114,7 @@ test('scheduleLatestCheck runs only from the hook runtime, once per 24h, detache
   assert.equal(calls[0].opts.detached, true);
   assert.equal(calls[0].opts.stdio, 'ignore');
   assert.equal(au.scheduleLatestCheck({ env: {}, now: t0 + 3600_000, dir, spawnFn, self }).reason, 'recently-checked');
-  assert.equal(au.scheduleLatestCheck({ env: {}, now: t0 + 25 * 3600_000, dir, spawnFn, self }).started, true);
+  assert.equal(au.scheduleLatestCheck({ env: {}, now: t0 + 5 * 3600_000, dir, spawnFn, self }).started, true);
   assert.equal(au.scheduleLatestCheck({ env: { THUMBGATE_NO_AUTO_UPDATE: '1' }, now: t0 + 60 * 3600_000, dir, spawnFn, self }).reason, 'opted-out');
   assert.equal(au.scheduleLatestCheck({ env: { CI: 'true' }, now: t0 + 60 * 3600_000, dir, spawnFn, self }).reason, 'ci');
   assert.equal(calls.length, 2);
@@ -119,10 +125,10 @@ test('checkLatest refreshes only when npm latest is newer than the runtime', asy
   writeRuntime(dir, '1.42.0');
   const refreshed = [];
   const refresh = async (argv) => { refreshed.push(argv); };
-  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.42.0', refresh }), { updated: false, reason: 'current' });
-  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => 'not a version', refresh }), { updated: false, reason: 'bad-version' });
-  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => { throw new Error('offline'); }, refresh }), { updated: false, reason: 'lookup-failed' });
-  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh }), { updated: true, from: '1.42.0', to: '1.43.0' });
+  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.42.0', refresh, minAgeMs: 0 }), { updated: false, reason: 'current' });
+  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => 'not a version', refresh, minAgeMs: 0 }), { updated: false, reason: 'bad-version' });
+  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => { throw new Error('offline'); }, refresh, minAgeMs: 0 }), { updated: false, reason: 'lookup-failed' });
+  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, minAgeMs: 0 }), { updated: true, from: '1.42.0', to: '1.43.0' });
   assert.deepEqual(refreshed, [[dir, '1.43.0', 'hook']]);
   const state = JSON.parse(fs.readFileSync(path.join(path.dirname(dir), au.RUNTIME_AUTO_UPDATE_STATE_FILE), 'utf8'));
   assert.equal(state.to, '1.43.0');
@@ -136,13 +142,13 @@ test('checkLatest waits for a refresh the MCP path already started, and takes ov
   fs.writeFileSync(file, JSON.stringify({ startedAt: t0, from: '1.42.0', to: '1.44.0' }));
   const refreshed = [];
   const refresh = async (argv) => { refreshed.push(argv); };
-  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 60_000 }), { updated: false, reason: 'refresh-in-progress' });
+  assert.deepEqual(await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 60_000, minAgeMs: 0 }), { updated: false, reason: 'refresh-in-progress' });
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).to, '1.44.0');
   assert.equal(refreshed.length, 0);
   fs.writeFileSync(file, JSON.stringify({ startedAt: t0, finishedAt: t0 + 30_000, ok: false }));
-  assert.equal((await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 60_000 })).updated, true);
+  assert.equal((await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 60_000, minAgeMs: 0 })).updated, true);
   fs.writeFileSync(file, JSON.stringify({ startedAt: t0 }));
-  assert.equal((await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 11 * 60_000 })).updated, true);
+  assert.equal((await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now: t0 + 11 * 60_000, minAgeMs: 0 })).updated, true);
   assert.equal(refreshed.length, 2);
 });
 
@@ -150,7 +156,7 @@ test('refreshRuntime never swaps in an older runtime than the one now live', () 
   const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
   writeRuntime(dir, '1.44.0');
   const install = (prefix, version) => writeRuntime(prefix, version);
-  const result = au.refreshRuntime(dir, '1.43.0', { install });
+  const result = au.refreshRuntime(dir, '1.43.0', { install, selfTest: PASS });
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'not-older');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'node_modules', 'thumbgate', 'package.json'), 'utf8')).version, '1.44.0');
@@ -173,4 +179,32 @@ test('runtime refresh installs locally even when npm_config_global is inherited'
   fs.rmSync(prefix, { recursive: true, force: true });
   assert.equal(args[args.indexOf('--prefix') + 1], '/tmp/x');
   assert.equal(args.at(-1), 'thumbgate@1.54.0');
+});
+
+test('checkLatest remembers npm latest for the status line, even when the runtime is current', async () => {
+  const home = tmpHome();
+  const dir = path.join(home, '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.70.0');
+  await au.checkLatest(dir, { latestVersion: () => '1.70.0', refresh: async () => {}, now: 1000 });
+  const state = au.readState(path.join(path.dirname(dir), au.RUNTIME_AUTO_UPDATE_STATE_FILE));
+  assert.equal(state.latestVersion, '1.70.0');
+  assert.equal(state.latestSeenAt, 1000);
+});
+
+test('status line says "→ x.y.z available" only when npm has a newer release than this install', () => {
+  const home = tmpHome();
+  const env = { HOME: home, USERPROFILE: home };
+  const file = au.stateFile(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const { getStatuslineMeta } = require('../scripts/statusline-meta');
+  const pkgVersion = require('../package.json').version;
+  const [maj, min] = pkgVersion.split('.').map(Number);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: `${maj}.${min + 1}.0` }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, `${maj}.${min + 1}.0`);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: pkgVersion }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, '');
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: 'not-a-version' }));
+  assert.equal(getStatuslineMeta({ env, homeDir: home }).latest, '');
+  const sh = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'statusline.sh'), 'utf8');
+  assert.match(sh, /TG_VERSION_LABEL="v\$\{TG_VERSION\} → \$\{TG_LATEST\} available"/);
 });

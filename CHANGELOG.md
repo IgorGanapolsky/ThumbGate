@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.73.0
+
+### Minor Changes
+
+- cfeecf3: Opt-in lesson dose experiment (`THUMBGATE_LESSON_DOSE=on`, or a list such as `1,3`). Each session is shown 1, 2 or 3 prompt lessons, picked by a hash so the session keeps its dose. The top lesson is the same at every dose, so `thumbgate effect` can say whether showing more lessons beside it cuts repeats, makes no difference, or starts to interfere, with the best dose, the fewest lessons that do as well, and the change per doubling. Off by default. Borrowed from arXiv 2611.40122 ("Video models are in-context learners").
+- 4612bef: `thumbgate prove-blocks` re-checks every recorded block with a small checker that does not share the gate engine's code (the LCF / Isabelle kernel idea from Amazon Science's "Mathematical proof powered by AI, and no hallucinations"). A block counts as proven only when its rule's pattern, recompiled, matches the recorded command at a stated span. The report gives a proof rate, lists blocks that can no longer be re-derived (rule changed, command cut in the log), and flags proven blocks whose match runs across two separate commands as likely false blocks. Report only.
+- 6d06881: ThumbGate now learns from the agent's own fixes, not only from thumbs. When a Bash command fails and a revised command works in the same session (`npm install` fails, `npm install --legacy-peer-deps` works), the pair is recorded locally with the person's prompt and the error. `thumbgate recovery` lists them and the fixes that recur across sessions as lesson candidates, and `thumbgate export-dpo --include-recovery` adds them to the DPO file. Every DPO pair now carries `metadata.edit` (the changed span and how big the change is). Recording never blocks and can be turned off with `THUMBGATE_RECOVERY_PAIRS=off`.
+- 09693b8: Silent self-update: ThumbGate now keeps itself current with no prompts. Hooks check npm every 4 hours (was 24) in the background, install a release only after it has been `latest` for an hour, only with npm provenance and never when deprecated, self-test the new build before and after the swap, and roll back automatically if it fails. Deprecating a release on npm rolls every machine back. Older global, npx and plugin copies hand off to the self-updating runtime, so every install path runs the same newest build. After an update the next session shows one line: "ThumbGate updated to vX (was vY)." Installs retry without install scripts under npm 12's allow-scripts policy. `check-update` no longer reports a GitHub tag that npm doesn't serve yet. Off: `THUMBGATE_NO_AUTO_UPDATE=1` or `{"autoUpdate": false}` in `~/.thumbgate/config.json`.
+
+### Patch Changes
+
+- c163aaf: Status line shows "vX → Y available" when npm has a newer release (read from the background update check's cache, no network call). The homepage shows the latest npm release live, and the footer no longer labels the site build's version as npm's.
+- 6d06881: Shipped gate fixes found by a long-context rule audit and checked by hand: `db-drop-table-production` no longer exempts `DROP TABLE latest_orders` ("test" inside "latest") and matches lowercase SQL; `deploy-force-push-main` and `force-push` catch `-f`/`--force` anywhere in the push; `protected-branch-push` blocks `--all` and `--mirror`; `package-lock-reset` catches `git checkout -- package-lock.json`; `local-only-git-writes` sees through `git -C <dir>`; `git-clean-force` catches `git clean -d -f`; `mcp-sql-execute-warn` matches uppercase DDL and no longer fires on "dropdown".
+
+## 1.72.0
+
+### Minor Changes
+
+- 9e69388: Secret check: an AWS ARN no longer reads as a secret, and a call blocked only by the "likely secret assignment" heuristic can be let through once by the person. ThumbGate shows the person (never the agent) a one-time code; typing `approve S-xxxxxxxx` in chat lets that exact call run once within 10 minutes. Known-format tokens, Sonar findings and content from files or staged changes still always block. Every grant, miss and use is audited. Codes appear only in Claude Code run by a person and in Cursor's `beforeShellExecution` hook; other hosts keep the plain block. Off switch: `THUMBGATE_SECRET_APPROVE_ONCE=0`.
+
 ## 1.71.0
 
 ### Minor Changes

@@ -105,7 +105,13 @@ async function getLatestReleaseInfo(force = false) {
     // Ignore GitHub API errors (e.g. offline, rate-limited)
   }
 
-  const latestVersion = npmVersion || githubVersion;
+  // Only npm decides what is installable: a GitHub tag can exist for minutes before npm serves it
+  // (or forever, if the publish failed), so the tag never counts as an available update.
+  const latestVersion = npmVersion;
+  if (githubVersion && githubVersion !== npmVersion) {
+    changelog = null;
+    htmlUrl = null;
+  }
   const data = {
     latestVersion,
     changelog,

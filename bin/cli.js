@@ -13,6 +13,13 @@ try {
   }
 } catch (_) { /* best-effort speed-up only */ }
 
+// A global, npx-cached or plugin copy older than the self-updating hook runtime hands the command
+// to the runtime, so every install path runs the newest verified build (scripts/runtime-delegate.js).
+try {
+  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer();
+  if (handedOff !== null) process.exit(handedOff);
+} catch (_) { /* run this copy */ }
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -3747,6 +3754,11 @@ function observeToolResult() {
   try {
     const payload = readStdinText();
     const input = payload ? JSON.parse(payload) : {};
+    // Failed command, then a revised command that works: a preference pair with no thumbs needed. Never blocks.
+    try {
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
+    } catch (_) { /* recording is best-effort */ }
     const gatesEngine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     gatesEngine.observeTeamsSendResult(input);
     const result = gatesEngine.observeSwarmClaimResult(input);
@@ -3879,6 +3891,7 @@ function hookAutoCapture() {
         sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
         cwd: promptEnvelope.projectDir || CWD,
       });
+      // run() applies the session's context budget itself, before it logs which lessons were shown.
       if (reminder) process.stdout.write(`${reminder}\n`);
     } catch { /* a lesson lookup never blocks a prompt */ }
     return;
@@ -4036,7 +4049,10 @@ function sessionStart() {
     let stdinText = '';
     if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
-    const lines = carryover.carryoverReminder({ hookInput: carryover.readHookInput(stdinText), cwd: CWD });
+    const hookInput = carryover.readHookInput(stdinText);
+    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
+    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
 
@@ -4095,10 +4111,18 @@ function sessionStart() {
     }
   } catch (_) { /* non-critical */ }
 
+  // After a silent background update, the person sees exactly one short line, once.
+  let updateNotice = null;
+  try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'runtime-auto-update')).consumeUpdateNotice(); } catch (_) { /* best-effort */ }
+  if (updateNotice && reminderLines.length === 0) {
+    try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
+  }
+
   if (reminderLines.length > 0) {
     const additionalContext = ['<system-reminder>', ...reminderLines, '</system-reminder>'].join('\n');
     try {
       process.stdout.write(JSON.stringify({
+        ...(updateNotice ? { systemMessage: updateNotice } : {}),
         hookSpecificOutput: {
           hookEventName: 'SessionStart',
           additionalContext,
@@ -4693,7 +4717,8 @@ const SUBCOMMAND_HELP = {
   mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
   dashboard:     'Usage: npx thumbgate dashboard [--window=today|7d|30d] [--open]\n\nPrint the operational dashboard summary or open the browser HTTP dashboard (use --open). Defaults to PORT=3456.',
   'start-api':   'Usage: npx thumbgate start-api\n\nStart the local ThumbGate HTTP API/dashboard. Defaults to PORT=8787; use PORT=3456 for statusline localhost links.',
-  'export-dpo':  'Usage: npx thumbgate export-dpo [--format=jsonl|csv]\n\nExport feedback as DPO training pairs (Pro feature).',
+  'export-dpo':  'Usage: npx thumbgate export-dpo [--format=jsonl|csv] [--include-recovery]\n\nExport feedback as DPO training pairs (Pro feature). --include-recovery appends pairs from failed commands the agent fixed itself (see thumbgate recovery).',
+  'recovery':    'Usage: npx thumbgate recovery [--json|--dpo]\n\nPreference pairs from the agent\'s own fixes: a Bash command that failed, then a revised command that worked in the same session. Recorded automatically and kept local; THUMBGATE_RECOVERY_PAIRS=off turns recording off. Fixes seen in 2+ sessions are listed as lesson candidates.',
   status:        'Usage: npx thumbgate status\n\nShow ThumbGate system health and active configuration.',
   watch:         'Usage: npx thumbgate watch\n\nWatch for feedback changes and auto-regenerate prevention rules.',
   compact:       'Usage: npx thumbgate compact\n\nCompact the lesson database and reclaim disk space.',
@@ -4711,6 +4736,7 @@ const SUBCOMMAND_HELP = {
   'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
+  'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
@@ -5101,6 +5127,10 @@ switch (COMMAND) {
   case 'observe-tool-result':
     observeToolResult();
     break;
+  case 'recovery':
+  case 'recovery-pairs':
+    require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).runCli(process.argv.slice(3));
+    break;
   case 'tool-result-scan': {
     // PostToolUse, report-only: flags instruction-like text in fetched pages and MCP results. Never blocks.
     let out = {};
@@ -5209,6 +5239,11 @@ switch (COMMAND) {
     }
     break;
   }
+  case 'prove-blocks':
+  case 'block-proofs':
+    // Re-derive every recorded block from its rule with a small checker separate from the gate engine. Report only.
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'block-proofs')).main(process.argv.slice(3));
+    break;
   case 'lesson-goldfish':
   case 'goldfish': {
     const goldfishArgs = parseArgs(process.argv.slice(3));
