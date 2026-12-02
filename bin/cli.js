@@ -5171,6 +5171,14 @@ switch (COMMAND) {
     }));
     break;
   }
+  case 'lesson-goldfish':
+  case 'goldfish': {
+    const goldfishArgs = parseArgs(process.argv.slice(3));
+    console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).run({
+      cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
+    }));
+    break;
+  }
   case 'sessions':
   case 'session-search': {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'session-search')).run({ argv: process.argv.slice(3), cwd: CWD }));

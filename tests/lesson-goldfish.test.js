@@ -1,0 +1,109 @@
+'use strict';
+
+// Goldfish check (scripts/lesson-goldfish.js): can a fresh session with no chat history use each lesson?
+// Cases come from real lesson shapes seen in a production memory-log (rewritten, no real content).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const { checkLesson, auditLessons, lessonText, format } = require('../scripts/lesson-goldfish');
+
+const reasons = (lesson) => checkLesson(lesson).problems.map((p) => `${p.check}: ${p.reason}`);
+
+test('a well-written thumbs-down passes and counts as concrete', () => {
+  const lesson = {
+    id: 'good',
+    title: 'MISTAKE: Deploy check read the old Railway host instead of the live domain',
+    content: 'What went wrong: Deploy check read the old Railway host instead of the live domain.\nHow to avoid: Verify on https://example.com/health first.',
+    whatWentWrong: 'Deploy check read the old Railway host instead of the live domain.',
+    whatToChange: 'Verify deploys on https://example.com/health (buildSha) before saying live.',
+    category: 'error',
+  };
+  assert.deepEqual(reasons(lesson), []);
+  assert.equal(checkLesson(lesson).concrete, true);
+  assert.equal(checkLesson(lesson).signal, 'down');
+});
+
+test('comprehension: too thin, points at the chat, or no known cause', () => {
+  assert.match(reasons({ title: 'SUCCESS: Good schedule', content: 'What worked: Good schedule', category: 'learning' })[0], /too thin.*2 words/);
+  assert.ok(reasons({ signal: 'negative', content: 'thumbs down was for the vertical lines in your message. never do that again.' })
+    .some((r) => /points at the chat/.test(r)));
+  assert.ok(reasons({ signal: 'negative', content: 'Overclaims in the previous reply about pages read.', whatToChange: 'Say which agent read each page before claiming it.' })
+    .some((r) => /"the previous reply"/.test(r)));
+  assert.ok(reasons({ signal: 'negative', whatWentWrong: 'Igor did not say what was wrong with the long report.', whatToChange: 'Ask one short question about what was wrong.' })
+    .some((r) => /nobody said what was wrong/.test(r)));
+});
+
+test('"again" or "before" alone does not count as pointing at the chat', () => {
+  assert.deepEqual(reasons({
+    signal: 'negative',
+    whatWentWrong: 'A third follow-up email to the same vendor was about to go out.',
+    whatToChange: 'Do not email that vendor again unless the owner names them; check the sent log before any send.',
+  }), []);
+});
+
+test('readiness: a mistake with no fix, or a fix that repeats the mistake', () => {
+  assert.ok(reasons({ category: 'error', title: 'MISTAKE: Scheduled the visit an hour after the technician shift ends', content: 'What went wrong: Scheduled the visit an hour after the technician shift ends' })
+    .some((r) => /readiness: says what went wrong but not what to do/.test(r)));
+  const copy = 'Asked the owner three times to click the same sign-in button while rechecking a stale page.';
+  assert.ok(reasons({ category: 'error', whatWentWrong: copy, whatToChange: copy })
+    .some((r) => /readiness: the "what to change" just repeats the mistake/.test(r)));
+  // Same thing written only inside content, as older captures did (the fix is a truncated copy of the mistake).
+  assert.ok(reasons({ category: 'error', content: `What went wrong: ${copy}\nHow to avoid: ${copy.slice(0, 60)}` })
+    .some((r) => /repeats the mistake/.test(r)));
+  // Thumbs-ups have no readiness check: what worked is the lesson.
+  assert.deepEqual(reasons({ signal: 'positive', whatWorked: 'Rebased onto the commit before the leak and proved the tree was unchanged.' }), []);
+});
+
+test('lessonText strips labels and does not double-count a title the body repeats', () => {
+  const text = lessonText({ title: 'MISTAKE: Pushed without tests', content: 'What went wrong: Pushed without tests\nHow to avoid: Run npm test first.' });
+  assert.equal(text.includes('MISTAKE'), false);
+  assert.equal(text.includes('What went wrong'), false);
+  assert.equal(text.split('Pushed without tests').length - 1, 1);
+});
+
+test('audit counts and the report skip demoted and pruned lessons', () => {
+  const report = auditLessons([
+    { id: 'ok', signal: 'negative', whatWentWrong: 'Ran the migration on the shared database without a dry run.', whatToChange: 'Run `npm run migrate -- --dry-run` first.' },
+    { id: 'thin', signal: 'positive', content: 'great job' },
+    { id: 'old', signal: 'positive', content: 'great job', demoted: true },
+    { id: 'gone', signal: 'positive', content: 'nice', pruned: true },
+  ]);
+  assert.equal(report.checked, 2);
+  assert.equal(report.pass, 1);
+  assert.equal(report.comprehension, 1);
+  assert.equal(report.concrete, 1);
+  assert.deepEqual(report.flagged.map((f) => f.id), ['thin']);
+  const text = format(report);
+  assert.match(text, /Goldfish check: 2 lessons/);
+  assert.match(text, /Report only: nothing was changed/);
+});
+
+test('thumbgate lesson-goldfish reads this project\'s lessons and never edits them', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-fb-'));
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const file = path.join(feedbackDir, 'memory-log.jsonl');
+  const rows = [
+    { id: 'm1', signal: 'negative', whatWentWrong: 'Pushed to main with failing tests.', whatToChange: 'Run npm test before git push.', projectKey },
+    { id: 'm2', signal: 'negative', content: 'thumbs down was for your last message', projectKey },
+    { id: 'other', signal: 'negative', content: 'thumbs down was for your last message', projectKey: 'some-other-project' },
+  ];
+  const before = `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  fs.writeFileSync(file, before);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const res = spawnSync(process.execPath, [cli, 'lesson-goldfish', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout.slice(res.stdout.indexOf('{')));
+  assert.equal(report.checked, 2);
+  assert.deepEqual(report.flagged.map((f) => f.id), ['m2']);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  const plain = spawnSync(process.execPath, [cli, 'goldfish'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.match(plain.stdout, /points at the chat/);
+});
