@@ -1656,7 +1656,7 @@
     "stripe": "^23.0.0"
   },
   "overrides": {
-    "adm-zip": "0.6.0",
+    "adm-zip": "0.6.1",
     "@google/genai": {
       "protobufjs": "7.6.5"
     },
