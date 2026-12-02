@@ -1,6 +1,6 @@
 # Severity-aware blocking: critical mistakes block at the first thumbs-down
 
-Status: revised after review round 1. Requested by Igor on 2 Dec 2026 ("get to 100/100 and A+" on the SaferAI self-assessment). The coordinator relayed the go-ahead the same day: "go ahead with the real block for the most serious mistakes, through design review". Follow-up to docs/designs/2026-12-02-risk-tolerance-register.md and ThumbGate#5609.
+Status: rev 3, after adversarial rounds 1 and 2 and readiness round 1. Requested by Igor on 2 Dec 2026 ("get to 100/100 and A+" on the SaferAI self-assessment). The coordinator relayed the go-ahead the same day: "go ahead with the real block for the most serious mistakes, through design review". Follow-up to docs/designs/2026-12-02-risk-tolerance-register.md and ThumbGate#5609.
 
 ## Problem
 
@@ -32,126 +32,170 @@ So a force push the person thumbed down once keeps running, with a warning, unti
 
 The check's pattern (`draftPattern`) matches the key's words at the start of a command, so it blocks exactly the key's family. Note row 2: the flag that made the command dangerous is not in its key. Note row 3: lesson-to-check keys a `cd`-prefixed command on the `cd` step.
 
+## Goals and non-goals
+
+Goals:
+
+- A recorded **critical** command (force push, `rm -rf`, `git reset --hard`, `npm publish`, secret reads, SQL drops, money moves) blocks at the first thumbs-down. That is the declared critical tolerance of 1.
+- The block covers exactly the family that was judged.
+- The block cannot be earned by unrelated evidence.
+- The owner can always turn it off with a recorded reason.
+
+Non-goals:
+
+- **High** classes stay on today's repeat rule (3), plus the session-start notice. Most high commands are the routine form of the program (`git push origin main`, `npx wrangler deploy`), and a thumbs-down on a push usually judges what was pushed (adversarial round 2, Major 2).
+- No fix to lesson-to-check's `cd` keying.
+- No tag-class blocking.
+- No new PreToolUse path, and no gates-engine change.
+
 ## Plan
 
-Make the repeat rule severity-aware, judged on the same text the block will cover.
-
-1. **Severity of the family, not of the instance.** The severity is `commandSeverity(check.key)`: the key text matched against the critical and high command patterns that `loadTolerance` compiles from `commandPatterns`. The key is exactly what the drafted pattern blocks, so:
-   - `git push --force origin` is critical;
-   - `git push origin main` is high, even when the thumbed-down command ended in `--force`;
+1. **Severity of the family, not of the instance.** Severity is `commandSeverity(check.key)`: the key text matched against the critical patterns that `loadTolerance` compiles from `commandPatterns`. The key is exactly what the drafted pattern blocks.
+   - `git push --force origin` is critical.
+   - `git push origin main` is not critical, even when the thumbed-down command ended in `--force`.
    - `cd /repo` is moderate.
 
-   One thumbs-down can therefore never block the harmless form of a command (review B2) or every command run in a folder (review B1).
-2. **Threshold.** `blockThreshold = min(REPEAT_BLOCK_MIN, tolerance[severity])`, with a floor of 1. If the tolerance is missing or not a number, it is `REPEAT_BLOCK_MIN`. In practice: critical 1, high 2, moderate 3, which is today's rule.
-3. **Who may earn a severity block.** A lower threshold applies only when all of these hold. Otherwise the threshold is 3 and the check stays a normal repeat-rule check.
-   1. **The thumbs-down recorded the command itself:** `toolInput.command`, `tool_input.command`, `command` or `failedCommand`. Not the `lastAction` fallback, which may be an unrelated earlier call, and not a command Clairic extracted from prose (review M2).
-   2. **The key has at least 3 words.** A bare `git push` or `npm publish` key would block every use of the program (review M5).
-   3. **No sibling has evidence against the pattern** (review M1). A sibling is a check in the same store with the same pattern. Disqualifying evidence is any of:
-      - a sibling with `demotedAt`;
-      - a sibling whose stored backtest is `measuredNoisy`;
-      - a row for this pattern in `lesson-check-false-positives.jsonl`.
-   4. **Counted thumbs-downs are recent.** Only thumbs-downs inside the policy's `windowDays` (30) count toward a severity threshold, as in the register (review M5). Older ones still count toward the repeat rule's 3, as today.
-   5. **The rule is on, and there is no active acceptance for `command:<key>`.**
-4. **Way out, and it works on existing blocks** (review M3).
-   - **Acceptance.** An owned, unexpired acceptance turns a key off. It goes in `config/risk-tolerance.json` (repo) or `~/.thumbgate/risk-tolerance.json` (user):
+   One thumbs-down can never block the harmless form of a command (round 1, B2) or every command in a folder (round 1, B1). Only `critical` takes the fast path. Every other severity keeps `REPEAT_BLOCK_MIN` (3).
+2. **Threshold.** `min(REPEAT_BLOCK_MIN, tolerance.critical)`, with a floor of 1, and `REPEAT_BLOCK_MIN` if the value is missing or not a number. With the shipped config, that is 1.
+3. **Qualifying thumbs-downs.** Only these count toward the critical threshold, both for the current thumbs-down and for the count (readiness M-3, round 2 Major 1):
+   1. **The command comes from a direct field.** `directCommand(down)` is `toolInput.command`, `tool_input.command` or `command`. `failedCommand` also counts, unless the thumbs-down's text (`context`, `whatWentWrong` or `promptText`) is a claim complaint (`claim-gate-rules.isClaimComplaint`). The sync already drops `failedCommand` for claim complaints (claude-feedback-sync.js:314). Not the `lastAction` fallback, and not a command Clairic extracted (readiness B-1, round 1 M2).
+   2. **The direct command's own key equals this check's key.** `commandKey(directCommand(d)) === key`.
+   3. **It is recent.** `at` falls inside the policy's `windowDays` (30).
+   4. **The key has at least 3 words** and is not a `tool:` key.
+4. **No sibling evidence against the pattern** (round 1 M1). A sibling is another check in the *same store* with the same pattern; other stores are not consulted, which is intended. Sibling evidence is any of:
+   - a sibling with `demotedAt`;
+   - a sibling whose stored backtest is `measuredNoisy`;
+   - a `lesson-check-false-positives.jsonl` row for this pattern from the last 90 days.
+
+   The false-positive log is loaded once per store per run.
+5. **Severity blocks are not demoted by overrides** (round 2 Major 3). `thumbgate unblock` still lets one call through for its TTL, and every override is audited. But the agent being blocked can unblock lesson gates, so one override must not end the block. These still apply:
+   - A **measured noisy backtest** demotes the block, exactly as for repeat blocks. That evidence comes from the person's own let-through calls.
+   - **`coveredBy`** still applies: one block per pattern per store.
+6. **Ways out, owned by the person.** Both work on blocks that already exist.
+   - **Acceptance.** An unexpired acceptance for `command:<key>` goes in `config/risk-tolerance.json` (repo) or `~/.thumbgate/risk-tolerance.json` (user). The match is exact per key, and at most 90 days ahead.
      ```json
      "accepted": [{ "class": "command:git push --force origin", "reason": "release script force-pushes gh-pages", "owner": "IgorGanapolsky", "expires": "2027-01-31" }]
      ```
-     The match is exact, per 4-word key, as in the register. More than 90 days ahead is ignored with a warning in `summary.warnings`.
-   - **Switch.** `THUMBGATE_SEVERITY_BLOCK=0` turns the rule off on one machine.
-   - **Release.** On every run, an enabled check with `promotedBy: 'severity'` whose count no longer reaches its current threshold goes back to warn. The reason is "severity block released: …". It is not demoted: no `demotedAt`, no sibling demotion and no false-positive row, because nothing showed it wrong.
-5. **Same safety as the repeat rule.** (An *override* is an audit row where the person let a blocked call through with `thumbgate unblock`, or re-ran it and it was allowed; a *fire* is an audit row where the check blocked. `overridesSince` counts both since `enabledAt`.) A severity-earned block is `promotedBy: 'severity'`. The re-backtest and demotion branch that runs for `'repeat'` also runs for `'severity'`. The false-positive log row carries `promotedBy: 'severity'`. One block per pattern per store (`coveredBy`) and `thumbgate unblock` apply unchanged.
-6. **Messages say why.**
-   - The check message: "ThumbGate: `git push --force origin …` is a critical mistake (config/risk-tolerance.json) and the person thumbed it down once, so it is blocked now. Do it another way, or ask them first." The count is the real one ("twice" for high).
-   - The capture note (`feedback-loop.js` `repeatEnforcementFor`) uses `blockThreshold` for the key instead of the fixed 3, so it no longer says "at 3 it becomes a block" for a high key.
-7. **The register.** Register behaviour does not change; only two helpers are factored out of it for reuse. Once the check is enabled, the thumbs-down is covered, and the class moves from over tolerance to controlled.
+   - **Switch.** `THUMBGATE_SEVERITY_BLOCK=0` on one machine.
 
-### Cadence and rollout
+   Both remove only the severity fast path. A key with 3 or more thumbs-downs still blocks under the repeat rule, as it does today (readiness M-2).
+7. **Release.** A run with `release: true` (the default) releases an enabled check with `promotedBy: 'severity'` whose key has fewer than `REPEAT_BLOCK_MIN` thumbs-downs and no longer qualifies (acceptance, switch, window or sibling evidence). On release:
+   - `status` becomes `'warn'`;
+   - `releasedAt` is set, and `promotedBy` is deleted;
+   - `reason` is `severity block released: <cause>`;
+   - `message` becomes `ThumbGate lesson: the person thumbed down \`<key> …\` (severity block released: <cause>).`;
+   - `summary.released` and `summary.changes` record it.
 
-- **When it runs.** `lesson-to-check` runs in two places:
-  - the **capture fast path**: right after each thumbs-down, `feedback-loop.js` runs it with `calls: []` and `audit: []`, so there is no backtest and only count rules can enable;
-  - the **daily self-improve cycle**, started detached by `session-start`, which runs the full backtest and override check.
-- **How long an unbacked block can stand.** At most until the next daily cycle, or until a `thumbgate unblock` override is counted on that run.
-- **Rollout.** Existing thumbs-downs count. On the first run after upgrade, a recorded critical command with a 3+ word key, thumbed down once in the last 30 days, becomes a block.
+   It is not demoted: no `demotedAt`, no sibling change and no false-positive row. The capture fast path passes `release: false`. It loads one store, so its counts can be lower than the daily cycle's, and it must not undo a block the daily cycle made (readiness M-1).
+8. **Stored fields.** Every check a run evaluates gets `severity` (`'critical'` or `'moderate'`) and `threshold` (the count that would block it). When enabled by this rule, it also gets `promotedBy: 'severity'`, `enabledAt`, and the message:
+
+   > ThumbGate: \`<key> …\` is a critical mistake (config/risk-tolerance.json) and the person thumbed it down <once|twice|N times> in the last <windowDays> days, so it is blocked now. Do it another way, or ask them first.
+
+   The count is the qualifying recent count.
+9. **Capture note** (`feedback-loop.js` `repeatEnforcementFor`). It reads `threshold` and `promotedBy` from the stored checks for the key instead of recomputing them (readiness M-4):
+   - advice: "has N of T thumbs-downs; at T it becomes a block", with T the smallest stored `threshold` greater than N, else 3;
+   - live: adds "and it is a critical mistake" when `promotedBy === 'severity'`.
+10. **The register.** Register behaviour does not change; `commandSeverity` and `activeAcceptance` are factored out of it. Once the check is enabled, the thumbs-down is covered, and a critical command class goes from over tolerance to controlled.
+
+### Cadence, lifetime and rollout
+
+- **When it runs.**
+  - Capture fast path: right after a thumbs-down, with `calls: []`, `audit: []`, `release: false`. Count rules can enable; nothing is released or backtested.
+  - Daily self-improve cycle, started detached by `session-start`: the full backtest, plus release.
+- **Lifetime.** A severity block lasts until `windowDays` (30) after the latest qualifying thumbs-down. Then the daily cycle releases it, unless the repeat rule or a clean backtest holds it. This matches the register, where the class drops out of the window too. A block with no backtest evidence is not demoted by the daily cycle. It ends by window, acceptance, switch, or a measured noisy backtest.
+- **Rollout.** Existing thumbs-downs count. On the first run after upgrade, every recorded critical command with a 3+ word key, thumbed down in the last 30 days with a qualifying field, becomes a block. The PR states how many that is on the maintainer's own stores, measured with a dry run (`apply: false`).
 
 ## Alternatives
 
 - **A PreToolUse block that reads the register's over-tolerance list.** Rejected:
-  - it is a second blocking path with its own false-block risk;
+  - it is a second blocking path;
   - it is gate logic;
-  - the register reads every store, which is too slow for each tool call.
-- **Severity from the full head command.** Rejected: it judges a different string from the one the block covers (review B1, B2).
-- **Fix lesson-to-check's `cd` keying in the same change.** Rejected for scope: it changes every existing check's id and key. Until then, `cd`-prefixed critical commands stay on the repeat rule.
-- **Block critical tag classes.** Rejected: a prose mistake has no command to match.
-- **`REPEAT_BLOCK_MIN = 1` for everything.** Rejected: it blocks moderate mistakes on one thumbs-down, against Igor's few-false-positives rule.
+  - it is too slow for each tool call.
+- **Severity from the full head command.** Rejected: it judges a different string from the one the block covers (round 1 B1, B2).
+- **Include high at threshold 2.** Rejected for now (round 2 Major 2): it would block routine pushes and deploys after two thumbs-downs, with no backtest.
+- **Let overrides demote severity blocks.** Rejected: the blocked agent can produce the override (round 2 Major 3).
+- **Fix `cd` keying in this change.** Rejected for scope: it changes existing check ids.
+- **Block critical tag classes.** Rejected: there is no command to match.
 
 ## Files
 
 - scripts/lesson-to-check.js
 - scripts/risk-register.js
 - scripts/feedback-loop.js
-- tests/lesson-to-check.test.js
+- tests/severity-aware-blocking.test.js
+- package.json
 - config/risk-tolerance.json
 - docs/RISK_MANAGEMENT_SCORECARD.md
 - .changeset/severity-aware-blocking.md
 - docs/designs/2026-12-02-severity-aware-blocking.md
 - docs/designs/reviews/2026-12-02-severity-aware-blocking/
 
-None of these is in the design-review policy's gate-logic, release or billing lists. The review runs because the change makes new things block.
+None of these is in the design-review policy's gate-logic, release or billing lists. The review runs because the change makes new things block. `feedback-loop.js` and `lesson-to-check.js` ship together in this one change (round 2 Nit 5).
 
 ## Detailed Implementation Plan
 
 - **`risk-register.js`**:
-  - export `commandSeverity(text, policy)`, which tests `headCommand(text)` against `policy.severity.critical.patterns`, then `policy.severity.high.patterns`;
-  - `severityOf` uses it, with no behaviour change;
-  - export `activeAcceptance(classKey, policy, now, warnings)`, the lookup `buildRegister` does today, including the 90-day cap; `buildRegister` calls it.
-- **`lesson-to-check.js` constants and helpers**:
-  - `directCommand(down)`: `toolInput.command || tool_input.command || command || failedCommand`, as a trimmed string of 4+ characters, else null.
-  - `severityPolicy(env)`: returns null when `THUMBGATE_SEVERITY_BLOCK === '0'`; otherwise a lazy `require('./risk-register').loadTolerance({ env })`, caught and returning null on error. It runs once per run.
-  - `blockThreshold(key, policy, now, warnings)`: returns `{ threshold, severity }`. `REPEAT_BLOCK_MIN` and moderate when the policy is null, the key is null, the key has fewer than 3 words or starts with `tool:`, or an acceptance is active. Otherwise `min(REPEAT_BLOCK_MIN, max(1, Number(tolerance[severity]) || REPEAT_BLOCK_MIN))`.
-  - `siblingEvidenceAgainst(data, check, falsePositives)`: true on any of the three signals in Plan item 3.3. Add `loadFalsePositives(dir)` if it does not exist.
-  - `recentCount(key, downs, since)`: `repeatCount` restricted to downs with `at >= since`.
-- **`runLessonToCheck`**:
-  - Compute `policy` once.
-  - Per thumbs-down:
-    - `const sev = (command && directCommand(down)) ? blockThreshold(key, policy, now, summary.warnings) : { threshold: REPEAT_BLOCK_MIN, severity: 'moderate' }`;
-    - `const eligible = sev.threshold < REPEAT_BLOCK_MIN && !siblingEvidenceAgainst(...)`;
-    - `const recent = eligible ? recentCount(key, downs, now - policy.windowDays * DAY) : 0`.
-  - **Not-enabled branch.** After the existing repeat rule fails, if `eligible && recent >= sev.threshold && !measuredNoisy(evidence)`, enable with `promotedBy = 'severity'`, set `summary.severityEnabled += 1`, and write the severity message.
-  - **Enabled branch.**
-    - If `promotedBy === 'severity'` and not (`eligible && recent >= sev.threshold`), set status `warn` with a release reason and `releasedAt`, without `demote()`.
-    - Otherwise run the existing override and re-backtest logic for `'repeat'` or `'severity'`.
-  - `logFalsePositive` already spreads `promotedBy`.
-  - `summary.warnings` starts as `[]`.
-- **`feedback-loop.js` `repeatEnforcementFor`**:
-  - export `blockThresholdFor(key, { env, now })` from lesson-to-check;
-  - the advice note reads "has N of T thumbs-downs; at T it becomes a block";
-  - the live note says "(critical)" or "(high)" when `promotedBy === 'severity'`.
-- **`docs/RISK_MANAGEMENT_SCORECARD.md`**: row "KRI/KCI pairs and pause commitment (2.2.3, 2.2.4)" cites the severity block as evidence and is re-scored.
-- **`config/risk-tolerance.json`** `$comment`: one sentence saying lesson-to-check uses the tolerance as the block count for recorded commands whose key is in a severity family.
-- **Tests** (node:test, temp stores, fast path `calls: []` and `audit: []` unless stated):
-  1. One recorded `git push --force origin main` enables a check with `promotedBy: 'severity'` and key `git push --force origin`.
-  2. **B2:** one `git push origin main --force` does not enable a block (key `git push origin main` is high: it warns at 1 and blocks at 2).
-  3. **B1:** one `cd /repo && git push --force origin main` does not enable a block, and no enabled pattern matches `cd /repo && ls`.
-  4. `npm run build` with tag `secret` warns at 1 and 2 and blocks at 3 (`promotedBy: 'repeat'`).
-  5. **M2:** a critical command only in `lastAction`, or extracted by Clairic, does not earn a severity block.
-  6. **M1:** a sibling with `demotedAt` on the same pattern stops a new severity block. So does a noisy backtest given through `calls`.
-  7. **M3:**
-     - an acceptance for `command:git push --force origin` releases an enabled severity block to warn, without `demotedAt`;
-     - `THUMBGATE_SEVERITY_BLOCK=0` does the same;
-     - an expired acceptance does not.
-  8. **M5:** two high thumbs-downs 40 days apart do not block. A 2-word key (`npm publish`) does not severity-block.
-  9. `git push --force-with-lease origin main` is not critical.
-  10. Overrides demote a severity block, and the false-positive row has `promotedBy: 'severity'`.
+  - `commandSeverity(text, policy)` returns `'critical' | 'high' | 'moderate'` for `headCommand(text)`. `severityOf` calls it on each command, with no behaviour change.
+  - `activeAcceptance(classKey, policy, now, warnings)` is the existing lookup, with the 90-day cap; `buildRegister` calls it.
+- **`lesson-to-check.js`**:
+  - `directCommand(down)`, as in Plan 3.1.
+  - `severityPolicy(env)`: null when `THUMBGATE_SEVERITY_BLOCK === '0'`; otherwise a lazy `require('./risk-register').loadTolerance({ env })`, or null on error. Called once per run.
+  - `blockThreshold(key, policy, now, warnings)` returns `{ threshold, severity }`:
+    - `{ 3, 'moderate' }` for no policy, a null key, a `tool:` key, a key of fewer than 3 words, or an active acceptance;
+    - `{ min(3, max(1, tolerance.critical)), 'critical' }` when `commandSeverity(key)` is critical;
+    - otherwise `{ 3, 'moderate' }`.
+  - `qualifyingCount(key, downs, since)`: how many thumbs-downs satisfy Plan 3.1 to 3.3.
+  - `siblingEvidenceAgainst(data, check, falsePositives, now)`, as in Plan 4.
+  - `blockThresholdFor(key, opts)`: kept for callers that have only a key.
+  - `runLessonToCheck({ ..., release = true })`:
+    - `summary` gains `severityEnabled`, `released` and `warnings`. Warnings are deduped, and include `policy.warnings`.
+    - Per check, compute `sev` once and store `check.severity` and `check.threshold`.
+    - `qualifies = sev.threshold < 3 && !siblingEvidenceAgainst(...) && qualifyingCount(...) >= sev.threshold`.
+    - **Enabled check with `promotedBy: 'severity'`:**
+      - if `release && repeats < 3 && !qualifies`, release it (Plan 7);
+      - else, if the re-backtest is `measuredNoisy`, demote it;
+      - overrides are not counted.
+    - **Enabled check otherwise:** unchanged.
+    - **Not-enabled branch:** after the repeat rule, `else if (!measuredNoisy(evidence) && qualifies)`, enable with `promotedBy: 'severity'` and the message from Plan 8.
+- **`feedback-loop.js`**:
+  - the fast-path call adds `release: false`;
+  - the advice and live notes follow Plan 9.
+- **`config/risk-tolerance.json`** `$comment`: one sentence on the critical fast path.
+- **`docs/RISK_MANAGEMENT_SCORECARD.md`**: row 2.2.3/2.2.4 becomes 75, with evidence "a recorded critical command blocks at the first thumbs-down (`tests/severity-aware-blocking.test.js`)". The overall score is recomputed.
+- **`package.json`**: add the test to `test:feedback-reward`.
+- **Changeset**: a minor bump with one paragraph.
+- **Tests** (`tests/severity-aware-blocking.test.js`). Each uses a temp `HOME`/`USERPROFILE` and has no `THUMBGATE_SEVERITY_BLOCK`. Fast path is `calls: []` and `audit: []` unless stated.
+  1. One `toolInput.command: git push --force origin main` enables `promotedBy: 'severity'` with key `git push --force origin`. Its pattern does not match `git push origin main`.
+  2. One `git push origin main --force` does not block.
+  3. One `cd /repo && git push --force origin main` does not block, and no block matches `cd /repo && ls`.
+  4. `git push origin main` twice does not block; three times blocks with `promotedBy: 'repeat'`.
+  5. Each of these does not severity-block:
+     - a `lastAction`-only `git reset --hard origin/main`;
+     - a `failedCommand` critical command whose `context` is a claim complaint;
+     - one direct critical thumbs-down on another key plus a `lastAction` thumbs-down on this key.
+  6. A demoted sibling on the same pattern, or a noisy backtest given through `calls`, stops it.
+  7. Acceptances and the switch:
+     - an expired acceptance changes nothing;
+     - an active acceptance releases the block (warn, `releasedAt`, no `demotedAt`, no false-positive row, a warn message);
+     - removing the acceptance re-enables it;
+     - the switch releases it;
+     - with 3 thumbs-downs and an acceptance, the key still blocks under `repeat`.
+  8. A thumbs-down 45 days old does not block, and a 2-word key (`npm publish`) does not either.
+  9. `--force-with-lease` does not block.
+  10. Overrides in `audit` do not demote a severity block; a noisy backtest does, and its false-positive row has `promotedBy: 'severity'`.
+  11. `release: false` never releases.
+  12. A `failedCommand` critical command with a non-claim `context` blocks.
 
 ## Accepted trade-offs
 
-- **No backtest on first block.** A critical block from one thumbs-down has no backtest when transcripts are missing (cloud runs, a new machine). That is the declared tolerance. The ways out are `thumbgate unblock` (audited, 1-hour TTL), an acceptance, or the switch. Overrides past 2% demote the block on the next daily cycle.
-- **Critical commands that never qualify** stay on the repeat rule and the session-start notice:
+- **First block without a backtest.** A critical block from one thumbs-down has no backtest when transcripts are missing. That is the declared tolerance. The ways out are an acceptance, the switch, `thumbgate unblock` per call, or the window.
+- **Overrides are audited, not counted.** A wrong severity block that the person keeps overriding stays until window, acceptance, switch or backtest. In exchange, the agent cannot end a critical block by overriding it.
+- **Commands that do not qualify** stay on the repeat rule and the session-start notice:
   - `cd`-prefixed commands;
   - commands whose dangerous flag falls after word 4;
   - quoted or `$` arguments (`psql -c "drop table …"` has no key);
-  - `env FOO=1 …` prefixes, which the severity patterns do not strip.
+  - refspec force pushes (`git push origin +main`);
+  - `git -C <dir> push --force` (key `git -c <dir> push`).
 
-  Broad force-push, `rm -rf`, reset and publish coverage already comes from the default hard-block gates.
-- **Free-plan gate limit.** A severity block uses a learned-gate slot like any other lesson check. When the free plan's cap is full, the capture note says it is saved but not enforced (existing behaviour).
+  An `env FOO=1 git push --force …` thumbs-down keys and blocks as `git push --force origin`, but the drafted pattern is anchored after `^`, `[;&|]` or `sudo`, so it misses the `env`-prefixed form itself. Broad coverage of these comes from the default hard-block gates.
+- **Free-plan gate limit.** A severity block uses a learned-gate slot like any other lesson check.
