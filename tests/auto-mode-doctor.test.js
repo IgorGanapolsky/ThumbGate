@@ -48,6 +48,16 @@ test('broad interpreter allow rules are flagged; narrow ones are not', () => {
   assert.match(r.warnings[0], /sets rules like this aside in auto mode/);
 });
 
+test('CLAUDE_CONFIG_DIR is where user settings are read from', () => {
+  const { root, env } = project({});
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-auto-profile-'));
+  fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'acceptEdits', allow: ['Bash(python:*)'] } }));
+  const r = autoModeReport(root, { ...env, CLAUDE_CONFIG_DIR: profile }, 'linux');
+  assert.equal(r.defaultMode, 'acceptEdits');
+  assert.equal(r.autoModeLikely, false);
+  assert.deepEqual(r.broadAllowRules.map((b) => b.rule), ['Bash(python:*)']);
+});
+
 test('invalid JSON is reported, not thrown', () => {
   const { root, env } = project(null, '{not json');
   assert.match(formatAutoMode(autoModeReport(root, env, 'linux')), /Could not parse/);

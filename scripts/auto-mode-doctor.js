@@ -47,10 +47,11 @@ function managedSettingsPath(platform = process.platform) {
 }
 
 function settingsFiles(projectRoot, env, platform) {
-  const home = env.HOME || env.USERPROFILE || os.homedir();
+  // CLAUDE_CONFIG_DIR moves the user settings (https://code.claude.com/docs/en/settings).
+  const userDir = env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || os.homedir(), '.claude');
   return [
     { scope: 'managed', path: managedSettingsPath(platform) },
-    { scope: 'user', path: path.join(home, '.claude', 'settings.json') },
+    { scope: 'user', path: path.join(userDir, 'settings.json') },
     { scope: 'project', path: path.join(projectRoot, '.claude', 'settings.json') },
     { scope: 'local', path: path.join(projectRoot, '.claude', 'settings.local.json') },
   ];
