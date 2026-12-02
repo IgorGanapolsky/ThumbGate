@@ -77,7 +77,7 @@ for (;;) {
 
 | What it does | Why |
 | --- | --- |
-| Refuses paths outside `/memories` (`..`, `%2e%2e`, backslashes, symlinks that leave the folder), and refuses to delete or rename `/memories` itself | Path traversal is the first risk the memory tool docs name |
+| Refuses paths outside `/memories` (`..`, `%2e%2e`, backslashes) and any path through a symlink, and refuses to delete or rename `/memories` itself | Path traversal is the first risk the memory tool docs name |
 | Replaces secrets with `[REDACTED:<kind>]` before writing, and says so in the result | A key Claude read in a tool result should not live on in memory |
 | Caps file size (`maxFileChars`, default 100,000) and `view` output (`maxViewChars`, default 40,000) | Claude pages with `view_range` instead of loading a huge file |
 | Serves `/memories/thumbgate-rules.md`, read-only, from this project's learned rules | Claude views memory before anything else, so it sees your thumbs-down rules first. Turn off with `thumbgateRules: false` |

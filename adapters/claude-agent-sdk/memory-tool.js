@@ -11,8 +11,8 @@
 //
 // What it adds on top of a plain folder, following the memory tool docs
 // (platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool):
-//   - Paths must stay under /memories. `..`, encoded `%2e%2e`, backslashes and symlinks that leave the folder are
-//     refused, and the /memories root itself cannot be deleted or renamed.
+//   - Paths must stay under /memories. `..`, encoded `%2e%2e` and backslashes are
+//     refused, any path through a symlink is refused, and the /memories root itself cannot be deleted or renamed.
 //   - Secrets are replaced with [REDACTED:<kind>] before anything is written, so a key Claude saw in a tool result
 //     never lands in memory.
 //   - File size and `view` output are capped, so Claude pages with view_range instead of pulling a huge file.
@@ -86,12 +86,13 @@ function createMemoryTool(options = {}) {
     if (full !== realRoot && !full.startsWith(realRoot + path.sep)) {
       throw new MemoryError(`Error: The path ${raw} is outside /memories. Every memory path must start with /memories`);
     }
-    // A symlink inside the folder must not lead out of it.
-    let probe = full;
-    while (!fs.existsSync(probe) && probe !== realRoot) probe = path.dirname(probe);
-    const real = fs.realpathSync(probe);
-    if (real !== realRoot && !real.startsWith(realRoot + path.sep)) {
-      throw new MemoryError(`Error: The path ${raw} is outside /memories. Every memory path must start with /memories`);
+    // No symlinks anywhere under /memories, dangling or not: a write would follow one out of the folder.
+    let probe = realRoot;
+    for (const part of rel.split('/').filter(Boolean)) {
+      probe = path.join(probe, part);
+      let st;
+      try { st = fs.lstatSync(probe); } catch { break; }
+      if (st.isSymbolicLink()) throw new MemoryError(`Error: The path ${raw} goes through a symbolic link, which memory does not follow`);
     }
     const display = rel ? `/memories/${rel.replace(/\/+$/, '')}` : '/memories';
     return { full, display, rel };
@@ -217,9 +218,10 @@ function createMemoryTool(options = {}) {
         content.split('\n').forEach((line, i) => { if (line.includes(oldStr.split('\n')[0])) lines.push(i + 1); });
         throw new MemoryError(`No replacement was performed. Multiple occurrences of old_str \`${oldStr}\` in lines: ${lines.join(', ')}. Please ensure it is unique`);
       }
-      const { text: newStr, redacted } = scrub(input.new_str == null ? '' : input.new_str);
+      const newStr = String(input.new_str == null ? '' : input.new_str);
       const at = content.indexOf(oldStr);
-      const next = content.slice(0, at) + newStr + content.slice(at + oldStr.length);
+      // Scrub the whole result: an edit can complete a secret with text that was harmless on its own (password=TODO).
+      const { text: next, redacted } = scrub(content.slice(0, at) + newStr + content.slice(at + oldStr.length));
       guardSize(next, display);
       fs.writeFileSync(full, next, 'utf8');
       const startLine = content.slice(0, at).split('\n').length;
@@ -238,9 +240,8 @@ function createMemoryTool(options = {}) {
       if (!Number.isInteger(at) || at < 0 || at > lines.length) {
         throw new MemoryError(`Error: Invalid \`insert_line\` parameter: ${input.insert_line}. It should be within the range of lines of the file: [0, ${lines.length}]`);
       }
-      const { text, redacted } = scrub(input.insert_text);
-      lines.splice(at, 0, ...text.split('\n'));
-      const next = lines.join('\n');
+      lines.splice(at, 0, ...String(input.insert_text == null ? '' : input.insert_text).split('\n'));
+      const { text: next, redacted } = scrub(lines.join('\n'));
       guardSize(next, display);
       fs.writeFileSync(full, next, 'utf8');
       return { out: `The file ${display} has been edited.${redactNote(redacted)}`, redacted, size: next.length };

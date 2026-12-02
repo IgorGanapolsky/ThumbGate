@@ -81,6 +81,28 @@ test('refuses a symlink that leads out of the folder', () => {
   assert.equal(fs.existsSync(path.join(outside, 'x.md')), false);
 });
 
+test('refuses a dangling symlink that would let a write land outside', () => {
+  const { tool, base } = setup();
+  const target = path.join(base, 'planted.md');
+  fs.symlinkSync(target, path.join(tool.root, 'dangling'));
+  const r = tool.execute({ command: 'create', path: '/memories/dangling', file_text: 'x' });
+  assert.equal(r.isError, true);
+  assert.equal(fs.existsSync(target), false);
+});
+
+test('an edit that completes a secret is redacted in the saved file and the result', () => {
+  const { tool } = setup();
+  const value = ['synthetic', 'value', '1234567890'].join('');
+  tool.execute({ command: 'create', path: '/memories/cfg.md', file_text: 'password=TODO' });
+  const r = tool.execute({ command: 'str_replace', path: '/memories/cfg.md', old_str: 'TODO', new_str: value });
+  assert.equal(r.isError, false);
+  assert.equal(r.content.includes(value), false);
+  assert.equal(fs.readFileSync(path.join(tool.root, 'cfg.md'), 'utf8').includes(value), false);
+  tool.execute({ command: 'create', path: '/memories/cfg2.md', file_text: 'password=' });
+  tool.execute({ command: 'insert', path: '/memories/cfg2.md', insert_line: 1, insert_text: `token=${value}` });
+  assert.equal(fs.readFileSync(path.join(tool.root, 'cfg2.md'), 'utf8').includes(value), false);
+});
+
 test('the /memories root cannot be deleted or renamed', () => {
   const { tool } = setup();
   assert.equal(tool.execute({ command: 'delete', path: '/memories' }).isError, true);
