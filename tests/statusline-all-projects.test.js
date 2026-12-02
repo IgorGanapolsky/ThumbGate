@@ -42,5 +42,5 @@ test('a thumb given in another project shows in the all-projects count, not in t
 
 test('the status line prints the all-projects count only when it differs', () => {
   const sh = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'statusline.sh'), 'utf8');
-  assert.match(sh, /all projects \$\{ALL_UP\}👍 \$\{ALL_DOWN\}👎/);
+  assert.match(sh, /all projects on machine \$\{ALL_UP\}👍 \$\{ALL_DOWN\}👎/);
 });
