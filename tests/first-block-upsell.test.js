@@ -133,12 +133,23 @@ test('deny output gains a systemMessage; the reason the model reads is unchanged
   assert.ok(!JSON.stringify(out.hookSpecificOutput).includes(PRICING_URL), 'marketing never reaches the model');
 });
 
-test('allow, warn, approval and financial-control outputs are returned untouched', () => {
+test('a gate warning gains the line too ("flagged"), sharing the once-per-7-days budget', () => {
+  const stateDir = freshDir();
+  const opts = { env: {}, now: T0, stateDir, exempt: notExempt };
+  const warn = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[GATE:git-reset-hard] WARNING: y' } });
+  const out = JSON.parse(withFirstBlockUpsell(warn, opts));
+  assert.match(out.systemMessage, /^ThumbGate just flagged a hard reset that would discard your work\. Pro adds /);
+  assert.equal(out.hookSpecificOutput.additionalContext, '[GATE:git-reset-hard] WARNING: y', 'the model reads the same warning');
+  assert.equal(withFirstBlockUpsell(denyOutput('force-push'), { ...opts, now: T0 + DAY }), denyOutput('force-push'), 'cooldown is shared with denies');
+});
+
+test('allow, plain context, approval and financial-control outputs are returned untouched', () => {
   const stateDir = freshDir();
   const opts = { env: {}, now: T0, stateDir, exempt: notExempt };
   const outputs = [
     JSON.stringify({}),
-    JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[GATE:x] WARNING: y' } }),
+    JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'Recent feedback: be careful' } }),
+    JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', additionalContext: '[GATE:x] WARNING: y' } }),
     JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:x] APPROVAL REQUIRED: y' } }),
     denyOutput('financial-control'),
     'not json at all',
@@ -195,7 +206,7 @@ test('each showing reports first_block_upsell_shown; quiet paths report nothing'
   assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + DAY, stateDir, exempt: notExempt, track }).show, false);
   assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 8 * DAY, stateDir, exempt: notExempt, track }).show, true);
   assert.deepEqual(calls, [
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1 } },
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 2 } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny' } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 2, kind: 'deny' } },
   ]);
 });
