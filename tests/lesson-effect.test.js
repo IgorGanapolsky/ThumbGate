@@ -135,3 +135,29 @@ test('an agent record seconds after a bare typed thumbs-down explains it instead
     assert.equal(counts.lessonEffect.repeatMisses, 1, 'the record\'s words explain the bare thumb');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
+
+// Field report, 2 Dec 2026: 25.1 repeat mistakes per 100 lessons shown. A lesson shown 3+ times with the same
+// mistake back after at least half of them is not changing behavior.
+test('ineffectiveLessons finds lessons that are shown but do not stop the mistake', () => {
+  const { ineffectiveLessons } = require('../scripts/lesson-effect');
+  const day = 24 * 60 * 60 * 1000;
+  const injections = [];
+  const downs = [];
+  for (let i = 0; i < 4; i += 1) {
+    const t = Date.UTC(2026, 10, 1) + i * day;
+    injections.push({ at: t, lessonId: 'useless', tags: ['force-push'], terms: [] });
+    downs.push({ at: t + 1000, tags: ['force-push'], text: '' });
+    injections.push({ at: t, lessonId: 'works', tags: ['migration-dry-run'], terms: [] });
+  }
+  // Two showings, both followed by the mistake: too few to judge.
+  for (let i = 0; i < 2; i += 1) {
+    const t = Date.UTC(2026, 10, 10) + i * day;
+    injections.push({ at: t, lessonId: 'young', tags: ['publish-tag'], terms: [] });
+    downs.push({ at: t + 1000, tags: ['publish-tag'], text: '' });
+  }
+  injections.push({ at: Date.UTC(2026, 10, 20), lessonId: 'useless', tags: ['force-push'], terms: [], heldOut: true });
+  const res = ineffectiveLessons(injections, downs);
+  assert.deepEqual(res.ineffective.map((s) => [s.lessonId, s.repeats, s.shown]), [['useless', 4, 4]]);
+  assert.deepEqual(res.before, { shown: 10, repeats: 6, per100: 60 });
+  assert.deepEqual(res.withoutIneffective, { shown: 6, repeats: 2, per100: 33.3 });
+});

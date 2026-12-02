@@ -4234,7 +4234,11 @@ function artifacts() {
 function gateStats() {
   const args = parseArgs(process.argv.slice(3));
   const { calculateStats, formatStats } = require(path.join(PKG_ROOT, 'scripts', 'gate-stats'));
-  const stats = calculateStats();
+  // Refusals vs warnings come from this project's decision log (--hours N, default 24; --session <id>).
+  let feedbackDir = null;
+  try { feedbackDir = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths')).resolveFeedbackDir({ cwd: CWD }); } catch { /* counts render without it */ }
+  const hours = Number(args.hours) > 0 ? Number(args.hours) : 24;
+  const stats = calculateStats({ feedbackDir, hours, sessionId: typeof args.session === 'string' ? args.session : '' });
   if (args.json) {
     const { gates, ...summary } = stats;
     console.log(JSON.stringify(args.verbose ? stats : summary, null, 2));
