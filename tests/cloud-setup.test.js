@@ -26,7 +26,10 @@ function sandbox() {
 
 function cleanEnv(extra = {}) {
   const env = { ...process.env, ...extra };
-  for (const key of ['THUMBGATE_API_KEY', 'THUMBGATE_API_BASE_URL', 'THUMBGATE_API_URL', 'THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STRICT_ENFORCEMENT']) {
+  // PWD, INIT_CWD and the project-dir variables point at this checkout when the suite runs under npm. Left in, the
+  // child resolves its feedback store to the repo's .thumbgate and the thumbs-down below leaks into every later test.
+  for (const key of ['THUMBGATE_API_KEY', 'THUMBGATE_API_BASE_URL', 'THUMBGATE_API_URL', 'THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STRICT_ENFORCEMENT',
+    'PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) {
     if (!(key in extra)) delete env[key];
   }
   return env;

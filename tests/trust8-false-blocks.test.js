@@ -22,7 +22,8 @@ fs.mkdirSync(project, { recursive: true });
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 // Default settings: nothing from the developer's shell that changes gate behaviour.
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(THUMBGATE_|CLAUDE)/.test(key)));
+// PWD and INIT_CWD (set by npm run) point at this checkout and would make the CLI write to the repo's own store.
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(THUMBGATE_|CLAUDE|PWD$|INIT_CWD$)/.test(key)));
 Object.assign(env, { THUMBGATE_HARD_BLOCK_GATES: 'thumbs-down-hold', HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_AUTO_UPDATE: '1' });
 
 function cli(args, payload) {
