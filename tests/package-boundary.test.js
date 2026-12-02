@@ -574,8 +574,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js (`thumbgate lesson-consolidate`) and scripts/session-search.js (`thumbgate sessions`).
     // 782 -> 783 (2026-12-02): scripts/action-lesson-filter.js, which keeps only lessons that fit the tool call.
     // 783 -> 784 (2026-12-02): scripts/lesson-goldfish.js (`thumbgate lesson-goldfish`, report-only Goldfish check of lessons).
-    manifest.fileCount <= 784,
-    `npm package should stay <= 784 files, got ${manifest.fileCount}`
+    // 784 -> 785 (2026-12-02): scripts/memory-export.js (`thumbgate memory-export`, Markdown export of lessons, rules and notes).
+    manifest.fileCount <= 785,
+    `npm package should stay <= 785 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1003,8 +1004,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.79 -> 11.80 MB (2026-12-02): scripts/lesson-goldfish.js, `thumbgate lesson-goldfish` (~10 KB).
   // 11.80 -> 11.81 MB (2026-12-02): SaferAI-style scorecard (progress, dimensions, evidence, next steps)
   // plus the /learn/proof-scorecard-method page (~9 KB).
-  manifest.unpackedSize <= 11_810_000,
-  `npm package should stay <= 11.81 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.81 -> 11.82 MB (2026-12-02): memory-export.js and the read-only memory tool mode (~6 KB). Measured 11,817,259.
+  manifest.unpackedSize <= 11_820_000,
+  `npm package should stay <= 11.82 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
