@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SubQ Savant reads 4M tokens at once. The gate still runs on every tool call - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Subquadratic launched SubQ Savant, a 4M-token model. We pointed it at ThumbGate's own gate rules and code. What a long-context model is good for in an agent firewall, what it is not, and the opt-in thumbgate rule-audit command.">
+<meta name="keywords" content="SubQ Savant, Subquadratic, long-context model, 4M token context, AI coding agent guardrails, pre-action gates, rule audit, ThumbGate">
+<meta property="og:title" content="SubQ Savant reads 4M tokens at once. The gate still runs on every tool call">
+<meta property="og:description" content="A model that can read your whole repo is a good auditor of your rules. It is not a gate. Here is how we used it, with real numbers.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/gate-long-context-agents-subq-savant">
+<link rel="canonical" href="https://thumbgate.ai/learn/gate-long-context-agents-subq-savant">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "SubQ Savant reads 4M tokens at once. The gate still runs on every tool call",
+  "description": "What a 4M-token model is good for in an agent firewall: auditing the whole learned rule set at once. What it is not: a per-action gate. With the numbers from our own run.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/gate-long-context-agents-subq-savant"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Can a long-context model replace a pre-action gate?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. A gate has to decide on every tool call, in milliseconds, the same way every time. A long-context model reasons for minutes and samples. It is a good auditor of the rule set, run now and then, not the thing that stops a command."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I audit my ThumbGate rules with a long-context model?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate rule-audit to see what would be sent, then npx thumbgate rule-audit --send. It uses SubQ Savant when SUBQ_API_KEY is set, or any OpenAI-compatible endpoint. It is report-only and redacts secrets first."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Long-context agents</div>
+  <h1>SubQ Savant reads 4M tokens at once. The gate still runs on every tool call</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Subquadratic launched SubQ Savant today, a model with a 4 million-token context window. A model that can read a whole repository is a good <em>auditor</em> of an agent's rules. It is not a <em>gate</em>: a gate must decide on every tool call, in milliseconds, the same way every time. We ran Savant over ThumbGate's own gate configs and engine (472,015 tokens in one request) and shipped <code>npx thumbgate rule-audit</code>, an opt-in, report-only pass over your learned rules.</div>
+
+  <h2>What Subquadratic shipped</h2>
+  <p>From SubQ's API docs (linked below):</p>
+  <ul>
+    <li><strong>Model:</strong> <code>subq-savant-1.4</code>, in preview, on OpenAI-compatible Chat Completions and Responses endpoints at <code>https://api.subq.ai/v1</code>.</li>
+    <li><strong>Context:</strong> 4M tokens, text and image input.</li>
+    <li><strong>Price:</strong> $0.10 per 1M input tokens, $0.01 cached, $0.50 per 1M output tokens, the same at any prompt length.</li>
+    <li><strong>Always reasons:</strong> reasoning cannot be turned off, and temperature is fixed at 1. Any other temperature returns <code>400</code>.</li>
+    <li><strong>Data:</strong> Chat Completions inputs and outputs are deleted within 60 days; SubQ says it does not train on customer content.</li>
+  </ul>
+  <p>SubQ's launch email also claims 20x lower cost than Sonnet, a first token in 45 seconds at 4M tokens, and 84.5% on AA-LCR. Those are SubQ's own figures; we did not reproduce them.</p>
+
+  <h2>Why context is not enforcement</h2>
+  <p>A long-context agent can hold a whole codebase and a long history of tool output. That makes it better at knowing what it should not do. It does not make it unable to do it. A model that read your rule "never force-push main" four million tokens ago can still emit a force-push to main. ThumbGate's gates run in the PreToolUse hook, outside the model, and match the actual command before it runs. That stays true however big the context gets.</p>
+  <p>Where a long context does help is the other direction: reading every rule at once. Rules grow one thumbs-down at a time, and nobody re-reads the whole set. Two rules can contradict each other, a regex can drift so it never matches, and three lessons can say the same thing.</p>
+
+  <h2>What we did with it</h2>
+  <p>We sent ThumbGate's gate configs, gate engine, hooks and lesson code to Savant in one request: 113 files, <strong>472,015 prompt tokens</strong>. It accepted the whole thing in a single call. Here is what happened on launch day, measured from our side:</p>
+  <ul>
+    <li><strong>It reasons a lot.</strong> At the default <code>high</code> effort, Savant spent all 32,000 output tokens we allowed on reasoning and returned no answer, after about 10 minutes. That cost about 6 cents. SubQ's docs say to keep <code>max_tokens</code> above 16,000; for a big audit, leave it unset.</li>
+    <li><strong>Big requests were slow and dropped.</strong> Reruns at 150K to 472K tokens, at <code>low</code> effort, ran 5 to 15 minutes and several ended with the connection closed before an answer. A two-line request answered in 2 seconds. This was launch day, so treat it as a snapshot, not a benchmark.</li>
+    <li><strong>The cost is real, the speed isn't there yet.</strong> Half a million tokens in costs about 5 cents. That makes a weekly whole-rule-set audit nearly free. It also makes Savant a background auditor, not something to put in front of every tool call.</li>
+  </ul>
+  <p>So we built the auditor and kept it out of the gate path. <code>npx thumbgate rule-audit</code> collects the rules your project has learned (auto-promoted gates, claim rules, prevention rules and, unless you opt out, lessons), redacts secrets and personal data, and asks a long-context model for rules that conflict, can never fire, or duplicate each other. It prints findings and changes nothing.</p>
+
+  <h2>Try it on your own rules</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>See what would be sent, without sending anything: <code>npx thumbgate rule-audit</code>.</li>
+    <li>Set <code>SUBQ_API_KEY</code>, or <code>THUMBGATE_AUDIT_BASE_URL</code>, <code>THUMBGATE_AUDIT_API_KEY</code> and <code>THUMBGATE_AUDIT_MODEL</code> for any OpenAI-compatible endpoint, then run <code>npx thumbgate rule-audit --send</code>.</li>
+  </ol>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It never edits, disables or promotes a rule. It prints findings; you decide.</li>
+    <li>It does not run on tool calls. Gates are unchanged and stay local and deterministic.</li>
+    <li>Nothing is sent without <code>--send</code>. Lines are secret- and PII-redacted first; <code>--no-lessons</code> keeps lesson text local.</li>
+    <li>Findings that name a rule id not in your rules are dropped, but the rest still need a human read. A model can be confidently wrong.</li>
+  </ul>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://docs.subq.ai/using-the-api/models/" target="_blank" rel="noopener">SubQ docs: models and pricing</a></li>
+    <li><a href="https://docs.subq.ai/endpoints/chat-completions-api/" target="_blank" rel="noopener">SubQ docs: Chat Completions, reasoning and token limits</a></li>
+    <li><a href="https://docs.subq.ai/using-the-api/data-retention/" target="_blank" rel="noopener">SubQ docs: data retention</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/long-context-rule-audit.js" target="_blank" rel="noopener">ThumbGate: rule-audit source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Subquadratic.</p>
+
+  <div class="cta-box">
+    <h2>Big context, same gate</h2>
+    <p>Pre-action gates built from your own thumbs-down, checked before every tool call.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=subq_savant&amp;utm_medium=learn&amp;utm_campaign=rule_audit">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/long-context-streamed-lesson-retrieval">Streamed lesson retrieval</a>
+    <a href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Audit your rules, gate your actions</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=subq_savant&amp;utm_medium=learn&amp;utm_campaign=rule_audit">Setup guide</a>
+</div>
+
+</body>
+</html>
