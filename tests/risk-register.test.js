@@ -270,3 +270,21 @@ test('an acceptance more than 90 days ahead is ignored with a warning', () => {
   assert.equal(byKey(reg, 'tag:secret').status, 'over');
   assert.ok(reg.warnings.some((w) => /more than 90 days/.test(w)));
 });
+
+test('a lesson check from another project does not cover a thumbs-down here (enforcement is project-scoped)', () => {
+  const checks = [{ id: 'lc_a', feedbackId: 'a1', projectKey: 'repo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', regex: /wrangler\s+deploy/i }];
+  const make = (projectKey) => rr.buildRegister({
+    downs: [
+      down('b1', 3, { projectKey, lastAction: { command: 'wrangler deploy --env prod' } }),
+      down('b2', 1, { projectKey, lastAction: { command: 'wrangler deploy --env prod' } }),
+    ],
+    checks,
+    policy: policy(),
+    now: NOW,
+  });
+  assert.equal(byKey(make('repo_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'), 'command:wrangler deploy --env prod').status, 'over');
+  assert.equal(byKey(make('repo_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'), 'command:wrangler deploy --env prod').status, 'controlled');
+  const unscoped = [{ id: 'lc_u', feedbackId: 'u1', projectKey: null, regex: /wrangler\s+deploy/i }];
+  const reg = rr.buildRegister({ downs: [down('c1', 1, { projectKey: 'repo_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', lastAction: { command: 'wrangler deploy --env prod' } })], checks: unscoped, policy: policy(), now: NOW });
+  assert.equal(byKey(reg, 'command:wrangler deploy --env prod').status, 'controlled', 'a check with no project applies everywhere');
+});

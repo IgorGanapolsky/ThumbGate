@@ -209,7 +209,7 @@ function loadControls(stores) {
       if (!c || c.status !== 'enabled' || typeof c.pattern !== 'string') continue;
       let regex = null;
       try { regex = new RegExp(c.pattern, 'i'); } catch { /* unusable pattern: still a link by feedback id */ }
-      checks.push({ id: c.id || null, feedbackId: c.feedbackId || null, regex });
+      checks.push({ id: c.id || null, feedbackId: c.feedbackId || null, projectKey: c.projectKey || null, regex });
     }
     let text = '';
     try { text = fs.readFileSync(path.join(dir, sc.LESSON_CHECKS_LOG), 'utf8'); } catch { /* none */ }
@@ -220,6 +220,18 @@ function loadControls(stores) {
   return { checks, tested };
 }
 
+// A lesson check blocks only in its own project (gates-engine scopes lesson gates; project-identity decides).
+// A check with no recorded project applies everywhere, as enforcement does.
+function checkApplies(check, down) {
+  const pk = check.projectKey;
+  const gate = { scope: 'project', projectKey: pk, legacyUnscoped: !pk || pk === 'unassigned' };
+  try {
+    return require('./project-identity').gateAppliesToProject(gate, down.projectKey);
+  } catch {
+    return gate.legacyUnscoped || pk === down.projectKey;
+  }
+}
+
 /** The blocking control covering one thumbs-down, or null. */
 function coverOf(down, { gates = [], checks = [] }) {
   const linked = checks.find((c) => c.feedbackId && String(c.feedbackId) === String(down.id));
@@ -227,7 +239,7 @@ function coverOf(down, { gates = [], checks = [] }) {
   const found = commandFor(down);
   const command = found ? found.command.slice(0, MAX_MATCH_CHARS) : '';
   if (!command) return null;
-  const check = checks.find((c) => c.regex && c.regex.test(command));
+  const check = checks.find((c) => c.regex && c.regex.test(command) && checkApplies(c, down));
   if (check) return { kind: 'lesson-check', id: check.id };
   const gate = gates.find((g) => g.regex.test(command));
   return gate ? { kind: 'hard-block-gate', id: gate.id } : null;
@@ -402,5 +414,5 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = {
   DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
-  buildRegister, formatRegister, parseDays, main,
+  checkApplies, buildRegister, formatRegister, parseDays, main,
 };
