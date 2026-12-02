@@ -31,7 +31,7 @@ function readInjections(dirs) {
       try {
         const row = JSON.parse(line);
         const at = Date.parse(row.injectedAt || '');
-        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [] });
+        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [], heldOut: row.heldOut === true, holdoutArm: row.holdoutArm === 'shown' || row.holdoutArm === 'held' ? row.holdoutArm : '' });
       } catch { /* a torn line is skipped */ }
     }
   }
@@ -54,7 +54,6 @@ const WORD_MATCH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 // downs: [{ at: ms, tags: [...], text?: string }] — the person's thumbs-downs (and the agent's own records of them).
 function computeLessonEffect(injections, downs) {
-  const total = injections.length;
   const prepared = downs.map((down) => ({ at: down.at, tags: specificTags(down.tags), terms: textTerms(down.text) }));
   const repeated = new Set();
   injections.forEach((injection, i) => {
@@ -72,12 +71,43 @@ function computeLessonEffect(injections, downs) {
     });
     if (nearest !== -1) repeated.add(nearest);
   }
-  const repeats = repeated.size;
-  return {
-    injections: total,
-    repeatMisses: repeats,
-    repeatMissesPer100: total === 0 ? null : Math.round((repeats / total) * 1000) / 10,
+  // Held-out rows (prompt-lessons.js, THUMBGATE_LESSON_HOLDOUT) were matched but not shown: kept out of the
+  // injected counts. Worth compares only rows logged while the experiment ran (holdoutArm 'shown' vs 'held'), so
+  // older injections and MCP retrievals, which were never randomized, cannot stand in for the shown arm.
+  const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
+  let injected = 0;
+  let injectedRepeats = 0;
+  const arms = { shown: 0, shownRepeats: 0, held: 0, heldRepeats: 0 };
+  injections.forEach((injection, i) => {
+    const hit = repeated.has(i);
+    if (!injection.heldOut) { injected += 1; if (hit) injectedRepeats += 1; }
+    if (injection.holdoutArm === 'held' || (injection.heldOut && !injection.holdoutArm)) { arms.held += 1; if (hit) arms.heldRepeats += 1; }
+    else if (injection.holdoutArm === 'shown') { arms.shown += 1; if (hit) arms.shownRepeats += 1; }
+  });
+  const result = {
+    injections: injected,
+    repeatMisses: injectedRepeats,
+    repeatMissesPer100: per100(injectedRepeats, injected),
   };
+  if (arms.held > 0) result.holdout = lessonWorth(arms);
+  return result;
+}
+
+// What a lesson is worth (after Gao & Bi, arXiv 2611.34751: a theory's value is only read against a no-theory
+// arm). worthPer100 = repeat misses per 100 without the lesson minus per 100 with it; above zero means showing
+// lessons prevented repeats. The 95% interval is a normal approximation for a difference of two proportions,
+// treating each logged lesson as independent (arms are assigned per session, so it is too narrow: approximate). Below MIN_ARM rows in either arm it is not
+// reported, because a handful of rows says nothing.
+const MIN_ARM = 20;
+function lessonWorth({ shown, shownRepeats, held, heldRepeats }) {
+  const out = { shown, shownRepeatMisses: shownRepeats, held, heldRepeatMisses: heldRepeats, heldRepeatMissesPer100: held ? Math.round((heldRepeats / held) * 1000) / 10 : null, worthPer100: null, ci95: null, enoughData: false };
+  if (shown < MIN_ARM || held < MIN_ARM) return out;
+  const pShown = shownRepeats / shown;
+  const pHeld = heldRepeats / held;
+  const diff = pHeld - pShown;
+  const se = Math.sqrt((pShown * (1 - pShown)) / shown + (pHeld * (1 - pHeld)) / held);
+  const r = (x) => Math.round(x * 1000) / 10;
+  return { ...out, worthPer100: r(diff), ci95: [r(diff - 1.96 * se), r(diff + 1.96 * se)], enoughData: true };
 }
 
 // Is ThumbGate helping? (2026-11-30 user report: "nobody can answer 'is it improving you' with a
@@ -177,6 +207,7 @@ function buildEffectReport({ feedbackDir, auditLogPath, downs = [], lessonEffect
   const injections = readInjections([feedbackDir]);
   const bySurface = {};
   for (const line of readJsonl(path.join(feedbackDir, 'lesson-injections.jsonl'))) {
+    if (line.heldOut === true) continue;
     const surface = line.surface || 'prompt';
     bySurface[surface] = (bySurface[surface] || 0) + 1;
   }
@@ -191,6 +222,14 @@ function formatEffectReport(report) {
   const lines = ['ThumbGate effect'];
   lines.push(`  Lessons retrieved: ${lessons.injections}${Object.keys(lessons.bySurface).length ? ` (${Object.entries(lessons.bySurface).map(([k, v]) => `${k} ${v}`).join(', ')})` : ''}`);
   lines.push(`  Same mistake came back after a lesson: ${lessons.repeatMisses}${lessons.repeatMissesPer100 == null ? '' : ` (${lessons.repeatMissesPer100} per 100)`}`);
+  if (lessons.holdout) {
+    const h = lessons.holdout;
+    lines.push(`  Holdout experiment: ${h.shown} shown, ${h.held} held back`);
+    lines.push(`  Held back (no-lesson arm): ${h.held}, same mistake came back: ${h.heldRepeatMisses}${h.heldRepeatMissesPer100 == null ? '' : ` (${h.heldRepeatMissesPer100} per 100)`}`);
+    lines.push(h.enoughData
+      ? `  Lesson worth: ${h.worthPer100} fewer repeats per 100 (95% CI ${h.ci95[0]} to ${h.ci95[1]})`
+      : `  Lesson worth: not enough data yet (needs ${MIN_ARM}+ in each arm)`);
+  }
   lines.push(`  Blocks: ${blocks.blocks}, later overridden (likely false positives): ${blocks.overridden}${blocks.overriddenPct == null ? '' : ` (${blocks.overriddenPct}%)`}`);
   for (const gate of blocks.gates.filter((g) => g.overridden > 0).slice(0, 5)) {
     lines.push(`    ${gate.gateId}: ${gate.overridden}/${gate.blocks} overridden`);
@@ -199,6 +238,6 @@ function formatEffectReport(report) {
 }
 
 module.exports = {
-  INJECTION_LOG, GENERIC_TAGS, specificTags, textTerms, readInjections, computeLessonEffect,
+  INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
 };
