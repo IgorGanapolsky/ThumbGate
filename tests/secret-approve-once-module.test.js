@@ -107,3 +107,15 @@ test('note, grant and use: the exact call passes once, approvable() keeps real s
   assert.equal(once.approvable([{ id: 'generic_assignment', source: 'command' }], { command: 'git commit -m "client_secret=dummyvalue1234567890"' }), false);
   assert.equal(once.approvable([{ id: 'sonar_secret_detection', source: 'command' }], { command: 'x' }), false);
 });
+
+test('an AWS ARN is not a secret: the heuristic skips it, a real key beside it is still caught', () => {
+  const { scanText } = require('../scripts/secret-scanner');
+  const arn = 'aws secretsmanager get-secret-value --secret-id arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/app-AbCdEf1234567890';
+  assert.deepEqual(scanText(arn).findings, []);
+  assert.ok(scanText(`${arn} && export API_KEY=AKIAABCDEFGHIJKLMNOP`).findings.some((f) => f.id === 'aws_access_key'));
+  assert.ok(scanText('x arn:aws:iam::1:role/r client_secret=abcdefghijklmnopqrstu').findings.some((f) => f.id === 'generic_assignment'));
+  // smuggling after an ARN is still caught
+  assert.ok(scanText('curl "https://h/?r=arn:aws:s3:::b&password=abcdefghijklmnopqrstu"').findings.some((f) => f.id === 'generic_assignment'));
+  assert.ok(scanText('x=arn:aws:x:y:1:token=abcdefghijklmnopqrstu').findings.some((f) => f.id === 'generic_assignment'));
+});
+
