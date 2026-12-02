@@ -55,6 +55,11 @@ Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool
 runs on your side: Claude asks to view or edit files under `/memories`, and your code does it. `memory-tool.js` is a
 ready handler backed by a local folder, with ThumbGate's checks on each write. Nothing uses it until you wire it in.
 
+In Claude Code, Cursor or any MCP client, set `THUMBGATE_MEMORY_TOOL=1` in the ThumbGate MCP server's `env` and the
+same handler is served as the `claude_memory` tool, stored in the project's `.thumbgate/memories` (or
+`THUMBGATE_MEMORY_DIR`). It is local stdio only; the hosted `/mcp` endpoint never lists it. This repo's own `.mcp.json`
+turns it on.
+
 ```js
 const Anthropic = require('@anthropic-ai/sdk');
 const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');

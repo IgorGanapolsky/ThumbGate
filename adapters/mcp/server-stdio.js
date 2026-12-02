@@ -273,11 +273,20 @@ function getToolCapability(toolName, options = {}) {
 
 // Tools that read this machine's own feedback stores and transcripts (HOME-wide). Served over stdio
 // to the local operator only; the hosted /mcp endpoint neither lists nor runs them.
-const LOCAL_ONLY_TOOLS = new Set(['proof_scorecard']);
+const LOCAL_ONLY_TOOLS = new Set(['proof_scorecard', 'claude_memory']);
+
+// Tools that are listed and callable only when their env switch is '1' (opt-in, off by default).
+const OPT_IN_TOOLS = { claude_memory: 'THUMBGATE_MEMORY_TOOL' };
+
+function optInEnabled(toolName, env = process.env) {
+  const flag = OPT_IN_TOOLS[toolName];
+  return !flag || env[flag] === '1';
+}
 
 function getExposedTools(profileName = getActiveMcpProfile(), options = {}) {
   const allowed = new Set(getAllowedTools(profileName));
   return TOOLS.filter((tool) => allowed.has(tool.name) && getToolCapability(tool.name, options).available
+    && optInEnabled(tool.name, options.env || process.env)
     && !(options.hosted && LOCAL_ONLY_TOOLS.has(tool.name)));
 }
 
@@ -849,6 +858,11 @@ async function callTool(name, args = {}, options = {}) {
   });
   try {
     assertToolAllowed(name, activeProfile);
+    if (!optInEnabled(name)) {
+      const error = new Error(`Tool '${name}' is off. Set ${OPT_IN_TOOLS[name]}=1 to turn it on.`);
+      error.code = 'THUMBGATE_OPT_IN_TOOL_OFF';
+      throw error;
+    }
     if (attribution.serverName === 'mcp-http' && LOCAL_ONLY_TOOLS.has(name)) {
       const error = new Error(`Tool '${name}' reads this machine's local data and is only available over local stdio.`);
       error.code = 'THUMBGATE_LOCAL_ONLY_TOOL';
@@ -1350,6 +1364,14 @@ async function callToolInner(name, args) {
           }, null, 2),
         }],
       };
+    }
+    case 'claude_memory': {
+      // Memory tool backend (adapters/claude-agent-sdk/memory-tool.js), rooted in this project's .thumbgate/memories.
+      const { createMemoryTool } = require('../claude-agent-sdk/memory-tool');
+      const root = process.env.THUMBGATE_MEMORY_DIR
+        || path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.thumbgate', 'memories');
+      const result = createMemoryTool({ root }).execute(args);
+      return { content: [{ type: 'text', text: result.content }], isError: Boolean(result.isError) };
     }
     case 'proof_scorecard': {
       const scorecard = require('../../scripts/proof-scorecard');
@@ -2270,6 +2292,7 @@ if (require.main === module) startStdioServer();
 
 module.exports = {
   LOCAL_ONLY_TOOLS,
+  OPT_IN_TOOLS,
   TOOLS,
   getExposedTools,
   getToolCapability,

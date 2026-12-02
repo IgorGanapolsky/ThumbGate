@@ -993,8 +993,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.73 -> 11.75 MB (2026-12-02): repeat thumbs-downs become blocks (scripts/lesson-to-check.js tool targets,
   //   repeat counts and false-positive log; feedback-loop enforcement notes, ~12 KB, no new files). Measured 11,740,886.
   // 11.75 -> 11.76 MB (2026-12-02): lesson-consolidate.js and session-search.js (measured 11,757,534).
-  manifest.unpackedSize <= 11_760_000,
-  `npm package should stay <= 11.76 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.76 -> 11.77 MB (2026-12-02): opt-in claude_memory MCP tool (registry entry and handler, ~2 KB, no new files). Measured 11,761,223.
+  manifest.unpackedSize <= 11_770_000,
+  `npm package should stay <= 11.77 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -97,7 +97,8 @@
       "workflow_sentinel",
       "route_workload",
       "trim_context",
-      "graphrag_traverse"
+      "graphrag_traverse",
+      "claude_memory"
     ],
     "essential": [
       "append_feedback_context",
@@ -150,7 +151,8 @@
       "verify_claim",
       "workflow_sentinel",
       "route_workload",
-      "trim_context"
+      "trim_context",
+      "claude_memory"
     ],
     "commerce": [
       "approve_protected_action",
