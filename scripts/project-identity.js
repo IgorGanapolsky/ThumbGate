@@ -46,11 +46,14 @@ function machineIdentity(options = {}) {
   if (process.platform === 'darwin') {
     // The hardware UUID never changes, and every hook is a new process: read ioreg once, then the cached copy.
     const cached = path.join(os.homedir(), '.thumbgate', 'cache', 'platform-uuid');
-    try { const id = fs.readFileSync(cached, 'utf8').trim(); if (/^[0-9A-Fa-f-]{36}$/.test(id)) return id; } catch { /* first lookup */ }
+    // Bound to this machine: a copied ~/.thumbgate (another host, another home folder) misses and asks ioreg again.
+    let binding = '';
+    try { binding = hash(`${os.hostname()}:${fs.statSync(os.homedir()).ino}`); } catch { /* no binding: never trust the cache */ }
+    try { const [id, bound] = fs.readFileSync(cached, 'utf8').trim().split(/\s+/); if (binding && bound === binding && /^[0-9A-Fa-f-]{36}$/.test(id)) return id; } catch { /* first lookup */ }
     try {
       const match = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 1500 }).match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
       if (match) {
-        try { fs.mkdirSync(path.dirname(cached), { recursive: true }); fs.writeFileSync(cached, match[1], { mode: 0o600 }); } catch { /* cache is optional */ }
+        try { fs.mkdirSync(path.dirname(cached), { recursive: true }); if (binding) fs.writeFileSync(cached, `${match[1]} ${binding}\n`, { mode: 0o600 }); } catch { /* cache is optional */ }
         return match[1];
       }
     } catch { /* fallback below */ }

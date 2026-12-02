@@ -39,12 +39,20 @@ test('resolveRepoRoot spawns git once per directory and notices a new repository
   assert.equal(resolveRepoRoot({ cwd: nested }), nested);
 });
 
-test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2 Dec 2026)', () => {
+test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2 Dec 2026)', (t) => {
   // On the owner's Mac each gate-check from a folder with no .git spawned git five times (about 110 ms).
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-no-repo-')));
+  const { resolveLocalProject, outsideAnyRepo } = require('../scripts/project-identity');
+  const saved = { GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
+  delete process.env.GIT_DIR; delete process.env.GIT_WORK_TREE;
+  // Use the first temp root that really is outside every repository.
+  const base = [os.tmpdir(), '/tmp', '/var/tmp'].find((d) => { try { return fs.statSync(d).isDirectory() && outsideAnyRepo(d); } catch { return false; } });
+  if (!base) {
+    Object.entries(saved).forEach(([k, v]) => { if (v !== undefined) process.env[k] = v; });
+    t.skip('every temp root here sits inside a git repository');
+    return;
+  }
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, 'tg-no-repo-')));
   try {
-    if (fs.existsSync(path.join(path.dirname(dir), '.git'))) return; // the temp folder sits inside a repo here
-    const { resolveLocalProject } = require('../scripts/project-identity');
     let identity;
     const prev = process.cwd();
     process.chdir(dir); // resolveRepoRoot also tries process.cwd()
@@ -56,7 +64,10 @@ test('outside any git repository a hook spawns no git at all (scorecard bar 7, 2
     } finally { process.chdir(prev); }
     assert.equal(identity.identitySource, 'local');
     assert.match(identity.projectKey, /^local_/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    Object.entries(saved).forEach(([k, v]) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  }
 });
 
 test('the no-git fast path still finds a repository through a symlink and a bare repository (PR 5560 review)', () => {
