@@ -2197,6 +2197,20 @@ function captureFeedback(params, options = {}) {
 
   const correctiveActionsReminder = buildCorrectiveActionsReminder(correctiveActions);
 
+  // Goldfish check (Elephant-Goldfish Model): the next session reads this lesson with none of this chat. Only the
+  // session writing it still has the context to fix it, so say now if it won't stand on its own. Warn only.
+  let goldfish = null;
+  try {
+    const { checkLesson } = require('./lesson-goldfish');
+    const check = checkLesson(memoryRecord);
+    if (check.problems.length > 0) {
+      goldfish = {
+        problems: check.problems,
+        hint: 'A fresh session reads this lesson without this chat. While you still have the context, record what happened and what to do instead, naming the file, command or tool involved.',
+      };
+    }
+  } catch { /* the check is advice; capture never depends on it */ }
+
   // Build result immediately — all remaining side-effects are deferred
   const result = {
     accepted: true,
@@ -2218,6 +2232,7 @@ function captureFeedback(params, options = {}) {
     ...(reflection && { reflection }),
     ...(feedbackSession && { feedbackSession }),
     ...(synthesisResult && { synthesis: synthesisResult }),
+    ...(goldfish && { goldfish }),
   };
 
   // Update statusline with lesson info (include proposed rule if reflection available)
