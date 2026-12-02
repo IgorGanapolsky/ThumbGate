@@ -41,6 +41,19 @@ test('init --memory-tool turns the memory tool on in .mcp.json, and re-init keep
   assert.equal(mcpEntry(dir).env.THUMBGATE_MEMORY_TOOL, '1');
 });
 
+test('init --agent cursor --memory-tool turns it on in .cursor/mcp.json too', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-mem-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-home-'));
+  fs.mkdirSync(path.join(dir, '.cursor'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_NO_TELEMETRY: '1', CI: '1' };
+  for (const k of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR', 'THUMBGATE_MEMORY_TOOL']) delete env[k];
+  const res = spawnSync(process.execPath, [CLI, 'init', '--agent', 'cursor', '--memory-tool'], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
+  assert.equal(res.status, 0, res.stderr);
+  const cursor = JSON.parse(fs.readFileSync(path.join(dir, '.cursor', 'mcp.json'), 'utf8')).mcpServers.thumbgate;
+  assert.equal(cursor.env.THUMBGATE_MEMORY_TOOL, '1');
+  assert.equal(mcpEntry(dir).env.THUMBGATE_MEMORY_TOOL, '1');
+});
+
 test('init without the flag off a terminal never asks and leaves the memory tool off', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-mem-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-home-'));
