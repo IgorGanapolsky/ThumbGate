@@ -138,10 +138,15 @@ function headCommand(command) {
   return stripCdPrefix(command).split(/\s*(?:&&|\|\||;|\|)\s*/)[0].trim().slice(0, MAX_MATCH_CHARS);
 }
 
-/** Tags as strings only; a single string tag counts as a one-element list. */
+// Tags that say where a thumbs-down came from, not what the mistake was. owner-relayed marks a correction the owner
+// passed on through an agent (feedback-paths ownerCorrections routes); it counts as the owner's thumb, so it is rated
+// like any other, by its mistake tags.
+const PROVENANCE_TAGS = new Set(['owner-relayed', 'claude-ai-project', 'igor-rules']);
+
+/** Tags as strings only; a single string tag counts as a one-element list. Provenance tags are not mistake classes. */
 function tagsOf(down) {
   const raw = typeof down.tags === 'string' ? [down.tags] : Array.isArray(down.tags) ? down.tags : [];
-  return sc.specificTags(raw.filter((t) => typeof t === 'string'));
+  return sc.specificTags(raw.filter((t) => typeof t === 'string')).filter((t) => !PROVENANCE_TAGS.has(t));
 }
 
 function idOf(down) {
@@ -413,6 +418,6 @@ function main(argv = process.argv.slice(2), { env = process.env, now = Date.now(
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
-  DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
+  DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, PROVENANCE_TAGS, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
   checkApplies, buildRegister, formatRegister, parseDays, main,
 };
