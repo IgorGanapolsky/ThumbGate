@@ -97,3 +97,93 @@ test('CLI: rule-audit dry run prints counts and sends nothing', () => {
   assert.equal(out.counts.gates, 2);
   assert.equal(out.provider.name, 'none');
 });
+
+test('chunking: big inputs go out as several small requests with capped output, and findings merge', async () => {
+  const { feedbackDir, cwd } = fixture();
+  const gatesPath = path.join(feedbackDir, 'auto-promoted-gates.json');
+  const doc = JSON.parse(fs.readFileSync(gatesPath, 'utf8'));
+  for (let i = 0; i < 60; i += 1) doc.gates.push({ id: `zz-filler-${i}`, active: true, action: 'warn', pattern: `tool-${i}\\s+run`, message: 'x'.repeat(300) });
+  fs.writeFileSync(gatesPath, JSON.stringify(doc));
+  const calls = [];
+  const reply = JSON.stringify({ findings: [{ category: 'overlap', ids: ['ask-before-publish', 'publish-dup'], confidence: 0.6, explanation: 'Same intent.' }] });
+  const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, args: { 'chunk-tokens': '2000' }, fetchImpl: fakeFetch(reply, calls) });
+  assert.ok(result.chunks > 1, `expected several chunks, got ${result.chunks}`);
+  assert.equal(calls.length, result.chunks);
+  for (const c of calls) {
+    const body = JSON.parse(c.init.body);
+    assert.equal(body.max_tokens, 17000);
+    assert.equal(body.stream, true, 'SubQ requests stream so the connection stays alive');
+    assert.equal(body.reasoning_effort, 'low');
+    assert.ok(body.messages[1].content.length <= 2000 * 4 + 200, 'each request stays under the chunk size');
+    assert.match(body.messages[1].content, /^## /, 'each chunk starts with its section heading');
+  }
+  // The finding is grounded only in the chunk that holds both ids, so it is kept once.
+  assert.equal(result.findings.length, 1);
+  assert.equal(result.usage.prompt_tokens, 100 * result.chunks);
+  assert.match(audit.formatReport(result), /Sent as \d+ requests/);
+});
+
+test('chunking: one failed request does not lose the others; all failing throws', async () => {
+  const { feedbackDir, cwd } = fixture();
+  let n = 0;
+  const flaky = async () => {
+    n += 1;
+    if (n === 1) throw new Error('Failed to fetch');
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: '{"findings":[]}' } }] }) };
+  };
+  const ok = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, args: { 'chunk-tokens': '50' }, fetchImpl: flaky });
+  assert.ok(ok.chunks > 1);
+  assert.equal(ok.errors.length, 1);
+  await assert.rejects(audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: async () => { throw new Error('down'); } }), /every request/);
+});
+
+test('mergeFindings keeps the most confident copy of the same finding', () => {
+  const a = { category: 'dead', ids: ['x', 'y'], confidence: 0.4, explanation: 'a' };
+  const b = { category: 'dead', ids: ['y', 'x'], confidence: 0.7, explanation: 'b' };
+  const c = { category: 'overlap', ids: ['x'], confidence: 0.5, explanation: 'c' };
+  const merged = audit.mergeFindings([[a], [b, c]]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].explanation, 'b');
+});
+
+test('--config-gates adds the shipped gates from config/gates', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cfg-gates-'));
+  const longPattern = `(?:${Array.from({ length: 80 }, (_, i) => `alt${i}`).join('|')})`;
+  fs.writeFileSync(path.join(root, 'a.json'), JSON.stringify({ version: 1, gates: [
+    { id: 'shipped-one', action: 'block', pattern: 'rm\\s+-rf\\s+/', message: 'no' },
+    { id: 'scoped', action: 'block', pattern: '.*', toolNames: ['Edit'], requireTaskScope: true, message: 'scope' },
+    { id: 'long', action: 'warn', pattern: longPattern, message: 'long' },
+  ] }));
+  fs.writeFileSync(path.join(root, 'broken.json'), '{');
+  const { feedbackDir, cwd } = fixture();
+  const input = audit.buildAuditInput({ feedbackDir, cwd, includeConfigGates: true, configGatesDir: root });
+  assert.equal(input.counts.configGates, 3);
+  assert.match(input.text, /## Shipped gates[\s\S]*a\.json \| shipped-one \| block/);
+  assert.ok(input.text.includes('| {"toolNames":["Edit"],"requireTaskScope":true} |'), 'applicability conditions are kept');
+  assert.ok(input.text.includes(longPattern), 'long patterns are not cut');
+  assert.ok(audit.collectConfigGates().length > 10, 'the repo ships real gates');
+});
+
+test('streamed (SSE) replies are read: content deltas joined, usage kept', async () => {
+  const { feedbackDir, cwd } = fixture();
+  const reply = JSON.stringify({ findings: [{ category: 'overlap', ids: ['ask-before-publish', 'publish-dup'], confidence: 0.7, explanation: 'Same.' }] });
+  const half = Math.floor(reply.length / 2);
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'thinking' } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: reply.slice(0, half) } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: reply.slice(half) }, finish_reason: 'stop' }] })}`,
+    `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 9 } })}`,
+    'data: [DONE]',
+    '',
+  ].join('\n');
+  const bytes = new TextEncoder().encode(sse);
+  const streamFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => 'text/event-stream; charset=utf-8' },
+    body: { getReader: () => { let sent = false; return { read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: bytes })) }; } },
+  });
+  const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: streamFetch });
+  assert.equal(result.findings.length, 1);
+  assert.deepEqual(result.usage, { prompt_tokens: 50, completion_tokens: 9 });
+});
