@@ -386,6 +386,8 @@ async function main() {
 main().then((res) => console.log(res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n')));
 ```
 
+**Controls:** `THUMBGATE_MEMORY_TOOL=read` gives Claude read-only memory (view works, every write is refused; `createMemoryTool({ readOnly: true })` in code). `npx thumbgate memory-export` writes everything ThumbGate remembers for the project to a folder of Markdown files you can read, diff or zip: one file per lesson, `rules.md` and the memory-tool notes, secrets redacted, nothing changed.
+
 Details and limits: [adapters/claude-agent-sdk/README.md](adapters/claude-agent-sdk/README.md#memory-tool-handler-opt-in) · walkthrough: [thumbgate.ai/learn/claude-memory-tool-backend](https://thumbgate.ai/learn/claude-memory-tool-backend). Each memory command sends one anonymous ping per process (command name and `sdk` or `mcp`, never a path or text); `THUMBGATE_NO_TELEMETRY=1` turns it off.
 
 ---

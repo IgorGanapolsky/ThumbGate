@@ -335,6 +335,14 @@ __GA_BOOTSTRAP__
       <span class="article-tag">Agent PRs</span>
     </a>
 
+    <a href="/learn/claude-code-auto-mode-default" class="article-card">
+      <h3>Auto Mode Is the Default in Claude Code. What a Pre-Action Gate Still Adds</h3>
+      <p>A classifier now reviews tool calls instead of asking you, and hooks still run first. What we changed in ThumbGate to match auto mode, and the new auto mode check in thumbgate doctor.</p>
+      <span class="article-tag">Claude Code</span>
+      <span class="article-tag">Auto Mode</span>
+      <span class="article-tag">Pre-Action Gates</span>
+    </a>
+
     <a href="/learn/proof-scorecard-method" class="article-card">
       <h3>How the ThumbGate Proof Scorecard Is Graded, Borrowed from SaferAI's Risk Tracker</h3>
       <p>Weighted criteria, a stepped 0-100 scale, evidence and a next step for every grade, and a plain note on what the score is not. SaferAI's method, applied to whether ThumbGate prevents repeat mistakes.</p>
@@ -494,9 +502,30 @@ __GA_BOOTSTRAP__
       <span class="article-tag">Build vs Buy</span>
     </a>
 
+    <a href="/learn/claude-code-deleted-my-files" class="article-card">
+      <h3>Claude Code Deleted My Files. Here Is How to Stop the Next One.</h3>
+      <p>What to try first after an agent runs rm -rf, and the hook that denies the next rm -rf on your home folder or root before it runs.</p>
+      <span class="article-tag">Recovery</span>
+      <span class="article-tag">Claude Code</span>
+    </a>
+
+    <a href="/learn/claude-code-force-pushed-to-main" class="article-card">
+      <h3>Claude Code Force-Pushed to Main. Here Is How to Stop the Next One.</h3>
+      <p>Find the lost commits with the reflog or a teammate's clone, restore main, and deny the next force-push by default.</p>
+      <span class="article-tag">Recovery</span>
+      <span class="article-tag">Git Safety</span>
+    </a>
+
+    <a href="/learn/claude-code-dropped-my-database" class="article-card">
+      <h3>Claude Code Dropped My Database Table. Here Is How to Stop the Next One.</h3>
+      <p>Stop writes, restore from backup or point-in-time recovery, then deny DROP TABLE on production before the agent can run it again.</p>
+      <span class="article-tag">Recovery</span>
+      <span class="article-tag">Databases</span>
+    </a>
+
     <a href="/learn/stop-ai-agent-force-push" class="article-card">
       <h3>How to Stop AI Agents From Force-Pushing to Main</h3>
-      <p>Your agent just ran git push --force on main. Again. Here is how to flag and log it by default — and hard-block it under strict enforcement mode — with a pre-action check that takes two minutes to set up.</p>
+      <p>Your agent just ran git push --force on main. Again. ThumbGate denies it by default with a pre-action check that takes two minutes to set up.</p>
       <span class="article-tag">Claude Code</span>
       <span class="article-tag">Git Safety</span>
       <span class="article-tag">Pre-Action Checks</span>

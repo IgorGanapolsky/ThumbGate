@@ -195,12 +195,32 @@ function severityOf(key, classDowns, policy) {
   let best = 'moderate';
   for (const d of classDowns) {
     const found = commandFor(d);
-    const command = found ? headCommand(found.command) : '';
-    if (!command) continue;
-    if (policy.severity.critical.patterns.some((p) => p.regex.test(command))) return 'critical';
-    if (policy.severity.high.patterns.some((p) => p.regex.test(command))) best = 'high';
+    const level = found ? commandSeverity(found.command, policy) : 'moderate';
+    if (level === 'critical') return 'critical';
+    if (level === 'high') best = 'high';
   }
   return best;
+}
+
+/** Severity of one command (or a command key) from the declared patterns, judged on its head command. */
+function commandSeverity(text, policy) {
+  const command = headCommand(String(text || ''));
+  if (!command || !policy || !policy.severity) return 'moderate';
+  if (policy.severity.critical.patterns.some((p) => p.regex.test(command))) return 'critical';
+  if (policy.severity.high.patterns.some((p) => p.regex.test(command))) return 'high';
+  return 'moderate';
+}
+
+/** The unexpired acceptance for a class key, or null. More than MAX_ACCEPT_DAYS ahead is ignored with a warning. */
+function activeAcceptance(classKey, policy, now = Date.now(), warnings = []) {
+  return ((policy && policy.accepted) || []).find((a) => {
+    if (a.class !== classKey || Date.parse(a.expires) <= now) return false;
+    if (Date.parse(a.expires) - now > MAX_ACCEPT_DAYS * DAY) {
+      warnings.push(`risk acceptance for ${classKey} ignored: it expires more than ${MAX_ACCEPT_DAYS} days ahead (${a.expires.slice(0, 10)})`);
+      return false;
+    }
+    return true;
+  }) || null;
 }
 
 /** Enabled lesson checks (lesson-checks.json, status 'enabled') and linked tests (lesson-tests.jsonl) from every store. */
@@ -282,14 +302,7 @@ function buildRegister({ downs = [], gates = [], checks = [], tested = new Set()
     const covered = covers.filter(Boolean).length;
     const uncovered = count - covered;
     const threshold = pol.tolerance[severity];
-    const acceptance = (pol.accepted || []).find((a) => {
-      if (a.class !== key || Date.parse(a.expires) <= now) return false;
-      if (Date.parse(a.expires) - now > MAX_ACCEPT_DAYS * DAY) {
-        warnings.push(`risk acceptance for ${key} ignored: it expires more than ${MAX_ACCEPT_DAYS} days ahead (${a.expires.slice(0, 10)})`);
-        return false;
-      }
-      return true;
-    }) || null;
+    const acceptance = activeAcceptance(key, pol, now, warnings);
     let status;
     if (uncovered === 0) status = 'controlled';
     else if (acceptance) status = 'accepted';
@@ -415,9 +428,38 @@ function main(argv = process.argv.slice(2), { env = process.env, now = Date.now(
   return code;
 }
 
+// Pause pre-commitment at session start (SaferAI 2.2.4). Pure: turns a register into reminder lines. Only classes over
+// tolerance appear; accepted and controlled classes never do. The agent is told to stop autonomous work in that class
+// until it has a blocking check or an owned, expiring acceptance. It is a notice, not a block: refusing tool calls is
+// gate logic and stays with gates-engine and lesson-to-check.
+function pauseNotice(reg, { max = 5 } = {}) {
+  const over = (reg && Array.isArray(reg.classes) ? reg.classes : []).filter((c) => c.status === 'over');
+  if (over.length === 0) return [];
+  const lines = [
+    `ThumbGate risk pause: ${over.length} mistake class${over.length === 1 ? ' is' : 'es are'} over the declared risk tolerance with no blocking check.`,
+    'Do not act autonomously in these classes. Ask the person first, or add a blocking check (thumbgate lesson-to-check) or an owned, expiring acceptance in risk-tolerance.json:',
+  ];
+  over.slice(0, max).forEach((c, i) => {
+    lines.push(`  ${i + 1}. ${c.key} (${c.severity}, ${c.count - c.covered} uncovered, tolerance ${c.threshold})`);
+  });
+  if (over.length > max) lines.push(`  ...and ${over.length - max} more: thumbgate risk-register`);
+  return lines;
+}
+
+function sessionPauseLines({ env = process.env, now = Date.now(), stores } = {}) {
+  if (env.THUMBGATE_RISK_PAUSE === '0') return [];
+  const dirs = stores || sc.listStores({ env });
+  const downs = sc.loadThumbs(dirs, { env }).filter((t) => t.sig === 'down');
+  if (downs.length === 0) return [];
+  const { checks, tested } = loadControls(dirs);
+  const policy = loadTolerance({ env });
+  const reg = buildRegister({ downs, gates: sc.loadGatePatterns(dirs), checks, tested, policy, now, days: policy.windowDays });
+  return pauseNotice(reg);
+}
+
 if (require.main === module) process.exitCode = main();
 
 module.exports = {
   DEFAULT_TOLERANCE, WEIGHT, BROAD_SHARE, NESTED_QUANTIFIER, PROVENANCE_TAGS, MAX_ACCEPT_DAYS, stripCdPrefix, headCommand, tagsOf, loadTolerance, acceptances, commandFor, classify, severityOf, loadControls, coverOf,
-  checkApplies, buildRegister, formatRegister, parseDays, main,
+  checkApplies, buildRegister, formatRegister, parseDays, main, pauseNotice, sessionPauseLines, commandSeverity, activeAcceptance,
 };

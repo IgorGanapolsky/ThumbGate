@@ -1079,8 +1079,13 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.error(`Unknown --agent "${args.agent}". Supported: ${Object.keys(SUPPORTED_AGENTS).join(', ')}`);
     process.exit(1);
   }
+  // --ref <word>: which page or campaign the install command came from. Saved once as the install source.
+  try {
+    const source = require('../scripts/cli-telemetry').refToInstallSourceEnv(args, process.env);
+    if (source) process.env.THUMBGATE_INSTALL_SOURCE = source;
+  } catch (_) { /* best-effort */ }
   if (args.help || args.h) {
-    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com]');
+    console.log('Usage: npx thumbgate init [--agent <name>] [--wire-hooks] [--import-agent-plugins] [--email you@company.com] [--ref <source>]');
     console.log('');
     console.log('Scaffold ThumbGate in the current project and wire detected agent integrations.');
     console.log('');
@@ -1089,6 +1094,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --wire-hooks             Wire hooks only; do not scaffold project files');
     console.log('  --import-agent-plugins   Also import optional agent plugins when supported');
     console.log('  --email <email>          Subscribe installer to the setup guide and trial reminders');
+    console.log('  --ref <source>           Where you found the command (for example home); sent with anonymous usage events');
     console.log('  --memory-tool            Turn on Claude\'s memory tool backed by ThumbGate (asked once on a terminal)');
     console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
@@ -4042,6 +4048,15 @@ function sessionStart() {
     }
   } catch (_) { /* non-critical */ }
 
+  // Risk pause (SaferAI 2.2.4): mistake classes over the declared tolerance with no blocking check (scripts/risk-register.js).
+  try {
+    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines();
+    if (pause.length > 0) {
+      if (reminderLines.length > 0) reminderLines.push('');
+      reminderLines.push(...pause);
+    }
+  } catch (_) { /* never blocks a session start */ }
+
   // MCP + lessons-store wiring — make unattended RAG-loop gaps loud at boot
   try {
     const { wiringReport } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
@@ -4691,7 +4706,7 @@ const SUBCOMMAND_HELP = {
   'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
-  'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=600] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
+  'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
@@ -5177,11 +5192,32 @@ switch (COMMAND) {
     }));
     break;
   }
+  case 'memory-export': {
+    const exportArgs = parseArgs(process.argv.slice(3));
+    try {
+      console.log(require(path.join(PKG_ROOT, 'scripts', 'memory-export')).run({
+        cwd: CWD, out: typeof exportArgs.out === 'string' ? exportArgs.out : undefined, json: Boolean(exportArgs.json),
+      }));
+    } catch (err) {
+      console.error(err.message);
+      process.exitCode = 1;
+    }
+    break;
+  }
   case 'lesson-goldfish':
   case 'goldfish': {
     const goldfishArgs = parseArgs(process.argv.slice(3));
+    if (goldfishArgs['fresh-model']) {
+      // Opt-in: a zero-context model reads each lesson. Dry run unless --send; report only.
+      require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).runFreshModel({
+        cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
+        allProjects: Boolean(goldfishArgs['all-projects']), send: Boolean(goldfishArgs.send), args: goldfishArgs,
+      }).then((out) => console.log(out), (err) => { console.error(err && err.message ? err.message : err); process.exitCode = 1; });
+      break;
+    }
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).run({
       cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
+      allProjects: Boolean(goldfishArgs['all-projects']),
     }));
     break;
   }
@@ -5324,13 +5360,20 @@ switch (COMMAND) {
     try {
       coexistence = require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).coexistenceReport(CWD);
     } catch { /* coexistence is advisory; doctor still reports the rest */ }
+    let autoMode = null;
+    try {
+      autoMode = require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).autoModeReport(CWD);
+    } catch { /* auto-mode fit is advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);
+      }
+      if (autoMode) {
+        process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).formatAutoMode(autoMode)}\n`);
       }
       process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'send-gate')).formatHolds(holds)}\n`);
       // A status line pointing at a deleted ThumbGate script renders nothing; init repoints it.

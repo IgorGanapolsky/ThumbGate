@@ -50,7 +50,7 @@ test('store and read round-trip one line per request', () => {
 
 test('the home page and the pricing page link to /pilot, and the form posts to the intake route', () => {
   const root = path.resolve(__dirname, '..', 'public');
-  assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Request a 30-day team pilot</);
+  assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Team pilot: \$500 for 30 days</);
   assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot"[^>]*>Request a 30-day team pilot</);
   const page = fs.readFileSync(path.join(root, 'pilot.html'), 'utf8');
   assert.match(page, /action="\/v1\/intake\/pilot-request"/);
@@ -68,7 +68,10 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
   try {
     const page = await fetch(`${origin}/pilot`);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Request a 30-day team pilot/);
+    const pilotHtml = await page.text();
+    assert.match(pilotHtml, /Request a 30-day team pilot/);
+    assert.match(pilotHtml, /\$500 for 30 days/, 'the pilot has a fixed price');
+    assert.match(pilotHtml, /href="https:\/\/calendly\.com\/igorganapolsky\/thumbgate-team-pilot-kickoff/, 'and a direct booking link');
 
     const bad = await fetch(`${origin}/v1/intake/pilot-request`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }) });
     assert.equal(bad.status, 400);

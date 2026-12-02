@@ -17,7 +17,7 @@
 //
 // Report-only. It never edits, demotes or deletes a lesson; rewrite or retire the flagged ones yourself.
 //
-//   thumbgate lesson-goldfish [--json] [--all]
+//   thumbgate lesson-goldfish [--json] [--all] [--all-projects]
 
 const MIN_WORDS = 6;
 const LIST_LIMIT = 20;
@@ -44,6 +44,11 @@ const CAUSE_UNKNOWN = /\b(?:did ?n[o']t say (?:what|why)|didn't say (?:what|why)
 
 // Something to do next time, said as a rule.
 const RULE_WORDS = /\b(?:never|always|do not|don't|dont|must|only|before|instead|use|run|check|verify|ask|stop|avoid|prefer|keep|make sure|require|confirm|test|show|send|set|wait)\b/i;
+
+// A copied fix still teaches when the mistake was itself written as a rule ("Never unlink billing ...").
+// Kept narrower than RULE_WORDS: a fresh-model Goldfish read of 80 real lessons rated 10 of 14 copied fixes
+// with these words actionable and 1 of 3 without them (lesson-goldfish --fresh-model, 2026-12-02).
+const IMPERATIVE = /\b(?:never|always|do not|don't|dont|must|instead|make sure|stop)\b/i;
 
 // Anything a check could match.
 const CONCRETE = [
@@ -136,7 +141,7 @@ function checkLesson(lesson) {
     const mistake = mistakeText(lesson);
     if (!fix && !RULE_WORDS.test(text)) {
       problems.push({ check: 'readiness', reason: 'says what went wrong but not what to do next time' });
-    } else if (fix && mistake && normalized(fix) && normalized(mistake).startsWith(normalized(fix))) {
+    } else if (fix && mistake && normalized(fix) && normalized(mistake).startsWith(normalized(fix)) && !IMPERATIVE.test(fix)) {
       // An exact or truncated copy of the mistake. A fix that starts with the mistake and then adds what to do is fine.
       problems.push({ check: 'readiness', reason: 'the "what to change" just repeats the mistake' });
     } else if (!fix && RULE_WORDS.test(text) && n < MIN_WORDS * 2) {
@@ -174,7 +179,12 @@ function auditLessons(lessons) {
 
 function pct(a, b) { return b ? Math.round((a / b) * 100) : 100; }
 
-function format(report, { all = false } = {}) {
+function format(report, { all = false, allProjects = false } = {}) {
+  if (report.checked === 0) {
+    return allProjects
+      ? 'Goldfish check: no lessons saved yet.'
+      : 'Goldfish check: no lessons saved for this project. Run it inside the project folder, or add --all-projects to check every lesson on this machine.';
+  }
   const lines = [
     `Goldfish check: ${report.checked} lessons read as a fresh session would read them, with no chat history.`,
     `  ${report.pass} pass (${pct(report.pass, report.checked)}%).`,
@@ -195,15 +205,45 @@ function format(report, { all = false } = {}) {
   return lines.join('\n');
 }
 
-function run({ cwd = process.cwd(), json = false, all = false, env = process.env } = {}) {
+function readLessons({ cwd = process.cwd(), allProjects = false, env = process.env } = {}) {
   const { resolveFeedbackDir } = require('./feedback-paths');
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
-  const rows = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', { projectKey });
-  const report = auditLessons(rows);
-  if (json) return JSON.stringify(report, null, 2);
-  return format(report, { all });
+  const { readProjectRows } = require('./project-catalog');
+  if (!allProjects) return readProjectRows(dir, 'memory-log.jsonl', { projectKey });
+  // --all-projects: this store (including older lessons saved before they carried a project) plus every other
+  // store this machine registered (feedback-store-registry), minus excluded stores and projects. One row per id.
+  const registry = require('./feedback-store-registry');
+  const path = require('path');
+  const dirs = [...new Set([dir, ...registry.listStores(env).map((s) => s.dir)].map((d) => path.resolve(d)))];
+  const excludedKey = registry.projectKeyFilter(env);
+  const seen = new Set();
+  const rows = [];
+  for (const d of dirs) {
+    if (d !== path.resolve(dir) && registry.isExcludedStore(d, env)) continue;
+    for (const row of readProjectRows(d, 'memory-log.jsonl', {})) {
+      if (row && row.projectKey && excludedKey(row.projectKey)) continue;
+      const id = row && row.id != null ? String(row.id) : '';
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      rows.push(row);
+    }
+  }
+  return rows;
 }
 
-module.exports = { checkLesson, auditLessons, lessonText, format, run };
+function run({ cwd = process.cwd(), json = false, all = false, allProjects = false, env = process.env } = {}) {
+  const report = auditLessons(readLessons({ cwd, allProjects, env }));
+  if (json) return JSON.stringify(report, null, 2);
+  return format(report, { all, allProjects });
+}
+
+/** --fresh-model: a zero-context model reads each lesson (scripts/lesson-goldfish-model.js). Dry run unless send. */
+async function runFreshModel({ cwd = process.cwd(), json = false, all = false, allProjects = false, send = false, args = {}, env = process.env, fetchImpl } = {}) {
+  const model = require('./lesson-goldfish-model');
+  const result = await model.runFreshModel({ rows: readLessons({ cwd, allProjects, env }), send, env, args, ...(fetchImpl ? { fetchImpl } : {}) });
+  return json ? JSON.stringify(result, null, 2) : model.formatFreshModel(result, { all });
+}
+
+module.exports = { checkLesson, auditLessons, lessonText, format, readLessons, run, runFreshModel };

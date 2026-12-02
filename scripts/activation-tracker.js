@@ -469,6 +469,7 @@ function summarizeActivationFunnel(entries = []) {
   const upsellCapable = new Set();
   const upsellShown = new Set();
   const limitHit = new Set();
+  const ruleCapHit = new Set();
   const runtimeSkew = new Set();
   const autoUpdated = new Set();
   const autoUpdateFailed = new Set();
@@ -485,6 +486,7 @@ function summarizeActivationFunnel(entries = []) {
     if (e.installId && FIRST_BLOCK_EVENT_NAMES.has(type)) activated.add(e.installId);
     if (e.installId && type === 'first_block_upsell_shown') upsellShown.add(e.installId);
     if (e.installId && type === 'cli_limit_hit') limitHit.add(e.installId);
+    if (e.installId && type === 'rule_cap_hit') ruleCapHit.add(e.installId);
     if (e.installId && type === 'runtime_version_skew') runtimeSkew.add(e.installId);
     if (e.installId && type === 'runtime_auto_update') {
       if ((e.reasonCode || e.reason) === 'updated') autoUpdated.add(e.installId);
@@ -505,6 +507,8 @@ function summarizeActivationFunnel(entries = []) {
     upsellCapableActivatedInstalls: [...activated].filter((id) => upsellCapable.has(id)).length,
     upsellShownInstalls: upsellShown.size,
     limitHitInstalls: limitHit.size,
+    // Free installs that learned a rule past the free cap (saved, not enforced): the Pro moment.
+    ruleCapHitInstalls: ruleCapHit.size,
     // Hook-runtime updates: installs the MCP server found behind, and background refresh results.
     runtimeSkewInstalls: runtimeSkew.size,
     runtimeAutoUpdatedInstalls: autoUpdated.size,

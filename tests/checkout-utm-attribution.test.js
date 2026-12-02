@@ -166,11 +166,12 @@ describe('landing utm_* carry into the checkout session metadata', () => {
     assert.equal(fields.utm_content, 'post_1');
   });
 
-  it('the confirm form carries them too', async () => {
+  it('the one Pay form also carries the journey ids from the checkout URL', async () => {
     const cookie = await landingCookies();
-    const fields = hiddenFields(await confirmPage(cookie), 'pro_checkout_confirmed');
+    const fields = hiddenFields(await confirmPage(cookie, '?install_id=inst_abc123&trace_id=trace_xyz'), 'pro_checkout_direct_stripe');
     assert.equal(fields.utm_source, 'linkedin');
-    assert.equal(fields.utm_campaign, 'launch_q4');
+    assert.equal(fields.install_id, 'inst_abc123');
+    assert.equal(fields.trace_id, 'trace_xyz');
   });
 
   it('with no landing utm and no cookie the form keeps its defaults', async () => {

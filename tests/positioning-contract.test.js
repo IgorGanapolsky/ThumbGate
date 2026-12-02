@@ -49,7 +49,7 @@ test('public surfaces lead with outcomes instead of infrastructure abstractions'
 
   assert.match(readme, /ThumbGate checks an AI coding agent's actions before they run/i);
   assert.match(readme, /evaluate the proposed tool call before execution/i);
-  assert.match(landingPage, /Turn Claude Code corrections into checks before the next command\./i);
+  assert.match(landingPage, /Thumbs-down a bad command once\. Claude Code will not run it again\./i);
   assert.ok(landingPage.includes(require('../config/product-facts.json').positioning.lede.replace(/"/g, '"')), 'landing hero lede comes from the product facts');
   assert.doesNotMatch(landingPage, /a second one makes it a hard deny|makes a deny rule/i, 'since 1.59.0 thumbs-down rules warn by default');
   assert.match(landingPage, /allowed, warned, or denied/i);
