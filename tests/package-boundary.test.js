@@ -569,10 +569,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 774 -> 776 (2026-12-01): scripts/seo-index-policy.js and config/seo-index-policy.json, the noindex list the hosted server reads (+2).
     // 776 -> 777 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, the opt-in Claude memory tool handler.
     // 777 -> 779 (2026-12-02): scripts/compaction-carryover.js (lessons re-shown after compaction) and scripts/lesson-drift.js (`thumbgate lesson-drift`).
-    // 779 -> 781 (2026-12-02): scripts/long-context-rule-audit.js (#5571) plus the learn page from #5576; the two #5577 scripts were
-    //   missing from files until now, so bin/cli.js could not load them from npm. Measured 781.
-    manifest.fileCount <= 781,
-    `npm package should stay <= 781 files, got ${manifest.fileCount}`
+    // 779 -> 780 (2026-12-02): scripts/long-context-rule-audit.js (#5571) plus the learn page from #5576; the two #5577 scripts were
+    //   missing from files until now, so bin/cli.js could not load them from npm. Measured 780.
+    manifest.fileCount <= 780,
+    `npm package should stay <= 780 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -988,7 +988,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.68 -> 11.70 MB (2026-12-02): adapters/claude-agent-sdk/memory-tool.js, its types and README section (~14 KB).
   // 11.70 -> 11.71 MB (2026-12-02): compaction-carryover.js and lesson-drift.js (~9 KB, +2 files).
   // 11.71 -> 11.73 MB (2026-12-02): scripts/long-context-rule-audit.js, compaction-carryover.js and lesson-drift.js, all required by
-  //   bin/cli.js (measured 11,722,948 with v1.65.0).
+  //   bin/cli.js (measured 11,717,038 with v1.65.0).
   manifest.unpackedSize <= 11_730_000,
   `npm package should stay <= 11.73 MB unpacked, got ${manifest.unpackedSize}`
 );
