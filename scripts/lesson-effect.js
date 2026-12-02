@@ -31,7 +31,7 @@ function readInjections(dirs) {
       try {
         const row = JSON.parse(line);
         const at = Date.parse(row.injectedAt || '');
-        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [], heldOut: row.heldOut === true });
+        if (Number.isFinite(at)) rows.push({ at, sessionId: row.sessionId || '', lessonId: row.lessonId || '', tags: specificTags(row.tags), terms: Array.isArray(row.terms) ? row.terms.map(String) : [], heldOut: row.heldOut === true, holdoutArm: row.holdoutArm === 'shown' || row.holdoutArm === 'held' ? row.holdoutArm : '' });
       } catch { /* a torn line is skipped */ }
     }
   }
@@ -71,34 +71,36 @@ function computeLessonEffect(injections, downs) {
     });
     if (nearest !== -1) repeated.add(nearest);
   }
-  // Held-out rows (prompt-lessons.js, THUMBGATE_LESSON_HOLDOUT) were matched but not shown. They are the
-  // no-lesson arm: kept out of the injected counts and compared with them below.
+  // Held-out rows (prompt-lessons.js, THUMBGATE_LESSON_HOLDOUT) were matched but not shown: kept out of the
+  // injected counts. Worth compares only rows logged while the experiment ran (holdoutArm 'shown' vs 'held'), so
+  // older injections and MCP retrievals, which were never randomized, cannot stand in for the shown arm.
   const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
-  let shown = 0;
-  let shownRepeats = 0;
-  let held = 0;
-  let heldRepeats = 0;
+  let injected = 0;
+  let injectedRepeats = 0;
+  const arms = { shown: 0, shownRepeats: 0, held: 0, heldRepeats: 0 };
   injections.forEach((injection, i) => {
-    if (injection.heldOut) { held += 1; if (repeated.has(i)) heldRepeats += 1; }
-    else { shown += 1; if (repeated.has(i)) shownRepeats += 1; }
+    const hit = repeated.has(i);
+    if (!injection.heldOut) { injected += 1; if (hit) injectedRepeats += 1; }
+    if (injection.holdoutArm === 'held' || (injection.heldOut && !injection.holdoutArm)) { arms.held += 1; if (hit) arms.heldRepeats += 1; }
+    else if (injection.holdoutArm === 'shown') { arms.shown += 1; if (hit) arms.shownRepeats += 1; }
   });
   const result = {
-    injections: shown,
-    repeatMisses: shownRepeats,
-    repeatMissesPer100: per100(shownRepeats, shown),
+    injections: injected,
+    repeatMisses: injectedRepeats,
+    repeatMissesPer100: per100(injectedRepeats, injected),
   };
-  if (held > 0) result.holdout = lessonWorth({ shown, shownRepeats, held, heldRepeats });
+  if (arms.held > 0) result.holdout = lessonWorth(arms);
   return result;
 }
 
 // What a lesson is worth (after Gao & Bi, arXiv 2611.34751: a theory's value is only read against a no-theory
 // arm). worthPer100 = repeat misses per 100 without the lesson minus per 100 with it; above zero means showing
 // lessons prevented repeats. The 95% interval is a normal approximation for a difference of two proportions,
-// treating each logged lesson as independent, so it is approximate. Below MIN_ARM rows in either arm it is not
+// treating each logged lesson as independent (arms are assigned per session, so it is too narrow: approximate). Below MIN_ARM rows in either arm it is not
 // reported, because a handful of rows says nothing.
 const MIN_ARM = 20;
 function lessonWorth({ shown, shownRepeats, held, heldRepeats }) {
-  const out = { held, heldRepeatMisses: heldRepeats, heldRepeatMissesPer100: held ? Math.round((heldRepeats / held) * 1000) / 10 : null, worthPer100: null, ci95: null, enoughData: false };
+  const out = { shown, shownRepeatMisses: shownRepeats, held, heldRepeatMisses: heldRepeats, heldRepeatMissesPer100: held ? Math.round((heldRepeats / held) * 1000) / 10 : null, worthPer100: null, ci95: null, enoughData: false };
   if (shown < MIN_ARM || held < MIN_ARM) return out;
   const pShown = shownRepeats / shown;
   const pHeld = heldRepeats / held;
@@ -222,6 +224,7 @@ function formatEffectReport(report) {
   lines.push(`  Same mistake came back after a lesson: ${lessons.repeatMisses}${lessons.repeatMissesPer100 == null ? '' : ` (${lessons.repeatMissesPer100} per 100)`}`);
   if (lessons.holdout) {
     const h = lessons.holdout;
+    lines.push(`  Holdout experiment: ${h.shown} shown, ${h.held} held back`);
     lines.push(`  Held back (no-lesson arm): ${h.held}, same mistake came back: ${h.heldRepeatMisses}${h.heldRepeatMissesPer100 == null ? '' : ` (${h.heldRepeatMissesPer100} per 100)`}`);
     lines.push(h.enoughData
       ? `  Lesson worth: ${h.worthPer100} fewer repeats per 100 (95% CI ${h.ci95[0]} to ${h.ci95[1]})`

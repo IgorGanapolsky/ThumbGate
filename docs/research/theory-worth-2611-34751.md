@@ -25,13 +25,14 @@ Limits the authors state: few synthetic math families, one model family, textboo
 
 ## Shipped: lesson worth
 
-`THUMBGATE_LESSON_HOLDOUT=0.1` (off by default, capped at 0.5). When a prompt matches stored lessons, about 1 prompt in 10 gets none. The lessons it would have shown are logged with `heldOut: true`. The arm is chosen from a hash of the session and prompt, so a retried hook lands in the same arm. Only the prompt reminder is held back; gates and checks still enforce.
+`THUMBGATE_LESSON_HOLDOUT=0.1` (off by default, capped at 0.5). About 1 session in 10 gets no prompt lessons. The lessons it would have shown are logged with `heldOut: true`. The arm is chosen per session (a lesson shown earlier in a session stays in its context, so a mixed session would contaminate the no-lesson arm). Rows logged while the experiment runs carry `holdoutArm: shown|held`, and only those are compared: older injections and MCP retrievals were never randomized. Only the prompt reminder is held back; gates and checks still enforce.
 
 `thumbgate effect` then reports both arms and the difference:
 
 ```
   Lessons retrieved: 40 (prompt 40)
   Same mistake came back after a lesson: 4 (10 per 100)
+  Holdout experiment: 40 shown, 40 held back
   Held back (no-lesson arm): 40, same mistake came back: 16 (40 per 100)
   Lesson worth: 30 fewer repeats per 100 (95% CI 12.2 to 47.8)
 ```
@@ -40,6 +41,6 @@ Held-out rows are kept out of the existing injected counts, so the status line n
 
 ## Limits
 
-- The interval is a normal approximation and treats each logged lesson as independent; up to three lessons are logged per prompt, so it is somewhat too narrow.
+- The interval is a normal approximation and treats each logged lesson as independent; arms are assigned per session and up to three lessons are logged per prompt, so it is too narrow.
 - "Same mistake came back" is the existing tag-or-shared-words match from `lesson-effect.js`, an approximation.
 - Holding back a lesson means the agent may repeat that mistake on held prompts. That is the cost of knowing the number, which is why it is opt-in.
