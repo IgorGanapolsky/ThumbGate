@@ -3,7 +3,7 @@
 Status: proposal only. No pricing change, no code change. Pricing is Igor's call.
 Written 2026-11-18. Base commit: c7973ec8e.
 
-## What the data says (measured 2026-11-18, about 1:05 PM)
+## Problem: what the data says (measured 2026-11-18, about 1:05 PM)
 
 Source: hosted `/v1/billing/summary` (30d window) via `scripts/revenue-status.js`, and the prod telemetry export via `scripts/sync-telemetry-from-prod.js`. Stripe was not queried (no paid events exist to reconcile, and live checkout links were never opened in a browser).
 
@@ -25,7 +25,7 @@ Source: hosted `/v1/billing/summary` (30d window) via `scripts/revenue-status.js
 
 A 7-day no-card reverse trial **already exists** in code: `TRIAL_DAYS = 7` and `isInTrialPeriod()` in `scripts/rate-limiter.js:44-68`, which `isProTier()` honors at line 97. It runs from the install-id file's age. Nothing tells the user about it: `public/pricing.html` and `public/index.html` mention no trial except the unrelated Chrome origin trial, and `scripts/cli-telemetry.js` has no trial event. So today we cannot say how many installs started a trial, activated, or converted.
 
-## Proposal
+## Technical Plan
 
 1. **Phase 0 (no behavior change): make the existing trial visible and measured.** Emit `trial_started`, `trial_day_3`, `trial_day_7`, `trial_expired`, `trial_converted` from the CLI and gate engine; show "N days of Pro left" in the block message and statusline; add one line of trial copy to `/pricing` and the install page. Run two weeks.
 2. **Phase 1: `TRIAL_DAYS` 7 to 14**, full Pro (recall, lesson search, exports, unlimited rules). On day 15 `isProTier()` returns false and the install drops to the free tier, and Pro-only tools return the existing "requires Pro" messages in `scripts/rate-limiter.js`. Phase 1 must first verify that no local data is dropped at the fallback. No card is taken.
@@ -37,7 +37,29 @@ A 7-day no-card reverse trial **already exists** in code: `TRIAL_DAYS = 7` and `
 - Sizing arithmetic only. The telemetry export shows 45 `first_block` events in 4.5 days, about 10 a day. Treating each as one activated install (not verified; it includes our own machines), a 14-day cohort is about 140 installs. At an *assumed* trial-to-paid rate of 1%, 2% or 5%, that is about 1.4, 2.8 or 7 paying customers per cohort. These rates are assumptions, not measurements.
 - A 14-day trial delays the first conversion readout by at least 14 days after Phase 1 ships.
 
-## How we measure
+## Alternatives Rejected
+
+- **Card up front.** Out of scope: there is no data behind it, and it adds friction at the step where we already lose every buyer.
+- **Change `TRIAL_DAYS` before Phase 0.** Rejected: the 7-day trial is invisible and unmeasured today, so a longer one could not be compared against anything.
+- **Change the Pro price at the same time.** Rejected: two changes at once make the result unreadable. Pricing is Igor's call and stays as it is.
+
+## Enumerated Files
+
+### Created Files
+
+- None.
+
+### Modified Files
+
+- `scripts/rate-limiter.js`: `TRIAL_DAYS` (Phase 1 only) and the trial helpers it already has.
+- `scripts/cli-telemetry.js`: the `trial_*` events (Phase 0).
+- `public/pricing.html`, `public/index.html`: one line of trial copy (Phase 0).
+
+### Test Files
+
+- `tests/skill-pricing-claims.test.js` and the rate-limiter tests, which read `TRIAL_DAYS`.
+
+## Acceptance Checks: how we measure
 
 - Primary: trial-to-paid conversion by `installId` cohort at day 14 and day 30 (paid provider events, reconciled in Stripe).
 - Leading: trial starts per week; share of trial installs with at least one gate block by day 7 (activation); `/pricing` views and Pro checkout starts from trial installs versus non-trial.
