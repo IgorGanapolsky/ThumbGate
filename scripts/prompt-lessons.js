@@ -17,6 +17,13 @@ const INJECTION_LOG = 'lesson-injections.jsonl';
 // heldOut: true, and prints nothing, so `lesson-effect` can compare how often the same mistake came back with and
 // without the lesson. Off by default. Capped at 0.5. Only the prompt reminder is held back: gates still enforce.
 const MAX_HOLDOUT = 0.5;
+// Opt-in lesson dose (after Hochlehnert et al., "Video models are in-context learners", arXiv 2611.40122, Nov 2026):
+// error fell as in-context examples were added, but on harder tasks the curve was U-shaped and extra examples
+// interfered. THUMBGATE_LESSON_DOSE=on shows 1, 2 or 3 lessons per session (hashed, so a session keeps its dose);
+// a comma list such as 1,3 picks the doses. The top lesson is the same in every arm (selection is greedy), so
+// `lesson-effect` can compare how often that lesson's mistake came back as the number shown beside it changes.
+const MAX_DOSE = 5;
+const DEFAULT_DOSES = [1, 2, 3];
 const STOP_WORDS = new Set([
   'about', 'after', 'again', 'also', 'always', 'because', 'before', 'being', 'could', 'does', 'doing', 'done', 'each',
   'from', 'have', 'here', 'into', 'just', 'like', 'make', 'more', 'need', 'only', 'other', 'over', 'please', 'should',
@@ -158,12 +165,29 @@ function isHeldOut({ sessionId = '', prompt = '' } = {}, rate = holdoutRate()) {
   return digest.readUInt32BE(0) / 0x100000000 < rate;
 }
 
+function doseArms(env = process.env) {
+  const raw = String(env.THUMBGATE_LESSON_DOSE || '').trim().toLowerCase();
+  if (!raw || ['0', 'off', 'false', 'no'].includes(raw)) return [];
+  if (['on', 'true', 'yes'].includes(raw)) return DEFAULT_DOSES.slice();
+  const doses = [...new Set(raw.split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= MAX_DOSE))].sort((a, b) => a - b);
+  return doses.length >= 2 ? doses : [];
+}
+
+// Hashed with its own prefix, so the dose is independent of the holdout arm.
+function doseFor({ sessionId = '', prompt = '' } = {}, arms = doseArms()) {
+  if (!Array.isArray(arms) || arms.length === 0) return 0;
+  const key = String(sessionId || '') ? `session:${sessionId}` : `prompt:${prompt}`;
+  const digest = crypto.createHash('sha256').update(`dose:${key}`).digest();
+  return arms[digest.readUInt32BE(0) % arms.length];
+}
+
 // arm: 'shown' or 'held' when the row is part of a holdout experiment (only those rows are compared), else none.
-function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surface = 'prompt', now = new Date(), heldOut = false, arm = '' } = {}) {
+// dose: lessons shown on this prompt when the dose experiment runs (0 for a held-back prompt), else null.
+function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surface = 'prompt', now = new Date(), heldOut = false, arm = '', dose = null } = {}) {
   if (!lessons.length) return [];
   fs.mkdirSync(feedbackDir, { recursive: true });
   const promptHash = crypto.createHash('sha256').update(String(prompt)).digest('hex').slice(0, 16);
-  const rows = lessons.map((lesson) => ({
+  const rows = lessons.map((lesson, index) => ({
     injectedAt: now.toISOString(),
     surface,
     sessionId: String(sessionId || ''),
@@ -175,6 +199,7 @@ function logInjections(feedbackDir, lessons, { sessionId = '', prompt = '', surf
     terms: (() => { try { return promptTerms(lessonText(lesson)).slice(0, 16); } catch { return []; } })(),
     ...(heldOut ? { heldOut: true } : {}),
     ...(arm ? { holdoutArm: arm } : {}),
+    ...(Number.isInteger(dose) ? { dose, rank: index + 1 } : {}),
   }));
   fs.appendFileSync(path.join(feedbackDir, INJECTION_LOG), `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`, 'utf8');
   return rows;
@@ -202,11 +227,12 @@ function run({ prompt, sessionId, cwd }) {
   const feedbackDir = resolveFeedbackDir({ cwd, feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
   const rows = require('./project-catalog').readProjectRows(feedbackDir, 'memory-log.jsonl', { projectKey });
-  const chosen = selectPromptLessons(rows, prompt);
-  if (chosen.length === 0) return '';
   const rate = holdoutRate();
   const heldOut = isHeldOut({ sessionId, prompt }, rate);
-  logInjections(feedbackDir, chosen, { sessionId, prompt, heldOut, arm: rate > 0 ? (heldOut ? 'held' : 'shown') : '' });
+  const dose = doseFor({ sessionId, prompt });
+  const chosen = selectPromptLessons(rows, prompt, dose > 0 && !heldOut ? { limit: dose } : {});
+  if (chosen.length === 0) return '';
+  logInjections(feedbackDir, chosen, { sessionId, prompt, heldOut, arm: rate > 0 ? (heldOut ? 'held' : 'shown') : '', dose: dose > 0 ? (heldOut ? 0 : dose) : null });
   return heldOut ? '' : formatPromptReminder(chosen);
 }
 
@@ -219,4 +245,4 @@ if (require.main === module) {
   } catch { /* a lesson lookup never blocks a prompt */ }
 }
 
-module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, INJECTION_LOG, holdoutRate, isHeldOut, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
+module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, MAX_DOSE, DEFAULT_DOSES, INJECTION_LOG, holdoutRate, isHeldOut, doseArms, doseFor, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
