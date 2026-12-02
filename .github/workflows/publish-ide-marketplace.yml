@@ -90,7 +90,7 @@ jobs:
           VERSION: ${{ steps.vsix.outputs.version }}
         run: |
           if ! gh release view "v${VERSION}" >/dev/null 2>&1; then
-            gh release create "v${VERSION}" --title "v${VERSION}" --generate-notes
+            gh release create "v${VERSION}" --target "${GITHUB_SHA}" --title "v${VERSION}" --generate-notes
           fi
 
       - name: Upload VSIX to GitHub Release
