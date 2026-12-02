@@ -666,6 +666,26 @@ const TOOLS = [
       properties: {},
     },
   }),
+  destructiveTool({
+    name: 'claude_memory',
+    description: 'Opt-in (THUMBGATE_MEMORY_TOOL=1). Claude memory tool (memory_20250818) backed by ThumbGate: view, create, str_replace, insert, delete and rename files under /memories, stored in .thumbgate/memories of this project. Paths cannot leave /memories, secrets are redacted before writing, sizes are capped, and /memories/thumbgate-rules.md shows the learned rules read-only. Check /memories at the start of a task; save progress and decisions there before context runs out.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        command: { type: 'string', enum: ['view', 'create', 'str_replace', 'insert', 'delete', 'rename'] },
+        path: { type: 'string', description: 'Path under /memories' },
+        view_range: { type: 'array', items: { type: 'number' }, description: 'view: [start, end] line numbers, 1-based; -1 means to the end' },
+        file_text: { type: 'string', description: 'create: the file content' },
+        old_str: { type: 'string', description: 'str_replace: text that must occur exactly once' },
+        new_str: { type: 'string', description: 'str_replace: replacement text' },
+        insert_line: { type: 'number', description: 'insert: line number to insert after (0 = top)' },
+        insert_text: { type: 'string', description: 'insert: text to insert' },
+        old_path: { type: 'string', description: 'rename: current path' },
+        new_path: { type: 'string', description: 'rename: new path' },
+      },
+      required: ['command'],
+    },
+  }),
   readOnlyTool({
     name: 'diagnose_failure',
     description: 'Diagnose a failed or suspect workflow step using MCP schema, workflow, gate, and approval constraints.',

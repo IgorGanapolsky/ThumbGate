@@ -996,6 +996,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.75 -> 11.76 MB (2026-12-02): lesson-consolidate.js and session-search.js (measured 11,757,534).
   // 11.76 -> 11.77 MB (2026-12-02): scripts/action-lesson-filter.js and lessons written as rules (~9 KB, +1 file).
   //   Measured 11,766,346.
+  // 11.77 MB (2026-12-02): plus the opt-in claude_memory MCP tool (~3 KB, no new files). Measured 11,769,270.
   manifest.unpackedSize <= 11_770_000,
   `npm package should stay <= 11.77 MB unpacked, got ${manifest.unpackedSize}`
 );
