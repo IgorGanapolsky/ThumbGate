@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Back Claude's memory tool with checks on every write - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Claude's memory tool (memory_20250818) runs on your side, so your code decides what gets remembered. A copy-paste Messages API loop that uses ThumbGate as the backend: paths kept under /memories, secrets redacted before writing, your thumbs-down rules shown read-only.">
+<meta name="keywords" content="Claude memory tool, memory_20250818, Claude Agent SDK memory, Messages API memory tool, agent memory security, path traversal, secret redaction, ThumbGate">
+<meta property="og:title" content="Back Claude's memory tool with checks on every write">
+<meta property="og:description" content="Your code runs Claude's memory tool. Here is a copy-paste loop where ThumbGate does it: no path escapes, no saved secrets, your rules first.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/claude-memory-tool-backend">
+<link rel="canonical" href="https://thumbgate.ai/learn/claude-memory-tool-backend">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Back Claude's memory tool with checks on every write",
+  "description": "A copy-paste Messages API loop that uses ThumbGate as the backend for Claude's memory tool, and the same handler as an MCP tool for Claude Code and Cursor.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/claude-memory-tool-backend"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Who stores the files for Claude's memory tool?",
+      "acceptedAnswer": {"@type": "Answer", "text": "You do. The memory tool is client-side: Claude sends view, create, str_replace, insert, delete and rename commands for paths under /memories, and your code carries them out and returns the result. ThumbGate's createMemoryTool is a ready handler for that, backed by a local folder."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I use ThumbGate as the memory tool in Claude Code?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate init --memory-tool, or set THUMBGATE_MEMORY_TOOL=1 in the env of the ThumbGate MCP server. Claude Code then has a claude_memory tool that stores notes in .thumbgate/memories. It is local only; the hosted MCP endpoint never offers it."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Claude memory tool</div>
+  <h1>Back Claude's memory tool with checks on every write</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers building on the Claude API, the Agent SDK or Claude Code</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Claude's memory tool (<code>memory_20250818</code>) is client-side: Claude asks to read or write files under <code>/memories</code>, and <em>your</em> code does it. That makes the handler a security boundary. ThumbGate ships one: paths cannot leave <code>/memories</code>, secrets are redacted before anything is written, sizes are capped, and your thumbs-down rules appear read-only at <code>/memories/thumbgate-rules.md</code>. Copy the loop below, or run <code>npx thumbgate init --memory-tool</code> for Claude Code.</div>
+
+  <h2>Why the handler matters</h2>
+  <p>Anthropic's memory tool docs name the risks you own when you implement it: path traversal out of the memory folder, sensitive data written into memory, and files that grow without bound. A memory file outlives the conversation. An API key Claude read in a tool result and then wrote into a note stays on disk, and comes back into every later session that views it.</p>
+  <p>ThumbGate's handler checks each command before it touches disk:</p>
+  <ul>
+    <li><strong>Paths:</strong> refuses anything outside <code>/memories</code> (<code>..</code>, <code>%2e%2e</code>, backslashes), any path through a symlink, and deleting or renaming <code>/memories</code> itself.</li>
+    <li><strong>Secrets:</strong> replaces keys and tokens with <code>[REDACTED:&lt;kind&gt;]</code> before writing, and says so in the result so Claude knows.</li>
+    <li><strong>Size:</strong> caps a file at 100,000 characters and a <code>view</code> at 40,000, so Claude pages with <code>view_range</code>.</li>
+    <li><strong>Your rules first:</strong> Claude views memory before anything else, so it reads <code>/memories/thumbgate-rules.md</code>, built from the rules this project learned from your thumbs-down. It is read-only.</li>
+    <li><strong>A record:</strong> each operation (command, path, size, never the text) is appended to <code>memory-tool-log.jsonl</code>.</li>
+  </ul>
+
+  <h2>Copy and paste: Messages API</h2>
+  <p><code>npm install thumbgate @anthropic-ai/sdk</code>, set <code>ANTHROPIC_API_KEY</code>, then:</p>
+<pre><code>const Anthropic = require('@anthropic-ai/sdk');
+const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
+
+const memory = createMemoryTool({ root: './agent-memory' });
+const client = new Anthropic();
+const messages = [{ role: 'user', content: 'Pick up where we left off on the release checklist.' }];
+
+async function main() {
+  for (;;) {
+    const res = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 4096, tools: [memory.definition], messages });
+    messages.push({ role: 'assistant', content: res.content });
+    const uses = res.content.filter((b) =&gt; b.type === 'tool_use' &amp;&amp; b.name === 'memory');
+    if (!uses.length) return res;
+    messages.push({ role: 'user', content: uses.map((b) =&gt; {
+      const r = memory.execute(b.input);
+      return { type: 'tool_result', tool_use_id: b.id, content: r.content, is_error: r.isError };
+    }) });
+  }
+}
+main().then((res) =&gt; console.log(res.content.filter((b) =&gt; b.type === 'text').map((b) =&gt; b.text).join('\n')));</code></pre>
+  <p><code>memory.definition</code> is <code>{ type: 'memory_20250818', name: 'memory' }</code>. Results use the wording the memory tool docs give, and errors come back with <code>is_error: true</code>. ThumbGate's test suite runs this exact snippet from the README against a stand-in client on every change.</p>
+
+  <h2>Claude Code, Cursor and other MCP clients</h2>
+  <ol>
+    <li>Run <code>npx thumbgate init --memory-tool</code>, or answer yes when <code>npx thumbgate init</code> asks.</li>
+    <li>Restart the agent. It now has a <code>claude_memory</code> tool, stored in <code>.thumbgate/memories</code> in the project you selected.</li>
+  </ol>
+  <p>Or set it by hand on the ThumbGate server in <code>.mcp.json</code>: <code>"env": {"THUMBGATE_MEMORY_TOOL": "1"}</code>. ThumbGate's own repository runs with it on.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It is off until you turn it on. Nothing changes for existing installs.</li>
+    <li>It is local only. The hosted <code>/mcp</code> endpoint never lists or runs it.</li>
+    <li>Redaction is pattern-based. It catches common key and token formats, not every secret a model could paraphrase.</li>
+    <li>It does not decide what is worth remembering. Claude does; ThumbGate checks how it is written.</li>
+    <li>Each memory command sends one anonymous ping per process (the command name and <code>sdk</code> or <code>mcp</code>, never a path or text) so we can count adoption. <code>THUMBGATE_NO_TELEMETRY=1</code> turns it off.</li>
+  </ul>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool" target="_blank" rel="noopener">Claude docs: memory tool</a></li>
+    <li><a href="https://www.anthropic.com/research/components-of-agent-memory" target="_blank" rel="noopener">Anthropic: components of agent memory</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/memory-tool.js" target="_blank" rel="noopener">ThumbGate: memory tool handler source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not made by or affiliated with Anthropic.</p>
+
+  <div class="cta-box">
+    <h2>Memory with a gate on it</h2>
+    <p>Pre-action gates built from your own thumbs-down, and a memory tool that cannot leak a key into a note.</p>
+    <div class="cta-install">npx thumbgate init --memory-tool</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=memory_tool&amp;utm_medium=learn&amp;utm_campaign=claude_memory">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Agent SDK adapter</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/long-context-streamed-lesson-retrieval">Streamed lesson retrieval</a>
+    <a href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Claude's memory, checked on every write</span>
+  <code>npx thumbgate init --memory-tool</code>
+  <a href="/guide?utm_source=memory_tool&amp;utm_medium=learn&amp;utm_campaign=claude_memory">Setup guide</a>
+</div>
+
+</body>
+</html>
