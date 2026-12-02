@@ -19,12 +19,5 @@ lock and a use skips cancelled entries (test); issued codes are audited without 
 sets its Symbol without loading the module; Cursor's silent prompt hook and the person-approval parser are documented;
 tenant wording and the changeset's host list fixed.
 
-Open after round 3, to do before announcing (Rollout section), as a follow-up:
-- M1 the "per host" rollout split needs a host tag on the issued and grant audit rows; today only totals are
-  observable.
-- M2 shell writes the floor does not parse (`ln -s`, `rsync`, `curl -o`, `wget -O`, `tar -x`) reach the approvals file;
-  this is a deliberate attack outside the threat model, but the doc's wording is wider than the floor. Add those
-  commands for these names, with an `ln -s` test.
-- Nits N1-N8 (JSDoc placement, order wording, lock give-up time vs stale time, twin pass without session check,
-  expired pending code is a miss, warn budget can drop the "Allowed once" line in gate-check, test gaps, rename over a
-  symlink).
+Open after round 3, before announcing: a host tag on issued/grant audit rows (M1); `ln -s`, `rsync`, `curl -o`,
+`wget -O` and `tar -x` writes to the approvals file names (M2, outside the threat model); nits N1-N8.
