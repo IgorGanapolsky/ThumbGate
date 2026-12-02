@@ -5209,6 +5209,7 @@ switch (COMMAND) {
     const goldfishArgs = parseArgs(process.argv.slice(3));
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-goldfish')).run({
       cwd: CWD, json: Boolean(goldfishArgs.json), all: Boolean(goldfishArgs.all),
+      allProjects: Boolean(goldfishArgs['all-projects']),
     }));
     break;
   }

@@ -860,6 +860,7 @@ const CLI_COMMANDS = [
     group: 'discovery',
     flags: [
       { name: 'all', type: 'boolean', description: 'List every flagged lesson, not only the first 20' },
+      { name: 'all-projects', type: 'boolean', description: 'Check every lesson on this machine, not only this project' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },

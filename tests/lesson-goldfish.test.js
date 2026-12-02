@@ -113,3 +113,20 @@ test('thumbgate lesson-goldfish reads this project\'s lessons and never edits th
   assert.equal(plain.status, 0, plain.stderr);
   assert.match(plain.stdout, /points at the chat/);
 });
+
+test('--all-projects reads every lesson; an empty project says so instead of "0 lessons, 100% pass"', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-all-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-goldfish-all-fb-'));
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify({ id: 'o1', signal: 'negative', content: 'thumbs down was for your last message', projectKey: 'some-other-project' })}\n`);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  for (const n of ['PWD', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) delete env[n];
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const here = spawnSync(process.execPath, [cli, 'lesson-goldfish'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(here.status, 0, here.stderr);
+  assert.match(here.stdout, /no lessons saved for this project.*--all-projects/s);
+  const every = spawnSync(process.execPath, [cli, 'lesson-goldfish', '--all-projects', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(every.status, 0, every.stderr);
+  const report = JSON.parse(every.stdout.slice(every.stdout.indexOf('{')));
+  assert.equal(report.checked, 1);
+  assert.deepEqual(report.flagged.map((f) => f.id), ['o1']);
+});

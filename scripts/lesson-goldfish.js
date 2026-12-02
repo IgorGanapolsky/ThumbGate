@@ -17,7 +17,7 @@
 //
 // Report-only. It never edits, demotes or deletes a lesson; rewrite or retire the flagged ones yourself.
 //
-//   thumbgate lesson-goldfish [--json] [--all]
+//   thumbgate lesson-goldfish [--json] [--all] [--all-projects]
 
 const MIN_WORDS = 6;
 const LIST_LIMIT = 20;
@@ -174,7 +174,12 @@ function auditLessons(lessons) {
 
 function pct(a, b) { return b ? Math.round((a / b) * 100) : 100; }
 
-function format(report, { all = false } = {}) {
+function format(report, { all = false, allProjects = false } = {}) {
+  if (report.checked === 0) {
+    return allProjects
+      ? 'Goldfish check: no lessons saved yet.'
+      : 'Goldfish check: no lessons saved for this project. Run it inside the project folder, or add --all-projects to check every lesson on this machine.';
+  }
   const lines = [
     `Goldfish check: ${report.checked} lessons read as a fresh session would read them, with no chat history.`,
     `  ${report.pass} pass (${pct(report.pass, report.checked)}%).`,
@@ -195,15 +200,16 @@ function format(report, { all = false } = {}) {
   return lines.join('\n');
 }
 
-function run({ cwd = process.cwd(), json = false, all = false, env = process.env } = {}) {
+function run({ cwd = process.cwd(), json = false, all = false, allProjects = false, env = process.env } = {}) {
   const { resolveFeedbackDir } = require('./feedback-paths');
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
-  const rows = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', { projectKey });
+  // --all-projects reads every lesson in the store, including older lessons saved before they carried a project.
+  const rows = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', allProjects ? {} : { projectKey });
   const report = auditLessons(rows);
   if (json) return JSON.stringify(report, null, 2);
-  return format(report, { all });
+  return format(report, { all, allProjects });
 }
 
 module.exports = { checkLesson, auditLessons, lessonText, format, run };
