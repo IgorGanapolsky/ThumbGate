@@ -1028,6 +1028,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // self-test and rollback in scripts/runtime-auto-update.js).
   // 12.01 -> 12.02 MB (2026-12-02): lesson-effect ineffectiveLessons + decision counts for `gate-stats` refusals vs
   //   warnings, lesson-consolidate `ineffective:` demotion (measured 12,011,219).
+  //   #5610 (one-line thumbed-down action example under each pre-action lesson) fits inside the same 12.02 MB.
   manifest.unpackedSize <= 12_020_000,
   `npm package should stay <= 12.02 MB unpacked, got ${manifest.unpackedSize}`
 );

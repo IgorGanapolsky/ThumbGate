@@ -468,6 +468,7 @@ function shapeLesson(m, retrieval = null) {
     timestamp: m.timestamp,
   };
   if (m.lessonGraph) shaped.graph = m.lessonGraph;
+  if (m.lastAction && typeof m.lastAction === 'object') shaped.lastAction = m.lastAction;
   if (retrieval) shaped.retrieval = retrieval;
   return shaped;
 }
