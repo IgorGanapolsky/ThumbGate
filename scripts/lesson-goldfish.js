@@ -45,6 +45,11 @@ const CAUSE_UNKNOWN = /\b(?:did ?n[o']t say (?:what|why)|didn't say (?:what|why)
 // Something to do next time, said as a rule.
 const RULE_WORDS = /\b(?:never|always|do not|don't|dont|must|only|before|instead|use|run|check|verify|ask|stop|avoid|prefer|keep|make sure|require|confirm|test|show|send|set|wait)\b/i;
 
+// A copied fix still teaches when the mistake was itself written as a rule ("Never unlink billing ...").
+// Kept narrower than RULE_WORDS: a fresh-model Goldfish read of 80 real lessons rated 10 of 14 copied fixes
+// with these words actionable and 1 of 3 without them (lesson-goldfish --fresh-model, 2026-12-02).
+const IMPERATIVE = /\b(?:never|always|do not|don't|dont|must|instead|make sure|stop)\b/i;
+
 // Anything a check could match.
 const CONCRETE = [
   /(?:^|[\s`'"(])(?:\.{0,2}\/)?(?:[\w.-]+\/)+[\w.-]+\.[a-z0-9]{1,8}(?=$|[\s`'"),:;.])/i, // path/with/file.ext
@@ -136,7 +141,7 @@ function checkLesson(lesson) {
     const mistake = mistakeText(lesson);
     if (!fix && !RULE_WORDS.test(text)) {
       problems.push({ check: 'readiness', reason: 'says what went wrong but not what to do next time' });
-    } else if (fix && mistake && normalized(fix) && normalized(mistake).startsWith(normalized(fix))) {
+    } else if (fix && mistake && normalized(fix) && normalized(mistake).startsWith(normalized(fix)) && !IMPERATIVE.test(fix)) {
       // An exact or truncated copy of the mistake. A fix that starts with the mistake and then adds what to do is fine.
       problems.push({ check: 'readiness', reason: 'the "what to change" just repeats the mistake' });
     } else if (!fix && RULE_WORDS.test(text) && n < MIN_WORDS * 2) {

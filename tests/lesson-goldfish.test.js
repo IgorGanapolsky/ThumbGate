@@ -61,6 +61,9 @@ test('readiness: a mistake with no fix, or a fix that repeats the mistake', () =
     whatWentWrong: 'Pushed to main with failing tests.',
     whatToChange: 'Pushed to main with failing tests. Run npm test before git push.',
   }), []);
+  // A copied fix still teaches when the mistake was itself written as a rule (fresh-model Goldfish sample, 2026-12-02).
+  const rule = 'Never unlink the billing account or swap API keys unless the owner asks for it by name.';
+  assert.deepEqual(reasons({ category: 'error', whatWentWrong: rule, whatToChange: rule }), []);
   // Thumbs-ups have no readiness check: what worked is the lesson.
   assert.deepEqual(reasons({ signal: 'positive', whatWorked: 'Rebased onto the commit before the leak and proved the tree was unchanged.' }), []);
 });

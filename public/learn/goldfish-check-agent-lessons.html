@@ -8,7 +8,7 @@
 <meta name="description" content="Google's Elephant-Goldfish Model validates designs with fresh, zero-context sessions. An AI agent's saved lessons face the same test: the next session reads them without the chat. How ThumbGate checks every lesson, with numbers from a real 700-lesson store.">
 <meta name="keywords" content="Elephant-Goldfish Model, Goldfish check, Claude Code memory, agent lessons, AI coding agent memory, CLAUDE.md lessons, thumbs-down feedback, ThumbGate">
 <meta property="og:title" content="Write agent lessons for a goldfish">
-<meta property="og:description" content="The next session reads your agent's lessons with none of the chat that wrote them. 9% of a real 700-lesson store failed that test. Here is the check.">
+<meta property="og:description" content="The next session reads your agent's lessons with none of the chat that wrote them. 6% of a real 700-lesson store failed that test. Here is the check.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/learn/goldfish-check-agent-lessons">
 <link rel="canonical" href="https://thumbgate.ai/learn/goldfish-check-agent-lessons">
@@ -59,7 +59,7 @@
   <h1>Write agent lessons for a goldfish</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Google's Elephant-Goldfish Model checks a design by handing it to a fresh session with zero context. If that "Goldfish" can't explain it back, the writing leaned on context the reader never had. An agent's saved lessons have exactly this reader: the next session, which never saw the chat that wrote them. We ran that test on a real store of 700 lessons and 9% failed it. <code>npx thumbgate lesson-goldfish</code> now runs it on yours, and every new thumbs-down is checked as it is saved, while the session that wrote it can still fix it.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Google's Elephant-Goldfish Model checks a design by handing it to a fresh session with zero context. If that "Goldfish" can't explain it back, the writing leaned on context the reader never had. An agent's saved lessons have exactly this reader: the next session, which never saw the chat that wrote them. We ran that test on a real store of 700 lessons and 6% failed it. <code>npx thumbgate lesson-goldfish</code> now runs it on yours, and every new thumbs-down is checked as it is saved, while the session that wrote it can still fix it.</div>
 
   <h2>What Google shipped</h2>
   <p>In October 2026 Google's open source blog introduced the Elephant-Goldfish Model plugin (Apache-2.0). It splits AI-assisted work in two:</p>
@@ -80,14 +80,17 @@
   <h2>What we found in a real lesson store</h2>
   <p>We ran the check, read-only, on one developer's working ThumbGate store: 700 active lessons, written over three months by several agents.</p>
   <ul>
-    <li><strong>91% passed</strong> (639 of 700).</li>
-    <li><strong>36 thumbs-downs had a "how to avoid" that was the mistake copied word for word.</strong> All 36 were written in November. The lesson looked complete and taught nothing. This was the biggest failure by far, and nobody had noticed it.</li>
+    <li><strong>94% passed</strong> (659 of 700).</li>
+    <li><strong>36 thumbs-downs had a "how to avoid" that was the mistake copied word for word.</strong> All 36 were written in November. In 20 of them the mistake was itself written as a rule ("never ..."), so the copy still teaches. <strong>16 looked complete and taught nothing.</strong> This was the biggest failure by far, and nobody had noticed it.</li>
     <li><strong>9</strong> said what went wrong and nothing about what to do.</li>
     <li><strong>12</strong> were too thin to mean anything to a stranger ("great job", "broke it").</li>
     <li><strong>3</strong> pointed at the chat that wrote them, and <strong>1</strong> said the person never explained the thumbs-down.</li>
     <li>Only 29% of thumbs-down lessons (166 of 563) named anything concrete enough to become a check.</li>
   </ul>
   <p>Words like "again" or "before" are deliberately not flagged: "do not email that vendor again" is a fine rule.</p>
+
+  <h2>Checking the checker with a real Goldfish</h2>
+  <p>A text check is cheap but it is not a fresh reader. So we gave 80 lessons from the same store (30 the text check flagged, 50 it passed) to a fresh model session with nothing but the lessons and the question "could you act on this next time?". At first they agreed on 59 of 80. Most disagreements were copied fixes where the mistake already read as a rule, which the model rightly called usable. We narrowed that check, and agreement rose to 68 of 80 (85%). The model also caught 5 lessons the text check passed, mostly vague praise and a failure report with no rule. That second opinion now ships as an opt-in flag (below).</p>
 
   <h2>Fix it while the Elephant still remembers</h2>
   <p>In the Elephant-Goldfish loop, critique goes back to the session that holds the context. For a lesson, that window is short: once the chat ends, nobody can say what "this" meant. So capture now runs the same check on each new lesson and, when it fails, says so in the capture result (a <code>goldfish</code> field, its own line in the MCP reply and in <code>thumbgate capture</code>). The agent that just made the mistake can rewrite it on the spot. The lesson is saved either way; nothing is blocked.</p>
