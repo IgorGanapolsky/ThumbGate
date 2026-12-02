@@ -303,6 +303,7 @@
     "scripts/lesson-hook-relevance.js",
     "scripts/budget-guard.js",
     "scripts/prompt-lessons.js",
+    "scripts/context-budget.js",
     "scripts/human-feedback.js",
     "scripts/hook-stop-anti-claim.js",
     "scripts/hook-thumbgate-cache-updater.js",
