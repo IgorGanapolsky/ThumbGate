@@ -6733,7 +6733,7 @@ function formatNegativeLessonContext(lessons, options = {}) {
     const score = Number(l.rerankedScore ?? l.relevanceScore ?? 0);
     return score >= MIN_LESSON_INJECTION_RELEVANCE;
   });
-  const negative = takeUnseenLessons(relevant, options);
+  const negative = takeUnseenLessons(relevant, { ...options, max: require('./action-lesson-filter').MAX_LESSONS_PER_CALL });
   if (negative.length === 0) return null;
 
   const formatted = negative.map((l) => {

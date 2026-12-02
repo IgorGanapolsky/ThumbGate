@@ -120,3 +120,14 @@ test('end to end: writing a text file gets none of the unrelated warnings; the m
   assert.doesNotMatch(kick, /Teams|status band/i, kick);
   assert.ok(filter.countLessons(kick) <= 2, kick);
 });
+
+test('a lesson cut by the per-call cap is not marked seen, so a later call can show it', (t) => {
+  const seenDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-seen-'));
+  t.after(() => fs.rmSync(seenDir, { recursive: true, force: true }));
+  const { takeUnseenLessons } = require('../scripts/lesson-hook-relevance');
+  const lessons = ['a', 'b', 'c'].map((id) => ({ id, title: `push lesson ${id}`, signal: 'negative' }));
+  const first = takeUnseenLessons(lessons, { sessionId: 's1', seenDir, max: filter.MAX_LESSONS_PER_CALL });
+  assert.equal(first.length, 2);
+  const second = takeUnseenLessons(lessons, { sessionId: 's1', seenDir, max: filter.MAX_LESSONS_PER_CALL });
+  assert.deepEqual(second.map((l) => l.id), ['c']);
+});
