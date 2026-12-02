@@ -417,6 +417,7 @@
     "scripts/session-search.js",
     "scripts/self-improve.js",
     "scripts/proof-scorecard.js",
+    "scripts/risk-register.js",
     "scripts/feedback-store-registry.js",
     "scripts/golden-examples.js",
     "scripts/warn-budget.js",
