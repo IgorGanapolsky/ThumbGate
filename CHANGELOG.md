@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.74.0
+
+### Minor Changes
+
+- 96cc185: `thumbgate lesson-consolidate` now also finds lessons that do not change behavior: a lesson shown at least 3 times where the same mistake came back after at least half of those showings. They are listed with `ineffective:<repeats>/<shown>`, the report shows repeat mistakes per 100 lessons shown now and over the remaining lessons, and `--apply` demotes them (after a backup, nothing deleted) so they stop taking context.
+- fca1734: Two false blocks from field use are fixed. The commit secret scan no longer waits on git's file-system monitor or `index.lock` (it runs with `core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0`), caps all its git calls together at 20 s on top of 10 s each (`THUMBGATE_COMMIT_SCAN_MS`, at most 50 s), so it cannot outlast the hook time-out, and when it cannot finish the refusal says so and names every cause (error code, time, git subcommand, whether the folder exists) with advice that fits (literal path, smaller commit or retry), instead of telling the agent to remove a secret (#5622). A scan that did not finish still refuses the commit, and a lone commit into a `~user`, glob or brace folder is now scanned instead of skipped. `self-protect-kill` no longer runs past `;`, `&&` or `|` into a later command that only mentions `~/.thumbgate`; kills of ThumbGate through `$(...)`, backticks, quotes, a backslash-escaped `|` or a line continuation are still caught.
+- 96cc185: `thumbgate gate-stats` now shows refusals and warnings from the project's decision log, per gate: "Refused (the tool call did not run)" and "Warned (the call ran with a note)", for the last 24 hours (`--hours N`) or one session (`--session <id>`). A gate's name inside lesson or warning text is a mention, not a refusal, and is never counted.
+- 2a22fca: One budget for lesson text across every hook (#5623). A lesson already shown in a session is not shown again by another hook (the plugin hook, `gate-check`, the prompt hook), lesson text is capped at 1,200 characters per call and 24,000 per session (`THUMBGATE_CONTEXT_BUDGET`, `off` to turn off), and after a compaction the session can see its lessons again. Refusals and gate warnings are never trimmed. A replay modelled on the reported session (673 blocks, about 228,000 characters) shows 97% less text with every matching lesson still shown once. Lines that point into a folder under your home that no longer exists are dropped, and `thumbgate lesson-drift` / `lesson-consolidate --apply` now catch lessons that send agents to such a folder (#5624).
+
+### Patch Changes
+
+- Review follow-ups to #5636: `gate-stats` counts a denial as a refusal only when the current enforcement mode keeps it (warn-by-default turns most denials into warnings, so those count as warnings), reads up to 64 MB of the decision log and says when it read less, and `lesson-consolidate` credits each thumbs-down to the one nearest showing of a lesson within a week, so one late mistake cannot demote a lesson that worked.
+
+- 6a3b766: Homepage footer shows the version published on npm, not the unpublished repo version.
+
 ## 1.73.1
 
 ### Patch Changes
