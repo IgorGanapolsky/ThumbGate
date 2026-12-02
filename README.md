@@ -354,6 +354,42 @@ Spec-driven agent frameworks like **GSD** (get-shit-done) and **GitHub Spec Kit*
 
 ---
 
+## Claude's memory tool, backed by ThumbGate (opt-in)
+
+Claude's [memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) (`memory_20250818`) runs on your side: Claude asks to view or edit files under `/memories`, and your code does it. ThumbGate ships that handler, with checks on every write: paths stay under `/memories`, secrets are redacted before anything is saved, sizes are capped, and your thumbs-down rules show up read-only at `/memories/thumbgate-rules.md`.
+
+**Claude Code, Cursor or any MCP client:** run `npx thumbgate init --memory-tool` (or answer yes when `init` asks), or set `"env": {"THUMBGATE_MEMORY_TOOL": "1"}` on the ThumbGate MCP server. Claude gets a `claude_memory` tool, stored in `.thumbgate/memories`.
+
+**Messages API / Agent SDK, copy and paste:**
+
+```js
+// npm install thumbgate @anthropic-ai/sdk   (ANTHROPIC_API_KEY in your environment)
+const Anthropic = require('@anthropic-ai/sdk');
+const { createMemoryTool } = require('thumbgate/adapters/claude-agent-sdk/memory-tool.js');
+
+const memory = createMemoryTool({ root: './agent-memory' });
+const client = new Anthropic();
+const messages = [{ role: 'user', content: 'Pick up where we left off on the release checklist.' }];
+
+async function main() {
+  for (;;) {
+    const res = await client.messages.create({ model: 'claude-opus-5-5', max_tokens: 4096, tools: [memory.definition], messages });
+    messages.push({ role: 'assistant', content: res.content });
+    const uses = res.content.filter((b) => b.type === 'tool_use' && b.name === 'memory');
+    if (!uses.length) return res;
+    messages.push({ role: 'user', content: uses.map((b) => {
+      const r = memory.execute(b.input);
+      return { type: 'tool_result', tool_use_id: b.id, content: r.content, is_error: r.isError };
+    }) });
+  }
+}
+main().then((res) => console.log(res.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n')));
+```
+
+Details and limits: [adapters/claude-agent-sdk/README.md](adapters/claude-agent-sdk/README.md#memory-tool-handler-opt-in) · walkthrough: [thumbgate.ai/learn/claude-memory-tool-backend](https://thumbgate.ai/learn/claude-memory-tool-backend). Each memory command sends one anonymous ping per process (command name and `sdk` or `mcp`, never a path or text); `THUMBGATE_NO_TELEMETRY=1` turns it off.
+
+---
+
 ## Integrations (compact)
 
 | Surface | Start here |

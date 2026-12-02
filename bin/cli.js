@@ -524,7 +524,10 @@ function mergeMcpJson(filePath, label, scope = 'project') {
   let changed = false;
   const currentEntry = existing.mcpServers[MCP_SERVER_NAME];
   if (!mcpEntriesMatch(currentEntry, canonicalEntry)) {
-    existing.mcpServers[MCP_SERVER_NAME] = canonicalEntry;
+    // Keep the user's env (THUMBGATE_MEMORY_TOOL=1 and the like) when the launcher is refreshed.
+    existing.mcpServers[MCP_SERVER_NAME] = currentEntry && currentEntry.env && typeof currentEntry.env === 'object'
+      ? { ...canonicalEntry, env: { ...(canonicalEntry.env || {}), ...currentEntry.env } }
+      : canonicalEntry;
     changed = true;
   }
 
@@ -541,6 +544,55 @@ function mergeMcpJson(filePath, label, scope = 'project') {
   fs.writeFileSync(filePath, JSON.stringify(existing, null, 2) + '\n');
   console.log(`  ${label}: updated ${path.relative(CWD, filePath)}`);
   return true;
+}
+
+// Turn on the claude_memory MCP tool (Claude's memory tool backed by ThumbGate) in a project .mcp.json.
+function enableMemoryToolInMcpJson(filePath) {
+  let config;
+  try { config = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch (_) { return false; }
+  const entry = config && config.mcpServers && config.mcpServers[MCP_SERVER_NAME];
+  if (!entry) return false;
+  if (entry.env && entry.env.THUMBGATE_MEMORY_TOOL === '1') return false;
+  entry.env = { ...(entry.env || {}), THUMBGATE_MEMORY_TOOL: '1' };
+  fs.writeFileSync(filePath, JSON.stringify(config, null, 2) + '\n');
+  return true;
+}
+
+// One synchronous y/N question on a real terminal. Anything else (CI, pipes, errors) is a no.
+function askYesNoSync(question) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY || process.env.CI) return false;
+  process.stdout.write(question);
+  const buf = Buffer.alloc(64);
+  let n = 0;
+  try { n = fs.readSync(0, buf, 0, buf.length, null); } catch (_) { return false; }
+  return /^\s*y/i.test(buf.toString('utf8', 0, n));
+}
+
+// The project MCP configs `init` writes: .mcp.json (Claude Code and others) and .cursor/mcp.json (Cursor).
+function projectMcpConfigs() {
+  return [path.join(CWD, '.mcp.json'), path.join(CWD, '.cursor', 'mcp.json')];
+}
+
+// `init` offers Claude's memory tool with one yes (or --memory-tool; --no-memory-tool skips the question).
+// Returns whether the user wants it; applyMemoryTool writes it once every integration's setup has run.
+function offerMemoryTool(args = {}) {
+  if (args['no-memory-tool'] || args['memory-tool'] === false || args['memory-tool'] === 'false') return false;
+  const already = projectMcpConfigs().some((file) => {
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers[MCP_SERVER_NAME].env.THUMBGATE_MEMORY_TOOL === '1'; } catch (_) { return false; }
+  });
+  if (already) return true; // keep it on in any config a later setup wrote
+  return Boolean(args['memory-tool'])
+    || askYesNoSync('Use ThumbGate as Claude\'s memory tool (notes in .thumbgate/memories, secrets redacted)? [y/N] ');
+}
+
+function applyMemoryTool(wanted) {
+  if (!wanted) return [];
+  const changed = projectMcpConfigs().filter((file) => fs.existsSync(file) && enableMemoryToolInMcpJson(file));
+  if (changed.length) {
+    console.log(`  Memory tool: on (THUMBGATE_MEMORY_TOOL=1 in ${changed.map((f) => path.relative(CWD, f)).join(', ')}); your agent gets a claude_memory tool after a restart`);
+    try { trackEvent('cli_init_memory_tool', { command: 'init' }); } catch (_) {}
+  }
+  return changed;
 }
 
 function detectPlatform(name, checks) {
@@ -1037,6 +1089,8 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     console.log('  --wire-hooks             Wire hooks only; do not scaffold project files');
     console.log('  --import-agent-plugins   Also import optional agent plugins when supported');
     console.log('  --email <email>          Subscribe installer to the setup guide and trial reminders');
+    console.log('  --memory-tool            Turn on Claude\'s memory tool backed by ThumbGate (asked once on a terminal)');
+    console.log('  --no-memory-tool         Do not ask about the memory tool');
     console.log('  --dry-run                Show hook changes without writing them');
     console.log('  --project                Write Claude Code hooks to <repo>/.claude/settings.json instead of ~/.claude/settings.local.json');
     return;
@@ -1111,6 +1165,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // Always create .mcp.json (project-level MCP config used by Claude, Codex, Cursor)
   mergeMcpJson(path.join(CWD, '.mcp.json'), 'MCP');
+  const memoryToolWanted = offerMemoryTool(args);
 
   // Copy custom slash commands (.claude/commands/*.md) to the project's config directories
   const pkgCommandsDir = path.join(PKG_ROOT, '.claude', 'commands');
@@ -1228,6 +1283,9 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
       }
     }
   }
+
+  // After every integration's setup, so Cursor's .cursor/mcp.json gets the memory tool too.
+  applyMemoryTool(memoryToolWanted);
 
   // .gitignore
   try {
