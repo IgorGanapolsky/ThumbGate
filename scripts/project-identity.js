@@ -38,6 +38,22 @@ function projectFromRemote(remote, name) {
   if (!canonical) throw invalid('Invalid project remote');
   return { projectKey: `repo_${hash(canonical)}`, projectName: safeProjectName(name, canonical.split('/').slice(1).join('/')), identitySource: 'remote' };
 }
+// The platform UUID cache is bound to its own file: the binding hashes the host name with the file's
+// device and inode, so any copy of it (another Mac, a restored backup, a synced home folder) is a new
+// file with a new inode, misses, and the caller asks ioreg again and rewrites it.
+function platformUuidBinding(stat) {
+  return hash(`${os.hostname()}:${stat.dev}:${stat.ino}`);
+}
+function readPlatformUuidCache(file) {
+  const [id, bound] = fs.readFileSync(file, 'utf8').trim().split(/\s+/);
+  if (!/^[0-9A-Fa-f-]{36}$/.test(id || '') || !bound) return null;
+  return bound === platformUuidBinding(fs.statSync(file)) ? id : null;
+}
+function writePlatformUuidCache(file, id) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${id}\n`, { mode: 0o600 }); // create it first: the binding needs its inode
+  fs.writeFileSync(file, `${id} ${platformUuidBinding(fs.statSync(file))}\n`, { mode: 0o600 }); // rewrite in place, same inode
+}
 function machineIdentity(options = {}) {
   if (options.machineId) return String(options.machineId);
   for (const file of ['/etc/machine-id', '/var/lib/dbus/machine-id']) {
@@ -46,14 +62,11 @@ function machineIdentity(options = {}) {
   if (process.platform === 'darwin') {
     // The hardware UUID never changes, and every hook is a new process: read ioreg once, then the cached copy.
     const cached = path.join(os.homedir(), '.thumbgate', 'cache', 'platform-uuid');
-    // Bound to this machine: a copied ~/.thumbgate (another host, another home folder) misses and asks ioreg again.
-    let binding = '';
-    try { binding = hash(`${os.hostname()}:${fs.statSync(os.homedir()).ino}`); } catch { /* no binding: never trust the cache */ }
-    try { const [id, bound] = fs.readFileSync(cached, 'utf8').trim().split(/\s+/); if (binding && bound === binding && /^[0-9A-Fa-f-]{36}$/.test(id)) return id; } catch { /* first lookup */ }
+    try { const id = readPlatformUuidCache(cached); if (id) return id; } catch { /* first lookup */ }
     try {
       const match = execFileSync('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice'], { encoding: 'utf8', timeout: 1500 }).match(/"IOPlatformUUID"\s*=\s*"([^"]+)"/);
       if (match) {
-        try { fs.mkdirSync(path.dirname(cached), { recursive: true }); if (binding) fs.writeFileSync(cached, `${match[1]} ${binding}\n`, { mode: 0o600 }); } catch { /* cache is optional */ }
+        try { fs.mkdirSync(path.dirname(cached), { recursive: true }); writePlatformUuidCache(cached, match[1]); } catch { /* cache is optional */ }
         return match[1];
       }
     } catch { /* fallback below */ }
@@ -329,4 +342,4 @@ function dashboardProjectParam(projectDir, options = {}) {
   const d = resolveLocalProject(projectDir, options);
   return d.identitySource === 'remote' && d.projectKey ? d.projectKey : 'all';
 }
-module.exports = { outsideAnyRepo, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
+module.exports = { readPlatformUuidCache, writePlatformUuidCache, outsideAnyRepo, clearLocalProjectCache, dashboardProjectParam, KEY_RE, UNASSIGNED, hash, validProjectKey, safeProjectName, canonicalRemote, projectFromRemote, resolveLocalProject, isProjectFolder, legacyAlias, recordedRemotes, resolveProjectEvidence, projectForRecord, buildAliases, matchesProject, gateAppliesToProject, isGeneratedGate, parseProjectSelection, projectForCapture };
