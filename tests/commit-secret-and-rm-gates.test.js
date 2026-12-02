@@ -193,3 +193,16 @@ test('git add X && git commit in one command reads X from disk; a key only in th
     assert.equal(gate(w, 'git commit -m test').decision, 'deny', 'a plain commit takes the index, which has it');
   } finally { w.done(); }
 });
+
+// #5622 readiness review, 2 Dec 2026: an unfinished scan must tell the agent why, not tell it to remove a key.
+test('an unfinished commit scan is refused with its cause and retry advice, not "remove the value"', () => {
+  const w = world();
+  try {
+    const r = gate(w, 'git -C ~nobody-tg-5622/repo commit -m x');
+    assert.equal(r.decision, 'deny', JSON.stringify(r));
+    assert.match(r.reason, /could not finish checking this commit for secrets/);
+    assert.match(r.reason, /ENOENT, \d+ ms, git \S+, folder missing/);
+    assert.match(r.reason, /retry it/);
+    assert.doesNotMatch(r.reason, /Remove the value/);
+  } finally { w.done(); }
+});

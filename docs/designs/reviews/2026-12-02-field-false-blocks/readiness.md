@@ -1,0 +1,23 @@
+---
+review: readiness
+reviewer: egm-implementation-readiness
+doc: docs/designs/2026-12-02-field-false-blocks.md
+doc_sha256: 15e12ff369b8835edd66c448a7aeadcbba174bc168a51ae855de9ab07226ab5e
+reviewer_run: subagent:a739b8696f9c2b0a9
+verdict: NO-GO
+blockers: 1
+---
+
+Round 1 (implementation readiness, fresh reviewer) on doc 15e12ff3, with the code, both tests, the changeset and the secret-guard path in scripts/gates-engine.js. Pattern text, 20 s default, 50 s cap, fsmonitor and lock settings, cause format, advice by cause, the `[$~*?[{]` skip rule and the test counts all matched the doc. Every earlier Major was fixed and tested or listed in Risks.
+
+## Blocker B1: the agent never sees the cause
+`incompleteReason()` only fills `finding.reason`. The hook message is built by `buildSecretGuardResult`/`buildSecretRemediation` in gates-engine.js, which for any staged-commit finding says "This commit would add secret material ... Remove the value", so the cause and the retry advice never reach the agent, and the advice is wrong for an unfinished scan. No test drove an incomplete scan through the gate. Resolution: `buildSecretRemediation` now says "ThumbGate could not finish checking this commit for secrets, so it was not run: <reason>." (after the secret advice when a real secret was also found); gates-engine.js added to Plan and Files; a gate-check test with `git -C ~nobody-tg-5622/repo commit` asserts the cause, the retry advice and no "Remove the value".
+
+## Major M1: review record stale
+Comprehension covered the round-1 design. Resolution: comprehension and readiness re-run on the final doc.
+
+## Nits
+1. Test commands not concrete: exact `node --test` commands added. 2. Test compiled the pattern case-insensitive: now compiled like `compileGatePattern` (no flags), doc says case-sensitive. 3. `baseTree()` drops its cause: listed in Risks. 4. Old worst case undercounted: corrected (up to 6 calls per commit). 5. Budget cause prints the configured value: doc says so. 6. Out-of-range setting: doc says it falls back to 20 s or is cut to 50 s. 7. Rollback: notes the #5626 false block returns. The reviewer could not find the old refusal string because it is on `main`; the doc now says where it is.
+
+Verdict: NO-GO
+Blockers: 1

@@ -8,7 +8,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const gate = require('../config/gates/default.json').gates.find((g) => g.id === 'self-protect-kill');
-const re = new RegExp(gate.pattern, gate.flags || 'i');
+// Compiled the way gates-engine's compileGatePattern does for this pattern: no flags, so case-sensitive.
+const re = new RegExp(gate.pattern);
 
 test('a kill followed by an unrelated command that mentions ~/.thumbgate does not match', () => {
   for (const command of [
