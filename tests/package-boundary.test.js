@@ -1029,8 +1029,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.01 -> 12.02 MB (2026-12-02): lesson-effect ineffectiveLessons + decision counts for `gate-stats` refusals vs
   //   warnings, lesson-consolidate `ineffective:` demotion (measured 12,011,219).
   //   #5610 (one-line thumbed-down action example under each pre-action lesson) fits inside the same 12.02 MB.
-  manifest.unpackedSize <= 12_020_000,
-  `npm package should stay <= 12.02 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.02 -> 12.03 MB (2026-12-02): the 1.74.0 release cut measured 12,021,527 unpacked once #5610 merged on
+  //   top of #5636 (1,527 over); the version bump and CHANGELOG entry push it past the old cap.
+  manifest.unpackedSize <= 12_030_000,
+  `npm package should stay <= 12.03 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
