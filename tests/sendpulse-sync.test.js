@@ -19,6 +19,7 @@ function fakeFetch(responses) {
       ok: next.status >= 200 && next.status < 300,
       status: next.status,
       json: async () => next.body,
+      text: async () => (typeof next.text === 'string' ? next.text : JSON.stringify(next.body)),
     };
   };
   fn.calls = calls;
@@ -117,16 +118,47 @@ test('form path stays off outside hosted deployments and under tests', () => {
   const { _getFormConfig } = require('../scripts/mailer/sendpulse-sync');
   assert.equal(_getFormConfig({}), null);
   assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', NODE_TEST_CONTEXT: 'child' }), null);
-  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production' }), null, 'needs the form sender value');
-  assert.ok(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy' }));
-  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy', SENDPULSE_FORM_DISABLED: '1' }), null);
-  assert.equal(_getFormConfig({ SENDPULSE_FORM_URL: 'https://evil.example/forms/x' }), null);
+  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production' }).kind, 'embedded', 'hosted default is the embedded ThumbGate form');
+  assert.equal(_getFormConfig({ RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_DISABLED: '1' }), null);
+  assert.equal(_getFormConfig({ SENDPULSE_FORM_URL: 'https://evil.example/forms/x', SENDPULSE_FORM_SENDER: 'c2VuZGVy' }), null);
+  assert.equal(_getFormConfig({ SENDPULSE_FORM_URL: 'https://login.sendpulse.com/forms/simple/u/abc' }), null, 'legacy form needs its sender');
+  assert.equal(_getFormConfig({ SENDPULSE_FORM_HASH: 'not-a-hash' }), null);
+  assert.equal(_getFormConfig({ SENDPULSE_FORM_HASH: 'ab'.repeat(32) }).hash, 'ab'.repeat(32));
 });
 
-test('without API keys, hosted signups post to the public SendPulse form with a referer', async () => {
+test('without API keys, hosted signups go through the embedded ThumbGate form', async () => {
+  const fetchImpl = fakeFetch([{ status: 200, text: 'tgSubmit({"status":"success","html":"<p>sent</p>"})' }]);
+  const result = await syncSignupToSendPulse({
+    email: 'Dev@Acme.io', env: { RAILWAY_ENVIRONMENT: 'production' }, fetchImpl,
+  });
+  assert.deepEqual(result, { synced: true, reason: null, via: 'form' });
+  const call = fetchImpl.calls[0];
+  const url = new URL(call.url);
+  assert.equal(url.origin + url.pathname, 'https://web.webformscr.com/members/forms/jsonp-submit');
+  assert.equal(url.searchParams.get('sform[email]'), 'dev@acme.io');
+  assert.match(url.searchParams.get('sform[hash]'), /^[a-f0-9]{64}$/);
+  assert.equal(url.searchParams.get('sform[YXV0b1NpdGU=]'), 'thumbgate.ai');
+  assert.equal(call.init.headers.Referer, 'https://thumbgate.ai/');
+});
+
+test('embedded form reports a non-success status and HTTP errors without throwing', async () => {
+  const env = { RAILWAY_ENVIRONMENT: 'production' };
+  const rejected = await syncSignupToSendPulse({
+    email: 'dev@acme.io', env, fetchImpl: fakeFetch([{ status: 200, text: 'tgSubmit({"status":"error"})' }]),
+  });
+  assert.deepEqual(rejected, { synced: false, reason: 'form_status_error' });
+  const forbidden = await syncSignupToSendPulse({
+    email: 'dev@acme.io', env, fetchImpl: fakeFetch([{ status: 403, text: '' }]),
+  });
+  assert.deepEqual(forbidden, { synced: false, reason: 'form_http_403' });
+});
+
+test('legacy simple form still posts email and sender when SENDPULSE_FORM_URL is set', async () => {
   const fetchImpl = fakeFetch([{ status: 200, body: null }]);
   const result = await syncSignupToSendPulse({
-    email: 'Dev@Acme.io', env: { RAILWAY_ENVIRONMENT: 'production', SENDPULSE_FORM_SENDER: 'c2VuZGVy' }, fetchImpl,
+    email: 'Dev@Acme.io',
+    env: { SENDPULSE_FORM_URL: 'https://login.sendpulse.com/forms/simple/u/abc', SENDPULSE_FORM_SENDER: 'c2VuZGVy' },
+    fetchImpl,
   });
   assert.deepEqual(result, { synced: true, reason: null, via: 'form' });
   const call = fetchImpl.calls[0];
