@@ -14,12 +14,13 @@
     },
     {
       "route": "/checkout/pro",
-      "sentinel": "Required so the checkout has attributable buyer intent and your receipt can be recovered.",
+      "sentinel": "we refund your first payment within 7 days",
       "mustNotContain": [
-        "Optional. Stripe can collect your email on the secure checkout page."
+        "attributable buyer intent",
+        "Buy the $9.99 playbook, once"
       ],
       "userAgent": "curl/8.0.0",
-      "description": "Pro checkout interstitial must require attributable buyer email before Stripe"
+      "description": "Pro checkout page: one Pay button to Stripe, a plain refund line, no upsells"
     },
     {
       "route": "/pilot",

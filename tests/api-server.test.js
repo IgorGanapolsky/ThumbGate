@@ -2272,8 +2272,8 @@ test('checkout interstitial: GET without confirm=1 requires email-backed confirm
   });
   assert.equal(res.status, 200, 'human GET without confirmation should render the intent form');
   const html = await res.text();
-  assert.match(html, /action="\/checkout\/pro" method="POST"/);
-  assert.match(html, /name="customer_email"[^>]*required/);
+  assert.match(html, /action="\/go\/pro-direct" method="POST"/);
+  assert.match(html, /data-i="pro_checkout_direct_stripe"/);
   assert.doesNotMatch(html, /<form action="https:\/\/buy\.stripe\.com\//);
 });
 

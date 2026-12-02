@@ -62,6 +62,17 @@ function installSourceFields(env = process.env, root) {
 }
 
 /**
+ * `thumbgate init --ref home` names where the install command was copied from (the website shows one per page).
+ * Returns the value to put in THUMBGATE_INSTALL_SOURCE, or '' when the flag is missing or not a short word.
+ * An explicit THUMBGATE_INSTALL_SOURCE wins over the flag.
+ */
+function refToInstallSourceEnv(args = {}, env = process.env) {
+  if (env.THUMBGATE_INSTALL_SOURCE) return env.THUMBGATE_INSTALL_SOURCE;
+  const ref = typeof args.ref === 'string' ? args.ref.trim().toLowerCase() : '';
+  return /^[a-z0-9_-]{2,32}$/.test(ref) ? ref : '';
+}
+
+/**
  * Classify this install: is it Igor, CI, or a real user?
  */
 function classifyInstall() {
@@ -284,7 +295,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT };
+module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

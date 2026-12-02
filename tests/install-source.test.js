@@ -26,18 +26,26 @@ test('npm and clone installs are told apart, and the guess is never saved', () =
   assert.deepEqual(installSourceFields({ THUMBGATE_INSTALL_SOURCE: 'bluesky' }, npm), { source: 'bluesky', utmSource: 'bluesky' });
 });
 
-test('the homepage labels the copied command for a Bluesky visitor only', () => {
+test('the homepage install command names its source with --ref, on every OS', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const block = html.match(/var CMD = 'npx thumbgate init --agent claude';[\s\S]*?(?=\n    function legacyCopy)/)[0];
-  const run = (search, userAgent) => {
-    const code = { textContent: 'npx thumbgate init --agent claude' };
-    const context = { URLSearchParams, location: { search }, navigator: { userAgent }, document: { querySelectorAll: () => [code] } };
+  const block = html.match(/var BASE = 'npx thumbgate init --agent claude';[\s\S]*?(?=\n    function legacyCopy)/)[0];
+  const run = (search) => {
+    const code = { textContent: 'npx thumbgate init --agent claude --ref home' };
+    const context = { URLSearchParams, location: { search }, document: { querySelectorAll: () => [code] } };
     vm.runInNewContext(`${block}\nresult = CMD;`, context);
     return [context.result, code.textContent];
   };
-  const labelled = 'THUMBGATE_INSTALL_SOURCE=bluesky npx thumbgate init --agent claude';
-  const plain = 'npx thumbgate init --agent claude';
-  assert.deepEqual(run('?utm_source=bluesky', 'Macintosh'), [labelled, labelled]);
-  assert.deepEqual(run('?utm_source=bluesky', 'Windows NT 10.0'), [plain, plain]);
-  assert.deepEqual(run('?utm_source=reddit', 'Macintosh'), [plain, plain]);
+  const cmd = (ref) => `npx thumbgate init --agent claude --ref ${ref}`;
+  assert.deepEqual(run('?utm_source=bluesky'), [cmd('bluesky'), cmd('bluesky')]);
+  assert.deepEqual(run(''), [cmd('home'), cmd('home')]);
+  assert.deepEqual(run('?utm_source=x%3Brm%20-rf'), [cmd('xrm-rf'), cmd('xrm-rf')]);
+  assert.match(html, /<code>npx thumbgate init --agent claude --ref home<\/code>/);
+});
+
+test('init --ref is saved as the install source', () => {
+  const { refToInstallSourceEnv } = require('../scripts/cli-telemetry');
+  assert.equal(refToInstallSourceEnv({ ref: 'Home' }, {}), 'home');
+  assert.equal(refToInstallSourceEnv({ ref: 'x;rm' }, {}), '');
+  assert.equal(refToInstallSourceEnv({ ref: true }, {}), '');
+  assert.equal(refToInstallSourceEnv({ ref: 'home' }, { THUMBGATE_INSTALL_SOURCE: 'udemy' }), 'udemy', 'an explicit variable wins');
 });

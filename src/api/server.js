@@ -131,6 +131,21 @@ const {
 const rapidCheckoutGuard = createRapidCheckoutGuard();
 
 const { createHumanGate } = require('../../scripts/checkout-human-gate');
+// Adds /js/site-funnel.js (direct-to-Stripe Pro links, data-cta-id and install-copy events) to public HTML pages.
+// Checkout and owner pages are skipped: the checkout page has its own one-button form, and owner pages send no
+// funnel events. Kept here rather than in scripts/ so the npm bundle does not grow; the script itself is not in
+// the npm package, so a local server simply answers 404 for it.
+const SITE_FUNNEL_SCRIPT_SRC = '/js/site-funnel.js';
+const SITE_FUNNEL_SKIPPED_PREFIXES = ['/admin', '/dashboard', '/checkout', '/success', '/cancel', '/v1', '/oauth', '/auth'];
+function isSiteFunnelSkippedPath(pathname = '/') {
+  const p = String(pathname || '/');
+  return SITE_FUNNEL_SKIPPED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}.`));
+}
+function injectSiteFunnelScript(html, { pathname = '/' } = {}) {
+  if (typeof html !== 'string' || !html || isSiteFunnelSkippedPath(pathname) || html.includes(SITE_FUNNEL_SCRIPT_SRC)) return html;
+  if (!/<\/body>/i.test(html)) return html;
+  return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${SITE_FUNNEL_SCRIPT_SRC}" defer></script>\n</body>`);
+}
 const { getUtmSourceSummary } = require('../../scripts/utm-source-summary');
 
 // A stable signing value keeps click tokens valid across instances and restarts:
@@ -477,6 +492,7 @@ const PETER_PAGE_PATH = path.resolve(__dirname, '../../public/peter.html');
 const INSTALL_PAGE_PATH = path.resolve(__dirname, '../../public/install.html');
 const PREVIEW_PAGE_PATH = path.resolve(__dirname, '../../public/preview.html');
 const CONNECT_PANEL_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/connect-panel.js');
+const SITE_FUNNEL_SCRIPT_PATH = path.resolve(__dirname, '../../public/js/site-funnel.js');
 const ONBOARDING_PAGE_PATH = path.resolve(__dirname, '../../public/onboarding.html');
 const LEARN_DIR = path.resolve(__dirname, '../../public/learn');
 const GUIDES_DIR = path.resolve(__dirname, '../../public/guides');
@@ -3105,11 +3121,12 @@ function normalizeHiddenAttributionValue(value) {
   return normalized.slice(0, 512);
 }
 
-function buildCheckoutHiddenAttributionInputs(parsed = null) {
+function buildCheckoutHiddenAttributionInputs(parsed = null, skipKeys = new Set()) {
   if (!parsed?.searchParams) return '';
 
   const inputs = [];
   for (const key of CHECKOUT_HIDDEN_ATTRIBUTION_KEYS) {
+    if (skipKeys.has(key)) continue;
     const value = normalizeHiddenAttributionValue(parsed.searchParams.get(key));
     if (value) {
       inputs.push(`<input type="hidden" name="${key}" value="${escapeHtmlAttribute(value)}">`);
@@ -3236,10 +3253,12 @@ function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = 
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
   const gateNoticeText = Object.hasOwn(CHECKOUT_GATE_NOTICES, noticeCode) ? CHECKOUT_GATE_NOTICES[noticeCode] : '';
   const includeHiddenAttribution = options.includeHiddenAttribution === true;
-  const hiddenInputs = includeHiddenAttribution
-    ? buildCheckoutHiddenAttributionInputs(parsed)
-    : '';
   const planView = resolveCheckoutIntentPlanView(parsed, includeHiddenAttribution);
+  // The one Pay form also carries the journey ids (install_id, trace_id, visitor_id...) the
+  // retired email form used to carry, so a CLI-started checkout keeps its attribution.
+  const hiddenInputs = includeHiddenAttribution
+    ? buildCheckoutHiddenAttributionInputs(parsed, new Set(Object.keys(planView.directFields)))
+    : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -3275,50 +3294,24 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
 <div class="price">${planView.price}<small>${planView.unit}</small></div>
-<p>The npm package runs your gates locally. <strong>Pro</strong> removes solo caps and adds personal recall, proof, exports, and adapter maintenance. Your Pro API key is provisioned on the next screen immediately after payment.</p>
+<p>Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
-<input type="hidden" name="customer_email" value="">
+${hiddenInputs}
+<input type="hidden" name="customer_email" value="${escapeHtmlAttribute(normalizeCheckoutCustomerEmail(prefilledEmail) || '')}">
 <input type="hidden" name="click_token" value="">
 <button type="submit" class="primary" rel="nofollow">${planView.ctaLabel}</button>
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
-<noscript><p class="gate-note">Checkout needs JavaScript so we can tell a person from a crawler.</p></noscript>
-<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Refund within 7 days of the first charge if a documented platform defect makes ThumbGate unusable and we cannot fix it; see <a href="/terms">Terms</a>.</p>
-<details class="more-options" data-i="pro_checkout_more_options">
-<summary>Other ways to buy</summary>
-<form action="/checkout/pro" method="POST" data-i="pro_checkout_confirmed">
-<input type="hidden" name="click_token" value="">
-${hiddenInputs}
-<input type="hidden" name="confirm" value="1">
-<input type="email" name="customer_email" value="${escapeHtmlAttribute(prefilledEmail)}" placeholder="you@company.com" autocomplete="email" required>
-<p class="email-note">Required so the checkout has attributable buyer intent and your receipt can be recovered.</p>
-<button type="submit" class="secondary">Email a receipt, then pay →</button>
-</form>
-<p class="choice-note">If a monthly plan is not the buy, these are one-time.</p>
-<a class="secondary" data-i="pro_checkout_playbook_999" rel="nofollow" href="/go/playbook-999?utm_source=website&amp;utm_medium=checkout_interstitial&amp;utm_campaign=playbook_999&amp;cta_id=pro_checkout_playbook_999&amp;cta_placement=checkout_interstitial">Buy the $9.99 playbook, once</a>
-<a class="secondary" data-i="pro_checkout_bundle_49" rel="nofollow" href="/go/bundle-49?utm_source=website&amp;utm_medium=checkout_interstitial&amp;utm_campaign=bundle_49&amp;cta_id=pro_checkout_bundle_49&amp;cta_placement=checkout_interstitial">Buy the $49 bundle, once</a>
-<a class="secondary" data-i="workflow_sprint_intake" href="/#workflow-sprint-intake">Not sure yet? Send the workflow first</a>
-</details>
-<details class="objection-box" aria-label="Checkout feedback">
-<summary style="cursor:pointer;font-weight:600;color:#cbd5e1">Not buying today? Tell us what to fix (optional)</summary>
-<p class="objection-note">Tap one reason so we know what to fix. This does not sign you up.</p>
-<div class="objection-grid">
-<button type="button" data-reason="price_unclear">Price or scope is unclear</button>
-<button type="button" data-reason="need_more_proof">Need more proof first</button>
-<button type="button" data-reason="need_team_plan">Need a team/workflow plan instead</button>
-<button type="button" data-reason="not_urgent">Not urgent right now</button>
-</div>
-<div class="feedback-saved" id="feedback-saved">Feedback saved.</div>
-</details>
-<div class="trust"><div class="trust-item">Personal recall and proof exports without free-tier caps</div><div class="trust-item">Adapter matrix kept current for Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode</div><div class="trust-item">Personal dashboard: gate stats, rule evidence, DPO export</div><div class="trust-item">Enterprise service work is qualified after intake; hosted team sync and a hosted org dashboard are not generally available</div></div>
+<noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
+<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">The free CLI keeps working either way. Buying for a team? See the <a href="/pilot" style="display:inline;color:#22d3ee">team pilot</a>.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>
 <script>
 (function(){
   var params = new URLSearchParams(window.location.search);
   var submitted = false;
-  var feedbackSent = false;
   function pick(key, fallback) { return params.get(key) || fallback || null; }
   function sendTelemetry(eventType, extra) {
     var payload = Object.assign({
@@ -3357,26 +3350,12 @@ ${hiddenInputs}
     }
     fetch('/v1/telemetry/ping', { method:'POST', headers:{ 'content-type':'application/json' }, body: body, keepalive: true }).catch(function(){});
   }
-  var emailInput = document.querySelector('form[data-i=pro_checkout_confirmed] input[name=customer_email]');
   var directForm = document.querySelector('form[data-i=pro_checkout_direct_stripe]');
-  var confirmForm = document.querySelector('form[data-i=pro_checkout_confirmed]');
   var gateNote = document.getElementById('gate-note');
   var gestureSeen = false;
   function markGesture(ev) { if (ev && ev.isTrusted) gestureSeen = true; }
   document.addEventListener('pointerdown', markGesture, true);
   document.addEventListener('keydown', markGesture, true);
-  function syncDirectEmail() {
-    if (!directForm) return;
-    var email = emailInput ? emailInput.value.trim() : '';
-    var field = directForm.querySelector('input[name=customer_email]');
-    if (!field) return;
-    field.value = (email && email.length <= 320 && /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) ? email : '';
-  }
-  if (emailInput) {
-    emailInput.addEventListener('input', syncDirectEmail);
-    emailInput.addEventListener('change', syncDirectEmail);
-    syncDirectEmail();
-  }
   function showGateNote(text) {
     if (!gateNote) return;
     gateNote.style.display = 'block';
@@ -3397,7 +3376,6 @@ ${hiddenInputs}
       if (form.getAttribute('data-busy') === '1') return;
       form.setAttribute('data-busy', '1');
       submitted = true;
-      if (form === directForm) syncDirectEmail();
       sendTelemetry('checkout_interstitial_cta_clicked', telemetry(form));
       var buttons = form.querySelectorAll('button[type=submit]');
       buttons.forEach(function(btn) { btn.disabled = true; });
@@ -3423,11 +3401,6 @@ ${hiddenInputs}
   guardForm(directForm, 'pro_checkout_direct_stripe', function() {
     return { ctaId: 'pro_checkout_direct_stripe', ctaPlacement: 'checkout_interstitial' };
   });
-  guardForm(confirmForm, 'pro_checkout_confirmed', function() {
-    var field = confirmForm.querySelector('input[name=customer_email]');
-    try { window.plausible && window.plausible('Checkout Pro Email Submitted', { props: { page:'/checkout/pro', source:'interstitial' } }); } catch(_) {}
-    return { ctaId: 'pro_checkout_confirmed', ctaPlacement: 'checkout_interstitial', customerEmail: field ? field.value : null };
-  });
   // The server logs checkout_interstitial_view for every GET, including link scanners and
   // crawlers that never run this script. This beacon fires only when a browser executed it,
   // so views that ran the page are countable apart from views that did not.
@@ -3445,57 +3418,8 @@ ${hiddenInputs}
   }
   if (document.readyState === 'complete') reportShown();
   else window.addEventListener('load', reportShown);
-  document.querySelectorAll('[data-reason]').forEach(function(button) {
-    button.addEventListener('click', function(){
-      var reason = button.getAttribute('data-reason');
-      feedbackSent = true;
-      sendTelemetry('reason_not_buying', {
-        reasonCode: reason,
-        ctaId: 'checkout_interstitial_reason_' + reason,
-        ctaPlacement: 'checkout_interstitial_feedback'
-      });
-      try { window.plausible && window.plausible('Checkout Pro Reason Not Buying', { props: { page:'/checkout/pro', reasonCode: reason } }); } catch(_) {}
-      var saved = document.getElementById('feedback-saved');
-      if (saved) {
-        saved.style.display = 'block';
-        saved.textContent = 'Finding the best fit...';
-      }
-      fetch('/v1/billing/recommend-offer', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ reasonCode: reason, page: '/checkout/pro', currentPlan: pick('plan_id') || 'pro' })
-      }).then(function(r){ return r.ok ? r.json() : null; }).then(function(rec){
-        if (!saved || !rec || !rec.checkoutPath) return;
-        saved.innerHTML = '';
-        var title = document.createElement('strong');
-        title.style.display = 'block';
-        title.style.marginBottom = '4px';
-        title.textContent = rec.headline || 'Recommended option';
-        var note = document.createElement('span');
-        note.style.display = 'block';
-        note.style.marginBottom = '8px';
-        note.textContent = rec.rationale || '';
-        var cta = document.createElement('a');
-        cta.href = rec.checkoutPath;
-        cta.style.cssText = 'display:inline-block;padding:8px 12px;border-radius:6px;background:#22d3ee;color:#0f172a;font-weight:700;text-decoration:none;margin-right:8px';
-        cta.textContent = rec.ctaLabel || 'Continue with Stripe →';
-        saved.appendChild(title);
-        saved.appendChild(note);
-        saved.appendChild(cta);
-        if (rec.proofPath) {
-          var proof = document.createElement('a');
-          proof.href = rec.proofPath;
-          proof.style.cssText = 'color:#93c5fd;text-decoration:underline;font-size:13px';
-          proof.textContent = 'Inspect live benchmark proof';
-          saved.appendChild(proof);
-        }
-      }).catch(function(){
-        if (saved) saved.textContent = 'Feedback saved.';
-      });
-    });
-  });
   window.addEventListener('pagehide', function(){
-    if (!submitted && !feedbackSent) {
+    if (!submitted) {
       sendTelemetry('checkout_interstitial_abandoned', { reasonCode: 'left_without_confirming' });
     }
   });
@@ -4187,6 +4111,10 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
       ids: resolveGaMeasurementIds(process.env),
       events: Array.isArray(options.gaEvents) ? options.gaEvents : [],
     });
+  }
+  // Direct-to-Stripe Pro links and data-cta-id / install-copy events on public pages (injectSiteFunnelScript).
+  if (options.funnel !== false && statusCode < 400 && res.req) {
+    html = injectSiteFunnelScript(html, { pathname: requestPath });
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
@@ -8178,6 +8106,19 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         });
       });
       proxyReq.on('error', () => sendJson(res, 502, { error: 'Analytics proxy failed' }));
+      return;
+    }
+
+    if (isGetLikeRequest && pathname === '/js/site-funnel.js') {
+      let script;
+      try {
+        script = fs.readFileSync(SITE_FUNNEL_SCRIPT_PATH, 'utf-8');
+      } catch {
+        sendJson(res, 404, { error: 'Site funnel script not found' });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
+      res.end(isHeadRequest ? undefined : script);
       return;
     }
 
@@ -14666,6 +14607,8 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    injectSiteFunnelScript,
+    isSiteFunnelSkippedPath,
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,
