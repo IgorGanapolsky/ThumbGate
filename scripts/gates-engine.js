@@ -5395,8 +5395,13 @@ function buildSecretRemediation(toolName = '', toolInput = {}, findings = []) {
   const vaultList = vaultDirs.join(', ');
 
   if (findings.some((f) => f && f.source === 'staged-commit')) {
-    const files = [...new Set(findings.map((f) => f.path).filter(Boolean))].join(', ');
-    return `This commit would add secret material to git history${files ? ` (${files})` : ''}. Remove the value from the file, read it from an environment variable or ${vaultList} at runtime, run \`git restore --staged <file>\` or re-stage the cleaned file, then commit again. If the key was ever pushed or shared, rotate it.`;
+    // #5622: an unfinished scan is not a found secret; say why it did not finish and what to do, not "remove the key".
+    const incomplete = findings.find((f) => f && f.id === 'staged_scan_incomplete');
+    const notFinished = incomplete ? `ThumbGate could not finish checking this commit for secrets, so it was not run: ${incomplete.reason}.` : '';
+    const found = findings.filter((f) => f && f.source === 'staged-commit' && f.id !== 'staged_scan_incomplete');
+    if (!found.length) return notFinished;
+    const files = [...new Set(found.map((f) => f.path).filter(Boolean))].join(', ');
+    return `This commit would add secret material to git history${files ? ` (${files})` : ''}. Remove the value from the file, read it from an environment variable or ${vaultList} at runtime, run \`git restore --staged <file>\` or re-stage the cleaned file, then commit again. If the key was ever pushed or shared, rotate it.${notFinished ? ` ${notFinished}` : ''}`;
   }
 
   if (EDIT_LIKE_TOOLS && EDIT_LIKE_TOOLS.has(toolName)) {
@@ -5422,9 +5427,12 @@ function buildSecretRemediation(toolName = '', toolInput = {}, findings = []) {
 
 function buildSecretGuardResult(scanResult, context = {}) {
   const remediation = buildSecretRemediation(context.toolName, context.toolInput || {}, scanResult.findings || []);
+  const findings = scanResult.findings || [];
+  // An unfinished commit scan alone found no secret: do not say it did (#5622).
+  const onlyUnfinished = findings.length > 0 && findings.every((f) => f && f.id === 'staged_scan_incomplete');
   const summary = buildSafeSummary(
-    scanResult.findings,
-    'Blocked because the action appears to expose secret material'
+    findings,
+    onlyUnfinished ? 'Blocked because the commit could not be checked for secrets' : 'Blocked because the action appears to expose secret material'
   );
   return {
     decision: 'deny',

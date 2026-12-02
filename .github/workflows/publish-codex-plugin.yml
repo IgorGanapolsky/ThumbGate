@@ -78,9 +78,9 @@ jobs:
         run: |
           if ! gh release view "v${VERSION}" >/dev/null 2>&1; then
             if [ "$IS_PRERELEASE" = "true" ]; then
-              gh release create "v${VERSION}" --title "v${VERSION}" --generate-notes --prerelease
+              gh release create "v${VERSION}" --target "${GITHUB_SHA}" --title "v${VERSION}" --generate-notes --prerelease
             else
-              gh release create "v${VERSION}" --title "v${VERSION}" --generate-notes
+              gh release create "v${VERSION}" --target "${GITHUB_SHA}" --title "v${VERSION}" --generate-notes
             fi
           fi
 
