@@ -1383,3 +1383,19 @@ test('.gitignore keeps local SQLite sidecars out of git status and removes stale
   assert.match(gitignore, /^\.claude\/memory\/\*\.sqlite\*$/m);
   assert.doesNotMatch(gitignore, /^!\.env\.aider\.example$/m);
 });
+
+test('plugin and IDE workflows pin gh release create to the triggering commit', () => {
+  // On 2026-12-02 a plugin workflow on the 1.72.0 release commit created the
+  // GitHub Release with the default target (moving main). main had already moved
+  // to the next merge, so tag v1.72.0 landed on a non-release commit and
+  // publish-decision.js refused every later npm publish of 1.72.0.
+  const dir = path.join(__dirname, '..', '.github', 'workflows');
+  for (const name of ['publish-claude-plugin.yml', 'publish-codex-plugin.yml', 'publish-ide-marketplace.yml']) {
+    const body = fs.readFileSync(path.join(dir, name), 'utf8');
+    const creates = body.split('\n').filter((line) => line.includes('gh release create'));
+    assert.ok(creates.length > 0, `${name} should create the release`);
+    for (const line of creates) {
+      assert.match(line, /--target "\$\{GITHUB_SHA\}"/, `${name}: ${line.trim()}`);
+    }
+  }
+});
