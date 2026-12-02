@@ -82,7 +82,7 @@ test('promote on the free tier reports a cap-hit for the 4th rule only, with the
   assert.equal(capHits[0].cap, 3);
   assert.equal(capHits[0].activeGates, 4);
   assert.ok(result.upgradeLine, 'result should carry the upgrade line');
-  assert.match(result.upgradeLine, /^ThumbGate saved a new rule \(.*suite-3.*\), but Free keeps only 3 learned rules active, so this one is not enforced\. Built-in blocks still apply\. Pro keeps every learned rule active: https:\/\/thumbgate\.ai\/pro$/);
+  assert.match(result.upgradeLine, /^ThumbGate saved a new rule \(.*suite-3.*\), but Free keeps only 3 learned rules active, and this was rule #4, so it is saved but not enforced\. Built-in blocks still apply\. Pro keeps every learned rule active: https:\/\/thumbgate\.ai\/pro$/);
   assert.match(result.upgradeLine, /suite-3/);
 });
 
@@ -149,4 +149,14 @@ test('recordCapHit swallows write errors and the module never touches the networ
   assert.doesNotThrow(() => recordCapHit({ feedbackDir: '/nonexistent/\0bad', cap: 3, activeGates: 4, enabled: true }));
   const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'cap-hit-counter.js'), 'utf8');
   assert.doesNotMatch(source, /require\(['"](?:node:)?(?:https?|net|dgram|tls)['"]\)|fetch\(/);
+});
+
+test('the activation funnel counts installs that hit the free rule cap', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const funnel = summarizeActivationFunnel([
+    { installId: 'a', clientType: 'cli', eventType: 'rule_cap_hit', cap: 3, activeGates: 4 },
+    { installId: 'a', clientType: 'cli', eventType: 'rule_cap_hit', cap: 3, activeGates: 5 },
+    { installId: 'b', clientType: 'cli', eventType: 'cli_init' },
+  ]);
+  assert.equal(funnel.ruleCapHitInstalls, 1);
 });
