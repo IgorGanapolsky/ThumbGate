@@ -317,7 +317,12 @@ const PROVEN_LESSON_GATE_IDS = new Set();
 // Learned gates the person thumbed down (hardDeny), scoped to the tenant whose gates file earned them.
 const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
-function earnedHardBlock(id) { return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id)); }
+// Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
+const EXTRA_HARD_DENY_GATE_IDS = new Set();
+function earnedHardBlock(id) {
+  return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id))
+    || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
+}
 
 // `thumbgate unblock <gate>` writes a time-boxed, audited admin override (scripts/admin-override.js). It turns that
 // one gate back into a warning even under strict mode or THUMBGATE_HARD_BLOCK_GATES. The default hard blocks
@@ -711,6 +716,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // Opt-in owner gates (for example config/gates/profiles/private-owner.json): additive, absent on a fresh install.
   const extraGatesPath = tenantDataScope() || configPath ? null : (process.env.THUMBGATE_EXTRA_GATES
     || path.join(os.homedir(), '.config', 'thumbgate', 'extra-gates.json'));
+  if (extraGatesPath) EXTRA_HARD_DENY_GATE_IDS.clear();
   if (extraGatesPath && fs.existsSync(extraGatesPath)) {
     const extraGates = (loadOne(extraGatesPath, false) || [])
       .map(g => ({ ...g, layer: g.layer || 'Execution', source: g.source || 'extra-gates' }));
@@ -719,7 +725,7 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     // The first matching gate wins, so a hardDeny owner block goes ahead of the built-in warn gates: otherwise
     // `open -a "Google Chrome" <url>` hits deny-network-egress (warn) first and never reaches the owner block.
     const isHardDeny = g => g && g.hardDeny === true && g.action === 'block' && g.id;
-    for (const g of extraGates) if (isHardDeny(g)) HARD_DENY_GATE_KEYS.add(hardDenyKey(g.id));
+    for (const g of extraGates) if (isHardDeny(g)) EXTRA_HARD_DENY_GATE_IDS.add(g.id);
     mergedConfig.gates.unshift(...extraGates.filter(isHardDeny));
     mergedConfig.gates.push(...extraGates.filter(g => !isHardDeny(g)));
   }

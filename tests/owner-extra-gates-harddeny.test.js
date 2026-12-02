@@ -47,3 +47,22 @@ test('a hardDeny owner gate wins over a built-in warn gate that matches the same
   assert.equal(result && result.decision, 'deny');
   assert.equal(result.gate, 'owner-browser-example');
 });
+
+test('setting an owner gate back to advisory stops it blocking on the next load', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-extra-reload-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'extra-gates.json');
+  const write = (hardDeny) => fs.writeFileSync(file, JSON.stringify({ version: 1, gates: [
+    { id: 'owner-reload-example', toolNames: ['Bash'], pattern: 'open\\s+-a\\s+Reload', action: 'block', hardDeny, message: 'owner rule' },
+  ] }));
+  const saved = process.env.THUMBGATE_EXTRA_GATES;
+  process.env.THUMBGATE_EXTRA_GATES = file;
+  t.after(() => { if (saved === undefined) delete process.env.THUMBGATE_EXTRA_GATES; else process.env.THUMBGATE_EXTRA_GATES = saved; });
+  const gates = require('../scripts/gates-engine');
+  write(true);
+  gates.loadGatesConfig();
+  assert.equal(gates.gateBlocks('owner-reload-example', {}), true);
+  write(false);
+  gates.loadGatesConfig();
+  assert.equal(gates.gateBlocks('owner-reload-example', {}), false);
+});
