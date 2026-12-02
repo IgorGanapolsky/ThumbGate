@@ -24,7 +24,8 @@ function world() {
   fs.mkdirSync(project);
   cp.execFileSync('git', ['init', '-q'], { cwd: project });
   const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1', PWD: project };
-  for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI']) delete env[n];
+  // npm run sets INIT_CWD to this checkout; left in, the child resolves the repo's feedback store, not this world's.
+  for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'INIT_CWD', 'CLAUDE_PROJECT_DIR', 'THUMBGATE_PROJECT_DIR']) delete env[n];
   delete env.THUMBGATE_STRICT_ENFORCEMENT;
   return { home, project, env, done: () => fs.rmSync(home, { recursive: true, force: true }) };
 }

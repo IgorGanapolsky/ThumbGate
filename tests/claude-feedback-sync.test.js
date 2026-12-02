@@ -55,7 +55,9 @@ test('syncClaudeHistoryFeedback imports missed Claude feedback for the active pr
   assert.equal(entries[0].submittedContext, 'thumbs down');
 
   const cache = JSON.parse(fs.readFileSync(path.join(feedbackDir, 'statusline_cache.json'), 'utf8'));
-  assert.equal(cache.thumbs_down, '1');
+  // A row scraped from prompt history is imported but is not a counted thumb on the status line
+  // (scripts/human-feedback.js: claude-history-sync rows were never a deliberate capture).
+  assert.equal(cache.thumbs_down, '0');
 
   fs.rmSync(homeDir, { recursive: true, force: true });
   fs.rmSync(feedbackDir, { recursive: true, force: true });

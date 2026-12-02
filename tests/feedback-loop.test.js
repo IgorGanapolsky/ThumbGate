@@ -1211,7 +1211,9 @@ test('inferLessonFromConversation: extracts file paths and error patterns', () =
 
 test('captureFeedback: conversationWindow enriches context and is stored', () => {
   const tmpDir = makeTmpDir();
-  process.env.THUMBGATE_DATA_DIR = tmpDir;
+  const savedFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
+  // THUMBGATE_DATA_DIR no longer steers the feedback store; without this the capture lands in the repo's .thumbgate.
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
 
   const window = [
     { role: 'user', content: 'Fix the cart total calculation' },
@@ -1236,6 +1238,7 @@ test('captureFeedback: conversationWindow enriches context and is stored', () =>
     assert.ok(result.feedbackEvent.conversationWindow[0].content.length <= 500);
   }
 
-  delete process.env.THUMBGATE_DATA_DIR;
+  if (savedFeedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR;
+  else process.env.THUMBGATE_FEEDBACK_DIR = savedFeedbackDir;
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
