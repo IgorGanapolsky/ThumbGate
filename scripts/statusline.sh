@@ -191,12 +191,13 @@ if [ -n "$_LINKS_JSON" ]; then
 fi
 
 # ── ThumbGate package metadata ────────────────────────────────────────
-TG_VERSION="unknown"; TG_TIER="Free"
+TG_VERSION="unknown"; TG_TIER="Free"; TG_LATEST=""
 _META_JSON=$(node "${SCRIPT_DIR}/statusline-meta.js" 2>/dev/null)
 if [[ -n "$_META_JSON" ]]; then
   eval "$(echo "$_META_JSON" | jq -r '
     @sh "TG_VERSION=\(.version // "unknown")",
-    @sh "TG_TIER=\(.tier // "Free")"
+    @sh "TG_TIER=\(.tier // "Free")",
+    @sh "TG_LATEST=\(.latest // "")"
   ' 2>/dev/null)"
 fi
 
@@ -289,7 +290,10 @@ fi
 LINE=""
 [[ -n "$BRANCH_NAME" ]] && LINE="${BRANCH_NAME}"
 [[ -n "$WORK_ITEM_LABEL" ]] && LINE="${LINE:+${LINE} · }${WORK_ITEM_LABEL}"
-LINE="${LINE:+${LINE} · }ThumbGate v${TG_VERSION} · ${TG_TIER}"
+TG_VERSION_LABEL="v${TG_VERSION}"
+# npm has a newer release than this install (cached by the hourly check; the update installs in the background).
+[[ -n "$TG_LATEST" ]] && TG_VERSION_LABEL="v${TG_VERSION} → ${TG_LATEST} available"
+LINE="${LINE:+${LINE} · }ThumbGate ${TG_VERSION_LABEL} · ${TG_TIER}"
 # One counter across every project on this machine, so a thumb given elsewhere is never invisible.
 ALL_LABEL=""
 if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DOWN" != "$DOWN" ) ]]; then

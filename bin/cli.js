@@ -3747,6 +3747,11 @@ function observeToolResult() {
   try {
     const payload = readStdinText();
     const input = payload ? JSON.parse(payload) : {};
+    // Failed command, then a revised command that works: a preference pair with no thumbs needed. Never blocks.
+    try {
+      const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+      require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
+    } catch (_) { /* recording is best-effort */ }
     const gatesEngine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     gatesEngine.observeTeamsSendResult(input);
     const result = gatesEngine.observeSwarmClaimResult(input);
@@ -4698,7 +4703,8 @@ const SUBCOMMAND_HELP = {
   mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
   dashboard:     'Usage: npx thumbgate dashboard [--window=today|7d|30d] [--open]\n\nPrint the operational dashboard summary or open the browser HTTP dashboard (use --open). Defaults to PORT=3456.',
   'start-api':   'Usage: npx thumbgate start-api\n\nStart the local ThumbGate HTTP API/dashboard. Defaults to PORT=8787; use PORT=3456 for statusline localhost links.',
-  'export-dpo':  'Usage: npx thumbgate export-dpo [--format=jsonl|csv]\n\nExport feedback as DPO training pairs (Pro feature).',
+  'export-dpo':  'Usage: npx thumbgate export-dpo [--format=jsonl|csv] [--include-recovery]\n\nExport feedback as DPO training pairs (Pro feature). --include-recovery appends pairs from failed commands the agent fixed itself (see thumbgate recovery).',
+  'recovery':    'Usage: npx thumbgate recovery [--json|--dpo]\n\nPreference pairs from the agent\'s own fixes: a Bash command that failed, then a revised command that worked in the same session. Recorded automatically and kept local; THUMBGATE_RECOVERY_PAIRS=off turns recording off. Fixes seen in 2+ sessions are listed as lesson candidates.',
   status:        'Usage: npx thumbgate status\n\nShow ThumbGate system health and active configuration.',
   watch:         'Usage: npx thumbgate watch\n\nWatch for feedback changes and auto-regenerate prevention rules.',
   compact:       'Usage: npx thumbgate compact\n\nCompact the lesson database and reclaim disk space.',
@@ -5105,6 +5111,10 @@ switch (COMMAND) {
     break;
   case 'observe-tool-result':
     observeToolResult();
+    break;
+  case 'recovery':
+  case 'recovery-pairs':
+    require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).runCli(process.argv.slice(3));
     break;
   case 'tool-result-scan': {
     // PostToolUse, report-only: flags instruction-like text in fetched pages and MCP results. Never blocks.
