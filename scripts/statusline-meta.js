@@ -34,6 +34,19 @@ function resolveActiveTier(licenseResult, apiKey, options, env, homeDir) {
   return 'Free';
 }
 
+// npm's latest as last seen by the hourly background check (scripts/runtime-auto-update.js).
+// A file read only: the status line never waits on the network. Empty unless it is newer than `version`.
+function newerPublishedVersion(version, env = process.env) {
+  try {
+    const { stateFile, readState } = require('./runtime-auto-update');
+    const { isOlder } = require('./check-update');
+    const latest = String(readState(stateFile(env)).latestVersion || '');
+    return /^\d+\.\d+\.\d+$/.test(latest) && /^\d+\.\d+\.\d+$/.test(version) && isOlder(version, latest) ? latest : '';
+  } catch {
+    return '';
+  }
+}
+
 function getStatuslineMeta(options = {}) {
   const pkg = require(path.join(__dirname, '..', 'package.json'));
   const env = options.env || process.env;
@@ -50,9 +63,11 @@ function getStatuslineMeta(options = {}) {
   const licenseResult = verifyLicense({ ...options, env, homeDir });
   const activeTier = resolveActiveTier(licenseResult, apiKey, options, env, homeDir);
 
+  const version = String(pkg.version || '').trim() || 'unknown';
   return {
-    version: String(pkg.version || '').trim() || 'unknown',
+    version,
     tier: activeTier,
+    latest: newerPublishedVersion(version, env),
   };
 }
 

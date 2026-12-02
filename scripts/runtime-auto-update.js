@@ -18,6 +18,8 @@ const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
 
 const STATE_FILE = 'runtime-auto-update.json';
 const RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// How often hooks ask npm for `latest` (cadence is owned by the silent self-update work).
+const LATEST_CHECK_INTERVAL_MS = RETRY_INTERVAL_MS;
 const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
@@ -132,7 +134,7 @@ function scheduleLatestCheck({ env = process.env, now = Date.now(), dir, spawnFn
     if (!spawnFn && (env.NODE_TEST_CONTEXT || process.env.NODE_TEST_CONTEXT)) return { started: false, reason: 'test' };
     const file = path.join(path.dirname(target), STATE_FILE);
     const state = readState(file);
-    if (now - (Number(state.latestCheckedAt) || 0) < RETRY_INTERVAL_MS) return { started: false, reason: 'recently-checked' };
+    if (now - (Number(state.latestCheckedAt) || 0) < LATEST_CHECK_INTERVAL_MS) return { started: false, reason: 'recently-checked' };
     if (!writeState(file, { ...state, latestCheckedAt: now })) return { started: false, reason: 'state-unwritable' };
     const child = (spawnFn || spawn)(nodePath, [self, '--check-latest', target], {
       detached: true,
@@ -176,13 +178,15 @@ async function checkLatest(dir, { latestVersion = defaultLatestVersion, refresh 
   let latest = '';
   try { latest = latestVersion(); } catch { return { updated: false, reason: 'lookup-failed' }; }
   if (!VERSION_RE.test(latest)) return { updated: false, reason: 'bad-version' };
+  const file = path.join(path.dirname(dir), STATE_FILE);
+  // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
+  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now });
   const current = readRuntimeVersion(dir);
   if (!current || !isOlder(current, latest)) return { updated: false, reason: 'current' };
   // Same lock the MCP path uses: skip while another refresh is still running, then take it.
-  const file = path.join(path.dirname(dir), STATE_FILE);
   const last = readState(file);
   if (refreshInProgress(last, now)) return { updated: false, reason: 'refresh-in-progress' };
-  if (!writeState(file, { startedAt: now, from: current, to: latest })) return { updated: false, reason: 'state-unwritable' };
+  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: latest })) return { updated: false, reason: 'state-unwritable' };
   await refresh([dir, latest, 'hook']);
   return { updated: true, from: current, to: latest };
 }
@@ -272,6 +276,8 @@ module.exports = {
   refreshRuntime,
   skipReason,
   stateFile,
+  readState,
+  LATEST_CHECK_INTERVAL_MS,
   RUNTIME_AUTO_UPDATE_STATE_FILE: STATE_FILE,
 };
 
