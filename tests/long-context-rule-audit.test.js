@@ -25,11 +25,11 @@ function fixture() {
   fs.writeFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), JSON.stringify({
     version: 1,
     gates: [
-      { id: 'no-force-push', active: true, action: 'block', pattern: 'git\\s+push\\s+--force', message: 'Never force-push' },
-      { id: 'force-push-dup', active: true, action: 'block', pattern: 'git push --force', message: `Do not force push. token ${FAKE_TOKEN}` },
+      { id: 'ask-before-publish', active: true, action: 'warn', pattern: 'npm\\s+publish', message: 'Ask before publishing' },
+      { id: 'publish-dup', active: true, action: 'warn', pattern: 'npm publish', message: `Ask first. token ${FAKE_TOKEN}` },
     ],
   }));
-  fs.writeFileSync(path.join(feedbackDir, 'prevention-rules.md'), '# Prevention Rules\n\n## git-workflow\n- Rule: never force push main\n');
+  fs.writeFileSync(path.join(feedbackDir, 'prevention-rules.md'), '# Prevention Rules\n\n## git-workflow\n- Rule: ask before publishing a release\n');
   return { feedbackDir, cwd };
 }
 
@@ -55,9 +55,9 @@ test('--send redacts secrets, omits temperature, and keeps only grounded finding
   const { feedbackDir, cwd } = fixture();
   const calls = [];
   const reply = JSON.stringify({ findings: [
-    { category: 'overlap', ids: ['no-force-push', 'force-push-dup'], confidence: 0.9, explanation: 'Same intent.', suggested_fix: 'Merge them.' },
+    { category: 'overlap', ids: ['ask-before-publish', 'publish-dup'], confidence: 0.9, explanation: 'Same intent.', suggested_fix: 'Merge them.' },
     { category: 'dead', ids: ['made-up-id'], confidence: 0.8, explanation: 'Invented.' },
-    { category: 'style', ids: ['no-force-push'], confidence: 0.9, explanation: 'Not a category.' },
+    { category: 'style', ids: ['ask-before-publish'], confidence: 0.9, explanation: 'Not a category.' },
   ] });
   const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: fakeFetch(reply, calls) });
   assert.equal(calls.length, 1);
@@ -68,10 +68,10 @@ test('--send redacts secrets, omits temperature, and keeps only grounded finding
   assert.ok(!calls[0].init.body.includes(FAKE_TOKEN), 'secrets are redacted before send');
   assert.equal(result.sent, true);
   assert.equal(result.findings.length, 1);
-  assert.deepEqual(result.findings[0].ids, ['no-force-push', 'force-push-dup']);
+  assert.deepEqual(result.findings[0].ids, ['ask-before-publish', 'publish-dup']);
   assert.equal(result.dropped, 1);
   const report = audit.formatReport(result);
-  assert.match(report, /\[overlap\] no-force-push, force-push-dup/);
+  assert.match(report, /\[overlap\] ask-before-publish, publish-dup/);
   assert.match(report, /Report only: no rule was edited/);
   // Report-only: the gates file is untouched.
   assert.equal(JSON.parse(fs.readFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), 'utf8')).gates.length, 2);
