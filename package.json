@@ -409,6 +409,7 @@
     "scripts/rate-limiter.js",
     "scripts/recent-commands.js",
     "scripts/lesson-effect.js",
+    "scripts/long-context-rule-audit.js",
     "scripts/self-improve.js",
     "scripts/proof-scorecard.js",
     "scripts/feedback-store-registry.js",

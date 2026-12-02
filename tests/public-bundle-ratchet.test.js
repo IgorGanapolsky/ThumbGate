@@ -331,7 +331,9 @@ const path = require('node:path');
 // 772 -> 773 (2026-12-01): scripts/gate-satisfy.js ships for `thumbgate satisfy` (outbound-message-as-user evidence files).
 // 773 -> 774 (2026-12-01): scripts/uninstall.js (`npx thumbgate uninstall`)
 // 774 -> 776 (2026-12-02): scripts/seo-index-policy.js + config/seo-index-policy.json, required by src/api/server.js for noindex/sitemap policy (#5545), which landed without this bump.
-const BASELINE_FILE_COUNT = 776;
+// 776 -> 778 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js (#5574, landed without this bump) and
+// scripts/long-context-rule-audit.js, which bin/cli.js requires for `thumbgate rule-audit` (#5571 left it out of files).
+const BASELINE_FILE_COUNT = 778;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {
