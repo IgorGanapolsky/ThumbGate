@@ -2,11 +2,37 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-02-field-false-blocks.md
-doc_sha256: 170dd427ce642324cb909e464db196a1af5960357a2cb71f9b19f0e0509beb26
-reviewer_run: subagent:a9e7dbd73a7add69b
-verdict: NO-GO
-blockers: 3
+doc_sha256: b411a3dc577e47e18ff6cfcf9a33fb02663de71341e02dde6e37d5324d326916
+reviewer_run: subagent:a9d14845875a06c07
+verdict: GO
+blockers: 0
 ---
+
+Round 2 (design critic, feature-spec standard, fresh reviewer) on the revised doc b411a3dc. Read the doc, the round-1 review, scripts/staged-secret-gate.js, the self-protect-kill pattern, both new tests and evaluateSecretGuard. The reviewer had no shell; the author confirmed each input below with node before acting.
+
+Round-1 Blockers 1-3 and Majors 1-4 confirmed resolved (one nesting level for Major 1).
+
+## Major A: lone-commit skip passes shell-expanded folders unscanned (pre-existing)
+`git -C ~alice/repo commit`, `git -C ../wt-* commit`, `git -C {wt} commit`: the literal path does not exist, so the existing lone-commit skip let them through. Resolution: the skip now excludes `$ ~ * ? [ {`; doc Plan states it; test added.
+
+## Major B: THUMBGATE_COMMIT_SCAN_MS up to 120 s reopens round-1 Blocker 2
+Resolution: capped at 50 s, under Claude Code's 60 s hook default; Risks says to keep it under the host time-out; test added.
+
+## Major C: the shared budget had no real test
+Resolution: `git()` takes the deadline as an option; tests assert a later call gets only the time left, a spent budget is incomplete without starting git, and its refusal does not say "smaller parts".
+
+## Major D: backslash-escaped separator (`pkill -f node\|thumbgate`) escaped the new pattern
+Resolution: `\\[\s\S]` unit, backslash removed from the bare class; `\|`, `\;`, `\&` and a line continuation added to the match list.
+
+## Nits
+1. Quadratic whitespace: `\s+` became `\s`; 30,000-space timing case added.
+2. Depth-3 nesting and 3. unbalanced `)` in a quote inside `$(...)`: listed in Risks as accepted misses.
+4. Stray apostrophe across `;`: quote and backtick branches now need their closing character; added to the non-match list.
+5. Test header updated.
+6. Every incomplete cause is now named, not only the last.
+7. Pre-existing undetected commit forms and the non-zero-exit pass listed in Risks as a follow-up.
+
+# Round 1
 
 Round 1 (design critic, feature-spec standard). Read the doc, scripts/staged-secret-gate.js, the self-protect-kill pattern, both new tests, evaluateSecretGuard, .claude/settings.json and scripts/auto-wire-hooks.js.
 

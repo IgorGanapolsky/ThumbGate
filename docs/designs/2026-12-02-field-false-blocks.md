@@ -1,6 +1,6 @@
 # Two false blocks from the 2 Dec 2026 field report
 
-Status: revised after review round 1 (comprehension GO, adversarial NO-GO with 3 Blockers). Author: Claude (Elephant).
+Status: revised after review round 2 (comprehension GO; adversarial NO-GO in round 1, GO with 4 Majors in round 2, all resolved below). Author: Claude (Elephant).
 Sources: issue #5622 (https://github.com/IgorGanapolsky/ThumbGate/issues/5622) and PR #5626 (https://github.com/IgorGanapolsky/ThumbGate/pull/5626), whose `thumbgate prove-blocks --warn` run listed a `self-protect-kill` match stitched across two commands.
 
 ## Problem
@@ -31,25 +31,31 @@ Non-goals: which secret patterns run; the 500-file and 16 MB limits; other self-
 ### Commit scan (`scripts/staged-secret-gate.js`)
 
 - Each scan git call runs with `-c core.fsmonitor=false` (no wait on the monitor daemon) and `GIT_OPTIONAL_LOCKS=0` in its environment (a read never takes or waits on `index.lock`, and never writes the index). Fixes the "waiting on a daemon or a lock" cause.
-- One time budget for the whole scan instead of 10 s per call: 20 s by default, `THUMBGATE_COMMIT_SCAN_MS` (1 s to 120 s) to change it. Each call gets the time still left; once it is spent, the scan is incomplete with the cause "scan time budget of 20 s used up". The first call now has up to 20 s, and the worst case drops from 5 x 10 s = 50 s to 20 s, which keeps the scan under Claude Code's default hook time-out of 60 s, so a hung git cannot turn into a time-out that lets the commit run unscanned. Fixes the "slow first scan" cause.
+- One time budget for the whole scan instead of 10 s per call: 20 s by default, `THUMBGATE_COMMIT_SCAN_MS` (1 s to 50 s) to change it. The 50 s cap keeps any setting under Claude Code's default 60 s hook time-out. Each call gets the time still left; once it is spent, the scan is incomplete with the cause "scan time budget of 20 s used up". The first call now has up to 20 s, and the worst case drops from 5 x 10 s = 50 s to 20 s, which keeps the scan under Claude Code's default hook time-out of 60 s, so a hung git cannot turn into a time-out that lets the commit run unscanned. Fixes the "slow first scan" cause.
+- The existing skip for a lone commit (no `;`, `&`, `|`, newline, backtick or `$(` in the command) into a folder that does not exist now applies only when the folder text has no shell expansion (`$`, `~`, `*`, `?`, `[`, `{`). Before, only `$` was excluded, so `git -C ~alice/repo commit`, `git -C ../wt-* commit` or `git -C {wt} commit` ran unscanned because their literal path does not exist; now they are scanned, and since git cannot start there the call is refused as incomplete.
 - Unchanged: git that cannot start (any spawn error, including a folder the command creates later, a `$VAR` folder, or git missing from the hook's PATH), a time-out, a full buffer or a signal still makes the scan incomplete, and the call is refused.
-- The refusal now names the cause: `<what>: <error code or signal>, <milliseconds> ms, git <subcommand>, folder exists|folder missing`. Size causes keep "commit it in smaller parts"; time and start causes say "retry it, and if it repeats, run `git status` in that folder to see why git is slow there".
+- The refusal now names every cause (not only the last one): `<what>: <error code or signal>, <milliseconds> ms, git <subcommand>, folder exists|folder missing`, joined with `;`. When every cause is a size cause it keeps "commit it in smaller parts"; otherwise it says "retry it, and if it repeats, run `git status` in that folder to see why git is slow there".
 
 ### self-protect-kill (`config/gates/default.json`)
 
 Replace the first alternative. Shown here split across lines; the stored pattern is one string with no added whitespace:
 
 ```
-(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\s+
-(?:\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|'[^']*'|"(?:[^"\\]|\\.)*"|\$(?!\()|[^;&|\n$`'"])*?
-(?:TARGET|(?:\$\((?:[^()\n]|\([^()\n]*\))*?(?:\$?\([^()\n]*?)?|`[^`\n]*?|'[^'\n]*?|"[^"\n]*?)TARGET)
+(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\s
+(?:\$\((?:[^()]|\([^()]*\))*\)|`[^`]*`|'[^']*'|"(?:[^"\\]|\\.)*"|\\[\s\S]|\$(?!\()|[^;&|\n$`'"\\])*?
+(?:TARGET
+ |\$\((?:[^()\n]|\([^()\n]*\))*?(?:\$?\([^()\n]*?)?TARGET
+ |`[^`\n]*?TARGET(?=[^`\n]*`)
+ |'[^'\n]*?TARGET(?=[^'\n]*')
+ |"[^"\n]*?TARGET(?=[^"\n]*"))
 ```
 
 with TARGET = `(?:thumbgate|gates-engine|budget-enforcer)`.
 
-- The kill's arguments are units: a whole `$(...)` group (one level of nesting allowed), a whole backtick group, a single-quoted or double-quoted string, a bare `$`, or one character that is not a separator, `$`, a backtick or a quote. So the match cannot cross `;`, `&`, `|` or a newline outside a group or a quote, and a `|` inside `pkill -f 'a|thumbgate'` or `$(pgrep x | grep thumbgate)` stays part of the same kill.
-- The target may also sit inside a group or quote: the second branch starts at `$(`, a backtick or a quote and looks for TARGET before that group's own closing character (or, for `$(`, inside one nested group), so it cannot run on into a later command.
-- Each unit starts with a different character, so there is one way to read each argument, and the lazy loop does not backtrack exponentially. Tested: 5,000 subshells, 3,000 nested subshells, and 5,000 quoted strings each finish under 500 ms.
+- The kill's arguments are units: a whole `$(...)` group (one level of nesting allowed), a whole backtick group, a single-quoted or double-quoted string, a backslash with the character after it, a bare `$`, or one character that is not a separator, `$`, a backtick, a quote or a backslash. So the match cannot cross `;`, `&`, `|` or a newline outside a group or a quote, and a `|` inside `pkill -f 'a|thumbgate'`, `$(pgrep x | grep thumbgate)` or `pkill -f a\|thumbgate` (the shell passes `a|thumbgate`) stays part of the same kill. A backslash-newline continuation (`pkill -f \` then `thumbgate`) is now caught too.
+- `kill` is followed by one whitespace character (`\s`, not `\s+`); the bare unit takes the rest, so a long run of spaces has only one reading.
+- The target may also sit inside a group or quote: the other branches start at `$(`, a backtick or a quote and look for TARGET before that group's own closing character (or, for `$(`, inside one nested group). A quote or backtick branch also needs its closing character later on the line, so a stray apostrophe (`kill -9 1234 # don't restart; ls ~/.thumbgate`) cannot carry the match across `;`.
+- Each unit starts with a different character, so there is one way to read each argument, and the lazy loop does not backtrack exponentially. Tested: 5,000 subshells, 3,000 nested subshells, 5,000 quoted strings, 5,000 escapes and 30,000 spaces each finish under 500 ms.
 
 ## Alternatives considered
 
@@ -62,8 +68,8 @@ with TARGET = `(?:thumbgate|gates-engine|budget-enforcer)`.
 
 - `scripts/staged-secret-gate.js`: `git()` with fsmonitor off, no optional locks, the shared scan budget and the cause; `scanStagedForCommit` sets the budget; refusal text by cause; `git` exported for tests.
 - `config/gates/default.json`: the first alternative of `self-protect-kill`.
-- `tests/staged-scan-worktree.test.js` (new; the definitive list of cases): symlinked `/private/tmp` worktree with a clean commit in four command shapes and a planted fake key refused; spawn error stays incomplete with its cause; fsmonitor off, no optional locks, timeout within the budget; a time-out names its cause.
-- `tests/self-protect-kill-separators.test.js` (new; the definitive list): four non-matching command shapes including the reported one, fourteen kill forms that still match (quoted alternations, nested and plain subshells, backticks), and the timing cases.
+- `tests/staged-scan-worktree.test.js` (new; the definitive list of cases): symlinked `/private/tmp` worktree with a clean commit in four command shapes and a planted fake key refused; spawn error stays incomplete with its cause; fsmonitor off, no optional locks; a time-out names its cause; a later call gets only the time left and a spent budget is incomplete without "smaller parts"; every cause named; the setting capped at 50 s; `~user`, glob and brace folders in a lone commit are scanned, a plain missing folder is not.
+- `tests/self-protect-kill-separators.test.js` (new; the definitive list): five non-matching command shapes including the reported one and the stray apostrophe, eighteen kill forms (adding backslash-escaped `|`, `;`, `&` and a line continuation) that still match (quoted alternations, nested and plain subshells, backticks), and the timing cases.
 - `.changeset/field-false-blocks.md` (new): release note.
 
 ## Detailed Implementation Plan
@@ -78,6 +84,8 @@ Rollback: revert the commit; no stored state changes.
 ## Risks
 
 - The macOS cause of #5622 may be neither of the two removed here. Then the refusal still happens, but now names its error code, time and folder state, and the next fix targets that. The issue is closed with that stated; it is reopened if it recurs.
-- A 20 s budget can refuse a very large repository's first scan that took 25 s before (two calls of 10 s each would have passed). `THUMBGATE_COMMIT_SCAN_MS` raises it.
+- A 20 s budget can refuse a very large repository's first scan that took 25 s before (two calls of 10 s each would have passed). `THUMBGATE_COMMIT_SCAN_MS` raises it to at most 50 s. A host whose hook time-out is shorter than the setting fails open on a hung git; keep the setting under the host's time-out.
 - Cursor's preToolUse hook allows 10 s and fails open on time-out; that was already true with 10 s per call and is not made worse (20 s total is under the old 50 s). Setting explicit hook time-outs in the installer is a follow-up.
-- Pre-existing gaps in self-protect-kill, unchanged here: a line continuation (`pkill -f \` then newline `thumbgate`), target-first pipelines (`pgrep -f thumbgate | xargs kill`), `git commit -m "kill stale thumbgate lock"` as a false positive, and quadratic time on one very long line of repeated `kill ` (about 0.4 s at 40 KB, same as before).
+- Kills the new pattern misses that the old `.*` caught (rare; accepted to stop the false blocks): a third level of `$(...)` nesting (`kill $(cat $(dirname $(which thumbgate))/pid)`), and an unbalanced `)` inside a quote inside `$(...)` (`kill $(pgrep -f 'x)|thumbgate')`). An unclosed `$(` branch can still run across a separator to a later mention; that needs a malformed command.
+- Pre-existing gaps in self-protect-kill, unchanged here: target-first pipelines (`pgrep -f thumbgate | xargs kill`), `git commit -m "kill stale thumbgate lock"` as a false positive, and quadratic time on one very long line of repeated `kill ` (about 0.4 s at 40 KB, same as before).
+- Pre-existing paths where a commit is not scanned, unchanged here: commits the command parser does not detect (`git --no-pager commit`, `git -P commit`, `git --git-dir=... commit`, `git -C my\ repo commit`), and a non-zero git exit (for example git's "dubious ownership" refusal on a worktree owned by another user), which is treated as "not a repository, never block". Follow-up issue.

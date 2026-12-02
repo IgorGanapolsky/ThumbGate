@@ -2,8 +2,9 @@
 
 // PR #5626 (2 Dec 2026, `thumbgate prove-blocks`): self-protect-kill used `kill\s+.*thumbgate`, so the `.*` ran past
 // `;` and `&&` into a later command that only mentioned ~/.thumbgate, and a warn fired on an unrelated pkill. The
-// kill's own arguments now stop at a shell separator, except inside $(...) or backticks, where a pipe is still the
-// same kill (`kill $(pgrep x | grep thumbgate)`). The app name below is a placeholder.
+// kill's own arguments now stop at a shell separator, except inside $(...), backticks, quotes or after a backslash,
+// where a `|` is still part of the same kill (`kill $(pgrep x | grep thumbgate)`, `pkill -f 'a|thumbgate'`,
+// `pkill -f a\|thumbgate`). The app name below is a placeholder.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const gate = require('../config/gates/default.json').gates.find((g) => g.id === 'self-protect-kill');
@@ -15,6 +16,8 @@ test('a kill followed by an unrelated command that mentions ~/.thumbgate does no
     'pkill node && thumbgate doctor',
     'kill -9 $(cat app.pid) ; thumbgate status',
     'killall ExampleApp || echo "see ~/.thumbgate/logs"',
+    // Re-review, 2 Dec 2026: an unclosed apostrophe in a comment must not carry the match across `;`.
+    "kill -9 1234 # don't restart; ls ~/.thumbgate",
   ]) assert.equal(re.test(command), false, command);
 });
 
@@ -35,6 +38,11 @@ test('killing ThumbGate is still caught, including through $(...) and backticks 
     'kill $(cat "$(npm root -g)/thumbgate/runtime/pid")',
     'kill -9 $(pgrep -f "$(echo thumbgate)")',
     "kill $(pgrep -f 'node (x|thumbgate)')",
+    // Re-review, 2 Dec 2026: a backslash-escaped separator is part of the argument, and so is a line continuation.
+    'pkill -f node\\|thumbgate',
+    'pkill -f x\\;thumbgate',
+    'pkill -f x\\&thumbgate',
+    'pkill -f \\\nthumbgate',
   ]) assert.equal(re.test(command), true, command);
 });
 
@@ -44,6 +52,8 @@ test('many subshells, nested subshells and quotes in one kill do not make the pa
     `kill ${'$(a $(b)) '.repeat(3000)}; echo done`,
     `kill ${"'a|b' ".repeat(5000)}; echo done`,
     `kill ${'"a|b" '.repeat(5000)}; echo done`,
+    `kill${' '.repeat(30000)};`,
+    `kill ${'\\x '.repeat(5000)}; echo done`,
   ]) {
     const started = Date.now();
     re.test(command);

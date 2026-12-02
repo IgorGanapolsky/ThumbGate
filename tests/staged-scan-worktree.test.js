@@ -10,7 +10,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-const { scanStagedForCommit, git } = require('../scripts/staged-secret-gate');
+const { scanStagedForCommit, git, incompleteReason, scanBudgetMs } = require('../scripts/staged-secret-gate');
 
 const FAKE_KEY = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
 
@@ -96,14 +96,38 @@ test('a real time out is still incomplete, names its cause, and does not advise 
     const res = git(['diff', '--cached'], w.wt, { spawn: timedOut.spawn });
     assert.equal(res.incomplete, true);
     assert.match(res.cause, /ran out of time: ETIMEDOUT, \d+ ms, git diff, folder exists/);
-    // Through the real scan with a 1 s budget already spent: incomplete, with retry advice.
-    const prev = process.env.THUMBGATE_COMMIT_SCAN_MS;
-    process.env.THUMBGATE_COMMIT_SCAN_MS = '1000';
-    try {
-      const full = scanStagedForCommit('Bash', { command: 'git commit -m x' }, w.wt);
-      if (full) assert.doesNotMatch(full.findings.find((f) => f.id === 'staged_scan_incomplete').reason, /smaller parts/);
-    } finally {
-      if (prev === undefined) delete process.env.THUMBGATE_COMMIT_SCAN_MS; else process.env.THUMBGATE_COMMIT_SCAN_MS = prev;
+    assert.doesNotMatch(incompleteReason([res.cause]), /smaller parts/);
+  } finally { w.done(); }
+});
+
+test('the scan shares one time budget: each call gets the time left, and a spent budget is incomplete', () => {
+  const seen = fakeSpawn(() => ({ status: 0, stdout: '' }));
+  git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn, now: () => 10000, deadline: 17000 });
+  assert.equal(seen.calls[0].opts.timeout, 7000, 'a later call gets only what is left');
+  const spent = git(['diff', '--cached'], process.cwd(), { spawn: seen.spawn, now: () => 17000, deadline: 17000 });
+  assert.equal(seen.calls.length, 1, 'git is not started once the budget is spent');
+  assert.equal(spent.incomplete, true);
+  assert.match(spent.cause, /scan time budget of \d+ s used up/);
+  assert.doesNotMatch(incompleteReason([spent.cause]), /smaller parts/);
+  assert.match(incompleteReason(['over 500 untracked files']), /smaller parts/);
+  assert.match(incompleteReason(['a.bin is over 16 MB', spent.cause]), /a\.bin is over 16 MB; scan time budget/, 'every cause is named');
+});
+
+test('the budget setting stays under the host hook time-out', () => {
+  assert.equal(scanBudgetMs({}), 20000);
+  assert.equal(scanBudgetMs({ THUMBGATE_COMMIT_SCAN_MS: '30000' }), 30000);
+  assert.equal(scanBudgetMs({ THUMBGATE_COMMIT_SCAN_MS: '120000' }), 50000);
+  assert.equal(scanBudgetMs({ THUMBGATE_COMMIT_SCAN_MS: '5' }), 20000);
+});
+
+test('a lone commit into a shell-expanded folder (~user, glob, braces) is not skipped as missing', () => {
+  const w = world();
+  try {
+    for (const operand of ['~nobody-tg/repo', `${w.root}/private/tmp/w*`, `${w.root}/private/tmp/{wt}`]) {
+      const res = scanStagedForCommit('Bash', { command: `git -C ${operand} commit -m x` }, w.repo);
+      assert.ok(res && res.findings.some((f) => f.id === 'staged_scan_incomplete'), operand);
     }
+    // A plain missing folder in a lone commit still fails by itself and is not refused.
+    assert.equal(scanStagedForCommit('Bash', { command: `git -C ${w.root}/nope commit -m x` }, w.repo), null);
   } finally { w.done(); }
 });
