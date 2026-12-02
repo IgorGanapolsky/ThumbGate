@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="SaferAI grades frontier AI companies' risk management with weighted criteria, a stepped 0-100 scale, cited evidence and a next step for every grade. We applied the same method to ThumbGate's own proof scorecard. The method, the weights, the changelog and our own number.">
+<meta name="keywords" content="SaferAI, AI risk management tracker, frontier safety frameworks, AI agent guardrails, ThumbGate scorecard, risk scorecard, pre-action gates, Claude Code">
+<meta property="og:title" content="How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker">
+<meta property="og:description" content="Weighted criteria, a stepped scale, evidence and a next step for every grade, and a plain statement of what the score is not.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/proof-scorecard-method">
+<link rel="canonical" href="https://thumbgate.ai/learn/proof-scorecard-method">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker",
+  "description": "The method behind npx thumbgate scorecard: nine weighted bars under four risk-management dimensions, SaferAI's stepped 0-100 scale, evidence and a next step for every bar, a versioned changelog.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/proof-scorecard-method"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What does the ThumbGate proof scorecard measure?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Whether ThumbGate prevents repeat mistakes on your machine: nine bars worth 100 points, such as how often a thumbed-down mistake comes back within 30 days and how many blocks people override. Every number is read from local logs. Run npx thumbgate scorecard."}
+    },
+    {
+      "@type": "Question",
+      "name": "Is the scorecard an audit or a certification?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No. It grades the ThumbGate logs on one machine. It is not an audit of the agent or of the code the agent wrote, the same way SaferAI's tracker grades published frameworks and not compliance."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Proof scorecard method</div>
+  <h1>How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker</h1>
+  <p style="color:var(--muted);">5 min read &middot; Method version 1.1.0 &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> SaferAI's tracker grades how well frontier AI companies manage risk. Its best habits are not the grades themselves but how it gives them: weighted criteria, a stepped scale, a cited reason and a next step for every grade, and a plain statement of what the rating is not. We applied those habits to <code>npx thumbgate scorecard</code>, the nine-bar check of whether ThumbGate actually prevents repeat mistakes on your machine.</div>
+
+  <h2>What SaferAI's tracker does</h2>
+  <p>SaferAI's Frontier Risk Management Tracker rates the published safety frameworks of 12 AI companies. From its homepage and methodology page (linked below):</p>
+  <ul>
+    <li><strong>Four dimensions, 65 criteria.</strong> Risk identification, risk analysis and evaluation, risk treatment, and risk governance, each 25% of the total. Every criterion has a weight under its parent.</li>
+    <li><strong>A stepped scale.</strong> Each criterion is graded 0, 10, 25, 50, 75, 90 or 100%, from "not mentioned" to "exemplary". The steps are finer at the ends than in the middle.</li>
+    <li><strong>Evidence and a next step.</strong> Every grade quotes the company's own document with page numbers and lists what would raise it.</li>
+    <li><strong>A ceiling, not just a ranking.</strong> The top company scores 35%. A company adopting every best practice already found across the industry would score 59%. That gap says more than the ranking.</li>
+    <li><strong>An honest scope.</strong> It grades what companies publish, not whether they comply, and says so.</li>
+  </ul>
+
+  <h2>What applies to a local agent gate, and what doesn't</h2>
+  <p>ThumbGate is not a frontier lab, and a rating of written policies would be the wrong thing to copy. A thumbs-down that turns into a rule is worth nothing on paper; it matters only if the same mistake stops coming back. So the scorecard grades <em>logs</em>, not policies. What we did take is the method:</p>
+  <ul>
+    <li><strong>Same four dimensions.</strong> Each of the nine bars sits under one, and the card prints a subtotal per dimension.</li>
+    <li><strong>Same stepped scale, beside the score.</strong> The headline stays strict: a bar earns its points only when it is met. Next to it, each measured bar shows progress on SaferAI's 0-100 steps, and an unmet bar is capped at 90, so progress can't hide a fail. An unmeasured bar shows no progress at all and counts as 0.</li>
+    <li><strong>Evidence for every bar.</strong> Each bar names the log it was read from, and the reading shows the raw counts.</li>
+    <li><strong>A next step for every unmet bar.</strong> One command or action, different for "not measured yet" and "measured and failing".</li>
+    <li><strong>The ceiling.</strong> "Within reach" splits the points lost on bars that are measured from the points that wait on bars nobody has measured yet. Those are different problems: one is the agent, the other is instrumentation.</li>
+    <li><strong>Scope and versioning.</strong> The card says it is not an audit, prints its method version, and links here.</li>
+  </ul>
+
+  <h2>The nine bars</h2>
+  <table>
+    <thead><tr><th>Bar</th><th>Points</th><th>Dimension</th><th>Met when</th></tr></thead>
+    <tbody>
+      <tr><td>1. Repeat rate</td><td>25</td><td>Treatment</td><td>A thumbed-down mistake comes back within 30 days under 5% of the time</td></tr>
+      <tr><td>2. Lesson to check</td><td>20</td><td>Identification</td><td>Every thumbs-down has a check, within 24 hours</td></tr>
+      <tr><td>3. False blocks</td><td>10</td><td>Analysis</td><td>Under 2% of blocks overridden</td></tr>
+      <tr><td>4. Golden examples</td><td>10</td><td>Identification</td><td>Thumbs-ups are saved and new work passes their eval at 90%+</td></tr>
+      <tr><td>5. One counter</td><td>5</td><td>Governance</td><td>The status line and the stores agree on the all-projects count</td></tr>
+      <tr><td>6. Approval rate</td><td>15</td><td>Governance</td><td>The last 30 days beat the 30 before</td></tr>
+      <tr><td>7. Hook time</td><td>5</td><td>Treatment</td><td>PreToolUse p95 under 200 ms</td></tr>
+      <tr><td>8. No contradictions</td><td>5</td><td>Governance</td><td>Trend fields agree</td></tr>
+      <tr><td>9. Warning noise</td><td>5</td><td>Analysis</td><td>Median under 10 warnings per session</td></tr>
+    </tbody>
+  </table>
+  <p>Overall progress is the points-weighted average of the bar progress values, the way SaferAI computes its overall rating.</p>
+
+  <h2>Our own number</h2>
+  <p>The first full reading on the maintainer's own Mac, on December 1, 2026, was <strong>35/100 with 8 of 9 bars measured</strong>. The bar that matters most failed: 8 of 18 thumbed-down mistakes came back (44%), and the hook p95 was 1,101 ms. On SaferAI's scale, bar 1 sits at 50% progress. We publish it because a scorecard that only ever shows good numbers is the safety-washing SaferAI warns about.</p>
+
+  <h2>Run it</h2>
+  <ol>
+    <li><code>npx thumbgate scorecard</code> prints the card with progress, evidence and next steps.</li>
+    <li><code>npx thumbgate scorecard --json</code> gives the same fields for your own dashboards: <code>progress</code>, <code>dimensions</code>, <code>measuredCeiling</code>, <code>methodVersion</code>, and per bar <code>evidence</code> and <code>nextStep</code>.</li>
+    <li><code>npx thumbgate scorecard --record</code> keeps a weekly history so you can compare.</li>
+  </ol>
+
+  <h2>Changelog</h2>
+  <ul>
+    <li><strong>1.1.0, December 2, 2026.</strong> Added SaferAI's four dimensions, the stepped progress scale beside the pass/fail score, evidence and a next step for every bar, the measured ceiling, the scope note and this page. The nine bars and their points did not change, so scores before and after are comparable.</li>
+    <li><strong>1.0.0, December 1, 2026.</strong> Nine bars, 100 points, every bar read from local logs; an unmeasured bar scores 0.</li>
+  </ul>
+  <p>Think a number is wrong? <a href="https://github.com/IgorGanapolsky/ThumbGate/issues" target="_blank" rel="noopener">Open an issue</a> with the <code>--json</code> output.</p>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://tracker.safer-ai.org/" target="_blank" rel="noopener">SaferAI: Frontier Risk Management Tracker</a></li>
+    <li><a href="https://tracker.safer-ai.org/methodology/" target="_blank" rel="noopener">SaferAI: tracker methodology</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/proof-scorecard.js" target="_blank" rel="noopener">ThumbGate: proof scorecard source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by SaferAI.</p>
+
+  <div class="cta-box">
+    <h2>Grade your own agent</h2>
+    <p>Pre-action gates built from your own thumbs-down, and a scorecard that says whether they work.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=saferai_method&amp;utm_medium=learn&amp;utm_campaign=proof_scorecard">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
+    <a href="/learn/gate-long-context-agents-subq-savant">SubQ Savant and rule audits</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Prove your gates work</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=saferai_method&amp;utm_medium=learn&amp;utm_campaign=proof_scorecard">Setup guide</a>
+</div>
+
+</body>
+</html>
