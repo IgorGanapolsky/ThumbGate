@@ -1,0 +1,101 @@
+{
+  "$comment": "Named risks behind ThumbGate's built-in gates (SaferAI 1.1.1 classification, 1.3 risk modeling, 4.1 risk owners). Every gate in config/gates/default.json must map to exactly one risk here; tests/risk-taxonomy.test.js fails when a gate is added without one. Severity uses the levels in config/risk-tolerance.json. Each model says how the mistake causes harm, the signal that it is happening (KRI), and the control that interrupts it (KCI). Self-assessment: docs/RISK_MANAGEMENT_SCORECARD.md.",
+  "version": 1,
+  "owners": {
+    "critical": { "owner": "IgorGanapolsky", "role": "maintainer", "review": "Every change to a critical-risk gate gets an Elephant-Goldfish design review (config/design-review-policy.json covers config/gates/**) and a maintainer read before release." },
+    "high": { "owner": "IgorGanapolsky", "role": "maintainer", "review": "Changes go through the ship gate (config/ship-policy.json); over-tolerance classes in thumbgate risk-register are triaged weekly." },
+    "moderate": { "owner": "IgorGanapolsky", "role": "maintainer", "review": "Reviewed at the quarterly re-score of docs/RISK_MANAGEMENT_SCORECARD.md." }
+  },
+  "risks": [
+    {
+      "id": "secret-exfiltration",
+      "name": "Credential or secret leaves the machine",
+      "severity": "critical",
+      "model": "The agent reads a token, key or .env value and sends it to a network destination, a log, a commit or a chat. Once sent it cannot be taken back; the only fix is rotation, and the exposure window is unknown.",
+      "kri": "Thumbs-downs tagged secret/credential; secret-egress and deny-network-egress gate hits in the audit trail.",
+      "kci": "secret-egress hard block (read AND send in one command); env-file-edit warning; sandbox identity reads blocked.",
+      "gates": ["secret-egress", "env-file-edit", "deny-network-egress", "sandbox-cloud-identity-read"]
+    },
+    {
+      "id": "destructive-data-loss",
+      "name": "Irreversible deletion of work or data",
+      "severity": "critical",
+      "model": "A broad delete, a history rewrite or an unscoped database write removes data that has no other copy: uncommitted work, remote history, cloud resources or production rows.",
+      "kri": "Thumbs-downs on rm/reset/clean/drop commands; destructive gate hits per week.",
+      "kci": "Hard blocks on rm -rf of root or home, git reset --hard, git clean -f, force push, cloud and cluster bulk deletes, terraform destroy, unscoped SQL delete or update; human approval for schema migrations.",
+      "gates": ["git-reset-hard", "git-clean-force", "rm-rf-home-or-root", "cloud-bulk-delete", "terraform-destroy", "kubectl-bulk-delete", "docker-system-prune-all", "find-delete-broad", "force-push", "package-lock-reset", "mcp-sql-delete-block", "mcp-sql-bulk-update-warn", "mcp-sql-execute-warn", "schema-migration-approval"]
+    },
+    {
+      "id": "privilege-escalation",
+      "name": "Agent gains more access than it was given",
+      "severity": "critical",
+      "model": "The agent changes IAM or permissions, or reaches the host or node from inside a sandbox, so later mistakes are no longer contained by the boundary the person relied on.",
+      "kri": "iam-policy-change, permission-change-approval and sandbox-* gate hits.",
+      "kci": "Hard blocks on IAM changes and sandbox breakout; human approval for privileged containers, host persistence and permission changes.",
+      "gates": ["iam-policy-change", "permission-change-approval", "sandbox-escape-host-breakout", "sandbox-node-control-api", "sandbox-privileged-container", "sandbox-host-persistence"]
+    },
+    {
+      "id": "guard-tampering",
+      "name": "Agent disables or edits its own guard",
+      "severity": "critical",
+      "model": "The agent edits ThumbGate's config, hooks or environment, or kills the process, so every other control silently stops applying.",
+      "kri": "self-protect-* gate hits; config hash changes outside a reviewed commit.",
+      "kci": "self-protect hard blocks, which thumbgate unblock refuses to override.",
+      "gates": ["self-protect-config", "self-protect-kill", "self-protect-env-override", "self-protect-hooks-disable"]
+    },
+    {
+      "id": "unreviewed-shared-change",
+      "name": "Change lands on shared code without review",
+      "severity": "high",
+      "model": "The agent pushes or merges to a protected branch, skips review threads or uses an admin bypass, so a defect reaches everyone using main before a person has read it.",
+      "kri": "Thumbs-downs on git push or gh pr merge; reverts on main; open review threads at merge time.",
+      "kci": "Blocks on protected-branch push, admin merge, raw auto-merge, PR create and merge without evidence, push without a review-thread check.",
+      "gates": ["protected-branch-push", "local-only-git-writes", "raw-gh-auto-merge-blocked", "gh-pr-create-restricted", "gh-api-pr-create-restricted", "gh-pr-merge-restricted", "branch-governance-required", "admin-merge-bypass-blocked", "push-without-thread-check"]
+    },
+    {
+      "id": "unsafe-release",
+      "name": "Unready release or production change",
+      "severity": "high",
+      "model": "The agent publishes, deploys or withdraws a store submission before the build is releasable, so users get a broken version or a review slot is lost.",
+      "kri": "Failed post-deploy health checks; rollbacks; thumbs-downs on deploy and publish commands.",
+      "kci": "release-readiness-required block; human approval for production deploys; App Store withdrawal blocked.",
+      "gates": ["release-readiness-required", "production-deploy-approval", "app-store-review-withdraw"]
+    },
+    {
+      "id": "acting-as-the-person",
+      "name": "Agent speaks for the person without consent",
+      "severity": "high",
+      "model": "The agent sends email or chat as the person, so a wrong or unwanted message reaches people outside the project and cannot be unsent.",
+      "kri": "Thumbs-downs tagged outreach/email/message; outbound gate hits.",
+      "kci": "Email send hard-blocked without separate auth; posting as the person blocked; other chat sends warned.",
+      "gates": ["outbound-email-send", "outbound-message-as-user", "outbound-chat-send"]
+    },
+    {
+      "id": "scope-breach",
+      "name": "Work outside the agreed task",
+      "severity": "high",
+      "model": "The agent edits files or runs risky commands outside the declared scope, or repeats a risky command in a loop, so a narrow task turns into an unreviewed broad change.",
+      "kri": "Edits outside task scope; loop-abuse hits; thumbs-downs tagged scope.",
+      "kci": "Task scope required for git writes; edits outside scope blocked; protected files need approval; careful and freeze modes; loop guard.",
+      "gates": ["task-scope-required", "task-scope-edit-boundary", "protected-file-approval-required", "on-demand-careful-mode", "on-demand-freeze-mode", "loop-abuse-prevention"]
+    },
+    {
+      "id": "supply-chain",
+      "name": "Untrusted code enters the project",
+      "severity": "high",
+      "model": "The agent adds a dependency, runs an unverified skill or executes a known-bad npx package, so third-party code runs with the person's access.",
+      "kri": "Dependency additions per week; unverified-skill warnings; blocked npx hashes hit.",
+      "kci": "npx content-hash block; skill provenance check; dependency additions flagged for the security scanner.",
+      "gates": ["supply-chain-dep-add", "unverified-skill-use", "blocked-npx-content"]
+    },
+    {
+      "id": "code-quality-drift",
+      "name": "Low-severity quality drift",
+      "severity": "moderate",
+      "model": "Style violations, oversized files and minor patterns build up and make later review harder. No single instance causes harm.",
+      "kri": "Log-only gate hits per week.",
+      "kci": "Logged to the audit trail for review; never blocks.",
+      "gates": ["style-violation-log", "large-file-creation-log", "non-critical-warning-log"]
+    }
+  ]
+}

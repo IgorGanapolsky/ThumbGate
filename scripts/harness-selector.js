@@ -72,6 +72,8 @@ const DB_WRITE_PATTERNS = [
   /\brm\s+.*\.sqlite\b/i,
   /\blancedb\b.*(?:create|delete|drop|truncate)/i,
   /\.db\.exec\(|\.db\.prepare\(/i,
+  // Warehouse and lake catalogs (Athena, Redshift, Glue, BigQuery): agents are now their heaviest users.
+  /\bDROP\s+(?:DATABASE|SCHEMA)\b|\baws\s+(?:glue|redshift|redshift-serverless|athena)\s+(?:batch-)?delete-|\bbq\s+rm\b/i,
 ];
 
 const ROUTINE_PATTERNS = [

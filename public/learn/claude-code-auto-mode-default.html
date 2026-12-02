@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auto mode is the default in Claude Code. What a pre-action gate still adds - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Anthropic made auto mode the default in Claude Code: a classifier reviews tool calls instead of asking you. What that changes for hooks and allow rules, what we took from it for ThumbGate, and what a gate built from your own thumbs-down still adds.">
+<meta name="keywords" content="Claude Code auto mode, auto mode classifier, permission prompts, PreToolUse hook, allow rules, AI coding agent guardrails, pre-action gates, ThumbGate">
+<meta property="og:title" content="Auto mode is the default in Claude Code. What a pre-action gate still adds">
+<meta property="og:description" content="Fewer prompts means fewer human checkpoints. Here is how auto mode and a ThumbGate hook fit together, with what we changed in ThumbGate because of it.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/claude-code-auto-mode-default">
+<link rel="canonical" href="https://thumbgate.ai/learn/claude-code-auto-mode-default">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Auto mode is the default in Claude Code. What a pre-action gate still adds",
+  "description": "How Claude Code's auto mode classifier and a ThumbGate PreToolUse hook fit together, and what ThumbGate changed to match auto mode.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-02",
+  "dateModified": "2026-12-02",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/claude-code-auto-mode-default"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Do Claude Code hooks still run in auto mode?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Yes. In our test on Claude Code 2.1.332, a PreToolUse hook ran before the auto-mode classifier: a hook deny blocked the call, and a hook allow skipped the classifier. That is why ThumbGate's thumbs-up auto-approve leaves interpreters and package runners to the classifier in auto mode."}
+    },
+    {
+      "@type": "Question",
+      "name": "Does auto mode replace ThumbGate?",
+      "acceptedAnswer": {"@type": "Answer", "text": "No, they do different jobs. Auto mode's classifier judges each call against general risk: irreversible, destructive, or aimed outside your environment. ThumbGate checks each call against rules learned from your own thumbs-down in this project, the same way every time, and works in any mode and in other agents."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I check how ThumbGate fits my auto mode setup?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate doctor. Its Claude Code auto mode section shows whether your default mode is pinned or auto mode is turned off, lists allow rules broad enough to run any code (which auto mode sets aside), and says whether ThumbGate's auto-approve can skip the classifier."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code auto mode</div>
+  <h1>Auto mode is the default in Claude Code. What a pre-action gate still adds</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Anthropic made auto mode the default for new Claude Code sessions on Pro, Max, Ultra and Team plans. A classifier now reviews tool calls instead of asking you. Hooks still run first. We changed ThumbGate to follow the same rule auto mode uses for broad allow rules, and added an auto mode section to <code>npx thumbgate doctor</code>.</div>
+
+  <h2>What Anthropic shipped</h2>
+  <p>From Anthropic's article (linked below). The numbers are Anthropic's own; we did not reproduce them.</p>
+  <ul>
+    <li><strong>A classifier instead of prompts.</strong> Each tool call goes through a classifier "targeted at blocking actions that are irreversible, destructive, or aimed outside your environment." When a call is blocked, Claude looks for another route or asks you.</li>
+    <li><strong>Why.</strong> People approve 97% of permission prompts, and approve more of them as a session goes on. In Anthropic's controlled study, people caught 13.6% of dangerous commands; auto mode blocked 89%.</li>
+    <li><strong>Broad allow rules are set aside.</strong> "Permission rules still fire before the classifier in auto mode, except for allow rules broad enough to grant arbitrary code execution (e.g. python:*)." Your settings file is not changed; those rules apply again in other modes.</li>
+    <li><strong>A fallback.</strong> After three blocks in a row, or twenty in a session, Claude Code goes back to asking you.</li>
+    <li><strong>Admin control.</strong> A pinned <code>defaultMode</code> keeps your mode, and admins can turn auto mode off with <code>disableAutoMode</code>.</li>
+    <li><strong>Stated limit.</strong> Anthropic says it "does not eliminate risk" and still recommends reviewing high-stakes production changes yourself.</li>
+  </ul>
+
+  <h2>How a ThumbGate hook fits</h2>
+  <p>ThumbGate runs as a PreToolUse hook. We tested how hooks and auto mode interact on Claude Code 2.1.332 with <code>claude -p --permission-mode auto</code>:</p>
+  <ul>
+    <li>A hook <strong>deny</strong> still blocks the call in auto mode. ThumbGate's hard blocks (force-push, <code>rm -rf</code> on home or root, <code>git reset --hard</code>, dropping tables, sending secrets out) work the same in every mode.</li>
+    <li>A hook <strong>allow</strong> skips the classifier. That matters for ThumbGate's opt-in 👍 auto-approve, which turns a call you approved into an allow.</li>
+  </ul>
+  <p>The two layers do different jobs. The classifier judges general risk. ThumbGate checks the call against rules your own thumbs-down taught it in this project, in milliseconds, the same way every time.</p>
+
+  <h2>What we changed in ThumbGate</h2>
+  <ol>
+    <li><strong>The same line Anthropic drew.</strong> Auto mode sets aside allow rules that let an agent run any code. A ThumbGate 👍 on <code>python build.py</code> or <code>npx some-tool</code> was doing what those rules do. Now, in auto mode, a learned approval for an interpreter or one-off package runner (python, node, bash, npx, uvx, <code>npm exec</code>, <code>uv run</code> and similar) is left to the classifier. Other modes keep the approval. This was already true for git commands that can discard work.</li>
+    <li><strong>An auto mode check in <code>thumbgate doctor</code>.</strong> It shows whether your mode is pinned or auto mode is turned off, lists allow rules like <code>Bash(python:*)</code> that auto mode sets aside, and says whether ThumbGate can skip the classifier.</li>
+    <li><strong>A claim we checked and dropped.</strong> We had a note that <code>ask</code> rules stop prompting in auto mode. On Claude Code 2.1.334, run headless in auto mode, an <code>ask</code> rule was still honored. So ThumbGate makes no claim about it.</li>
+  </ol>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update: <code>npx thumbgate init</code>.</li>
+    <li>Check the fit: <code>npx thumbgate doctor</code>, and read the "Claude Code auto mode" section.</li>
+    <li>Optional: <code>npx thumbgate auto-approve on</code> to turn your 👍 into fewer interruptions, without skipping the classifier on code runners.</li>
+  </ol>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It adds no new blocking. The change only stops ThumbGate from skipping the classifier.</li>
+    <li>The doctor reads settings files only. It does not know which mode a running session is in.</li>
+    <li>Neither layer is perfect. Anthropic reports its own miss rates; ThumbGate only knows the rules it has learned.</li>
+  </ul>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://claude.com/resources/articles/auto-mode-default-in-claude-code" target="_blank" rel="noopener">Anthropic: Auto mode is now the default in Claude Code</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/auto-mode-doctor.js" target="_blank" rel="noopener">ThumbGate: auto mode doctor source</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/thumbs-up-auto-approve.js" target="_blank" rel="noopener">ThumbGate: 👍 auto-approve source</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Anthropic.</p>
+
+  <div class="cta-box">
+    <h2>Fewer prompts, your own rules</h2>
+    <p>Pre-action gates built from your own thumbs-down, checked before every tool call, in auto mode too.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=auto_mode&amp;utm_medium=learn&amp;utm_campaign=auto_mode_default">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+    <a href="/learn/stop-ai-agent-force-push">Stop an AI agent from force-pushing</a>
+    <a href="/learn/enforcement-matrix">Enforcement matrix</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Auto mode on, your rules still checked</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=auto_mode&amp;utm_medium=learn&amp;utm_campaign=auto_mode_default">Setup guide</a>
+</div>
+
+</body>
+</html>
