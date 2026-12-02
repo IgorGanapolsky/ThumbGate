@@ -989,8 +989,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 11.70 -> 11.71 MB (2026-12-02): compaction-carryover.js and lesson-drift.js (~9 KB, +2 files).
   // 11.71 -> 11.73 MB (2026-12-02): scripts/long-context-rule-audit.js, compaction-carryover.js and lesson-drift.js, all required by
   //   bin/cli.js (measured 11,717,038 with v1.65.0).
-  manifest.unpackedSize <= 11_730_000,
-  `npm package should stay <= 11.73 MB unpacked, got ${manifest.unpackedSize}`
+  // 11.73 -> 11.75 MB (2026-12-02): repeat thumbs-downs become blocks (scripts/lesson-to-check.js tool targets,
+  //   repeat counts and false-positive log; feedback-loop enforcement notes, ~12 KB, no new files). Measured 11,740,886.
+  manifest.unpackedSize <= 11_750_000,
+  `npm package should stay <= 11.75 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
