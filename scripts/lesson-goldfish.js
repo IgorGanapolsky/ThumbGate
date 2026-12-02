@@ -210,8 +210,27 @@ function readLessons({ cwd = process.cwd(), allProjects = false, env = process.e
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   const projectKey = resolveLocalProject(cwd).projectKey;
-  // --all-projects reads every lesson in the store, including older lessons saved before they carried a project.
-  return require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', allProjects ? {} : { projectKey });
+  const { readProjectRows } = require('./project-catalog');
+  if (!allProjects) return readProjectRows(dir, 'memory-log.jsonl', { projectKey });
+  // --all-projects: this store (including older lessons saved before they carried a project) plus every other
+  // store this machine registered (feedback-store-registry), minus excluded stores and projects. One row per id.
+  const registry = require('./feedback-store-registry');
+  const path = require('path');
+  const dirs = [...new Set([dir, ...registry.listStores(env).map((s) => s.dir)].map((d) => path.resolve(d)))];
+  const excludedKey = registry.projectKeyFilter(env);
+  const seen = new Set();
+  const rows = [];
+  for (const d of dirs) {
+    if (d !== path.resolve(dir) && registry.isExcludedStore(d, env)) continue;
+    for (const row of readProjectRows(d, 'memory-log.jsonl', {})) {
+      if (row && row.projectKey && excludedKey(row.projectKey)) continue;
+      const id = row && row.id != null ? String(row.id) : '';
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      rows.push(row);
+    }
+  }
+  return rows;
 }
 
 function run({ cwd = process.cwd(), json = false, all = false, allProjects = false, env = process.env } = {}) {
