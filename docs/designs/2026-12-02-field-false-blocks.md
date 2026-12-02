@@ -107,3 +107,17 @@ Rollback: revert the commit; no stored state changes. Reverting `config/gates/de
 - Kills the new pattern misses that the old `.*` caught (rare; accepted to stop the false blocks): a third level of `$(...)` nesting (`kill $(cat $(dirname $(which thumbgate))/pid)`), and an unbalanced `)` inside a quote inside `$(...)` (`kill $(pgrep -f 'x)|thumbgate')`). An unclosed `$(` branch can still run across a separator to a later mention; that needs a malformed command.
 - Pre-existing gaps in self-protect-kill, unchanged here: target-first pipelines (`pgrep -f thumbgate | xargs kill`), `git commit -m "kill stale thumbgate lock"` as a false positive, and quadratic time on one very long line of repeated `kill ` (about 0.4 s at 40 KB, same as before).
 - Pre-existing paths where a commit is not scanned, unchanged here: commits the command parser does not detect (`git --no-pager commit`, `git -P commit`, `git --git-dir=... commit`, `git -C my\ repo commit`), and a non-zero git exit (for example git's "dubious ownership" refusal on a worktree owned by another user), which is treated as "not a repository, never block". Follow-up issue.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 97ee3be647f49bbc3f4c52f58cfe41757315fa3e9b4d3567f75431bc833f0656
+author_run: session_01XTbxEach21ZttuHd5bSd3Z
+stamped_at: 2026-12-02T22:26:53Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-02-field-false-blocks/comprehension.md
+report_sha256 comprehension: 207d93c4d11503f3ab1e88234d596872229127b33cd9b314fe383bf91dcb97c4
+review adversarial: docs/designs/reviews/2026-12-02-field-false-blocks/adversarial.md
+report_sha256 adversarial: c4f1a69c8431d5014ad68128d53cbf9c6241b42111a05d4fbb8838f7945e6782
+review readiness: docs/designs/reviews/2026-12-02-field-false-blocks/readiness.md
+report_sha256 readiness: 7339cf39c6d5c392bb0a766d00659df78276fdea89d363e1bee663f2b3665e42
+-->
