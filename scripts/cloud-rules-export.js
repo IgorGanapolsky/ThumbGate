@@ -198,6 +198,7 @@ module.exports = {
   BLOCK_END,
   CLAUDE_RULES_FILE,
   TARGETS,
+  clean,
   collectRules,
   renderMarkdown,
   mergeAgentsBlock,
