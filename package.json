@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.68.0",
+  "version": "1.69.0",
   "description": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -690,7 +690,8 @@
     "scripts/third-author-governance.js",
     "scripts/thumbgate-dream.js",
     "public/admin.html",
-    "scripts/hook-coexistence-doctor.js"
+    "scripts/hook-coexistence-doctor.js",
+    "scripts/auto-mode-doctor.js"
   ],
   "scripts": {
     "migrate:project-scope": "node scripts/migrate-project-scope.js",
