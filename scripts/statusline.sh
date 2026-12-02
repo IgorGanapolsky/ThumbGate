@@ -123,6 +123,7 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "UP=\(.up // 0)",
     @sh "DOWN=\(.down // 0)",
     @sh "SCOPE_LABEL=\(.label // "this project")",
+    @sh "EXCLUDED_FOLDER=\(if .excludedFolder then "1" else "0" end)",
     @sh "PROJECT_NAME=\(.project // "")",
     @sh "PROJECT_PATH=\(.projectDir // "")",
     @sh "LD_TS=\(.latestDown.timestamp // "")",
@@ -295,7 +296,10 @@ if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DO
   ALL_LABEL=" · ${D}all projects on machine ${ALL_UP}👍 ${ALL_DOWN}👎${RST}"
 fi
 if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
-  if [[ "${HUMAN_COUNTS_UNAVAILABLE:-0}" = "1" ]]; then
+  if [[ "${EXCLUDED_FOLDER:-0}" = "1" ]]; then
+    # The owner excluded this folder: ThumbGate reads and counts nothing here, so say that, not "no feedback".
+    LINE="${D}${LINE}${RST} · ${D}excluded folder: ThumbGate does not read or count feedback here${RST}"
+  elif [[ "${HUMAN_COUNTS_UNAVAILABLE:-0}" = "1" ]]; then
     LINE="${D}${LINE}${RST} · ${UP_LINK} ${DOWN_LINK} ${D}feedback count unavailable${RST}"
   else
     LINE="${D}${LINE}${RST} · ${UP_LINK} ${DOWN_LINK} ${D}no human feedback ${SCOPE_LABEL}${RST}${ALL_LABEL}"

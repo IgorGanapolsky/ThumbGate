@@ -152,10 +152,11 @@ function noteActiveProject(cwd, options = {}) {
     const root = findGitRoot(cwd);
     if (!root || isTransientProjectDir(root, options)) return null;
     const current = readActiveProjectState(options);
-    // Same project: refresh the timestamp (at most every 5 minutes) so a long session stays fresh.
+    const sessionDir = normalizeDir(env.CLAUDE_PROJECT_DIR || cwd);
+    // Same project and folder: refresh the timestamp (at most every 5 minutes) so a long session stays fresh.
     const age = current ? Date.now() - Date.parse(current.updatedAt || '') : Infinity;
-    if (current && current.projectDir === root && age >= 0 && age < 5 * 60 * 1000) return current;
-    return writeActiveProjectState(root, options);
+    if (current && current.projectDir === root && current.sessionDir === sessionDir && age >= 0 && age < 5 * 60 * 1000) return current;
+    return writeActiveProjectState(root, { ...options, sessionDir });
   } catch {
     return null;
   }
@@ -168,6 +169,7 @@ function writeActiveProjectState(projectDir, options = {}) {
   const payload = {
     projectDir: normalizedDir,
     projectName: path.basename(normalizedDir) || 'default',
+    ...(options.sessionDir ? { sessionDir: options.sessionDir } : {}),
     updatedAt: new Date().toISOString(),
   };
 

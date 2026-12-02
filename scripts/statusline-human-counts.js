@@ -273,7 +273,22 @@ function computeAllProjectsCounts(options = {}) {
   return { up: thumbs.length - down, down, stores };
 }
 
+// The folder the status line is drawn for, when it lies inside a folder the owner excluded
+// (~/.thumbgate/excluded-stores.txt): ThumbGate reads nothing there, so "no human feedback" would be wrong.
+function excludedSessionFolder(options = {}) {
+  const env = options.env || process.env;
+  try {
+    const registry = require('./feedback-store-registry');
+    const dir = options.cwd || env.CLAUDE_PROJECT_DIR || env.PWD || process.cwd();
+    return registry.isExcludedStore(dir, env) ? dir : null;
+  } catch { return null; }
+}
+
 function computeHumanCounts(options = {}) {
+  const excludedFolder = excludedSessionFolder(options);
+  if (excludedFolder) {
+    return { up: 0, down: 0, label: 'excluded folder', excludedFolder: true, project: path.basename(excludedFolder), projectDir: null, latestDown: null, notCounted: 0, lessonEffect: null, blockEffect: null, allProjects: null };
+  }
   const { rows, recordedMistakes = [], projectName, projectDir, excluded, injectionDirs } = collectHumanRows(options);
   const registry = require('./feedback-store-registry');
   for (const dir of injectionDirs) registry.registerStore(dir, options.env || process.env);

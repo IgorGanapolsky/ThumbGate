@@ -38,7 +38,7 @@ let diskCache = {};
 
 function getDiskCachePath() {
   // v2 (2026-11-30): v1 entries could hold a name read from a package.json above the repo ("qoder" from ~).
-  return path.join(os.tmpdir(), 'thumbgate-cwd-scope-cache-v2.json');
+  return path.join(os.tmpdir(), 'thumbgate-cwd-scope-cache-v3.json');
 }
 
 function loadDiskCache() {
@@ -157,6 +157,33 @@ function resolveGitBinary() {
   return '/usr/bin/git';
 }
 
+/** The first folder under an umbrella git root on the way to `dir`, or null. */
+function umbrellaChildName(dir) {
+  try {
+    let root = path.resolve(dir);
+    while (!fs.existsSync(path.join(root, '.git'))) {
+      const parent = path.dirname(root);
+      if (parent === root) return null;
+      root = parent;
+    }
+    if (root === path.resolve(dir)) return null;
+    if (fs.existsSync(path.join(root, 'package.json'))) return null;
+    const config = path.join(root, '.git', 'config');
+    if (!fs.existsSync(config) || /\[remote\s+"/.test(fs.readFileSync(config, 'utf8'))) return null;
+    const rel = path.relative(root, path.resolve(dir)).split(path.sep)[0];
+    if (!rel || rel.startsWith('.')) return null;
+    // Only an umbrella holds projects: the folder under it is a repo or manifest, or holds repos. A plain local
+    // repo's own subfolder (src/) holds none, and keeps the repo's name.
+    const child = path.join(root, rel);
+    const holdsProject = (d) => fs.existsSync(path.join(d, '.git')) || fs.existsSync(path.join(d, 'package.json'));
+    if (holdsProject(child)) return rel;
+    const nested = fs.readdirSync(child, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).slice(0, 200);
+    return nested.some((e) => holdsProject(path.join(child, e.name))) ? rel : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve the project name from a working directory or git root with caching.
  */
@@ -197,6 +224,14 @@ function resolveProjectFromCwd(dir, options = {}) {
     }
   } catch {
     // fall through
+  }
+
+  // 1b. An umbrella repo (~/workspace on one Mac: a git root with no remote and no package.json that holds many
+  // projects in its subfolders) does not name the project: the folder directly under it does (Igor, 2 Dec 2026:
+  // captures in ~/workspace/projects were stamped with another name). A repo with a remote is a real project.
+  if (!resolved) {
+    const umbrella = umbrellaChildName(targetDir);
+    if (umbrella) resolved = umbrella;
   }
 
   // 2. Try git remote origin URL

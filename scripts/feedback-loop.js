@@ -1486,6 +1486,16 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
   }
 }
 
+function sessionFolder() {
+  const fromEnv = process.env.CLAUDE_PROJECT_DIR;
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+  try {
+    const state = require('./feedback-paths').readActiveProjectState({});
+    const dir = state && (state.sessionDir || state.projectDir);
+    return dir && fs.existsSync(dir) ? dir : null;
+  } catch { return null; }
+}
+
 function captureFeedback(params, options = {}) {
   options = { ...options, hosted: options.hosted || Boolean(tenantDataScope()) };
   const _captureStart = Date.now();
@@ -1556,8 +1566,15 @@ function captureFeedback(params, options = {}) {
     : shouldUseDistilledContext && !ratedTurn && distillation.inferredFields.context
       ? distillation.inferredFields.context
       : submittedContext;
-  const whatWentWrong = params.whatWentWrong || distillation.inferredFields.whatWentWrong || null;
-  let whatToChange = params.whatToChange || distillation.inferredFields.whatToChange || null;
+  // A bare thumb ("thumbs down", no words) is about the reply it rates, not an older message the distiller found:
+  // keep that reply as what went wrong (Igor, 2 Dec 2026: a bare thumbs-down became "It ignored a prior
+  // instruction: stop blocking yourself").
+  const bareRatedThumb = signal === 'negative' && ratedContext
+    && (!params.whatWentWrong || isGenericFeedbackText(params.whatWentWrong, signal));
+  const whatWentWrong = bareRatedThumb
+    ? `The reply to "${ratedTurn.request.slice(0, 160)}" was thumbed down: ${ratedTurn.reply.slice(0, 240)}`
+    : params.whatWentWrong || distillation.inferredFields.whatWentWrong || null;
+  let whatToChange = params.whatToChange || (bareRatedThumb ? null : distillation.inferredFields.whatToChange) || null;
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
   extractAndSetConstraints(context);
 
@@ -1674,7 +1691,10 @@ function captureFeedback(params, options = {}) {
     : null;
 
   const now = new Date().toISOString();
-  const effectiveCwd = params.cwd || options.cwd || process.cwd();
+  // The session's working folder, not the MCP server's: a server started in another folder stamped captures with
+  // that folder's name (2 Dec 2026). Claude Code gives hooks and servers CLAUDE_PROJECT_DIR; hooks also record the
+  // folder of the latest call (feedback-paths noteActiveProject, sessionDir).
+  const effectiveCwd = params.cwd || options.cwd || (!options.hosted && sessionFolder()) || process.cwd();
   const detectedProject = options.hosted ? null : resolveProjectFromCwd(effectiveCwd);
   const normalizedScope = require('./memory-scope-readiness').normalizeScope(params);
   if (!normalizedScope.projectId && detectedProject) normalizedScope.projectId = detectedProject;
