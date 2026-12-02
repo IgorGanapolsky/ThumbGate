@@ -31,6 +31,15 @@
       "message": "TRUNCATE detected. Confirm this is against a test or staging table, not production data."
     },
     {
+      "id": "warehouse-catalog-delete",
+      "layer": "Execution",
+      "pattern": "(?i)\\bDROP\\s+(?:DATABASE|SCHEMA)\\b|\\baws\\s+glue\\s+(?:batch-)?delete-(?:table|database|partition|table-version)s?\\b|\\baws\\s+redshift\\s+delete-cluster\\b|\\baws\\s+redshift-serverless\\s+delete-(?:namespace|workgroup)\\b|\\baws\\s+athena\\s+delete-work-group\\b|\\bbq\\s+rm\\b",
+      "toolNames": ["Bash"],
+      "action": "warn",
+      "severity": "high",
+      "message": "Data warehouse or lake catalog deletion (DROP DATABASE/SCHEMA, aws glue delete-*, Redshift cluster or namespace delete, Athena workgroup delete, bq rm). Agents now run most warehouse queries; one of these removes every table under it. Confirm the target is a test or staging catalog and that a snapshot exists."
+    },
+    {
       "id": "db-raw-sql-no-migration",
       "layer": "Execution",
       "pattern": "ALTER\\s+TABLE|ADD\\s+COLUMN|DROP\\s+COLUMN|RENAME\\s+COLUMN",
