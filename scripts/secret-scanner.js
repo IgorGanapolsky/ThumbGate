@@ -743,7 +743,9 @@ function scanCommandReadFiles(command, cwd, provider) {
   if (!BASH_SECRET_READ_PREFIXES.includes(verb)) return [];
 
   const findings = [];
-  for (const token of tokens.slice(1)) {
+  for (const rawToken of tokens.slice(1)) {
+    // `cat $(echo f)` tokenizes as `$(echo` + `f)`: drop substitution brackets so the file is still scanned.
+    const token = String(rawToken).replace(/^(?:\$\(|<\(|`)+/, '').replace(/[)`]+$/, '');
     if (!looksLikePath(token)) continue;
     const resolved = resolvePathToken(token, cwd);
     const local = commandStaysLocal(command);
