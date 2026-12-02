@@ -232,8 +232,16 @@ function run({ prompt, sessionId, cwd }) {
   const dose = doseFor({ sessionId, prompt });
   const chosen = selectPromptLessons(rows, prompt, dose > 0 && !heldOut ? { limit: dose } : {});
   if (chosen.length === 0) return '';
-  logInjections(feedbackDir, chosen, { sessionId, prompt, heldOut, arm: rate > 0 ? (heldOut ? 'held' : 'shown') : '', dose: dose > 0 ? (heldOut ? 0 : dose) : null });
-  return heldOut ? '' : formatPromptReminder(chosen);
+  const logOpts = { sessionId, prompt, heldOut, arm: rate > 0 ? (heldOut ? 'held' : 'shown') : '', dose: dose > 0 ? (heldOut ? 0 : dose) : null };
+  if (heldOut) { logInjections(feedbackDir, chosen, logOpts); return ''; }
+  // The session's context budget (#5623) runs before the exposure log: a lesson it held back (already shown this
+  // session, or over the cap) is not logged as shown now, so repeat-miss and holdout numbers count real exposures.
+  const formatted = formatPromptReminder(chosen);
+  const { text } = require('./context-budget').budgetText(formatted, { sessionId });
+  const lines = formatted.split('\n');
+  const shown = chosen.filter((_, i) => text.includes(lines[i + 2]));
+  if (shown.length) logInjections(feedbackDir, shown, logOpts);
+  return text;
 }
 
 if (require.main === module) {
