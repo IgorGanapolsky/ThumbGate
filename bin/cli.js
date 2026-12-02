@@ -4048,6 +4048,15 @@ function sessionStart() {
     }
   } catch (_) { /* non-critical */ }
 
+  // Risk pause (SaferAI 2.2.4): mistake classes over the declared tolerance with no blocking check (scripts/risk-register.js).
+  try {
+    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines();
+    if (pause.length > 0) {
+      if (reminderLines.length > 0) reminderLines.push('');
+      reminderLines.push(...pause);
+    }
+  } catch (_) { /* never blocks a session start */ }
+
   // MCP + lessons-store wiring — make unattended RAG-loop gaps loud at boot
   try {
     const { wiringReport } = require(path.join(PKG_ROOT, 'scripts', 'mcp-wiring-doctor'));
