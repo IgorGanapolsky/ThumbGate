@@ -1,6 +1,6 @@
 # ThumbGate risk-management self-assessment
 
-Self-assessed on 2 Dec 2026 (re-scored the same day after the risk taxonomy: 46 to 49) using the four dimensions and the scoring scale of SaferAI's [Frontier Risk Management Tracker](https://tracker.safer-ai.org/methodology/). SaferAI did not rate ThumbGate and has not reviewed this page. Their tracker rates frontier AI companies' published safety frameworks; ThumbGate is a tool, not a lab, so the governance criteria fit only loosely and the overall number must not be compared with the companies on their tracker.
+Self-assessed on 2 Dec 2026 (re-scored the same day after the risk taxonomy and the session-start pause: 46 to 51) using the four dimensions and the scoring scale of SaferAI's [Frontier Risk Management Tracker](https://tracker.safer-ai.org/methodology/). SaferAI did not rate ThumbGate and has not reviewed this page. Their tracker rates frontier AI companies' published safety frameworks; ThumbGate is a tool, not a lab, so the governance criteria fit only loosely and the overall number must not be compared with the companies on their tracker.
 
 This page rates ThumbGate as a whole, from the repository. The measured, per-machine view is `thumbgate scorecard`, which places its nine bars under the same four dimensions (method: `public/learn/proof-scorecard-method.html`), and `thumbgate risk-register`, which checks each mistake class against the declared tolerance.
 
@@ -13,10 +13,10 @@ Scale (SaferAI's steps): 0 not mentioned · 10 barely acknowledged · 25 partial
 | Dimension | Score | Weakest point |
 | --- | --- | --- |
 | 1. Risk identification | 56 | No third-party red teaming |
-| 2. Risk analysis and evaluation | 56 | The pause rule exists but is not wired into a hook |
+| 2. Risk analysis and evaluation | 63 | The session-start pause is a notice, not a block |
 | 3. Risk treatment | 45 | No third-party verification; results are not published |
 | 4. Risk governance | 40 | One maintainer: no independent oversight or external audit |
-| **Overall (25% each)** | **49** | |
+| **Overall (25% each)** | **51** | |
 
 Each dimension score is the plain average of its rows below.
 
@@ -30,14 +30,14 @@ Each dimension score is the plain average of its rows below.
 | Third-party red teaming (1.2.2) | 0 | None | Invite an outside tester; publish their findings |
 | Risk modeling and prioritisation (1.3) | 50 | `config/risk-taxonomy.json`: each named risk has a severity, a harm model, its KRI and its KCI; a test requires every critical risk to have a blocking or approval gate; `thumbgate risk-register` orders mistake classes by severity x likelihood | Quantify likelihood per risk from the audit trail, not only thumbs-downs |
 
-## 2. Risk analysis and evaluation (56)
+## 2. Risk analysis and evaluation (63)
 
 | Criterion | Score | Evidence | What would raise it |
 | --- | --- | --- | --- |
 | Risk tolerance defined (2.1) | 50 | `config/risk-tolerance.json`: a block is required after 1 critical, 2 high or 3 moderate uncovered thumbs-downs in 30 days; `scripts/proof-scorecard.js` targets (repeat rate under 5%, false blocks under 2%) | Express tolerance as expected harm, not only counts |
 | Key risk indicators (2.2.1) | 75 | `scripts/proof-scorecard.js`: nine bars measured from logs; a bar that cannot be measured scores 0, never a pass | Per-class KRIs over time, not only the 30-day snapshot |
 | Key control indicators (2.2.2) | 75 | `scripts/lesson-to-check.js`: a check blocks only after its 30-day backtest shows under 2% false blocks over 50+ calls; default hard-block gates in `scripts/gates-engine.js` | Coverage of prose mistakes, which have no command to block |
-| KRI/KCI pairs and pause commitment (2.2.3, 2.2.4) | 25 | `thumbgate risk-register --strict` exits 2 while a class is over tolerance; acceptances must name an owner and an expiry | Run `--strict` at session start so autonomous work actually pauses |
+| KRI/KCI pairs and pause commitment (2.2.3, 2.2.4) | 50 | `thumbgate risk-register --strict` exits 2 while a class is over tolerance; `thumbgate session-start` tells the agent to stop autonomous work in each over-tolerance class until it has a blocking check or an owned, expiring acceptance | Make the pause a block for critical classes, not a notice |
 
 ## 3. Risk treatment (45)
 
@@ -61,7 +61,7 @@ Each dimension score is the plain average of its rows below.
 
 ## Use in marketing
 
-Safe to say: "ThumbGate publishes a self-assessment against SaferAI's risk-management rubric, with evidence for every score and its gaps (no third-party red teaming yet)." Not safe to say: anything implying SaferAI rated, ranked or endorsed ThumbGate, or comparing the 49 with the frontier labs' scores.
+Safe to say: "ThumbGate publishes a self-assessment against SaferAI's risk-management rubric, with evidence for every score and its gaps (no third-party red teaming yet)." Not safe to say: anything implying SaferAI rated, ranked or endorsed ThumbGate, or comparing the 51 with the frontier labs' scores.
 
 ## Re-scoring
 
