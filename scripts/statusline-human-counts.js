@@ -15,7 +15,7 @@ const { readProjectRows } = require('./project-catalog');
 const { resolveLocalProject, hash } = require('./project-identity');
 const { resolveProjectDir, resolveFeedbackDir, getHomeDir, isTrashedDir } = require('./feedback-paths');
 const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
-const { readInjections, computeLessonEffect, computeBlockOverrides, readJsonl } = require('./lesson-effect');
+const { readInjections, computeLessonEffect, computeLessonLift, computeBlockOverrides, readJsonl } = require('./lesson-effect');
 
 function normalizeSignal(entry) {
   const raw = String(entry.signal || entry.feedback || '').toLowerCase();
@@ -295,6 +295,9 @@ function computeHumanCounts(options = {}) {
   }
   // The agent's record of the same thumb seconds later is that thumb again, not a second repeat; its tags and words
   // still explain a bare thumb, so they are merged into it rather than dropped.
+  // Lift counts the person's thumbs only: an agent-recorded mistake must not fill an arm or count as a repeat
+  // (CodeRabbit on #5573). Same objects, so tags merged in below still reach the person's thumb.
+  const humanDowns = [...downs];
   for (const row of recordedMistakes) {
     const at = rowTime(row);
     if (at === null) continue;
@@ -303,7 +306,10 @@ function computeHumanCounts(options = {}) {
     same.tags = [...new Set([...(Array.isArray(same.tags) ? same.tags : []), ...(Array.isArray(row.tags) ? row.tags : [])])];
     same.text = [same.text, downText(row)].filter(Boolean).join(' ');
   }
-  const lessonEffect = computeLessonEffect(readInjections(injectionDirs), downs);
+  const injections = readInjections(injectionDirs);
+  const lessonEffect = computeLessonEffect(injections, downs);
+  // Lift against a control (arXiv 2611.34751) is for `thumbgate effect` and the dashboard, not the status line.
+  const lessonLift = options.withLift ? computeLessonLift(injections, humanDowns) : undefined;
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.
   let blockEffect = null;
   try {
@@ -315,9 +321,9 @@ function computeHumanCounts(options = {}) {
   const env = options.env || process.env;
   const home = path.resolve(getHomeDir({ env }));
   if (!projectDir || path.resolve(projectDir) === home || isTrashedDir(projectDir)) {
-    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, blockEffect, allProjects };
+    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects };
   }
-  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, blockEffect, allProjects };
+  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
