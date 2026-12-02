@@ -31,9 +31,14 @@ for (const rel of SKILLS) {
 test('skills/thumbgate/SKILL.md tier table matches enforced free-tier limits', () => {
   const text = read('skills/thumbgate/SKILL.md');
   const cap = FREE_TIER_LIMITS.capture_feedback;
+  // Since #5543 free installs keep recording thumbs (lifetime: Infinity), so the
+  // table states only the daily cap; a finite lifetime must be stated too.
+  const capturePhrase = Number.isFinite(cap.lifetime)
+    ? `${cap.daily} a day, ${cap.lifetime} in total(?!\\d)`
+    : `${cap.daily} a day(?!, \\d+ in total)`;
   assert.match(
     text,
-    new RegExp(`(?<!\\d)${cap.daily} a day, ${cap.lifetime} in total(?!\\d)`),
+    new RegExp(`(?<!\\d)${capturePhrase}`),
     'free capture limit must match capture_feedback in rate-limiter.js',
   );
   assert.match(

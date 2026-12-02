@@ -113,7 +113,8 @@ test('README surfaces live star and npm-download badges without hardcoded star c
   const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(readme, /img\.shields\.io\/github\/stars\/IgorGanapolsky\/ThumbGate/);
   assert.match(readme, /img\.shields\.io\/npm\/dw\/thumbgate/);
-  assert.match(readme, /ThumbGate is the self-improving pre-action firewall/);
+  // The lead line changed with the honest-copy rewrite (#5547); keep a lead, not a slogan.
+  assert.match(readme, /ThumbGate checks AI coding actions before they run/);
   assert.match(readme, /stargazers\/history/);
   assert.doesNotMatch(readme, /\b26 stars\b/);
   assert.match(readme, /Stars are not npm installs and not revenue/);
