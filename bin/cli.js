@@ -3852,6 +3852,11 @@ function hookAutoCapture() {
     });
     if (granted) process.stdout.write(`${granted.message}\n`);
   } catch { /* an approval never blocks a prompt */ }
+  // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
+  try {
+    const once = require(path.join(PKG_ROOT, 'scripts', 'secret-approve-once')).grantFromPrompt(prompt);
+    if (once) process.stdout.write(`${once.message}\n`);
+  } catch { /* an approval never blocks a prompt */ }
 
   // Deliver the anti-claim reminder the last Stop hook parked for this session.
   // Stop-hook stdout never reaches the model; UserPromptSubmit stdout does.
