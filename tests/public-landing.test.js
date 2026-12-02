@@ -775,7 +775,9 @@ test('homepage preserves brand, version, repository, and deployment placeholders
   assert.match(landingPage, /<span class="logo-text">ThumbGate<\/span>/);
   assert.match(landingPage, /<link rel="icon"[^>]*href="\/thumbgate-icon\.png"/);
   assert.match(landingPage, /<meta name="thumbgate-version" content="\d+\.\d+\.\d+">/);
-  assert.match(landingPage, /MIT License · npm v\d+\.\d+\.\d+/);
+  // The footer shows the site build's version; only the hero badge (read live from npm) may say "npm".
+  assert.match(landingPage, /MIT License · v\d+\.\d+\.\d+/);
+  assert.doesNotMatch(landingPage, /MIT License · npm v/);
   assert.match(landingPage, /https:\/\/github\.com\/IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /__GOOGLE_SITE_VERIFICATION_META__/);
   assert.match(landingPage, /__GA_BOOTSTRAP__/);
@@ -1071,4 +1073,11 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /npx thumbgate uninstall/);
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
+});
+
+test('the hero shows the latest npm release, read live from /v1/version/latest', () => {
+  const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
+  assert.match(hero, /data-release-badge>Latest release on npm<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
+  assert.match(landingPage, /fetch\('\/v1\/version\/latest'/);
+  assert.doesNotMatch(hero, /data-release-version>v\d/, 'no hard-coded version that can go stale');
 });
