@@ -3891,6 +3891,7 @@ function hookAutoCapture() {
         sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '',
         cwd: promptEnvelope.projectDir || CWD,
       });
+      // run() applies the session's context budget itself, before it logs which lessons were shown.
       if (reminder) process.stdout.write(`${reminder}\n`);
     } catch { /* a lesson lookup never blocks a prompt */ }
     return;
@@ -4048,7 +4049,10 @@ function sessionStart() {
     let stdinText = '';
     if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
-    const lines = carryover.carryoverReminder({ hookInput: carryover.readHookInput(stdinText), cwd: CWD });
+    const hookInput = carryover.readHookInput(stdinText);
+    // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
+    if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
+    const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
   } catch (_) { /* never blocks a session start */ }
 
