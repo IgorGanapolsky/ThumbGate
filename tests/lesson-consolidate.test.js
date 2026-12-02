@@ -1,0 +1,105 @@
+'use strict';
+
+// Lesson consolidation (scripts/lesson-consolidate.js): duplicates and drifted lessons, report-only by default.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const { findDuplicateGroups, buildPlan, applyPlan } = require('../scripts/lesson-consolidate');
+
+const SAME = 'Run the migration dry-run before applying it to the shared database.';
+
+test('groups near-identical lessons with the same signal and keeps the most up-voted', () => {
+  const groups = findDuplicateGroups([
+    { id: 'a', signal: 'negative', content: SAME, timestamp: '2026-11-01T00:00:00Z' },
+    { id: 'b', signal: 'negative', content: `${SAME} `, upVotes: 3, timestamp: '2026-10-01T00:00:00Z' },
+    { id: 'c', signal: 'negative', content: SAME.replace('Run', 'run'), timestamp: '2026-12-01T00:00:00Z' },
+    { id: 'up', signal: 'positive', content: SAME },
+    { id: 'other', signal: 'negative', content: 'Never edit generated client files; change the schema instead.' },
+    { id: 'gone', signal: 'negative', content: SAME, demoted: true },
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].keep.id, 'b');
+  assert.deepEqual(groups[0].duplicates.map((d) => d.id).sort(), ['a', 'c']);
+});
+
+test('plan adds drifted lessons, apply demotes them with a backup and leaves other rows alone', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-'));
+  const rows = [
+    { id: 'k', signal: 'negative', content: SAME, upVotes: 1 },
+    { id: 'd', signal: 'negative', content: SAME },
+    { id: 'drift', signal: 'negative', content: 'Never hand-edit src/old-router.js' },
+    { id: 'keep2', signal: 'positive', content: 'Thanks, the tests ran first.' },
+  ];
+  const plan = buildPlan(rows, { cwd });
+  assert.deepEqual(plan.changes.map((c) => c.id).sort(), ['d', 'drift']);
+  assert.match(plan.changes.find((c) => c.id === 'd').reason, /^duplicate_of:k$/);
+
+  const file = path.join(cwd, 'memory-log.jsonl');
+  fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join('\n')}\nnot json\n`);
+  const before = fs.readFileSync(file, 'utf8');
+  const res = applyPlan(file, plan.changes, { now: new Date('2026-12-02T00:00:00Z') });
+  assert.equal(res.demoted, 2);
+  assert.equal(fs.readFileSync(res.backup, 'utf8'), before);
+  const after = fs.readFileSync(file, 'utf8').split('\n');
+  assert.ok(after.includes('not json'));
+  const byId = Object.fromEntries(after.filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).map((r) => [r.id, r]));
+  assert.equal(byId.d.demoted, true);
+  assert.equal(byId.drift.demoted, true);
+  assert.equal(byId.k.demoted, undefined);
+  assert.equal(byId.keep2.demoted, undefined);
+  assert.equal(applyPlan(file, plan.changes).demoted, 0, 'a second apply changes nothing');
+});
+
+test('cli: report-only by default, --apply demotes', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-cli-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-fb-'));
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const rows = [
+    { id: 'x1', signal: 'negative', content: SAME, timestamp: '2026-12-01T00:00:00Z', projectKey },
+    { id: 'x2', signal: 'negative', content: SAME, timestamp: '2026-12-01T01:00:00Z', projectKey },
+  ];
+  const file = path.join(feedbackDir, 'memory-log.jsonl');
+  fs.writeFileSync(file, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const report = spawnSync(process.execPath, [cli, 'lesson-consolidate', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(report.status, 0, report.stderr);
+  const parsed = JSON.parse(report.stdout.slice(report.stdout.indexOf('{')));
+  assert.equal(parsed.duplicates, 1);
+  assert.equal(parsed.applied, null);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /"demoted":true/);
+  const applied = spawnSync(process.execPath, [cli, 'lesson-consolidate', '--apply'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.match(applied.stdout, /Demoted 1 lessons/);
+  const after = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(after.filter((r) => r.demoted).map((r) => r.id), ['x1']);
+});
+
+test('apply reaches a nested project store, and never a same-id row of another project', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nested-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nfb-'));
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const nested = path.join(feedbackDir, 'projects', 'app');
+  fs.mkdirSync(nested, { recursive: true });
+  const mine = [
+    { id: 'n1', signal: 'negative', content: SAME, timestamp: '2026-12-01T00:00:00Z', projectKey },
+    { id: 'n2', signal: 'negative', content: SAME, timestamp: '2026-12-01T01:00:00Z', projectKey },
+  ];
+  fs.writeFileSync(path.join(nested, 'memory-log.jsonl'), `${mine.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const other = { id: 'n1', signal: 'negative', content: SAME, projectKey: 'local_someoneelse' };
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify(other)}\n`);
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'lesson-consolidate', '--apply', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(res.status, 0, res.stderr);
+  const report = JSON.parse(res.stdout.slice(res.stdout.indexOf('{')));
+  assert.equal(report.duplicates, 1);
+  assert.equal(report.applied.demoted, 1);
+  const nestedRows = fs.readFileSync(path.join(nested, 'memory-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(nestedRows.filter((r) => r.demoted).length, 1);
+  assert.doesNotMatch(fs.readFileSync(path.join(feedbackDir, 'memory-log.jsonl'), 'utf8'), /"demoted":true/);
+});

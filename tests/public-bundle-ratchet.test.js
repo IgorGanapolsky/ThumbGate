@@ -334,7 +334,8 @@ const path = require('node:path');
 // 776 -> 777 (2026-12-02): public/learn/gate-long-context-agents-subq-savant.html, learn page (marketing, #5576).
 // 777 -> 780 (2026-12-02): adapters/claude-agent-sdk/memory-tool.js (#5574), scripts/compaction-carryover.js and
 // scripts/lesson-drift.js (#5577), and scripts/long-context-rule-audit.js (#5571); bin/cli.js requires all three scripts. Measured 780.
-const BASELINE_FILE_COUNT = 780;
+// 780 -> 782 (2026-12-02): scripts/lesson-consolidate.js and scripts/session-search.js, public shell CLI commands.
+const BASELINE_FILE_COUNT = 782;
 function readBundleSnapshot() {
   const repoRoot = path.resolve(__dirname, '..');
   const stdout = execSync('npm pack --dry-run --json', {

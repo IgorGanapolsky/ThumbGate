@@ -5106,6 +5106,18 @@ switch (COMMAND) {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-drift')).run({ cwd: CWD, json: Boolean(driftArgs.json) }));
     break;
   }
+  case 'lesson-consolidate': {
+    const consolidateArgs = parseArgs(process.argv.slice(3));
+    console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-consolidate')).run({
+      cwd: CWD, apply: Boolean(consolidateArgs.apply), json: Boolean(consolidateArgs.json),
+    }));
+    break;
+  }
+  case 'sessions':
+  case 'session-search': {
+    console.log(require(path.join(PKG_ROOT, 'scripts', 'session-search')).run({ argv: process.argv.slice(3), cwd: CWD }));
+    break;
+  }
   case 'lesson-health':
   case 'stale': {
     const { initDB } = require(path.join(PKG_ROOT, 'scripts', 'lesson-db'));
