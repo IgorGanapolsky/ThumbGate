@@ -3528,26 +3528,38 @@ function getTrackedLinkTarget(slug) {
     : null;
 }
 
-// npm's latest published ThumbGate, cached for 10 minutes. Uses the abbreviated registry document
-// (~250 KB) instead of the full one (~11 MB); its `modified` time is when the newest version was published.
+// npm's latest published ThumbGate, cached for 10 minutes. The abbreviated registry document (~250 KB,
+// not the ~11 MB full one) gives dist-tags.latest; its `modified` is the package's last change, not that
+// version's publish time, so the date comes from the registry search result, whose `date` is the publish
+// time of the version it reports. The fetcher returns the full-metadata shape: { 'dist-tags', time }.
 const NPM_LATEST_TTL_MS = 10 * 60 * 1000;
 let npmLatestCache = { at: 0, value: null };
-let npmLatestFetcher = () => new Promise((resolve, reject) => {
-  const req = https.get('https://registry.npmjs.org/thumbgate', {
-    headers: { Accept: 'application/vnd.npm.install-v1+json', 'User-Agent': 'thumbgate-site' },
-    timeout: 5000,
-  }, (res) => {
-    let body = '';
-    res.setEncoding('utf8');
-    res.on('data', (chunk) => { body += chunk; });
-    res.on('end', () => {
-      if (res.statusCode !== 200) return reject(new Error(`npm ${res.statusCode}`));
-      try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+function getRegistryJson(url, accept) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: { Accept: accept, 'User-Agent': 'thumbgate-site' },
+      timeout: 5000,
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { body += chunk; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(new Error(`npm ${res.statusCode}`));
+        try { resolve(JSON.parse(body)); } catch (err) { reject(err); }
+      });
     });
+    req.on('timeout', () => req.destroy(new Error('npm timeout')));
+    req.on('error', reject);
   });
-  req.on('timeout', () => req.destroy(new Error('npm timeout')));
-  req.on('error', reject);
-});
+}
+let npmLatestFetcher = async () => {
+  const [doc, search] = await Promise.all([
+    getRegistryJson('https://registry.npmjs.org/thumbgate', 'application/vnd.npm.install-v1+json'),
+    getRegistryJson('https://registry.npmjs.org/-/v1/search?text=thumbgate&size=5', 'application/json').catch(() => null),
+  ]);
+  const hit = (search?.objects || []).map((o) => o?.package).find((p) => p?.name === 'thumbgate');
+  return { 'dist-tags': doc?.['dist-tags'], time: hit?.version && hit?.date ? { [hit.version]: hit.date } : {} };
+};
 
 async function getNpmLatestRelease(now = Date.now()) {
   if (npmLatestCache.value && now - npmLatestCache.at < NPM_LATEST_TTL_MS) return npmLatestCache.value;
@@ -3555,7 +3567,7 @@ async function getNpmLatestRelease(now = Date.now()) {
     const doc = await npmLatestFetcher();
     const version = String(doc?.['dist-tags']?.latest || '');
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no latest');
-    const value = { version, publishedAt: doc.modified || null, source: 'npm' };
+    const value = { version, publishedAt: doc.time?.[version] || null, source: 'npm' }; // null: date unknown
     npmLatestCache = { at: now, value };
     return value;
   } catch {
