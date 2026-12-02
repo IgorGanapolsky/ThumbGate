@@ -1903,7 +1903,17 @@ function effectScorecardText(effect) {
   if (!effect || !effect.lessons || !effect.blocks) return '';
   var l = effect.lessons, b = effect.blocks;
   return 'Effect: ' + (l.repeatMissesPer100 == null ? 'no lessons given yet' : l.repeatMissesPer100 + ' repeat mistakes per 100 lessons (' + l.repeatMisses + ' of ' + l.injections + ')')
-    + '; ' + (b.overriddenPct == null ? 'no blocks yet' : b.overriddenPct + '% of ' + b.blocks + ' blocks later overridden') + '. Lower is better for both.';
+    + '; ' + (b.overriddenPct == null ? 'no blocks yet' : b.overriddenPct + '% of ' + b.blocks + ' blocks later overridden') + '. Lower is better for both.'
+    + liftText(effect.lift);
+}
+
+// Lesson lift against a control (arXiv 2611.34751): did the mistake come back less often with a lesson on it?
+function liftText(lift) {
+  if (!lift || !lift.arms) return '';
+  if (lift.verdict === 'insufficient-data') return ' Lesson lift: not enough data yet (' + lift.arms.relevant.units + ' tagged thumbs-downs had a lesson on them; ' + lift.minPerArm + ' needed per side).';
+  var sign = function(x) { return (x > 0 ? '+' : '') + x; };
+  var words = { helps: 'lessons cut repeats', hurts: 'repeats went up after lessons', 'no-detectable-effect': 'no clear effect yet' };
+  return ' Lesson lift vs ' + (lift.control === 'placebo' ? 'unrelated lessons' : 'no lesson') + ': ' + sign(lift.liftPts) + ' points (95% CI ' + sign(lift.ci95Pts[0]) + ' to ' + sign(lift.ci95Pts[1]) + '), ' + (words[lift.verdict] || lift.verdict) + '.';
 }
 
 function renderSelfImprovement(si, effect) {

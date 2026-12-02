@@ -74,6 +74,8 @@ test('the dashboard data carries the effect report and the page renders it', () 
   assert.match(html, /id="effectScorecard"/);
   assert.match(html, /renderSelfImprovement\(data\.selfImprovement, data\.effect\)/);
   const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'dashboard.js'), 'utf8');
-  assert.match(src, /buildEffectReport\(\{ feedbackDir, lessonEffect \}\)/);
+  assert.match(src, /buildEffectReport\(\{ feedbackDir, lessonEffect, lessonLift \}\)/);
+  assert.match(src, /withLift: true/);
+  assert.match(html, /function liftText\(lift\)/);
   assert.match(src, /computeHumanCounts\(/);
 });

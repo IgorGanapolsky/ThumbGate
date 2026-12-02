@@ -5934,8 +5934,9 @@ switch (COMMAND) {
     const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     let lessonEffect = null;
-    try { lessonEffect = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({}).lessonEffect; } catch (_) { /* fall back to retrieval counts only */ }
-    const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect });
+    let lessonLift = null;
+    try { ({ lessonEffect, lessonLift } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true })); } catch (_) { /* fall back to retrieval counts only */ }
+    const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect, lessonLift });
     console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : formatEffectReport(report));
     break;
   }
