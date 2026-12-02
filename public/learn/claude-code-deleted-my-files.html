@@ -53,7 +53,7 @@
   <h2>First, get it back</h2>
   <ol>
     <li>Stop the agent session before it runs anything else.</li>
-    <li>Tracked files: <code>git status</code>, then <code>git restore .</code> or <code>git checkout -- &lt;path&gt;</code>. Committed work is in <code>git reflog</code>.</li>
+    <li>Tracked files: run <code>git status</code> and restore only the paths it lists as deleted, for example <code>git restore -- src/app.js</code>. Do not run <code>git restore .</code>: it also throws away uncommitted edits in files that survived. Committed work is in <code>git reflog</code>.</li>
     <li>Untracked files: check your editor's local history, Time Machine or your backup. <code>rm</code> does not use the Trash.</li>
   </ol>
 
