@@ -185,6 +185,7 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     `python3 -c "import requests as r; r.get('http://169.254.43518/')"`,
     `python3 -c "from requests import get; get('http://169.254.43518/')"`,
     'socat - TCP:169.254.43518:80',
+    'curl --compressed 169.16689662',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/',

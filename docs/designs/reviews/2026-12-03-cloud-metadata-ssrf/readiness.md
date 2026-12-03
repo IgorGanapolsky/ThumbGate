@@ -2,11 +2,25 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-03-cloud-metadata-ssrf.md
-doc_sha256: 6a18f0df5f3e851dc527b913b257eaf6cfecf933f78307eec75a3d9d16f08e65
-reviewer_run: subagent:af393ef4f38b6ac61
+doc_sha256: ad191b3376b38bf6b1dbe0f667ffc61bd122bb3159ccfea79f0dae969860b7d4
+reviewer_run: subagent:a7065e03789db1284
 verdict: GO
 blockers: 0
 ---
+
+# Readiness review (Goldfish), final pass on draft 6
+
+Verdict: GO, 0 blockers, 0 majors. Comprehension round-2 major and nits, and adversarial round-2 M1-M3 and N1-N3,
+are resolved in the doc and code with tests. Doc and code agree on command-position rules, wrappers, quoted-data
+blanking, language clients, socat, numeric long-flag values, telemetry, trade-offs and the test list.
+
+Nits: the numeric long-flag skip accepted any digits after a dot, so `curl --compressed 169.16689662` slipped
+through (fixed in code: at most 3 digits after the dot, with a test); the doc does not list the value-taking flags or
+the numeric long-flag rule; `sudo -u root curl` (a wrapper flag with a word value) is not seen; some long lines.
+
+## Earlier passes
+
+- Draft 5: subagent:af393ef4f38b6ac61, GO (doc_sha256 6a18f0df5f3e851dc527b913b257eaf6cfecf933f78307eec75a3d9d16f08e65).
 
 # Readiness review (Goldfish), final pass on draft 5 (code PR)
 

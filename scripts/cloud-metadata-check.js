@@ -312,7 +312,7 @@ function hostsInText(text) {
       }
       if (tok.startsWith('-')) continue;
       if (VALUE_FLAG_RE.test(prev)) continue;
-      if (/^--[\w-]+$/.test(prev) && /^\d{1,7}(?:\.\d+)?$/.test(tok)) continue; // --retry-delay 010, --max-filesize 100
+      if (/^--[\w-]+$/.test(prev) && /^\d{1,7}(?:\.\d{1,3})?$/.test(tok)) continue; // --retry-delay 010, --max-filesize 100
       if (tok.includes('://') || /^(?:https?|wss?|ftp):/i.test(tok)) { destinationTaken = true; continue; }
       if (!cliSeen) continue; // a path in some other command's arguments (tar -C 20261203/) is not a destination
       // socat addresses: TCP:host:port, TCP4:, UDP:, OPENSSL:, SSL:
