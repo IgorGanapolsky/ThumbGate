@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What Perplexity's autonomous attacker teaches coding-agent guardrails - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="An attacker ran CLI coding agents to probe cloud metadata and route around every refusal. Two lessons for agent guardrails: decode where a call is going before judging it, and correlate guard trips across a session.">
+<meta name="keywords" content="autonomous AI attacker, Perplexity security, SSRF cloud metadata, 169.254.169.254, DNS rebinding, coding agent guardrails, Claude Code security, ThumbGate">
+<meta property="og:title" content="What an autonomous AI attacker teaches coding-agent guardrails">
+<meta property="og:description" content="Decode where a call is going before judging it, and notice when one session keeps tripping guards. Both now ship in ThumbGate, warn-only.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/autonomous-ai-attacker-agent-guardrails">
+<link rel="canonical" href="https://thumbgate.ai/learn/autonomous-ai-attacker-agent-guardrails">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "What Perplexity's autonomous attacker teaches coding-agent guardrails",
+  "description": "Applying Perplexity's December 2026 incident write-up to pre-action checks for coding agents: decoded metadata destinations and per-session probe correlation.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-03",
+  "dateModified": "2026-12-03",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/autonomous-ai-attacker-agent-guardrails"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What did the autonomous AI attacker in Perplexity's write-up do?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Per Perplexity's December 2026 post, one operator ran an open-source agent harness whose workers were CLI coding agents with shell, network and browser access. They probed for server-side request forgery against cloud metadata, guessed storage keys and API routes, rotated disposable accounts and proxies, and treated each refusal as a dead end to route around. Perplexity says its controls held and no internal service or customer data was reached."}
+    },
+    {
+      "@type": "Question",
+      "name": "How does ThumbGate apply it?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Two warn-only checks. cloud-metadata-ssrf decodes the destination of a network command or fetch tool (decimal, hex and octal IPs, IPv4-mapped IPv6, percent-encoding, DNS-rebinding names) and warns when it is cloud metadata or link-local. probe-storm warns when one session has tripped guards on many different calls within a few minutes. Both can be made blocking with THUMBGATE_HARD_BLOCK_GATES."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent security</div>
+  <h1>What an autonomous AI attacker teaches coding-agent guardrails</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Perplexity published how it handled an attacker whose workers were CLI coding agents. Two of its lessons carry over to any guardrail that sits in front of a coding agent: <strong>decode where a call is going before you judge it</strong>, and <strong>look at the pattern across a session, not one call at a time</strong>. ThumbGate now does both, as warnings by default: <code>cloud-metadata-ssrf</code> and <code>probe-storm</code>.</div>
+
+  <h2>What happened, per Perplexity</h2>
+  <p>In late October and early November 2026 one operator pointed an open-source agent harness at Perplexity and at least two other companies, looking for cloud and AI-service credentials. Perplexity's write-up says the workers were CLI coding agents running in a Kali Linux container with shell, network and headless-browser access. In one preserved campaign graph the agent created 277 tasks over 19.5 hours, up to 14 at once.</p>
+  <ul>
+    <li><strong>SSRF at cloud metadata.</strong> URL-fetching features were fed addresses like 169.254.169.254, written as decimal or hex numbers, malformed URLs, redirects through tunnels, and DNS-rebinding names.</li>
+    <li><strong>Every refusal was a dead end to route around.</strong> When a rate limit kicked in, the attacker signed up again. Of 37 conclusions marked "dead end", 19 were picked up by new tasks within a median of 31 minutes.</li>
+    <li><strong>What caught it was correlation.</strong> Per-account rate limits alone were not enough. Grouping accounts, IPs and callback hosts was.</li>
+  </ul>
+  <p>Perplexity says its existing controls held: outbound requests are checked against the resolved address at connection time, and no internal service, customer data or platform secret was reached. Two other targets were less lucky.</p>
+
+  <h2>Lesson 1: decode the destination before judging it</h2>
+  <p>A coding agent with a shell can run <code>curl</code>. If a prompt injection steers it, the same tricks work: <code>curl http://2852039166/latest/meta-data/iam/security-credentials/</code> is 169.254.169.254, the address where cloud instances hand out their role credentials. A filter that looks for the text "169.254" never sees it.</p>
+  <p>ThumbGate's new <code>cloud-metadata-ssrf</code> check reads Bash network commands and fetch tools, decodes the host the way a URL parser would, and warns when the call reaches:</p>
+  <ul>
+    <li>cloud metadata endpoints (AWS, GCP, Azure, OCI, Alibaba, ECS and EKS credential endpoints), or any link-local address;</li>
+    <li>an IP written in a disguised form: decimal, hex, octal, IPv4-mapped IPv6, percent-encoded;</li>
+    <li>a DNS-rebinding service, or a wildcard-DNS name that embeds a metadata address;</li>
+    <li>a metadata credential path when the host is hidden in a variable.</li>
+  </ul>
+  <p>The warning names the decoded address, for example <em>"2852039166 decodes to 169.254.169.254"</em>. Localhost, private LAN addresses and plain dev traffic stay quiet.</p>
+
+  <h2>Lesson 2: one call at a time hides a probe</h2>
+  <p>A guardrail that judges each call alone sees nothing odd when an agent rewords a blocked command five ways, or works through several guards in turn. ThumbGate also limits warnings to a handful per session so they don't become noise, which made that pattern even quieter.</p>
+  <p>The new <code>probe-storm</code> check counts, per session, how many <em>different</em> calls tripped a guard in the last 10 minutes. At 8 or more, across at least two different guards, the agent gets an extra warning that the budget never hides: stop and tell the person what you are trying to do. A confused agent fighting the guard gets the same nudge, which is what you want either way.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>Both checks warn by default. They block only if you opt in: <code>THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf,probe-storm</code>. New checks stay warn-only until their false-fire rate is measured.</li>
+    <li>ThumbGate does not resolve DNS at check time and is not a network proxy. A command that builds the URL at runtime can still get past it. For full egress control, run an egress proxy as well.</li>
+    <li>It correlates within one session on your machine. It does not group accounts or IPs across sessions the way Perplexity's monitoring did.</li>
+    <li>This page summarizes Perplexity's post; the numbers above are theirs.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>Both checks are on as warnings. Turn either off with <code>THUMBGATE_METADATA_CHECK=0</code> or <code>THUMBGATE_PROBE_STORM=off</code>.</li>
+    <li>Where the <code>thumbgate gate-check</code> hook runs (the setup <code>npx thumbgate init</code> writes for Claude Code), the warning shows up in the agent's hook output before the call runs. Each warning is also counted in ThumbGate's gate stats.</li>
+  </ol>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://www.perplexity.ai/hub/blog/how-perplexity-defended-against-an-autonomous-ai-attacker" target="_blank" rel="noopener">Perplexity: How Perplexity defended against an autonomous AI attacker (2 Dec 2026)</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/cloud-metadata-check.js" target="_blank" rel="noopener">cloud-metadata-check.js</a> and <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/probe-storm-gate.js" target="_blank" rel="noopener">probe-storm-gate.js</a> (source)</li>
+    <li>Tests: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cloud-metadata-check.test.js" target="_blank" rel="noopener">cloud-metadata-check.test.js</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/probe-storm-gate.test.js" target="_blank" rel="noopener">probe-storm-gate.test.js</a>; design reviews in <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/docs/designs/reviews" target="_blank" rel="noopener">docs/designs/reviews</a>; <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/VERIFICATION_EVIDENCE.md" target="_blank" rel="noopener">VERIFICATION_EVIDENCE.md</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Perplexity.</p>
+
+  <div class="cta-box">
+    <h2>A guard in front of every tool call</h2>
+    <p>Pre-action checks for coding agents, built from your own thumbs-down.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=perplexity_attacker&amp;utm_medium=learn&amp;utm_campaign=agent_security">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/claude-code-force-pushed-to-main">When Claude Code force-pushed to main</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/claude-code-auto-mode-default">Claude Code auto mode and ThumbGate</a>
+    <a href="/learn/claude-code-deleted-my-files">Claude Code deleted my files</a>
+    <a href="/learn/proof-scorecard-method">Proof scorecard method</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Guard your agent's tool calls</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=perplexity_attacker&amp;utm_medium=learn&amp;utm_campaign=agent_security">Setup guide</a>
+</div>
+
+</body>
+</html>

@@ -5291,6 +5291,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/ai-finops-agent-spend-guardrails', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-artifact-desktop-apps', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/mellum-instruct-no-thinking-routing', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/autonomous-ai-attacker-agent-guardrails', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/long-context-streamed-lesson-retrieval', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/siren-agent-sandbox-escape-gates', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/trigger-audit-learned-rules', changefreq: 'weekly', priority: '0.85' },
