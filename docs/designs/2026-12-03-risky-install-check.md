@@ -106,3 +106,17 @@ Opt-in and warn-only keep the cost of these gaps low; registry-side blocking (Sn
 4. Packaging edits listed under Files; run `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`, `tests/teams-send-check.test.js`, `tests/social-post-check.test.js`, `tests/default-gates-clean.test.js`.
 
 Rollout: ships in the next npm release as opt-in. Fire counts appear in gate stats under `byGate['risky-install']` (shown by `npx thumbgate blocks --all` and the dashboard). A default-on or block decision waits for real fire data.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 9aeb9b7cc6a3fc4e7f82396ffb3b701ec91730da944f1ccd8e866fb36ac25417
+author_run: session_01XTbxEZVEGhg7JwN5Gkrq6N
+stamped_at: 2026-12-03T20:58:36Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-03-risky-install-check/comprehension.md
+report_sha256 comprehension: 06c0fc45fe3d5a67f1f3c972cbe4687f134dcc946270a056ed3d2f6206f5336e
+review adversarial: docs/designs/reviews/2026-12-03-risky-install-check/adversarial.md
+report_sha256 adversarial: 96a34c00778f6c826a20a19eeb2ae146b7336b9890e1c8b05d5af473b48b1164
+review readiness: docs/designs/reviews/2026-12-03-risky-install-check/readiness.md
+report_sha256 readiness: bb9e0d7890e5f475e0945fc5a7ac35c9625c82cc2fd2bf46ae62472f5903c3d2
+-->
