@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.78.0
+
+### Minor Changes
+
+- 0c6bfee: New warn-only check `cloud-metadata-ssrf`: a Bash network command or fetch tool that reaches cloud instance metadata (169.254.169.254, ECS/EKS credential endpoints, metadata.google.internal, fd00:ec2::254, Alibaba, Azure WireServer), any link-local address, an IP written in a disguised form (2852039166, 0xa9fea9fe, ::ffff:a9fe:a9fe), or a DNS-rebinding name now gets a warning naming the decoded address. Ideas taken from Perplexity's write-up of an autonomous AI attacker. Block it with `THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf`; turn it off with `THUMBGATE_METADATA_CHECK=0`.
+- d071a4c: New warn-only check `probe-storm`: when one session's tool calls keep getting refused in a short window (an agent probing for a way past the guardrails, the pattern in Perplexity's write-up of an autonomous AI attacker), ThumbGate warns once with the count instead of letting the run grind on silently. See docs/designs/2026-12-03-probe-storm.md for the thresholds and how to turn it off.
+
 ## 1.77.1
 
 ### Patch Changes
