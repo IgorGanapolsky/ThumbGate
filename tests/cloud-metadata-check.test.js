@@ -74,6 +74,19 @@ test('DNS rebinding names and disguised non-metadata addresses fire', () => {
   assert.equal(classifyHost('fe80::1').kind, 'link-local');
 });
 
+test('URL-parser spellings are decoded too (percent-encoding, uncompressed IPv6)', () => {
+  assert.equal(fetchUrl('http://%31%36%39.254.169.254/latest/meta-data/').kind, 'metadata');
+  assert.equal(fetchUrl('http://[fd00:ec2:0:0:0:0:0:254]/latest/meta-data/').kind, 'metadata');
+  assert.equal(bash('curl "http://%31%36%39.254.169.254/latest/meta-data/"').kind, 'metadata');
+});
+
+test('a heredoc written to a file is code, not a request; one fed to an interpreter runs', () => {
+  assert.equal(bash("cat > /tmp/client.js <<'EOF'\nfetch('http://169.254.169.254/latest/meta-data/')\nEOF"), null);
+  assert.equal(bash("tee client.py <<EOF\nrequests.get('http://169.254.169.254/')\nEOF\nls"), null);
+  assert.ok(bash("python3 - <<'EOF'\nimport requests\nrequests.get('http://169.254.169.254/latest/meta-data/iam/')\nEOF"));
+  assert.ok(bash("cat > c.js <<'EOF'\nx\nEOF\ncurl http://169.254.169.254/"), 'a request after the heredoc still counts');
+});
+
 test('fetch tools are checked by their url field', () => {
   assert.equal(fetchUrl('http://2852039166/latest/meta-data/').kind, 'metadata');
   assert.equal(fetchUrl('http://169.254.169.254/', 'mcp__fetch__fetch').kind, 'metadata');

@@ -117,8 +117,15 @@ function decodeMappedIpv6(host) {
   return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
 }
 
+// Canonical IPv6 text (fd00:ec2:0:0:0:0:0:254 -> fd00:ec2::254), via the URL parser; falls back to stripping zeros.
 function normalizeIpv6(host) {
-  return String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0].replace(/(^|:)0+([0-9a-f])/g, '$1$2');
+  const bare = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  try { return new URL(`http://[${bare}]/`).hostname.replace(/^\[|\]$/g, ''); } catch { /* not a valid IPv6 literal */ }
+  return bare.replace(/(^|:)0+([0-9a-f])/g, '$1$2');
+}
+
+function percentDecode(host) {
+  try { return decodeURIComponent(host); } catch { return host; }
 }
 
 function judgeIpv4(address) {
@@ -141,7 +148,8 @@ function hostSuffix(host, suffix) {
 
 /** Classifies one host. Returns { kind, label, address?, encoded? } or null when it is not a concern. */
 function classifyHost(rawHost) {
-  const host = String(rawHost || '').trim().toLowerCase().replace(/\.$/, '');
+  // %31%36%39.254.169.254 is 169.254.169.254 to a URL parser.
+  const host = percentDecode(String(rawHost || '').trim()).toLowerCase().replace(/\.$/, '');
   if (!host) return null;
   if (METADATA_HOSTNAMES.has(host)) return { kind: 'metadata', label: METADATA_HOSTNAMES.get(host), host };
 
@@ -201,6 +209,11 @@ function hostsInText(text) {
     const authority = afterScheme.split(/[/?#]/)[0];
     const host = hostFromAuthority(authority);
     if (host) found.push({ host, url: m[0] });
+    // The host a URL parser would connect to (percent-decoding, numeric IPv4, IPv6 compression) for special schemes.
+    try {
+      const parsed = new URL(m[0]);
+      if (/^(?:https?|wss?|ftp):$/.test(parsed.protocol) && parsed.hostname && parsed.hostname !== host) found.push({ host: parsed.hostname, url: m[0] });
+    } catch { /* not parseable; the raw host above still counts */ }
   }
   // curl 2852039166/latest/..., wget 169.254.169.254, nc 169.254.169.254 80: the first scheme-less destination
   // after a network CLI (flags and their values skipped), or any host/path token.
@@ -236,11 +249,30 @@ function fieldValues(toolInput) {
   return out;
 }
 
+// A heredoc written to a file (cat > client.js <<'EOF' ... EOF, tee file <<EOF) is source code, not a request.
+// A heredoc fed to an interpreter (python3 - <<EOF, bash <<EOF, node <<EOF) runs, so it stays.
+function withoutFileHeredocs(command) {
+  const lines = command.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    out.push(line);
+    const m = /<<-?\s*(['"]?)([A-Za-z_][\w]*)\1/.exec(line);
+    if (!m) continue;
+    const writesFile = (/\bcat\b[^\n]*>\s*\S/.test(line) || /\btee\s+(?:-a\s+)?[^\s<|-]/.test(line)) && !/\|\s*(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/.test(line);
+    if (!writesFile) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
+    i = j; // skip the body; the terminator line is dropped too
+  }
+  return out.join('\n');
+}
+
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
   if (SHELL_TOOL_RE.test(base)) {
-    const command = String((toolInput && (toolInput.command || toolInput.cmd)) || '');
+    const command = withoutFileHeredocs(String((toolInput && (toolInput.command || toolInput.cmd)) || ''));
     return NETWORK_CLI_RE.test(command) ? command : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
