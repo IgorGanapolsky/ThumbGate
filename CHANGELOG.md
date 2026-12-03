@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.75.0
+
+### Minor Changes
+
+- 9cc9d0e: New `thumbgate wiki`: a lesson wiki between raw thumbs and the rules built from them (WikiSkill, arXiv 2608.27454). It merges thumbs and recovered failures (a failed command the agent fixed the same way in 2+ sessions) into one entry per mistake or practice, so a second thumbs-down on the same command or in similar words updates the existing entry (revision, history, repeat count) instead of becoming another rule. Each entry keeps the mistake and the person's correction apart, runs the Goldfish check, links the gates that enforce it, and keeps a person's notes across rebuilds. `thumbgate wiki --skills` compiles the proven entries into a Claude Code skill at `.claude/skills/thumbgate-lessons/SKILL.md` (`--skills=agents` or `all` for `.agents/skills/`), so agents and models that load skills get the lessons even where ThumbGate's hooks don't run. Opt-in: nothing runs until `thumbgate wiki` is run once; after that each captured thumb and each session start keep the wiki and the exported skill current (`THUMBGATE_LESSON_WIKI=off` stops it). Blocking is unchanged.
+
 ## 1.74.1
 
 ### Patch Changes
