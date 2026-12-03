@@ -4,11 +4,11 @@ Status: proposed. Author: Claude (Elephant). Date: 2026-12-03. PR: #5676.
 
 ## Problem
 
-In strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`), a gate with `action: "approve"` (for example `sandbox-privileged-container` and `sandbox-host-persistence` in `config/gates/default.json`) holds the call. `formatOutput` in `scripts/gates-engine.js` prints it as `permissionDecision: "deny"` with "APPROVAL REQUIRED ... Ask the human to confirm". The person sees a log line, and saying "yes" in chat does not release the call: the retry is denied again. tinyNature asked for a one-key approval instead.
+In strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`), a gate with `action: "approve"` (for example `sandbox-privileged-container` and `sandbox-host-persistence` in `config/gates/default.json`) holds the call. `formatOutput` in `scripts/gates-engine.js` prints it as `permissionDecision: "deny"` with "APPROVAL REQUIRED ... Ask the human to confirm". The person sees a log line, and saying "yes" in chat does not release the call: the retry is denied again. tinyNature (one of Igor's WhatsApp product assistants; ask in /mnt/project-files/whatsapp-agents/tinynature-prompt-2026-12-03.md) asked for a one-key approval instead.
 
 Claude Code already supports this: a PreToolUse hook that returns `permissionDecision: "ask"` makes Claude Code show its own permission prompt. ThumbGate already uses it in one place, `evaluateSelfProtectHardFloor`, for a settings edit that only adds a PreToolUse hook. That path shows the prompt only when the input has a Claude Code `transcript_path` (under `.claude/`), is not a plugin-hook duplicate (`thumbgate_plugin_hook !== true`), the run is not autonomous (`isAutonomousRun()`), and `permission_mode` is one of `default`, `acceptEdits`, `auto` (`PROMPTING_PERMISSION_MODES`).
 
-Constraint (Codex review P1 on #5676): the gate loop returns on the first matching approval gate. If that result becomes "ask" and the person approves, any blocking check that would have run after it (a later block gate, an owner extra-gates block, lesson context, financial authorization) is skipped. Approval of one gate must never let a different blocking check through.
+Constraint (Codex review P1 on #5676, https://github.com/IgorGanapolsky/ThumbGate/pull/5676 review comment 4789842443): the gate loop returns on the first matching approval gate. If that result becomes "ask" and the person approves, any blocking check that would have run after it (a later block gate, an owner extra-gates block, lesson context, financial authorization) is skipped. Approval of one gate must never let a different blocking check through.
 
 ## Goals and non-goals
 
@@ -19,10 +19,15 @@ Constraint (Codex review P1 on #5676): the gate loop returns on the first matchi
 ## Proposed design
 
 1. `ownerSeesPrompt(input)`: the self-protect condition above, factored into one helper; the self-protect path calls it too, so both stay identical.
-2. `askOwner(result, input, rerun)`: if `result.decision !== 'approve'`, or `THUMBGATE_APPROVAL_PROMPT=0`, or `!ownerSeesPrompt(input)`, return `formatOutput(result)` exactly as today (deny). Otherwise call `rerun(result.gate)`, which runs the whole hook pipeline again for the same input with that gate id added to `approvedGateIds`. If the re-run's output is a deny, return that deny (the other check wins). Otherwise return `formatOutput({ ...result, decision: 'ask', message: 'APPROVAL REQUIRED: ...' })`.
+2. `askOwner(result, input, rerun)`: `result` is `posturedResult`, the gate result after the strict/warn enforcement posture is applied. If `result.decision !== 'approve'`, or `THUMBGATE_APPROVAL_PROMPT=0`, or `!ownerSeesPrompt(input)`, return `formatOutput(result)` exactly as today (deny). Otherwise call `rerun(result.gate)`, which runs the whole hook pipeline again for the same input with that gate id added to `approvedGateIds`, and parse its JSON output. If `hookSpecificOutput.permissionDecision === 'deny'`, return that output unchanged (the other check wins). Otherwise return `formatOutput({ ...result, decision: 'ask', message })`, where `message` is `APPROVAL REQUIRED: <this gate's message>`, followed on new lines by the re-run's `permissionDecisionReason` (present when the re-run itself is an ask, for example a second approval gate or the self-protect ask) and its `additionalContext` (warnings and lesson context). The person sees one Claude Code prompt whose reason reads `[GATE:<first id>] APPROVAL REQUIRED: <message>` and then every other gate's text, so nothing is approved unseen.
 3. Both gate loops (`evaluateGatesAsyncInner`, `evaluateGatesInner`) skip a gate when `gate.action === 'approve' && options.approvedGateIds` includes its id. Only approval gates can be set aside; a block gate with the same id is never skipped.
 4. `runAsyncCore(rawInput, runOptions)` and `runCore(rawInput, runOptions)` pass `runOptions.approvedGateIds` into the gate evaluation options and call `askOwner` where they return a blocking result. The re-run goes through the full pipeline (hard floor, sequence guard, gates, lesson context, financial authorization), so every later check runs.
-5. A second approval gate in the re-run: the re-run itself returns "ask" (after its own re-run with both ids set aside), which is not a deny, so the outer call returns "ask". One prompt covers the call; each set-aside id grows the list, so recursion ends after at most the number of approval gates.
+5. A second approval gate in the re-run: the re-run itself returns "ask" (after its own re-run with both ids set aside), which is not a deny, so the outer call returns one "ask" whose reason contains both gates' text (step 2). Gate ids are unique within the merged gate list and each level adds one approval-gate id, so recursion ends after at most the number of approval gates that match.
+6. After the prompt: on approve, Claude Code runs the tool call (the hook is not called again for that call). On reject, Claude Code does not run it and tells the agent the person declined. Claude Code shows a hook "ask" as its permission prompt in `default`, `acceptEdits` and `auto` modes; this is the same condition the self-protect ask has used since 2026-11 (tested with `claude -p --permission-mode auto`).
+
+### The hook pipeline the re-run repeats
+
+`runAsyncCore` / `runCore`, in order: (1) unconditional hard floor (catastrophic commands, secrets, self-protection; `isAutonomousRun()` is true for CI and scheduled/agent runs with no person present); (2) sequence guard (reads governance state, writes nothing); (3) the gate loop over the merged gate list (built-in gates, proven lesson checks first, owner extra gates, profiles), whose post-loop steps are the memory guard, workflow sentinel and broker receipt; the owner-override check in the loop lets a gate named by `thumbgate unblock` through as a warning, and the approval skip sits just before it so a set-aside gate logs nothing; (4) security-scan warnings; (5) lesson context (can deny); (6) the blocking return, where `askOwner` sits; (7) financial authorization (finalize); (8) advisories and context for allow/warn. A re-run from step 6 executes 1 to 8 again, so every later check runs.
 
 ## Alternatives considered
 
@@ -32,13 +37,24 @@ Constraint (Codex review P1 on #5676): the gate loop returns on the first matchi
 
 ## Risks and mitigations
 
-- Double audit: the re-run records stats and audit events a second time for gates other than the set-aside one. Accepted (see trade-offs); it only happens on an approval-gate hit in strict mode in Claude Code.
-- Latency: one more pipeline run, only on that same rare path.
-- Agent-controlled input cannot set `approvedGateIds`: it is passed only through `runOptions` from `askOwner`, never read from the hook JSON.
+- State written twice by the re-run: `recordStat` counters and `recordAuditEvent` entries for gates that warn in both runs; a Slack alert for a warn result in the re-run; nothing in the sequence guard (read-only). The set-aside gate itself logs nothing on the re-run. No counter decides a later block, so a duplicate changes reports, not decisions. Accepted (see trade-offs). This path needs strict mode, Claude Code and an approval-gate match.
+- Financial reservation: if the call also carries a single-use financial reservation, the re-run reaches step 7 and consumes it before the person answers; a declined prompt burns it. Accepted (see trade-offs).
+- Latency: one more pipeline run on that same path.
+- Agent-controlled input cannot set `approvedGateIds`: the hook JSON is never read for it; it is spread from `runOptions` after `hookAuditOptions(input)`. `runAsync`/`run` accept `runOptions` only from in-process callers (`gate-check-core.js` passes `{ lexicalLessons }` only), which already run with full trust.
 
 ## Accepted trade-offs
 
-- Double audit on the approval path, instead of adding a dry-run mode to every audit call.
+- Duplicate stats, audit entries and warn alerts on the approval path, instead of threading a dry-run flag through every recorder.
+- A declined prompt burns a financial reservation the call carried. This fails closed: the alternative (preview without consuming) would let an approved call run without ever consuming its single-use reservation, so it could be reused.
+
+## Review resolutions
+
+- Adversarial B1 (second approval gate approved unseen): fixed in step 2; test "two approval gates" asserts both gate ids are in one prompt.
+- Adversarial M1 (financial reservation): documented, accepted fail-closed (trade-offs).
+- Adversarial M2 (stateful side effects): enumerated under Risks.
+- Adversarial M3 (re-run warnings hidden): `additionalContext` carried into the prompt (step 2).
+- Adversarial N1: the sync re-run spreads `...runOptions` too. N2: the sync `run` path is tested in the two-gate test. N3: covered under Risks (in-process callers only). N4, N5: steps 5 and 6.
+- Comprehension Majors 1-5 and nits: pipeline listed above, field and message rule in step 2, prompt text in step 2, approve/reject in step 6, terms defined inline.
 
 ## Files
 
@@ -53,4 +69,4 @@ Constraint (Codex review P1 on #5676): the gate loop returns on the first matchi
 2. Add `askOwner` as in the design.
 3. Add the `approvedGateIds` skip line before the owner-override check in both gate loops.
 4. Give `runCore` a `runOptions = {}` parameter; in both cores, spread `approvedGateIds: runOptions.approvedGateIds` into the options passed to `evaluateGates` / `evaluateGatesAsync`, and replace `return formatOutput(posturedResult)` in the blocking branch with `return askOwner(posturedResult, input, (gate) => run…Core(rawInput, { ...runOptions, approvedGateIds: [...(runOptions.approvedGateIds || []), gate] }))`.
-5. Tests (`tests/approval-prompt.test.js`, real `thumbgate gate-check` child process, strict mode): "ask" for Claude Code in `default` mode; "deny" in `bypassPermissions`, with no transcript, and with `THUMBGATE_APPROVAL_PROMPT=0`; "deny" with `[GATE:later-block]` when an owner extra-gates block (`THUMBGATE_EXTRA_GATES`, appended after the built-in gates) also matches. That last test fails on the version without the re-run.
+5. Tests (`tests/approval-prompt.test.js`, real `thumbgate gate-check` child process, strict mode): "ask" for Claude Code in `default` mode; "deny" in `bypassPermissions`, with no transcript, and with `THUMBGATE_APPROVAL_PROMPT=0`; "deny" with `[GATE:later-block]` when `later-block`, a fixture block gate the test writes to an owner extra-gates file (`THUMBGATE_EXTRA_GATES`, appended after the built-in gates), also matches (this test fails on the version without the re-run); and a command matching two approval gates gives one "ask" naming both, through `gate-check` and through the synchronous `run`.

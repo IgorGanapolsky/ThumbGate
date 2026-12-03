@@ -4375,9 +4375,18 @@ const isClaudeCodeHook = (input) => /[\\/]\.claude[\\/]/.test(String(input.trans
 const ownerSeesPrompt = (input) => isClaudeCodeHook(input) && !isAutonomousRun() && PROMPTING_PERMISSION_MODES.has(input.permission_mode);
 // An approval gate's pending deny becomes Claude Code's own permission prompt, so the person approves with one key
 // instead of reading a log line (tinyNature, 2026-12-03). Only where the prompt is shown; THUMBGATE_APPROVAL_PROMPT=0 keeps the deny.
-function askOwner(result, input) {
-  if (result?.decision !== 'approve' || process.env.THUMBGATE_APPROVAL_PROMPT === '0' || !ownerSeesPrompt(input)) return result;
-  return { ...result, decision: 'ask', message: `APPROVAL REQUIRED: ${result.message}` };
+function askOwner(result, input, rerun) {
+  if (result?.decision !== 'approve' || process.env.THUMBGATE_APPROVAL_PROMPT === '0' || !ownerSeesPrompt(input)) return formatOutput(result);
+  // Approving this gate must not let a later blocking check through: re-run every check with this gate set aside first.
+  const after = (out) => {
+    const rest = JSON.parse(out).hookSpecificOutput || {};
+    if (rest.permissionDecision === 'deny') return out;
+    // A second approval gate's prompt text and any warnings from the re-run go into the same prompt, so one key never approves something unseen.
+    const more = [rest.permissionDecisionReason, rest.additionalContext].filter(Boolean).map((t) => `\n${t}`).join('');
+    return formatOutput({ ...result, decision: 'ask', message: `APPROVAL REQUIRED: ${result.message}${more}` });
+  };
+  const rest = rerun(result.gate);
+  return typeof rest?.then === 'function' ? rest.then(after) : after(rest);
 }
 
 // The commands a settings edit adds under hooks.PreToolUse, or null unless that is the whole change: every existing
@@ -4910,6 +4919,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
       continue;
     }
 
+    if (gate.action === 'approve' && options.approvedGateIds?.includes(gate.id)) continue; // set aside by askOwner's re-run
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
@@ -5264,6 +5274,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
       continue;
     }
 
+    if (gate.action === 'approve' && options.approvedGateIds?.includes(gate.id)) continue; // set aside by askOwner's re-run
     // An owner override (`thumbgate unblock <gate>`) covers only its named gate: log it as a warning and keep
     // checking the gates after it, so overriding one gate never lets a different blocking gate through.
     if ((gate.action === 'block' || gate.action === 'approve') && overriddenByOwner(gate.id)) {
@@ -7031,7 +7042,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = await evaluateGatesAsync(toolName, toolInput, undefined, hookAuditOptions(input));
+  const result = await evaluateGatesAsync(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
@@ -7054,7 +7065,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   }
 
   if (isBlockingDecision(posturedResult)) {
-    return formatOutput(askOwner(posturedResult, input));
+    return askOwner(posturedResult, input, (gate) => runAsyncCore(rawInput, { ...runOptions, approvedGateIds: [...(runOptions.approvedGateIds || []), gate] }));
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);
@@ -7077,7 +7088,7 @@ function run(rawInput) {
   return output;
 }
 
-function runCore(rawInput) {
+function runCore(rawInput, runOptions = {}) {
   const input = canonicalizeHookInput(rawInput);
   const { hardFloor, securityScan, advisories } = evaluateUnconditionalHardFloor(input);
   if (hardFloor) return formatOutput(hardFloor);
@@ -7091,7 +7102,7 @@ function runCore(rawInput) {
     return formatOutput(applyEnforcementPosture(sequenceGuard));
   }
 
-  const result = evaluateGates(toolName, toolInput, undefined, hookAuditOptions(input));
+  const result = evaluateGates(toolName, toolInput, undefined, { ...hookAuditOptions(input), approvedGateIds: runOptions.approvedGateIds });
 
   // Attach security warnings to allow/warn results
   if (securityScan && securityScan.decision === 'warn') {
@@ -7114,7 +7125,7 @@ function runCore(rawInput) {
   }
 
   if (isBlockingDecision(posturedResult)) {
-    return formatOutput(askOwner(posturedResult, input));
+    return askOwner(posturedResult, input, (gate) => runCore(rawInput, { ...runOptions, approvedGateIds: [...(runOptions.approvedGateIds || []), gate] }));
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);

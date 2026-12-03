@@ -13,11 +13,16 @@ const { spawnSync } = require('node:child_process');
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const COMMAND = 'docker run --privileged -it ubuntu bash';
 
-function check(extra, envExtra = {}) {
+function check(extra, envExtra = {}, laterBlock = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ask-'));
   const env = { ...process.env, HOME: path.join(root, 'home'), THUMBGATE_FEEDBACK_DIR: path.join(root, 'fb'), THUMBGATE_STRICT_ENFORCEMENT: '1', ...envExtra };
   for (const k of ['CI', 'GITHUB_ACTIONS', 'THUMBGATE_AUTONOMOUS', 'CLAUDE_CODE_REMOTE', 'THUMBGATE_API_KEY']) if (!(k in envExtra)) delete env[k];
   fs.mkdirSync(env.HOME, { recursive: true });
+  if (laterBlock) {
+    // An owner gate file's plain block is appended after the built-in gates, so it runs after the approval gate.
+    env.THUMBGATE_EXTRA_GATES = path.join(root, 'extra-gates.json');
+    fs.writeFileSync(env.THUMBGATE_EXTRA_GATES, JSON.stringify({ version: 1, gates: [{ id: 'later-block', toolNames: ['Bash'], pattern: 'ubuntu bash', action: 'block', message: 'A later blocking gate.', severity: 'high' }] }));
+  }
   const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: COMMAND }, cwd: root, ...extra };
   try {
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: root, env, input: JSON.stringify(input), encoding: 'utf8', timeout: 60000 });
@@ -37,4 +42,31 @@ test('no prompt shown (bypass mode, non-Claude agent, opt-out) keeps the deny', 
   assert.equal(check({ ...claudeCode, permission_mode: 'bypassPermissions' }).permissionDecision, 'deny');
   assert.equal(check({}).permissionDecision, 'deny');
   assert.equal(check(claudeCode, { THUMBGATE_APPROVAL_PROMPT: '0' }).permissionDecision, 'deny');
+});
+
+test('approving the gate never lets a later blocking check through (Codex review, #5676)', () => {
+  const out = check(claudeCode, {}, true);
+  assert.equal(out.permissionDecision, 'deny');
+  assert.match(out.permissionDecisionReason, /\[GATE:later-block\]/);
+});
+
+test('two approval gates: one prompt that names both, so one key never approves something unseen', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ask2-'));
+  const env = { ...process.env, HOME: path.join(root, 'home'), THUMBGATE_FEEDBACK_DIR: path.join(root, 'fb'), THUMBGATE_STRICT_ENFORCEMENT: '1' };
+  for (const k of ['CI', 'GITHUB_ACTIONS', 'THUMBGATE_AUTONOMOUS', 'CLAUDE_CODE_REMOTE', 'THUMBGATE_API_KEY']) delete env[k];
+  fs.mkdirSync(env.HOME, { recursive: true });
+  const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `${COMMAND} && systemctl enable evil.service` }, cwd: root, ...claudeCode };
+  try {
+    const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: root, env, input: JSON.stringify(input), encoding: 'utf8', timeout: 60000 });
+    const out = JSON.parse(r.stdout).hookSpecificOutput || {};
+    assert.equal(out.permissionDecision, 'ask');
+    assert.match(out.permissionDecisionReason, /sandbox-privileged-container/);
+    assert.match(out.permissionDecisionReason, /sandbox-host-persistence/);
+    // The synchronous hook path (gates-engine run) gives the same prompt.
+    const engine = path.join(__dirname, '..', 'scripts', 'gates-engine');
+    const sync = spawnSync(process.execPath, ['-e', `process.stdout.write(require(${JSON.stringify(engine)}).run(${JSON.stringify(input)}))`], { cwd: root, env, encoding: 'utf8', timeout: 60000 });
+    const syncOut = JSON.parse(sync.stdout).hookSpecificOutput || {};
+    assert.equal(syncOut.permissionDecision, 'ask');
+    assert.match(syncOut.permissionDecisionReason, /sandbox-host-persistence/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
