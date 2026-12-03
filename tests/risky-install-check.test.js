@@ -107,6 +107,7 @@ test('the real gate-check hook warns when opted in and never blocks', () => {
   const run = (command, extra) => {
     const input = JSON.stringify({ session_id: 'risky', cwd: proj, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
     const res = cp.spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], { cwd: proj, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: 60000 });
+    assert.equal(res.status, 0, `gate-check failed: ${res.stderr}`);
     return String(res.stdout).split('\n').filter((l) => l.startsWith('{')).pop() || '{}';
   };
   const on = run('pip install --extra-index-url https://pypi.example.org/simple internal-lib', ON);
