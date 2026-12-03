@@ -1,6 +1,6 @@
 # Probe-storm check: correlate guard trips across one session
 
-Status: draft 3. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gate-check-core.js`, new `scripts/probe-storm-gate.js`).
+Status: draft 4. Author: Claude, 2026-12-03. Reviewed by fresh-context reviewers. Area: gate logic (`scripts/gate-check-core.js`, new `scripts/probe-storm-gate.js`).
 
 ## Problem
 
@@ -27,9 +27,10 @@ person wants to hear about either way.
 ## Goals and non-goals
 
 Goals:
-- Count gate fires (warn, ask or deny) per session over a sliding window, keyed by a hash of each distinct call.
+- Count gate fires (warn, ask or deny; an ask is a call the host holds for the person's yes) per session over a sliding window, keyed by a hash of each distinct call.
   Hygiene and noise gates that fire on ordinary work never count: `token-shunt` (large untargeted reads),
-  `third-author-license`, `deny-network-egress` (every curl), `teams-graph-send`, `social-post-content`.
+  `third-author-license` and `license` (gate-check-core's own license note, `ThumbGate warning (license, ...)`),
+  `deny-network-egress` (every curl), `teams-graph-send`, `social-post-content`.
 - When a session crosses the threshold, add one `[GATE:probe-storm]` warning that names the count and the gates.
   The warning is shown even after the warn budget is used up, at most once per cooldown.
 - Warn-only by default. (Project rule "law 12": a new gate ships warn-only or opt-in, and becomes default only after
@@ -38,9 +39,10 @@ Goals:
   module's own `blocksByOptIn(env)`. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`, which some hosts set for every
   gate) does not turn it on, because there is no false-fire evidence yet.
   A storm is **active** while the in-window counts are at or above the thresholds. While a storm is active, a blocking
-  install denies every call that itself trips a gate. Calls that trip no gate still run. The cooldown limits only the
+  install denies every call that itself trips a gate, an ask included (it becomes a deny). Calls that trip no gate still run. The cooldown limits only the
   warning line, never blocking.
-- Record each storm in the audit trail (`~/.thumbgate/.../audit-trail.jsonl`, `gateId: probe-storm`) and in
+- Record each storm in the audit trail (`audit-trail.jsonl` in the ThumbGate feedback directory, `THUMBGATE_FEEDBACK_DIR`, written by
+  `scripts/audit-trail.js`; `gateId: probe-storm`) and in
   gate-stats (`gate-stats.json` `byGate[id].warnOnly`, incremented by `recordWarnOnlyFire`), so its false-fire rate
   can be measured.
 - Fail open. A broken state file, a parse error, or a missing or throwing module never changes the verdict. In
@@ -96,10 +98,12 @@ New module `scripts/probe-storm-gate.js`, which `scripts/gate-check-core.js` cal
      you are trying to do. (Perplexity, Dec 2026)` The `systemReminder` and `thumbgateSystemReminder` mirror fields
      are updated when they held the same text, as `context-budget.js` does. If the output is already a deny, the line
      is appended to the deny reason instead.
-     It calls `gatesEngine.recordWarnOnlyFire('probe-storm')` and audits `decision: 'warn'`.
+     It audits `decision: 'warn'`. It calls `gatesEngine.recordWarnOnlyFire('probe-storm')` only when the output was
+     not already a deny (a call that was refused anyway is not a demoted fire).
    - Storm active, blocking mode (`blocksByOptIn(env)`), output not already a deny: the call is denied, whatever
-     `alert` says, with reason `[GATE:probe-storm] <same text> (blocking: THUMBGATE_HARD_BLOCK_GATES ...; calls that trip
-     no guard still run.)`. The module audits `decision: 'deny'` and does not call
+     `alert` says, with reason `[GATE:probe-storm] <same text> (blocking because THUMBGATE_HARD_BLOCK_GATES names probe-storm;
+     calls that trip no guard still run.)`. The reason does not mention strict mode, because strict mode does not
+     turn this on. The module audits `decision: 'deny'` and does not call
      `recordWarnOnlyFire`. An output that is already a deny keeps its own reason, with the warning line appended when
      `alert` is true.
    - Audit: `recordAuditEvent({ toolName, toolInput, decision, gateId: 'probe-storm', severity: 'high',
@@ -107,14 +111,15 @@ New module `scripts/probe-storm-gate.js`, which `scripts/gate-check-core.js` cal
 
 Configuration: `THUMBGATE_PROBE_STORM=off` (or `0`, `false`, `none`) turns it off. `THUMBGATE_PROBE_STORM=<n>` sets
 the threshold. Values below 3 are raised to 3, and non-numbers fall back to the default of 8.
-`THUMBGATE_PROBE_STORM_WINDOW_MIN` sets the window. Values above 60 are capped at 60, and values below 1 or non-numbers
-fall back to 10. The 15-minute cooldown, the 2-gate minimum, the 200-entry cap and the 2-day idle drop are constants.
+`THUMBGATE_PROBE_STORM_WINDOW_MIN` sets the window. Fractions are rounded down to whole minutes, values above 60 are
+capped at 60, and values below 1 or non-numbers fall back to 10. The 15-minute cooldown, the 2-gate minimum, the 200-entry cap and the 2-day idle drop are constants.
 
 The `[GATE:probe-storm] WARNING:` line uses the warn-budget line format, so warn-budget's `countWarnLines` (used by the
 warning statistics) counts it like any other warning. It is added after the budgets, so it is not swallowed. Upper
 bound on lines: one per 15 minutes per session, plus one each time the distinct-call count doubles inside that time
-(8, 16, 32, 64, 128). That is at most 5 lines in a burst, and the last needs 128 distinct tripping calls in one
-window.
+(8, 16, 32, 64, 128 at the default threshold). That is at most 5 lines in a burst at the default, and the last
+needs 128 distinct tripping calls in one window. The 200-entry cap bounds it for any threshold: at the minimum of 3
+the steps are 3, 6, 12, 24, 48, 96, 192, so at most 7 lines.
 
 Coverage limits. `observe` sees what `evaluateGateCheck` returns: the `thumbgate gate-check` hook that Claude Code,
 Cursor and the other hook hosts run. It does not see:
@@ -170,7 +175,9 @@ These are follow-ups. Covering them is not claimed.
 1. Write `scripts/probe-storm-gate.js` as described above, using only Node builtins plus `./warn-budget` (`warnGateOf`)
    and `./audit-trail` (`recordAuditEvent`, loaded lazily inside a try).
 2. In `scripts/gate-check-core.js` `evaluateGateCheck`, after `const output = withWarnings(await gatesEngine.runAsync(...))`:
-   `try { storm = require('./probe-storm-gate').observe(output, { sessionId, toolName, toolInput, env }) } catch { storm = null }`.
+   `try { storm = require('./probe-storm-gate').observe(output, { sessionId: input.session_id || input.sessionId, toolName, toolInput, env }) } catch { storm = null }`.
+   (Read the session id from `input` here: the function's own `const sessionId` is declared further down, and using
+   it this early would throw inside the try and silently disable the check.)
    At the return: `if (!storm) return budgeted; try { return require('./probe-storm-gate').apply(budgeted, storm,
    { env, gatesEngine, toolName, toolInput }) } catch { return budgeted }`.
 3. Tests (`tests/probe-storm-gate.test.js`, `HOME` set to a temp dir):
