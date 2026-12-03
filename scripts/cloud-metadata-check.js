@@ -375,14 +375,15 @@ function withoutFileHeredocs(command) {
   const runsLater = new Array(lines.length + 1).fill(false);
   for (let k = lines.length - 1; k >= 0; k -= 1) runsLater[k] = runsLater[k + 1] || RUNS_LATER_RE.test(lines[k]);
   const out = [];
-  let removed = 0;
+  let handled = 0;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     out.push(line);
     const m = HEREDOC_RE.exec(line);
     if (!m || RUNS_STDIN_RE.test(line)) continue;
     const target = heredocTarget(line);
-    if (!target || removed >= MAX_FILE_HEREDOCS) continue; // past the limit, bodies are read (fails toward warning)
+    if (!target || handled >= MAX_FILE_HEREDOCS) continue; // past the limit, bodies are read (fails toward warning)
+    handled += 1;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
     const after = lines.slice(j + 1).join('\n');
@@ -390,7 +391,6 @@ function withoutFileHeredocs(command) {
     // Written, then run or sourced in the same command (by name, a glob, `source`, `. f` or a `>(...)` process
     // substitution): keep the body.
     if ((base && after.includes(base)) || runsLater[j + 1] || />\(/.test(line)) continue;
-    removed += 1;
     i = j; // skip the body; the terminator line is dropped too
   }
   return out.join('\n');
@@ -403,7 +403,9 @@ function withoutFileHeredocs(command) {
 // written \curl, "curl" or 'curl'. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
 // Each branch consumes its own trailing blanks, so no two quantifiers compete for the same spaces.
 const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t])|[ \t]-exec(?:dir)?(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
-const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}(?:[ \t]+[^-\d\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const WRAPPERS = 'sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel';
+// A flag value never starts with -, a digit, a wrapper name or NAME=, so every token has exactly one reading.
+const CMD_PREFIX = String.raw`(?:(?:${WRAPPERS})(?:[ \t]+(?:-\S{0,40}(?:[ \t]+(?!(?:${WRAPPERS})(?=[ \t]|$)|[A-Za-z_]\w{0,40}=)[^-\d\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
 const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
 const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
@@ -461,6 +463,8 @@ function commandReachesNetwork(command) {
   return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
 
+const headAndTail = (t) => (t.length > MAX_SCAN_CHARS ? `${t.slice(0, MAX_SCAN_CHARS)}\n${t.slice(-MAX_SCAN_CHARS)}` : t);
+
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
@@ -468,14 +472,13 @@ function networkText(toolName, toolInput = {}) {
     const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
     const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
     // Past the cap, the head and the tail are both read, so padding cannot push a curl out of view.
-    const capped = flat.length > MAX_SCAN_CHARS ? `${flat.slice(0, MAX_SCAN_CHARS)}\n${flat.slice(-MAX_SCAN_CHARS)}` : flat;
-    const command = withoutFileHeredocs(capped);
+    const command = withoutFileHeredocs(headAndTail(flat));
     return commandReachesNetwork(command) ? command : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
     const fields = fieldValues(toolInput);
-    if (fields.length) return fields.map((v) => (/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `http://${v}`)).join('\n').slice(0, MAX_SCAN_CHARS);
-    try { return JSON.stringify(toolInput || {}).slice(0, MAX_SCAN_CHARS); } catch { return null; }
+    if (fields.length) return headAndTail(fields.map((v) => (/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `http://${v}`)).join('\n'));
+    try { return headAndTail(JSON.stringify(toolInput || {})); } catch { return null; }
   }
   return null;
 }
@@ -519,7 +522,9 @@ function isPublicName(host) {
  */
 function hiddenHostMetadataShape(text, hosts) {
   let stripped = text;
-  for (const h of hosts) if (h.inUrl && isPublicName(h.host)) stripped = stripped.split(h.url).join(' ');
+  const publicUrls = [...new Set(hosts.filter((h) => h.inUrl && isPublicName(h.host)).map((h) => h.url))];
+  // Past 50 distinct public URLs, nothing is stripped (keeps this linear; fails toward warning).
+  if (publicUrls.length <= 50) for (const url of publicUrls) stripped = stripped.split(url).join(' ');
   if (METADATA_PATH_RE.test(stripped)) return true;
   return METADATA_HEADER_RE.test(text) && !hosts.some((h) => h.inUrl && isPublicName(h.host));
 }

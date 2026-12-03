@@ -194,6 +194,8 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'echo "do curl http://0xa9fea9fe"', "echo 'x; curl http://0xa9fea9fe'",
   ]) assert.equal(bash(command), null, command);
   for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000), 'curl "' + '\\"'.repeat(10000), 'sudo' + ' -a 5'.repeat(40) + ' x',
+    'sudo -u sudo '.repeat(1500) + 'x', 'env -i env -i '.repeat(1500) + 'x', 'curl x\n' + 'cat >u <<EOF\nEOF\nu\n'.repeat(1500),
+    'curl ' + Array.from({ length: 2800 }, (_, i) => `https://a${i}.co/`).join(' '),
     'curl x\n' + 'cat >u <<EOF\nEOF\n'.repeat(500) + '\n'.repeat(30000)]) {
     const start = Date.now();
     evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});

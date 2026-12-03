@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 11 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 12 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -84,7 +84,7 @@ Environment variables of the hook process:
 
 ### Which calls are judged (`networkText`)
 
-Input is capped at 20,000 characters (past the cap, the first and last 20,000 are both read, so padding cannot push a
+Input is capped at 20,000 characters (past the cap, the first and last 20,000 are both read, for shell and fetch tools alike, so padding cannot push a
 curl out of view), and every scan below is a single linear pass, so a hostile command cannot
 stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
 with spaces first.
@@ -98,8 +98,8 @@ with spaces first.
     `"curl"` or `'curl'`. Quoted text that contains a blank is data (a commit message, an echo, a grep pattern) and is
     blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. Quotes are found by
     one left-to-right pass that knows `'...'`, `"..."`, `$'...'`, backslash escapes and `#` comments across newlines;
-    an unclosed quote is read as code. Wrapper flags may take one value that does not start with a digit (`sudo -u root`, `xargs -I {}`,
-    `timeout -s KILL 5`), so each token has one reading and the match stays linear. The CLIs are curl,
+    an unclosed quote is read as code. Wrapper flags may take one value that does not start with `-`, a digit, a wrapper name or `NAME=`
+    (`sudo -u root`, `xargs -I {}`, `timeout -s KILL 5`), so each token has one reading and the match stays linear. The CLIs are curl,
     wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
     Invoke-WebRequest/Invoke-RestMethod/iwr/irm. A CLI name that only appears as text (`grep "curl
     ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
@@ -111,7 +111,7 @@ with spaces first.
     `from requests... import`). The dotted names count only with their dot (`http.client.`, not the bare words).
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), or later text holds a glob, `source`, `. f` or a
-  `>(...)` process substitution, because then the body may run. After 50 such bodies, the rest are read (this keeps
+  `>(...)` process substitution, because then the body may run. After 50 heredocs written to files, the rest are read (this keeps
   the pass linear and fails toward warning). A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - Once a command passes the network test, the whole command is read for destinations, including heredoc bodies,
@@ -169,7 +169,8 @@ number that is a whole address with a non-zero first byte, so ports (8080) and s
 - localhost, 127.0.0.1, and RFC1918 addresses written as plain dotted quads;
 - `nip.io`/`sslip.io` names that embed a LAN address (10.0.0.5.nip.io);
 - docs URLs: a metadata path on a public hostname (`https://docs.aws.amazon.com/.../latest/meta-data/`), because a
-  public host is not a hidden one;
+  public host is not a hidden one (with more than 50 distinct public URLs in one call, none are set aside, so the
+  path can warn);
 - version numbers (1.2.3) and ports (`nc -l 8080`), which decode as short IPv4 but are not hex, octal or 2^24+;
 - `echo`, `grep`, `git commit -m` and other text that only mentions a network command or an address;
 - a metadata header sent to a public host (`curl -H "Metadata: true" https://example.com/`).
