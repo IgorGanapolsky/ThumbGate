@@ -5292,6 +5292,11 @@ switch (COMMAND) {
     process.exitCode = code;
     break;
   }
+  case 'linear': {
+    // Linear "Work on issue" > Custom script: open an issue in the agent with matching lessons (scripts/linear-coding-tool.js).
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'linear-coding-tool')).cli(process.argv.slice(3));
+    break;
+  }
   case 'sessions':
   case 'session-search': {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'session-search')).run({ argv: process.argv.slice(3), cwd: CWD }));
