@@ -381,19 +381,22 @@ function withoutFileHeredocs(command) {
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
     const after = lines.slice(j + 1).join('\n');
     const base = trimToken(target).split('/').pop();
-    if (base && after.includes(base)) continue; // written, then run or sourced in the same command: keep the body
+    // Written, then run or sourced in the same command (by name, a glob, `source`, `. f` or a `>(...)` process
+    // substitution): keep the body.
+    if ((base && after.includes(base)) || /[*?]|>\(|\bsource\b|(?:^|[;&|\n]\s*)\.[ \t]/.test(after) || />\(/.test(line)) continue;
     i = j; // skip the body; the terminator line is dropped too
   }
   return out.join('\n');
 }
 
 // A network CLI counts only in command position: the start of a line; after ; & | ( { ! ` $( or a do/then/else
-// keyword; or at the start of a nested `sh -c "..."`. Wrappers (sudo, env, timeout, nohup, time, nice, command,
-// exec, stdbuf, xargs) with their flags and numbers, and VAR=value prefixes, may come first. The CLI name may be
+// keyword; after find -exec; or at the start of a nested `sh -c "..."`. Wrappers (sudo, doas, env, timeout, nohup,
+// time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel) with their flags, flag values and
+// numbers, and VAR=value prefixes, may come first. The CLI name may be
 // written \curl, "curl" or 'curl'. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
 // Each branch consumes its own trailing blanks, so no two quantifiers compete for the same spaces.
 const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t])|[ \t]-exec(?:dir)?(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
-const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}(?:[ \t]+[^-\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
 const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
 const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
@@ -404,16 +407,39 @@ const INTERPRETER_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,20
 const LANG_CLIENT_RE = /\b(?:requests|httpx|urllib\d?(?:\.request)?|http\.client|socket|aiohttp|axios|got)\s*\.|\b(?:fetch|urlopen|file_get_contents|create_connection)\s*\(|Net::HTTP|URI\.open|\bopen-uri\b|node:https?|require\(\s*['"](?:node:)?https?['"]\s*\)|\bimport\s+(?:requests|httpx|urllib\d?|aiohttp)\b|\bfrom\s+(?:requests|httpx|urllib\d?|aiohttp)[\w.]*\s+import\b/i;
 
 // Quoted text with a blank in it is data (a commit message, an echo, a grep pattern), so it is blanked before the
-// command-position test. A quoted string that follows `sh -c` / `bash -lc` is a script and is kept.
-const QUOTED_RE = /"(?:[^"\\\n]|\\.){0,20000}"|'[^'\n]{0,20000}'/g;
+// command-position test. A quoted string after `sh -c` / `bash -lc`, or a double-quoted one holding $( or a backtick, runs and is kept.
 const NESTED_SHELL_BEFORE_RE = /\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+$/i;
+// One left-to-right pass that tracks '...', "..." and $'...' (with backslash escapes) across newlines. Returns the
+// closed quoted spans as [start, end) pairs. An unclosed quote is not a span, so its text is still read.
+function quotedSpans(command) {
+  const spans = [];
+  let i = 0;
+  while (i < command.length) {
+    const c = command[i];
+    if (c === '\\') { i += 2; continue; }
+    if (c !== '"' && c !== "'") { i += 1; continue; }
+    const ansi = c === "'" && command[i - 1] === '$';
+    const start = ansi ? i - 1 : i;
+    let j = i + 1;
+    while (j < command.length && command[j] !== c) j += (command[j] === '\\' && c === '"') || (ansi && command[j] === '\\') ? 2 : 1;
+    if (j >= command.length) break;
+    spans.push([start, j + 1]);
+    i = j + 1;
+  }
+  return spans;
+}
 function blankQuotedData(command) {
-  return command.replace(QUOTED_RE, (m, offset) => {
-    if (!/[ \t]/.test(m)) return m;
-    if (m[0] === '"' && /\$\(|`/.test(m)) return m;
-    if (NESTED_SHELL_BEFORE_RE.test(command.slice(Math.max(0, offset - 64), offset))) return m;
-    return ' '.repeat(m.length);
-  });
+  let out = '';
+  let last = 0;
+  for (const [a, b] of quotedSpans(command)) {
+    const m = command.slice(a, b);
+    if (!/[ \t\n]/.test(m)) continue;
+    if (m[0] === '"' && /\$\(|`/.test(m)) continue;
+    if (NESTED_SHELL_BEFORE_RE.test(command.slice(Math.max(0, a - 64), a))) continue;
+    out += command.slice(last, a) + m.replace(/[^\n]/g, ' ');
+    last = b;
+  }
+  return out + command.slice(last);
 }
 
 function commandReachesNetwork(command) {
@@ -428,7 +454,9 @@ function networkText(toolName, toolInput = {}) {
   if (SHELL_TOOL_RE.test(base)) {
     const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
     const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
-    const command = withoutFileHeredocs(flat.slice(0, MAX_SCAN_CHARS));
+    // Past the cap, the head and the tail are both read, so padding cannot push a curl out of view.
+    const capped = flat.length > MAX_SCAN_CHARS ? `${flat.slice(0, MAX_SCAN_CHARS)}\n${flat.slice(-MAX_SCAN_CHARS)}` : flat;
+    const command = withoutFileHeredocs(capped);
     return commandReachesNetwork(command) ? command : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {

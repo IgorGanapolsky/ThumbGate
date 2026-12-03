@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 9 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 10 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -84,7 +84,8 @@ Environment variables of the hook process:
 
 ### Which calls are judged (`networkText`)
 
-Input is capped at 20,000 characters, and every scan below is a single linear pass, so a hostile command cannot
+Input is capped at 20,000 characters (past the cap, the first and last 20,000 are both read, so padding cannot push a
+curl out of view), and every scan below is a single linear pass, so a hostile command cannot
 stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
 with spaces first.
 
@@ -95,7 +96,9 @@ with spaces first.
     (sudo, doas, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel, with
     their flags and numbers), as may `VAR=value` prefixes and `find -exec`. The CLI name may be written `\curl`,
     `"curl"` or `'curl'`. Quoted text that contains a blank is data (a commit message, an echo, a grep pattern) and is
-    blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. The CLIs are curl,
+    blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. Quotes are found by
+    one left-to-right pass that knows `'...'`, `"..."`, `$'...'` and backslash escapes across newlines; an unclosed
+    quote is read as code. Wrapper flags may take one value (`sudo -u root`, `xargs -I {}`, `timeout -s KILL 5`). The CLIs are curl,
     wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
     Invoke-WebRequest/Invoke-RestMethod/iwr/irm. A CLI name that only appears as text (`grep "curl
     ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
@@ -106,7 +109,8 @@ with spaces first.
     `node:http(s)`, `require('http')`/`require('https')`, `import requests|httpx|urllib|aiohttp` and
     `from requests... import`). The dotted names count only with their dot (`http.client.`, not the bare words).
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
-  later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
+  later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), or later text holds a glob, `source`, `. f` or a
+  `>(...)` process substitution, because then the body may run. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - Once a command passes the network test, the whole command is read for destinations, including heredoc bodies,
   other parts of a `;` or `&&` chain and variable assignments. Splitting it into parts was tried in review and
@@ -216,6 +220,8 @@ in the sample above. When this check is the only warning, the agent sees its mes
   call is denied. The unblock command above lifts it for a while.
 - Commands that build the URL at runtime (`curl "$(printf ...)"`, base64, variables set in an earlier call) are not
   decoded. This is a signal, not a sandbox.
+- This is pattern matching over command text. Someone set on hiding the address can still find a spelling it misses;
+  the gaps listed here are the known ones, and the connection-time fixes below are the real backstop.
 - A command that runs a real network client and also mentions a metadata address as text
   (`curl https://example.com/; grep "http://169.254.43518/" f`) warns. A false warning costs less than a missed one.
 - Commands run from inside another program's string (`awk 'BEGIN{system("curl ...")}'`, a script file written in
@@ -275,7 +281,7 @@ in the sample above. When this check is the only warning, the agent sees its mes
    - the off switch;
    - the hand-off: a literal address returns null, and a short form fires; opted into blocking, a literal address is
      denied by this gate;
-   - Codex review findings: attached `-x`/`--proxy=` values, a grep pattern after a curl stays quiet,
+   - Codex review findings: attached `-x`/`--proxy=` values,
      `echo URL | xargs curl` and `export HTTP_PROXY=...; curl` fire;
    - the engine warns by default and denies with `THUMBGATE_HARD_BLOCK_GATES`.
 4. Package and boundary bumps, plus the changeset.

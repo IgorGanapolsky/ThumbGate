@@ -209,6 +209,13 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'find . -maxdepth 0 -exec curl http://169.254.43518/ \\;',
     'busybox wget -qO- http://169.254.43518/',
     'doas curl http://169.254.43518/',
+    'echo "a\nb"; curl http://169.254.43518/latest/meta-data/iam/x #"',
+    "echo $'a\\' b'; curl http://169.254.43518/ #'",
+    'sudo -u root curl http://169.254.43518/', 'xargs -I {} curl {} <<< http://169.254.43518/',
+    'timeout -s KILL 5 curl http://169.254.43518/', 'strace -o log curl http://169.254.43518/',
+    'watch -n 5 curl http://169.254.43518/', 'parallel curl ::: http://169.254.43518/',
+    '#' + 'x'.repeat(25000) + '\ncurl http://169.254.43518/latest/meta-data/iam/x',
+    'cat > x.sh <<EOF\ncurl http://169.254.43518/\nEOF\nsh *.sh',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/',
@@ -216,7 +223,7 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'echo "do curl http://0xa9fea9fe"',
     "echo 'x; curl http://0xa9fea9fe'",
   ]) assert.equal(bash(command), null, command);
-  for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000)]) {
+  for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000), 'curl "' + '\\"'.repeat(10000)]) {
     const start = Date.now();
     evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
