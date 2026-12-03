@@ -285,7 +285,7 @@ function proxyHost(value) {
  */
 function hostsInText(text) {
   const found = [];
-  const s = String(text || '').slice(0, MAX_SCAN_CHARS);
+  const s = String(text || '').slice(0, 2 * MAX_SCAN_CHARS + 1); // networkText's head + tail
   for (const variant of shellVariants(s)) {
     urlHosts(variant, found);
     // Bash's own sockets: exec 3<>/dev/tcp/169.254.169.254/80.
@@ -367,23 +367,30 @@ function heredocTarget(line) {
 
 // A heredoc written to a file (cat > client.js <<'EOF' ... EOF, tee file <<EOF) is source code, not a request,
 // unless the same command then runs that file. A heredoc fed to an interpreter (python3 - <<EOF) runs, so it stays.
+const RUNS_LATER_RE = /[*?]|>\(|\bsource\b|(?:^|[;&|])[ \t]*\.[ \t]/;
+const MAX_FILE_HEREDOCS = 50;
 function withoutFileHeredocs(command) {
   const lines = command.split('\n');
+  // runsLater[i]: a line at or after i holds a glob, source, `. f` or >(...), so a written file may run. One pass.
+  const runsLater = new Array(lines.length + 1).fill(false);
+  for (let k = lines.length - 1; k >= 0; k -= 1) runsLater[k] = runsLater[k + 1] || RUNS_LATER_RE.test(lines[k]);
   const out = [];
+  let removed = 0;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     out.push(line);
     const m = HEREDOC_RE.exec(line);
     if (!m || RUNS_STDIN_RE.test(line)) continue;
     const target = heredocTarget(line);
-    if (!target) continue;
+    if (!target || removed >= MAX_FILE_HEREDOCS) continue; // past the limit, bodies are read (fails toward warning)
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
     const after = lines.slice(j + 1).join('\n');
     const base = trimToken(target).split('/').pop();
     // Written, then run or sourced in the same command (by name, a glob, `source`, `. f` or a `>(...)` process
     // substitution): keep the body.
-    if ((base && after.includes(base)) || /[*?]|>\(|\bsource\b|(?:^|[;&|\n]\s*)\.[ \t]/.test(after) || />\(/.test(line)) continue;
+    if ((base && after.includes(base)) || runsLater[j + 1] || />\(/.test(line)) continue;
+    removed += 1;
     i = j; // skip the body; the terminator line is dropped too
   }
   return out.join('\n');
@@ -396,7 +403,7 @@ function withoutFileHeredocs(command) {
 // written \curl, "curl" or 'curl'. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
 // Each branch consumes its own trailing blanks, so no two quantifiers compete for the same spaces.
 const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t])|[ \t]-exec(?:dir)?(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
-const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}(?:[ \t]+[^-\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}(?:[ \t]+[^-\d\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
 const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
 const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
@@ -417,6 +424,12 @@ function quotedSpans(command) {
   while (i < command.length) {
     const c = command[i];
     if (c === '\\') { i += 2; continue; }
+    if (c === '#' && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) { // a comment: skip to the end of the line
+      const nl = command.indexOf('\n', i);
+      if (nl < 0) break;
+      i = nl;
+      continue;
+    }
     if (c !== '"' && c !== "'") { i += 1; continue; }
     const ansi = c === "'" && command[i - 1] === '$';
     const start = ansi ? i - 1 : i;

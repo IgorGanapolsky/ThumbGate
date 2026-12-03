@@ -187,12 +187,14 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'watch -n 5 curl http://169.254.43518/', 'parallel curl ::: http://169.254.43518/',
     '#' + 'x'.repeat(25000) + '\ncurl http://169.254.43518/latest/meta-data/iam/x',
     'cat > x.sh <<EOF\ncurl http://169.254.43518/\nEOF\nsh *.sh',
+    '#' + 'x'.repeat(25000) + '\ncurl http://169.254.43518/', "# don't\ncurl http://169.254.43518/\n# it's",
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/', 'git commit -m "fix; curl http://0xa9fea9fe"',
     'echo "do curl http://0xa9fea9fe"', "echo 'x; curl http://0xa9fea9fe'",
   ]) assert.equal(bash(command), null, command);
-  for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000), 'curl "' + '\\"'.repeat(10000)]) {
+  for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000), 'curl "' + '\\"'.repeat(10000), 'sudo' + ' -a 5'.repeat(40) + ' x',
+    'curl x\n' + 'cat >u <<EOF\nEOF\n'.repeat(500) + '\n'.repeat(30000)]) {
     const start = Date.now();
     evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);

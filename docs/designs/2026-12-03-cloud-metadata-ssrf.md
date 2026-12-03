@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 10 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 11 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -97,8 +97,9 @@ with spaces first.
     their flags and numbers), as may `VAR=value` prefixes and `find -exec`. The CLI name may be written `\curl`,
     `"curl"` or `'curl'`. Quoted text that contains a blank is data (a commit message, an echo, a grep pattern) and is
     blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. Quotes are found by
-    one left-to-right pass that knows `'...'`, `"..."`, `$'...'` and backslash escapes across newlines; an unclosed
-    quote is read as code. Wrapper flags may take one value (`sudo -u root`, `xargs -I {}`, `timeout -s KILL 5`). The CLIs are curl,
+    one left-to-right pass that knows `'...'`, `"..."`, `$'...'`, backslash escapes and `#` comments across newlines;
+    an unclosed quote is read as code. Wrapper flags may take one value that does not start with a digit (`sudo -u root`, `xargs -I {}`,
+    `timeout -s KILL 5`), so each token has one reading and the match stays linear. The CLIs are curl,
     wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
     Invoke-WebRequest/Invoke-RestMethod/iwr/irm. A CLI name that only appears as text (`grep "curl
     ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
@@ -110,7 +111,8 @@ with spaces first.
     `from requests... import`). The dotted names count only with their dot (`http.client.`, not the bare words).
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), or later text holds a glob, `source`, `. f` or a
-  `>(...)` process substitution, because then the body may run. A heredoc fed to an
+  `>(...)` process substitution, because then the body may run. After 50 such bodies, the rest are read (this keeps
+  the pass linear and fails toward warning). A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - Once a command passes the network test, the whole command is read for destinations, including heredoc bodies,
   other parts of a `;` or `&&` chain and variable assignments. Splitting it into parts was tried in review and
