@@ -34,10 +34,8 @@ test('IPv4 encodings decode the way a URL parser does', () => {
     assert.equal(new URL(`http://${form}/`).hostname, '169.254.169.254', `matches WHATWG URL for ${form}`);
   }
   assert.deepEqual(decodeIpv4('169.254.169.254'), { address: '169.254.169.254', encoded: false });
-  assert.equal(decodeIpv4('example.com'), null);
-  assert.equal(decodeIpv4('256.1.1.1'), null);
-  assert.equal(decodeMappedIpv6('[::ffff:a9fe:a9fe]'), '169.254.169.254');
-  assert.equal(decodeMappedIpv6('::ffff:169.254.169.254'), '169.254.169.254');
+  assert.deepEqual([decodeIpv4('example.com'), decodeIpv4('256.1.1.1')], [null, null]);
+  assert.deepEqual([decodeMappedIpv6('[::ffff:a9fe:a9fe]'), decodeMappedIpv6('::ffff:169.254.169.254')], ['169.254.169.254', '169.254.169.254']);
 });
 test('metadata endpoints fire, credential paths at high severity', () => {
   const cases = [
