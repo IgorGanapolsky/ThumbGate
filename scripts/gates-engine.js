@@ -2859,11 +2859,14 @@ function evaluateBlockingFloor(rawInput = {}) {
     // Affected files once per pass, as the full run does (each extraction runs git).
     const affected = extractAffectedFiles(toolName, candidateInput);
     const matchOptions = { ...execution, affected, governanceState, constraints };
-    for (const gate of config.gates || []) {
-      if (!gate || gate.action !== 'block' || gate.metrics) continue;
-      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gate.id) && !gateBlocks(gate.id)) continue;
-      const matchDetails = matchGate(gate, toolName, candidateInput, matchOptions);
+    for (const listedGate of config.gates || []) {
+      if (!listedGate || listedGate.metrics || !gateAppliesToProject(listedGate, execution.projectKey)) continue;
+      const matchDetails = matchGate(listedGate, toolName, candidateInput, matchOptions);
       if (!matchDetails.matched) continue;
+      // Same effective gate as a full run (an intent-only match may soften the action).
+      const gate = gateForIntentMatch(listedGate, matchDetails);
+      if (!gate || gate.action !== 'block') continue;
+      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gate.id) && !gateBlocks(gate.id)) continue;
       if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
       if (gate.unless && gateUnlessSatisfied(gate, execution)) continue;
       return { decision: 'deny', gate: gate.id, message: buildGateMessage(gate, matchDetails), severity: gate.severity };

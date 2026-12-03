@@ -223,6 +223,9 @@ function withFallbackMark(verdict) {
 async function fallbackVerdict(stdinText, why, options, startedAt) {
   const hook = options.fromPreToolUse ? 'preToolUse' : 'beforeShellExecution';
   if (isStrict(options.env || process.env)) {
+    let strictInput = {};
+    try { strictInput = cursorPayloadToPreToolUse(JSON.parse(stdinText || '{}')).tool_input; } catch { /* unreadable */ }
+    auditFallback(strictInput, 'deny', 'cursor-gate-fallback-strict', `Cursor shell gate fallback: ${why}; strict enforcement`, hook);
     return withFallbackMark(denyVerdict(`ThumbGate ${why}, and strict enforcement is on, so the command was blocked. Run: npx thumbgate doctor`));
   }
   const left = TOTAL_DEADLINE_MS - (Date.now() - startedAt);
@@ -245,7 +248,9 @@ async function fallbackVerdict(stdinText, why, options, startedAt) {
  */
 async function runCursorShellGateBudgeted(stdinText, options = {}) {
   const startedAt = options.startedAt || Date.now();
-  const limit = options.budgetMs || budgetMs(options.env || process.env);
+  // Reserve the floor's share first: after a slow start the full check gets less time, never the floor.
+  const reserve = Math.min(options.floorDeadlineMs || FLOOR_DEADLINE_MS, 1500);
+  const limit = Math.max(1, Math.min(options.budgetMs || budgetMs(options.env || process.env), TOTAL_DEADLINE_MS - (Date.now() - startedAt) - reserve));
   const args = ['--evaluate', ...(options.fromPreToolUse ? ['--from-pretool'] : [])];
   const full = await runChild(args, stdinText, limit, options);
   if (full.timedOut) return fallbackVerdict(stdinText, `check timed out after ${Math.round(limit / 100) / 10}s`, options, startedAt);

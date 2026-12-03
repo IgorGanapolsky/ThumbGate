@@ -387,6 +387,7 @@ function defaultSelfTest(dir, version, { nodePath = process.execPath, env = proc
     THUMBGATE_NO_TELEMETRY: '1',
     THUMBGATE_SELF_IMPROVE: '0',
     THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'),
+    THUMBGATE_STATE_DIR: home,
   };
   const run = (args, input) => spawnSync(nodePath, [cli, ...args], {
     cwd: home, env: testEnv, input, encoding: 'utf8', timeout: SELF_TEST_TIMEOUT_MS, windowsHide: true,
