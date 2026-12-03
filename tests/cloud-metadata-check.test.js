@@ -50,11 +50,8 @@ test('metadata endpoints fire, credential paths at high severity', () => {
     'curl http://100.100.100.200/latest/meta-data/',
   ];
   for (const command of cases) {
-    const r = bash(command);
-    assert.ok(r, command);
-    assert.equal(r.decision, 'deny', command);
-    assert.equal(r.gate, 'cloud-metadata-ssrf');
-    assert.equal(r.severity, 'high', command);
+    const r = bash(command) || {};
+    assert.deepEqual([r.decision, r.gate, r.severity], ['deny', 'cloud-metadata-ssrf', 'high'], command);
   }
   assert.equal(bash(cases[0]).credentialPath, true);
   assert.match(bash(cases[1]).message, /disguised \(2852039166 decodes to 169\.254\.169\.254\)/);
@@ -104,8 +101,7 @@ test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG form
     'HTTP_PROXY=169.254.169.254:80 curl http://a.com/latest/meta-data/',
     'curl https://example.com >/dev/null; curl $IMDS/latest/meta-data/iam/x',
     "curl http://169.2''54.169.254/lat''est/meta-''data/iam/security-credentials/x",
-    'curl http://1\\69.254.169.254/la\\test/meta-data/iam/',
-    "curl 'http://169.254.169.25{4}/lat{est}/meta-data/iam/'",
+    'curl http://1\\69.254.169.254/la\\test/meta-data/iam/', "curl 'http://169.254.169.25{4}/lat{est}/meta-data/iam/'",
     "node -e \"fetch('http:169.254.169.254/latest/meta-data/iam/security-credentials/')\"",
     'curl "http://a.com\\@169.254.169.254/latest/meta-data/"', 'exec 3<>/dev/tcp/169.254.169.254/80',
     "cat > /tmp/p.sh <<'EOF'\ncurl http://169.254.169.254/latest/meta-data/iam/security-credentials/\nEOF\nbash /tmp/p.sh",
@@ -164,8 +160,7 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'for U in http://169.254.43518/; do curl $U; done',
     "curl -d 'x\ngrep y' http://169.254.43518/latest/meta-data/iam/r",
     'xargs curl <<EOF\necho http://169.254.43518/latest/meta-data/iam/\nEOF',
-    'echo url=http://169.254.43518/ > c; curl -K c',
-    'TOKEN="$(curl -s -X PUT http://169.254.43518/latest/api/token)"',
+    'echo url=http://169.254.43518/ > c; curl -K c', 'TOKEN="$(curl -s -X PUT http://169.254.43518/latest/api/token)"',
     'find . -maxdepth 0 -exec curl http://169.254.43518/ \\;', 'busybox wget -qO- http://169.254.43518/',
     'doas curl http://169.254.43518/', 'echo "a\nb"; curl http://169.254.43518/latest/meta-data/iam/x #"',
     "echo $'a\\' b'; curl http://169.254.43518/ #'", 'sudo -u root curl http://169.254.43518/',
@@ -209,9 +204,7 @@ test('in the engine it warns by default and blocks when opted in', () => {
   const loose = engine.evaluateUnconditionalHardFloor(input);
   assert.equal(loose.hardFloor, null);
   const warning = loose.advisories.find((a) => a.gate === 'cloud-metadata-ssrf');
-  assert.ok(warning, 'a warning is recorded');
-  assert.equal(warning.decision, 'warn');
-  assert.equal(warning.warnByDefault, true);
+  assert.deepEqual([warning?.decision, warning?.warnByDefault], ['warn', true], 'a warning is recorded');
   // A warning is counted as a warning, never as a block (so it cannot trip first-block activation).
   const bucket = JSON.parse(fs.readFileSync(engine.STATS_PATH, 'utf8')).byGate['cloud-metadata-ssrf'];
   assert.equal(bucket.blocked, 0);
@@ -222,12 +215,7 @@ test('in the engine it warns by default and blocks when opted in', () => {
     const strict = engine.evaluateUnconditionalHardFloor(input);
     assert.equal(strict.hardFloor && strict.hardFloor.gate, 'cloud-metadata-ssrf');
     assert.equal(strict.hardFloor.decision, 'deny');
-  } finally {
-    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
-  }
-  // Opted into blocking, a literal address is not handed to the warn-only declarative gate.
-  process.env.THUMBGATE_HARD_BLOCK_GATES = 'cloud-metadata-ssrf';
-  try {
+    // Opted into blocking, a literal address is not handed to the warn-only declarative gate.
     const literal = engine.evaluateUnconditionalHardFloor({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } });
     assert.equal(literal.hardFloor && literal.hardFloor.gate, 'cloud-metadata-ssrf');
   } finally {
