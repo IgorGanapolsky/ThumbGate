@@ -323,3 +323,17 @@ Ships in the next patch release. After release, the Mac picks it up through the 
 `--check-latest`), and a Cursor agent running `echo ok` is the end-to-end check. Success: no Cursor timeouts, and
 `cursor-gate-fallback` audit records stay rare. If fallbacks show up on healthy installs, raise the budget or
 revert the release.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 5fed98c4fdfdc55b85f606801c8d1202890d8eef579fcff8f745b12923273f85
+author_run: session_01XTbxEambYJryMhrfrmtP8m
+stamped_at: 2026-12-03T17:13:54Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-03-cursor-gate-budget/comprehension.md
+report_sha256 comprehension: 08e915c800e8392e1655c164a0fa9e9228edd141fc34a6131ae7499d6541302a
+review adversarial: docs/designs/reviews/2026-12-03-cursor-gate-budget/adversarial.md
+report_sha256 adversarial: ba307696e29cd243a88ada6597d3aedb2564f38ce81cccc81822e99da031ef9f
+review readiness: docs/designs/reviews/2026-12-03-cursor-gate-budget/readiness.md
+report_sha256 readiness: 56f726ac5c53d7a48548403ea561b7c9324c830036822f1f3568dd2f2fe10e58
+-->
