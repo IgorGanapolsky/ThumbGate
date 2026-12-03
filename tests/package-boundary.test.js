@@ -588,8 +588,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 796 -> 798 (2026-12-03): adapters/mastra/index.js + README.md, ThumbGate processor for Mastra agents (adapter).
     // 795 -> 796 (2026-12-03): scripts/raw-log.js (`thumbgate log`: describe/search/read/read-only SQL over the raw logs).
     // 799 -> 800 (2026-12-03): scripts/linear-coding-tool.js (`thumbgate linear`, Linear Work on issue custom script). npm pack --dry-run: 800.
-    manifest.fileCount <= 800,
-    `npm package should stay <= 800 files, got ${manifest.fileCount}`
+    // 800 -> 801 (2026-12-03): scripts/risky-install-check.js, opt-in warn-only install check required by gates-engine.
+    manifest.fileCount <= 801,
+    `npm package should stay <= 801 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

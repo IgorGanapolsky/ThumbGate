@@ -1,0 +1,88 @@
+'use strict';
+// Opt-in, warn-only risky-install check (competitor watch 3 Dec 2026, Snyk dependency-firewall response).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const cp = require('node:child_process');
+const { evaluateRiskyInstall, riskyInstallKind } = require('../scripts/risky-install-check');
+
+const ON = { THUMBGATE_RISKY_INSTALLS: '1' };
+
+const FLAGGED = {
+  'pip install git+https://github.com/foo/bar': 'from-url',
+  'npm install github:foo/bar': 'from-url',
+  'npm i https://example.com/pkg-1.0.0.tgz': 'from-url',
+  'yarn add ./vendor/local-1.0.0.tgz': 'from-url',
+  'pnpm add git+ssh://git@github.com/a/b.git': 'from-url',
+  'uv pip install https://example.com/x-1.0-py3-none-any.whl': 'from-url',
+  'npm install --registry http://npm.example.net pkg': 'custom-registry',
+  'npm config set registry https://r.example.net': 'custom-registry',
+  'pip install --extra-index-url https://pypi.example.org/simple internal-lib': 'custom-registry',
+  'pip install -i https://test.pypi.org/simple lib': 'custom-registry',
+  'pip install --trusted-host pypi.example.org lib': 'custom-registry',
+  'npm install --unsafe-perm sharp': 'install-scripts',
+  'npm config set ignore-scripts false': 'install-scripts',
+  'pnpm install --dangerously-allow-all-builds': 'install-scripts',
+  'sudo npm install -g somepkg': 'system-wide',
+  'sudo -H pip3 install requests': 'system-wide',
+  'pip install --break-system-packages httpx': 'system-wide',
+};
+
+const QUIET = [
+  'npm install express', 'npm install lodash@4.17.21', 'npm ci', 'npm install --save-dev @types/node',
+  'npm install --registry https://registry.npmjs.org/ left-pad', 'pip install requests==2.32.0',
+  'pip install -r requirements.txt', 'pip install -i https://pypi.org/simple requests', 'uv pip install -e .',
+  'git clone https://github.com/a/b', 'npm install && curl -s https://thumbgate.ai/health', 'npm run build',
+  'npm install --ignore-scripts', 'sed -i "s/a/b/" file.txt', 'pip download x',
+];
+
+test('each risky install kind is named', () => {
+  for (const [command, kind] of Object.entries(FLAGGED)) {
+    assert.equal(riskyInstallKind(command), kind, command);
+    const r = evaluateRiskyInstall({ tool_name: 'Bash', tool_input: { command } }, ON);
+    assert.equal(r.decision, 'warn', command);
+    assert.equal(r.gate, 'risky-install');
+    assert.match(r.message, /Warn-only/);
+  }
+});
+
+test('ordinary installs and look-alike text stay quiet', () => {
+  for (const command of QUIET) {
+    assert.equal(riskyInstallKind(command), null, command);
+  }
+});
+
+test('off by default, off for non-shell tools', () => {
+  const input = { tool_name: 'Bash', tool_input: { command: 'sudo npm install -g x' } };
+  assert.equal(evaluateRiskyInstall(input, {}), null);
+  assert.equal(evaluateRiskyInstall(input, { THUMBGATE_RISKY_INSTALLS: '0' }), null);
+  assert.equal(evaluateRiskyInstall({ tool_name: 'Edit', tool_input: { command: 'sudo npm install -g x' } }, ON), null);
+  assert.equal(evaluateRiskyInstall({ tool_name: 'mcp__desktop__run_terminal_cmd', tool_input: { command: 'sudo npm install -g x' } }, ON).kind, 'system-wide');
+});
+
+test('long and hostile input finishes fast', () => {
+  const samples = ['npm install ' + ' '.repeat(50000) + 'x', 'pip install ' + '-i '.repeat(20000), 'npm i ' + 'a.'.repeat(30000) + 'tgz', 'sudo ' + '-x '.repeat(20000)];
+  for (const s of samples) {
+    const t = Date.now();
+    riskyInstallKind(s);
+    assert.ok(Date.now() - t < 200, `took ${Date.now() - t} ms`);
+  }
+});
+
+test('the real gate-check hook warns when opted in and never blocks', () => {
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-risky-'));
+  cp.execFileSync('git', ['init', '-q'], { cwd: proj });
+  const env = { ...process.env, HOME: proj, THUMBGATE_FEEDBACK_DIR: path.join(proj, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1', THUMBGATE_PROBE_STORM: 'off', CLAUDE_PROJECT_DIR: proj };
+  delete env.THUMBGATE_STRICT_ENFORCEMENT;
+  const run = (command, extra) => {
+    const input = JSON.stringify({ session_id: 'risky', cwd: proj, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+    const res = cp.spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'gate-check'], { cwd: proj, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: 60000 });
+    return String(res.stdout).split('\n').filter((l) => l.startsWith('{')).pop() || '{}';
+  };
+  const on = run('pip install --extra-index-url https://pypi.example.org/simple internal-lib', ON);
+  assert.match(on, /risky-install/);
+  assert.doesNotMatch(on, /"permissionDecision":"deny"/);
+  assert.doesNotMatch(run('pip install --extra-index-url https://pypi.example.org/simple internal-lib', {}), /risky-install/);
+});

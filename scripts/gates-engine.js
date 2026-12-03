@@ -6417,6 +6417,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
   for (const check of [
     () => require('./social-post-check').evaluateSocialPostContent(input),
     () => require('./teams-send-check').evaluateTeamsSend(input),
+    () => require('./risky-install-check').evaluateRiskyInstall(input), // opt-in: THUMBGATE_RISKY_INSTALLS=1
   ]) {
     try {
       const warning = check();
