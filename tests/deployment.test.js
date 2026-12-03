@@ -915,9 +915,36 @@ test('Deploy to Railway workflow stamps runtime deployment env metadata before h
 
 test('Publish to NPM tag step survives a plugin workflow creating the same tag first (1.75.1)', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'publish-npm.yml'), 'utf8');
-  assert.match(workflow, /if ! git push origin "v\$\{VERSION\}"; then/);
-  assert.match(workflow, /if \[ "\$remote_sha" = "\$\{GITHUB_SHA\}" \]; then/);
-  assert.match(workflow, /exists at \$\{remote_sha:-unknown\}, not \$\{GITHUB_SHA\}\." && exit 1/);
+  const step = workflow.split('- name: Create release tag')[1].split('- name:')[0];
+  const script = step.split('run: |')[1].split('\n').map((line) => line.replace(/^ {10}/, '')).join('\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tag-step-'));
+  // Fake git: `push` always loses the race; `ls-remote` answers from PEELED (annotated ^{}) / DIRECT (lightweight).
+  fs.writeFileSync(path.join(dir, 'git'), [
+    '#!/bin/bash',
+    'case "$1" in',
+    '  push) exit 1 ;;',
+    '  ls-remote) if [[ "$3" == *"^{}" ]]; then [ -n "$PEELED" ] && printf "%s\\t%s\\n" "$PEELED" "$3"; else [ -n "$DIRECT" ] && printf "%s\\t%s\\n" "$DIRECT" "$3"; fi; exit 0 ;;',
+    '  *) exit 0 ;;',
+    'esac',
+  ].join('\n'), { mode: 0o755 });
+  const run = (extra) => {
+    try {
+      execFileSync('bash', ['-e', '-c', script], {
+        env: { PATH: `${dir}:${process.env.PATH}`, VERSION: '9.9.9', GITHUB_SHA: 'a'.repeat(40), PEELED: '', DIRECT: '', ...extra },
+        stdio: 'pipe',
+      });
+      return 0;
+    } catch (err) { return err.status; }
+  };
+  try {
+    assert.equal(run({ PEELED: 'a'.repeat(40), DIRECT: 'f'.repeat(40) }), 0, 'annotated tag on this commit');
+    assert.equal(run({ DIRECT: 'a'.repeat(40) }), 0, 'lightweight tag on this commit');
+    assert.notEqual(run({ PEELED: 'b'.repeat(40), DIRECT: 'f'.repeat(40) }), 0, 'annotated tag on another commit');
+    assert.notEqual(run({ DIRECT: 'b'.repeat(40) }), 0, 'lightweight tag on another commit');
+    assert.notEqual(run({}), 0, 'push failed and no tag found');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Publish to NPM workflow uses the tested publish-decision guardrail', () => {
