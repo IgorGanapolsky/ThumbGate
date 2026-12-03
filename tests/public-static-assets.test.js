@@ -676,6 +676,20 @@ test('the Goldfish lesson-check learn page is served, in the sitemap, cites Goog
   assert.equal(typeof checkLesson, 'function');
 });
 
+test('the raw-log learn page is served, in the sitemap, cites Hatchery, and its commands are real', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/raw-logs-agent-memory<\/loc>/);
+  const res = await fetch(`${origin}/learn/raw-logs-agent-memory`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /hatchery\.build\/blog\/the-bitter-lesson-for-agent-memory/);
+  assert.match(html, /What this does not do/);
+  assert.match(html, /not affiliated with or endorsed by Hatchery/);
+  const cli = fs.readFileSync(path.join(__dirname, '..', 'bin', 'cli.js'), 'utf8');
+  assert.ok(cli.includes("case 'log':") && cli.includes("case 'wiki':"), 'thumbgate log and thumbgate wiki are real commands');
+  assert.equal(typeof require('../scripts/raw-log').query, 'function');
+});
+
 test('the lesson dose learn page is served, in the sitemap, cites the paper, and names a real env var', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
   assert.match(sitemap, /<loc>[^<]*\/learn\/lesson-dose-in-context-examples<\/loc>/);
