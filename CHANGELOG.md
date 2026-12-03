@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.79.1
+
+### Patch Changes
+
+- 41efd29: `thumbgate init` now asks one optional question in an interactive terminal: "What would make ThumbGate Pro worth $19/mo to you?" Enter skips and it is never asked again. The answer goes out as an anonymous telemetry ping (install id plus the text). `npx thumbgate pro-ask` answers it any time. Never asked in CI, without a TTY, for Pro installs, with telemetry off, or with `THUMBGATE_NO_PRO_ASK=1`.
+- 21fc737: New opt-in, warn-only check for risky package installs. Set `THUMBGATE_RISKY_INSTALLS=1` and ThumbGate warns (never blocks) when an agent installs from a git URL, web address or archive file, points npm or pip at a non-public registry or index (dependency confusion), turns on install scripts for every dependency, or installs system-wide with sudo or `--break-system-packages`. Lookalike package names and `curl | sh` were already flagged by built-in checks.
+
 ## 1.79.0
 
 ### Minor Changes
