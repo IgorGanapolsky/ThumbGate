@@ -147,11 +147,12 @@ function auditFallback(toolInput, decision, gateId, message, hook) {
 function blockingFloorVerdict(stdinText, why, hook) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const input = cursorPayloadToPreToolUse(payload);
-  const { evaluateBlockingFloor } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
+  const { evaluateBlockingFloor, rememberAllowedShellCommand } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
   const hit = evaluateBlockingFloor(input);
   // Every fallback is audited, so the fallback rate is visible (gate id cursor-gate-fallback).
   auditFallback(input.tool_input, hit ? 'deny' : 'allow', hit ? hit.gate : 'cursor-gate-fallback', `Cursor shell gate fallback: ${why}`, hook);
-  if (!hit) return null;
+  // A command the floor lets through is recorded like a full-run allow, so a later thumbs-down can name it.
+  if (!hit) { rememberAllowedShellCommand(input, ''); return null; }
   return denyVerdict(String(hit.message || `Blocked by ThumbGate gate ${hit.gate}.`));
 }
 

@@ -41,7 +41,7 @@ function run(command, extra = {}, raw, cwd = os.tmpdir()) {
   const out = JSON.parse(r.stdout.trim().split('\n').pop());
   const auditFile = path.join(runEnv.THUMBGATE_FEEDBACK_DIR, 'audit-trail.jsonl');
   const audit = fs.existsSync(auditFile) ? fs.readFileSync(auditFile, 'utf8') : '';
-  return { out, ms: Date.now() - started, status: r.status, stdout: r.stdout, audit };
+  return { out, ms: Date.now() - started, status: r.status, stdout: r.stdout, audit, feedbackDir: runEnv.THUMBGATE_FEEDBACK_DIR };
 }
 
 const SLOW = { THUMBGATE_CURSOR_GATE_TEST_DELAY_MS: '20000', THUMBGATE_CURSOR_GATE_BUDGET_MS: '1500' };
@@ -59,6 +59,16 @@ test('a stuck check answers allow with a timeout warning inside the budget', () 
   assert.match(out.user_message, /timed out after 1\.5s; command allowed/);
   assert.ok(ms < 5000, `took ${ms} ms`);
   assert.doesNotMatch(stdout, /thumbgate_fallback/);
+});
+
+test('a fallback allow records the command for a later thumbs-down, a fallback deny does not', () => {
+  const recent = (dir) => { const f = path.join(dir, 'recent-commands.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
+  const allow = run('echo fallback-recorded', SLOW);
+  assert.match(allow.out.user_message, /command allowed/);
+  assert.match(recent(allow.feedbackDir), /echo fallback-recorded/);
+  const deny = run('rm -rf /', SLOW);
+  assert.equal(deny.out.permission, 'deny');
+  assert.doesNotMatch(recent(deny.feedbackDir), /rm -rf/);
 });
 
 test('a stuck check still denies catastrophic commands', () => {
