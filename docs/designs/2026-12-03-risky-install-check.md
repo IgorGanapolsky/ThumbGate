@@ -51,7 +51,7 @@ A new module `scripts/risky-install-check.js` exports `evaluateRiskyInstall(inpu
 
 The result is `{ decision: 'warn', gate: 'risky-install', severity: 'medium', kind, message }`. The message names the kind, says why it is risky, gives the safer alternative, says the install is not blocked, and says how to turn the check off.
 
-Wiring: one entry in the existing "content warnings, never blocks" loop in `evaluateHardFloors` in `scripts/gates-engine.js`, beside `social-post-check` and `teams-send-check`. That loop already pushes the warning into `advisories` (shown to the agent as additional context), records a `warn` stat under the gate id, and swallows any exception, so a broken check never blocks. No change to config files: the `self-protect-config` gate refuses agent writes under `config/gates/`, and the check does not need config.
+Wiring: one entry in the existing "content warnings, never blocks" loop in `evaluateUnconditionalHardFloorRaw` in `scripts/gates-engine.js`, beside `social-post-check` and `teams-send-check`. That loop already pushes the warning into `advisories` (shown to the agent as additional context), records a `warn` stat under the gate id, and swallows any exception, so a broken check never blocks. No change to config files: the `self-protect-config` gate refuses agent writes under `config/gates/`, and the check does not need config.
 
 Packaging: add the module to `package.json` `files`, the test to `test:feedback-reward`, and bump the file-count ceilings in `tests/package-boundary.test.js` (800 to 801) and `tests/public-core-boundary.test.js` (801 to 802), each with a dated comment. A changeset describes the env var.
 
