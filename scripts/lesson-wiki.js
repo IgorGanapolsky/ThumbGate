@@ -477,7 +477,9 @@ function skillEntries(wiki) {
 function renderSkill(wiki) {
   const entries = skillEntries(wiki);
   const commands = [...new Set(entries.flatMap((e) => e.commands))].slice(0, 6).map((c) => clean(c, 60));
-  const description = clean(`Lessons this project learned from the person's thumbs-up/down and from failures the agent fixed. Read before running shell commands, editing files or repeating an action here${commands.length ? `, especially: ${commands.join('; ')}` : ''}.`, 1000);
+  // Imperative "Use when ..." first: FrontierMemory 1.0 (Letta Research, Oct 2026) found task agents loaded skills with
+  // imperative trigger descriptions far more often than ones with generic descriptions.
+  const description = clean(`Use when ${commands.length ? `a task runs or edits any of: ${commands.join('; ')}, or when ` : ''}you are about to run a shell command, edit a file or repeat an action in this project. Lessons this project learned from the person's thumbs-up/down and from failures the agent fixed.`, 1000);
   const lines = ['---', `name: ${SKILL_NAME}`, `description: ${JSON.stringify(description)}`, '---', '', MARKER, '', '# Lessons learned in this project', ''];
   lines.push('Each item is one consolidated lesson from the ThumbGate lesson wiki. Follow them; where a ThumbGate gate is listed, the hook blocks or warns on the matching call when ThumbGate is installed.', '');
   const section = (kind, heading, fmt) => {
