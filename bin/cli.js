@@ -3985,6 +3985,12 @@ function hookAutoCapture() {
       });
     } catch { /* forwarding never blocks a prompt */ }
   }
+  // Merge the new thumb into the lesson wiki and refresh an exported skill, where the person turned the wiki on.
+  if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    try {
+      require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).refreshExisting({ cwd: promptEnvelope.projectDir || CWD });
+    } catch { /* the wiki never blocks a prompt */ }
+  }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
 
@@ -4034,6 +4040,10 @@ function sessionStart() {
     const { refreshExistingExports } = require(path.join(PKG_ROOT, 'scripts', 'cloud-rules-export'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
     refreshExistingExports({ cwd: CWD, feedbackDir: getFeedbackPaths().FEEDBACK_DIR });
+  } catch (_) { /* best-effort */ }
+  // Keep the lesson wiki merged and its exported skill current, only where the user already ran `thumbgate wiki`.
+  try {
+    require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).refreshExisting({ cwd: CWD });
   } catch (_) { /* best-effort */ }
 
   // Build a top-level <system-reminder> block that Claude Code's SessionStart
@@ -5224,6 +5234,11 @@ switch (COMMAND) {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-drift')).run({ cwd: CWD, json: Boolean(driftArgs.json) }));
     break;
   }
+  case 'wiki':
+  case 'lesson-wiki':
+    // WikiSkill layers: raw thumbs -> consolidated lesson wiki -> exported Claude Code skill (scripts/lesson-wiki.js).
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).run(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'lesson-consolidate': {
     const consolidateArgs = parseArgs(process.argv.slice(3));
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-consolidate')).run({

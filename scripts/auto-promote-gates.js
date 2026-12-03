@@ -90,6 +90,35 @@ function getAuditTrailPath() {
 // Returns { falseBlocks, allowSampleSize, falseFireUpper95, evidence } or null when there is no history /
 // matcher available — in which case the caller promotes as usual (fail-open to
 // existing behavior, since regression gating is an enhancement, not a hard gate).
+// Shell steps split on ; && || | outside quotes and backslash escapes.
+function shellSteps(command) {
+  const text = String(command || '');
+  const steps = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '\\' && quote !== "'") { cur += ch + (text[i + 1] || ''); i += 1; continue; }
+    if (quote) { if (ch === quote) quote = null; cur += ch; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === ';' || ch === '|' || (ch === '&' && text[i + 1] === '&')) {
+      steps.push(cur);
+      cur = '';
+      if ((ch === '|' || ch === '&') && text[i + 1] === ch) i += 1;
+      continue;
+    }
+    cur += ch;
+  }
+  steps.push(cur);
+  return steps.map((s) => s.trim()).filter(Boolean);
+}
+
+// First step of a shell command with redirections such as 2>&1 or >out.log removed.
+function leadingStepSignature(command) {
+  const first = shellSteps(command)[0] || '';
+  return normalizeCommandSignature(first.replace(/\s\d*>{1,2}&?\s*\S*/g, ' ').trim());
+}
+
 function regressionCheck(gate, options = {}) {
   const auditPath = options.auditTrailPath || getAuditTrailPath();
   const entries = readJSONL(auditPath);
@@ -116,10 +145,20 @@ function regressionCheck(gate, options = {}) {
       .map((c) => normalizeCommandSignature(String(c || '')))
       .filter(Boolean),
   );
+  // Single-step incidents also compare by their first step with redirections dropped, on both sides; a multi-step
+  // incident is only ever matched whole.
+  const incidentLeads = new Set(
+    (options.incidentContexts || [])
+      .filter((c) => shellSteps(c).length === 1)
+      .map((c) => leadingStepSignature(c))
+      .filter(Boolean),
+  );
   if (incidentSignatures.size > 0) {
     allowed = allowed.filter((e) => {
       const cmd = (e.toolInput && (e.toolInput.command || e.toolInput.pattern)) || '';
-      return !incidentSignatures.has(normalizeCommandSignature(String(cmd)));
+      // The agent's own run of the incident often carries output plumbing (`npm run x 2>&1; echo "EXIT=$?"`).
+      // Its first shell step with redirections dropped is still the incident, not collateral (e2e, 3 Dec 2026).
+      return !incidentSignatures.has(normalizeCommandSignature(String(cmd))) && !incidentLeads.has(leadingStepSignature(cmd));
     });
     if (!allowed.length) return { falseBlocks: 0, allowSampleSize: 0, ...triggerEvidence(0, 0) };
   }
