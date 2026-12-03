@@ -169,7 +169,6 @@ function classifyHost(rawHost) {
   }
   return null;
 }
-
 function hostFromAuthority(authority) {
   let a = String(authority || '');
   const at = a.lastIndexOf('@');
@@ -226,7 +225,6 @@ function urlHosts(s, found) {
     if (host) found.push({ host, url: m[0], inUrl: true });
   }
 }
-
 /** --resolve a.com:80:169.254.169.254 and --connect-to ::169.254.169.254: every part could be the real address. */
 function routeValueHosts(value) {
   const v = trimToken(value);
@@ -326,7 +324,6 @@ function heredocTarget(line) {
   }
   return null;
 }
-
 // A heredoc written to a file (cat > client.js <<'EOF' ... EOF, tee file <<EOF) is source code, not a request,
 // unless the same command then runs that file. A heredoc fed to an interpreter (python3 - <<EOF) runs, so it stays.
 const RUNS_LATER_RE = /[*?]|>\(|\bsource\b|(?:^|[;&|])[ \t]*\.[ \t]/;
@@ -359,7 +356,6 @@ function withoutFileHeredocs(command) {
   }
   return out.join('\n');
 }
-
 // A network CLI counts only in command position: the start of a line; after ; & | ( { ! ` $( or a do/then/else
 // keyword; after find -exec; or at the start of a nested `sh -c "..."`. Wrappers (sudo, doas, env, timeout, nohup,
 // time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel) with their flags, flag values and
@@ -419,13 +415,11 @@ function blankQuotedData(command) {
   }
   return out + command.slice(last);
 }
-
 function commandReachesNetwork(command) {
   const positional = blankQuotedData(command);
   if (CLI_POSITION_RE.test(positional) || SHELL_SOCKET_RE.test(command)) return true;
   return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
-
 // A value has a scheme only with `//` after it or a known scheme name, so `host:80` is read as a host.
 const HAS_SCHEME_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/|(?:https?|ftp|wss?|file|gopher|dict):)/i;
 // Past the cap: the head, the tail, and a window around each of the first and last 50 client words in the middle.
