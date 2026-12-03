@@ -304,14 +304,14 @@ fires, keep it warn-only and review again each week until there are 20.
 
 <!-- design-review
 verdict: GO
-doc_sha256: ad191b3376b38bf6b1dbe0f667ffc61bd122bb3159ccfea79f0dae969860b7d4
+doc_sha256: 6e9535a9282445c8f8b705a91735adf395d760ee84a16a8e6da7371c2c52ff03
 author_run: session_01XTbxEakkC7Lfmwj8CFahJ1
-stamped_at: 2026-12-03T16:29:18Z
+stamped_at: 2026-12-03T18:25:55Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/comprehension.md
-report_sha256 comprehension: 3d519fae1f8f7f3cb6d588982378f204003d9151dbe8919b959b606fc58f071b
+report_sha256 comprehension: 22d7628bbbbbdaba65251c4757d1e33c4a7b43d326942a274b95e87c83fdfb17
 review adversarial: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/adversarial.md
-report_sha256 adversarial: 459bb0064764d48b761a24ea3cfca1685a3c88b86e21d99ff23270abf4bd7d4c
+report_sha256 adversarial: 3acded65933a29da12e0b4c82c51c645fa17f7e4793054c974875113518e6869
 review readiness: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/readiness.md
-report_sha256 readiness: c89a070fa38aaa4061cfb8b3cd4faf945552d0e6b1b1fc3881d70e04eac798e3
+report_sha256 readiness: 3ccaaf0dbe171e8236f3cc178bbd25b62413de2fb301be8b97ad6b789c7a4dfc
 -->
