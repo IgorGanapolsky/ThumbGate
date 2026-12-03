@@ -64,3 +64,18 @@ jobs:
           for n in $prs; do
             gh workflow run ship-gate.yml -f pr_number="$n" || echo "::warning::could not dispatch ship-gate for #$n"
           done
+
+      - name: Re-run the ship gate on trusted contributors' fork PRs
+        # GitHub blocks pull_request_target in public repos from 2026-12-02, so
+        # contributor-pr-dispatch.yml no longer starts. This hourly run gives
+        # trusted fork PRs (config/ship-policy.json) their write-token gate run.
+        if: github.event.inputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          authors="$(jq -c '.autoMerge.trustedForkAuthors.authors // []' config/ship-policy.json)"
+          prs="$(gh pr list --state open --limit 1000 --json number,isDraft,isCrossRepository,author --jq ".[] | select(.isCrossRepository and (.isDraft | not) and (.author.login as \$a | $authors | index(\$a))) | .number")"
+          for n in $prs; do
+            gh workflow run ship-gate.yml -f pr_number="$n" || echo "::warning::could not dispatch ship-gate for fork #$n"
+          done

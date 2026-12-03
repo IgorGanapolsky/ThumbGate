@@ -223,6 +223,13 @@ test('ship-gate workflow reads policy from main and merges only the tested commi
   assert.match(sweeper, /prs="\$\(gh pr list [^\n]*--limit 1000/, 'steward re-dispatch must list every routine PR and fail loudly');
 });
 
+test('steward dispatches the write-token gate for trusted fork PRs (pull_request_target is blocked since 2026-12-02)', () => {
+  const sweeper = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'pr-stale-sweeper.yml'), 'utf8');
+  assert.match(sweeper, /trustedForkAuthors\.authors/, 'steward must read trusted fork authors from the policy');
+  assert.match(sweeper, /isCrossRepository and \(\.isDraft \| not\)/, 'only open, non-draft fork PRs');
+  assert.match(sweeper, /gh workflow run ship-gate\.yml -f pr_number="\$n" \|\| echo "::warning::could not dispatch ship-gate for fork/);
+});
+
 test('trusted outside contributor fork PRs auto-merge under every other rule; other forks still need Igor', () => {
   const joey = { author: 'jnrahme', headRef: 'docs/fix-links', base: 'main', isDraft: false, labels: [], isCrossRepository: true };
   const ok = evaluatePr(joey, [file('docs/a.md')], policy);
