@@ -168,12 +168,10 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'TOKEN="$(curl -s -X PUT http://169.254.43518/latest/api/token)"',
     'find . -maxdepth 0 -exec curl http://169.254.43518/ \\;', 'busybox wget -qO- http://169.254.43518/',
     'doas curl http://169.254.43518/', 'echo "a\nb"; curl http://169.254.43518/latest/meta-data/iam/x #"',
-    "echo $'a\\' b'; curl http://169.254.43518/ #'",
-    'sudo -u root curl http://169.254.43518/', 'xargs -I {} curl {} <<< http://169.254.43518/',
-    'timeout -s KILL 5 curl http://169.254.43518/', 'strace -o log curl http://169.254.43518/',
-    'watch -n 5 curl http://169.254.43518/', 'parallel curl ::: http://169.254.43518/',
-    '#' + 'x'.repeat(25000) + '\ncurl http://169.254.43518/latest/meta-data/iam/x',
-    'cat > x.sh <<EOF\ncurl http://169.254.43518/\nEOF\nsh *.sh',
+    "echo $'a\\' b'; curl http://169.254.43518/ #'", 'sudo -u root curl http://169.254.43518/',
+    'xargs -I {} curl {} <<< http://169.254.43518/', 'timeout -s KILL 5 curl http://169.254.43518/',
+    'strace -o log curl http://169.254.43518/', 'watch -n 5 curl http://169.254.43518/',
+    'parallel curl ::: http://169.254.43518/', 'cat > x.sh <<EOF\ncurl http://169.254.43518/\nEOF\nsh *.sh',
     '#' + 'x'.repeat(25000) + '\ncurl http://169.254.43518/', "# don't\ncurl http://169.254.43518/\n# it's",
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
