@@ -584,10 +584,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 792 -> 793 (2026-12-02, #5628): scripts/runtime-delegate.js (older install copies hand off to the self-updating runtime).
     // 794 -> 795 (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (WikiSkill lesson wiki + skill export).
     // 793 -> 794 (2026-12-02, #5629): scripts/context-budget.js (one per-session lesson budget, required by gate-check and the prompt hook).
+    // 798 -> 799 (2026-12-03): public/setup-prompt.md, paste-in agent setup prompt (marketing).
     // 796 -> 798 (2026-12-03): adapters/mastra/index.js + README.md, ThumbGate processor for Mastra agents (adapter).
     // 795 -> 796 (2026-12-03): scripts/raw-log.js (`thumbgate log`: describe/search/read/read-only SQL over the raw logs).
-    manifest.fileCount <= 798,
-    `npm package should stay <= 798 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 799,
+    `npm package should stay <= 799 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
