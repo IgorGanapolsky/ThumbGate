@@ -361,6 +361,35 @@ function finalize(entry, gates) {
   return entry;
 }
 
+function newestActiveSource(entry) {
+  return entry.sources.filter((s) => s.active !== false).reduce((best, s) => (!best || str(s.at) > str(best.at) ? s : best), null);
+}
+
+// Contradiction invalidation, from Hatchery's "The bitter lesson for agent memory" (Dec 2026): a cached memory keeps
+// references to the events it came from, and when a newer event contradicts it the cached value is invalidated and
+// linked to that event. Here the contradiction is concrete: a thumbs-down entry and a thumbs-up entry on the same
+// command. Mistakes and practices are separate entries, so without this the exported skill could say both "don't run
+// X" and "do run X". The older of the two is marked contested, linked to the newer source, and kept out of the skill.
+// On a tie the mistake stands. Gates are never touched; a contested mistake that a gate enforces is reported so a
+// person can review that gate. Recomputed on every merge, so retiring the newer thumb clears it.
+function markContested(entries) {
+  for (const e of entries) delete e.contestedBy;
+  const live = entries.filter((e) => e.status !== 'retired' && e.commands.length && (e.kind === 'mistake' || e.kind === 'practice'));
+  const sigs = new Map(live.map((e) => [e.id, new Set(e.commands.map(signatureOf))]));
+  for (const mistake of live.filter((e) => e.kind === 'mistake')) {
+    for (const practice of live.filter((e) => e.kind === 'practice')) {
+      if (![...sigs.get(mistake.id)].some((sig) => sigs.get(practice.id).has(sig))) continue;
+      const m = newestActiveSource(mistake);
+      const p = newestActiveSource(practice);
+      if (!m || !p) continue;
+      const [older, newer, src] = str(p.at) > str(m.at) ? [mistake, practice, p] : [practice, mistake, m];
+      if (older.contestedBy && str(older.contestedBy.at) >= str(src.at)) continue;
+      older.status = 'contested';
+      older.contestedBy = { entry: newer.id, source: src.id, signal: src.signal, at: src.at || '' };
+    }
+  }
+}
+
 /**
  * Merge raw items into the persisted entries. Pure apart from reading gates: returns { wiki, added, updated }.
  */
@@ -384,6 +413,7 @@ function mergeWiki(wiki, items, { gates = [] } = {}) {
   // A source whose lesson left the raw layer (pruned or moved) counts as retired, not as a reason to delete.
   for (const e of entries) for (const s of e.sources) if (!seenIds.has(s.id) && s.origin !== 'recovery') s.active = false;
   for (const e of entries) finalize(e, gates);
+  markContested(entries);
   entries.sort((a, b) => str(a.firstSeen).localeCompare(str(b.firstSeen)) || a.id.localeCompare(b.id));
   return { wiki: { version: 1, entries }, added, updated };
 }
@@ -413,6 +443,7 @@ function renderPage(e) {
   lines.push(`- goldfish: ${e.goldfish.pass ? 'pass' : 'fail'}${e.goldfish.concrete ? ', concrete' : ', nothing concrete to match'}`);
   for (const p of e.goldfish.problems) lines.push(`  - ${p}`);
   lines.push(`- enforced by: ${e.rules.length ? e.rules.map((r) => `${r.id} (${r.action})`).join(', ') : 'no gate'}`);
+  if (e.contestedBy) lines.push(`- contested: a newer thumbs-${e.contestedBy.signal} on the same command (${e.contestedBy.source}, ${day(e.contestedBy.at) || '?'}, entry ${e.contestedBy.entry}) says the opposite, so this entry is left out of the skill${e.rules.length ? '; review the gate that still enforces it' : ''}`);
   if (e.notes) lines.push('', '## Notes', '', clean(e.notes, 2000));
   if (e.history.length) {
     lines.push('', '## Earlier wording', '');
@@ -509,6 +540,8 @@ function summarize(wiki) {
     entries: live.length,
     proven: live.filter((e) => e.status === 'proven').length,
     draft: live.filter((e) => e.status === 'draft').length,
+    contested: live.filter((e) => e.status === 'contested').length,
+    contestedWithGate: live.filter((e) => e.status === 'contested' && e.rules.length).length,
     retired: wiki.entries.length - live.length,
     mistakes: live.filter((e) => e.kind === 'mistake').length,
     practices: live.filter((e) => e.kind === 'practice').length,
@@ -533,9 +566,10 @@ function refreshExisting({ cwd = process.cwd(), feedbackDir, env = process.env }
 
 function format(built, skills, { cwd = process.cwd() } = {}) {
   const s = summarize(built.wiki);
-  const lines = [`Lesson wiki: ${s.entries} entries (${s.proven} proven, ${s.draft} draft${s.retired ? `, ${s.retired} retired` : ''}) — ${s.mistakes} mistakes, ${s.practices} practices, ${s.recoveries} recovered fixes`];
+  const lines = [`Lesson wiki: ${s.entries} entries (${s.proven} proven, ${s.draft} draft${s.contested ? `, ${s.contested} contested` : ''}${s.retired ? `, ${s.retired} retired` : ''}) — ${s.mistakes} mistakes, ${s.practices} practices, ${s.recoveries} recovered fixes`];
   lines.push(`This run: ${built.added} new, ${built.updated} merged into existing entries.`);
   if (s.repeated) lines.push(`${s.repeated} entr${s.repeated === 1 ? 'y' : 'ies'} came back after being written down.`);
+  if (s.contested) lines.push(`${s.contested} entr${s.contested === 1 ? 'y is' : 'ies are'} contested by a newer opposite thumb on the same command and left out of the skill${s.contestedWithGate ? ` (${s.contestedWithGate} still enforced by a gate: review it)` : ''}.`);
   if (s.provenWithoutGate) lines.push(`${s.provenWithoutGate} proven mistake(s) name a command but no gate enforces them yet.`);
   for (const e of built.wiki.entries.filter((x) => x.status !== 'retired').slice(-10)) {
     lines.push(`  ${e.id}  ${e.kind === 'mistake' ? '👎' : e.kind === 'practice' ? '👍' : '↺ '} rev ${e.revision} ${e.status.padEnd(6)} ${clean(e.title, 80)}${e.rules.length ? `  [${e.rules[0].id} ${e.rules[0].action}]` : ''}`);

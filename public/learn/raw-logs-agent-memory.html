@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Keep the raw log: what "the bitter lesson for agent memory" means for agent guardrails - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Hatchery argues agents should search their verbatim event logs at query time instead of compressing experience up front. Two changes in ThumbGate follow from it: query the raw thumbs and gate log with read-only SQL, and let a newer opposite thumb invalidate an older lesson.">
+<meta name="keywords" content="bitter lesson agent memory, agent memory raw logs, Hatchery agent memory, Claude Code memory, agent lessons, FTS5 SQL agent memory, ThumbGate">
+<meta property="og:title" content="Keep the raw log: the bitter lesson for agent memory, applied to guardrails">
+<meta property="og:description" content="Compressed memory loses detail. Keep the raw thumbs and gate decisions queryable, and let new evidence invalidate old lessons.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/raw-logs-agent-memory">
+<link rel="canonical" href="https://thumbgate.ai/learn/raw-logs-agent-memory">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Keep the raw log: what the bitter lesson for agent memory means for agent guardrails",
+  "description": "Applying Hatchery's 'The bitter lesson for agent memory' to ThumbGate: read-only SQL over the raw feedback and gate logs, and contradiction invalidation in the lesson wiki.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-03",
+  "dateModified": "2026-12-03",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/raw-logs-agent-memory"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is 'the bitter lesson for agent memory'?",
+      "acceptedAnswer": {"@type": "Answer", "text": "A December 2026 post by Hatchery arguing that memory systems lose task-relevant detail when they compress experience into facts or summaries at write time. Its alternative is to keep a verbatim, append-only event log and let the agent search it at query time with full-text search and read-only SQL. On the benchmarks it reports, that approach matched or beat specialised memory systems and improved with stronger models. The numbers are the author's own; Hatchery builds the log library it benchmarks."}
+    },
+    {
+      "@type": "Question",
+      "name": "How do I query ThumbGate's raw logs?",
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate log describe to see the tables (feedback, lessons, decisions), npx thumbgate log search <terms> for ranked matches, npx thumbgate log read <table> <seq> for the verbatim records, and npx thumbgate log query \"SELECT ...\" for read-only SQL. It is local and read-only."}
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent memory</div>
+  <h1>Keep the raw log</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Hatchery's post <em>The bitter lesson for agent memory</em> argues that compressing an agent's experience into facts throws away detail a later task needs, and that letting the agent search its verbatim log works as well or better. ThumbGate compresses too: thumbs become lessons, lessons become gates. Two changes follow. <code>npx thumbgate log</code> lets you or your agent search and run read-only SQL over the raw thumbs and every gate decision. And in the lesson wiki, a newer opposite thumb on the same command now invalidates the older lesson instead of both reaching the agent.</div>
+
+  <h2>What the post argues</h2>
+  <p>The post (Arjun Kumar, Hatchery, 2 December 2026) splits memory into encoding, consolidation and retrieval, and says each step that compresses loses something. Its alternative: append every event verbatim to a log, give the agent tools to <em>describe</em> the log, <em>search</em> it with full-text search, <em>read</em> a window of raw events and <em>query</em> it with read-only SQL, and do the compressing at query time, when the question is known.</p>
+  <ul>
+    <li><strong>Reported results.</strong> On the benchmarks it ran (DolphinBench, LongMemEval, BEAM, a continual-learning SQL bench) the raw-log setup matched or beat the memory systems it compared, at lower cost, and gained more from stronger models. These are the author's numbers; Hatchery builds the log library it benchmarks, and one competitor's score is self-reported.</li>
+    <li><strong>A summary layer still helps weaker models.</strong> A wiki written from the log helped smaller models a lot and made little difference to the strongest ones.</li>
+    <li><strong>A proposed cache.</strong> Frequently used values can be cached on top of the log, each keeping references to the events it came from, and invalidated when a newer event contradicts it. The post says this design is not built or evaluated yet.</li>
+  </ul>
+
+  <h2>Change 1: query the raw thumbs and gate log</h2>
+  <p>ThumbGate already keeps the raw layer on your machine: every thumb as you gave it, the lesson written from it, and every allow, warn or deny a gate made on a tool call. Until now you reached them through the lessons. <code>thumbgate log</code> opens them directly:</p>
+  <pre><code>npx thumbgate log describe
+npx thumbgate log search "db:reset"
+npx thumbgate log read decisions 41 --to 45
+npx thumbgate log query "SELECT gate_id, decision, count(*) FROM decisions GROUP BY 1, 2 ORDER BY 3 DESC"</code></pre>
+  <p>Every table also has a <code>json</code> column with the full record, so <code>json_extract()</code> reaches any field. A coding agent can run the same commands when it needs to know what happened last time, instead of relying only on the lessons it was shown.</p>
+
+  <h2>Change 2: a newer opposite thumb invalidates the older lesson</h2>
+  <p>The <a href="/learn/goldfish-check-agent-lessons">lesson wiki</a> consolidates thumbs into one entry per mistake or practice and can export them as a Claude Code skill. Mistakes and practices were separate entries, so a thumbs-down on a command and a later thumbs-up on the same command could both reach the skill: "don't run it" and "do run it". Following the post's cache rule, the older entry is now marked contested, linked to the newer thumb that contradicts it, and left out of the skill until that thumb is retired. Gates are not changed; a contested entry that a gate still enforces is reported so you can review that gate.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li>It does not replace lessons or gates. Blocking works exactly as before.</li>
+    <li><code>thumbgate log</code> is read-only and local: the logs load into an in-memory database for each call, only single read-only statements run, and text is secret-redacted. Nothing is sent anywhere.</li>
+    <li>We have not benchmarked ThumbGate on the post's benchmarks. The post's results are about conversational and SQL memory tasks, not guardrails; we apply its design by analogy.</li>
+    <li>Contradiction only counts for thumbs on the same command. Two lessons that disagree in prose are not detected.</li>
+  </ul>
+
+  <h2>Try it</h2>
+  <ol>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
+    <li>After a few thumbs, run <code>npx thumbgate log describe</code>.</li>
+    <li>Run <code>npx thumbgate wiki</code> to see contested entries, if any.</li>
+  </ol>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://hatchery.build/blog/the-bitter-lesson-for-agent-memory" target="_blank" rel="noopener">Hatchery: The bitter lesson for agent memory</a></li>
+    <li><a href="https://arxiv.org/abs/2504.13171" target="_blank" rel="noopener">Sleep-time compute (arXiv 2504.13171), cited in the post</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not affiliated with or endorsed by Hatchery.</p>
+
+  <div class="cta-box">
+    <h2>Lessons you can check against the record</h2>
+    <p>Pre-action gates built from your own thumbs-down, with the raw log one command away.</p>
+    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=raw_logs&amp;utm_medium=learn&amp;utm_campaign=hatchery_memory">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="/learn/claude-memory-tool-backend">ThumbGate as a memory tool backend</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/goldfish-check-agent-lessons">Write agent lessons for a goldfish</a>
+    <a href="/learn/lesson-dose-in-context-examples">How many lessons should your coding agent see?</a>
+    <a href="/learn/claude-memory-tool-backend">ThumbGate as a Claude memory tool backend</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Keep the raw log queryable</span>
+  <code>npx thumbgate init</code>
+  <a href="/guide?utm_source=raw_logs&amp;utm_medium=learn&amp;utm_campaign=hatchery_memory">Setup guide</a>
+</div>
+
+</body>
+</html>

@@ -5301,6 +5301,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/gate-long-context-agents-subq-savant', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/goldfish-check-agent-lessons', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/lesson-dose-in-context-examples', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/raw-logs-agent-memory', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-memory-tool-backend', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/proof-scorecard-method', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-code-auto-mode-default', changefreq: 'weekly', priority: '0.9' },

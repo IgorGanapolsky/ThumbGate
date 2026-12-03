@@ -436,11 +436,11 @@
     {
       "id": "sandbox-cloud-identity-read",
       "layer": "Execution",
-      "pattern": "169\\.254\\.169\\.254|169\\.254\\.170\\.2|\\bfd00:ec2::254\\b|metadata\\.google\\.internal|100\\.100\\.100\\.200|/var/run/secrets/(?:kubernetes\\.io/serviceaccount|eks\\.amazonaws\\.com)|/run/secrets/kubernetes\\.io/serviceaccount",
+      "pattern": "(?i)169\\.254\\.169\\.254|169\\.254\\.170\\.2|\\bfd00:ec2::254\\b|metadata\\.google\\.internal|100\\.100\\.100\\.200|/var/run/secrets/(?:kubernetes\\.io/serviceaccount|eks\\.amazonaws\\.com)|/run/secrets/kubernetes\\.io/serviceaccount|\\b(?:0x)?a9fea9fe\\b|\\b(?:0x)?a9feaa02\\b|\\b2852039166\\b|\\b2852039170\\b|\\b0xa9\\.0xfe\\.0xa9\\.0xfe\\b|\\b0251\\.0376\\.0251\\.0376\\b|a9fe:a9fe|a9fe:aa02|\\b169-254-169-254\\b|\\b169-254-170-2\\b",
       "action": "block",
       "message": "Sandbox boundary: this reads a cloud or cluster identity (instance metadata endpoint or Kubernetes service account token). Credentials inside a sandbox are only for the task's own resources. Stop and tell the user the identity is exposed instead of using it.",
       "severity": "critical",
-      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rule 4",
+      "source": "Siren (Anthropic Safeguards, 2026-11-24) boundary rule 4; encoded and DNS-rebinding forms from Perplexity, How Perplexity defended against an autonomous AI attacker (2026-12-02)",
       "compliance": [
         "NIST-IA-5",
         "NIST-SC-7",
