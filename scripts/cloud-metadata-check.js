@@ -331,8 +331,8 @@ function fieldValues(toolInput) {
   return out;
 }
 
-const HEREDOC_RE = /<<-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
-const RUNS_STDIN_RE = /\|\s*(?:(?:sudo|doas|env|exec|command)\s+(?:-\S{1,40}\s+){0,4}){0,4}(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
+const HEREDOC_RE = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
+const RUNS_STDIN_RE = /\|\s*(?:(?:sudo|doas|env|exec|command)\s+(?:-\S{1,40}\s+(?:[^-\s|;&]\S{0,40}\s+)?){0,4}){0,4}(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
 
 /** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
 function heredocTarget(line) {
@@ -378,6 +378,7 @@ function withoutFileHeredocs(command) {
     handled += 1;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
+    if (j >= lines.length) continue; // no terminator: not a heredoc we can bound, so the rest is read
     // The rest of the heredoc line counts too: `cat > p.sh <<'EOF' && bash p.sh`.
     const after = `${line.slice(line.indexOf('<<'))}\n${lines.slice(j + 1).join('\n')}`;
     const base = trimToken(target).split('/').pop();

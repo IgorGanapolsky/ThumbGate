@@ -176,7 +176,8 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     "python3 - <<'EOF' | tee /tmp/out.log\nimport requests\nrequests.get('http://169.254.43518/latest/meta-data/iam/x')\nEOF",
     'bash <<EOF > log; cat log\ncurl http://169.254.43518/\nEOF', 'xargs curl <<EOF | tee x\nhttp://169.254.43518/\nEOF',
     "cat > p.sh <<'EOF' && bash p.sh\ncurl http://169.254.43518/\nEOF", 'cat > q.sh <<EOF; sh *.sh\ncurl http://169.254.43518/\nEOF',
-    'cat <<EOF | sudo bash\ncurl http://169.254.43518/\nEOF',
+    'tee p.sh <<EOF | sudo bash\ncurl http://169.254.43518/\nEOF',
+    'tee t.sh <<EOF | sudo -u root bash\ncurl http://169.254.43518/\nEOF', 'cat > f <<< "x"\ncurl http://169.254.43518/',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/', 'git commit -m "fix; curl http://0xa9fea9fe"',
