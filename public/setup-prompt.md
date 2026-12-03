@@ -31,16 +31,26 @@ Fix anything it reports as broken before going on. Do not edit hook files by han
 
 ## Step 3: Prove a block works
 
-Capture one lesson, then show the person what is now guarded:
+Ask the gate about a dangerous command without running it. `gate-check` reads the tool call as JSON and only
+prints a verdict:
 
 ```bash
-npx thumbgate capture --feedback=down --context "Ran a database reset without asking" \
-  --what-to-change "Ask before running db:reset"
-npx thumbgate lessons
+echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm -rf /"}}' | npx thumbgate gate-check
+echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}' | npx thumbgate gate-check
 ```
 
-Tell the person, in one or two sentences, what ThumbGate will now check and how they add more lessons
-(a thumbs-down in the chat, or `capture`).
+The first must print `"permissionDecision":"deny"` with a `[GATE:...]` reason; the second prints `{}` (allowed). If the
+first is not a deny, stop and tell the person the hook is not working.
+
+Then prove thumbs-down capture works, in a throwaway store that does not touch the project's lessons:
+
+```bash
+npx thumbgate feedback-self-test
+```
+
+Tell the person, in one or two sentences: the default gates are active now, and each thumbs-down they give (in the chat,
+or `npx thumbgate capture --feedback=down --context "..."`) is stored as a lesson. Lessons that name a concrete command
+become gates after they repeat; do not claim a new thumbs-down blocks anything until `gate-check` shows it.
 
 ## Step 4: Show the person where things are
 
