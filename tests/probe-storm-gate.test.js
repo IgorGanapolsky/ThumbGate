@@ -103,7 +103,7 @@ test('state is capped at 200 fires and stale sessions are dropped', () => {
   drive(env, outs, { session: 'new', start: 1_000_000 + 3 * 24 * 60 * 60 * 1000, stepMs: 1 });
   const state = JSON.parse(fs.readFileSync(storm.statePath(env), 'utf8'));
   assert.equal(state.sessions.old, undefined, 'a session idle for more than 2 days is dropped');
-  assert.ok(state.sessions.new.fires.length <= 200);
+  assert.equal(state.sessions.new.fires.length, 200);
 });
 
 test('warn mode keeps host mirror fields in sync', () => {
@@ -178,6 +178,7 @@ test('end to end through gate-check: a session rotating around guards gets the p
   const home = fs.mkdtempSync(path.join(ROOT, 'e2e-'));
   const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: path.join(home, '.thumbgate') };
   const prevHome = process.env.HOME;
+  const prevFeedbackDir = process.env.THUMBGATE_FEEDBACK_DIR;
   process.env.HOME = home;
   process.env.THUMBGATE_FEEDBACK_DIR = env.THUMBGATE_FEEDBACK_DIR;
   try {
@@ -202,6 +203,7 @@ test('end to end through gate-check: a session rotating around guards gets the p
     assert.ok(session && session.lastAlert > 0, `a storm alert was raised (fires recorded: ${session ? session.fires.length : 0})`);
   } finally {
     process.env.HOME = prevHome;
+    if (prevFeedbackDir === undefined) delete process.env.THUMBGATE_FEEDBACK_DIR; else process.env.THUMBGATE_FEEDBACK_DIR = prevFeedbackDir;
   }
 });
 
