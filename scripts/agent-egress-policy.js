@@ -222,10 +222,46 @@ function parseTarget(input = {}) { // NOSONAR
   };
 }
 
+/**
+ * Wildcard and DNS-rebinding services: the name carries an IP that the service
+ * answers with (169.254.169.254.nip.io, a9fea9fe.rbndr.us), so a hostname check
+ * alone cannot see the private target. Perplexity's 2026-12-02 write-up of an
+ * autonomous AI attacker lists rbndr.us, nip.io and sslip.io in SSRF payloads.
+ */
+const REBINDING_DNS_SUFFIXES = [
+  'rbndr.us',
+  'nip.io',
+  'sslip.io',
+  'xip.io',
+  'localtest.me',
+  'lvh.me',
+  'traefik.me',
+];
+
+function isRebindingDnsHost(host) {
+  const h = String(host || '').trim().toLowerCase().replace(/\.$/, '');
+  return REBINDING_DNS_SUFFIXES.some((s) => h === s || h.endsWith(`.${s}`));
+}
+
+/** ::ffff:a9fe:a9fe (how WHATWG URL prints ::ffff:169.254.169.254) back to dotted IPv4. */
+function ipv4FromMappedIpv6(h) {
+  const dotted = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
+  if (dotted) return dotted[1];
+  const hex = /^(?:0{0,4}:){0,5}:?ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+  if (!hex) return null;
+  const hi = parseInt(hex[1], 16);
+  const lo = parseInt(hex[2], 16);
+  return [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.');
+}
+
 function isPrivateOrLinkLocalHost(host) {
   const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
   if (!h) return false;
   if (h === 'metadata.google.internal') return true;
+  if (h === '::' || /^0\./.test(h)) return true; // unspecified address and 0.0.0.0/8 reach this host
+  if (isRebindingDnsHost(h)) return true;
+  const mapped = ipv4FromMappedIpv6(h);
+  if (mapped) return isPrivateOrLinkLocalHost(mapped);
   return PRIVATE_CIDR_CHECKS.some((c) => c.test(h));
 }
 
@@ -1091,6 +1127,8 @@ function evaluateBashEgress(command, policy = {}, options = {}) {
 }
 
 module.exports = {
+  isRebindingDnsHost,
+  REBINDING_DNS_SUFFIXES,
   DEFAULT_AGENT_POLICY,
   DEFAULT_HEADER_CAP,
   DEFAULT_BODY_CAP,
