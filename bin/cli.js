@@ -5011,9 +5011,13 @@ switch (COMMAND) {
   case 'cursor-gate': {
     // Cursor beforeShellExecution adapter: reads Cursor's {"command":...} JSON, answers {"permission":...}; exit 2 blocks.
     const cursorGate = require('../scripts/cursor-shell-gate');
-    cursorGate.runCursorShellGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+    // The full check runs in a child under a time budget (THUMBGATE_CURSOR_GATE_BUDGET_MS, default 6 s) so a stuck
+    // check never reaches Cursor's 10 s timeout (docs/designs/2026-12-03-cursor-gate-budget.md).
+    cursorGate.runCursorShellGateBudgeted(require('node:fs').readFileSync(0, 'utf8'), { startedAt: Date.now() - Math.round(process.uptime() * 1000) }).then((out) => {
       process.stdout.write(JSON.stringify(out) + '\n');
-      try { require('../scripts/cursor-self-heal').repairCursorHooks(); } catch (_) { /* never changes the decision */ }
+      if (!cursorGate.isFallbackVerdict(out)) {
+        try { require('../scripts/cursor-self-heal').repairCursorHooks(); } catch (_) { /* never changes the decision */ }
+      }
       process.exit(out.permission === 'deny' ? 2 : 0);
     }).catch((err) => {
       // Fail closed, the same as scripts/cursor-shell-gate.js: a gate that could not decide does not let the command run.

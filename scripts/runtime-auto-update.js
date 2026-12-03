@@ -329,14 +329,39 @@ function defaultInstallArgs(prefix, version, { ignoreScripts = false } = {}) {
 // npm 12 refuses dependency install scripts that no allowScripts entry approves (EALLOWSCRIPTS under
 // strict-allow-scripts), and some machines set ignore-scripts policies of their own. ThumbGate's hooks
 // don't need any install script, so a second try skips them; the self-test decides if the result works.
-function defaultInstall(prefix, version) {
+function defaultInstall(prefix, version, runner = npmArgsRunner) {
   const opts = { stdio: 'ignore', timeout: INSTALL_TIMEOUT_MS, windowsHide: true };
   try {
-    npmArgsRunner(defaultInstallArgs(prefix, version), opts);
+    runner(defaultInstallArgs(prefix, version), opts);
   } catch {
-    npmArgsRunner(defaultInstallArgs(prefix, version, { ignoreScripts: true }), opts);
+    runner(defaultInstallArgs(prefix, version, { ignoreScripts: true }), opts);
+    // Skipping scripts leaves better-sqlite3 without its binary (onnxruntime-node ships its CPU binaries in the
+    // package). Try to build it; if that is refused too, the native self-test decides.
+    try {
+      runner(['rebuild', 'better-sqlite3', '--prefix', prefix, '--location=project', '--global=false', '--ignore-scripts=false', '--loglevel=error'], opts);
+    } catch { /* the self-test decides */ }
   }
 }
+
+/**
+ * Native modules the gate path can load must load from the installed package: a module that does not resolve is
+ * skipped (a release may drop it); one that resolves but fails to load fails the test.
+ * @returns {{ ok: boolean, reason?: string }}
+ */
+function nativeSelfTest(pkgDir, { nodePath = process.execPath, env = process.env } = {}) {
+  const script = [
+    'const dir = process.argv[1];',
+    'const root = require("path").resolve(dir, "..", "..");',
+    // Only a copy inside this install counts; a stray one in a parent folder must not vouch for it.
+    'const load = (name, use) => { let p; try { p = require.resolve(name, { paths: [dir] }); } catch (e) { if (e.code === "MODULE_NOT_FOUND") return; throw e; } if (!p.startsWith(root)) return; use(require(p)); };',
+    'load("better-sqlite3", (D) => { const db = new D(":memory:"); db.prepare("select 1").get(); db.close(); });',
+    'load("onnxruntime-node", () => {});',
+  ].join('\n');
+  const r = spawnSync(nodePath, ['-e', script, pkgDir], { cwd: pkgDir, env, encoding: 'utf8', timeout: SELF_TEST_TIMEOUT_MS, windowsHide: true });
+  return r.status === 0 ? { ok: true } : { ok: false, reason: 'self-test-native' };
+}
+
+const CURSOR_SELF_TEST_TIMEOUT_MS = 8 * 1000;
 
 const SELF_TEST_PAYLOAD = JSON.stringify({
   hook_event_name: 'PreToolUse',
@@ -349,7 +374,7 @@ const SELF_TEST_PAYLOAD = JSON.stringify({
  * `version` must print the expected version and a harmless gate-check must exit 0 with JSON.
  * @returns {{ ok: boolean, reason?: string }}
  */
-function defaultSelfTest(dir, version, { nodePath = process.execPath, env = process.env } = {}) {
+function defaultSelfTest(dir, version, { nodePath = process.execPath, env = process.env, baselineDir = null } = {}) {
   const cli = runtimeCliPath(dir);
   if (!fs.existsSync(cli)) return { ok: false, reason: 'no-cli' };
   const home = fs.mkdtempSync(path.join(require('os').tmpdir(), 'thumbgate-selftest-'));
@@ -369,6 +394,13 @@ function defaultSelfTest(dir, version, { nodePath = process.execPath, env = proc
   try {
     const v = run(['version']);
     if (v.status !== 0 || String(v.stdout || '').trim().split('\n').pop().trim() !== version) return { ok: false, reason: 'self-test-version' };
+    // Refuse only a regression: native modules that load in the runtime being replaced must load in the new one.
+    // On a machine where they never built (scripts refused everywhere), the Cursor gate's fallback covers it and
+    // updates must not freeze.
+    const native = nativeSelfTest(path.dirname(path.dirname(cli)), { nodePath, env: testEnv });
+    const baselineCli = baselineDir ? runtimeCliPath(baselineDir) : null;
+    if (!native.ok && baselineCli && fs.existsSync(path.dirname(path.dirname(baselineCli)))
+      && nativeSelfTest(path.dirname(path.dirname(baselineCli)), { nodePath, env: testEnv }).ok) return native;
     const g = run(['gate-check'], SELF_TEST_PAYLOAD);
     if (g.status !== 0) return { ok: false, reason: 'self-test-gate' };
     // gate-check reports its own crashes as valid JSON (fail-open for the agent), so a parseable
@@ -379,6 +411,14 @@ function defaultSelfTest(dir, version, { nodePath = process.execPath, env = proc
     try { parsed = JSON.parse(out.split('\n').pop() || '{}'); } catch { return { ok: false, reason: 'self-test-gate' }; }
     const hso = (parsed && parsed.hookSpecificOutput) || {};
     if (parsed && (parsed.decision === 'block' || hso.permissionDecision === 'deny')) return { ok: false, reason: 'self-test-gate' };
+    // The Cursor shell hook goes through the engine on a shell command. A plain allow with no warning is required:
+    // a timeout or missing-module fallback carries a user_message, so a runtime that only passes by failing open is refused.
+    const c = spawnSync(nodePath, [cli, 'cursor-gate'], {
+      cwd: home, env: testEnv, input: JSON.stringify({ command: 'echo ok', cwd: home }), encoding: 'utf8', timeout: CURSOR_SELF_TEST_TIMEOUT_MS, windowsHide: true,
+    });
+    let cursor;
+    try { cursor = JSON.parse(String(c.stdout || '').trim().split('\n').pop() || '{}'); } catch { cursor = null; }
+    if (c.status !== 0 || !cursor || cursor.permission !== 'allow' || cursor.user_message) return { ok: false, reason: 'self-test-cursor' };
     return { ok: true };
   } catch {
     return { ok: false, reason: 'self-test-error' };
@@ -408,7 +448,7 @@ function refreshRuntime(dir, version, { install = defaultInstall, selfTest = def
       cleanup(staging);
       return { ok: false, before, reason: 'verify-failed' };
     }
-    const preTest = selfTest(staging, version) || {};
+    const preTest = selfTest(staging, version, { baselineDir: fs.existsSync(dir) ? dir : null }) || {};
     if (!preTest.ok) {
       cleanup(staging);
       return { ok: false, before, reason: preTest.reason || 'self-test-failed' };
@@ -432,7 +472,7 @@ function refreshRuntime(dir, version, { install = defaultInstall, selfTest = def
       if (moved) { try { fs.renameSync(prev, dir); } catch { /* leave prev for next try */ } }
       throw err;
     }
-    const postTest = selfTest(dir, version) || {};
+    const postTest = selfTest(dir, version, { baselineDir: moved ? prev : null }) || {};
     if (!postTest.ok && moved) {
       // Roll back: the old runtime worked before this swap.
       try {
@@ -499,7 +539,9 @@ module.exports = {
   checkLatest,
   consumeUpdateNotice,
   defaultInstallArgs,
+  defaultInstall,
   defaultSelfTest,
+  nativeSelfTest,
   minReleaseAgeMs,
   parseLookup,
   readState,

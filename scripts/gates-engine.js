@@ -2835,6 +2835,48 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
   return null;
 }
 
+/**
+ * Everything that blocks by default, for a host adapter whose full check could not finish (the Cursor shell gate's
+ * time budget, scripts/cursor-shell-gate.js; docs/designs/2026-12-03-cursor-gate-budget.md): the unconditional hard
+ * floor (secrets, canary, money, self-protect, holds and send rules), then every declarative block gate that
+ * gateBlocks() says refuses (default hard blocks, protected-branch-push, earned thumbs-down blocks, opted-in and
+ * strict-mode gates), from the same config and harness as a full run. Admin overrides are not consumed here, so a
+ * gate that needs one denies. Skips lesson retrieval. Returns a deny result or null.
+ */
+function evaluateBlockingFloor(rawInput = {}) {
+  const input = canonicalizeHookInput(rawInput);
+  const { hardFloor } = evaluateUnconditionalHardFloor(input);
+  if (hardFloor && hardFloor.decision === 'deny') return hardFloor;
+  const toolName = input.tool_name || '';
+  const toolInput = input.tool_input || {};
+  const execution = gateExecution(toolInput, hookAuditOptions(input));
+  let harnessPath;
+  try { harnessPath = require('./harness-selector').selectHarness(toolName, toolInput); } catch { harnessPath = undefined; }
+  const config = loadGatesConfig(undefined, harnessPath, execution);
+  const constraints = loadConstraints();
+  const governanceState = loadGovernanceState();
+  const pass = (candidateInput) => {
+    // Affected files once per pass, as the full run does (each extraction runs git).
+    const affected = extractAffectedFiles(toolName, candidateInput);
+    const matchOptions = { ...execution, affected, governanceState, constraints };
+    for (const gate of config.gates || []) {
+      if (!gate || gate.action !== 'block' || gate.metrics) continue;
+      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gate.id) && !gateBlocks(gate.id)) continue;
+      const matchDetails = matchGate(gate, toolName, candidateInput, matchOptions);
+      if (!matchDetails.matched) continue;
+      if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
+      if (gate.unless && gateUnlessSatisfied(gate, execution)) continue;
+      return { decision: 'deny', gate: gate.id, message: buildGateMessage(gate, matchDetails), severity: gate.severity };
+    }
+    return null;
+  };
+  // Same canonical second pass as evaluateGatesAsync (`/usr/bin/git push`, `"git" push`, `sudo git push`).
+  const direct = pass(toolInput);
+  if (direct) return direct;
+  const retry = canonicalRetryInput(toolName, toolInput);
+  return retry ? pass(retry) : null;
+}
+
 function isScopeEnforcedAction(toolName, toolInput = {}, affectedFiles = []) {
   if (EDIT_LIKE_TOOLS.has(toolName) && affectedFiles.length > 0) return true;
   if (toolName !== 'Bash') return false;
@@ -7596,6 +7638,7 @@ module.exports = {
   matchesGate,
   evaluateGates,
   evaluateGatesAsync,
+  evaluateBlockingFloor,
   actionApprovalDigest,
   buildMatchSurfaces,
   extractAffectedFiles,
