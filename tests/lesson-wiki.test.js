@@ -98,11 +98,13 @@ test('a lesson too thin for a fresh session stays draft and out of the skill', (
 });
 
 test('the skill is valid Agent Skills frontmatter, redacts secrets and home paths', () => {
-  const text = 'thumbs down: you ran curl with token ghp_abcdefghijklmnopqrstuvwxyz0123456789 from /home/alice/app. Never paste tokens into commands.';
+  // Built at runtime so secret scanners don't flag a fake token in the source.
+  const fakeToken = ['gh', 'p_', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('');
+  const text = `thumbs down: you ran curl with token ${fakeToken} from /home/alice/app. Never paste tokens into commands.`;
   const w = wiki.mergeWiki({ entries: [] }, wiki.rawFromLessons([down('s', '2026-12-01T10:00:00Z', text, 'curl -H x https://api.example.com')]), { gates: [] }).wiki;
   const skill = wiki.renderSkill(w);
   assert.match(skill, /^---\nname: thumbgate-lessons\ndescription: "[^\n]+"\n---\n/);
-  assert.doesNotMatch(skill, /ghp_abcdefghijklmnopqrstuvwxyz0123456789/);
+  assert.ok(!skill.includes(fakeToken), 'the token is redacted');
   assert.doesNotMatch(skill, /\/home\/alice/);
 });
 
