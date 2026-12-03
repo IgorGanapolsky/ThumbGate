@@ -148,7 +148,7 @@ test('text that mentions a network command but does not run one stays quiet', ()
 });
 
 test('large or hostile input is handled in linear time', () => {
-  for (const command of ['cat '.repeat(100000) + '<<EOF', 'curl ' + '"'.repeat(19990) + 'x', 'curl ' + 'a=b '.repeat(5000), 'curl http://' + 'a'.repeat(50000)]) {
+  for (const command of ['cat '.repeat(100000) + '<<EOF', 'curl ' + '"'.repeat(19990) + 'x', 'curl ' + 'a=b '.repeat(5000), 'curl http://' + 'a'.repeat(50000), 'curl ' + 'https://example.com/latest/meta-data/ '.repeat(500)]) {
     const start = Date.now();
     evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);

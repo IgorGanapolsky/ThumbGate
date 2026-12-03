@@ -171,7 +171,7 @@ function classifyHost(rawHost) {
   if (v4) {
     const judged = judgeIpv4(v4.address);
     if (judged) return { ...judged, host, address: v4.address, encoded: v4.encoded };
-    if (v4.encoded && looksDeliberatelyEncoded(host, v4.address)) return { kind: 'encoded-ip', label: `an IP address written in a disguised form (${host} is ${v4.address})`, host, address: v4.address, encoded: true };
+    if (v4.encoded && looksDeliberatelyEncoded(host)) return { kind: 'encoded-ip', label: `an IP address written in a disguised form (${host} is ${v4.address})`, host, address: v4.address, encoded: true };
     return null;
   }
 
