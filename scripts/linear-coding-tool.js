@@ -73,11 +73,23 @@ function install({ home, force = false, command = resolveCommand() } = {}) {
   return { ok: true, file, entry: config.openIssue, ephemeral: command.ephemeral };
 }
 
-function findLessons(query, search) {
+// Only this work directory's project: lessons from other projects or clients must never reach this agent.
+function projectScope(workDir) {
+  const { resolveFeedbackDir } = require('./feedback-paths');
+  const { resolveLocalProject } = require('./project-identity');
+  return {
+    feedbackDir: resolveFeedbackDir({ cwd: workDir, feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR || undefined }),
+    projectKey: resolveLocalProject(workDir).projectKey || 'unassigned',
+  };
+}
+
+function findLessons(query, { workDir = process.cwd(), search, scope } = {}) {
   if (!query) return [];
   try {
     const finder = search || require('./lesson-search').searchLessons;
-    const result = finder(String(query).slice(0, 600), { limit: MAX_LESSONS });
+    const { feedbackDir, projectKey } = scope || projectScope(workDir);
+    if (!projectKey) return [];
+    const result = finder(String(query).slice(0, 600), { limit: MAX_LESSONS, feedbackDir, projectKey });
     return (result && Array.isArray(result.results)) ? result.results.slice(0, MAX_LESSONS) : [];
   } catch {
     return [];
@@ -107,13 +119,13 @@ function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-function open({ env = process.env, agent, dryRun = false, search, isTTY = process.stdout.isTTY, platform = process.platform } = {}) {
+function open({ env = process.env, agent, dryRun = false, search, scope, isTTY = process.stdout.isTTY, platform = process.platform } = {}) {
   const prompt = env.LINEAR_PROMPT || '';
   if (!prompt) return { ok: false, reason: 'LINEAR_PROMPT is empty: run this from Linear (Work on issue > Custom script)' };
   const identifier = env.LINEAR_ISSUE_IDENTIFIER || '';
   const workDir = env.LINEAR_WORK_DIR || process.cwd();
   const agentCmd = agent || env.THUMBGATE_LINEAR_AGENT || DEFAULT_AGENT;
-  const lessons = findLessons(prompt, search);
+  const lessons = findLessons(prompt, { workDir, search, scope });
   const fullPrompt = buildPrompt({ prompt, identifier, lessons });
   const plan = { ok: true, identifier, workDir, agent: agentCmd, lessons: lessons.length, prompt: fullPrompt };
   if (dryRun) return { ...plan, mode: 'dry-run' };
@@ -121,7 +133,10 @@ function open({ env = process.env, agent, dryRun = false, search, isTTY = proces
   if (isTTY) {
     const run = spawnSync(agentCmd, [fullPrompt], { cwd: workDir, stdio: 'inherit' });
     if (run.error) return { ...plan, ok: false, mode: 'terminal', reason: `could not start ${agentCmd}: ${run.error.message}` };
-    return { ...plan, mode: 'terminal', status: run.status };
+    // A nonzero exit or a signal is a failed run, and the caller (Linear, a script) must see it.
+    const status = run.status == null ? 1 : run.status;
+    if (status !== 0) return { ...plan, ok: false, mode: 'terminal', status, signal: run.signal || null, reason: `${agentCmd} exited with ${run.signal || `status ${status}`}` };
+    return { ...plan, mode: 'terminal', status };
   }
 
   // Linear started us without a terminal: hand off to a .command file so the agent gets one.
@@ -159,10 +174,11 @@ function cli(argv = process.argv.slice(3)) {
     if (flag('json') || flag('dry-run')) process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
     else if (out.mode === 'script') process.stdout.write(`Run ${out.script} to start ${out.agent} on ${out.identifier || 'the issue'}.\n`);
     if (!out.ok) process.stderr.write(`thumbgate linear: ${out.reason}\n`);
-    return out.ok ? 0 : 1;
+    if (out.ok) return 0;
+    return Number.isInteger(out.status) && out.status > 0 ? out.status : 1;
   }
   process.stdout.write('Usage: thumbgate linear install [--force]\n       thumbgate linear open [--agent=claude|codex] [--dry-run] [--json]\n');
   return sub === 'help' || sub === '--help' ? 0 : 1;
 }
 
-module.exports = { LINEAR_ENV, configPath, resolveCommand, buildEntry, install, findLessons, buildPrompt, open, cli };
+module.exports = { LINEAR_ENV, configPath, resolveCommand, buildEntry, install, projectScope, findLessons, buildPrompt, open, cli };

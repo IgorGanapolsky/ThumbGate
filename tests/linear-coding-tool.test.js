@@ -67,9 +67,11 @@ const lessonResult = {
   systemResponse: { correctiveActions: [{ source: 'rule', text: 'git pull --rebase, then push' }] },
 };
 
+const scope = { feedbackDir: '/tmp/tg-linear-none', projectKey: 'proj_this' };
+
 test('open puts matching lessons in front of the Linear prompt', () => {
   const env = { LINEAR_PROMPT: 'Fix the release push', LINEAR_ISSUE_IDENTIFIER: 'ENG-12', LINEAR_WORK_DIR: '/repo' };
-  const out = tool.open({ env, dryRun: true, search: () => ({ results: [lessonResult] }) });
+  const out = tool.open({ env, dryRun: true, search: () => ({ results: [lessonResult] }), scope });
   assert.equal(out.ok, true);
   assert.equal(out.lessons, 1);
   assert.equal(out.workDir, '/repo');
@@ -82,17 +84,17 @@ test('open puts matching lessons in front of the Linear prompt', () => {
 
 test('open passes the prompt through unchanged when nothing matches or search fails', () => {
   const env = { LINEAR_PROMPT: 'Add a button', THUMBGATE_LINEAR_AGENT: 'codex' };
-  const none = tool.open({ env, dryRun: true, search: () => ({ results: [] }) });
+  const none = tool.open({ env, dryRun: true, search: () => ({ results: [] }), scope });
   assert.equal(none.prompt, 'Add a button');
   assert.equal(none.agent, 'codex');
-  const broken = tool.open({ env, dryRun: true, search: () => { throw new Error('db down'); } });
+  const broken = tool.open({ env, dryRun: true, search: () => { throw new Error('db down'); }, scope });
   assert.equal(broken.ok, true);
   assert.equal(broken.prompt, 'Add a button');
 });
 
 test('open without a terminal writes a runnable .command handoff that quotes the work dir', () => {
   const env = { LINEAR_PROMPT: "Fix it's bug", LINEAR_ISSUE_IDENTIFIER: 'ENG/7', LINEAR_WORK_DIR: "/tmp/it's here" };
-  const out = tool.open({ env, isTTY: false, platform: 'linux', search: () => ({ results: [] }) });
+  const out = tool.open({ env, isTTY: false, platform: 'linux', search: () => ({ results: [] }), scope });
   assert.equal(out.mode, 'script');
   assert.match(path.basename(out.script), /^ENG_7\.command$/);
   const body = fs.readFileSync(out.script, 'utf8');
@@ -105,4 +107,41 @@ test('open refuses to start without a Linear prompt', () => {
   const out = tool.open({ env: {}, dryRun: true });
   assert.equal(out.ok, false);
   assert.match(out.reason, /LINEAR_PROMPT/);
+});
+
+test('lesson search is scoped to the work directory\'s project, never the whole store', () => {
+  let seen;
+  const search = (_q, opts) => { seen = opts; return { results: [] }; };
+  tool.findLessons('fix the push', { search, scope });
+  assert.equal(seen.projectKey, 'proj_this');
+  assert.equal(seen.feedbackDir, '/tmp/tg-linear-none');
+  // Without an injected scope it resolves one from the work dir (a non-repo dir still gets a key, never undefined).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-linear-wd-'));
+  tool.findLessons('fix the push', { search, workDir: dir });
+  assert.equal(typeof seen.projectKey, 'string');
+  assert.ok(seen.projectKey.length > 0);
+});
+
+test('a lesson from another project in the store is not shown', () => {
+  const thisKey = `repo_${'a'.repeat(64)}`;
+  const otherKey = `repo_${'b'.repeat(64)}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-linear-store-'));
+  fs.writeFileSync(path.join(dir, 'memory-log.jsonl'), `${JSON.stringify({
+    id: 'm1', title: 'Client Acme secret rule', content: 'fix the release push for Acme', category: 'error',
+    tags: ['push'], projectKey: otherKey, timestamp: '2026-12-01T00:00:00Z',
+  })}\n`);
+  // Control: the lesson is found in its own project, so the empty result below comes from scoping.
+  assert.equal(tool.findLessons('fix the release push', { scope: { feedbackDir: dir, projectKey: otherKey } }).length, 1);
+  assert.equal(tool.findLessons('fix the release push', { scope: { feedbackDir: dir, projectKey: thisKey } }).length, 0);
+});
+
+test('a failing agent run is reported as a failure with its exit status', () => {
+  const env = { LINEAR_PROMPT: 'Do it', LINEAR_WORK_DIR: os.tmpdir() };
+  const out = tool.open({ env, agent: 'false', isTTY: true, search: () => ({ results: [] }), scope });
+  assert.equal(out.ok, false);
+  assert.equal(out.status, 1);
+  assert.match(out.reason, /status 1/);
+  const ok = tool.open({ env, agent: 'true', isTTY: true, search: () => ({ results: [] }), scope });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.status, 0);
 });
