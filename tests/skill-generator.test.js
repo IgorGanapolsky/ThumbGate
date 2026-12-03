@@ -409,7 +409,7 @@ test('parseFeedbackFile: file with malformed lines skips them', (t) => {
 
 test('skill description uses imperative "Use when" phrasing', () => {
   const { buildSkillDescription } = require('../scripts/skill-generator');
-  assert.match(buildSkillDescription(['git', 'testing'], 3), /^Use when starting a task involving git or testing, before acting: applies 3 past corrections/);
+  assert.match(buildSkillDescription(['git', 'testing'], 3), /^Use when starting a task involving git or testing, before acting\. Applies 3 past corrections/);
   assert.match(buildSkillDescription(['deploy'], 1), /^Use when starting a task involving deploy, .*1 past correction so/);
   assert.match(buildSkillDescription([], 2), /^Use when starting any task/);
 });
@@ -451,4 +451,15 @@ test('INSTEAD rules that differ only in incidental details collapse to one', () 
   const nevers = content.split('\n').filter((l) => l.startsWith('- NEVER:'));
   assert.equal(nevers.length, 1);
   assert.match(nevers[0], /commit <hash> without/);
+});
+
+test('generated description frontmatter is a valid YAML scalar', () => {
+  const plain = generateSkillFromCluster({ tags: ['git'], entries: [{ whatWentWrong: 'Force-pushed main again' }], approvalRate: '0%', doRules: [] });
+  const line = plain.split('\n').find((l) => l.startsWith('description: '));
+  assert.doesNotMatch(line.slice('description: '.length), /: /, 'plain description must not contain ": "');
+  const tricky = generateSkillFromCluster({ tags: ['ns: odd', '#hash'], entries: [{ whatWentWrong: 'Something went wrong here' }], approvalRate: '0%', doRules: [] });
+  const tline = tricky.split('\n').find((l) => l.startsWith('description: '));
+  const value = tline.slice('description: '.length);
+  assert.ok(value.startsWith('"'), 'description with ": " must be quoted');
+  assert.match(JSON.parse(value), /^Use when starting a task involving ns: odd or #hash/);
 });

@@ -267,7 +267,18 @@ function buildSkillDescription(tags, count) {
     : list.length === 1
       ? `a task involving ${list[0]}`
       : `a task involving ${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
-  return `Use when starting ${subject}, before acting: applies ${count} past correction${count === 1 ? '' : 's'} so the same mistake is not repeated.`;
+  return `Use when starting ${subject}, before acting. Applies ${count} past correction${count === 1 ? '' : 's'} so the same mistake is not repeated.`;
+}
+
+/**
+ * Serialize a frontmatter value as a YAML scalar. Plain when safe, else a
+ * JSON (double-quoted YAML) string, so tags with ": " or "#" cannot break it.
+ * @param {string} value
+ * @returns {string}
+ */
+function yamlScalar(value) {
+  const text = String(value);
+  return /: |\s#|^[\s'"&*!|>%@`#,[\]{}?-]|\s$/.test(text) ? JSON.stringify(text) : text;
 }
 
 /**
@@ -289,7 +300,7 @@ function generateSkillFromCluster(cluster) {
   // Frontmatter
   lines.push('---');
   lines.push(`name: ${name}`);
-  lines.push(`description: ${description}`);
+  lines.push(`description: ${yamlScalar(description)}`);
   lines.push(`generated: ${new Date().toISOString()}`);
   lines.push(`evidence_count: ${entries.length}`);
   lines.push(`approval_rate: ${approvalRate}`);
