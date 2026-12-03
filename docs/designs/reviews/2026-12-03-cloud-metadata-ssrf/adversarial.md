@@ -39,4 +39,4 @@ Nit
   returns before october/sdlc advisories (test a later floor still refuses); N15 hostsInText runs twice;
   N16 array commands.
 
-Resolution: draft 3 and the code changes in commit 9f0e... (round-1 fixes), then draft 4.
+Resolution: draft 3 and the code changes in commit 755caa8 (round-1 fixes), then draft 4.
