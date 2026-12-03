@@ -369,6 +369,8 @@ test('e2e: an expired lease DENIES an in-scope edit, even in warn-by-default pos
     assert.strictEqual(verdict.decision, 'deny',
       `expired lease was downgraded to "${verdict.decision}" — the fail-closed guarantee does not survive the real path`);
     assert.strictEqual(verdict.gate, gatesEngine.TASK_SCOPE_LEASE_EXPIRED_GATE_ID);
+    const floor = gatesEngine.evaluateBlockingFloor({ tool_name: 'Edit', tool_input: { file_path: path.join(repo, 'src', 'app.js'), old_string: 'code', new_string: 'changed' }, cwd: repo });
+    assert.strictEqual(floor && floor.gate, gatesEngine.TASK_SCOPE_LEASE_EXPIRED_GATE_ID);
   });
 });
 

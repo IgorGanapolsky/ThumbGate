@@ -1321,7 +1321,7 @@
     "prepare": "bash bin/install-hooks.sh >/dev/null 2>&1 || true",
     "install:hooks": "bash bin/install-hooks.sh",
     "test:token-savings-dashboard": "node --test tests/token-savings-dashboard.test.js",
-    "test:cursor-wiring": "node --test tests/cursor-wiring.test.js tests/cursor-shell-gate.test.js",
+    "test:cursor-wiring": "node --test tests/cursor-wiring.test.js tests/cursor-shell-gate.test.js tests/cursor-gate-budget.test.js",
     "test:pax-hook-gate": "node --test tests/pax-hook-gate.test.js",
     "test:tool-result-defender": "node --test tests/tool-result-defender.test.js",
     "test:pretooluse-injection": "node --test tests/pretooluse-lesson-injection.test.js tests/lesson-hook-relevance.test.js tests/lesson-injection-noise.test.js tests/lesson-text-distilled.test.js tests/lesson-seen-after-emit.test.js",
