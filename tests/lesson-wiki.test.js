@@ -102,7 +102,9 @@ test('the skill is valid Agent Skills frontmatter, redacts secrets and home path
   const fakeToken = ['gh', 'p_', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('');
   const text = `thumbs down: you ran curl with token ${fakeToken} from /home/alice/app. Never paste tokens into commands.`;
   const w = wiki.mergeWiki({ entries: [] }, wiki.rawFromLessons([down('s', '2026-12-01T10:00:00Z', text, 'curl -H x https://api.example.com')]), { gates: [] }).wiki;
+  assert.equal(w.entries[0].status, 'proven', 'the sensitive lesson must reach the skill for redaction to be tested');
   const skill = wiki.renderSkill(w);
+  assert.match(skill, /Never paste tokens into commands/);
   assert.match(skill, /^---\nname: thumbgate-lessons\ndescription: "[^\n]+"\n---\n/);
   assert.ok(!skill.includes(fakeToken), 'the token is redacted');
   assert.doesNotMatch(skill, /\/home\/alice/);
@@ -132,8 +134,10 @@ test('`thumbgate wiki --skills` writes the wiki, pages and the skill; session re
   const r = spawnSync(process.execPath, [CLI, 'wiki', '--skills'], { cwd, env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Lesson wiki: 1 entries \(1 proven/);
-  assert.ok(fs.existsSync(path.join(feedbackDir, 'wiki', 'wiki.json')));
-  assert.ok(fs.existsSync(path.join(feedbackDir, 'wiki', 'index.md')));
+  const wp = wiki.wikiPaths(feedbackDir, cwd);
+  assert.ok(wp.dir.startsWith(path.join(feedbackDir, 'wiki') + path.sep), 'one wiki folder per project');
+  assert.ok(fs.existsSync(wp.file));
+  assert.ok(fs.existsSync(wp.index));
   const skillFile = path.join(cwd, '.claude', 'skills', 'thumbgate-lessons', 'SKILL.md');
   assert.match(fs.readFileSync(skillFile, 'utf8'), /Never run npm run db:reset unless I ask/);
   fs.appendFileSync(path.join(feedbackDir, 'memory-log.jsonl'), row(down('m2', '2026-12-02T10:00:00Z', 'thumbs down: you ran npm run db:reset again. Always back up the seed before a reset.', 'npm run db:reset')));
@@ -171,4 +175,55 @@ test('recovery pairs from another project in a shared store are left out (Codex 
   fs.writeFileSync(path.join(dir, 'recovery-pairs.jsonl'), [row('s1', other), row('s2', other)].map((r) => JSON.stringify(r)).join('\n') + '\n');
   assert.equal(wiki.rawFromRecoveries(dir, { cwd: here }).length, 0);
   assert.equal(wiki.rawFromRecoveries(dir, { cwd: other }).length, 1);
+});
+
+test('a wiki that no longer parses is left alone, never replaced by an empty one (CodeRabbit review)', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-bad-'));
+  const feedbackDir = path.join(cwd, '.thumbgate');
+  const wp = wiki.wikiPaths(feedbackDir, cwd);
+  fs.mkdirSync(wp.dir, { recursive: true });
+  fs.writeFileSync(wp.file, '{"entries": [ {"notes": "keep me" ,, ] }');
+  assert.throws(() => wiki.loadWiki(feedbackDir, cwd), SyntaxError);
+  assert.equal(wiki.refreshExisting({ cwd, feedbackDir, env: process.env }), null);
+  assert.match(fs.readFileSync(wp.file, 'utf8'), /keep me/);
+});
+
+test('two projects sharing one feedback store keep separate wikis (CodeRabbit review)', () => {
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-store-'));
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-a-'));
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-b-'));
+  assert.notEqual(wiki.wikiPaths(store, a).file, wiki.wikiPaths(store, b).file);
+});
+
+test('`--skills agents` (separate operand) writes the .agents skill; an unknown target is refused (CodeRabbit review)', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-op-'));
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: path.join(cwd, '.thumbgate'), HOME: cwd };
+  const lines = [];
+  assert.equal(wiki.run(['--skills', 'agents'], { cwd, env, out: (t) => lines.push(t) }), 0);
+  assert.ok(fs.existsSync(path.join(cwd, '.agents', 'skills', 'thumbgate-lessons', 'SKILL.md')));
+  assert.ok(!fs.existsSync(path.join(cwd, '.claude', 'skills', 'thumbgate-lessons', 'SKILL.md')));
+  assert.equal(wiki.run(['--skills', 'cursor'], { cwd, env, out: (t) => lines.push(t) }), 1);
+});
+
+test('a text-only entry that gains a command keeps other commands out (CodeRabbit review)', () => {
+  const said = 'you deleted my local seed files without asking me first';
+  const items = wiki.rawFromLessons([
+    down('t1', '2026-12-01T10:00:00Z', `thumbs down: ${said}. Never delete seed files.`, null),
+    down('t2', '2026-12-01T11:00:00Z', `thumbs down: ${said} again. Never delete seed files.`, 'rm -rf seed'),
+    down('t3', '2026-12-01T12:00:00Z', `thumbs down: ${said} once more. Never delete seed files.`, 'git clean -fdx'),
+  ]);
+  const w = wiki.mergeWiki({ entries: [] }, items, { gates: [] }).wiki;
+  assert.equal(w.entries.length, 2);
+  assert.deepEqual(w.entries.map((e) => e.commands).sort(), [['git clean -fdx'], ['rm -rf seed']]);
+});
+
+test('a recovery seen in a third session refreshes its count without a new source (CodeRabbit review)', () => {
+  const item = (sessions, at) => ({ id: 'recovery:x', at, signal: 'recovery', origin: 'recovery', command: 'npm tset', chosen: 'npm test', sessions, title: 'When npm tset fails, use npm test', mistake: 'npm tset failed', fix: `Use npm test instead (worked in ${sessions} sessions)`, text: '', active: true });
+  const w1 = wiki.mergeWiki({ entries: [] }, [item(2, '2026-12-01T10:00:00Z')], { gates: [] }).wiki;
+  const r = wiki.mergeWiki(w1, [item(3, '2026-12-02T10:00:00Z')], { gates: [] });
+  const e = r.wiki.entries[0];
+  assert.equal(e.sources.length, 1);
+  assert.equal(e.counts.recovered, 3);
+  assert.equal(e.lastSeen, '2026-12-02T10:00:00Z');
+  assert.match(e.do, /3 sessions/);
 });

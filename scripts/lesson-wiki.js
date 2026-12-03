@@ -69,13 +69,26 @@ function slugify(text) {
   return str(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'entry';
 }
 
-function wikiPaths(feedbackDir) {
-  const dir = path.join(feedbackDir, WIKI_DIR);
+// One wiki per project, even when projects share a feedback store (THUMBGATE_FEEDBACK_DIR or a legacy store).
+function wikiPaths(feedbackDir, cwd = process.cwd()) {
+  const key = projectKeyOf(cwd);
+  const project = key ? `${slugify(path.basename(path.resolve(cwd))).slice(0, 40)}-${hash(key).slice(0, 8)}` : 'default';
+  const dir = path.join(feedbackDir, WIKI_DIR, project);
   return { dir, file: path.join(dir, WIKI_FILE), pages: path.join(dir, 'pages'), index: path.join(dir, 'index.md') };
 }
 
-function loadWiki(feedbackDir) {
-  const data = safe(() => JSON.parse(fs.readFileSync(wikiPaths(feedbackDir).file, 'utf8')), null);
+/**
+ * Empty only when the file does not exist yet. A wiki that can't be read or parsed (say a person's edit to `notes`
+ * broke the JSON) throws, so a rebuild never replaces it and its notes with an empty one.
+ */
+function loadWiki(feedbackDir, cwd = process.cwd()) {
+  const file = wikiPaths(feedbackDir, cwd).file;
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (err) {
+    if (err && err.code === 'ENOENT') return { version: 1, entries: [] };
+    throw err;
+  }
+  const data = JSON.parse(text);
   return { version: 1, entries: Array.isArray(data && data.entries) ? data.entries : [] };
 }
 
@@ -232,7 +245,8 @@ function findEntry(entries, item) {
   let bestScore = 0;
   for (const e of entries) {
     if (e.kind !== kindOf(item.signal)) continue;
-    if (key && e.key && e.key.includes(':cmd:')) continue; // two different commands stay two entries
+    // Two different commands stay two entries, also when the earlier entry started text-only and gained a command.
+    if (item.command && e.commands.length && !e.commands.some((c) => signatureOf(c) === signatureOf(item.command))) continue;
     const score = overlap(words, entryWords(e));
     if (score >= TEXT_MATCH && score > bestScore) { best = e; bestScore = score; }
   }
@@ -268,8 +282,13 @@ function newEntry(item) {
 function mergeItem(entry, item) {
   if (entry.sources.some((s) => s.id === item.id)) {
     const s = entry.sources.find((x) => x.id === item.id);
+    // Same source seen again: refresh what can change (a recovery's session count and date, edited wording),
+    // without counting it as new evidence.
     s.active = item.active;
-    if (!s.text) s.text = sourceText(item);
+    s.text = sourceText(item);
+    if (item.at) s.at = item.at;
+    if (item.sessions) s.sessions = item.sessions;
+    if (item.at && item.at > str(entry.lastSeen)) entry.lastSeen = item.at;
     return false;
   }
   // The newest wording wins (the person's latest correction); older wording is kept in history.
@@ -284,6 +303,7 @@ function mergeItem(entry, item) {
     entry.lastSeen = item.at || entry.lastSeen;
   }
   if (!entry.firstSeen || (item.at && item.at < entry.firstSeen)) entry.firstSeen = item.at;
+  if (item.command && entry.key.includes(':text:')) entry.key = keyOf(item); // the first command gives it its identity
   if (item.command && !entry.commands.includes(item.command)) entry.commands = [...entry.commands, item.command].slice(-MAX_COMMANDS);
   entry.sources.push({ id: item.id, at: item.at, signal: item.signal, origin: item.origin, active: item.active, text: sourceText(item), ...(item.sessions ? { sessions: item.sessions } : {}) });
   entry.revision += 1;
@@ -465,8 +485,8 @@ function buildWiki({ cwd = process.cwd(), feedbackDir, env = process.env, lesson
   const dir = resolveDir({ cwd, feedbackDir, env });
   const rows = lessons || goldfish().readLessons({ cwd, env: { ...env, THUMBGATE_FEEDBACK_DIR: dir } });
   const items = [...rawFromLessons(rows), ...rawFromRecoveries(dir, { cwd })];
-  const result = mergeWiki(loadWiki(dir), items, { gates: gatesForLinking(dir) });
-  const p = wikiPaths(dir);
+  const result = mergeWiki(loadWiki(dir, cwd), items, { gates: gatesForLinking(dir) });
+  const p = wikiPaths(dir, cwd);
   writeIfChanged(p.file, `${JSON.stringify(result.wiki, null, 2)}\n`);
   for (const e of result.wiki.entries) writeIfChanged(path.join(p.pages, `${e.slug}.md`), renderPage(e));
   writeIfChanged(p.index, renderIndex(result.wiki));
@@ -503,7 +523,7 @@ function refreshExisting({ cwd = process.cwd(), feedbackDir, env = process.env }
   if (String(env.THUMBGATE_LESSON_WIKI || '').toLowerCase() === 'off') return null;
   return safe(() => {
     const dir = resolveDir({ cwd, feedbackDir, env });
-    if (!fs.existsSync(wikiPaths(dir).file)) return null;
+    if (!fs.existsSync(wikiPaths(dir, cwd).file)) return null;
     const built = buildWiki({ cwd, feedbackDir: dir, env });
     const targets = Object.keys(SKILL_TARGETS).filter((t) => fs.existsSync(path.join(cwd, SKILL_TARGETS[t])));
     const skills = targets.flatMap((t) => exportSkills(built.wiki, { cwd, target: t }));
@@ -530,7 +550,17 @@ function format(built, skills, { cwd = process.cwd() } = {}) {
 
 function run(argv = process.argv.slice(2), { cwd = process.cwd(), env = process.env, out = (t) => process.stdout.write(`${t}\n`) } = {}) {
   const json = argv.includes('--json');
-  const skillArg = argv.find((a) => a === '--skills' || a.startsWith('--skills='));
+  const skillAt = argv.findIndex((a) => a === '--skills' || a.startsWith('--skills='));
+  let skillTarget = null;
+  if (skillAt !== -1) {
+    const arg = argv[skillAt];
+    const next = argv[skillAt + 1];
+    skillTarget = arg.includes('=') ? arg.split('=')[1] : (next && !next.startsWith('-') ? next : 'claude');
+    if (!SKILL_TARGETS[skillTarget] && skillTarget !== 'all') {
+      out(`Unknown --skills target "${skillTarget}" (claude, agents or all).`);
+      return 1;
+    }
+  }
   const showAt = argv.indexOf('--show');
   const built = buildWiki({ cwd, env });
   if (showAt !== -1) {
@@ -539,7 +569,7 @@ function run(argv = process.argv.slice(2), { cwd = process.cwd(), env = process.
     out(e ? renderPage(e) : `No wiki entry "${want}".`);
     return e ? 0 : 1;
   }
-  const skills = skillArg ? exportSkills(built.wiki, { cwd, target: skillArg.includes('=') ? skillArg.split('=')[1] : 'claude' }) : null;
+  const skills = skillTarget ? exportSkills(built.wiki, { cwd, target: skillTarget }) : null;
   if (json) out(JSON.stringify({ summary: summarize(built.wiki), added: built.added, updated: built.updated, wiki: built.paths.file, skills, entries: built.wiki.entries }, null, 2));
   else out(format(built, skills, { cwd }));
   return 0;

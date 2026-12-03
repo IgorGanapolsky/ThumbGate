@@ -272,3 +272,31 @@ test('regressionCheck: the agent\'s own run with output plumbing is the incident
   assert.strictEqual(res.allowSampleSize, 1, 'only the unrelated echo that quotes the command is left');
   assert.strictEqual(res.falseBlocks, 1, 'a different command that merely quotes the incident still counts');
 });
+
+test('regressionCheck: quoted separators stay inside the first step, and an incident recorded with plumbing still matches', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: `node -e "console.log('a|b')" 2>&1; echo "EXIT=$?"` } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'npm run db:reset 2>&1; echo "EXIT=$?"' } },
+  ]);
+  const node = regressionCheck(
+    { id: 'g', pattern: 'console\\.log', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl'), incidentContexts: [`node -e "console.log('a|b')"`] },
+  );
+  assert.strictEqual(node.falseBlocks, 0);
+  const reset = regressionCheck(
+    { id: 'g2', pattern: 'npm run db:reset', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl'), incidentContexts: ['npm run db:reset 2>&1'] },
+  );
+  assert.strictEqual(reset.falseBlocks, 0, 'the incident kept its redirection, the audit row added a step');
+});
+
+test('regressionCheck: a multi-step incident is not reduced to its first step', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [{ decision: 'allow', toolName: 'Bash', toolInput: { command: 'git add -A' } }]);
+  const res = regressionCheck(
+    { id: 'g', pattern: 'git add', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl'), incidentContexts: ['git add -A && git push --force'] },
+  );
+  assert.strictEqual(res.falseBlocks, 1);
+});

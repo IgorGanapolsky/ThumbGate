@@ -1030,7 +1030,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.01 -> 12.02 MB (2026-12-02): lesson-effect ineffectiveLessons + decision counts for `gate-stats` refusals vs
   //   warnings, lesson-consolidate `ineffective:` demotion (measured 12,011,219).
   //   #5610 (one-line thumbed-down action example under each pre-action lesson) fits inside the same 12.02 MB.
-  // 12.04 -> 12.06 MB (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (lesson wiki + skill export, ~18 KB).
+  // 12.04 -> 12.06 MB (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (lesson wiki + skill export). Measured with npm pack --dry-run --json: unpackedSize 12,052,665 bytes, 795 files.
   // 12.02 -> 12.04 MB (2026-12-02): #5610 one-line thumbed-down example under each lesson plus the #5636 review
   //   fixes; the 1.74.0 publish stopped at 12,021,527.
   manifest.unpackedSize <= 12_060_000,
