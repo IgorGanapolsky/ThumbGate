@@ -557,6 +557,18 @@ test('the Claude desktop apps learn page is served, kept out of the sitemap, and
   assert.match(html, /not affiliated with or endorsed by Anthropic/);
 });
 
+test('the autonomous-attacker learn page is served, in the sitemap, cites Perplexity and says the checks warn by default', async () => {
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<loc>[^<]*\/learn\/autonomous-ai-attacker-agent-guardrails<\/loc>/);
+  const res = await fetch(`${origin}/learn/autonomous-ai-attacker-agent-guardrails`);
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /perplexity\.ai\/hub\/blog\/how-perplexity-defended-against-an-autonomous-ai-attacker/);
+  assert.match(html, /Both checks warn by default/);
+  assert.match(html, /THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf,probe-storm/);
+  assert.match(html, /not affiliated with or endorsed by Perplexity/);
+});
+
 test('the Mellum reasoning-mode learn page is served, kept out of the sitemap, cites sources, and names the real env var', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
   assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/mellum-instruct-no-thinking-routing<\/loc>/, 'pruned from search in config/seo-index-policy.json');
