@@ -65,7 +65,8 @@ test('DNS rebinding names and disguised non-metadata addresses fire', () => {
   assert.equal(classifyHost('fe80::1').kind, 'link-local');
   assert.equal(classifyHost('fe8::1'), null);
   assert.equal(bash('curl file:///tmp/f/latest/meta-data/x.json'), null);
-  assert.ok(bash(`echo ${'x'.repeat(20001)}; curl http://169.254.43518/; echo ${'x'.repeat(20001)}`), 'padding on both sides');
+  const pad = 'x'.repeat(20001);
+  for (const c of [`echo ${pad}; curl http://169.254.43518/; echo ${pad}`, `echo ${pad}; curl https://example.com/; echo ${pad}; curl http://169.254.43518/`, 'curl "{file:///x,http://$H/latest/meta-data/iam/}"']) assert.ok(bash(c), c.slice(-60));
 });
 test('URL-parser spellings are decoded too (percent-encoding, uncompressed IPv6)', () => {
   assert.equal(fetchUrl('http://%31%36%39.254.169.254/latest/meta-data/').kind, 'metadata');

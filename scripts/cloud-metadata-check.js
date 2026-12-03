@@ -244,7 +244,7 @@ function proxyHost(value) {
  */
 function hostsInText(text) {
   const found = [];
-  const s = String(text || '').slice(0, 2 * MAX_SCAN_CHARS + 1); // networkText's head + tail
+  const s = String(text || '').slice(0, 2 * MAX_SCAN_CHARS + 100 * 801 + 1); // networkText's head, windows and tail
   for (const variant of shellVariants(s)) {
     urlHosts(variant, found);
     // Bash's own sockets: exec 3<>/dev/tcp/169.254.169.254/80.
@@ -487,7 +487,7 @@ function isPublicName(host) {
  * hide a path sent to a variable host.
  */
 function hiddenHostMetadataShape(text, hosts) {
-  let stripped = text.replace(/\bfile:\/\/\S*/gi, ' '); // a local file:// URL is a file read, not a request
+  let stripped = text.replace(/\bfile:\/\/[^\s,{}'"`;&|]*/gi, ' '); // a local file:// URL is a file read, not a request
   const publicUrls = [...new Set(hosts.filter((h) => h.inUrl && isPublicName(h.host)).map((h) => h.url))];
   // Past 50 distinct public URLs, nothing is stripped (keeps this linear; fails toward warning).
   if (publicUrls.length <= 50) for (const url of publicUrls) stripped = stripped.split(url).join(' ');

@@ -6217,7 +6217,7 @@ function evaluateRepeatedMistakeGates(input = {}) {
     || evaluateTeamsSingleReplyGate(view)
     || evaluateAzReposPrPublishGate(view)
     || evaluateMablFailureHonestyGate(view)
-    || evaluateCloudMetadataGate(view);
+    || (!gateBlocks('cloud-metadata-ssrf') && evaluateCloudMetadataGate(view));
 }
 
 function canonicalizeHookInput(input = {}) {

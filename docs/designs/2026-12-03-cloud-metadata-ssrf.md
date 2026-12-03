@@ -190,7 +190,7 @@ The module always returns a deny-shaped finding (`decision: 'deny'`). It never d
 - `findings`: `[{ kind, host, address, encoded }]`;
 - `message`.
 
-`scripts/gates-engine.js` calls it from `evaluateCloudMetadataGate`, which is appended to `evaluateRepeatedMistakeGates`.
+`scripts/gates-engine.js` calls it from `evaluateCloudMetadataGate`, which `evaluateRepeatedMistakeGates` runs first when it blocks, else last.
 That function is the engine's list of code-defined (not regex) checks that run on every tool call; the
 `mabl-failure-honesty` reward-hacking check is wired the same way. That list runs inside the "hard floor", the checks
 evaluated before the declarative gates. There `refuses()` passes each deny through `demotedFloor`. A gate outside the
@@ -252,7 +252,7 @@ in the sample above. When this check is the only warning, the agent sees its mes
 ## Files
 
 - `scripts/cloud-metadata-check.js` (new).
-- `scripts/gates-engine.js`: `evaluateCloudMetadataGate`, appended to `evaluateRepeatedMistakeGates`.
+- `scripts/gates-engine.js`: `evaluateCloudMetadataGate`, run first (block) or last (warn) in `evaluateRepeatedMistakeGates`.
 - `tests/cloud-metadata-check.test.js` (new).
 - `package.json`: `files`, and `test:feedback-reward`, which is the npm script that runs the hook-layer unit tests.
 - `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`:
