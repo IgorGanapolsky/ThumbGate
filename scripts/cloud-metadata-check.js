@@ -1,26 +1,12 @@
 'use strict';
 
-/**
- * cloud-metadata-check.js
- *
- * Flags an agent tool call that reaches a cloud metadata endpoint or hides where it is going. Taken from
- * Perplexity's write-up of an autonomous AI attacker (perplexity.ai/hub/blog, 2 Dec 2026): CLI coding agents
- * sent server-side request forgery probes at cloud metadata (169.254.169.254 and friends) to steal instance-role
- * credentials, and dodged URL filters by writing the address as a decimal or hex number, through IPv4-mapped
- * IPv6, or through DNS-rebinding names such as *.rbndr.us. Perplexity's fix was to resolve every destination and
- * check it at connection time; at the tool layer the equivalent is to decode the address the call names before
- * judging it.
- *
- * What fires (metadata hosts, other link-local addresses, disguised IPv4/IPv6 spellings, DNS-rebinding and
- * wildcard-DNS names, metadata paths on hidden hosts) and the accepted gaps: docs/designs/2026-12-03-cloud-metadata-ssrf.md.
- *
- * It returns a deny-shaped finding so the engine's normal posture applies: a counted warning by default (law 12:
- * new gates ship warn-only), a block under THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_HARD_BLOCK_GATES=
- * cloud-metadata-ssrf. Opt out with THUMBGATE_METADATA_CHECK=0.
- */
+// Flags an agent tool call that reaches a cloud metadata endpoint or hides where it is going, after Perplexity's write-up
+// of an autonomous AI attacker (2 Dec 2026) that disguised 169.254.169.254 as numbers, mapped IPv6 and rebinding names.
+// What fires and the accepted gaps: docs/designs/2026-12-03-cloud-metadata-ssrf.md. A counted warning by default; a
+// block under THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf; off with
+// THUMBGATE_METADATA_CHECK=0.
 
 const GATE = 'cloud-metadata-ssrf';
-
 const METADATA_IPV4 = new Map([
   ['169.254.169.254', 'cloud instance metadata (AWS, GCP, Azure, OCI, DigitalOcean)'],
   ['169.254.170.2', 'AWS ECS task credentials endpoint'],
@@ -50,12 +36,10 @@ const WILDCARD_DNS_SUFFIXES = ['nip.io', 'sslip.io', 'xip.io', 'traefik.me', 'lo
 const CREDENTIAL_PATH_RE = /\/latest\/meta-data\/iam\b|\/latest\/api\/token\b|\/computeMetadata\/v1\/instance\/service-accounts\b|\/metadata\/identity\/oauth2\/token\b|\/v2\/credentials\b|\/opc\/v[12]\/identity\b/i;
 const METADATA_PATH_RE = /\/latest\/(?:meta-data|user-data|dynamic|api\/token)\b|\/computeMetadata\/v1\b|\/metadata\/instance\b|\/metadata\/identity\b|\/opc\/v[12]\/|\/metadata\/v1\/|\$\{?AWS_CONTAINER_CREDENTIALS_(?:RELATIVE|FULL)_URI\b/i;
 const METADATA_HEADER_RE = /Metadata-Flavor\s*:\s*Google|(?:^|[\s'"])Metadata\s*:\s*true\b|X-aws-ec2-metadata-token(?:-ttl-seconds)?\s*:/i;
-
 const SHELL_TOOL_RE = /^(?:bash|shell|run_terminal_cmd|terminal|exec|command|run_command|execute_command)$/i;
 const FETCH_TOOL_RE = /fetch|http|request|browse|navigate|scrape|crawl|curl|url|web_?get|download/i;
 const NOT_FETCH_RE = /(?:^|[_.-])(?:create|update|edit|write|comment|post|send|reply|delete|merge|review|issue|pull_?request)(?:[_.-]|$)/i;
 const URL_FIELD_KEYS = ['url', 'uri', 'href', 'endpoint', 'target', 'link', 'address', 'host'];
-
 const CLI_NAMES_RE = /^(?:curl|wget|http|https|xh|httpie|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)$/i;
 const VALUE_FLAG_RE = /^(?:-[HoOdXeAuUwTmFbcrEKx]|--(?:header|output|data[\w-]*|request|referer|user-agent|user|proxy|max-time|connect-timeout|cookie|form|write-out|cacert|cert|key|config|resolve|connect-to|interface|retry))$/;
 
@@ -408,7 +392,6 @@ const SHELL_SOCKET_RE = /\/dev\/(?:tcp|udp)\//;
 // Language HTTP clients count when an interpreter runs in the same command (python3 -c, node -e, a heredoc to python).
 const INTERPRETER_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?(?:python\d*(?:\.\d+)?|node|deno|bun|ruby|php|perl)(?=[ \t\n]|$)`, 'i');
 const LANG_CLIENT_RE = /\b(?:requests|httpx|urllib\d?(?:\.request)?|http\.client|socket|aiohttp|axios|got)\s*\.|\b(?:fetch|urlopen|file_get_contents|create_connection)\s*\(|Net::HTTP|URI\.open|\bopen-uri\b|node:https?|require\(\s*['"](?:node:)?https?['"]\s*\)|\bimport\s+(?:requests|httpx|urllib\d?|aiohttp)\b|\bfrom\s+(?:requests|httpx|urllib\d?|aiohttp)[\w.]*\s+import\b/i;
-
 // Quoted text with a blank in it is data (a commit message, an echo, a grep pattern), so it is blanked before the
 // command-position test. A quoted string after `sh -c` / `bash -lc`, or a double-quoted one holding $( or a backtick, runs and is kept.
 const NESTED_SHELL_BEFORE_RE = /\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+$/i;
@@ -480,7 +463,6 @@ function networkText(toolName, toolInput = {}) {
 }
 
 const SEVERITY_ORDER = { 'metadata': 4, 'dns-rebinding': 3, 'encoded-ip': 3, 'link-local': 2 };
-
 // The declarative default gate `sandbox-cloud-identity-read` (config/gates/default.json) already names the literal
 // metadata spellings. When its pattern matches the raw call, that gate speaks and this check stays quiet, so one
 // command never gets two warnings for the same thing. This check covers what a literal pattern cannot: decoded forms.
