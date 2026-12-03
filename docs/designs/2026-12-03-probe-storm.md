@@ -210,14 +210,14 @@ the thresholds. Until then it is never default-blocking.
 
 <!-- design-review
 verdict: GO
-doc_sha256: 3f2638bbcca2022c525e9a6782b2d0f5cd88ae762ac2b84e3e5437e09d3ace49
+doc_sha256: ed4cd1fb4149157c0759907d7d0b837f536fe6383a4f8a571307459e46a2951c
 author_run: session_01XTbxEakkC7Lfmwj8CFahJ1
-stamped_at: 2026-12-03T18:55:59Z
+stamped_at: 2026-12-03T18:59:37Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-03-probe-storm/comprehension.md
 report_sha256 comprehension: 2f52ffc59ae6d3aa28ea3063a5c5c8d6cf670aaa5b6d537b7931d6421c5aa972
 review adversarial: docs/designs/reviews/2026-12-03-probe-storm/adversarial.md
 report_sha256 adversarial: 350db74136e964d1df5d58aeae69be54cf7e330d2ef4db670bf4afd50df6565e
 review readiness: docs/designs/reviews/2026-12-03-probe-storm/readiness.md
-report_sha256 readiness: 3770eb016f779760603b9471e2bca91c7343858598230e15019af94fe15e9457
+report_sha256 readiness: 6fe818cf185349d3a9eccc9cbd0197388f45c8ca25478a68315137a1b2be93c1
 -->
