@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.77.0
+
+### Minor Changes
+
+- 3492e67: Mastra adapter: `ThumbGateProcessor` checks every Mastra tool call against your ThumbGate rules before it runs (blocked calls retry the step with the reason) and scrubs secrets and injected instructions from tool results.
+
+### Patch Changes
+
+- 6465263: thumbgate.ai/setup-prompt.md: a page you paste into a coding agent so it installs ThumbGate, checks the wiring and proves one block.
+- 9f13e83: The skill exported by `thumbgate wiki --skills` now opens its description with an imperative trigger ("Use when a task runs or edits any of: ...") instead of a generic summary. FrontierMemory 1.0 (Letta Research) found agents load skills with imperative trigger descriptions far more often.
+
 ## 1.76.0
 
 ### Minor Changes

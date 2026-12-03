@@ -404,3 +404,62 @@ test('parseFeedbackFile: file with malformed lines skips them', (t) => {
   const result = parseFeedbackFile(tmpFile);
   assert.strictEqual(result.length, 2, 'should skip malformed lines');
 });
+
+// -- FrontierMemory 1.0: "Use when" descriptions and incidental-detail generalizing --
+
+test('skill description uses imperative "Use when" phrasing', () => {
+  const { buildSkillDescription } = require('../scripts/skill-generator');
+  assert.match(buildSkillDescription(['git', 'testing'], 3), /^Use when starting a task involving git or testing, before acting\. Applies 3 past corrections/);
+  assert.match(buildSkillDescription(['deploy'], 1), /^Use when starting a task involving deploy, .*1 past correction so/);
+  assert.match(buildSkillDescription([], 2), /^Use when starting any task/);
+});
+
+test('generated SKILL.md description starts with "Use when"', () => {
+  const content = generateSkillFromCluster({
+    tags: ['git'],
+    entries: [{ whatWentWrong: 'Force-pushed main at 2026-12-01T10:00:00Z' }],
+    approvalRate: '0%',
+    doRules: [],
+  });
+  assert.match(content, /^description: Use when /m);
+  assert.doesNotMatch(content, /Prevention rules for/);
+});
+
+test('generalizeIncidentalDetails strips details that never recur', () => {
+  const { generalizeIncidentalDetails } = require('../scripts/skill-generator');
+  const out = generalizeIncidentalDetails(
+    'Commit 5e910dd3 broke src/app.js:42 on 2026-12-03 when the 4.2 MB bundle hit port 3333 (pid 9911), id 123e4567-e89b-12d3-a456-426614174000',
+  );
+  assert.equal(
+    out,
+    'Commit <hash> broke src/app.js:<line> on <date> when the <size> bundle hit port <n> (pid <n>), id <id>',
+  );
+  assert.equal(generalizeIncidentalDetails('Never force-push main'), 'Never force-push main');
+  assert.equal(generalizeIncidentalDetails('added a decade of tests'), 'added a decade of tests');
+});
+
+test('INSTEAD rules that differ only in incidental details collapse to one', () => {
+  const content = generateSkillFromCluster({
+    tags: ['git'],
+    entries: [
+      { whatWentWrong: 'Pushed commit abc1234f without running the full test suite' },
+      { whatWentWrong: 'Pushed commit 9f8e7d6c without running the full test suite' },
+    ],
+    approvalRate: '0%',
+    doRules: [],
+  });
+  const nevers = content.split('\n').filter((l) => l.startsWith('- NEVER:'));
+  assert.equal(nevers.length, 1);
+  assert.match(nevers[0], /commit <hash> without/);
+});
+
+test('generated description frontmatter is a valid YAML scalar', () => {
+  const plain = generateSkillFromCluster({ tags: ['git'], entries: [{ whatWentWrong: 'Force-pushed main again' }], approvalRate: '0%', doRules: [] });
+  const line = plain.split('\n').find((l) => l.startsWith('description: '));
+  assert.doesNotMatch(line.slice('description: '.length), /: /, 'plain description must not contain ": "');
+  const tricky = generateSkillFromCluster({ tags: ['ns: odd', '#hash'], entries: [{ whatWentWrong: 'Something went wrong here' }], approvalRate: '0%', doRules: [] });
+  const tline = tricky.split('\n').find((l) => l.startsWith('description: '));
+  const value = tline.slice('description: '.length);
+  assert.ok(value.startsWith('"'), 'description with ": " must be quoted');
+  assert.match(JSON.parse(value), /^Use when starting a task involving ns: odd or #hash/);
+});
