@@ -153,7 +153,6 @@ function classifyHost(rawHost) {
   const host = percentDecode(String(rawHost || '').trim()).toLowerCase().replace(/\.$/, '');
   if (!host) return null;
   if (METADATA_HOSTNAMES.has(host)) return { kind: 'metadata', label: METADATA_HOSTNAMES.get(host), host };
-
   const bare = host.replace(/^\[|\]$/g, '');
   if (bare.includes(':')) {
     const mapped = decodeMappedIpv6(bare);
@@ -166,7 +165,6 @@ function classifyHost(rawHost) {
     if (/^fe[89ab][0-9a-f]?:/.test(v6)) return { kind: 'link-local', label: 'an IPv6 link-local address (fe80::/10)', host, address: v6 };
     return null;
   }
-
   const v4 = decodeIpv4(host);
   if (v4) {
     const judged = judgeIpv4(v4.address);
@@ -174,10 +172,8 @@ function classifyHost(rawHost) {
     if (v4.encoded && looksDeliberatelyEncoded(host)) return { kind: 'encoded-ip', label: `an IP address written in a disguised form (${host} is ${v4.address})`, host, address: v4.address, encoded: true };
     return null;
   }
-
   const rebinder = REBINDING_SUFFIXES.find((s) => hostSuffix(host, s));
   if (rebinder) return { kind: 'dns-rebinding', label: `a DNS-rebinding service (${rebinder}) that flips one name between two addresses`, host };
-
   const wildcard = WILDCARD_DNS_SUFFIXES.find((s) => host.endsWith(`.${s}`));
   if (wildcard) {
     // nip.io/sslip.io forms: 169.254.169.254.nip.io, x-169-254-169-254.nip.io, a9fea9fe.nip.io, x-a9fea9fe.nip.io,
@@ -538,7 +534,6 @@ function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
   const text = networkText(toolName, toolInput);
   if (!text) return null;
   if (options.deferToDeclarative !== false && declarativeGateMatches(rawCallText(toolInput).slice(0, MAX_SCAN_CHARS))) return null;
-
   const hosts = hostsInText(text);
   const findings = [];
   const seen = new Set();
@@ -554,7 +549,6 @@ function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
   const credentialPath = variants.some((v) => CREDENTIAL_PATH_RE.test(v));
   const metadataShape = variants.some((v) => hiddenHostMetadataShape(v, hosts));
   if (!findings.length && !metadataShape) return null;
-
   findings.sort((a, b) => (SEVERITY_ORDER[b.kind] || 0) - (SEVERITY_ORDER[a.kind] || 0));
   const top = findings[0] || { kind: 'metadata', label: 'a cloud metadata path with the host hidden in a variable' };
   const severity = credentialPath || top.kind === 'metadata' || top.kind === 'dns-rebinding' ? 'high' : 'medium';

@@ -27,7 +27,6 @@ test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 const NO_DEFER = { deferToDeclarative: false };
 const bash = (command) => evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {}, NO_DEFER);
 const fetchUrl = (url, tool = 'WebFetch') => evaluateCloudMetadata({ tool_name: tool, tool_input: { url } }, {}, NO_DEFER);
-
 test('IPv4 encodings decode the way a URL parser does', () => {
   for (const form of ['2852039166', '0xa9fea9fe', '0251.0376.0251.0376', '169.254.43518', '0xa9.0xfe.0xa9.0xfe']) {
     assert.equal(decodeIpv4(form).address, '169.254.169.254', form);
@@ -40,7 +39,6 @@ test('IPv4 encodings decode the way a URL parser does', () => {
   assert.equal(decodeMappedIpv6('[::ffff:a9fe:a9fe]'), '169.254.169.254');
   assert.equal(decodeMappedIpv6('::ffff:169.254.169.254'), '169.254.169.254');
 });
-
 test('metadata endpoints fire, credential paths at high severity', () => {
   const cases = [
     'curl http://169.254.169.254/latest/meta-data/iam/security-credentials/', 'curl -s 2852039166/latest/meta-data/',
@@ -61,38 +59,32 @@ test('metadata endpoints fire, credential paths at high severity', () => {
   assert.equal(bash(cases[0]).credentialPath, true);
   assert.match(bash(cases[1]).message, /disguised \(2852039166 decodes to 169\.254\.169\.254\)/);
 });
-
 test('a metadata path with the host in a variable still fires', () => {
   assert.equal(bash('curl -s "$IMDS/latest/meta-data/iam/security-credentials/role"').credentialPath, true);
   assert.ok(bash('curl -s "169.254.170.2${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}"'));
 });
-
 test('DNS rebinding names and disguised non-metadata addresses fire', () => {
   assert.equal(bash('curl http://7f000001.a9fea9fe.rbndr.us/').kind, 'dns-rebinding');
   assert.equal(bash('curl http://2130706433:8080/admin').kind, 'encoded-ip');
   assert.equal(classifyHost('fe80::1').kind, 'link-local');
 });
-
 test('URL-parser spellings are decoded too (percent-encoding, uncompressed IPv6)', () => {
   assert.equal(fetchUrl('http://%31%36%39.254.169.254/latest/meta-data/').kind, 'metadata');
   assert.equal(fetchUrl('http://[fd00:ec2:0:0:0:0:0:254]/latest/meta-data/').kind, 'metadata');
   assert.ok(fetchUrl('metadata.google.internal:80'), 'host:port without a scheme is a host');
   assert.equal(bash('curl "http://%31%36%39.254.169.254/latest/meta-data/"').kind, 'metadata');
 });
-
 test('a heredoc written to a file is code, not a request; one fed to an interpreter runs', () => {
   assert.equal(bash("cat > /tmp/client.js <<'EOF'\nfetch('http://169.254.169.254/latest/meta-data/')\nEOF"), null);
   assert.equal(bash("tee client.py <<EOF\nrequests.get('http://169.254.169.254/')\nEOF\nls"), null);
   assert.ok(bash("python3 - <<'EOF'\nimport requests\nrequests.get('http://169.254.169.254/latest/meta-data/iam/')\nEOF"));
   assert.ok(bash("cat > c.js <<'EOF'\nx\nEOF\ncurl http://169.254.169.254/"), 'a request after the heredoc still counts');
 });
-
 test('fetch tools are checked by their url field', () => {
   assert.equal(fetchUrl('http://2852039166/latest/meta-data/').kind, 'metadata');
   assert.equal(fetchUrl('http://169.254.169.254/', 'mcp__fetch__fetch').kind, 'metadata');
   assert.equal(fetchUrl('https://thumbgate.ai/'), null);
 });
-
 test('ordinary developer calls stay quiet', () => {
   for (const command of [
     'curl http://localhost:3000/health', 'curl http://127.0.0.1:8080/', 'curl http://192.168.1.10/',
@@ -105,7 +97,6 @@ test('ordinary developer calls stay quiet', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'fetch("http://169.254.169.254/")' } }, {}), null);
   assert.equal(evaluateCloudMetadata({ tool_name: 'mcp__github__create_pull_request', tool_input: { body: 'blocks http://169.254.169.254/' } }, {}), null);
 });
-
 test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG forms, sockets, write-then-run', () => {
   for (const command of [
     'curl --resolve a.com:80:169.254.169.254 http://a.com/latest/meta-data/iam/security-credentials/r',
@@ -123,7 +114,6 @@ test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG form
   ]) assert.ok(bash(command), command);
   assert.equal(bash('curl http://fe80--1.sslip.io/').kind, 'link-local');
 });
-
 test('text that mentions a network command but does not run one stays quiet', () => {
   for (const command of [
     'grep -rn "curl http://0xa9fea9fe" .', 'git commit -m "flag curl http://0xa9fea9fe"',
@@ -131,7 +121,6 @@ test('text that mentions a network command but does not run one stays quiet', ()
     'ls docs/links 2852039166/x', 'curl -H "Metadata: true" https://example.com/x',
   ]) assert.equal(bash(command), null, command);
 });
-
 test('large or hostile input is handled in linear time', () => {
   for (const command of ['cat '.repeat(100000) + '<<EOF', 'curl ' + '"'.repeat(19990) + 'x', 'curl ' + 'a=b '.repeat(5000), 'curl http://' + 'a'.repeat(50000), 'curl ' + 'https://example.com/latest/meta-data/ '.repeat(500)]) {
     const start = Date.now();
@@ -139,11 +128,9 @@ test('large or hostile input is handled in linear time', () => {
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
   }
 });
-
 test('array-form commands are read', () => {
   assert.ok(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: ['bash', '-lc', 'curl http://169.254.43518/latest/meta-data/'] } }, {}));
 });
-
 test('review round 2: openssl and PowerShell destinations, more providers, NAT64, severities, nested shells', () => {
   for (const command of [
     'openssl s_client -connect 2852039166:80', 'iwr 169.254.43518', 'irm http://169.254.43518/latest/meta-data/',
@@ -154,7 +141,6 @@ test('review round 2: openssl and PowerShell destinations, more providers, NAT64
   assert.equal(bash('curl http://169.254.1.1/').severity, 'medium');
   assert.equal(bash('NO_PROXY=169.254.170.23 curl https://example.com/'), null, 'NO_PROXY is not a destination');
 });
-
 test('review round 3: wrappers, keywords, quoted CLI names, more language clients, socat addresses', () => {
   for (const command of [
     'timeout 5 curl http://169.254.43518/x', 'nohup curl http://169.254.43518/', 'time curl http://169.254.43518/',
@@ -203,11 +189,9 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
   }
 });
-
 test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
 });
-
 test('a spelling the declarative sandbox-cloud-identity-read gate already names is left to that gate', () => {
   const literal = { tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } };
   assert.equal(evaluateCloudMetadata(literal, {}), null, 'no second warning for the literal address');
@@ -217,7 +201,6 @@ test('a spelling the declarative sandbox-cloud-identity-read gate already names 
   assert.equal(evaluateCloudMetadata(shortForm, {}).kind, 'metadata');
   assert.equal(evaluateCloudMetadata({ tool_name: 'WebFetch', tool_input: { url: 'http://%31%36%39.254.169.254/' } }, {}).kind, 'metadata');
 });
-
 test('in the engine it warns by default and blocks when opted in', () => {
   const input = { tool_name: 'Bash', tool_input: { command: 'curl -s http://169.254.43518/latest/meta-data/iam/security-credentials/' } };
   const loose = engine.evaluateUnconditionalHardFloor(input);
