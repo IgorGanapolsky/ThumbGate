@@ -6137,12 +6137,31 @@ function evaluateMablFailureHonestyGate(view) {
   return denyRepeatedMistake(view, result);
 }
 
+// A call that reaches cloud metadata or hides its destination (scripts/cloud-metadata-check.js). Warns by default.
+function evaluateCloudMetadataGate(view) {
+  try {
+    const result = require('./cloud-metadata-check').evaluateCloudMetadata({ tool_name: view.toolName, tool_input: view.toolInput });
+    if (!result) return null;
+    if (gateBlocks(result.gate)) return denyRepeatedMistake(view, result);
+    // Warn-only by default: count it as a warning, not a block, so the stats stay honest.
+    try {
+      recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput });
+      // One audit line per warning, so the rollout review has every fire to read (design doc, Rollout).
+      recordAuditEvent({ toolName: view.toolName, toolInput: view.toolInput, decision: 'warn', gateId: result.gate, message: result.message, severity: result.severity, source: 'gates-engine' });
+    } catch { /* counting never blocks */ }
+    return result;
+  } catch {
+    return null; // a broken check never blocks the agent
+  }
+}
+
 function evaluateRepeatedMistakeGates(input = {}) {
   const view = repeatedMistakeView(input);
   return evaluateSwarmClaimLostWriteGate(view)
     || evaluateTeamsSingleReplyGate(view)
     || evaluateAzReposPrPublishGate(view)
-    || evaluateMablFailureHonestyGate(view);
+    || evaluateMablFailureHonestyGate(view)
+    || evaluateCloudMetadataGate(view);
 }
 
 function canonicalizeHookInput(input = {}) {

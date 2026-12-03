@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 4 (after the round-1 adversarial and readiness reviews). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 5 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -180,8 +180,9 @@ run for that call; that is the same order every opted-in floor gate already has.
 check in the chain fires on the same call (even as a demoted warning) this one is not run for that call. It is last
 in the chain on purpose, so it can never hide an earlier check.
 
-When it is the only advisory, the agent sees its message alone; `mergeAdvisories` adds the `[cloud-metadata-ssrf]`
-prefix shown above only when several advisories are merged into one line.
+When it is the only advisory and no later gate warns, the agent sees its message alone. `mergeAdvisories` adds the
+`[cloud-metadata-ssrf]` prefix shown above when several advisories are merged, or when a later gate's decision is a
+warning. On a curl that is the usual case, because `deny-network-egress` warns.
 
 On a curl, `deny-network-egress` may also warn. That gate fires on every network command; this one says what was
 decoded.
@@ -206,6 +207,9 @@ decoded.
   cannot reach the token endpoint) and an egress proxy that checks the resolved address at connect time, which is
   what Perplexity did. The learn page says this plainly.
 - The declarative gate's pattern matches raw text, so in rare cases it, not this check, will be the one to speak.
+- The hand-off checks only whether `sandbox-cloud-identity-read`'s pattern matches, not whether that gate is active.
+  If a person turns it off or lifts it with `thumbgate unblock`, a literal metadata address gets no warning from
+  either gate. That is the person's explicit choice about the literal case; disguised spellings still warn.
 
 ## Files
 
@@ -214,7 +218,8 @@ decoded.
 - `tests/cloud-metadata-check.test.js` (new).
 - `package.json`: `files`, and `test:feedback-reward`, which is the npm script that runs the hook-layer unit tests.
 - `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`:
-  ceilings 796 -> 797 files and 12.08 -> 12.12 MB (measured 12,101,783 bytes).
+  the file-count ceiling goes 796 -> 797 in all three; only `tests/package-boundary.test.js` also carries the size
+  ceiling, 12.08 -> 12.12 MB (measured 12,101,783 bytes).
 - `.changeset/cloud-metadata-ssrf.md` (new).
 
 ## Detailed Implementation Plan
@@ -234,7 +239,8 @@ decoded.
      brace groups, `http:` without `//`, the `\@` differential, `/dev/tcp`, write-then-run heredocs, prefixed and hex
      wildcard names, IPv4-compatible IPv6, OCI 192.0.0.192;
    - array-form and nested `bash -lc` commands;
-   - linear time: four hostile 20 KB-plus inputs each finish in under 500 ms;
+   - linear time: five hostile inputs (long repeats, quotes, assignments, a 50 KB host, and 500 URLs on public hosts)
+     each finish in under 500 ms;
    - round 2: `openssl s_client -connect`, `iwr`/`irm`, Tencent, Equinix, NAT64, a nested `bash -lc "curl ..."`
      string, medium severity for encoded-ip and link-local, and `NO_PROXY=` staying quiet;
    - telemetry: after a default-mode warning, gate-stats for `cloud-metadata-ssrf` shows `blocked: 0` and `warned`
