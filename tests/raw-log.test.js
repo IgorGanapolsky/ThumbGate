@@ -106,14 +106,14 @@ test('`thumbgate log` reads this project\'s real logs end to end', () => {
   fs.mkdirSync(project);
   spawnSync('git', ['init', '-q'], { cwd: project });
   const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: path.join(dir, 'fb'), THUMBGATE_NO_TELEMETRY: '1', HOME: dir };
-  const cap = spawnSync(process.execPath, [CLI, 'capture', '--feedback=down', '--context=ran git push --force on main', '--what-went-wrong=force-pushed main', '--what-to-change=never force-push main', '--tags=git'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
+  const cap = spawnSync(process.execPath, [CLI, 'capture', '--feedback=down', '--context=ran npm run db:reset on the shared database', '--what-went-wrong=wiped the shared seed', '--what-to-change=ask before resetting the database', '--tags=db'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   assert.equal(cap.status, 0, cap.stderr);
   const describe = spawnSync(process.execPath, [CLI, 'log', 'describe', '--json'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   assert.equal(describe.status, 0, describe.stdout + describe.stderr);
   const d = JSON.parse(describe.stdout);
   assert.equal(d.tables.feedback.rows, 1);
   assert.ok(d.tables.lessons.rows >= 1);
-  const search = spawnSync(process.execPath, [CLI, 'log', 'search', 'force-pushed'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
+  const search = spawnSync(process.execPath, [CLI, 'log', 'search', 'wiped'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   assert.match(search.stdout, /feedback #1/);
   const query = spawnSync(process.execPath, [CLI, 'log', 'query', 'SELECT signal FROM feedback'], { cwd: project, env, encoding: 'utf8', timeout: 60000 });
   assert.match(query.stdout, /negative/);
