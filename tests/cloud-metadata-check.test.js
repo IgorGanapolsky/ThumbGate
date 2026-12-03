@@ -209,4 +209,10 @@ test('in the engine it warns by default and blocks when opted in', () => {
   } finally {
     delete process.env.THUMBGATE_HARD_BLOCK_GATES;
   }
+  process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  try {
+    assert.equal(engine.evaluateUnconditionalHardFloor(input).hardFloor?.gate, 'cloud-metadata-ssrf', 'strict mode blocks too');
+  } finally {
+    delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  }
 });

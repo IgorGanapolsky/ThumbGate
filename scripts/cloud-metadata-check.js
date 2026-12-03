@@ -60,7 +60,7 @@ const METADATA_HEADER_RE = /Metadata-Flavor\s*:\s*Google|(?:^|[\s'"])Metadata\s*
 
 const SHELL_TOOL_RE = /^(?:bash|shell|run_terminal_cmd|terminal|exec|command|run_command|execute_command)$/i;
 const FETCH_TOOL_RE = /fetch|http|request|browse|navigate|scrape|crawl|curl|url|web_?get|download/i;
-const NOT_FETCH_RE = /(?:^|[_.-])(?:create|update|edit|write|comment|post|send|reply|delete|merge|review|issue|pull_request)(?:[_.-]|$)|pull_?request/i;
+const NOT_FETCH_RE = /(?:^|[_.-])(?:create|update|edit|write|comment|post|send|reply|delete|merge|review|issue|pull_?request)(?:[_.-]|$)/i;
 const URL_FIELD_KEYS = ['url', 'uri', 'href', 'endpoint', 'target', 'link', 'address', 'host'];
 
 const CLI_NAMES_RE = /^(?:curl|wget|http|https|xh|httpie|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)$/i;
