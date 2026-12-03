@@ -4978,7 +4978,11 @@ switch (COMMAND) {
     upgradeNudge();
     // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
     try {
-      require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+      // Only after a real init: never for --help, -h or a --dry-run preview.
+      const initArgs = parseArgs(process.argv.slice(3));
+      if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
+        require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+      }
     } catch (_) { /* never let the optional question break init */ }
     break;
   case 'pro-ask':
