@@ -141,6 +141,11 @@ function rawFromLessons(lessons) {
     const text = g.lessonText(l);
     let fix = str(l.whatToChange) || str(l.howToAvoid) || (/How to avoid\s*:\s*([^\n]+)/i.exec(str(l.content)) || [])[1] || '';
     let mistake = str(l.whatWentWrong) || (/What went wrong\s*:\s*([^\n]+)/i.exec(str(l.content)) || [])[1] || '';
+    if (check.signal === 'up') {
+      // A thumbs-up keeps its practice under "What worked:" or "Approach:" (feedback-schema.js); that is what to do.
+      fix = fix || str(l.whatWorked) || (/(?:What worked|Approach)\s*:\s*([^\n]+)/i.exec(str(l.content)) || [])[1] || '';
+      fix = fix.replace(THUMB_PREFIX, '');
+    }
     if (!fix && mistake) ({ mistake, fix } = splitThumb(mistake));
     else mistake = mistake.replace(THUMB_PREFIX, '');
     out.push({
@@ -149,7 +154,7 @@ function rawFromLessons(lessons) {
       signal: check.signal,
       origin: l.reviewOrigin === 'human' || l.reviewOrigin == null ? 'thumb' : String(l.reviewOrigin),
       command: commandOfLesson(l),
-      title: shortTitle(mistake || str(l.title).replace(/\.{3}$|…$/, '')),
+      title: shortTitle(mistake || str(l.title).replace(/\.{3}$|…$/, '').replace(THUMB_PREFIX, '') || fix),
       mistake: mistake.trim(),
       fix: fix.trim(),
       text,
@@ -159,11 +164,28 @@ function rawFromLessons(lessons) {
   return out;
 }
 
-/** Recovered failures the same way in 2+ sessions (scripts/recovery-pairs.js summarize). */
-function rawFromRecoveries(feedbackDir) {
+function projectKeyOf(dir) {
+  return safe(() => require('./project-identity').resolveLocalProject(dir).projectKey, null);
+}
+
+/**
+ * Recovered failures the same way in 2+ sessions (scripts/recovery-pairs.js summarize). A shared feedback store can
+ * hold other projects' pairs, so with `cwd` only pairs recorded in this project count, both as the fix and its proof.
+ */
+function rawFromRecoveries(feedbackDir, { cwd } = {}) {
   const rp = safe(() => require('./recovery-pairs'), null);
   if (!rp) return [];
-  const summary = safe(() => rp.summarize(rp.readPairs(feedbackDir), { minSessions: 2, top: 20 }), null);
+  let pairs = safe(() => rp.readPairs(feedbackDir), []);
+  const here = cwd ? projectKeyOf(cwd) : null;
+  if (here) {
+    const keys = new Map();
+    pairs = pairs.filter((p) => {
+      if (!p.cwd) return false;
+      if (!keys.has(p.cwd)) keys.set(p.cwd, projectKeyOf(p.cwd));
+      return keys.get(p.cwd) === here;
+    });
+  }
+  const summary = safe(() => rp.summarize(pairs, { minSessions: 2, top: 20 }), null);
   return ((summary && summary.candidates) || []).map((c) => ({
     id: `recovery:${hash(`${c.rejected}\u0000${c.chosen}`)}`,
     at: c.lastAt || '',
@@ -247,6 +269,7 @@ function mergeItem(entry, item) {
   if (entry.sources.some((s) => s.id === item.id)) {
     const s = entry.sources.find((x) => x.id === item.id);
     s.active = item.active;
+    if (!s.text) s.text = sourceText(item);
     return false;
   }
   // The newest wording wins (the person's latest correction); older wording is kept in history.
@@ -262,9 +285,25 @@ function mergeItem(entry, item) {
   }
   if (!entry.firstSeen || (item.at && item.at < entry.firstSeen)) entry.firstSeen = item.at;
   if (item.command && !entry.commands.includes(item.command)) entry.commands = [...entry.commands, item.command].slice(-MAX_COMMANDS);
-  entry.sources.push({ id: item.id, at: item.at, signal: item.signal, origin: item.origin, active: item.active, ...(item.sessions ? { sessions: item.sessions } : {}) });
+  entry.sources.push({ id: item.id, at: item.at, signal: item.signal, origin: item.origin, active: item.active, text: sourceText(item), ...(item.sessions ? { sessions: item.sessions } : {}) });
   entry.revision += 1;
   return true;
+}
+
+// Each source keeps its own wording, so the entry can fall back to it when a newer source is retired.
+function sourceText(item) {
+  return { title: str(item.title).slice(0, 300), avoid: str(item.mistake).slice(0, 600), do: str(item.fix).slice(0, 600) };
+}
+
+/** The entry speaks with its newest active source's words; a retired source's correction is never kept as current. */
+function currentWording(entry) {
+  const active = entry.sources.filter((s) => s.active !== false && s.text && (s.text.title || s.text.do));
+  if (!active.length) return;
+  const newest = active.reduce((a, b) => (str(b.at) >= str(a.at) ? b : a));
+  if (newest.text.title === entry.title && newest.text.do === entry.do) return;
+  entry.title = newest.text.title || entry.title;
+  entry.avoid = newest.text.avoid || '';
+  entry.do = newest.text.do || '';
 }
 
 function gatesForLinking(feedbackDir) {
@@ -278,6 +317,7 @@ function gateMatches(gate, command) {
 }
 
 function finalize(entry, gates) {
+  currentWording(entry);
   const active = entry.sources.filter((s) => s.active !== false);
   entry.counts = {
     down: active.filter((s) => s.signal === 'down').length,
@@ -424,7 +464,7 @@ function resolveDir({ cwd, feedbackDir, env }) {
 function buildWiki({ cwd = process.cwd(), feedbackDir, env = process.env, lessons } = {}) {
   const dir = resolveDir({ cwd, feedbackDir, env });
   const rows = lessons || goldfish().readLessons({ cwd, env: { ...env, THUMBGATE_FEEDBACK_DIR: dir } });
-  const items = [...rawFromLessons(rows), ...rawFromRecoveries(dir)];
+  const items = [...rawFromLessons(rows), ...rawFromRecoveries(dir, { cwd })];
   const result = mergeWiki(loadWiki(dir), items, { gates: gatesForLinking(dir) });
   const p = wikiPaths(dir);
   writeIfChanged(p.file, `${JSON.stringify(result.wiki, null, 2)}\n`);

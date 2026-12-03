@@ -143,3 +143,32 @@ test('`thumbgate wiki --skills` writes the wiki, pages and the skill; session re
   assert.match(fs.readFileSync(skillFile, 'utf8'), /Always back up the seed before a reset/);
   assert.equal(wiki.refreshExisting({ cwd, feedbackDir, env: { ...env, THUMBGATE_LESSON_WIKI: 'off' } }), null);
 });
+
+test('when the newest correction is retired, the entry falls back to the active one (Codex review)', () => {
+  const later = 'thumbs down: you ran npm run db:reset again. Always reset with --skip-seed.';
+  const both = [down('m1', '2026-12-01T10:00:00Z', RESET, 'npm run db:reset'), down('m2', '2026-12-02T10:00:00Z', later, 'npm run db:reset')];
+  const w = wiki.mergeWiki({ entries: [] }, wiki.rawFromLessons(both), { gates: [] }).wiki;
+  assert.match(w.entries[0].do, /--skip-seed/);
+  const retired = wiki.rawFromLessons([both[0], { ...both[1], demoted: true }]);
+  const after = wiki.mergeWiki(w, retired, { gates: [] }).wiki.entries[0];
+  assert.match(after.do, /^Never run npm run db:reset unless I ask/);
+  assert.doesNotMatch(wiki.renderSkill({ entries: [after] }), /--skip-seed/);
+});
+
+test('a thumbs-up practice carries its "What worked" text into the skill (Codex review)', () => {
+  const up = { id: 'u1', timestamp: '2026-12-01T10:00:00Z', signal: 'positive', reviewOrigin: 'human', title: 'SUCCESS: ran the migration dry-run first', content: 'What worked: Run `npm run db:migrate -- --dry-run` before every migration and paste the plan for review.' };
+  const w = wiki.mergeWiki({ entries: [] }, wiki.rawFromLessons([up]), { gates: [] }).wiki;
+  assert.equal(w.entries[0].kind, 'practice');
+  assert.match(w.entries[0].do, /--dry-run/);
+  assert.match(wiki.renderSkill(w), /## Do[\s\S]*--dry-run/);
+});
+
+test('recovery pairs from another project in a shared store are left out (Codex review)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-scope-'));
+  const here = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-here-'));
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-wiki-other-'));
+  const row = (sid, cwd) => ({ sessionId: sid, cwd, rejected: 'npm tset', chosen: 'npm test', rejectedKey: 'npm tset', chosenKey: 'npm test', timestamp: '2026-12-01T10:00:00Z' });
+  fs.writeFileSync(path.join(dir, 'recovery-pairs.jsonl'), [row('s1', other), row('s2', other)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.equal(wiki.rawFromRecoveries(dir, { cwd: here }).length, 0);
+  assert.equal(wiki.rawFromRecoveries(dir, { cwd: other }).length, 1);
+});
