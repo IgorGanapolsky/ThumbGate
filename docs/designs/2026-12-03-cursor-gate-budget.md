@@ -1,6 +1,6 @@
 # Cursor shell gate time budget and safe runtime updates (`cursor-gate-budget`)
 
-Status: draft 1, 3 Dec 2026. Area: gate logic (`scripts/cursor-shell-gate.js`, `scripts/gates-engine.js`).
+Status: draft 2, 3 Dec 2026. Area: gate logic (`scripts/cursor-shell-gate.js`, `scripts/gates-engine.js`).
 
 ## Problem
 
@@ -17,7 +17,16 @@ What we know (checked on the Mac between 11:30 and 11:45 AM Eastern, after the w
   call `apiUrl` (checked in this repo: no reference in `scripts/gates-engine.js`, `scripts/cursor-shell-gate.js` or
   the lesson retrieval modules), so this is not a cause.
 - By 11:45 the native modules in the runtime (`better-sqlite3`, `onnxruntime-node`) loaded and `cursor-gate`
-  answered `allow` in 0.6 to 0.7 s.
+  answered `allow` in 0.6 to 0.7 s. Nobody rebuilt anything by hand; what changed between the outage and 11:45 is
+  unknown (a later update check, or a slow first run that finished warming caches, are both possible).
+
+Background: the runtime auto-update. ThumbGate's hooks do not run the global npm package directly. They run a
+small launcher script (the "shim", `~/.thumbgate/bin/thumbgate-hook`) that starts the copy installed under
+`~/.thumbgate/runtime` (the "runtime"). Once a day the shim starts `runtime-auto-update.js --check-latest`. When npm
+has a newer version, `refreshRuntime` installs it into a staging folder next to the runtime (`<runtime>.next-<id>`),
+runs `defaultSelfTest` against it, and only if that passes renames the old runtime to `<runtime>.prev` and the
+staging folder into its place (the "swap"). If the swapped-in copy then fails the same self-test, the old one is
+put back.
 
 The most likely cause, not reproduced live: `defaultInstall()` retries a failed `npm install` with
 `--ignore-scripts` (npm 12 refuses unapproved install scripts with EALLOWSCRIPTS). That skips the
@@ -25,8 +34,12 @@ The most likely cause, not reproduced live: `defaultInstall()` retries a failed 
 `onnxruntime-node` 1.30 ships its CPU binaries inside the npm package, so it loads without scripts.
 The self-test that guards the swap (`defaultSelfTest`) only runs `version` and `gate-check` with a Claude `Read`
 payload. That path never loads the native modules, so a runtime with an unbuilt `better-sqlite3` passes and is
-swapped in. The Cursor path runs the gates engine on a shell command, which reaches lesson retrieval and the
-lesson database.
+swapped in. The Cursor path runs the gates engine on a shell command, which reaches lesson retrieval (looking up
+lessons learned from earlier thumbs-down feedback) and the lesson database (SQLite through `better-sqlite3`).
+
+If this hypothesis is wrong, the design still holds: the time budget and fail-open do not depend on the cause, and
+the new `cursor-gate` self-test refuses any runtime whose Cursor check is slow or fails, not only one with an
+unbuilt module.
 
 Two separate defects follow, whatever the exact trigger was:
 
@@ -34,7 +47,7 @@ Two separate defects follow, whatever the exact trigger was:
    10 seconds, and `failClosed: true` turns that into "every command is blocked".
 2. The gate treats "a module could not load" the same as "this command is dangerous": both deny. A broken install
    should not stop all work, given the owner's rule since 1 Dec 2026 that only catastrophic commands block by
-   default and everything else warns.
+   default and everything else warns (`scripts/unblock.js` header; CLAUDE.md "When ThumbGate Blocks You").
 
 ## Goals and non-goals
 
@@ -46,14 +59,14 @@ Goals:
   rest of `CATASTROPHIC_DECLARATIVE_GATE_IDS`): those are still denied.
 - Real gate errors that are not missing infrastructure (for example input that is not JSON) still deny, as today
   (`tests/cursor-fail-closed.test.js`).
-- The auto-update never swaps in a runtime whose native modules do not load, or whose `cursor-gate` does not answer
+- The auto-update never swaps in a runtime whose installed native modules do not load, or whose `cursor-gate` does not answer
   a plain allow for `echo ok`.
 
 Non-goals:
 
 - Changing what any gate decides when the engine finishes in time.
 - Making the engine itself faster.
-- The Claude Code `gate-check` path. It already fails open on internal errors and is not in this report.
+- The Claude Code `gate-check` path. It already fails open on internal errors and is not in this design.
 - The `localhost:3000` setting. The gate path does not use it (see Problem).
 
 ## Proposed design
@@ -69,6 +82,9 @@ The parent only requires `fs`, `path` and `child_process` before the child answe
 Budget: `THUMBGATE_CURSOR_GATE_BUDGET_MS`, default 6000, clamped to 500..9000. Cursor's limit is 10 s and the parent
 also needs time to start Node and print.
 
+`options.nodePath` overrides the Node binary for the child (tests, or a host that pins Node); it defaults to
+`process.execPath`.
+
 Callers that use it:
 
 - `bin/cli.js` case `cursor-gate` (the `beforeShellExecution` hook every install wires).
@@ -82,11 +98,13 @@ Callers that use it:
 ### How the answer is chosen
 
 1. The child answers with one JSON line, as `main()` does today. In `--evaluate` mode the child does not run
-   self-heal. If its evaluation throws, it classifies the error (below). A missing-infrastructure error makes it
+   self-heal (`scripts/cursor-self-heal.js`, which adds missing ThumbGate entries to `~/.cursor/hooks.json` after a
+   decision). Only the parent runs it, after printing, so it runs once per command and never inside the budget. If its evaluation throws, it classifies the error (below). A missing-infrastructure error makes it
    answer `{"permission":"allow", ..., "thumbgate_fallback":"infra"}`; any other error keeps today's deny.
 2. The parent takes the child's last stdout line when it parses as JSON with a `permission` field. A normal
    verdict (no `thumbgate_fallback`) is returned unchanged: this is the path for every healthy run, and it keeps the
-   engine's audit record, approve-once codes and messages.
+   engine's audit record, approve-once codes (a one-time code the person can use to let a blocked command run once)
+   and messages.
 3. The parent uses the **catastrophic floor** (next section) when any of these happen:
    - the budget runs out (the child is killed with SIGKILL);
    - the child answered with `thumbgate_fallback`;
@@ -102,14 +120,21 @@ Callers that use it:
 Missing-infrastructure test (`isMissingInfrastructureError(err)` for an error, and the same regex for stderr text):
 error code `MODULE_NOT_FOUND`, `ERR_DLOPEN_FAILED`, `ECONNREFUSED` or `ETIMEDOUT`, or a message matching
 `Could not locate the bindings file|onnxruntime|better[-_]sqlite3|Cannot find module|NODE_MODULE_VERSION|ERR_DLOPEN_FAILED`.
+The two network codes cover a local socket or service an optional engine module may open. `Cannot find module` is
+intentionally broad: a file missing from a broken install is missing infrastructure, not a verdict on the command.
 
 ### Catastrophic floor
 
 `scripts/gates-engine.js` exports `evaluateCatastrophicFloor(rawInput)`: it canonicalizes the hook input, loads the
 gates config the same way `evaluateGatesAsyncInner` does (default config, no harness), and returns
-`evaluateCatastrophicDeclarativeGate(config, loadConstraints(), toolName, toolInput, execution)`. That is the same
+`evaluateCatastrophicDeclarativeGate(config, loadConstraints(), toolName, toolInput, execution)`. "No harness" means
+no host-specific extra gate file (`harness-selector`) is merged in. That is the same
 function and allowlist the full engine runs before everything else, so the floor and a full run agree on these
-commands. It writes no audit record and touches no lesson database or native module (checked: requiring
+commands. The floor is `CATASTROPHIC_DECLARATIVE_GATE_IDS` in `scripts/gates-engine.js` (about line 395):
+`force-push`, `git-reset-hard`, `git-clean-force`, `rm-rf-home-or-root`, `tailscale-october-access`,
+`gitlab-sdlc-prompts`, `financial-control`, `oneshot-control`, `oneshot-goal-done`, `outbound-email-send`, the
+task-scope lease gate and the rest of that set. Not in the floor, so warn-only while the check cannot finish: the
+secret guard, self-protect, send rules, repeat-mistake gates and every rule learned from feedback. It writes no audit record and touches no lesson database or native module (checked: requiring
 `scripts/gates-engine.js` loads neither).
 
 The parent calls it only when it needs it (step 3), so a healthy run pays nothing extra. If requiring the engine or
@@ -149,7 +174,7 @@ are still denied with a fully broken install: `rm -r`/`-rf` aimed at `/`, `/*`, 
 
 ## Accepted trade-offs
 
-- Every Cursor shell command now starts one extra Node process (about 25 ms on Linux; the bench in
+- Every Cursor shell command now starts one extra Node process (about 25 ms, a Linux estimate; the bench in
   `docs/designs/2026-12-01-warm-gate-daemon.md` measured a 22 ms Node floor).
 - A command that only a non-catastrophic gate or a learned rule would deny is allowed when the gate times out or
   cannot load a module. It carries a warning. This matches the default policy (only catastrophic commands block).
@@ -188,11 +213,11 @@ are still denied with a fully broken install: `rm -r`/`-rf` aimed at `/`, `/*`, 
 3. `bin/cli.js` `cursor-gate`: call `runCursorShellGateBudgeted`; keep the `.catch` deny for errors in the parent.
 4. `runtime-auto-update.js` as above, with the native check as `nativeSelfTest(pkgDir)` so a test can point it at a
    fake install.
-5. Tests (`node --test`), using `THUMBGATE_CURSOR_GATE_TEST_DELAY_MS` (read only in `--evaluate` mode and only when
-   `NODE_ENV=test`) to make the child sleep synchronously, and `THUMBGATE_CURSOR_GATE_TEST_THROW` to make it throw a
-   given error code:
+5. Tests (`node --test`), using `THUMBGATE_CURSOR_GATE_TEST_DELAY_MS` to make the child sleep synchronously and
+   `THUMBGATE_CURSOR_GATE_TEST_THROW` to make it throw a given error code. Both are read only by the `--evaluate`
+   child and only when `NODE_ENV=test`; a hook's environment comes from Cursor, not from the agent's shell.
    - delay 20 s, budget 1.5 s: `echo ok` answers allow with the timeout warning in under 5 s;
-   - delay 20 s: `rm -rf /` and `git push --force origin main` still deny;
+   - delay 20 s, budget 1.5 s: `rm -rf /` and `git push --force origin main` still deny;
    - throw `ERR_DLOPEN_FAILED`: allow with a warning, exit 0; `rm -rf /` denies;
    - throw a plain error: deny (fail closed unchanged);
    - input that is not JSON: deny;
