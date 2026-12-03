@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 8 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 9 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -92,9 +92,10 @@ with spaces first.
   `execute_command`) whose command reaches the network (`commandReachesNetwork`). That is true when any of these holds:
   - a network CLI sits in command position: at the start, after `;`, `&`, `|`, a newline, `(`, `{`, `!`, a backtick,
     `$(` or a `do`/`then`/`else` keyword, or at the start of a nested `sh/bash/zsh -c "..."`. Wrappers may come first
-    (sudo, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, with their flags and numbers), and so may
-    `VAR=value` prefixes. The CLI name may be written `\curl`, `"curl"` or `'curl'`. Quoted text that contains a blank
-    is data (a commit message, an echo, a grep pattern) and is blanked before this test, unless it follows `sh -c`. The CLIs are curl,
+    (sudo, doas, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel, with
+    their flags and numbers), as may `VAR=value` prefixes and `find -exec`. The CLI name may be written `\curl`,
+    `"curl"` or `'curl'`. Quoted text that contains a blank is data (a commit message, an echo, a grep pattern) and is
+    blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. The CLIs are curl,
     wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
     Invoke-WebRequest/Invoke-RestMethod/iwr/irm. A CLI name that only appears as text (`grep "curl
     ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
@@ -107,14 +108,11 @@ with spaces first.
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
-- Parts that only read or print text are skipped when reading destinations. The command is split at `;`, `&&`, `||`
-  and newlines found outside quoted data (a newline escaped with `\` does not split). A part is skipped only when it
-  starts with a known text or local-file command (grep, echo, printf, git, sed, awk, jq, ls, cp, tar and similar,
-  after any `NAME=value` prefixes) and has no network client in it. Every other part is kept. So
-  `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl and not the grep pattern, while a split
-  that lands inside a quoted value, a heredoc body fed to `curl` or `xargs`, an assignment (`U=http://...; curl $U`)
-  or a `for U in URL` loop is still read. The split fails toward warning: an unknown command is read. When an
-  interpreter with a language client is present, the whole command is read, because its URLs can span lines.
+- Once a command passes the network test, the whole command is read for destinations, including heredoc bodies,
+  other parts of a `;` or `&&` chain and variable assignments. Splitting it into parts was tried in review and
+  dropped: every split rule lost the address in some form (a quote spanning lines, a heredoc fed to `xargs curl`, a
+  file written by `echo` and read by `curl -K`). A double-quoted string that holds `$(` or a backtick is not treated
+  as data, because it runs a command (`TOKEN="$(curl -X PUT http://...)"`, the usual IMDSv2 snippet).
 - `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
   webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
   merge, review, issue or pull_request as a separate word (split on `_`, `.` or `-`; a camelCase `createX` is not
@@ -217,7 +215,12 @@ in the sample above. When this check is the only warning, the agent sees its mes
 - Someone running diagnostics on their own cloud instance gets a high-severity warning. Under an opt-in block, that
   call is denied. The unblock command above lifts it for a while.
 - Commands that build the URL at runtime (`curl "$(printf ...)"`, base64, variables set in an earlier call) are not
-  decoded. A variable set earlier in the same command is read, because only text-only parts are skipped. This is a signal, not a sandbox.
+  decoded. This is a signal, not a sandbox.
+- A command that runs a real network client and also mentions a metadata address as text
+  (`curl https://example.com/; grep "http://169.254.43518/" f`) warns. A false warning costs less than a missed one.
+- Commands run from inside another program's string (`awk 'BEGIN{system("curl ...")}'`, a script file written in
+  an earlier call) are not seen. Wrappers that are covered: sudo, doas, env, timeout, nohup, time, nice, command,
+  exec, stdbuf, xargs, busybox, watch, strace, parallel, `find -exec`, and `sh -c`/`bash -lc`.
 - Redirects (`curl -L https://evil.example/` answering 302 to 169.254.169.254), attacker-owned names whose A record is
   a metadata address, and rebinding services outside the short list cannot be seen in the command text. Only a
   connection-time check sees them. The fixes there are outside ThumbGate: IMDSv2 with a hop limit of 1 (so a container

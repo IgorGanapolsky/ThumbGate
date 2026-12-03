@@ -392,8 +392,8 @@ function withoutFileHeredocs(command) {
 // exec, stdbuf, xargs) with their flags and numbers, and VAR=value prefixes, may come first. The CLI name may be
 // written \curl, "curl" or 'curl'. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
 // Each branch consumes its own trailing blanks, so no two quantifiers compete for the same spaces.
-const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
-const CMD_PREFIX = String.raw`(?:(?:sudo|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs)(?:[ \t]+(?:-\S{0,40}|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t])|[ \t]-exec(?:dir)?(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
+const CMD_PREFIX = String.raw`(?:(?:sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel)(?:[ \t]+(?:-\S{0,40}|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
 const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
 const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
@@ -410,6 +410,7 @@ const NESTED_SHELL_BEFORE_RE = /\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,
 function blankQuotedData(command) {
   return command.replace(QUOTED_RE, (m, offset) => {
     if (!/[ \t]/.test(m)) return m;
+    if (m[0] === '"' && /\$\(|`/.test(m)) return m;
     if (NESTED_SHELL_BEFORE_RE.test(command.slice(Math.max(0, offset - 64), offset))) return m;
     return ' '.repeat(m.length);
   });
@@ -421,34 +422,6 @@ function commandReachesNetwork(command) {
   return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
 
-/**
- * Parts of a shell command that only read or print text are skipped when reading destinations, so
- * `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl, not the grep pattern. Commands split
- * at ; && || and unescaped newlines found outside quoted data. A part is skipped only when it starts with a known
- * text or local-file command (grep, echo, git, sed, ls, tar, ...) and has no network client in it. Every other part is kept, so a mis-split
- * inside a quoted value, a heredoc body or a `for U in URL` loop still reaches the host check. This fails toward
- * warning: an unknown command is read.
- */
-const TEXT_ONLY_PART_RE = /^\s*(?:[A-Za-z_]\w{0,80}=\S{0,400}[ \t]+){0,8}(?:e|f)?(?:grep|rg|ag|ack|echo|printf|git|sed|awk|jq|sort|uniq|wc|head|tail|diff|cut|tr|ls|cd|cp|mv|mkdir|rm|touch|chmod|chown|ln|find|tar|unzip|gzip)(?=[ \t]|$)/;
-function networkSegments(rawCommand) {
-  const command = rawCommand.replace(/\\\r?\n/g, (m) => ' '.repeat(m.length));
-  const positional = blankQuotedData(command);
-  if (INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command)) return command;
-  const parts = [];
-  const splitRe = /;|&&|\|\||\n/g;
-  let start = 0;
-  let m;
-  while ((m = splitRe.exec(positional)) !== null) {
-    parts.push([start, m.index]);
-    start = m.index + m[0].length;
-  }
-  parts.push([start, command.length]);
-  const kept = parts
-    .filter(([a, b]) => !TEXT_ONLY_PART_RE.test(positional.slice(a, b)) || commandReachesNetwork(command.slice(a, b)))
-    .map(([a, b]) => command.slice(a, b));
-  return kept.length ? kept.join('\n') : command;
-}
-
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
@@ -456,7 +429,7 @@ function networkText(toolName, toolInput = {}) {
     const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
     const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
     const command = withoutFileHeredocs(flat.slice(0, MAX_SCAN_CHARS));
-    return commandReachesNetwork(command) ? networkSegments(command) : null;
+    return commandReachesNetwork(command) ? command : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
     const fields = fieldValues(toolInput);
