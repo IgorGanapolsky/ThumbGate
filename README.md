@@ -131,8 +131,8 @@ Want a phased walkthrough with a verify step at every stage? Follow the [Progres
 | Agent | Command | Enforcement |
 |-------|---------|-------------|
 | **Claude Code** | `npx thumbgate init --agent claude-code` | 🛡️ Hard — PreToolUse |
-| **Codex** | `npx thumbgate init --agent codex` | 🛡️ Hard — `pre_tool_use` |
-| **Gemini CLI** | `npx thumbgate init --agent gemini` | 🛡️ Hard — PreToolUse |
+| **Codex** | `npx thumbgate init --agent codex` | 🔌 Wired — `pre_tool_use` hook, not yet tested end to end with Codex's own payload |
+| **Gemini CLI** | `npx thumbgate init --agent gemini` | 🔌 Wired — PreToolUse hook, not yet tested end to end with Gemini CLI's own payload |
 | **ForgeCode** | `npx thumbgate init --agent forge` | 🛡️ Hard — `pre_tool_use` |
 | **Cursor** | `npx thumbgate init --agent cursor` | 🛡️ Hard for shell commands — `beforeShellExecution` hook denies them. 💬 Advisory for every other Cursor tool (file edits, MCP calls) — MCP `gate_check`. If the hook errors, the command is denied (fails closed; see [Cursor adapter](adapters/cursor/CURSOR.md#what-happens-when-the-hook-fails)). |
 | **Cline** | `npx thumbgate init --agent cline` | 💬 Advisory — MCP + `.clinerules` |
