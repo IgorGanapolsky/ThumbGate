@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.79.0
+
+### Minor Changes
+
+- 6e4e7ef: New `thumbgate linear` command for Linear's "Work on issue" menu. `thumbgate linear install` writes the Custom script entry in `~/.linear/coding-tools.json` (it will not replace another tool's entry without `--force`). When you pick Work on issue > Custom script, `thumbgate linear open` looks up ThumbGate lessons that match the issue, puts them in front of Linear's prompt, and starts Claude Code (or `--agent=codex`, or `THUMBGATE_LINEAR_AGENT`) in the issue's work directory. The lessons are context; blocking still comes from the ThumbGate hooks in the agent.
+
+### Patch Changes
+
+- c790075: Approval gates in strict mode now show Claude Code's own permission prompt, so the person approves a held call with one key instead of reading a deny log line. Only where Claude Code shows that prompt to a person (not in bypass mode, autonomous runs or other agents); `THUMBGATE_APPROVAL_PROMPT=0` keeps the old deny.
+
 ## 1.78.0
 
 ### Minor Changes
