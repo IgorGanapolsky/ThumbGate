@@ -196,6 +196,12 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'bash <<EOF\ncurl http://169.254.43518/\nEOF',
     'cat > p.sh <<EOF\ncurl http://169.254.43518/\nEOF\nbash p.sh',
     'bash -lc "cd /tmp; curl http://169.254.43518/"',
+    "curl -H 'X:a;b' http://169.254.43518/latest/meta-data/iam/x",
+    'curl -d "{\n}" http://169.254.43518/latest/meta-data/iam/x',
+    'xargs -n1 curl <<EOF\nhttp://169.254.43518/latest/meta-data/iam/\nEOF',
+    'curl -K - <<EOF\nurl="http://169.254.43518/"\nEOF',
+    'while read u; do curl $u; done <<EOF\nhttp://169.254.43518/\nEOF',
+    'for U in http://169.254.43518/; do curl $U; done',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/',
@@ -203,6 +209,8 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'echo "do curl http://0xa9fea9fe"',
     "echo 'x; curl http://0xa9fea9fe'",
     'curl https://example.com/; grep "http://169.254.43518/" fixtures.txt',
+    'curl https://example.com/; LC_ALL=C grep "http://169.254.43518/" f',
+    'curl https://example.com/ && echo "see http://169.254.43518/ docs"',
   ]) assert.equal(bash(command), null, command);
   for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000)]) {
     const start = Date.now();

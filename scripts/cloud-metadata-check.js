@@ -422,13 +422,14 @@ function commandReachesNetwork(command) {
 }
 
 /**
- * Only the parts of a shell command that reach the network are read for destinations, so
+ * Parts of a shell command that only read or print text are skipped when reading destinations, so
  * `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl, not the grep pattern. Commands split
- * at ; && || and unescaped newlines found outside quoted data (a pipeline stays whole, so `echo URL | xargs curl` is
- * kept). Variable assignments are kept too, so `U=http://...; curl $U` still sees the URL.
- * Interpreter code (python -c, node -e, a heredoc to python) is read whole, because its URLs span lines.
+ * at ; && || and unescaped newlines found outside quoted data. A part is skipped only when it starts with a known
+ * text or local-file command (grep, echo, git, sed, ls, tar, ...) and has no network client in it. Every other part is kept, so a mis-split
+ * inside a quoted value, a heredoc body or a `for U in URL` loop still reaches the host check. This fails toward
+ * warning: an unknown command is read.
  */
-const ASSIGNMENT_PART_RE = /^\s*(?:(?:export|local|declare|readonly|typeset)(?:[ \t]+-\w+)*[ \t]+)?[A-Za-z_]\w{0,80}=/;
+const TEXT_ONLY_PART_RE = /^\s*(?:[A-Za-z_]\w{0,80}=\S{0,400}[ \t]+){0,8}(?:e|f)?(?:grep|rg|ag|ack|echo|printf|git|sed|awk|jq|sort|uniq|wc|head|tail|diff|cut|tr|ls|cd|cp|mv|mkdir|rm|touch|chmod|chown|ln|find|tar|unzip|gzip)(?=[ \t]|$)/;
 function networkSegments(rawCommand) {
   const command = rawCommand.replace(/\\\r?\n/g, (m) => ' '.repeat(m.length));
   const positional = blankQuotedData(command);
@@ -443,7 +444,7 @@ function networkSegments(rawCommand) {
   }
   parts.push([start, command.length]);
   const kept = parts
-    .filter(([a, b]) => ASSIGNMENT_PART_RE.test(positional.slice(a, b)) || commandReachesNetwork(command.slice(a, b)))
+    .filter(([a, b]) => !TEXT_ONLY_PART_RE.test(positional.slice(a, b)) || commandReachesNetwork(command.slice(a, b)))
     .map(([a, b]) => command.slice(a, b));
   return kept.length ? kept.join('\n') : command;
 }
