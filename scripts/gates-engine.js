@@ -2866,10 +2866,14 @@ function evaluateBlockingFloor(rawInput = {}) {
       // Same effective gate as a full run (an intent-only match may soften the action).
       const gate = gateForIntentMatch(listedGate, matchDetails);
       if (!gate || gate.action !== 'block') continue;
-      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gate.id) && !gateBlocks(gate.id)) continue;
+      // An expired task-scope lease denies under its own id, as the full run does.
+      const gateId = matchDetails.taskScopeViolation && matchDetails.taskScopeViolation.reasonCode === 'expired_task_scope'
+        ? TASK_SCOPE_LEASE_EXPIRED_GATE_ID
+        : gate.id;
+      if (!CATASTROPHIC_DECLARATIVE_GATE_IDS.has(gateId) && !gateBlocks(gateId)) continue;
       if (gate.when && !checkWhenClause(gate.when, constraints)) continue;
       if (gate.unless && gateUnlessSatisfied(gate, execution)) continue;
-      return { decision: 'deny', gate: gate.id, message: buildGateMessage(gate, matchDetails), severity: gate.severity };
+      return { decision: 'deny', gate: gateId, message: buildGateMessage(gate, matchDetails), severity: gate.severity };
     }
     return null;
   };
@@ -2877,7 +2881,12 @@ function evaluateBlockingFloor(rawInput = {}) {
   const direct = pass(toolInput);
   if (direct) return direct;
   const retry = canonicalRetryInput(toolName, toolInput);
-  return retry ? pass(retry) : null;
+  const retried = retry ? pass(retry) : null;
+  if (retried) return retried;
+  // Last, as in a full run: an allow consumes a single-use financial reservation, so one approval cannot pay twice.
+  const financial = finalizeFinancialAuthorization(input);
+  if (isBlockingDecision(financial)) return { ...financial, decision: 'deny' };
+  return null;
 }
 
 function isScopeEnforcedAction(toolName, toolInput = {}, affectedFiles = []) {

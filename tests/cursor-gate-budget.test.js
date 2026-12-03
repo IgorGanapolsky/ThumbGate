@@ -171,7 +171,8 @@ test('a project fsmonitor hook that hangs does not stall the floor', { skip: pro
   fs.writeFileSync(path.join(repo, 'a.txt'), 'x');
   const r = run('git add . && git commit -m x', SLOW, undefined, repo);
   assert.ok(r.ms < 7000, `took ${r.ms} ms`);
-  assert.doesNotMatch(r.out.user_message || '', /safety floor could not run/);
+  assert.equal(r.out.permission, 'allow');
+  assert.match(r.out.user_message, /timed out after 1\.5s; command allowed/);
 });
 
 test('bin/cli.js cursor-gate exits 2 on a fallback deny, 0 on a fallback allow, and skips self-heal', () => {
