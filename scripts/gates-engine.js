@@ -4371,6 +4371,14 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
 }
 
 const PROMPTING_PERMISSION_MODES = new Set(['default', 'acceptEdits', 'auto']);
+const isClaudeCodeHook = (input) => /[\\/]\.claude[\\/]/.test(String(input.transcript_path || '')) && input.thumbgate_plugin_hook !== true;
+const ownerSeesPrompt = (input) => isClaudeCodeHook(input) && !isAutonomousRun() && PROMPTING_PERMISSION_MODES.has(input.permission_mode);
+// An approval gate's pending deny becomes Claude Code's own permission prompt, so the person approves with one key
+// instead of reading a log line (tinyNature, 2026-12-03). Only where the prompt is shown; THUMBGATE_APPROVAL_PROMPT=0 keeps the deny.
+function askOwner(result, input) {
+  if (result?.decision !== 'approve' || process.env.THUMBGATE_APPROVAL_PROMPT === '0' || !ownerSeesPrompt(input)) return result;
+  return { ...result, decision: 'ask', message: `APPROVAL REQUIRED: ${result.message}` };
+}
 
 // The commands a settings edit adds under hooks.PreToolUse, or null unless that is the whole change: every existing
 // group kept unchanged and in order, nothing else in the file different, and only plain command hooks added.
@@ -4439,8 +4447,8 @@ function evaluateSelfProtectHardFloor(input = {}) {
   if (added) {
     const shown = added.map((command) => JSON.stringify(command)).join(', ');
     // "ask" is used only where Claude Code will show the owner the prompt; anywhere else it stays a refusal.
-    const claudeCode = /[\\/]\.claude[\\/]/.test(String(input.transcript_path || '')) && input.thumbgate_plugin_hook !== true;
-    if (claudeCode && !isAutonomousRun() && PROMPTING_PERMISSION_MODES.has(input.permission_mode)) {
+    const claudeCode = isClaudeCodeHook(input);
+    if (ownerSeesPrompt(input)) {
       return {
         decision: 'ask',
         gate: gate.id,
@@ -7025,7 +7033,7 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   }
 
   if (isBlockingDecision(posturedResult)) {
-    return formatOutput(posturedResult);
+    return formatOutput(askOwner(posturedResult, input));
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);
@@ -7085,7 +7093,7 @@ function runCore(rawInput) {
   }
 
   if (isBlockingDecision(posturedResult)) {
-    return formatOutput(posturedResult);
+    return formatOutput(askOwner(posturedResult, input));
   }
 
   const financialAuthorization = finalizeFinancialAuthorization(input);
