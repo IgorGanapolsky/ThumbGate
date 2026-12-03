@@ -109,7 +109,8 @@ function upgradeNudge() {
     `  ${pilotUrl}\n` +
     `\n  Solo side lane: Pro — ${PRO_PRICE_LABEL}\n` +
     '  Keeps every learned rule active, unlimited thumbs; adds recall, lesson search, and exports.\n' +
-    `  ${pricingUrl}\n\n`
+    `  ${pricingUrl}\n` +
+    '  What would make Pro worth it to you? Tell us in one line: npx thumbgate pro-ask\n\n'
   );
 }
 
@@ -4975,6 +4976,25 @@ switch (COMMAND) {
   case 'init':
     init();
     upgradeNudge();
+    // One-time, skippable "what would make Pro worth $19/mo?" (interactive terminals only).
+    try {
+      // Only after a real init: never for --help, -h or a --dry-run preview.
+      const initArgs = parseArgs(process.argv.slice(3));
+      if (!initArgs.help && !initArgs.h && !initArgs['dry-run']) {
+        require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).maybeAskProValue({ source: 'init' }).catch(() => {});
+      }
+    } catch (_) { /* never let the optional question break init */ }
+    break;
+  case 'pro-ask':
+    require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell'))
+      .maybeAskProValue({ source: 'pro_ask_command', force: true })
+      .then((result) => {
+        if (!result.asked && result.outcome !== 'pro') {
+          console.log(`  ${require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).PRO_ASK_QUESTION}`);
+          console.log('  Run this in an interactive terminal with telemetry on, or email support@thumbgate.ai.');
+        }
+      })
+      .catch(() => {});
     break;
   case 'quickstart':
   case 'first-rule':

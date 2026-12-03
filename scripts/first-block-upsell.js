@@ -13,7 +13,7 @@
  * Channel: a PreToolUse hook is never a TTY (stdin and stdout are pipes), so the line is not printed.
  * It rides in the hook JSON's top-level `systemMessage`, which the host shows to the person and
  * never feeds to the model. `permissionDecisionReason` (what the model reads) is left unchanged.
- * Nothing in this module writes to stdout or stderr.
+ * The upsell part never writes to stdout or stderr; only the Pro value ask at the end of this file does.
  *
  * Never shown: in CI, with THUMBGATE_NO_UPSELL=1, to a paying or licensed install, to the owner's
  * own machine, or when the once-per-7-days state cannot be written.
@@ -22,6 +22,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const readline = require('node:readline');
 
 const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const UPSELL_BASE_URL = 'https://thumbgate.ai/checkout/pro';
@@ -203,6 +204,132 @@ function withFirstBlockUpsell(output, options = {}) {
   }
 }
 
+// ---------------------------------------------------------------------------
+/**
+ * Pro value ask (separate from the upsell line above; this part writes to the terminal).
+ *
+ * One question, asked once per install: "What would make ThumbGate Pro worth $19/mo to you?"
+ *
+ * Why: last week 30 installs reached their first gated tool call, but CLI telemetry is anonymous
+ * (a random install id), so nobody can email them. The CLI is the only channel that reaches them.
+ *
+ * Where it runs:
+ *   - right after `thumbgate init` in an interactive terminal (asked once, Enter skips), and
+ *   - on demand with `thumbgate pro-ask` (always asks, still one answer per run).
+ *
+ * Never asked: in CI, without a TTY on both stdin and stdout, with THUMBGATE_NO_PRO_ASK=1,
+ * with telemetry off (THUMBGATE_NO_TELEMETRY=1 / DO_NOT_TRACK=1, since the answer travels as a
+ * telemetry ping), to a Pro install, or once the one-time state file exists (or can't be written).
+ *
+ * The answer is sent as a `pro_value_answer` ping with the anonymous install id and the text in
+ * `reasonDetail` (the server keeps 160 characters). Nothing else about the machine or repo is added.
+ */
+
+const PRO_ASK_QUESTION = 'What would make ThumbGate Pro worth $19/mo to you?';
+const PRO_ASK_OFFER = 'Early answers get 3 months of Pro free: add an email to your answer if you want it.';
+const PRO_ASK_STATE_FILE = 'pro-value-ask.json';
+const PRO_ASK_MAX_ANSWER = 160;
+const PROMPT_TIMEOUT_MS = 90 * 1000;
+
+function proAskStatePath(env, stateDir) {
+  const dir = resolveStateDir(env, stateDir);
+  return dir ? path.join(dir, PRO_ASK_STATE_FILE) : null;
+}
+
+function proAskAlreadyAsked(env, stateDir) {
+  try { const file = proAskStatePath(env, stateDir); return !file || fs.existsSync(file); } catch { return true; }
+}
+
+function markProAsked(outcome, env, stateDir, now = new Date()) {
+  try {
+    const file = proAskStatePath(env, stateDir);
+    if (!file) return false;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify({ askedAt: now.toISOString(), outcome })}\n`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function defaultProTier() {
+  try { return Boolean(require('./rate-limiter').isProTier()); } catch { return false; }
+}
+
+/**
+ * Returns null when the question may be asked, otherwise the reason it is skipped.
+ * `force` (the `pro-ask` command) ignores only the once-per-install state.
+ */
+function proAskSkipReason({ env = process.env, stdin = process.stdin, stdout = process.stdout, stateDir, isPro = defaultProTier, force = false } = {}) {
+  if (env.THUMBGATE_NO_PRO_ASK === '1') return 'opted_out';
+  if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return 'telemetry_off';
+  if ([...CI_VARS, 'BUILDKITE'].some((name) => env[name])) return 'ci';
+  if (!stdin || !stdin.isTTY || !stdout || !stdout.isTTY) return 'not_tty';
+  if (isPro()) return 'pro';
+  if (!force && proAskAlreadyAsked(env, stateDir)) return 'already_asked';
+  return null;
+}
+
+function cleanProAnswer(answer) {
+  return String(answer || '').replace(/\s+/g, ' ').trim().slice(0, PRO_ASK_MAX_ANSWER);
+}
+
+function promptProAnswer({ stdin, stdout, timeoutMs = PROMPT_TIMEOUT_MS }) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: stdin, output: stdout, terminal: true });
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      rl.close();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(''), timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    rl.on('close', () => finish(''));
+    rl.question('  > ', (answer) => finish(answer));
+  });
+}
+
+/**
+ * Ask once and send the answer. Resolves to { asked, outcome, sent }.
+ * Injectables (prompt, send) keep tests off the network and off a real terminal.
+ */
+async function maybeAskProValue({
+  env = process.env,
+  stdin = process.stdin,
+  stdout = process.stdout,
+  stateDir,
+  isPro = defaultProTier,
+  force = false,
+  source = 'init',
+  prompt = promptProAnswer,
+  send,
+} = {}) {
+  const reason = proAskSkipReason({ env, stdin, stdout, stateDir, isPro, force });
+  if (reason) return { asked: false, outcome: reason, sent: false };
+  // Record the ask before prompting, so a Ctrl-C or a failed send never asks twice.
+  if (!markProAsked('asked', env, stateDir) && !force) return { asked: false, outcome: 'state_unwritable', sent: false };
+
+  stdout.write(`\n  One question from the person who built ThumbGate (Enter skips, never asked again):\n  ${PRO_ASK_QUESTION}\n  ${PRO_ASK_OFFER}\n`);
+  const answer = cleanProAnswer(await prompt({ stdin, stdout }));
+  if (!answer) {
+    markProAsked('skipped', env, stateDir);
+    stdout.write('  Skipped. Answer any time with: npx thumbgate pro-ask\n\n');
+    return { asked: true, outcome: 'skipped', sent: false };
+  }
+
+  const deliver = send || ((metadata) => require('./cli-telemetry').trackEvent('pro_value_answer', metadata, { awaitDelivery: true }));
+  let sent = false;
+  try { sent = Boolean(await deliver({ reasonDetail: answer, source, utmMedium: 'cli', utmCampaign: 'pro_value_ask' })); } catch { sent = false; }
+  markProAsked(sent ? 'answered' : 'answer_not_sent', env, stateDir);
+  stdout.write(sent
+    ? '  Thank you. Igor reads every answer himself.\n\n'
+    : '  Could not send that (offline?). Email it to support@thumbgate.ai instead, thank you.\n\n');
+  return { asked: true, outcome: sent ? 'answered' : 'answer_not_sent', sent };
+}
+
 module.exports = {
   COOLDOWN_MS,
   PRICING_URL,
@@ -215,4 +342,11 @@ module.exports = {
   attachUpsell,
   withFirstBlockUpsell,
   gateIdFromReason,
+  PRO_ASK_QUESTION,
+  PRO_ASK_OFFER,
+  PRO_ASK_STATE_FILE,
+  PRO_ASK_MAX_ANSWER,
+  proAskSkipReason,
+  cleanProAnswer,
+  maybeAskProValue,
 };
