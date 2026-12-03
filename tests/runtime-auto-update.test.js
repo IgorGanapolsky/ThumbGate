@@ -208,3 +208,72 @@ test('status line says "→ x.y.z available" only when npm has a newer release t
   const sh = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'statusline.sh'), 'utf8');
   assert.match(sh, /TG_VERSION_LABEL="v\$\{TG_VERSION\} → \$\{TG_LATEST\} available"/);
 });
+
+// docs/designs/2026-12-03-cursor-gate-budget.md: an install whose native module did not build is never swapped in.
+function writeRuntimeWithBrokenNative(dir, version) {
+  writeRuntime(dir, version);
+  const bin = path.join(dir, 'node_modules', 'thumbgate', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'cli.js'), `if (process.argv[2] === 'version') console.log(${JSON.stringify(version)});\n`);
+  const sqlite = path.join(dir, 'node_modules', 'better-sqlite3');
+  fs.mkdirSync(sqlite, { recursive: true });
+  fs.writeFileSync(path.join(sqlite, 'package.json'), JSON.stringify({ name: 'better-sqlite3', main: 'index.js' }));
+  fs.writeFileSync(path.join(sqlite, 'index.js'), "const e = new Error('Could not locate the bindings file.'); e.code = 'ERR_DLOPEN_FAILED'; throw e;\n");
+}
+
+test('nativeSelfTest and refreshRuntime refuse an install whose native module does not load', () => {
+  const staged = path.join(tmpHome(), 'staged');
+  writeRuntimeWithBrokenNative(staged, '1.41.0');
+  assert.deepEqual(au.nativeSelfTest(path.join(staged, 'node_modules', 'thumbgate')), { ok: false, reason: 'self-test-native' });
+  // A module that is not installed at all is skipped.
+  const bare = path.join(tmpHome(), 'bare');
+  writeRuntime(bare, '1.41.0');
+  assert.deepEqual(au.nativeSelfTest(path.join(bare, 'node_modules', 'thumbgate')), { ok: true });
+
+  // Refused when it is a regression: the live runtime's native module loads.
+  const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.39.1');
+  writeWorkingNative(dir);
+  const result = au.refreshRuntime(dir, '1.41.0', { install: (prefix, v) => writeRuntimeWithBrokenNative(prefix, v) });
+  assert.deepEqual(result, { ok: false, before: '1.39.1', reason: 'self-test-native' });
+  assert.equal(cu.readRuntimeVersion(dir), '1.39.1');
+
+  // Not a regression when the live runtime's module never loaded either: updates must not freeze (the fake CLI then
+  // fails the later Cursor step instead, so nothing is swapped here).
+  const stuck = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntimeWithBrokenNative(stuck, '1.39.1');
+  const next = au.refreshRuntime(stuck, '1.41.0', { install: (prefix, v) => writeRuntimeWithBrokenNative(prefix, v) });
+  assert.equal(next.reason, 'self-test-cursor');
+});
+
+function writeWorkingNative(dir) {
+  const sqlite = path.join(dir, 'node_modules', 'better-sqlite3');
+  fs.mkdirSync(sqlite, { recursive: true });
+  fs.writeFileSync(path.join(sqlite, 'package.json'), JSON.stringify({ name: 'better-sqlite3', main: 'index.js' }));
+  fs.writeFileSync(path.join(sqlite, 'index.js'), 'module.exports = class { prepare() { return { get() { return 1; } }; } close() {} };\n');
+}
+
+test('the self-test refuses a runtime whose Cursor gate only passes by falling back', () => {
+  const dir = path.join(tmpHome(), 'staged');
+  writeRuntime(dir, '1.41.0');
+  const bin = path.join(dir, 'node_modules', 'thumbgate', 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'cli.js'), [
+    "const cmd = process.argv[2];",
+    "if (cmd === 'version') console.log('1.41.0');",
+    "else if (cmd === 'gate-check') console.log('{}');",
+    "else if (cmd === 'cursor-gate') console.log(JSON.stringify({ permission: 'allow', user_message: 'ThumbGate check timed out after 6s; command allowed.' }));",
+  ].join('\n'));
+  assert.deepEqual(au.defaultSelfTest(dir, '1.41.0'), { ok: false, reason: 'self-test-cursor' });
+});
+
+test('defaultInstall rebuilds better-sqlite3 after an install that had to skip scripts', () => {
+  const calls = [];
+  au.defaultInstall('/tmp/prefix', '1.41.0', (args) => {
+    calls.push(args);
+    if (calls.length === 1) throw new Error('EALLOWSCRIPTS');
+  });
+  assert.equal(calls.length, 3);
+  assert.ok(calls[1].includes('--ignore-scripts'));
+  assert.deepEqual(calls[2].slice(0, 2), ['rebuild', 'better-sqlite3']);
+});

@@ -1036,8 +1036,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   fixes; the 1.74.0 publish stopped at 12,021,527.
   // 12.06 -> 12.08 MB (2026-12-03): scripts/raw-log.js, `thumbgate log` (~11 KB) plus the wiki contested-entry pass.
   //   Measured with npm pack --dry-run --json: 12,071,412 bytes, 796 files.
-  manifest.unpackedSize <= 12_080_000,
-  `npm package should stay <= 12.08 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.08 -> 12.10 MB (2026-12-03): Cursor shell gate time budget and blocking floor (~11 KB, measured 12,089,237).
+  manifest.unpackedSize <= 12_100_000,
+  `npm package should stay <= 12.10 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
