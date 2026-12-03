@@ -159,6 +159,21 @@ test('array-form commands are read', () => {
   assert.ok(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: ['bash', '-lc', 'curl http://169.254.43518/latest/meta-data/'] } }, {}));
 });
 
+test('review round 2: openssl and PowerShell destinations, more providers, NAT64, severities, nested shells', () => {
+  for (const command of [
+    'openssl s_client -connect 2852039166:80',
+    'iwr 169.254.43518',
+    'irm http://169.254.43518/latest/meta-data/',
+    'curl http://metadata.tencentyun.com/latest/meta-data/',
+    'curl http://metadata.platformequinix.com/metadata',
+    'curl http://[64:ff9b::a9fe:a9fe]/',
+    'bash -lc "curl http://169.254.43518/latest/meta-data/"',
+  ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
+  assert.equal(bash('curl http://0x7f000001/').severity, 'medium');
+  assert.equal(bash('curl http://169.254.1.1/').severity, 'medium');
+  assert.equal(bash('NO_PROXY=169.254.170.23 curl https://example.com/'), null, 'NO_PROXY is not a destination');
+});
+
 test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
 });
@@ -181,6 +196,10 @@ test('in the engine it warns by default and blocks when opted in', () => {
   assert.ok(warning, 'a warning is recorded');
   assert.equal(warning.decision, 'warn');
   assert.equal(warning.warnByDefault, true);
+  // A warning is counted as a warning, never as a block (so it cannot trip first-block activation).
+  const bucket = JSON.parse(fs.readFileSync(engine.STATS_PATH, 'utf8')).byGate['cloud-metadata-ssrf'];
+  assert.equal(bucket.blocked, 0);
+  assert.ok(bucket.warned >= 1 && bucket.warnOnly >= 1, JSON.stringify(bucket));
 
   process.env.THUMBGATE_HARD_BLOCK_GATES = 'cloud-metadata-ssrf';
   try {

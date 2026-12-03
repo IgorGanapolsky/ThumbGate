@@ -63,7 +63,7 @@ const FETCH_TOOL_RE = /fetch|http|request|browse|navigate|scrape|crawl|curl|url|
 const NOT_FETCH_RE = /(?:^|[_.-])(?:create|update|edit|write|comment|post|send|reply|delete|merge|review|issue|pull_request)(?:[_.-]|$)|pull_?request/i;
 const URL_FIELD_KEYS = ['url', 'uri', 'href', 'endpoint', 'target', 'link', 'address', 'host'];
 
-const CLI_NAMES_RE = /^(?:curl|wget|http|https|xh|httpie|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m)$/i;
+const CLI_NAMES_RE = /^(?:curl|wget|http|https|xh|httpie|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)$/i;
 const VALUE_FLAG_RE = /^(?:-[HoOdXeAuUwTmFbcrEKx]|--(?:header|output|data[\w-]*|request|referer|user-agent|user|proxy|max-time|connect-timeout|cookie|form|write-out|cacert|cert|key|config|resolve|connect-to|interface|retry))$/;
 
 function baseName(toolName) {
@@ -237,8 +237,9 @@ const SPECIAL_URL_RE = /\b(?:https?|wss?|ftp):[\\/]*[^\s"'<>`)]+/gi;
 // Any other scheme (gopher://, dict://, file://) is read from its authority only.
 const URL_RE = /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>`)]+/gi;
 // Flags whose value names where curl really connects: --resolve host:port:addr, --connect-to h:p:addr:port, proxies.
-const ROUTE_FLAG_RE = /^(?:--resolve|--connect-to|-x|--proxy|--preproxy|--socks[45]h?|--proxy1\.0)$/;
-const PROXY_ENV_RE = /^(?:https?|all|ftp|no)?_?proxy=(.+)$/i;
+const ROUTE_FLAG_RE = /^(?:--resolve|--connect-to|-x|--proxy|--preproxy|--socks[45]h?|--proxy1\.0|-connect)$/;
+// NO_PROXY lists hosts that skip the proxy, so it says nothing about the destination.
+const PROXY_ENV_RE = /^(?:https?|all|ftp)?_?proxy=(.+)$/i;
 
 /** Every host a URL in the text could connect to: the raw authority, the part after the last @, and WHATWG's host. */
 function urlHosts(s, found) {
