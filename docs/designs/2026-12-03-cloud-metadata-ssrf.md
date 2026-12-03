@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 5 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 6 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -49,10 +49,11 @@ Non-goals:
 
 ### What the agent sees
 
-Default (warn), as one line in the hook's `additionalContext`:
+Default (warn), in the hook's `additionalContext`. On a curl the agent usually sees this message prefixed with
+`[cloud-metadata-ssrf]` and joined to `deny-network-egress`'s generic warning on the same line, as below:
 
 ```
-[cloud-metadata-ssrf] This call asks a cloud metadata service for credentials. The address is disguised
+[GATE:deny-network-egress] WARNING: Potential unauthorized network egress detected. [cloud-metadata-ssrf] This call asks a cloud metadata service for credentials. The address is disguised
 (169.254.43518 decodes to 169.254.169.254), a common way to slip past URL filters. Autonomous attackers use this to
 lift instance-role credentials (Perplexity, Dec 2026). If you are checking your own instance on purpose, carry on;
 otherwise stop and say why the agent needs it. (warn-only until this gate's false-fire rate is measured;
@@ -64,7 +65,8 @@ gate is not a default hard block, the person can lift it for a while with
 `npx thumbgate unblock cloud-metadata-ssrf --reason "<why>" --ttl 1h`. That is the existing audited admin override in
 `scripts/admin-override.js`.
 
-The person sees what their host shows of the hook output. The operator sees gate-stats
+The agent reads `additionalContext` before the call runs (Claude Code passes it to the model; the person may see
+nothing unless their host displays hook output). The operator sees gate-stats
 (`byGate['cloud-metadata-ssrf'].warnOnly`) and the audit trail.
 
 ### Configuration
@@ -84,18 +86,22 @@ Input is capped at 20,000 characters, and every scan below is a single linear pa
 stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
 with spaces first.
 
-- A shell tool (base tool name `bash`, `shell`, `run_terminal_cmd`, `terminal`, `exec`, `command`, `run_command` or
+- A shell tool (base tool name, meaning the part after the last `__`, so `mcp__x__bash` counts as `bash`: `bash`, `shell`, `run_terminal_cmd`, `terminal`, `exec`, `command`, `run_command` or
   `execute_command`) whose command reaches the network (`commandReachesNetwork`). That is true when any of these holds:
-  - a network CLI sits in command position: at the start, after `;`, `&`, `|`, a newline, `(`, a backtick or `$(`, or
-    inside a nested `sh/bash/zsh -c "..."`, optionally behind `sudo`, `env` and `VAR=value` prefixes. The CLIs are curl,
+  - a network CLI sits in command position: at the start, after `;`, `&`, `|`, a newline, `(`, `{`, `!`, a backtick,
+    `$(` or a `do`/`then`/`else` keyword, or at the start of a nested `sh/bash/zsh -c "..."`. Wrappers may come first
+    (sudo, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, with their flags and numbers), and so may
+    `VAR=value` prefixes. The CLI name may be written `\curl`, `"curl"` or `'curl'`. Quoted text that contains a blank
+    is data (a commit message, an echo, a grep pattern) and is blanked before this test, unless it follows `sh -c`. The CLIs are curl,
     wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
-    Invoke-WebRequest/Invoke-RestMethod/iwr/irm, and `xargs curl`. A CLI name that only appears as text (`grep "curl
+    Invoke-WebRequest/Invoke-RestMethod/iwr/irm. A CLI name that only appears as text (`grep "curl
     ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
   - bash's own sockets, `/dev/tcp/HOST/PORT` or `/dev/udp/...`;
   - an interpreter (python, node, deno, bun, ruby, php, perl) in command position together with a language HTTP client
     in the same command (`requests.`, `httpx.`, `urllib.`, `http.client`, `socket.`, `aiohttp.`, `axios.`, `got.`,
     `fetch(`, `urlopen(`, `file_get_contents(`, `create_connection(`, `Net::HTTP`, `URI.open`, `open-uri`,
-    `node:http(s)`). The dotted names count only with their dot (`http.client.`, not the bare words).
+    `node:http(s)`, `require('http')`/`require('https')`, `import requests|httpx|urllib|aiohttp` and
+    `from requests... import`). The dotted names count only with their dot (`http.client.`, not the bare words).
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
@@ -122,7 +128,8 @@ Hosts found (`hostsInText`):
   openssl's `-connect`, and of `http_proxy=`, `https_proxy=`, `all_proxy=`, `ftp_proxy=` and bare `proxy=`
   assignments (any case), because those decide where the connection really goes. `NO_PROXY` lists hosts that skip the
   proxy, so it is not read;
-- the host in a `/dev/tcp/HOST/PORT` socket path;
+- the host in a `/dev/tcp/HOST/PORT` socket path, and in a socat address (`TCP:host:port`, `TCP4:`, `UDP:`,
+  `OPENSSL:`, `SSL:`);
 - after a network CLI has been seen (the same CLI list as above, PowerShell's and openssl included): the first token that is not a flag or a flag value, and any token containing `/`
   whose part before the first `/` looks like a host.
 
@@ -173,23 +180,22 @@ returns null: the check fails open, and the call goes through as if the check we
 Telemetry: when the gate blocks, `evaluateCloudMetadataGate` records it through `denyRepeatedMistake` (gate-stats
 `blocked` plus a `deny` audit line). When it does not block, it records gate-stats `warned` instead plus a
 `decision: 'warn'` audit line (`recordAuditEvent`, the same audit trail), and `warnOnlyResult` adds `warnOnly`. So a default install never counts a warning as a block, and never trips the
-engine's first-block activation. When the gate blocks it returns early from the floor, so later floor checks do not
+engine's first-block activation (the one-time switch that turns on blocking-mode prompts after a gate's first real
+block). When the gate blocks it returns early from the floor, so later floor checks do not
 run for that call; that is the same order every opted-in floor gate already has.
 
 `evaluateRepeatedMistakeGates` is an `||` chain: the first check in it that returns a finding wins, so when an earlier
 check in the chain fires on the same call (even as a demoted warning) this one is not run for that call. It is last
 in the chain on purpose, so it can never hide an earlier check.
 
-When it is the only advisory and no later gate warns, the agent sees its message alone. `mergeAdvisories` adds the
-`[cloud-metadata-ssrf]` prefix shown above when several advisories are merged, or when a later gate's decision is a
-warning. On a curl that is the usual case, because `deny-network-egress` warns.
-
-On a curl, `deny-network-egress` may also warn. That gate fires on every network command; this one says what was
-decoded.
+`deny-network-egress` fires on every network command and says only that; this check says what was decoded. When
+both warn, `mergeAdvisories` joins them on one line and prefixes this check's message with `[cloud-metadata-ssrf]`, as
+in the sample above. When this check is the only warning, the agent sees its message without the prefix.
 
 ## Alternatives considered
 
-- Only extend the literal pattern (PR #5656, since merged into `sandbox-cloud-identity-read`). This is complementary, and both ship. A literal list cannot cover short
+- Only extend the literal pattern (PR #5656, since merged into `sandbox-cloud-identity-read`). This is
+  complementary, and both ship. A literal list cannot cover short
   forms, percent-encoding or IPv6 spellings, and it is easy to miss one.
 - Wire `agent-egress-policy.evaluateBashEgress` into the hook. It fails closed on any unresolved network command and
   denies all private ranges. That is too noisy for the warn-only bar.
@@ -210,6 +216,10 @@ decoded.
 - The hand-off checks only whether `sandbox-cloud-identity-read`'s pattern matches, not whether that gate is active.
   If a person turns it off or lifts it with `thumbgate unblock`, a literal metadata address gets no warning from
   either gate. That is the person's explicit choice about the literal case; disguised spellings still warn.
+- The hand-off is all or nothing per call: one literal metadata address anywhere in the raw text (even in a heredoc
+  written to a file) lets the declarative gate speak for the whole command, and this check's decoded findings are not
+  shown. The call still gets a warning, so this is not a bypass.
+- CLI names split by quotes inside the word (`c''url`) or built at runtime are not recognized.
 
 ## Files
 
@@ -235,14 +245,17 @@ decoded.
    - percent-encoded and uncompressed IPv6 hosts fire;
    - heredoc-to-file is quiet, and a heredoc to an interpreter fires;
    - the quiet list above, including text that only mentions curl;
-   - each round-1 adversarial bypass: routing flags, proxy variables, a decoy public host, quote and backslash splits,
+   - each bypass found in design review: routing flags, proxy variables, a decoy public host, quote and backslash splits,
      brace groups, `http:` without `//`, the `\@` differential, `/dev/tcp`, write-then-run heredocs, prefixed and hex
      wildcard names, IPv4-compatible IPv6, OCI 192.0.0.192;
    - array-form and nested `bash -lc` commands;
    - linear time: five hostile inputs (long repeats, quotes, assignments, a 50 KB host, and 500 URLs on public hosts)
      each finish in under 500 ms;
-   - round 2: `openssl s_client -connect`, `iwr`/`irm`, Tencent, Equinix, NAT64, a nested `bash -lc "curl ..."`
+   - later review findings: `openssl s_client -connect`, `iwr`/`irm`, Tencent, Equinix, NAT64, a nested `bash -lc "curl ..."`
      string, medium severity for encoded-ip and link-local, and `NO_PROXY=` staying quiet;
+   - wrappers and keywords (`timeout 5 curl`, `do curl`, `{ curl`, `! curl`, `\curl`, `"curl"`), `require('http')`,
+     `import requests as r`, `from requests import get`, socat `TCP:host:port`; quiet for `--retry-delay 010` and
+     for quoted text holding `; curl` or `do curl`; linear time for `sh -c` plus 20k blanks and repeated wrappers;
    - telemetry: after a default-mode warning, gate-stats for `cloud-metadata-ssrf` shows `blocked: 0` and `warned`
      and `warnOnly` of at least 1 (so first-block activation, which reads `blocked`, cannot fire);
    - the off switch;
@@ -254,7 +267,8 @@ decoded.
 
 Ships warn-only in the next npm minor. After a week, review every `cloud-metadata-ssrf` audit line. A fire counts as
 false when the call was the person's own instance diagnostics, or not a network call at all. If 20 or more fires were
-reviewed and fewer than 10% were false, propose a default block in a separate, reviewed change.
+reviewed and fewer than 10% were false, propose a default block in a separate, reviewed change. With fewer than 20
+fires, keep it warn-only and review again each week until there are 20.
 
 <!-- design-review
 verdict: GO

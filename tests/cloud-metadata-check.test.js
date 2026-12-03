@@ -174,6 +174,31 @@ test('review round 2: openssl and PowerShell destinations, more providers, NAT64
   assert.equal(bash('NO_PROXY=169.254.170.23 curl https://example.com/'), null, 'NO_PROXY is not a destination');
 });
 
+test('review round 3: wrappers, keywords, quoted CLI names, more language clients, socat addresses', () => {
+  for (const command of [
+    'timeout 5 curl http://169.254.43518/x', 'nohup curl http://169.254.43518/', 'time curl http://169.254.43518/',
+    '\\curl http://169.254.43518/', '"curl" http://169.254.43518/', 'sudo -E curl http://169.254.43518/',
+    'env -i curl http://169.254.43518/', 'for i in 1; do curl http://169.254.43518/; done',
+    'if true; then curl http://169.254.43518/; fi', '{ curl http://169.254.43518/; }', '! curl http://169.254.43518/',
+    'xargs -n1 curl http://169.254.43518/',
+    `node -e "require('http').get('http://169.254.43518/')"`,
+    `python3 -c "import requests as r; r.get('http://169.254.43518/')"`,
+    `python3 -c "from requests import get; get('http://169.254.43518/')"`,
+    'socat - TCP:169.254.43518:80',
+  ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
+  for (const command of [
+    'curl --retry-delay 010 https://example.com/',
+    'git commit -m "fix; curl http://0xa9fea9fe"',
+    'echo "do curl http://0xa9fea9fe"',
+    "echo 'x; curl http://0xa9fea9fe'",
+  ]) assert.equal(bash(command), null, command);
+  for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000)]) {
+    const start = Date.now();
+    evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
+    assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
+  }
+});
+
 test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
 });

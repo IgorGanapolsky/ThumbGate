@@ -312,9 +312,11 @@ function hostsInText(text) {
       }
       if (tok.startsWith('-')) continue;
       if (VALUE_FLAG_RE.test(prev)) continue;
+      if (/^--[\w-]+$/.test(prev) && /^\d{1,7}(?:\.\d+)?$/.test(tok)) continue; // --retry-delay 010, --max-filesize 100
       if (tok.includes('://') || /^(?:https?|wss?|ftp):/i.test(tok)) { destinationTaken = true; continue; }
       if (!cliSeen) continue; // a path in some other command's arguments (tar -C 20261203/) is not a destination
-      const host = hostFromAuthority(tok.split(/[/?#]/)[0]);
+      // socat addresses: TCP:host:port, TCP4:, UDP:, OPENSSL:, SSL:
+      const host = hostFromAuthority(tok.replace(/^(?:TCP[46]?|UDP[46]?|OPENSSL|SSL|TCP-CONNECT|TCP4-CONNECT|TCP6-CONNECT):/i, '').split(/[/?#]/)[0]);
       if (!host || !/^[\w.[\]:-]+$/.test(host)) continue;
       const firstAfterCli = !destinationTaken;
       destinationTaken = true;
@@ -379,19 +381,38 @@ function withoutFileHeredocs(command) {
   return out.join('\n');
 }
 
-// A network CLI counts only in command position: the start of a line, or after ; & | ( ` $( , optionally behind
-// sudo, env and VAR=value prefixes. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
-const CLI_POSITION_RE = /(?:^|[;&|\n(`]|\$\(|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]+[ \t]+){0,3}-[a-z]*c[ \t]+['"]?)[ \t]*(?:sudo[ \t]+)?(?:env[ \t]+)?(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}(?:\S{0,200}\/)?(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|xargs[ \t]+(?:-\S+[ \t]+){0,4}curl)(?=[ \t\n]|$)/i;
+// A network CLI counts only in command position: the start of a line; after ; & | ( { ! ` $( or a do/then/else
+// keyword; or at the start of a nested `sh -c "..."`. Wrappers (sudo, env, timeout, nohup, time, nice, command,
+// exec, stdbuf, xargs) with their flags and numbers, and VAR=value prefixes, may come first. The CLI name may be
+// written \curl, "curl" or 'curl'. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
+// Each branch consumes its own trailing blanks, so no two quantifiers compete for the same spaces.
+const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
+const CMD_PREFIX = String.raw`(?:(?:sudo|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs)(?:[ \t]+(?:-\S{0,40}|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
+const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
 // Raw sockets from the shell itself.
 const SHELL_SOCKET_RE = /\/dev\/(?:tcp|udp)\//;
 // Language HTTP clients count when an interpreter runs in the same command (python3 -c, node -e, a heredoc to python).
-const INTERPRETER_RE = /(?:^|[;&|\n(`]|\$\(|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]+[ \t]+){0,3}-[a-z]*c[ \t]+['"]?)[ \t]*(?:sudo[ \t]+)?(?:\S{0,200}\/)?(?:python\d*(?:\.\d+)?|node|deno|bun|ruby|php|perl)(?=[ \t\n]|$)/i;
-const LANG_CLIENT_RE = /\b(?:requests|httpx|urllib\d?(?:\.request)?|http\.client|socket|aiohttp|axios|got)\s*\.|\b(?:fetch|urlopen|file_get_contents|create_connection)\s*\(|Net::HTTP|URI\.open|\bopen-uri\b|node:https?/i;
+const INTERPRETER_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?(?:python\d*(?:\.\d+)?|node|deno|bun|ruby|php|perl)(?=[ \t\n]|$)`, 'i');
+const LANG_CLIENT_RE = /\b(?:requests|httpx|urllib\d?(?:\.request)?|http\.client|socket|aiohttp|axios|got)\s*\.|\b(?:fetch|urlopen|file_get_contents|create_connection)\s*\(|Net::HTTP|URI\.open|\bopen-uri\b|node:https?|require\(\s*['"](?:node:)?https?['"]\s*\)|\bimport\s+(?:requests|httpx|urllib\d?|aiohttp)\b|\bfrom\s+(?:requests|httpx|urllib\d?|aiohttp)[\w.]*\s+import\b/i;
+
+// Quoted text with a blank in it is data (a commit message, an echo, a grep pattern), so it is blanked before the
+// command-position test. A quoted string that follows `sh -c` / `bash -lc` is a script and is kept.
+const QUOTED_RE = /"(?:[^"\\\n]|\\.){0,20000}"|'[^'\n]{0,20000}'/g;
+const NESTED_SHELL_BEFORE_RE = /\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+$/i;
+function blankQuotedData(command) {
+  return command.replace(QUOTED_RE, (m, offset) => {
+    if (!/[ \t]/.test(m)) return m;
+    if (NESTED_SHELL_BEFORE_RE.test(command.slice(Math.max(0, offset - 64), offset))) return m;
+    return ' '.repeat(m.length);
+  });
+}
 
 function commandReachesNetwork(command) {
-  if (CLI_POSITION_RE.test(command) || SHELL_SOCKET_RE.test(command)) return true;
-  return INTERPRETER_RE.test(command) && LANG_CLIENT_RE.test(command);
+  const positional = blankQuotedData(command);
+  if (CLI_POSITION_RE.test(positional) || SHELL_SOCKET_RE.test(command)) return true;
+  return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
 
 /** The text to inspect for this call, or null when the call cannot reach the network. */
