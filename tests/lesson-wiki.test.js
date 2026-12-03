@@ -227,3 +227,11 @@ test('a recovery seen in a third session refreshes its count without a new sourc
   assert.equal(e.lastSeen, '2026-12-02T10:00:00Z');
   assert.match(e.do, /3 sessions/);
 });
+
+test('a recovery whose last error changes refreshes the entry error text (CodeRabbit review)', () => {
+  const item = (err) => ({ id: 'recovery:y', at: '2026-12-01T10:00:00Z', signal: 'recovery', origin: 'recovery', command: 'npm tset', chosen: 'npm test', sessions: 2, title: 'When npm tset fails, use npm test', mistake: `npm tset failed: ${err}`, fix: 'Use npm test instead (worked in 2 sessions)', text: '', active: true });
+  const w1 = wiki.mergeWiki({ entries: [] }, [item('missing script')], { gates: [] }).wiki;
+  const e = wiki.mergeWiki(w1, [item('ENOENT package.json')], { gates: [] }).wiki.entries[0];
+  assert.equal(e.sources.length, 1);
+  assert.match(e.avoid, /ENOENT package\.json/);
+});

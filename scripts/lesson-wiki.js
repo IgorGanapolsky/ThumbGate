@@ -320,7 +320,7 @@ function currentWording(entry) {
   const active = entry.sources.filter((s) => s.active !== false && s.text && (s.text.title || s.text.do));
   if (!active.length) return;
   const newest = active.reduce((a, b) => (str(b.at) >= str(a.at) ? b : a));
-  if (newest.text.title === entry.title && newest.text.do === entry.do) return;
+  if (newest.text.title === entry.title && newest.text.do === entry.do && (newest.text.avoid || '') === (entry.avoid || '')) return;
   entry.title = newest.text.title || entry.title;
   entry.avoid = newest.text.avoid || '';
   entry.do = newest.text.do || '';
