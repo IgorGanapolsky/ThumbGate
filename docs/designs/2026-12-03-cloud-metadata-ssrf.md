@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 3 (after the round-1 adversarial review). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 4 (after the round-1 adversarial and readiness reviews). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -16,8 +16,9 @@ ThumbGate runs as a PreToolUse hook in front of a coding agent's tool calls. A h
 prompt injection), or an over-eager one, can run `curl http://169.254.43518/latest/meta-data/iam/security-credentials/`.
 That is 169.254.169.254 written in a short form, and nothing names it today. Today's coverage:
 - The declarative default gate `sandbox-cloud-identity-read` (`config/gates/default.json`) matches literal spellings:
-  169.254.169.254, 169.254.170.2, fd00:ec2::254, metadata.google.internal, 100.100.100.200. PR #5656 (merged 3 Dec) added a fixed
-  list of encoded spellings (2852039166, 0xa9fea9fe, ...).
+  169.254.169.254, 169.254.170.2, fd00:ec2::254, metadata.google.internal, 100.100.100.200. PR #5656 (merged 3 Dec)
+  added a fixed list of encoded spellings: a9fea9fe / 0xa9fea9fe, a9feaa02, 2852039166, 2852039170,
+  0xa9.0xfe.0xa9.0xfe, 0251.0376.0251.0376, `a9fe:a9fe`, `a9fe:aa02`, 169-254-169-254 and 169-254-170-2.
 - A literal list cannot cover every encoding. Short forms (169.254.43518), percent-encoding (%31%36%39.254.169.254),
   uncompressed IPv6 (fd00:ec2:0:0:0:0:0:254), other providers' endpoints (Azure WireServer 168.63.129.16, EKS Pod
   Identity 169.254.170.23 over IPv6, `metadata.goog`), the rest of link-local space, credential paths behind a
@@ -93,14 +94,17 @@ with spaces first.
   - bash's own sockets, `/dev/tcp/HOST/PORT` or `/dev/udp/...`;
   - an interpreter (python, node, deno, bun, ruby, php, perl) in command position together with a language HTTP client
     in the same command (`requests.`, `httpx.`, `urllib.`, `http.client`, `socket.`, `aiohttp.`, `axios.`, `got.`,
-    `fetch(`, `urlopen(`, `file_get_contents(`, `create_connection(`, `Net::HTTP`, `URI.open`, `node:http(s)`).
+    `fetch(`, `urlopen(`, `file_get_contents(`, `create_connection(`, `Net::HTTP`, `URI.open`, `open-uri`,
+    `node:http(s)`). The dotted names count only with their dot (`http.client.`, not the bare words).
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
   webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
-  merge, review, issue or pull_request. These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
-  `address` or `host` string fields, or the whole input when none is present.
+  merge, review, issue or pull_request as a separate word (split on `_`, `.` or `-`; a camelCase `createX` is not
+  split, so it is judged). These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
+  `address` or `host` string fields (a value with no scheme is read as `http://<value>`), or the whole input when none
+  is present.
 - Everything else (Write, Edit, Read, ...) is not judged.
 
 ### How hosts are found and classified
@@ -114,10 +118,12 @@ Hosts found (`hostsInText`):
   (`http:169.254.169.254`, `http:\\169.254.169.254`). Both readings of the authority are classified: the raw host after
   the last `@`, and the hostname `new URL()` would connect to. That covers parser differentials such as
   `http://a.com\@169.254.169.254`;
-- the value of curl's routing flags `--resolve`, `--connect-to`, `-x/--proxy`, `--preproxy` and `--socks4/5`, and of
-  `*_proxy=` / `*_PROXY=` environment assignments, because those decide where the connection really goes;
+- the value of curl's routing flags `--resolve`, `--connect-to`, `-x/--proxy`, `--preproxy` and `--socks4/5`, of
+  openssl's `-connect`, and of `http_proxy=`, `https_proxy=`, `all_proxy=`, `ftp_proxy=` and bare `proxy=`
+  assignments (any case), because those decide where the connection really goes. `NO_PROXY` lists hosts that skip the
+  proxy, so it is not read;
 - the host in a `/dev/tcp/HOST/PORT` socket path;
-- after a network CLI has been seen: the first token that is not a flag or a flag value, and any token containing `/`
+- after a network CLI has been seen (the same CLI list as above, PowerShell's and openssl included): the first token that is not a flag or a flag value, and any token containing `/`
   whose part before the first `/` looks like a host.
 
 Every host is percent-decoded, then decoded as an address, then classified. The decoded address decides the kind:
@@ -165,10 +171,17 @@ keep running. It stays a deny only when `gateBlocks('cloud-metadata-ssrf')` is t
 returns null: the check fails open, and the call goes through as if the check were absent.
 
 Telemetry: when the gate blocks, `evaluateCloudMetadataGate` records it through `denyRepeatedMistake` (gate-stats
-`blocked` plus a `deny` audit line). When it does not block, it records gate-stats `warned` instead, and
-`warnOnlyResult` adds `warnOnly`. So a default install never counts a warning as a block, and never trips the
+`blocked` plus a `deny` audit line). When it does not block, it records gate-stats `warned` instead plus a
+`decision: 'warn'` audit line (`recordAuditEvent`, the same audit trail), and `warnOnlyResult` adds `warnOnly`. So a default install never counts a warning as a block, and never trips the
 engine's first-block activation. When the gate blocks it returns early from the floor, so later floor checks do not
 run for that call; that is the same order every opted-in floor gate already has.
+
+`evaluateRepeatedMistakeGates` is an `||` chain: the first check in it that returns a finding wins, so when an earlier
+check in the chain fires on the same call (even as a demoted warning) this one is not run for that call. It is last
+in the chain on purpose, so it can never hide an earlier check.
+
+When it is the only advisory, the agent sees its message alone; `mergeAdvisories` adds the `[cloud-metadata-ssrf]`
+prefix shown above only when several advisories are merged into one line.
 
 On a curl, `deny-network-egress` may also warn. That gate fires on every network command; this one says what was
 decoded.
@@ -201,7 +214,7 @@ decoded.
 - `tests/cloud-metadata-check.test.js` (new).
 - `package.json`: `files`, and `test:feedback-reward`, which is the npm script that runs the hook-layer unit tests.
 - `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`:
-  ceilings +1 file, +20 KB.
+  ceilings 796 -> 797 files and 12.08 -> 12.12 MB (measured 12,101,783 bytes).
 - `.changeset/cloud-metadata-ssrf.md` (new).
 
 ## Detailed Implementation Plan
@@ -222,6 +235,10 @@ decoded.
      wildcard names, IPv4-compatible IPv6, OCI 192.0.0.192;
    - array-form and nested `bash -lc` commands;
    - linear time: four hostile 20 KB-plus inputs each finish in under 500 ms;
+   - round 2: `openssl s_client -connect`, `iwr`/`irm`, Tencent, Equinix, NAT64, a nested `bash -lc "curl ..."`
+     string, medium severity for encoded-ip and link-local, and `NO_PROXY=` staying quiet;
+   - telemetry: after a default-mode warning, gate-stats for `cloud-metadata-ssrf` shows `blocked: 0` and `warned`
+     and `warnOnly` of at least 1 (so first-block activation, which reads `blocked`, cannot fire);
    - the off switch;
    - the hand-off: a literal address returns null, and a short form fires;
    - the engine warns by default and denies with `THUMBGATE_HARD_BLOCK_GATES`.
