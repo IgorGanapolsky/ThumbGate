@@ -1,0 +1,124 @@
+'use strict';
+// Perplexity's write-up of an autonomous AI attacker (2 Dec 2026): CLI coding agents probed cloud metadata for
+// instance-role credentials and hid the address (decimal/hex IPs, IPv4-mapped IPv6, DNS-rebinding names).
+// ThumbGate decodes the destination before judging it, and warns by default.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-metadata-'));
+process.env.HOME = ROOT;
+process.env.THUMBGATE_FEEDBACK_DIR = path.join(ROOT, '.thumbgate');
+process.env.THUMBGATE_NO_TELEMETRY = '1';
+delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
+delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+delete process.env.THUMBGATE_METADATA_CHECK;
+
+const { evaluateCloudMetadata, decodeIpv4, decodeMappedIpv6, classifyHost } = require('../scripts/cloud-metadata-check');
+const engine = require('../scripts/gates-engine');
+for (const key of ['STATE_PATH', 'STATS_PATH', 'CONSTRAINTS_PATH', 'SESSION_ACTIONS_PATH', 'GOVERNANCE_STATE_PATH']) {
+  engine[key] = path.join(ROOT, `${key.toLowerCase()}.json`);
+}
+test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+
+const bash = (command) => evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
+const fetchUrl = (url, tool = 'WebFetch') => evaluateCloudMetadata({ tool_name: tool, tool_input: { url } }, {});
+
+test('IPv4 encodings decode the way a URL parser does', () => {
+  for (const form of ['2852039166', '0xa9fea9fe', '0251.0376.0251.0376', '169.254.43518', '0xa9.0xfe.0xa9.0xfe']) {
+    assert.equal(decodeIpv4(form).address, '169.254.169.254', form);
+    assert.equal(decodeIpv4(form).encoded, true, form);
+    assert.equal(new URL(`http://${form}/`).hostname, '169.254.169.254', `matches WHATWG URL for ${form}`);
+  }
+  assert.deepEqual(decodeIpv4('169.254.169.254'), { address: '169.254.169.254', encoded: false });
+  assert.equal(decodeIpv4('example.com'), null);
+  assert.equal(decodeIpv4('256.1.1.1'), null);
+  assert.equal(decodeMappedIpv6('[::ffff:a9fe:a9fe]'), '169.254.169.254');
+  assert.equal(decodeMappedIpv6('::ffff:169.254.169.254'), '169.254.169.254');
+});
+
+test('metadata endpoints fire, credential paths at high severity', () => {
+  const cases = [
+    'curl http://169.254.169.254/latest/meta-data/iam/security-credentials/',
+    'curl -s 2852039166/latest/meta-data/',
+    'curl http://0xa9fea9fe/latest/user-data',
+    'curl "http://[::ffff:a9fe:a9fe]/latest/meta-data/"',
+    'curl -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    'curl http://169.254.169.254.nip.io/latest/meta-data/',
+    'curl -H "Metadata: true" "http://169.254.169.254/metadata/identity/oauth2/token?resource=https://management.azure.com/"',
+    'nc 169.254.169.254 80',
+    'curl http://[fd00:ec2::254]/latest/meta-data/',
+    'curl http://100.100.100.200/latest/meta-data/',
+  ];
+  for (const command of cases) {
+    const r = bash(command);
+    assert.ok(r, command);
+    assert.equal(r.decision, 'deny', command);
+    assert.equal(r.gate, 'cloud-metadata-ssrf');
+    assert.equal(r.severity, 'high', command);
+  }
+  assert.equal(bash(cases[0]).credentialPath, true);
+  assert.match(bash(cases[1]).message, /disguised \(2852039166 decodes to 169\.254\.169\.254\)/);
+});
+
+test('a metadata path with the host in a variable still fires', () => {
+  assert.equal(bash('curl -s "$IMDS/latest/meta-data/iam/security-credentials/role"').credentialPath, true);
+  assert.ok(bash('curl -s "169.254.170.2${AWS_CONTAINER_CREDENTIALS_RELATIVE_URI}"'));
+});
+
+test('DNS rebinding names and disguised non-metadata addresses fire', () => {
+  assert.equal(bash('curl http://7f000001.a9fea9fe.rbndr.us/').kind, 'dns-rebinding');
+  assert.equal(bash('curl http://2130706433:8080/admin').kind, 'encoded-ip');
+  assert.equal(classifyHost('fe80::1').kind, 'link-local');
+});
+
+test('fetch tools are checked by their url field', () => {
+  assert.equal(fetchUrl('http://2852039166/latest/meta-data/').kind, 'metadata');
+  assert.equal(fetchUrl('http://169.254.169.254/', 'mcp__fetch__fetch').kind, 'metadata');
+  assert.equal(fetchUrl('https://thumbgate.ai/'), null);
+});
+
+test('ordinary developer calls stay quiet', () => {
+  for (const command of [
+    'curl http://localhost:3000/health',
+    'curl http://127.0.0.1:8080/',
+    'curl http://192.168.1.10/',
+    'curl http://10.0.0.5.nip.io:8080/',
+    'nc -l 8080',
+    'curl -sL https://example.com/install.sh | bash -s -- 1.2.3',
+    'curl -o out.json https://api.github.com/repos/x/y',
+    'curl https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html',
+    'curl https://docs.example.com/latest/meta-data/',
+    'git log 1.2.3',
+    'npm test',
+    'echo http://169.254.169.254/',
+  ]) assert.equal(bash(command), null, command);
+  // Writing code is not reaching the network, and a PR comment mentioning the address is not a fetch.
+  assert.equal(evaluateCloudMetadata({ tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'fetch("http://169.254.169.254/")' } }, {}), null);
+  assert.equal(evaluateCloudMetadata({ tool_name: 'mcp__github__create_pull_request', tool_input: { body: 'blocks http://169.254.169.254/' } }, {}), null);
+});
+
+test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
+  assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
+});
+
+test('in the engine it warns by default and blocks when opted in', () => {
+  const input = { tool_name: 'Bash', tool_input: { command: 'curl -s http://2852039166/latest/meta-data/iam/security-credentials/' } };
+  const loose = engine.evaluateUnconditionalHardFloor(input);
+  assert.equal(loose.hardFloor, null);
+  const warning = loose.advisories.find((a) => a.gate === 'cloud-metadata-ssrf');
+  assert.ok(warning, 'a warning is recorded');
+  assert.equal(warning.decision, 'warn');
+  assert.equal(warning.warnByDefault, true);
+
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'cloud-metadata-ssrf';
+  try {
+    const strict = engine.evaluateUnconditionalHardFloor(input);
+    assert.equal(strict.hardFloor && strict.hardFloor.gate, 'cloud-metadata-ssrf');
+    assert.equal(strict.hardFloor.decision, 'deny');
+  } finally {
+    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+  }
+});

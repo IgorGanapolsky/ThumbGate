@@ -584,8 +584,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 792 -> 793 (2026-12-02, #5628): scripts/runtime-delegate.js (older install copies hand off to the self-updating runtime).
     // 794 -> 795 (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (WikiSkill lesson wiki + skill export).
     // 793 -> 794 (2026-12-02, #5629): scripts/context-budget.js (one per-session lesson budget, required by gate-check and the prompt hook).
-    manifest.fileCount <= 795,
-    `npm package should stay <= 795 files, got ${manifest.fileCount}`
+    // 795 -> 796 (2026-12-03): scripts/cloud-metadata-check.js (warn-only cloud metadata / disguised-address check required by gates-engine).
+    manifest.fileCount <= 796,
+    `npm package should stay <= 796 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1033,8 +1034,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.04 -> 12.06 MB (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (lesson wiki + skill export). Measured with npm pack --dry-run --json: unpackedSize 12,052,665 bytes, 795 files.
   // 12.02 -> 12.04 MB (2026-12-02): #5610 one-line thumbed-down example under each lesson plus the #5636 review
   //   fixes; the 1.74.0 publish stopped at 12,021,527.
-  manifest.unpackedSize <= 12_060_000,
-  `npm package should stay <= 12.06 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.06 -> 12.08 MB (2026-12-03): scripts/cloud-metadata-check.js plus its gates-engine hook. Measured unpackedSize 12,069,524 bytes, 796 files.
+  manifest.unpackedSize <= 12_080_000,
+  `npm package should stay <= 12.08 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
