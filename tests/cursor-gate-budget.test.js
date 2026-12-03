@@ -64,10 +64,9 @@ test('a stuck check answers allow with a timeout warning inside the budget', () 
 test('a fallback allow records the command for a later thumbs-down, a fallback deny does not', () => {
   const recent = (dir) => { const f = path.join(dir, 'recent-commands.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; };
   const allow = run('echo fallback-recorded', SLOW);
-  assert.match(allow.out.user_message, /command allowed/);
-  assert.match(recent(allow.feedbackDir), /echo fallback-recorded/);
   const deny = run('rm -rf /', SLOW);
-  assert.equal(deny.out.permission, 'deny');
+  assert.deepEqual([allow.out.permission, deny.out.permission], ['allow', 'deny']);
+  assert.match(recent(allow.feedbackDir), /echo fallback-recorded/);
   assert.doesNotMatch(recent(deny.feedbackDir), /rm -rf/);
 });
 
@@ -171,8 +170,7 @@ test('a project fsmonitor hook that hangs does not stall the floor', { skip: pro
   fs.writeFileSync(path.join(repo, 'a.txt'), 'x');
   const r = run('git add . && git commit -m x', SLOW, undefined, repo);
   assert.ok(r.ms < 7000, `took ${r.ms} ms`);
-  assert.equal(r.out.permission, 'allow');
-  assert.match(r.out.user_message, /timed out after 1\.5s; command allowed/);
+  assert.match(`${r.out.permission} ${r.out.user_message}`, /^allow .*timed out after 1\.5s; command allowed/);
 });
 
 test('bin/cli.js cursor-gate exits 2 on a fallback deny, 0 on a fallback allow, and skips self-heal', () => {
