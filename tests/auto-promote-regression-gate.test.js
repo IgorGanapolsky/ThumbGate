@@ -256,3 +256,19 @@ test('gate-audit skips an incident longer than the 120-char message (Codex revie
     delete process.env.THUMBGATE_FEEDBACK_DIR;
   }
 });
+
+test('regressionCheck: the agent\'s own run with output plumbing is the incident, not a false block (e2e 2026-12-03)', () => {
+  const dir = tmpDir();
+  writeAudit(dir, [
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'npm run db:reset 2>&1; echo "EXIT_CODE=$?"' } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'npm run db:reset > reset.log && cat reset.log' } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'npm run db:reset' } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'echo "npm run db:reset"' } },
+  ]);
+  const res = regressionCheck(
+    { id: 'g', pattern: 'npm run db:reset', action: 'block' },
+    { auditTrailPath: path.join(dir, 'audit-trail.jsonl'), incidentContexts: ['npm run db:reset'] },
+  );
+  assert.strictEqual(res.allowSampleSize, 1, 'only the unrelated echo that quotes the command is left');
+  assert.strictEqual(res.falseBlocks, 1, 'a different command that merely quotes the incident still counts');
+});

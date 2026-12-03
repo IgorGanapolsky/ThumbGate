@@ -582,9 +582,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 790 -> 791 (2026-12-02): scripts/recovery-pairs.js (`thumbgate recovery`, #5618). npm pack --dry-run: 791.
     // 791 -> 792 (2026-12-02): scripts/block-proofs.js (`thumbgate prove-blocks`, report-only proof check of recorded blocks).
     // 792 -> 793 (2026-12-02, #5628): scripts/runtime-delegate.js (older install copies hand off to the self-updating runtime).
+    // 794 -> 795 (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (WikiSkill lesson wiki + skill export).
     // 793 -> 794 (2026-12-02, #5629): scripts/context-budget.js (one per-session lesson budget, required by gate-check and the prompt hook).
-    manifest.fileCount <= 794,
-    `npm package should stay <= 794 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 795,
+    `npm package should stay <= 795 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1029,10 +1030,11 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.01 -> 12.02 MB (2026-12-02): lesson-effect ineffectiveLessons + decision counts for `gate-stats` refusals vs
   //   warnings, lesson-consolidate `ineffective:` demotion (measured 12,011,219).
   //   #5610 (one-line thumbed-down action example under each pre-action lesson) fits inside the same 12.02 MB.
+  // 12.04 -> 12.06 MB (2026-12-03): scripts/lesson-wiki.js, `thumbgate wiki` (lesson wiki + skill export, ~18 KB).
   // 12.02 -> 12.04 MB (2026-12-02): #5610 one-line thumbed-down example under each lesson plus the #5636 review
   //   fixes; the 1.74.0 publish stopped at 12,021,527.
-  manifest.unpackedSize <= 12_040_000,
-  `npm package should stay <= 12.04 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_060_000,
+  `npm package should stay <= 12.06 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

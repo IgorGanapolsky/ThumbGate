@@ -881,6 +881,16 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'wiki',
+    description: 'Lesson wiki (WikiSkill): merge thumbs and recovered failures into one entry per lesson, link gates, export proven entries as a Claude Code skill',
+    group: 'discovery',
+    flags: [
+      { name: 'skills', type: 'string', description: 'Also write the skill: claude (.claude/skills/thumbgate-lessons/SKILL.md, default), agents (.agents/skills/...) or all' },
+      { name: 'show', type: 'string', description: 'Print one entry page by id or slug' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'sessions',
     description: 'Search past Claude Code sessions for this project and show the lessons each one was shown',
     group: 'discovery',

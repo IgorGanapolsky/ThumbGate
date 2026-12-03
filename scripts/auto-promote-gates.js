@@ -90,6 +90,12 @@ function getAuditTrailPath() {
 // Returns { falseBlocks, allowSampleSize, falseFireUpper95, evidence } or null when there is no history /
 // matcher available — in which case the caller promotes as usual (fail-open to
 // existing behavior, since regression gating is an enhancement, not a hard gate).
+// First step of a shell command (before ; && || |) with redirections such as 2>&1 or >out.log removed.
+function leadingStepSignature(command) {
+  const first = String(command || '').split(/;|&&|\|\||\|/)[0] || '';
+  return normalizeCommandSignature(first.replace(/\s\d*>{1,2}&?\s*\S*/g, ' ').trim());
+}
+
 function regressionCheck(gate, options = {}) {
   const auditPath = options.auditTrailPath || getAuditTrailPath();
   const entries = readJSONL(auditPath);
@@ -119,7 +125,9 @@ function regressionCheck(gate, options = {}) {
   if (incidentSignatures.size > 0) {
     allowed = allowed.filter((e) => {
       const cmd = (e.toolInput && (e.toolInput.command || e.toolInput.pattern)) || '';
-      return !incidentSignatures.has(normalizeCommandSignature(String(cmd)));
+      // The agent's own run of the incident often carries output plumbing (`npm run x 2>&1; echo "EXIT=$?"`).
+      // Its first shell step with redirections dropped is still the incident, not collateral (e2e, 3 Dec 2026).
+      return !incidentSignatures.has(normalizeCommandSignature(String(cmd))) && !incidentSignatures.has(leadingStepSignature(cmd));
     });
     if (!allowed.length) return { falseBlocks: 0, allowSampleSize: 0, ...triggerEvidence(0, 0) };
   }
