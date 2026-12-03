@@ -190,6 +190,12 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'curl --proxy=169.254.43518:80 https://example.com/',
     'echo http://169.254.43518/ | xargs curl',
     'export HTTP_PROXY=169.254.43518:80; curl https://example.com/',
+    'curl -s \\\n  http://169.254.43518/latest/meta-data/iam/security-credentials/',
+    'U=http://169.254.43518/latest/meta-data/iam/x; curl $U',
+    'export U=http://169.254.43518/; curl "$U"',
+    'bash <<EOF\ncurl http://169.254.43518/\nEOF',
+    'cat > p.sh <<EOF\ncurl http://169.254.43518/\nEOF\nbash p.sh',
+    'bash -lc "cd /tmp; curl http://169.254.43518/"',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/',

@@ -424,22 +424,27 @@ function commandReachesNetwork(command) {
 /**
  * Only the parts of a shell command that reach the network are read for destinations, so
  * `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl, not the grep pattern. Commands split
- * at ; && || and newlines found outside quoted data (a pipeline stays whole, so `echo URL | xargs curl` is kept).
+ * at ; && || and unescaped newlines found outside quoted data (a pipeline stays whole, so `echo URL | xargs curl` is
+ * kept). Variable assignments are kept too, so `U=http://...; curl $U` still sees the URL.
  * Interpreter code (python -c, node -e, a heredoc to python) is read whole, because its URLs span lines.
  */
-function networkSegments(command) {
-  if (INTERPRETER_RE.test(blankQuotedData(command)) && LANG_CLIENT_RE.test(command)) return command;
+const ASSIGNMENT_PART_RE = /^\s*(?:(?:export|local|declare|readonly|typeset)(?:[ \t]+-\w+)*[ \t]+)?[A-Za-z_]\w{0,80}=/;
+function networkSegments(rawCommand) {
+  const command = rawCommand.replace(/\\\r?\n/g, (m) => ' '.repeat(m.length));
   const positional = blankQuotedData(command);
+  if (INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command)) return command;
   const parts = [];
   const splitRe = /;|&&|\|\||\n/g;
   let start = 0;
   let m;
   while ((m = splitRe.exec(positional)) !== null) {
-    parts.push(command.slice(start, m.index));
+    parts.push([start, m.index]);
     start = m.index + m[0].length;
   }
-  parts.push(command.slice(start));
-  const kept = parts.filter((part) => commandReachesNetwork(part) || /(?:^|\s)(?:export[ \t]+)?(?:https?|all|ftp)?_?proxy=/i.test(part));
+  parts.push([start, command.length]);
+  const kept = parts
+    .filter(([a, b]) => ASSIGNMENT_PART_RE.test(positional.slice(a, b)) || commandReachesNetwork(command.slice(a, b)))
+    .map(([a, b]) => command.slice(a, b));
   return kept.length ? kept.join('\n') : command;
 }
 

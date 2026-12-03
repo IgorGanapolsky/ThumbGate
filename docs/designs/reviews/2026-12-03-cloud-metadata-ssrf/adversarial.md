@@ -8,27 +8,11 @@ verdict: GO
 blockers: 0
 ---
 
-# Adversarial review (Goldfish, design critic), round 2 on draft 5
-
-Verdict: GO, 0 blockers. A default install cannot be blocked: last in the `||` chain, demoted through demotedFloor
-to warnOnlyResult, gateBlocks and isDefaultHardBlock agree, exceptions fail open.
-
-Major
-- M1. Wrappers and keywords hid the CLI: `timeout 5 curl`, nohup, time, nice, command, exec, stdbuf, `\curl`,
-  `"curl"`, `sudo -E`, `env -i`, `do curl`, `then curl`, `{ curl`, `! curl`.
-- M2. Interpreter clients missed: `require('http').get`, `import requests as r`, `from requests import get`.
-- M3. socat addresses (`TCP:host:port`) parsed as host `TCP`.
-
-Nit
-- N1. `sh -c` followed by 20k blanks backtracks quadratically (two competing blank quantifiers).
-- N2. `curl --retry-delay 010` reads `010` as an octal address.
-- N3. Deference is all or nothing per call; say so in the trade-offs.
-
-Resolution: M1-M3 and N1-N2 fixed in code with tests (wrappers, keywords, quoted names, quoted data blanked before
-the position test, new client patterns, socat prefixes, numeric long-flag values skipped, each prefix branch eats its
-own blanks); N3 and `c''url` listed as trade-offs in draft 6.
-
-## Round 1 (draft 1)
+# Adversarial review round 2 (draft 5): GO, 0 blockers. A default install cannot be blocked.
+Majors: M1 wrappers/keywords hid the CLI (`timeout 5 curl`, `do curl`, `{ curl`, `\curl`, `sudo -E`); M2 missed
+`require('http')`, `import requests as r`, `from requests import get`; M3 socat `TCP:host:port`. Nits: N1 quadratic
+`sh -c` + blanks; N2 `--retry-delay 010` read as octal; N3 all-or-nothing deference. Resolution: M1-M3, N1-N2 fixed
+with tests; N3 and `c''url` listed as trade-offs (draft 6).
 
 # Adversarial review (Goldfish, design critic), round 1 on draft 1
 

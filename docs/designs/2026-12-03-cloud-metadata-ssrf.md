@@ -108,8 +108,9 @@ with spaces first.
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - Only the parts that reach the network are read for destinations. The command is split at `;`, `&&`, `||` and
-  newlines found outside quoted data, and a part is kept when it passes the network test above or assigns a proxy
-  variable (`export HTTP_PROXY=...`). A pipeline stays whole, so `echo URL | xargs curl` is kept. So
+  newlines found outside quoted data. A newline escaped with `\` joins its two lines first, so `curl -s \` with the URL
+  on the next line is one part. A part is kept when it passes the network test above or assigns a variable
+  (`U=http://...; curl $U`, `export HTTP_PROXY=...`). A pipeline stays whole, so `echo URL | xargs curl` is kept. So
   `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl and not the grep pattern. When an
   interpreter with a language client is present, the whole command is read, because its URLs can span lines.
 - `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
@@ -214,7 +215,7 @@ in the sample above. When this check is the only warning, the agent sees its mes
 - Someone running diagnostics on their own cloud instance gets a high-severity warning. Under an opt-in block, that
   call is denied. The unblock command above lifts it for a while.
 - Commands that build the URL at runtime (`curl "$(printf ...)"`, base64, variables set in an earlier call) are not
-  decoded. This is a signal, not a sandbox.
+  decoded. A variable set earlier in the same command is read, because its assignment is kept. This is a signal, not a sandbox.
 - Redirects (`curl -L https://evil.example/` answering 302 to 169.254.169.254), attacker-owned names whose A record is
   a metadata address, and rebinding services outside the short list cannot be seen in the command text. Only a
   connection-time check sees them. The fixes there are outside ThumbGate: IMDSv2 with a hop limit of 1 (so a container

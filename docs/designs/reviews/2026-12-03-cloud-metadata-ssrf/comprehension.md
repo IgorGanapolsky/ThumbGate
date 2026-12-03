@@ -8,23 +8,10 @@ verdict: GO
 blockers: 0
 ---
 
-# Comprehension review (Goldfish), round 2 on draft 5
-
-Verdict: GO, 0 blockers. The reader could paraphrase every section, and the terms checked match the code
-(chain position, 20k cap, off switch, warnOnlyResult suffix, warn telemetry).
-
-Major
-- The `deny-network-egress` point is made twice and the mergeAdvisories sentence is hard to follow; the sample always
-  shows the `[cloud-metadata-ssrf]` prefix. Say plainly what the agent usually sees on a curl; merge the paragraphs.
-
-Nit
-- "what their host shows of the hook output" is vague; "first-block activation" undefined; "base tool name" undefined
-  (are MCP prefixes stripped?); "round-1"/"round 2" refer to review rounds the reader never saw; rollout does not say
-  what happens with fewer than 20 fires; one overlong line.
-
-Resolution: all addressed in draft 6.
-
-## Round 1 (draft 1, subagent:ad97f94809222c197, doc_sha256 16de6bd285c70a3958dd10367992fb7a40f61b7500b6f0ef44aac18c84049886): GO
+# Comprehension review round 2 (draft 5): GO, 0 blockers. The reader paraphrased every section correctly.
+Major: say plainly what the agent sees on a curl and merge the two deny-network-egress paragraphs. Nits: define the
+host's view, first-block activation and base tool name; drop review-round names; say what happens under 20 fires;
+rewrap one line. Resolution: all addressed in draft 6.
 
 # Comprehension review (Goldfish), round 1 on draft 1
 
