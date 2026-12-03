@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.75.1
+
+### Patch Changes
+
+- fd21cd1: Local dashboard pages no longer link the hosted-only funnel script, so a fresh npm install shows no strict-MIME console error on the Lessons page.
+
 ## 1.75.0
 
 ### Minor Changes
