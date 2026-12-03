@@ -87,8 +87,8 @@ Environment variables of the hook process:
 
 ### Which calls are judged (`networkText`)
 
-Input is capped at 20,000 characters (past the cap, the first and last 20,000 are both read, for shell and fetch tools alike, so padding cannot push a
-curl out of view), and every scan below is a single linear pass, so a hostile command cannot
+Input is capped at 20,000 characters (past the cap, the first and last 20,000 are read, plus an 800-character window
+around each of the first and last 50 client words in between, for shell and fetch tools alike; more than 100 decoy client words can still hide one), and every scan below is a single linear pass, so a hostile command cannot
 stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
 with spaces first.
 
@@ -205,9 +205,9 @@ engine's first-block activation (the one-time switch that turns on blocking-mode
 block). When the gate blocks it returns early from the floor, so later floor checks do not
 run for that call; that is the same order every opted-in floor gate already has.
 
-`evaluateRepeatedMistakeGates` is an `||` chain: the first check in it that returns a finding wins, so when an earlier
-check in the chain fires on the same call (even as a demoted warning) this one is not run for that call. It is last
-in the chain on purpose, so it can never hide an earlier check.
+`evaluateRepeatedMistakeGates` is an `||` chain: the first check that returns a finding wins. When this gate is set to
+block it runs first, so an earlier check's demoted warning (az publish, say) cannot hide its deny; in warn-only mode
+it runs last, so its warning never hides an earlier check.
 
 `deny-network-egress` fires on every network command and says only that; this check says what was decoded. When
 both warn, `mergeAdvisories` joins them on one line and prefixes this check's message with `[cloud-metadata-ssrf]`, as

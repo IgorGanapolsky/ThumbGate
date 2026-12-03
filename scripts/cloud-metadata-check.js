@@ -304,7 +304,6 @@ function fieldValues(toolInput) {
 
 const HEREDOC_RE = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
 const RUNS_STDIN_RE = /\|\s*(?:(?:sudo|doas|env|exec|command)\s+(?:-\S{1,40}\s+(?:[^-\s|;&]\S{0,40}\s+)?){0,4}){0,4}(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
-
 /** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
 function heredocTarget(line) {
   // Only the part of the line that holds the `<<` decides: `python3 - <<EOF | tee log` feeds python, not tee.

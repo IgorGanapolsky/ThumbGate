@@ -222,6 +222,8 @@ test('in the engine it warns by default and blocks when opted in', () => {
     // Opted into blocking, a literal address is not handed to the warn-only declarative gate.
     const literal = engine.evaluateUnconditionalHardFloor({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } });
     assert.equal(literal.hardFloor && literal.hardFloor.gate, 'cloud-metadata-ssrf');
+    const both = engine.evaluateUnconditionalHardFloor({ tool_name: 'Bash', tool_input: { command: 'az repos pr update --id 5 --draft false && curl http://169.254.43518/' } });
+    assert.equal(both.hardFloor?.gate, 'cloud-metadata-ssrf', 'an earlier demoted gate cannot hide an opted-in block');
   } finally {
     delete process.env.THUMBGATE_HARD_BLOCK_GATES;
   }
