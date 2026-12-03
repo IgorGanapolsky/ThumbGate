@@ -47,10 +47,10 @@ const CHECKS = [
       String.raw`\b(?:npm|pnpm|yarn)\s+config\s+set\s+(?:@[\w.-]{1,100}:)?(?:registry|npmRegistryServer)(?:=|\s+)(?!${NPM_DEFAULT})\S`,
       String.raw`\bnpm_config_(?:@[\w.-]{1,100}:)?registry=(?!${NPM_DEFAULT})\S`,
       String.raw`\bPIP_(?:EXTRA_)?INDEX_URL=(?!${PYPI_DEFAULT})\S|\bUV_(?:EXTRA_|DEFAULT_)?INDEX(?:_URL)?=(?!${PYPI_DEFAULT})\S`,
-      String.raw`\b(?:pip\w{0,6}|pipx|uv|poetry|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--(?:extra-)?index-url|--default-index|--index|\s-i)(?:=|\s+)(?!${PYPI_DEFAULT})["']?https?:\/\/`,
+      String.raw`\b(?:pip\w{0,6}|pipx|uv|poetry|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--(?:extra-)?index-url|--default-index|--index|\s-i)(?:=|\s+)(?:[\w-]{1,100}=)?(?!${PYPI_DEFAULT})["']?https?:\/\/`,
       String.raw`\b(?:pip\w{0,6}|pipx|uv|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--find-links|\s-f)(?:=|\s+)["']?https?:\/\/`,
       String.raw`\b(?:pip\w{0,6}|pipx|uv|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--trusted-host|--allow-insecure-host)\b`,
-    ].join('|')),
+    ].join('|'), 'i'), // npm reads npm_config_* case-insensitively (NPM_CONFIG_REGISTRY in CI)
     message: 'Points an install at a package index other than the public npm registry or PyPI. A second index can serve a package with the same name as yours (dependency confusion). Confirm you own that index.',
   },
   {
