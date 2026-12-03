@@ -111,7 +111,8 @@ When your agent does something you never want repeated, give it a thumbs-down:
 In Claude Code you can also install it as a plugin:
 
 ```
-/plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
 ```
 
 ```bash
