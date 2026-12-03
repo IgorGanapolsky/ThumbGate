@@ -71,3 +71,17 @@ Constraint (Codex review P1 on #5676, https://github.com/IgorGanapolsky/ThumbGat
 3. In both gate loops, copy `approvedGateIds` into a local `setAside` list before the loop, and before the owner-override check skip the first approval gate whose id is in `setAside`, removing that id once.
 4. Give `runCore` a `runOptions = {}` parameter; in both cores, spread `approvedGateIds: runOptions.approvedGateIds` into the options passed to `evaluateGates` / `evaluateGatesAsync`, and replace `return formatOutput(posturedResult)` in the blocking branch with `return askOwner(posturedResult, input, (gate) => run…Core(rawInput, { ...runOptions, approvedGateIds: [...(runOptions.approvedGateIds || []), gate] }))`.
 5. Tests (`tests/approval-prompt.test.js`, real `thumbgate gate-check` child process, strict mode): "ask" for Claude Code in `default` mode; "deny" in `bypassPermissions`, in `auto` mode, under `CI`, with no transcript, and with `THUMBGATE_APPROVAL_PROMPT=0`; an owner gate reusing an approval gate's id still shows its text; "deny" with `[GATE:later-block]` when `later-block`, a fixture block gate the test writes to an owner extra-gates file (`THUMBGATE_EXTRA_GATES`, appended after the built-in gates), also matches (this test fails on the version without the re-run); and a command matching two approval gates gives one "ask" naming both, through `gate-check` and through the synchronous `run`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: a60ed9ce645124c234bfb0dc9d127f1fe35a2f9e1444497ff7b363fa00c26c73
+author_run: session_01XTbxEXUkCG7sVRPLr18s8x
+stamped_at: 2026-12-03T19:17:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-03-one-key-approval-prompt/comprehension.md
+report_sha256 comprehension: eae8f5f967da2297f3a628482251f1af41b6236c6b14548aa5b400c7db390ea6
+review adversarial: docs/designs/reviews/2026-12-03-one-key-approval-prompt/adversarial.md
+report_sha256 adversarial: f77cf212f5b7c090649708ff8c30d637498bc1bb4d412fc9752f1e303ed3d288
+review readiness: docs/designs/reviews/2026-12-03-one-key-approval-prompt/readiness.md
+report_sha256 readiness: 6dc95d20fefdf47f8b4ae5205950fca306e73f864225a990fc3bbaec22a400ec
+-->
