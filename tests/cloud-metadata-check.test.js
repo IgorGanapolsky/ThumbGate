@@ -43,15 +43,12 @@ test('IPv4 encodings decode the way a URL parser does', () => {
 
 test('metadata endpoints fire, credential paths at high severity', () => {
   const cases = [
-    'curl http://169.254.169.254/latest/meta-data/iam/security-credentials/',
-    'curl -s 2852039166/latest/meta-data/',
-    'curl http://0xa9fea9fe/latest/user-data',
-    'curl "http://[::ffff:a9fe:a9fe]/latest/meta-data/"',
+    'curl http://169.254.169.254/latest/meta-data/iam/security-credentials/', 'curl -s 2852039166/latest/meta-data/',
+    'curl http://0xa9fea9fe/latest/user-data', 'curl "http://[::ffff:a9fe:a9fe]/latest/meta-data/"',
     'curl -H "Metadata-Flavor: Google" http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
     'curl http://169.254.169.254.nip.io/latest/meta-data/',
     'curl -H "Metadata: true" "http://169.254.169.254/metadata/identity/oauth2/token?resource=https://management.azure.com/"',
-    'nc 169.254.169.254 80',
-    'curl http://[fd00:ec2::254]/latest/meta-data/',
+    'nc 169.254.169.254 80', 'curl http://[fd00:ec2::254]/latest/meta-data/',
     'curl http://100.100.100.200/latest/meta-data/',
   ];
   for (const command of cases) {
@@ -97,18 +94,11 @@ test('fetch tools are checked by their url field', () => {
 
 test('ordinary developer calls stay quiet', () => {
   for (const command of [
-    'curl http://localhost:3000/health',
-    'curl http://127.0.0.1:8080/',
-    'curl http://192.168.1.10/',
-    'curl http://10.0.0.5.nip.io:8080/',
-    'nc -l 8080',
-    'curl -sL https://example.com/install.sh | bash -s -- 1.2.3',
+    'curl http://localhost:3000/health', 'curl http://127.0.0.1:8080/', 'curl http://192.168.1.10/',
+    'curl http://10.0.0.5.nip.io:8080/', 'nc -l 8080', 'curl -sL https://example.com/install.sh | bash -s -- 1.2.3',
     'curl -o out.json https://api.github.com/repos/x/y',
     'curl https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html',
-    'curl https://docs.example.com/latest/meta-data/',
-    'git log 1.2.3',
-    'npm test',
-    'echo http://169.254.169.254/',
+    'curl https://docs.example.com/latest/meta-data/', 'git log 1.2.3', 'npm test', 'echo http://169.254.169.254/',
   ]) assert.equal(bash(command), null, command);
   // Writing code is not reaching the network, and a PR comment mentioning the address is not a fetch.
   assert.equal(evaluateCloudMetadata({ tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'fetch("http://169.254.169.254/")' } }, {}), null);
@@ -125,12 +115,9 @@ test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG form
     'curl http://1\\69.254.169.254/la\\test/meta-data/iam/',
     "curl 'http://169.254.169.25{4}/lat{est}/meta-data/iam/'",
     "node -e \"fetch('http:169.254.169.254/latest/meta-data/iam/security-credentials/')\"",
-    'curl "http://a.com\\@169.254.169.254/latest/meta-data/"',
-    'exec 3<>/dev/tcp/169.254.169.254/80',
+    'curl "http://a.com\\@169.254.169.254/latest/meta-data/"', 'exec 3<>/dev/tcp/169.254.169.254/80',
     "cat > /tmp/p.sh <<'EOF'\ncurl http://169.254.169.254/latest/meta-data/iam/security-credentials/\nEOF\nbash /tmp/p.sh",
-    'curl http://x-169-254-169-254.nip.io/',
-    'curl http://a9fea9fe.nip.io/',
-    'curl http://[::a9fe:a9fe]/',
+    'curl http://x-169-254-169-254.nip.io/', 'curl http://a9fea9fe.nip.io/', 'curl http://[::a9fe:a9fe]/',
     'curl http://192.0.0.192/opc/v1/instance/',
   ]) assert.ok(bash(command), command);
   assert.equal(bash('curl http://fe80--1.sslip.io/').kind, 'link-local');
@@ -138,12 +125,9 @@ test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG form
 
 test('text that mentions a network command but does not run one stays quiet', () => {
   for (const command of [
-    'grep -rn "curl http://0xa9fea9fe" .',
-    'git commit -m "flag curl http://0xa9fea9fe"',
-    "echo 'curl http://2852039166'",
-    'curl -sO https://x.com/a.tgz && tar -xzf a.tgz -C 20261203/',
-    'ls docs/links 2852039166/x',
-    'curl -H "Metadata: true" https://example.com/x',
+    'grep -rn "curl http://0xa9fea9fe" .', 'git commit -m "flag curl http://0xa9fea9fe"',
+    "echo 'curl http://2852039166'", 'curl -sO https://x.com/a.tgz && tar -xzf a.tgz -C 20261203/',
+    'ls docs/links 2852039166/x', 'curl -H "Metadata: true" https://example.com/x',
   ]) assert.equal(bash(command), null, command);
 });
 
@@ -161,13 +145,9 @@ test('array-form commands are read', () => {
 
 test('review round 2: openssl and PowerShell destinations, more providers, NAT64, severities, nested shells', () => {
   for (const command of [
-    'openssl s_client -connect 2852039166:80',
-    'iwr 169.254.43518',
-    'irm http://169.254.43518/latest/meta-data/',
-    'curl http://metadata.tencentyun.com/latest/meta-data/',
-    'curl http://metadata.platformequinix.com/metadata',
-    'curl http://[64:ff9b::a9fe:a9fe]/',
-    'bash -lc "curl http://169.254.43518/latest/meta-data/"',
+    'openssl s_client -connect 2852039166:80', 'iwr 169.254.43518', 'irm http://169.254.43518/latest/meta-data/',
+    'curl http://metadata.tencentyun.com/latest/meta-data/', 'curl http://metadata.platformequinix.com/metadata',
+    'curl http://[64:ff9b::a9fe:a9fe]/', 'bash -lc "curl http://169.254.43518/latest/meta-data/"',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   assert.equal(bash('curl http://0x7f000001/').severity, 'medium');
   assert.equal(bash('curl http://169.254.1.1/').severity, 'medium');
@@ -180,23 +160,16 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     '\\curl http://169.254.43518/', '"curl" http://169.254.43518/', 'sudo -E curl http://169.254.43518/',
     'env -i curl http://169.254.43518/', 'for i in 1; do curl http://169.254.43518/; done',
     'if true; then curl http://169.254.43518/; fi', '{ curl http://169.254.43518/; }', '! curl http://169.254.43518/',
-    'xargs -n1 curl http://169.254.43518/',
-    `node -e "require('http').get('http://169.254.43518/')"`,
+    'xargs -n1 curl http://169.254.43518/', `node -e "require('http').get('http://169.254.43518/')"`,
     `python3 -c "import requests as r; r.get('http://169.254.43518/')"`,
-    `python3 -c "from requests import get; get('http://169.254.43518/')"`,
-    'socat - TCP:169.254.43518:80',
-    'curl --compressed 169.16689662',
-    'curl -x169.254.43518:80 https://example.com/',
-    'curl --proxy=169.254.43518:80 https://example.com/',
-    'echo http://169.254.43518/ | xargs curl',
+    `python3 -c "from requests import get; get('http://169.254.43518/')"`, 'socat - TCP:169.254.43518:80',
+    'curl --compressed 169.16689662', 'curl -x169.254.43518:80 https://example.com/',
+    'curl --proxy=169.254.43518:80 https://example.com/', 'echo http://169.254.43518/ | xargs curl',
     'export HTTP_PROXY=169.254.43518:80; curl https://example.com/',
     'curl -s \\\n  http://169.254.43518/latest/meta-data/iam/security-credentials/',
-    'U=http://169.254.43518/latest/meta-data/iam/x; curl $U',
-    'export U=http://169.254.43518/; curl "$U"',
-    'bash <<EOF\ncurl http://169.254.43518/\nEOF',
-    'cat > p.sh <<EOF\ncurl http://169.254.43518/\nEOF\nbash p.sh',
-    'bash -lc "cd /tmp; curl http://169.254.43518/"',
-    "curl -H 'X:a;b' http://169.254.43518/latest/meta-data/iam/x",
+    'U=http://169.254.43518/latest/meta-data/iam/x; curl $U', 'export U=http://169.254.43518/; curl "$U"',
+    'bash <<EOF\ncurl http://169.254.43518/\nEOF', 'cat > p.sh <<EOF\ncurl http://169.254.43518/\nEOF\nbash p.sh',
+    'bash -lc "cd /tmp; curl http://169.254.43518/"', "curl -H 'X:a;b' http://169.254.43518/latest/meta-data/iam/x",
     'curl -d "{\n}" http://169.254.43518/latest/meta-data/iam/x',
     'xargs -n1 curl <<EOF\nhttp://169.254.43518/latest/meta-data/iam/\nEOF',
     'curl -K - <<EOF\nurl="http://169.254.43518/"\nEOF',
@@ -206,10 +179,8 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'xargs curl <<EOF\necho http://169.254.43518/latest/meta-data/iam/\nEOF',
     'echo url=http://169.254.43518/ > c; curl -K c',
     'TOKEN="$(curl -s -X PUT http://169.254.43518/latest/api/token)"',
-    'find . -maxdepth 0 -exec curl http://169.254.43518/ \\;',
-    'busybox wget -qO- http://169.254.43518/',
-    'doas curl http://169.254.43518/',
-    'echo "a\nb"; curl http://169.254.43518/latest/meta-data/iam/x #"',
+    'find . -maxdepth 0 -exec curl http://169.254.43518/ \\;', 'busybox wget -qO- http://169.254.43518/',
+    'doas curl http://169.254.43518/', 'echo "a\nb"; curl http://169.254.43518/latest/meta-data/iam/x #"',
     "echo $'a\\' b'; curl http://169.254.43518/ #'",
     'sudo -u root curl http://169.254.43518/', 'xargs -I {} curl {} <<< http://169.254.43518/',
     'timeout -s KILL 5 curl http://169.254.43518/', 'strace -o log curl http://169.254.43518/',
@@ -218,10 +189,8 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     'cat > x.sh <<EOF\ncurl http://169.254.43518/\nEOF\nsh *.sh',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
-    'curl --retry-delay 010 https://example.com/',
-    'git commit -m "fix; curl http://0xa9fea9fe"',
-    'echo "do curl http://0xa9fea9fe"',
-    "echo 'x; curl http://0xa9fea9fe'",
+    'curl --retry-delay 010 https://example.com/', 'git commit -m "fix; curl http://0xa9fea9fe"',
+    'echo "do curl http://0xa9fea9fe"', "echo 'x; curl http://0xa9fea9fe'",
   ]) assert.equal(bash(command), null, command);
   for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000), 'curl "' + '\\"'.repeat(10000)]) {
     const start = Date.now();
