@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 12 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 13 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -93,8 +93,8 @@ with spaces first.
   `execute_command`) whose command reaches the network (`commandReachesNetwork`). That is true when any of these holds:
   - a network CLI sits in command position: at the start, after `;`, `&`, `|`, a newline, `(`, `{`, `!`, a backtick,
     `$(` or a `do`/`then`/`else` keyword, or at the start of a nested `sh/bash/zsh -c "..."`. Wrappers may come first
-    (sudo, doas, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel, with
-    their flags and numbers), as may `VAR=value` prefixes and `find -exec`. The CLI name may be written `\curl`,
+    (sudo, doas, env, timeout, nohup, time, nice, command, exec, stdbuf, xargs, busybox, watch, strace, parallel, up to
+    four, each with up to six flags and numbers), as may `VAR=value` prefixes and `find -exec`. The CLI name may be written `\curl`,
     `"curl"` or `'curl'`. Quoted text that contains a blank is data (a commit message, an echo, a grep pattern) and is
     blanked before this test, unless it follows `sh -c` or is double-quoted with `$(` or a backtick. Quotes are found by
     one left-to-right pass that knows `'...'`, `"..."`, `$'...'`, backslash escapes and `#` comments across newlines;
@@ -123,7 +123,8 @@ with spaces first.
   webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
   merge, review, issue or pull_request as a separate word (split on `_`, `.` or `-`; a camelCase `createX` is not
   split, so it is judged). These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
-  `address` or `host` string fields (a value with no scheme is read as `http://<value>`), or the whole input when none
+  `address` or `host` string fields (a value with no scheme is read as `http://<value>`; a scheme needs `//` or a known name such as
+  `http:`, so `metadata.goog:80` is a host), or the whole input when none
   is present.
 - Everything else (Write, Edit, Read, ...) is not judged.
 
@@ -272,7 +273,8 @@ in the sample above. When this check is the only warning, the agent sees its mes
      brace groups, `http:` without `//`, the `\@` differential, `/dev/tcp`, write-then-run heredocs, prefixed and hex
      wildcard names, IPv4-compatible IPv6, OCI 192.0.0.192;
    - array-form and nested `bash -lc` commands;
-   - linear time: five hostile inputs (long repeats, quotes, assignments, a 50 KB host, and 500 URLs on public hosts)
+   - linear time: hostile inputs (long repeats, quotes, assignments, a 50 KB host, 500 and 2,800 public URLs,
+     chained wrappers and flags, many heredocs, unclosed escaped quotes)
      each finish in under 500 ms;
    - later review findings: `openssl s_client -connect`, `iwr`/`irm`, Tencent, Equinix, NAT64, a nested `bash -lc "curl ..."`
      string, medium severity for encoded-ip and link-local, and `NO_PROXY=` staying quiet;

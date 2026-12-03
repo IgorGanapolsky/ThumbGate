@@ -405,7 +405,7 @@ function withoutFileHeredocs(command) {
 const CMD_START = String.raw`(?:(?:^|[;&|\n({!` + '`' + String.raw`]|\$\(|\b(?:do|then|else)(?=[ \t])|[ \t]-exec(?:dir)?(?=[ \t]))[ \t]*|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]{1,8}[ \t]+){0,3}-[a-z]{0,8}c[ \t]+['"]?)`;
 const WRAPPERS = 'sudo|doas|env|timeout|nohup|time|nice|command|exec|stdbuf|xargs|busybox|watch|strace|parallel';
 // A flag value never starts with -, a digit, a wrapper name or NAME=, so every token has exactly one reading.
-const CMD_PREFIX = String.raw`(?:(?:${WRAPPERS})(?:[ \t]+(?:-\S{0,40}(?:[ \t]+(?!(?:${WRAPPERS})(?=[ \t]|$)|[A-Za-z_]\w{0,40}=)[^-\d\s;&|]\S{0,40})?|\d\S{0,10}))*[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
+const CMD_PREFIX = String.raw`(?:(?:${WRAPPERS})(?:[ \t]+(?:-\S{0,40}(?:[ \t]+(?!(?:${WRAPPERS})(?=[ \t]|$)|[A-Za-z_]\w{0,40}=)[^-\d\s;&|]\S{0,40})?|\d\S{0,10})){0,6}[ \t]+){0,4}(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}`;
 const NET_CLI = String.raw`(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)`;
 const CLI_POSITION_RE = new RegExp(CMD_START + CMD_PREFIX + String.raw`(?:\S{0,200}\/)?\\?(['"]?)` + NET_CLI + String.raw`\1(?=[ \t\n'"]|$)`, 'i');
 // A nested shell (bash -lc "curl ...") also puts a CLI in command position.
@@ -463,6 +463,8 @@ function commandReachesNetwork(command) {
   return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
 
+// A value has a scheme only with `//` after it or a known scheme name, so `host:80` is read as a host.
+const HAS_SCHEME_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/|(?:https?|ftp|wss?|file|gopher|dict):)/i;
 const headAndTail = (t) => (t.length > MAX_SCAN_CHARS ? `${t.slice(0, MAX_SCAN_CHARS)}\n${t.slice(-MAX_SCAN_CHARS)}` : t);
 
 /** The text to inspect for this call, or null when the call cannot reach the network. */
@@ -477,7 +479,7 @@ function networkText(toolName, toolInput = {}) {
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
     const fields = fieldValues(toolInput);
-    if (fields.length) return headAndTail(fields.map((v) => (/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `http://${v}`)).join('\n'));
+    if (fields.length) return headAndTail(fields.map((v) => (HAS_SCHEME_RE.test(v) ? v : `http://${v}`)).join('\n'));
     try { return headAndTail(JSON.stringify(toolInput || {})); } catch { return null; }
   }
   return null;
