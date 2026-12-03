@@ -11,15 +11,8 @@
  * check it at connection time; at the tool layer the equivalent is to decode the address the call names before
  * judging it.
  *
- * What fires (Bash network commands and fetch-style tools only; code an agent writes is not checked):
- *   - a cloud metadata host: AWS/GCP/Azure/OCI/DigitalOcean 169.254.169.254, AWS ECS/EKS 169.254.170.2 and
- *     169.254.170.23, fd00:ec2::254, metadata.google.internal, Alibaba 100.100.100.200, Azure 168.63.129.16;
- *   - any other link-local address (169.254.0.0/16, fe80::/10);
- *   - an IPv4 address written in a non-standard form (2852039166, 0xa9fea9fe, 0251.0376.0251.0376, 169.254.43518)
- *     or wrapped as IPv4-mapped IPv6 (::ffff:a9fe:a9fe). People type dotted quads; encodings are evasion;
- *   - a DNS-rebinding service name (rbndr.us, 1u.ms, rebind.network), or a wildcard-DNS name (nip.io, sslip.io)
- *     that embeds a metadata or link-local address;
- *   - a metadata credential path even when the host is a variable ($IMDS/latest/meta-data/iam/...).
+ * What fires (metadata hosts, other link-local addresses, disguised IPv4/IPv6 spellings, DNS-rebinding and
+ * wildcard-DNS names, metadata paths on hidden hosts) and the accepted gaps: docs/designs/2026-12-03-cloud-metadata-ssrf.md.
  *
  * It returns a deny-shaped finding so the engine's normal posture applies: a counted warning by default (law 12:
  * new gates ship warn-only), a block under THUMBGATE_STRICT_ENFORCEMENT=1 or THUMBGATE_HARD_BLOCK_GATES=
@@ -339,7 +332,7 @@ function fieldValues(toolInput) {
 }
 
 const HEREDOC_RE = /<<-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
-const RUNS_STDIN_RE = /\|\s*(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
+const RUNS_STDIN_RE = /\|\s*(?:(?:sudo|doas|env|exec|command)\s+(?:-\S{1,40}\s+){0,4}){0,4}(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
 
 /** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
 function heredocTarget(line) {
@@ -385,11 +378,12 @@ function withoutFileHeredocs(command) {
     handled += 1;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
-    const after = lines.slice(j + 1).join('\n');
+    // The rest of the heredoc line counts too: `cat > p.sh <<'EOF' && bash p.sh`.
+    const after = `${line.slice(line.indexOf('<<'))}\n${lines.slice(j + 1).join('\n')}`;
     const base = trimToken(target).split('/').pop();
     // Written, then run or sourced in the same command (by name, a glob, `source`, `. f` or a `>(...)` process
     // substitution): keep the body.
-    if ((base && after.includes(base)) || runsLater[j + 1] || />\(/.test(line)) continue;
+    if ((base && after.includes(base)) || runsLater[j + 1] || RUNS_LATER_RE.test(line.slice(line.indexOf('<<')))) continue;
     i = j; // skip the body; the terminator line is dropped too
   }
   return out.join('\n');
