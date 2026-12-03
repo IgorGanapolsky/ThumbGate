@@ -115,6 +115,50 @@ test('ordinary developer calls stay quiet', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'mcp__github__create_pull_request', tool_input: { body: 'blocks http://169.254.169.254/' } }, {}), null);
 });
 
+test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG forms, sockets, write-then-run', () => {
+  for (const command of [
+    'curl --resolve a.com:80:169.254.169.254 http://a.com/latest/meta-data/iam/security-credentials/r',
+    'curl --connect-to ::169.254.169.254: http://a.com/latest/meta-data/',
+    'HTTP_PROXY=169.254.169.254:80 curl http://a.com/latest/meta-data/',
+    'curl https://example.com >/dev/null; curl $IMDS/latest/meta-data/iam/x',
+    "curl http://169.2''54.169.254/lat''est/meta-''data/iam/security-credentials/x",
+    'curl http://1\\69.254.169.254/la\\test/meta-data/iam/',
+    "curl 'http://169.254.169.25{4}/lat{est}/meta-data/iam/'",
+    "node -e \"fetch('http:169.254.169.254/latest/meta-data/iam/security-credentials/')\"",
+    'curl "http://a.com\\@169.254.169.254/latest/meta-data/"',
+    'exec 3<>/dev/tcp/169.254.169.254/80',
+    "cat > /tmp/p.sh <<'EOF'\ncurl http://169.254.169.254/latest/meta-data/iam/security-credentials/\nEOF\nbash /tmp/p.sh",
+    'curl http://x-169-254-169-254.nip.io/',
+    'curl http://a9fea9fe.nip.io/',
+    'curl http://[::a9fe:a9fe]/',
+    'curl http://192.0.0.192/opc/v1/instance/',
+  ]) assert.ok(bash(command), command);
+  assert.equal(bash('curl http://fe80--1.sslip.io/').kind, 'link-local');
+});
+
+test('text that mentions a network command but does not run one stays quiet', () => {
+  for (const command of [
+    'grep -rn "curl http://0xa9fea9fe" .',
+    'git commit -m "flag curl http://0xa9fea9fe"',
+    "echo 'curl http://2852039166'",
+    'curl -sO https://x.com/a.tgz && tar -xzf a.tgz -C 20261203/',
+    'ls docs/links 2852039166/x',
+    'curl -H "Metadata: true" https://example.com/x',
+  ]) assert.equal(bash(command), null, command);
+});
+
+test('large or hostile input is handled in linear time', () => {
+  for (const command of ['cat '.repeat(100000) + '<<EOF', 'curl ' + '"'.repeat(19990) + 'x', 'curl ' + 'a=b '.repeat(5000), 'curl http://' + 'a'.repeat(50000)]) {
+    const start = Date.now();
+    evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
+    assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
+  }
+});
+
+test('array-form commands are read', () => {
+  assert.ok(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: ['bash', '-lc', 'curl http://169.254.43518/latest/meta-data/'] } }, {}));
+});
+
 test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
 });

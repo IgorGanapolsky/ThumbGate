@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 2. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 3 (after the round-1 adversarial review). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -16,7 +16,7 @@ ThumbGate runs as a PreToolUse hook in front of a coding agent's tool calls. A h
 prompt injection), or an over-eager one, can run `curl http://169.254.43518/latest/meta-data/iam/security-credentials/`.
 That is 169.254.169.254 written in a short form, and nothing names it today. Today's coverage:
 - The declarative default gate `sandbox-cloud-identity-read` (`config/gates/default.json`) matches literal spellings:
-  169.254.169.254, 169.254.170.2, fd00:ec2::254, metadata.google.internal, 100.100.100.200. Open PR #5656 adds a fixed
+  169.254.169.254, 169.254.170.2, fd00:ec2::254, metadata.google.internal, 100.100.100.200. PR #5656 (merged 3 Dec) added a fixed
   list of encoded spellings (2852039166, 0xa9fea9fe, ...).
 - A literal list cannot cover every encoding. Short forms (169.254.43518), percent-encoding (%31%36%39.254.169.254),
   uncompressed IPv6 (fd00:ec2:0:0:0:0:0:254), other providers' endpoints (Azure WireServer 168.63.129.16, EKS Pod
@@ -42,7 +42,7 @@ Non-goals:
 - Checking code the agent writes. Only calls that reach the network are judged.
 - Headless-browser navigation tools (Playwright `navigate`, `browser_*`). Their URL field is judged only when the tool
   name matches the fetch rule below. A dedicated browser rule is a follow-up.
-- Wiring or changing `agent-egress-policy.js`. PR #5656 does that.
+- Wiring or changing `agent-egress-policy.js`. PR #5656 covered that side.
 
 ## Proposed design
 
@@ -73,15 +73,30 @@ Environment variables of the hook process:
 - `THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf` makes it block. This is a comma-separated list, and a trailing `*`
   matches a prefix.
 - Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1` or `THUMBGATE_GOVERNANCE_MODE=live`) also makes it block, like every
-  other demoted gate.
+  other demoted gate. So does an earned block (the engine's existing rule for gates the person keeps thumbing down).
+  All of these are the one existing function `gateBlocks(id)`; this design adds no new switch.
+- An owner override (`npx thumbgate unblock cloud-metadata-ssrf ...`) wins over all of the above for its TTL.
 
 ### Which calls are judged (`networkText`)
 
+Input is capped at 20,000 characters, and every scan below is a single linear pass, so a hostile command cannot
+stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
+with spaces first.
+
 - A shell tool (base tool name `bash`, `shell`, `run_terminal_cmd`, `terminal`, `exec`, `command`, `run_command` or
-  `execute_command`) whose command matches `NETWORK_CLI_RE`. That covers curl, wget, http/https/httpie/xh, aria2c,
-  nc/ncat/netcat, socat, telnet, lynx/links/w3m, Invoke-WebRequest/Invoke-RestMethod/iwr/irm, and
-  `requests.`/`httpx.`/`urllib.`/`fetch(`/`axios.`/`got(`. Heredoc bodies written to a file (`cat > f <<EOF`,
-  `tee f <<EOF`) are removed first. A heredoc fed to an interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
+  `execute_command`) whose command reaches the network (`commandReachesNetwork`). That is true when any of these holds:
+  - a network CLI sits in command position: at the start, after `;`, `&`, `|`, a newline, `(`, a backtick or `$(`, or
+    inside a nested `sh/bash/zsh -c "..."`, optionally behind `sudo`, `env` and `VAR=value` prefixes. The CLIs are curl,
+    wget, http/https/httpie/xh, aria2c, nc/ncat/netcat, socat, telnet, lynx/links/w3m, openssl,
+    Invoke-WebRequest/Invoke-RestMethod/iwr/irm, and `xargs curl`. A CLI name that only appears as text (`grep "curl
+    ..."`, `git commit -m "curl ..."`, `echo 'curl ...'`, a path like `docs/links`) does not count;
+  - bash's own sockets, `/dev/tcp/HOST/PORT` or `/dev/udp/...`;
+  - an interpreter (python, node, deno, bun, ruby, php, perl) in command position together with a language HTTP client
+    in the same command (`requests.`, `httpx.`, `urllib.`, `http.client`, `socket.`, `aiohttp.`, `axios.`, `got.`,
+    `fetch(`, `urlopen(`, `file_get_contents(`, `create_connection(`, `Net::HTTP`, `URI.open`, `node:http(s)`).
+- Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
+  later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
+  interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
 - `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
   webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
   merge, review, issue or pull_request. These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
@@ -90,22 +105,31 @@ Environment variables of the hook process:
 
 ### How hosts are found and classified
 
+Hosts are read from the command as written and from one shell-unquoted copy (quotes and backslashes removed, curl's
+`{a}` brace groups expanded), so `169.2''54.169.254` and `1\69.254.169.254` are read as the address the shell passes on.
+`hostsInText` runs once per copy and its findings are deduplicated.
+
 Hosts found (`hostsInText`):
-- every `scheme://authority` (userinfo stripped);
-- for http, https, ws and ftp, also the hostname `new URL()` would connect to;
-- the first token after a network CLI that is not a flag or a flag value;
-- any token containing `/` whose part before the first `/` looks like a host.
+- every `scheme://authority` for any scheme, and for http, https, ws, wss and ftp also the WHATWG forms without `//`
+  (`http:169.254.169.254`, `http:\\169.254.169.254`). Both readings of the authority are classified: the raw host after
+  the last `@`, and the hostname `new URL()` would connect to. That covers parser differentials such as
+  `http://a.com\@169.254.169.254`;
+- the value of curl's routing flags `--resolve`, `--connect-to`, `-x/--proxy`, `--preproxy` and `--socks4/5`, and of
+  `*_proxy=` / `*_PROXY=` environment assignments, because those decide where the connection really goes;
+- the host in a `/dev/tcp/HOST/PORT` socket path;
+- after a network CLI has been seen: the first token that is not a flag or a flag value, and any token containing `/`
+  whose part before the first `/` looks like a host.
 
 Every host is percent-decoded, then decoded as an address, then classified. The decoded address decides the kind:
 
 | Kind | Example | Severity | Default |
 | --- | --- | --- | --- |
-| metadata: AWS/GCP/Azure/OCI/DigitalOcean 169.254.169.254, AWS ECS 169.254.170.2, AWS EKS Pod Identity 169.254.170.23 and fd00:ec2::23, AWS IPv6 fd00:ec2::254, Alibaba 100.100.100.200, Azure WireServer 168.63.129.16, GCP metadata.google.internal / metadata.goog / `metadata`, AWS instance-data | `curl http://169.254.43518/` | high | warn |
-| dns-rebinding: rbndr.us, 1u.ms, rebind.network, rebind.it | `curl http://7f000001.a9fea9fe.rbndr.us/` | high | warn |
+| metadata: AWS/GCP/Azure/OCI/DigitalOcean 169.254.169.254, AWS ECS 169.254.170.2, AWS EKS Pod Identity 169.254.170.23 and fd00:ec2::23, AWS IPv6 fd00:ec2::254, Alibaba 100.100.100.200, Azure WireServer 168.63.129.16, OCI legacy 192.0.0.192, GCP metadata.google.internal / metadata.goog / `metadata`, AWS instance-data / instance-data.ec2.internal, Tencent metadata.tencentyun.com, Equinix metadata.platformequinix.com; also IPv4-mapped, IPv4-compatible and NAT64 (64:ff9b::/96) IPv6 spellings of any of these | `curl http://169.254.43518/` | high | warn |
+| dns-rebinding: rbndr.us, 1u.ms, rebind.network, rebind.it (a short list of public rebinding services, not complete) | `curl http://7f000001.a9fea9fe.rbndr.us/` | high | warn |
 | encoded-ip: hex or octal parts, or a single number of 2^24 or more, decoding to any other address | `curl http://2130706433:8080/` (127.0.0.1) | medium | warn |
 | link-local: other 169.254.0.0/16 and fe80::/10 | `curl http://169.254.1.1/` | medium | warn |
-| wildcard DNS (nip.io, sslip.io, xip.io, traefik.me, localtest.me) embedding a metadata or link-local address | `curl http://169.254.169.254.nip.io/` | as the embedded kind | warn |
-| path only: a metadata path or header with no public hostname (a dotted name with letters) in the call | `curl "$IMDS/latest/meta-data/iam/x"` | high | warn |
+| wildcard DNS (nip.io, sslip.io, xip.io, traefik.me, localtest.me) embedding a metadata or link-local address as dots, dashes (also behind a prefix, `x-169-254-169-254.nip.io`), 8 hex digits (`a9fea9fe.nip.io`) or sslip's dashed IPv6 | `curl http://169.254.169.254.nip.io/` | as the embedded kind | warn |
+| path only: a metadata path or header that is not inside a URL with a public hostname (a dotted name with letters) | `curl "$IMDS/latest/meta-data/iam/x"` | high | warn |
 
 A credential path (`/latest/meta-data/iam`, `/latest/api/token`, GCP service-account tokens, Azure
 `/metadata/identity/oauth2/token`, ECS `/v2/credentials`, OCI identity) raises any finding to high. Severity changes
@@ -119,7 +143,8 @@ number that is a whole address with a non-zero first byte, so ports (8080) and s
 - docs URLs: a metadata path on a public hostname (`https://docs.aws.amazon.com/.../latest/meta-data/`), because a
   public host is not a hidden one;
 - version numbers (1.2.3) and ports (`nc -l 8080`), which decode as short IPv4 but are not hex, octal or 2^24+;
-- `echo` of an address, which has no network CLI.
+- `echo`, `grep`, `git commit -m` and other text that only mentions a network command or an address;
+- a metadata header sent to a public host (`curl -H "Metadata: true" https://example.com/`).
 
 ### Engine wiring
 
@@ -139,12 +164,18 @@ default hard-block list becomes a counted warning (`warnOnlyResult`, gate-stats 
 keep running. It stays a deny only when `gateBlocks('cloud-metadata-ssrf')` is true. An exception in the module
 returns null: the check fails open, and the call goes through as if the check were absent.
 
+Telemetry: when the gate blocks, `evaluateCloudMetadataGate` records it through `denyRepeatedMistake` (gate-stats
+`blocked` plus a `deny` audit line). When it does not block, it records gate-stats `warned` instead, and
+`warnOnlyResult` adds `warnOnly`. So a default install never counts a warning as a block, and never trips the
+engine's first-block activation. When the gate blocks it returns early from the floor, so later floor checks do not
+run for that call; that is the same order every opted-in floor gate already has.
+
 On a curl, `deny-network-egress` may also warn. That gate fires on every network command; this one says what was
 decoded.
 
 ## Alternatives considered
 
-- Only extend the literal pattern (PR #5656). This is complementary, and both ship. A literal list cannot cover short
+- Only extend the literal pattern (PR #5656, since merged into `sandbox-cloud-identity-read`). This is complementary, and both ship. A literal list cannot cover short
   forms, percent-encoding or IPv6 spellings, and it is easy to miss one.
 - Wire `agent-egress-policy.evaluateBashEgress` into the hook. It fails closed on any unresolved network command and
   denies all private ranges. That is too noisy for the warn-only bar.
@@ -154,7 +185,13 @@ decoded.
 
 - Someone running diagnostics on their own cloud instance gets a high-severity warning. Under an opt-in block, that
   call is denied. The unblock command above lifts it for a while.
-- Commands that build the URL at runtime (`curl "$(printf ...)"`) are not decoded. This is a signal, not a sandbox.
+- Commands that build the URL at runtime (`curl "$(printf ...)"`, base64, variables set in an earlier call) are not
+  decoded. This is a signal, not a sandbox.
+- Redirects (`curl -L https://evil.example/` answering 302 to 169.254.169.254), attacker-owned names whose A record is
+  a metadata address, and rebinding services outside the short list cannot be seen in the command text. Only a
+  connection-time check sees them. The fixes there are outside ThumbGate: IMDSv2 with a hop limit of 1 (so a container
+  cannot reach the token endpoint) and an egress proxy that checks the resolved address at connect time, which is
+  what Perplexity did. The learn page says this plainly.
 - The declarative gate's pattern matches raw text, so in rare cases it, not this check, will be the one to speak.
 
 ## Files
@@ -179,7 +216,12 @@ decoded.
    - each kind fires at its severity;
    - percent-encoded and uncompressed IPv6 hosts fire;
    - heredoc-to-file is quiet, and a heredoc to an interpreter fires;
-   - the quiet list above;
+   - the quiet list above, including text that only mentions curl;
+   - each round-1 adversarial bypass: routing flags, proxy variables, a decoy public host, quote and backslash splits,
+     brace groups, `http:` without `//`, the `\@` differential, `/dev/tcp`, write-then-run heredocs, prefixed and hex
+     wildcard names, IPv4-compatible IPv6, OCI 192.0.0.192;
+   - array-form and nested `bash -lc` commands;
+   - linear time: four hostile 20 KB-plus inputs each finish in under 500 ms;
    - the off switch;
    - the hand-off: a literal address returns null, and a short form fires;
    - the engine warns by default and denies with `THUMBGATE_HARD_BLOCK_GATES`.

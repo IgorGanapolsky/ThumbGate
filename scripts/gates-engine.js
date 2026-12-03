@@ -6141,7 +6141,11 @@ function evaluateMablFailureHonestyGate(view) {
 function evaluateCloudMetadataGate(view) {
   try {
     const result = require('./cloud-metadata-check').evaluateCloudMetadata({ tool_name: view.toolName, tool_input: view.toolInput });
-    return result ? denyRepeatedMistake(view, result) : null;
+    if (!result) return null;
+    if (gateBlocks(result.gate)) return denyRepeatedMistake(view, result);
+    // Warn-only by default: count it as a warning, not a block, so the stats stay honest.
+    try { recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput }); } catch { /* counting never blocks */ }
+    return result;
   } catch {
     return null; // a broken check never blocks the agent
   }

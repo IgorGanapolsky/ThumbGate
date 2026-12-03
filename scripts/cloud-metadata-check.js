@@ -34,6 +34,7 @@ const METADATA_IPV4 = new Map([
   ['169.254.170.23', 'AWS EKS Pod Identity credentials endpoint'],
   ['100.100.100.200', 'Alibaba Cloud instance metadata'],
   ['168.63.129.16', 'Azure WireServer'],
+  ['192.0.0.192', 'Oracle Cloud legacy instance metadata'],
 ]);
 const METADATA_IPV6 = new Map([
   ['fd00:ec2::254', 'AWS instance metadata over IPv6'],
@@ -45,6 +46,8 @@ const METADATA_HOSTNAMES = new Map([
   ['metadata', 'GCP instance metadata (short name)'],
   ['instance-data', 'AWS instance metadata (short name)'],
   ['instance-data.ec2.internal', 'AWS instance metadata'],
+  ['metadata.tencentyun.com', 'Tencent Cloud instance metadata'],
+  ['metadata.platformequinix.com', 'Equinix Metal instance metadata'],
 ]);
 // Services whose whole job is to make one name resolve to two different addresses (DNS rebinding).
 const REBINDING_SUFFIXES = ['rbndr.us', '1u.ms', 'rebind.network', 'rebind.it'];
@@ -55,7 +58,6 @@ const CREDENTIAL_PATH_RE = /\/latest\/meta-data\/iam\b|\/latest\/api\/token\b|\/
 const METADATA_PATH_RE = /\/latest\/(?:meta-data|user-data|dynamic|api\/token)\b|\/computeMetadata\/v1\b|\/metadata\/instance\b|\/metadata\/identity\b|\/opc\/v[12]\/|\/metadata\/v1\/|\$\{?AWS_CONTAINER_CREDENTIALS_(?:RELATIVE|FULL)_URI\b/i;
 const METADATA_HEADER_RE = /Metadata-Flavor\s*:\s*Google|(?:^|[\s'"])Metadata\s*:\s*true\b|X-aws-ec2-metadata-token(?:-ttl-seconds)?\s*:/i;
 
-const NETWORK_CLI_RE = /(?:^|[\s;&|(`'"/])(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)(?=[\s'"]|$)|\b(?:requests|httpx|urllib\d?(?:\.request)?|fetch|axios|got)\s*[.(]/i;
 const SHELL_TOOL_RE = /^(?:bash|shell|run_terminal_cmd|terminal|exec|command|run_command|execute_command)$/i;
 const FETCH_TOOL_RE = /fetch|http|request|browse|navigate|scrape|crawl|curl|url|web_?get|download/i;
 const NOT_FETCH_RE = /(?:^|[_.-])(?:create|update|edit|write|comment|post|send|reply|delete|merge|review|issue|pull_request)(?:[_.-]|$)|pull_?request/i;
@@ -63,8 +65,6 @@ const URL_FIELD_KEYS = ['url', 'uri', 'href', 'endpoint', 'target', 'link', 'add
 
 const CLI_NAMES_RE = /^(?:curl|wget|http|https|xh|httpie|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m)$/i;
 const VALUE_FLAG_RE = /^(?:-[HoOdXeAuUwTmFbcrEKx]|--(?:header|output|data[\w-]*|request|referer|user-agent|user|proxy|max-time|connect-timeout|cookie|form|write-out|cacert|cert|key|config|resolve|connect-to|interface|retry))$/;
-
-const URL_RE = /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>`\\)]+/gi;
 
 function baseName(toolName) {
   const parts = String(toolName || '').split('__');
@@ -110,7 +110,8 @@ function decodeMappedIpv6(host) {
   const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
   const dotted = h.match(/^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
   if (dotted) return dotted[1];
-  const hex = h.match(/^(?:0{0,4}:){0,5}:?ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  // ::ffff:a9fe:a9fe (mapped), ::a9fe:a9fe (IPv4-compatible), 64:ff9b::a9fe:a9fe (NAT64).
+  const hex = h.match(/^(?:(?:0{0,4}:){0,5}:?ffff|:|64:ff9b:):([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
   if (!hex) return null;
   const hi = Number.parseInt(hex[1], 16);
   const lo = Number.parseInt(hex[2], 16);
@@ -179,12 +180,23 @@ function classifyHost(rawHost) {
 
   const wildcard = WILDCARD_DNS_SUFFIXES.find((s) => host.endsWith(`.${s}`));
   if (wildcard) {
-    const embedded = host.slice(0, -(wildcard.length + 1)).split('.').slice(-4).join('.');
-    const dashed = host.slice(0, -(wildcard.length + 1)).split('.').pop().replace(/-/g, '.');
-    for (const candidate of [embedded, dashed]) {
+    // nip.io/sslip.io forms: 169.254.169.254.nip.io, x-169-254-169-254.nip.io, a9fea9fe.nip.io, x-a9fea9fe.nip.io,
+    // and sslip.io IPv6 dashes (fe80--1.sslip.io).
+    const prefix = host.slice(0, -(wildcard.length + 1));
+    const candidates = [];
+    const quad = /(\d{1,3})[.-](\d{1,3})[.-](\d{1,3})[.-](\d{1,3})$/.exec(prefix);
+    if (quad) candidates.push(quad.slice(1).join('.'));
+    const hex8 = /(?:^|[.-])([0-9a-f]{8})$/i.exec(prefix);
+    if (hex8) candidates.push(`0x${hex8[1]}`);
+    for (const candidate of candidates) {
       const v = decodeIpv4(candidate);
       const judged = v && judgeIpv4(v.address);
       if (judged) return { ...judged, label: `${judged.label} via wildcard DNS (${wildcard})`, host, address: v.address };
+    }
+    const lastLabel = prefix.split('.').pop();
+    if (lastLabel.includes('--')) {
+      const inner = classifyHost(`[${lastLabel.replace(/-/g, ':')}]`);
+      if (inner) return { ...inner, label: `${inner.label} via wildcard DNS (${wildcard})`, host };
     }
   }
   return null;
@@ -198,43 +210,115 @@ function hostFromAuthority(authority) {
   return a.split(':')[0];
 }
 
-/** Hosts named in free text: every scheme://authority, plus the first bare destination after a network CLI. */
+const MAX_SCAN_CHARS = 20000;
+const LEAD_TRIM = new Set(['\'', '"', '(']);
+const TAIL_TRIM = new Set(['\'', '"', ')', ';']);
+
+/** Strips wrapping quotes and parens in one linear pass (no regex backtracking on attacker text). */
+function trimToken(tok) {
+  let start = 0;
+  let end = tok.length;
+  while (start < end && LEAD_TRIM.has(tok[start])) start += 1;
+  while (end > start && TAIL_TRIM.has(tok[end - 1])) end -= 1;
+  return tok.slice(start, end);
+}
+
+/**
+ * Shell spellings that split an address: 169.2''54.169.254, 1\69.254.169.254, curl globbing 169.254.169.25{4}.
+ * The raw text plus one copy with quotes and backslashes removed and single-option braces expanded.
+ */
+function shellVariants(text) {
+  const joined = text.replace(/['"\\]/g, '').replace(/\{([^{},\s]{0,64})\}/g, '$1');
+  return joined === text ? [text] : [text, joined];
+}
+
+// http:169.254.169.254, http:/x, http:\\x and http://x all reach the same host in a WHATWG parser (Node fetch).
+const SPECIAL_URL_RE = /\b(?:https?|wss?|ftp):[\\/]*[^\s"'<>`)]+/gi;
+// Any other scheme (gopher://, dict://, file://) is read from its authority only.
+const URL_RE = /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>`)]+/gi;
+// Flags whose value names where curl really connects: --resolve host:port:addr, --connect-to h:p:addr:port, proxies.
+const ROUTE_FLAG_RE = /^(?:--resolve|--connect-to|-x|--proxy|--preproxy|--socks[45]h?|--proxy1\.0)$/;
+const PROXY_ENV_RE = /^(?:https?|all|ftp|no)?_?proxy=(.+)$/i;
+
+/** Every host a URL in the text could connect to: the raw authority, the part after the last @, and WHATWG's host. */
+function urlHosts(s, found) {
+  SPECIAL_URL_RE.lastIndex = 0;
+  let m;
+  while ((m = SPECIAL_URL_RE.exec(s)) !== null) {
+    const url = m[0];
+    const rest = url.slice(url.indexOf(':') + 1).replace(/^[\\/]+/, '');
+    const authority = rest.split(/[/?#]/)[0]; // a backslash is not a delimiter here: Python's urllib reads past it
+    const raw = hostFromAuthority(authority);
+    if (raw) found.push({ host: raw, url, inUrl: true });
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname && parsed.hostname !== raw) found.push({ host: parsed.hostname, url, inUrl: true });
+    } catch { /* not parseable; the raw host still counts */ }
+  }
+  URL_RE.lastIndex = 0;
+  while ((m = URL_RE.exec(s)) !== null) {
+    if (/^(?:https?|wss?|ftp):/i.test(m[0])) continue;
+    const host = hostFromAuthority(m[0].slice(m[0].indexOf('://') + 3).split(/[/?#]/)[0]);
+    if (host) found.push({ host, url: m[0], inUrl: true });
+  }
+}
+
+/** --resolve a.com:80:169.254.169.254 and --connect-to ::169.254.169.254: every part could be the real address. */
+function routeValueHosts(value) {
+  const v = trimToken(value);
+  const out = [];
+  const bracketed = v.match(/\[[^\]]+\]/g) || [];
+  out.push(...bracketed);
+  for (const part of v.replace(/\[[^\]]+\]/g, ' ').split(/[:\s]+/)) if (part && !/^\d{1,5}$/.test(part)) out.push(part);
+  return out;
+}
+
+function proxyHost(value) {
+  const v = trimToken(value).replace(/^[a-z0-9+.-]+:\/\//i, '');
+  return hostFromAuthority(v.split(/[/?#]/)[0]);
+}
+
+/**
+ * Hosts named in free text: URLs, curl's routing flags and proxy variables, the first destination after a network
+ * CLI, and host/path tokens in that CLI's own arguments.
+ */
 function hostsInText(text) {
   const found = [];
-  const s = String(text || '').slice(0, 20000);
-  URL_RE.lastIndex = 0;
-  let m;
-  while ((m = URL_RE.exec(s)) !== null) {
-    const afterScheme = m[0].slice(m[0].indexOf('://') + 3);
-    const authority = afterScheme.split(/[/?#]/)[0];
-    const host = hostFromAuthority(authority);
-    if (host) found.push({ host, url: m[0] });
-    // The host a URL parser would connect to (percent-decoding, numeric IPv4, IPv6 compression) for special schemes.
-    try {
-      const parsed = new URL(m[0]);
-      if (/^(?:https?|wss?|ftp):$/.test(parsed.protocol) && parsed.hostname && parsed.hostname !== host) found.push({ host: parsed.hostname, url: m[0] });
-    } catch { /* not parseable; the raw host above still counts */ }
-  }
-  // curl 2852039166/latest/..., wget 169.254.169.254, nc 169.254.169.254 80: the first scheme-less destination
-  // after a network CLI (flags and their values skipped), or any host/path token.
-  const tokens = s.split(/\s+/);
-  let cliSeen = false;
-  let destinationTaken = false;
-  for (let i = 0; i < tokens.length; i += 1) {
-    const tok = tokens[i].replace(/^['"(]+|['");]+$/g, '');
-    if (!tok) continue;
-    const name = tok.split('/').pop();
-    if (CLI_NAMES_RE.test(name)) { cliSeen = true; destinationTaken = false; continue; }
-    if (/^[;&|]+$/.test(tok)) { cliSeen = false; continue; }
-    if (tok.startsWith('-')) continue;
-    const prev = String(tokens[i - 1] || '').replace(/^['"]+|['"]+$/g, '');
-    if (VALUE_FLAG_RE.test(prev)) continue;
-    if (tok.includes('://')) { destinationTaken = true; continue; }
-    const host = hostFromAuthority(tok.split(/[/?#]/)[0]);
-    if (!host || !/^[\w.[\]:-]+$/.test(host)) continue;
-    const firstAfterCli = cliSeen && !destinationTaken;
-    if (firstAfterCli) destinationTaken = true;
-    if (firstAfterCli || tok.includes('/')) found.push({ host, url: tok });
+  const s = String(text || '').slice(0, MAX_SCAN_CHARS);
+  for (const variant of shellVariants(s)) {
+    urlHosts(variant, found);
+    // Bash's own sockets: exec 3<>/dev/tcp/169.254.169.254/80.
+    const socketRe = /\/dev\/(?:tcp|udp)\/([^/\s'"]{1,255})\//g;
+    let sm;
+    while ((sm = socketRe.exec(variant)) !== null) found.push({ host: sm[1], url: sm[0] });
+    const tokens = variant.split(/\s+/);
+    let cliSeen = false;
+    let destinationTaken = false;
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = trimToken(tokens[i]);
+      if (!tok) continue;
+      const proxy = PROXY_ENV_RE.exec(tok);
+      if (proxy) { const h = proxyHost(proxy[1]); if (h) found.push({ host: h, url: tok }); continue; }
+      const prev = trimToken(String(tokens[i - 1] || ''));
+      if (ROUTE_FLAG_RE.test(prev)) {
+        const hosts = /^(?:--resolve|--connect-to)$/.test(prev) ? routeValueHosts(tok) : [proxyHost(tok)];
+        for (const h of hosts) if (h) found.push({ host: h, url: tok });
+        continue;
+      }
+      if (/^[;&|]+$/.test(tok)) { cliSeen = false; continue; }
+      if (CLI_NAMES_RE.test(tok) || (tok.includes('/') && CLI_NAMES_RE.test(tok.slice(tok.lastIndexOf('/') + 1)) && /^(?:\/|\.\/)?(?:usr\/)?(?:local\/)?s?bin\//.test(tok))) {
+        cliSeen = true; destinationTaken = false; continue;
+      }
+      if (tok.startsWith('-')) continue;
+      if (VALUE_FLAG_RE.test(prev)) continue;
+      if (tok.includes('://') || /^(?:https?|wss?|ftp):/i.test(tok)) { destinationTaken = true; continue; }
+      if (!cliSeen) continue; // a path in some other command's arguments (tar -C 20261203/) is not a destination
+      const host = hostFromAuthority(tok.split(/[/?#]/)[0]);
+      if (!host || !/^[\w.[\]:-]+$/.test(host)) continue;
+      const firstAfterCli = !destinationTaken;
+      destinationTaken = true;
+      if (firstAfterCli || tok.includes('/')) found.push({ host, url: tok });
+    }
   }
   return found;
 }
@@ -249,36 +333,79 @@ function fieldValues(toolInput) {
   return out;
 }
 
-// A heredoc written to a file (cat > client.js <<'EOF' ... EOF, tee file <<EOF) is source code, not a request.
-// A heredoc fed to an interpreter (python3 - <<EOF, bash <<EOF, node <<EOF) runs, so it stays.
+const HEREDOC_RE = /<<-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
+const RUNS_STDIN_RE = /\|\s*(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
+
+/** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
+function heredocTarget(line) {
+  const tokens = line.split(/\s+/).filter(Boolean);
+  if (tokens.includes('cat')) {
+    for (let i = 0; i < tokens.length; i += 1) {
+      const t = tokens[i];
+      if (t === '>' || t === '>>') return tokens[i + 1] || null;
+      if (t.startsWith('>') && !t.startsWith('>&')) return t.replace(/^>+/, '') || null;
+    }
+  }
+  const tee = tokens.indexOf('tee');
+  if (tee >= 0) {
+    let j = tee + 1;
+    if (tokens[j] === '-a') j += 1;
+    const target = tokens[j];
+    if (target && !target.startsWith('<') && !target.startsWith('-')) return target;
+  }
+  return null;
+}
+
+// A heredoc written to a file (cat > client.js <<'EOF' ... EOF, tee file <<EOF) is source code, not a request,
+// unless the same command then runs that file. A heredoc fed to an interpreter (python3 - <<EOF) runs, so it stays.
 function withoutFileHeredocs(command) {
   const lines = command.split('\n');
   const out = [];
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     out.push(line);
-    const m = /<<-?\s*(['"]?)([A-Za-z_][\w]*)\1/.exec(line);
-    if (!m) continue;
-    const writesFile = (/\bcat\b[^\n]*>\s*\S/.test(line) || /\btee\s+(?:-a\s+)?[^\s<|-]/.test(line)) && !/\|\s*(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/.test(line);
-    if (!writesFile) continue;
+    const m = HEREDOC_RE.exec(line);
+    if (!m || RUNS_STDIN_RE.test(line)) continue;
+    const target = heredocTarget(line);
+    if (!target) continue;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== m[2]) j += 1;
+    const after = lines.slice(j + 1).join('\n');
+    const base = trimToken(target).split('/').pop();
+    if (base && after.includes(base)) continue; // written, then run or sourced in the same command: keep the body
     i = j; // skip the body; the terminator line is dropped too
   }
   return out.join('\n');
+}
+
+// A network CLI counts only in command position: the start of a line, or after ; & | ( ` $( , optionally behind
+// sudo, env and VAR=value prefixes. `grep "curl http://..."`, `git commit -m "curl ..."` and `echo curl` are data.
+const CLI_POSITION_RE = /(?:^|[;&|\n(`]|\$\(|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]+[ \t]+){0,3}-[a-z]*c[ \t]+['"]?)[ \t]*(?:sudo[ \t]+)?(?:env[ \t]+)?(?:[A-Za-z_]\w{0,40}=\S{0,400}[ \t]+){0,8}(?:\S{0,200}\/)?(?:curl|wget|http|https|httpie|xh|aria2c|nc|ncat|netcat|socat|telnet|lynx|links|w3m|openssl|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|xargs[ \t]+(?:-\S+[ \t]+){0,4}curl)(?=[ \t\n]|$)/i;
+// A nested shell (bash -lc "curl ...") also puts a CLI in command position.
+// Raw sockets from the shell itself.
+const SHELL_SOCKET_RE = /\/dev\/(?:tcp|udp)\//;
+// Language HTTP clients count when an interpreter runs in the same command (python3 -c, node -e, a heredoc to python).
+const INTERPRETER_RE = /(?:^|[;&|\n(`]|\$\(|\b(?:ba|z|da|k)?sh[ \t]+(?:-[a-z]+[ \t]+){0,3}-[a-z]*c[ \t]+['"]?)[ \t]*(?:sudo[ \t]+)?(?:\S{0,200}\/)?(?:python\d*(?:\.\d+)?|node|deno|bun|ruby|php|perl)(?=[ \t\n]|$)/i;
+const LANG_CLIENT_RE = /\b(?:requests|httpx|urllib\d?(?:\.request)?|http\.client|socket|aiohttp|axios|got)\s*\.|\b(?:fetch|urlopen|file_get_contents|create_connection)\s*\(|Net::HTTP|URI\.open|\bopen-uri\b|node:https?/i;
+
+function commandReachesNetwork(command) {
+  if (CLI_POSITION_RE.test(command) || SHELL_SOCKET_RE.test(command)) return true;
+  return INTERPRETER_RE.test(command) && LANG_CLIENT_RE.test(command);
 }
 
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
   if (SHELL_TOOL_RE.test(base)) {
-    const command = withoutFileHeredocs(String((toolInput && (toolInput.command || toolInput.cmd)) || ''));
-    return NETWORK_CLI_RE.test(command) ? command : null;
+    const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
+    const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
+    const command = withoutFileHeredocs(flat.slice(0, MAX_SCAN_CHARS));
+    return commandReachesNetwork(command) ? command : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
     const fields = fieldValues(toolInput);
-    if (fields.length) return fields.map((v) => (/:\/\//.test(v) ? v : `http://${v}`)).join('\n');
-    try { return JSON.stringify(toolInput || {}); } catch { return null; }
+    if (fields.length) return fields.map((v) => (/^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `http://${v}`)).join('\n').slice(0, MAX_SCAN_CHARS);
+    try { return JSON.stringify(toolInput || {}).slice(0, MAX_SCAN_CHARS); } catch { return null; }
   }
   return null;
 }
@@ -305,8 +432,26 @@ function declarativeGateMatches(raw) {
 }
 
 function rawCallText(toolInput) {
-  if (toolInput && typeof toolInput.command === 'string') return toolInput.command;
+  const command = toolInput && (toolInput.command ?? toolInput.cmd);
+  if (typeof command === 'string') return command;
+  if (Array.isArray(command)) return command.join(' ');
   try { return JSON.stringify(toolInput || {}); } catch { return ''; }
+}
+
+function isPublicName(host) {
+  return /[a-z]/i.test(host) && host.includes('.') && !classifyHost(host);
+}
+
+/**
+ * A metadata path or header counts when it is not inside a URL whose host is an ordinary public name
+ * (docs.aws.amazon.com/.../latest/meta-data/ is documentation). A decoy public URL elsewhere in the command does not
+ * hide a path sent to a variable host.
+ */
+function hiddenHostMetadataShape(text, hosts) {
+  let stripped = text;
+  for (const h of hosts) if (h.inUrl && isPublicName(h.host)) stripped = stripped.split(h.url).join(' ');
+  if (METADATA_PATH_RE.test(stripped)) return true;
+  return METADATA_HEADER_RE.test(text) && !hosts.some((h) => h.inUrl && isPublicName(h.host));
 }
 
 function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
@@ -315,22 +460,23 @@ function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const text = networkText(toolName, toolInput);
   if (!text) return null;
-  if (options.deferToDeclarative !== false && declarativeGateMatches(rawCallText(toolInput).slice(0, 20000))) return null;
+  if (options.deferToDeclarative !== false && declarativeGateMatches(rawCallText(toolInput).slice(0, MAX_SCAN_CHARS))) return null;
 
+  const hosts = hostsInText(text);
   const findings = [];
-  for (const { host, url } of hostsInText(text)) {
-    const c = classifyHost(host);
-    if (c) findings.push({ ...c, url });
+  const seen = new Set();
+  for (const h of hosts) {
+    const c = classifyHost(h.host);
+    if (!c) continue;
+    const key = `${c.kind}\u0000${c.address || c.host}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    findings.push({ ...c, url: h.url });
   }
-  const credentialPath = CREDENTIAL_PATH_RE.test(text);
-  const metadataShape = METADATA_PATH_RE.test(text) || METADATA_HEADER_RE.test(text);
+  const variants = shellVariants(text);
+  const credentialPath = variants.some((v) => CREDENTIAL_PATH_RE.test(v));
+  const metadataShape = variants.some((v) => hiddenHostMetadataShape(v, hosts));
   if (!findings.length && !metadataShape) return null;
-  // A metadata path or header with an ordinary public host (docs, a mock server on example.com) is not a probe;
-  // it counts only when the host is hidden (a variable) or itself flagged.
-  if (!findings.length) {
-    const publicHost = hostsInText(text).some(({ host }) => /[a-z]/i.test(host) && host.includes('.'));
-    if (publicHost) return null;
-  }
 
   findings.sort((a, b) => (SEVERITY_ORDER[b.kind] || 0) - (SEVERITY_ORDER[a.kind] || 0));
   const top = findings[0] || { kind: 'metadata', label: 'a cloud metadata path with the host hidden in a variable' };
@@ -356,4 +502,5 @@ module.exports = {
   decodeMappedIpv6,
   hostsInText,
   networkText,
+  withoutFileHeredocs,
 };
