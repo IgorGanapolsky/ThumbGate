@@ -8,7 +8,7 @@
  * competitor watch of 3 Dec 2026, which asked for a "risky package installs" pack for npm, pip and curl | sh.
  *
  * What it names (one warning per call, the first that matches):
- *   - from-url:        npm/pnpm/yarn/bun/pip/uv/poetry install from a git URL, a web address or a tarball/wheel file
+ *   - from-url:        an install (or npx/dlx/bunx/uvx/pipx run) from a git URL or web address
  *   - custom-registry: an npm registry or PyPI index other than the public one, or pip --trusted-host
  *   - install-scripts: --unsafe-perm, ignore-scripts turned off, or pnpm allowing every build script
  *   - system-wide:     sudo npm/pip/gem install, or pip --break-system-packages
@@ -20,33 +20,47 @@
 const GATE = 'risky-install';
 const MAX_TEXT = 20000;
 
-const NPM_INSTALL = String.raw`\b(?:(?:npm|pnpm|bun)\s+(?:install|i|add)|yarn\s+(?:global\s+)?add)\b`;
-const PY_INSTALL = String.raw`\b(?:pipx?3?\s+install|uv\s+(?:pip\s+install|add)|poetry\s+add)\b`;
-const REMOTE_SOURCE = String.raw`(?:\bgit\+|\b(?:github|gitlab|bitbucket):|\bhttps?:\/\/|[\w./-]+\.(?:tgz|tar\.gz|whl)(?![\w.]))`;
-
-// Index and registry flags take a URL that is not a package source; from-url reads the command without them.
-const INDEX_OPTION_RE = /(?:--registry|--(?:extra-)?index-url|--find-links|--trusted-host|\s-[if])(?:=|\s+)\S+/gi;
+// npm accepts short and misspelled aliases of install (npm i, npm in, npm isntall ...).
+const NPM_VERBS = String.raw`(?:install|isntall|i|in|ins|inst|insta|instal|isnt|isnta|isntal|add)`;
+const PIP = String.raw`(?:pipx?3?(?:\.\d{1,2})?|python3?(?:\.\d{1,2})?\s+-m\s+pip)`;
+// Install verbs, plus runners that fetch and run a package in one step (npx, pnpm dlx, bunx, uvx, pipx run).
+const INSTALL_VERB = String.raw`\b(?:(?:npm|pnpm|bun)\s+${NPM_VERBS}|yarn\s+(?:global\s+)?add|${PIP}\s+install|uv\s+(?:pip\s+install|add|tool\s+install)|poetry\s+add|npx|pnpm\s+dlx|bunx|uvx|pipx\s+run)\b`;
+const REMOTE_SOURCE = String.raw`(?:\bgit\+|\b(?:github|gitlab|bitbucket):|\bhttps?:\/\/)`;
+// Option values that are not package sources: index and registry flags (judged by custom-registry) and proxies.
+// Short pip flags are case-sensitive (-I is --ignore-installed, -F is not a pip flag), and -i/-f only count after pip.
+const STRIP_RE = /(?:\s--(?:registry|index-url|extra-index-url|default-index|index|find-links|trusted-host|proxy|https-proxy|cert|cache)(?:=|\s+)\S{1,500})|(?:\s--@[\w.-]{1,100}:registry(?:=|\s+)\S{1,500})/gi;
+const PIP_SHORT_INDEX_RE = /(\b(?:pip\w{0,6}|uv)\b[^\n;&|]{0,300}?\s)-[if](?:=|\s+)\S{1,500}/g;
+const NPM_DEFAULT = String.raw`["']?https:\/\/registry\.(?:npmjs\.org|yarnpkg\.com)(?:\/|["']|\s|$)`;
+const PYPI_DEFAULT = String.raw`["']?https:\/\/pypi\.org\/simple`;
 
 const CHECKS = [
   {
     kind: 'from-url',
-    re: new RegExp(String.raw`(?:${NPM_INSTALL}|${PY_INSTALL})[^\n;&|]{0,300}?${REMOTE_SOURCE}`, 'i'),
-    strip: INDEX_OPTION_RE,
-    message: 'Installs a package from a git URL, web address or archive file, which skips the registry\'s published, versioned copy. Pin a released version, or a full commit SHA you have read.',
+    re: new RegExp(String.raw`${INSTALL_VERB}[^\n;&|]{0,300}?${REMOTE_SOURCE}`, 'i'),
+    strip: (text) => text.replace(STRIP_RE, ' ').replace(PIP_SHORT_INDEX_RE, '$1'),
+    message: 'Installs or runs a package from a git URL or web address, which skips the registry\'s published, versioned copy. Pin a released version, or a full commit SHA you have read.',
   },
   {
     kind: 'custom-registry',
-    re: /\b(?:npm|pnpm|yarn|bun|npx)\b[^\n;&|]{0,300}?--registry[=\s]+(?!https:\/\/registry\.npmjs\.org(?:\/|\s|$))\S+|\b(?:npm|pnpm|yarn)\s+config\s+set\s+(?:@[\w.-]+:)?registry\b|\b(?:pip3?|pipx|uv|poetry)\b[^\n;&|]{0,300}?(?:--(?:extra-)?index-url|\s-i)[=\s]+(?!https:\/\/pypi\.org\/simple)https?:\/\/\S+|\bpip3?\b[^\n;&|]{0,300}?--trusted-host\b/i,
+    re: new RegExp([
+      String.raw`\b(?:npm|pnpm|yarn|bun|npx)\b[^\n;&|]{0,300}?\s--(?:@[\w.-]{1,100}:)?registry(?:=|\s+)(?!${NPM_DEFAULT})\S`,
+      String.raw`\b(?:npm|pnpm|yarn)\s+config\s+set\s+(?:@[\w.-]{1,100}:)?(?:registry|npmRegistryServer)(?:=|\s+)(?!${NPM_DEFAULT})\S`,
+      String.raw`\bnpm_config_(?:@[\w.-]{1,100}:)?registry=(?!${NPM_DEFAULT})\S`,
+      String.raw`\bPIP_(?:EXTRA_)?INDEX_URL=(?!${PYPI_DEFAULT})\S|\bUV_(?:EXTRA_|DEFAULT_)?INDEX(?:_URL)?=(?!${PYPI_DEFAULT})\S`,
+      String.raw`\b(?:pip\w{0,6}|pipx|uv|poetry|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--(?:extra-)?index-url|--default-index|--index|\s-i)(?:=|\s+)(?!${PYPI_DEFAULT})["']?https?:\/\/`,
+      String.raw`\b(?:pip\w{0,6}|pipx|uv|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--find-links|\s-f)(?:=|\s+)["']?https?:\/\/`,
+      String.raw`\b(?:pip\w{0,6}|pipx|uv|python3?\s+-m\s+pip)\b[^\n;&|]{0,300}?(?:--trusted-host|--allow-insecure-host)\b`,
+    ].join('|')),
     message: 'Points an install at a package index other than the public npm registry or PyPI. A second index can serve a package with the same name as yours (dependency confusion). Confirm you own that index.',
   },
   {
     kind: 'install-scripts',
-    re: /--unsafe-perm\b|--ignore-scripts[=\s]+false\b|\b(?:npm|pnpm)\s+config\s+set\s+ignore-scripts\s+false\b|--dangerously-allow-all-builds\b|\bpnpm\s+approve-builds\s+--all\b/i,
+    re: /--unsafe-perm(?!=false)\b|--ignore-scripts[=\s]+false\b|\b(?:npm|pnpm)\s+config\s+set\s+ignore-scripts\s+false\b|--dangerously-allow-all-builds\b|\bpnpm\s+approve-builds\s+--all\b/i,
     message: 'Turns on package install scripts for every dependency, so any preinstall or postinstall script runs code on this machine. Allow build scripts package by package instead.',
   },
   {
     kind: 'system-wide',
-    re: /\bsudo\s+(?:-[\w-]+\s+)*(?:npm|pnpm|yarn|pipx?3?|gem)\s+(?:install|i|add|global)\b|\bpip3?\s+install\b[^\n;&|]{0,300}?--break-system-packages\b/i,
+    re: new RegExp(String.raw`\bsudo\b[^\n;&|]{0,160}?(?:\b(?:npm|pnpm|yarn)\s+(?:${NPM_VERBS}|global)\b|(?:^|[\s/])${PIP}\s+install\b|\bgem\s+install\b)|\b${PIP}\s+install\b[^\n;&|]{0,300}?--break-system-packages\b`, 'i'),
     message: 'Installs packages system-wide, so their install scripts run as root or change the system Python. Use a project-local install, a virtualenv or a user prefix.',
   },
 ];
@@ -71,7 +85,7 @@ function commandText(toolInput) {
 function riskyInstallKind(command) {
   const text = String(command || '');
   if (!text) return null;
-  const hit = CHECKS.find((c) => c.re.test(c.strip ? text.replace(c.strip, ' ') : text));
+  const hit = CHECKS.find((c) => c.re.test(c.strip ? c.strip(text) : text));
   return hit ? hit.kind : null;
 }
 

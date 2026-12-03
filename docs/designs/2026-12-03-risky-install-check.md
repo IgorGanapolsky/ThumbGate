@@ -1,10 +1,10 @@
 # Risky package install check (`risky-install`)
 
-Status: draft 1. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/risky-install-check.js`).
+Status: draft 2 (after the round-1 comprehension and adversarial reviews). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/risky-install-check.js`).
 
 ## Problem
 
-On 1 Dec 2026 Snyk opened a preview of its Evo Dependency Firewall, which blocks malicious or out-of-policy packages that AI coding agents try to install. ThumbGate's 3 Dec competitor watch asked for an answer: a pack that flags risky package installs by npm, pip and `curl | sh`.
+On 1 Dec 2026 Snyk opened a preview of its Evo Dependency Firewall (reported in the project's competitor-watch note `grok-bot/intel/2026-12-03.md`), which blocks malicious or out-of-policy packages that AI coding agents try to install. ThumbGate's 3 Dec competitor watch asked for an answer: a pack that flags risky package installs by npm, pip and `curl | sh`.
 
 An agent that installs packages is a supply-chain entry point. The risky shapes are well known:
 
@@ -26,17 +26,18 @@ Goals:
 - Warn, with the reason and a safer alternative, when a shell command installs a package in one of the four shapes.
 - Opt-in and warn-only. Project rule "law 12": a new gate ships warn-only or opt-in first. This one is both: off unless `THUMBGATE_RISKY_INSTALLS` is `1`, `true`, `on` or `yes`, and it never denies.
 - Keep ordinary installs quiet: `npm install express`, `npm ci`, `pip install -r requirements.txt`, `pip install requests==2.32.0`, `npm install --registry https://registry.npmjs.org/ x`, `pip install -i https://pypi.org/simple x`, `uv pip install -e .`.
-- Linear-time on hostile input (every quantifier bounded).
+- Fast on hostile input: every repeat is bounded (`{0,300}`, `{1,500}` and similar), and tests require 20-50 KB hostile strings to finish under 200 ms each.
 
 Non-goals:
 - Blocking. A later change can add a block path after the fire log shows the false-positive rate.
 - Package reputation lookups (malware databases, download counts). That needs network calls in the hook; out of scope.
 - Lookalike names and `curl | sh`, which already warn (see Problem).
+- Local archives (`yarn add ./vendor/x.tgz`, `pip install ./dist/x.whl`): a file already on disk is not a new source.
 - Edits to `package.json` or `requirements.txt` through Edit/Write. Only shell commands are read.
 
 ## Proposed design
 
-A new module `scripts/risky-install-check.js` exports `evaluateRiskyInstall(input, env)`. It returns `null` unless:
+A new module `scripts/risky-install-check.js` exports `evaluateRiskyInstall(input, env = process.env)`. `input` is the hook input: the tool name in `tool_name` (or `toolName`), the arguments in `tool_input` (or `toolInput`). It returns `null` unless:
 
 1. `env.THUMBGATE_RISKY_INSTALLS` is `1`/`true`/`on`/`yes` (trimmed, case-insensitive);
 2. the tool is a shell tool (base name after the last `__` is `bash`, `shell`, `run_terminal_cmd`, `terminal`, `exec`, `command` or `run_shell_command`), so MCP shell tools count;
@@ -44,16 +45,16 @@ A new module `scripts/risky-install-check.js` exports `evaluateRiskyInstall(inpu
 
 | kind | matches |
 | --- | --- |
-| `from-url` | an install verb (`npm`/`pnpm`/`bun` `install`/`i`/`add`, `yarn [global] add`, `pip`/`pipx`/`pip3 install`, `uv pip install`, `uv add`, `poetry add`) followed, within 300 characters of the same command segment (no newline, `;`, `&` or `|` between), by `git+`, `github:`/`gitlab:`/`bitbucket:`, `http(s)://`, or a path ending `.tgz`/`.tar.gz`/`.whl`. Before this check, the values of `--registry`, `--index-url`, `--extra-index-url`, `--find-links`, `--trusted-host`, `-i` and `-f` are removed, because those URLs are indexes, not package sources. |
-| `custom-registry` | `--registry` with a value other than `https://registry.npmjs.org` after an npm-family word in the same segment; `npm`/`pnpm`/`yarn config set [@scope:]registry`; pip/pipx/uv/poetry `--index-url`, `--extra-index-url` or `-i` with an `http(s)` value other than `https://pypi.org/simple`; pip `--trusted-host`. |
-| `install-scripts` | `--unsafe-perm`, `--ignore-scripts false` / `=false`, `npm`/`pnpm config set ignore-scripts false`, `--dangerously-allow-all-builds`, `pnpm approve-builds --all`. |
-| `system-wide` | `sudo` (with any flags) then `npm`/`pnpm`/`yarn`/`pip`/`pipx`/`pip3`/`gem` `install`/`i`/`add`/`global`; `pip install ... --break-system-packages` in the same segment. |
+| `from-url` | an install verb or a fetch-and-run runner followed, within 300 characters of the same command segment (no newline, `;`, `&` or `|` between), by `git+`, `github:`/`gitlab:`/`bitbucket:` or `http(s)://`. Verbs: `npm`/`pnpm`/`bun` with `install` or any npm alias (`i`, `in`, `ins` ... `isntall`, `add`); `yarn [global] add`; `pip`, `pip3`, `pip3.12`, `pipx`, `python[3] -m pip` `install`; `uv pip install`, `uv add`, `uv tool install`; `poetry add`; runners `npx`, `pnpm dlx`, `bunx`, `uvx`, `pipx run`. Before this check, option values that are not package sources are removed: `--registry`, `--index-url`, `--extra-index-url`, `--default-index`, `--index`, `--find-links`, `--trusted-host`, `--proxy`, `--https-proxy`, `--cert`, `--cache`, `--@scope:registry`, and `-i`/`-f` only after a pip or uv word (case-sensitive, so `-I` and npm's `-f` keep their argument). |
+| `custom-registry` | an npm-family word then `--registry` or `--@scope:registry` with a value that is not the public default; `npm`/`pnpm`/`yarn config set [@scope:]registry` or `npmRegistryServer` to a non-default value; the npm registry environment variable (`npm_config_registry`, scoped too), pip's index-URL and extra-index-URL variables, and uv's index variables, set inline to a non-default value; a pip/pipx/uv/poetry word then `--index-url`, `--extra-index-url`, `--default-index`, `--index` or `-i` with a non-default `http(s)` value; `--find-links`/`-f` with an `http(s)` value; `--trusted-host` or `--allow-insecure-host`. Defaults: a value counts as the public default when it starts (after an optional quote) with `https://registry.npmjs.org` or `https://registry.yarnpkg.com` followed by `/`, a quote, whitespace or the end, or with `https://pypi.org/simple`. Any other spelling (http, another host) warns. |
+| `install-scripts` | `--unsafe-perm` (not `--unsafe-perm=false`), `--ignore-scripts false` / `=false`, `npm`/`pnpm config set ignore-scripts false`, `--dangerously-allow-all-builds`, `pnpm approve-builds --all`. |
+| `system-wide` | `sudo`, then within 160 characters of the same segment an npm-family install or global verb, a pip install (including `python3 -m pip` and a path such as `/usr/bin/pip`), or `gem install`. This covers `sudo -u root ...` and `sudo env PATH=... ...`. Also `pip install ... --break-system-packages` in the same segment. |
 
 The result is `{ decision: 'warn', gate: 'risky-install', severity: 'medium', kind, message }`. The message names the kind, says why it is risky, gives the safer alternative, says the install is not blocked, and says how to turn the check off.
 
-Wiring: one entry in the existing "content warnings, never blocks" loop in `evaluateUnconditionalHardFloorRaw` in `scripts/gates-engine.js`, beside `social-post-check` and `teams-send-check`. That loop already pushes the warning into `advisories` (shown to the agent as additional context), records a `warn` stat under the gate id, and swallows any exception, so a broken check never blocks. No change to config files: the `self-protect-config` gate refuses agent writes under `config/gates/`, and the check does not need config.
+Wiring: one entry in the existing "content warnings, never blocks" loop in `evaluateUnconditionalHardFloorRaw` (that function hosts the never-blocking content checks as well as the hard floors) in `scripts/gates-engine.js`, beside `social-post-check` and `teams-send-check`. That loop already pushes the warning into `advisories` (shown to the agent as additional context), records a `warn` stat under the gate id, and swallows any exception, so a broken check never blocks. No change to config files: the `self-protect-config` gate refuses agent writes under `config/gates/`, and the check does not need config.
 
-Packaging: add the module to `package.json` `files`, the test to `test:feedback-reward`, and bump the file-count ceilings in `tests/package-boundary.test.js` (800 to 801) and `tests/public-core-boundary.test.js` (801 to 802), each with a dated comment. A changeset describes the env var.
+Packaging: add the module to `package.json` `files`, the test to `test:feedback-reward`, and bump the file-count ceilings in `tests/package-boundary.test.js` (npm package files, 800 to 801) and `tests/public-core-boundary.test.js` (public-tree runtime files, 801 to 802), each with a dated comment. Only the module ships in the package; the test and docs do not. A changeset describes the env var.
 
 ## Alternatives considered
 
@@ -66,7 +67,19 @@ Packaging: add the module to `package.json` `files`, the test to `test:feedback-
 
 - Text that merely mentions a risky install (inside `echo` or a comment) can warn. It is opt-in and warn-only, so a false warning costs one line of context.
 - `from-url` warns on a git URL pinned to a full commit SHA. Telling a SHA from a branch name needs a parser; the message asks the agent to pin, which an already-pinned call satisfies by reading it.
+- `npm config set registry https://registry.npmjs.org/` (restoring the default) is quiet by the default rule.
 - Private registries that a team really owns will warn every time. The message says to confirm the index; a per-host allow list can follow if users ask.
+
+## Known gaps (evasion)
+
+This is a warn-only signal for an honest but careless agent, not a wall against a hostile one. Known ways past it:
+- Writing `.npmrc`, `.yarnrc.yml`, `pip.conf` or `uv.toml` through the shell or an Edit, then installing normally.
+- Exporting a registry variable in an earlier command, or in a script the command runs.
+- An install placed in the unread middle of a command longer than 20,000 characters (only the first and last 10,000 are read).
+- Shell indirection: variables, `eval`, aliases, `$(...)`.
+- Tool names outside the shell list (`exec_command`, `local_shell`) unless the hook's tool-name canonicalizer maps them to Bash first.
+
+Opt-in and warn-only keep the cost of these gaps low; registry-side blocking (Snyk's approach) is a different layer.
 
 ## Files
 
@@ -87,8 +100,9 @@ Packaging: add the module to `package.json` `files`, the test to `test:feedback-
    - each kind fires for 3 to 6 example commands and returns `decision: 'warn'`, `gate: 'risky-install'`;
    - the quiet list in Goals returns `null`, plus `git clone https://...`, `npm install && curl -s https://...`, `sed -i ...`, `npm install --ignore-scripts`, `pip download x`;
    - off with no env and with `THUMBGATE_RISKY_INSTALLS=0`; off for Edit; on for an MCP `run_terminal_cmd`;
-   - 30 to 50 KB hostile strings each finish under 200 ms;
+   - every example the round-1 adversarial review raised (`-I`/`-f` before a URL, `--find-links`, scoped and environment-variable registries, `sudo -u`, `sudo env`, `python3 -m pip`, npm aliases, `npx github:`, `uvx --from git+`) is named, and its false positives (`--proxy`, local archives, `--unsafe-perm=false`, the quoted default registry) stay quiet;
+   - 20 to 50 KB hostile strings, including 50 repeated install verbs before a long token, each finish under 200 ms;
    - the real `bin/cli.js gate-check` hook in a temp git repo warns with `risky-install` when opted in, never returns `permissionDecision: deny`, and stays silent when not opted in.
 4. Packaging edits listed under Files; run `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`, `tests/teams-send-check.test.js`, `tests/social-post-check.test.js`, `tests/default-gates-clean.test.js`.
 
-Rollout: ships in the next npm release as opt-in. Fire counts appear in gate stats under `risky-install`. A default-on or block decision waits for real fire data.
+Rollout: ships in the next npm release as opt-in. Fire counts appear in gate stats under `byGate['risky-install']` (shown by `npx thumbgate blocks --all` and the dashboard). A default-on or block decision waits for real fire data.
