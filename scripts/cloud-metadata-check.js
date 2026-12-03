@@ -343,15 +343,18 @@ const RUNS_STDIN_RE = /\|\s*(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
 
 /** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
 function heredocTarget(line) {
-  const tokens = line.split(/\s+/).filter(Boolean);
-  if (tokens.includes('cat')) {
+  // Only the part of the line that holds the `<<` decides: `python3 - <<EOF | tee log` feeds python, not tee.
+  const part = line.split(/\|\|?|;|&&/).find((p) => p.includes('<<')) || '';
+  const tokens = part.split(/\s+/).filter(Boolean);
+  while (tokens.length && (/^(?:sudo|doas|command|exec)$/.test(tokens[0]) || /^[A-Za-z_]\w*=/.test(tokens[0]))) tokens.shift();
+  if (tokens[0] === 'cat') {
     for (let i = 0; i < tokens.length; i += 1) {
       const t = tokens[i];
       if (t === '>' || t === '>>') return tokens[i + 1] || null;
       if (t.startsWith('>') && !t.startsWith('>&')) return t.replace(/^>+/, '') || null;
     }
   }
-  const tee = tokens.indexOf('tee');
+  const tee = tokens[0] === 'tee' ? 0 : -1;
   if (tee >= 0) {
     let j = tee + 1;
     if (tokens[j] === '-a') j += 1;
@@ -533,7 +536,7 @@ function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
   const toolInput = input.tool_input || input.toolInput || {};
   const text = networkText(toolName, toolInput);
   if (!text) return null;
-  if (options.deferToDeclarative !== false && declarativeGateMatches(rawCallText(toolInput).slice(0, MAX_SCAN_CHARS))) return null;
+  if (options.deferToDeclarative !== false && declarativeGateMatches(headAndTail(rawCallText(toolInput)))) return null;
   const hosts = hostsInText(text);
   const findings = [];
   const seen = new Set();

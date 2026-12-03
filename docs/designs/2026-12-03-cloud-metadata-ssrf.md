@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 13 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 14 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -67,7 +67,10 @@ gate is not a default hard block, the person can lift it for a while with
 `npx thumbgate unblock cloud-metadata-ssrf --reason "<why>" --ttl 1h`. That is the existing audited admin override in
 `scripts/admin-override.js`.
 
-The agent reads `additionalContext` before the call runs (Claude Code passes it to the model; the person may see
+The warning is shown by the `thumbgate gate-check` hook that `thumbgate init` installs. The Claude Code plugin hook
+(`hooks/hooks.json`, `scripts/hook-pre-tool-use.js`) forwards only hard-floor denies today, so there the default
+warning is counted but not shown, and a literal address handed to the declarative gate gets no warning at all. Showing
+hard-floor advisories in the plugin hook is follow-up work. The agent reads `additionalContext` before the call runs (Claude Code passes it to the model; the person may see
 nothing unless their host displays hook output). The operator sees gate-stats
 (`byGate['cloud-metadata-ssrf'].warnOnly`) and the audit trail.
 
@@ -109,7 +112,8 @@ with spaces first.
     `fetch(`, `urlopen(`, `file_get_contents(`, `create_connection(`, `Net::HTTP`, `URI.open`, `open-uri`,
     `node:http(s)`, `require('http')`/`require('https')`, `import requests|httpx|urllib|aiohttp` and
     `from requests... import`). The dotted names count only with their dot (`http.client.`, not the bare words).
-- Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
+- Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`; only the part of the line holding `<<` counts,
+  so `python3 - <<EOF | tee log` feeds python) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), or later text holds a glob, `source`, `. f` or a
   `>(...)` process substitution, because then the body may run. After 50 heredocs written to files, the rest are read (this keeps
   the pass linear and fails toward warning). A heredoc fed to an
