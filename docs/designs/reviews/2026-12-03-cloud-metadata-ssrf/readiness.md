@@ -2,27 +2,17 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-03-cloud-metadata-ssrf.md
-doc_sha256: ad5fb210ec318974b02a71bb4066189f95b33efd415b5c46a5e5b9d40e14e842
-reviewer_run: subagent:a7493b3ac0da01e74
+doc_sha256: b5e3863fc7eaadb99bfcbf1ed44eaf9453b7f5426b7dc24f47cb7982ccb117f3
+reviewer_run: subagent:a010b893caa6fc8f6
 verdict: GO
 blockers: 0
 ---
 
-# Readiness review (Goldfish), final pass on draft 4
+# Readiness review (Goldfish), final pass after the PR review round: GO, 0 blockers
 
-Verdict: GO, 0 blockers, 0 majors. Adversarial M1-M9 and readiness round-1 majors 1-4 are fixed in code with tests;
-doc and code agree on switches, fail-open, chain position, finding shape, severities, quiet list and hand-off.
-package.json, ceilings and the changeset are in place.
-
-Final-pass nits: the `[cloud-metadata-ssrf]` prefix also appears when a later gate warns (the usual case on curl);
-the hand-off stays silent if a person disables sandbox-cloud-identity-read; only package-boundary carries the size
-ceiling; add a many-URL timing case (done); stray second argument to looksDeliberatelyEncoded (removed).
-
-Round 1 (subagent:a5e4e03a9bd81676c, draft 3, doc_sha256 820429b950fb59655f8633bc1e32f67ecd56856e78b1c05418bb03e0de06a1b9): GO, 0 blockers.
-Majors: (1) the warn path wrote no audit line, so the rollout review had nothing to read; (2) the doc's PR #5656
-claim did not match the reviewed tree (the branch predated the merge); (3) openssl and PowerShell were network CLIs
-but not destination CLIs, so `openssl s_client -connect 2852039166:80` and `iwr 169.254.43518` were missed; (4) no
-test for the M8 telemetry fix. Nits: medium severity untested; NO_PROXY read as a destination; open-uri, http.client
-dot rule and fetch-field scheme default undocumented; camelCase exclusion; `||` chain skip; mergeAdvisories prefix;
-no Tencent/Equinix/NAT64/nested-string tests.
-Resolution: all fixed in code and tests (commit ab157fb), branch merged with main, doc draft 4.
+Drafts 7-14 had NO-GO passes, each fixed in code and test (command splitting removed, `"$(curl ...)"`, quotes, `$'...'`,
+wrapper flags, padding, super-linear regexes, `host:80`, heredoc targets); draft 14 got GO. The PR review then added:
+block-mode metadata check runs first, padding windows past the cap, file:// stripping, a four-digit fe80 prefix and
+split audit writes. A first pass on that was NO-GO (host scan still cut at the old 40,001 characters; file:// strip
+swallowed a brace list; check ran twice in block mode; stale "appended" wording), all fixed with tests. This pass:
+GO. Nits left: "100+ decoys" means 50 on each side; gateBlocks is read up to three times per call (tiny race window).

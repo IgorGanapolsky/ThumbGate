@@ -6199,12 +6199,33 @@ function evaluateMablFailureHonestyGate(view) {
   return denyRepeatedMistake(view, result);
 }
 
+// A call that reaches cloud metadata or hides its destination (scripts/cloud-metadata-check.js). Warns by default.
+function evaluateCloudMetadataGate(view) {
+  try {
+    const blocks = gateBlocks('cloud-metadata-ssrf');
+    // When this gate is set to block, it does not hand literal addresses to the warn-only declarative gate.
+    const result = require('./cloud-metadata-check').evaluateCloudMetadata({ tool_name: view.toolName, tool_input: view.toolInput }, process.env, { deferToDeclarative: !blocks });
+    if (!result) return null;
+    if (blocks) return denyRepeatedMistake(view, result);
+    // Warn-only by default: count it as a warning, not a block, so the stats stay honest.
+    try { recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput }); } catch { /* counting never blocks */ }
+    // One audit line per warning, so the rollout review has every fire to read (design doc, Rollout).
+    try { recordAuditEvent({ toolName: view.toolName, toolInput: view.toolInput, decision: 'warn', gateId: result.gate, message: result.message, severity: result.severity, source: 'gates-engine' }); } catch { /* never blocks */ }
+    return result;
+  } catch {
+    return null; // a broken check never blocks the agent
+  }
+}
+
 function evaluateRepeatedMistakeGates(input = {}) {
   const view = repeatedMistakeView(input);
-  return evaluateSwarmClaimLostWriteGate(view)
+  // An opted-in metadata block runs first, so an earlier gate's demoted warning cannot hide it.
+  return (gateBlocks('cloud-metadata-ssrf') && evaluateCloudMetadataGate(view))
+    || evaluateSwarmClaimLostWriteGate(view)
     || evaluateTeamsSingleReplyGate(view)
     || evaluateAzReposPrPublishGate(view)
-    || evaluateMablFailureHonestyGate(view);
+    || evaluateMablFailureHonestyGate(view)
+    || (!gateBlocks('cloud-metadata-ssrf') && evaluateCloudMetadataGate(view));
 }
 
 function canonicalizeHookInput(input = {}) {

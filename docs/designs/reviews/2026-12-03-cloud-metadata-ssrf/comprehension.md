@@ -2,11 +2,16 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-03-cloud-metadata-ssrf.md
-doc_sha256: 16de6bd285c70a3958dd10367992fb7a40f61b7500b6f0ef44aac18c84049886
-reviewer_run: subagent:ad97f94809222c197
+doc_sha256: 6a18f0df5f3e851dc527b913b257eaf6cfecf933f78307eec75a3d9d16f08e65
+reviewer_run: subagent:abc716da06497514f
 verdict: GO
 blockers: 0
 ---
+
+# Comprehension review round 2 (draft 5): GO, 0 blockers. The reader paraphrased every section correctly.
+Major: say plainly what the agent sees on a curl and merge the two deny-network-egress paragraphs. Nits: define the
+host's view, first-block activation and base tool name; drop review-round names; say what happens under 20 fires;
+rewrap one line. Resolution: all addressed in draft 6.
 
 # Comprehension review (Goldfish), round 1 on draft 1
 

@@ -2,11 +2,17 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-03-cloud-metadata-ssrf.md
-doc_sha256: 16de6bd285c70a3958dd10367992fb7a40f61b7500b6f0ef44aac18c84049886
-reviewer_run: subagent:a729e4f94ee96a0fa
+doc_sha256: 6a18f0df5f3e851dc527b913b257eaf6cfecf933f78307eec75a3d9d16f08e65
+reviewer_run: subagent:a8125c7a27a795820
 verdict: GO
 blockers: 0
 ---
+
+# Adversarial review round 2 (draft 5): GO, 0 blockers. A default install cannot be blocked.
+Majors: M1 wrappers/keywords hid the CLI (`timeout 5 curl`, `do curl`, `{ curl`, `\curl`, `sudo -E`); M2 missed
+`require('http')`, `import requests as r`, `from requests import get`; M3 socat `TCP:host:port`. Nits: N1 quadratic
+`sh -c` + blanks; N2 `--retry-delay 010` read as octal; N3 all-or-nothing deference. Resolution: M1-M3, N1-N2 fixed
+with tests; N3 and `c''url` listed as trade-offs (draft 6).
 
 # Adversarial review (Goldfish, design critic), round 1 on draft 1
 
