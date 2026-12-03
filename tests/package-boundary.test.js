@@ -1035,7 +1035,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.02 -> 12.04 MB (2026-12-02): #5610 one-line thumbed-down example under each lesson plus the #5636 review
   //   fixes; the 1.74.0 publish stopped at 12,021,527.
   // 12.06 -> 12.08 MB (2026-12-03): scripts/raw-log.js, `thumbgate log` (~11 KB) plus the wiki contested-entry pass.
-  //   Measured with npm pack --dry-run --json: 12,067,895 bytes, 796 files.
+  //   Measured with npm pack --dry-run --json: 12,071,412 bytes, 796 files.
   manifest.unpackedSize <= 12_080_000,
   `npm package should stay <= 12.08 MB unpacked, got ${manifest.unpackedSize}`
 );
