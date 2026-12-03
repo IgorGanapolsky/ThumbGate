@@ -159,7 +159,17 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git tag "v${VERSION}"
-          git push origin "v${VERSION}"
+          # The plugin and IDE publish workflows run on the same push and their `gh release create`
+          # can make this tag first (1.75.1 lost its npm publish that way). Same commit = fine.
+          if ! git push origin "v${VERSION}"; then
+            remote_sha="$(git ls-remote origin "refs/tags/v${VERSION}^{}" | cut -f1)"
+            [ -n "$remote_sha" ] || remote_sha="$(git ls-remote origin "refs/tags/v${VERSION}" | cut -f1)"
+            if [ "$remote_sha" = "${GITHUB_SHA}" ]; then
+              echo "Tag v${VERSION} already points at ${GITHUB_SHA}; continuing."
+            else
+              echo "::error::Tag v${VERSION} exists at ${remote_sha:-unknown}, not ${GITHUB_SHA}." && exit 1
+            fi
+          fi
       - name: Publish npm package
         if: ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.plan.outputs.publish_npm == 'true') || (github.event_name == 'release' && steps.npm.outputs.published == 'false')
         # OIDC-first (id-token: write above). A stale classic NPM_TOKEN returns
