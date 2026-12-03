@@ -90,7 +90,7 @@ async function runCursorShellGate(stdinText, options = {}) {
 const DEFAULT_BUDGET_MS = 6000;
 const MAX_BUDGET_MS = 6500;
 const FLOOR_DEADLINE_MS = 2000;
-const TOTAL_DEADLINE_MS = 9000; // Cursor's 10 s, minus room for Node start and printing.
+const TOTAL_DEADLINE_MS = 9000; // from process start (Node start included), leaving 1 s of Cursor's 10 s for printing.
 const FALLBACK = Symbol.for('thumbgate.cursorGateFallback'); // not serialized; tells the caller to skip self-heal
 
 // Git reads these as config, so a project's core.fsmonitor or untracked cache cannot stall the floor's git calls.
@@ -327,7 +327,7 @@ async function runCursorPreToolGate(stdinText, options = {}) {
     const input = parseJsonObject(payload.tool_input);
     const command = input.command ?? input.cmd ?? '';
     const cwd = input.working_directory || input.cwd || payload.cwd;
-    return withDecision(await runCursorShellGateBudgeted(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) }), { fromPreToolUse: true }));
+    return withDecision(await runCursorShellGateBudgeted(JSON.stringify({ ...payload, command, ...(cwd ? { cwd } : {}) }), { fromPreToolUse: true, startedAt: options.startedAt }));
   }
   if (options.shellOnly || !/^MCP:/i.test(name)) return { permission: 'allow', decision: 'allow' };
   return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));

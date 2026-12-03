@@ -5049,7 +5049,7 @@ switch (COMMAND) {
     // ("MCP:<tool>") that cloud agents call without beforeMCPExecution. --shell-only (the desktop install) leaves MCP
     // calls to beforeMCPExecution so they are not evaluated twice.
     const cursorGate = require('../scripts/cursor-shell-gate');
-    cursorGate.runCursorPreToolGate(require('node:fs').readFileSync(0, 'utf8'), { shellOnly: process.argv.includes('--shell-only') }).then((out) => {
+    cursorGate.runCursorPreToolGate(require('node:fs').readFileSync(0, 'utf8'), { shellOnly: process.argv.includes('--shell-only'), startedAt: Date.now() - Math.round(process.uptime() * 1000) }).then((out) => {
       process.stdout.write(JSON.stringify(out) + '\n');
       process.exit(out.permission === 'deny' ? 2 : 0);
     }).catch(() => { process.stdout.write('{"permission":"allow","decision":"allow"}\n'); process.exit(0); });

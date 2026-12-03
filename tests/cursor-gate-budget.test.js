@@ -178,3 +178,18 @@ test('bin/cli.js cursor-gate exits 2 on a fallback deny, 0 on a fallback allow, 
   assert.match(JSON.parse(allow.r.stdout.trim().split('\n').pop()).user_message, /timed out/);
   assert.equal(fs.existsSync(path.join(allow.home, '.cursor', 'hooks.json')), false);
 });
+
+test('self-heal is skipped on a fallback and runs on a healthy answer', () => {
+  const cli = path.join(ROOT, 'bin', 'cli.js');
+  const seeded = (extra) => {
+    const e = env({ ...extra, THUMBGATE_NO_DELEGATE: '1' });
+    const file = path.join(e.HOME, '.cursor', 'hooks.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const seed = JSON.stringify({ version: 1, hooks: { beforeShellExecution: [{ command: 'thumbgate-hook cursor-gate', timeout: 10, failClosed: true }] } }, null, 2);
+    fs.writeFileSync(file, seed);
+    cp.spawnSync(process.execPath, [cli, 'cursor-gate'], { input: JSON.stringify({ command: 'echo ok', cwd: os.tmpdir() }), encoding: 'utf8', env: e, timeout: 30000 });
+    return fs.readFileSync(file, 'utf8') === seed;
+  };
+  assert.equal(seeded(SLOW), true, 'a fallback must not touch hooks.json');
+  assert.equal(seeded({}), false, 'control: a healthy run repairs hooks.json');
+});
