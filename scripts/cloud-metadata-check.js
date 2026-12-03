@@ -436,7 +436,7 @@ function networkText(toolName, toolInput = {}) {
   if (SHELL_TOOL_RE.test(base)) {
     const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
     const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
-    // Past the cap, the head and the tail are both read, so padding cannot push a curl out of view.
+    // Past the cap only the head, tail and client-word windows are read; other middle text stays unread.
     const command = withoutFileHeredocs(headAndTail(flat));
     return commandReachesNetwork(command) ? command : null;
   }

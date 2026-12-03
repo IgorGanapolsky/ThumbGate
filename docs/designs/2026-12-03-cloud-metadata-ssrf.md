@@ -88,7 +88,7 @@ Environment variables of the hook process:
 ### Which calls are judged (`networkText`)
 
 Input is capped at 20,000 characters (past the cap, the first and last 20,000 are read, plus an 800-character window
-around each of the first and last 50 client words in between, for shell and fetch tools alike; more than 100 decoy client words can still hide one), and every scan below is a single linear pass, so a hostile command cannot
+around each of the first and last 50 client words in between, for shell and fetch tools alike; the rest of the middle is not read, so 100+ decoy words or a host 400+ characters from its client word stay hidden), and every scan below is a single linear pass, so a hostile command cannot
 stall the hook (a hook timeout would let the call through). An array-form command (`["bash","-lc","..."]`) is joined
 with spaces first.
 
@@ -304,14 +304,14 @@ fires, keep it warn-only and review again each week until there are 20.
 
 <!-- design-review
 verdict: GO
-doc_sha256: 6e9535a9282445c8f8b705a91735adf395d760ee84a16a8e6da7371c2c52ff03
+doc_sha256: b5e3863fc7eaadb99bfcbf1ed44eaf9453b7f5426b7dc24f47cb7982ccb117f3
 author_run: session_01XTbxEakkC7Lfmwj8CFahJ1
-stamped_at: 2026-12-03T18:25:55Z
+stamped_at: 2026-12-03T18:50:44Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/comprehension.md
 report_sha256 comprehension: 22d7628bbbbbdaba65251c4757d1e33c4a7b43d326942a274b95e87c83fdfb17
 review adversarial: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/adversarial.md
 report_sha256 adversarial: 3acded65933a29da12e0b4c82c51c645fa17f7e4793054c974875113518e6869
 review readiness: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/readiness.md
-report_sha256 readiness: 3ccaaf0dbe171e8236f3cc178bbd25b62413de2fb301be8b97ad6b789c7a4dfc
+report_sha256 readiness: b29608d2fa48dca616675dab19c073edc0405407faefe4cae0eb85bc365caee4
 -->
