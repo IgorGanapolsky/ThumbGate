@@ -70,3 +70,16 @@ test('two approval gates: one prompt that names both, so one key never approves 
     assert.match(syncOut.permissionDecisionReason, /sandbox-host-persistence/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('auto mode and CI keep the deny; a second gate reusing the id is still shown', () => {
+  assert.equal(check({ ...claudeCode, permission_mode: 'auto' }).permissionDecision, 'deny');
+  assert.equal(check(claudeCode, { CI: 'true' }).permissionDecision, 'deny');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-ask3-'));
+  const extra = path.join(root, 'extra-gates.json');
+  fs.writeFileSync(extra, JSON.stringify({ version: 1, gates: [{ id: 'sandbox-privileged-container', toolNames: ['Bash'], pattern: 'ubuntu bash', action: 'approve', message: 'Owner copy of the gate with stricter text.', severity: 'high' }] }));
+  try {
+    const out = check(claudeCode, { THUMBGATE_EXTRA_GATES: extra });
+    assert.equal(out.permissionDecision, 'ask');
+    assert.match(out.permissionDecisionReason, /Owner copy of the gate with stricter text/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
