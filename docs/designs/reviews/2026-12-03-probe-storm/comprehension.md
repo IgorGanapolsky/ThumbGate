@@ -27,3 +27,31 @@ Nit
 Resolution: see draft 4 and the code changes in the same commit.
 
 ## Round 1 (draft 1)
+Run subagent:a0985faccde0084eb, doc_sha256 8c5ed3d398fea9a1f4b25de32bf59bfb9ac403d8169142a5bc23c8e88a5708fc, verdict NO-GO (1 blocker), resolved in drafts 3-4.
+
+# Comprehension review (Goldfish), round 1 on draft 1
+
+Verdict: NO-GO, 1 blocker.
+
+Blocker
+- B1. "Storm is active" and how long blocking lasts are undefined: the doc says observe returns a storm only when the
+  cooldown allows an alert, which contradicts "any later call in the window that trips a gate while the storm is
+  active is denied". Fix: define active as "in-window counts still at or above thresholds; cooldown limits only the
+  warning line", return { active, alert }, add a test that a later tripping call inside the cooldown is denied in
+  blocking mode and a clean call is allowed.
+
+Major
+- M1. Who sees the warning (agent vs person vs operator) is not stated.
+- M2. "strict mode" undefined.
+- M3. "law 12" undefined.
+- M4. "context budget" undefined; "not swallowed" claim depends on it.
+- M5. How the false-fire rate is measured and what "low" means is not stated.
+
+Nit
+- N1 real upper bound of re-alerts (doubling); N2 name lastAlert/lastAlertCount fields; N3 out-of-range config
+  behavior, non-configurable constants; N4 signatures differ between sections; N5 typo "keeps an allow an allow";
+  N6 undefined terms (warnGateOf, countWarnLines, gate-stats, recordWarnOnlyFire, token-shunt, Elephant);
+  N7 link the 1 Dec cut; N8 say where gate-check-core runs and where sessionId comes from; N9 blocking-mode reason
+  text and whether recordWarnOnlyFire is called.
+
+Resolution: all addressed in draft 2 (see adversarial/readiness rounds); re-review requested on draft 2.
