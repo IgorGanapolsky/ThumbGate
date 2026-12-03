@@ -6140,9 +6140,11 @@ function evaluateMablFailureHonestyGate(view) {
 // A call that reaches cloud metadata or hides its destination (scripts/cloud-metadata-check.js). Warns by default.
 function evaluateCloudMetadataGate(view) {
   try {
-    const result = require('./cloud-metadata-check').evaluateCloudMetadata({ tool_name: view.toolName, tool_input: view.toolInput });
+    const blocks = gateBlocks('cloud-metadata-ssrf');
+    // When this gate is set to block, it does not hand literal addresses to the warn-only declarative gate.
+    const result = require('./cloud-metadata-check').evaluateCloudMetadata({ tool_name: view.toolName, tool_input: view.toolInput }, process.env, { deferToDeclarative: !blocks });
     if (!result) return null;
-    if (gateBlocks(result.gate)) return denyRepeatedMistake(view, result);
+    if (blocks) return denyRepeatedMistake(view, result);
     // Warn-only by default: count it as a warning, not a block, so the stats stay honest.
     try {
       recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput });

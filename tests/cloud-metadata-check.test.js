@@ -186,12 +186,17 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
     `python3 -c "from requests import get; get('http://169.254.43518/')"`,
     'socat - TCP:169.254.43518:80',
     'curl --compressed 169.16689662',
+    'curl -x169.254.43518:80 https://example.com/',
+    'curl --proxy=169.254.43518:80 https://example.com/',
+    'echo http://169.254.43518/ | xargs curl',
+    'export HTTP_PROXY=169.254.43518:80; curl https://example.com/',
   ]) assert.equal(bash(command) && bash(command).kind, 'metadata', command);
   for (const command of [
     'curl --retry-delay 010 https://example.com/',
     'git commit -m "fix; curl http://0xa9fea9fe"',
     'echo "do curl http://0xa9fea9fe"',
     "echo 'x; curl http://0xa9fea9fe'",
+    'curl https://example.com/; grep "http://169.254.43518/" fixtures.txt',
   ]) assert.equal(bash(command), null, command);
   for (const command of ['sh -c' + ' '.repeat(20000) + 'x', 'timeout '.repeat(3000) + 'x', 'curl ' + '"a b" '.repeat(3000)]) {
     const start = Date.now();
@@ -232,6 +237,14 @@ test('in the engine it warns by default and blocks when opted in', () => {
     const strict = engine.evaluateUnconditionalHardFloor(input);
     assert.equal(strict.hardFloor && strict.hardFloor.gate, 'cloud-metadata-ssrf');
     assert.equal(strict.hardFloor.decision, 'deny');
+  } finally {
+    delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+  }
+  // Opted into blocking, a literal address is not handed to the warn-only declarative gate.
+  process.env.THUMBGATE_HARD_BLOCK_GATES = 'cloud-metadata-ssrf';
+  try {
+    const literal = engine.evaluateUnconditionalHardFloor({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } });
+    assert.equal(literal.hardFloor && literal.hardFloor.gate, 'cloud-metadata-ssrf');
   } finally {
     delete process.env.THUMBGATE_HARD_BLOCK_GATES;
   }

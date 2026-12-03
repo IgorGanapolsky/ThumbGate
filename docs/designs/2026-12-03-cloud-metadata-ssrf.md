@@ -1,6 +1,6 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft 6 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 7 (code lands with this revision; design-only PR #5657 carried draft 4). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
@@ -32,7 +32,9 @@ Goals:
 - Decode the destination of a network call the way a URL parser would, and warn when the decoded host is cloud
   metadata, link-local, a disguised IP, or a DNS-rebinding name. The warning names the decoded address.
 - No double warnings: when `sandbox-cloud-identity-read`'s pattern matches the raw call, that gate speaks and this
-  check stays quiet. This check covers what a literal pattern cannot.
+  check stays quiet. This check covers what a literal pattern cannot. The exception: when this gate is set to block
+  (`gateBlocks('cloud-metadata-ssrf')`), it does not hand off, so an opted-in block applies to literal addresses too
+  and is never weakened to the declarative gate's warning.
 - Warn-only by default. (Project rule "law 12": a new gate ships warn-only or opt-in, and becomes a default block only
   after its fire log shows few false positives.)
 - Keep ordinary development quiet. See "What stays quiet".
@@ -105,6 +107,11 @@ with spaces first.
 - Heredoc bodies written to a file (`cat > f <<EOF`, `tee f <<EOF`) are removed first, unless that file is used again
   later in the same command (`cat > p.sh <<EOF ... EOF; bash p.sh`), because then the body runs. A heredoc fed to an
   interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
+- Only the parts that reach the network are read for destinations. The command is split at `;`, `&&`, `||` and
+  newlines found outside quoted data, and a part is kept when it passes the network test above or assigns a proxy
+  variable (`export HTTP_PROXY=...`). A pipeline stays whole, so `echo URL | xargs curl` is kept. So
+  `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl and not the grep pattern. When an
+  interpreter with a language client is present, the whole command is read, because its URLs can span lines.
 - `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
   webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
   merge, review, issue or pull_request as a separate word (split on `_`, `.` or `-`; a camelCase `createX` is not
@@ -124,7 +131,8 @@ Hosts found (`hostsInText`):
   (`http:169.254.169.254`, `http:\\169.254.169.254`). Both readings of the authority are classified: the raw host after
   the last `@`, and the hostname `new URL()` would connect to. That covers parser differentials such as
   `http://a.com\@169.254.169.254`;
-- the value of curl's routing flags `--resolve`, `--connect-to`, `-x/--proxy`, `--preproxy` and `--socks4/5`, of
+- the value of curl's routing flags `--resolve`, `--connect-to`, `-x/--proxy`, `--preproxy` and `--socks4/5`
+  (separate, or attached as `-x169.254.43518:80` and `--proxy=...`), of
   openssl's `-connect`, and of `http_proxy=`, `https_proxy=`, `all_proxy=`, `ftp_proxy=` and bare `proxy=`
   assignments (any case), because those decide where the connection really goes. `NO_PROXY` lists hosts that skip the
   proxy, so it is not read;
@@ -259,7 +267,10 @@ in the sample above. When this check is the only warning, the agent sees its mes
    - telemetry: after a default-mode warning, gate-stats for `cloud-metadata-ssrf` shows `blocked: 0` and `warned`
      and `warnOnly` of at least 1 (so first-block activation, which reads `blocked`, cannot fire);
    - the off switch;
-   - the hand-off: a literal address returns null, and a short form fires;
+   - the hand-off: a literal address returns null, and a short form fires; opted into blocking, a literal address is
+     denied by this gate;
+   - Codex review findings: attached `-x`/`--proxy=` values, a grep pattern after a curl stays quiet,
+     `echo URL | xargs curl` and `export HTTP_PROXY=...; curl` fire;
    - the engine warns by default and denies with `THUMBGATE_HARD_BLOCK_GATES`.
 4. Package and boundary bumps, plus the changeset.
 

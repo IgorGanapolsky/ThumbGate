@@ -300,6 +300,12 @@ function hostsInText(text) {
       if (!tok) continue;
       const proxy = PROXY_ENV_RE.exec(tok);
       if (proxy) { const h = proxyHost(proxy[1]); if (h) found.push({ host: h, url: tok }); continue; }
+      const attached = /^(?:-x|--proxy=|--preproxy=|--resolve=|--connect-to=|--socks[45]h?=)(.+)$/.exec(tok);
+      if (attached) {
+        const flag = tok.startsWith('--resolve') || tok.startsWith('--connect-to');
+        for (const h of (flag ? routeValueHosts(attached[1]) : [proxyHost(attached[1])])) if (h) found.push({ host: h, url: tok });
+        continue;
+      }
       const prev = trimToken(String(tokens[i - 1] || ''));
       if (ROUTE_FLAG_RE.test(prev)) {
         const hosts = /^(?:--resolve|--connect-to)$/.test(prev) ? routeValueHosts(tok) : [proxyHost(tok)];
@@ -415,6 +421,28 @@ function commandReachesNetwork(command) {
   return INTERPRETER_RE.test(positional) && LANG_CLIENT_RE.test(command);
 }
 
+/**
+ * Only the parts of a shell command that reach the network are read for destinations, so
+ * `curl https://example.com/; grep "http://169.254.43518/" f` judges the curl, not the grep pattern. Commands split
+ * at ; && || and newlines found outside quoted data (a pipeline stays whole, so `echo URL | xargs curl` is kept).
+ * Interpreter code (python -c, node -e, a heredoc to python) is read whole, because its URLs span lines.
+ */
+function networkSegments(command) {
+  if (INTERPRETER_RE.test(blankQuotedData(command)) && LANG_CLIENT_RE.test(command)) return command;
+  const positional = blankQuotedData(command);
+  const parts = [];
+  const splitRe = /;|&&|\|\||\n/g;
+  let start = 0;
+  let m;
+  while ((m = splitRe.exec(positional)) !== null) {
+    parts.push(command.slice(start, m.index));
+    start = m.index + m[0].length;
+  }
+  parts.push(command.slice(start));
+  const kept = parts.filter((part) => commandReachesNetwork(part) || /(?:^|\s)(?:export[ \t]+)?(?:https?|all|ftp)?_?proxy=/i.test(part));
+  return kept.length ? kept.join('\n') : command;
+}
+
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
@@ -422,7 +450,7 @@ function networkText(toolName, toolInput = {}) {
     const rawCommand = toolInput && (toolInput.command ?? toolInput.cmd);
     const flat = Array.isArray(rawCommand) ? rawCommand.join(' ') : String(rawCommand || '');
     const command = withoutFileHeredocs(flat.slice(0, MAX_SCAN_CHARS));
-    return commandReachesNetwork(command) ? command : null;
+    return commandReachesNetwork(command) ? networkSegments(command) : null;
   }
   if ((FETCH_TOOL_RE.test(base) && !NOT_FETCH_RE.test(base)) || /^webfetch$/i.test(base)) {
     const fields = fieldValues(toolInput);
