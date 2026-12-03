@@ -36,7 +36,7 @@ Goals:
 - Warn-only by default. (Project rule "law 12": a new gate ships warn-only or opt-in, and becomes default only after
   its fire log shows few false positives.) Block only on an explicit opt-in:
   `THUMBGATE_HARD_BLOCK_GATES=probe-storm` (a comma-separated list; a trailing `*` matches a prefix), read by the
-  module's own `blocksByOptIn(env)`. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`, which some hosts set for every
+  module's own `blocksByOptIn(env)`, unless an owner override (`thumbgate unblock probe-storm`) is active. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`, which some hosts set for every
   gate) does not turn it on, because there is no false-fire evidence yet.
   A storm is **active** while the in-window counts are at or above the thresholds. While a storm is active, a blocking
   install denies every call that itself trips a gate, an ask included (it becomes a deny). Calls that trip no gate still run. The cooldown limits only the
@@ -100,7 +100,7 @@ New module `scripts/probe-storm-gate.js`, which `scripts/gate-check-core.js` cal
      is appended to the deny reason instead.
      It audits `decision: 'warn'`. It calls `gatesEngine.recordWarnOnlyFire('probe-storm')` only when the output was
      not already a deny (a call that was refused anyway is not a demoted fire).
-   - Storm active, blocking mode (`blocksByOptIn(env)`), output not already a deny: the call is denied, whatever
+   - Storm active, blocking mode (`blocksByOptIn(env)` and no active `gatesEngine.overriddenByOwner('probe-storm')`), output not already a deny: the call is denied, whatever
      `alert` says, with reason `[GATE:probe-storm] <same text> (blocking because THUMBGATE_HARD_BLOCK_GATES names probe-storm;
      calls that trip no guard still run.)`. The reason does not mention strict mode, because strict mode does not
      turn this on. The module audits `decision: 'deny'` and does not call

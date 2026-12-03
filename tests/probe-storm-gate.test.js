@@ -145,6 +145,8 @@ test('blocking needs THUMBGATE_HARD_BLOCK_GATES; it denies tripping calls inside
   const denied = JSON.parse(storm.apply(outs[8], results[8], { env, gatesEngine: fakeEngine(false) }));
   assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
   assert.match(denied.reason, /\[GATE:probe-storm\]/);
+  const lifted = JSON.parse(storm.apply(outs[8], results[8], { env, gatesEngine: { ...fakeEngine(false), overriddenByOwner: (id) => id === 'probe-storm' } }));
+  assert.notEqual(lifted.hookSpecificOutput?.permissionDecision, 'deny', 'an owner override lifts the opted-in block');
   assert.doesNotMatch(denied.reason, /strict/i, 'the reason names the one switch that blocks');
   // A clean call is never recorded, so it never gets a storm to apply.
   assert.equal(storm.observe(ALLOW, { sessionId: 's', toolName: 'Bash', toolInput: { command: 'ls' }, env, now: 1e6 + 10000 }), null);

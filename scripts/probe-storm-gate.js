@@ -159,7 +159,8 @@ function apply(output, storm, { env = process.env, gatesEngine, toolName, toolIn
     const parsed = JSON.parse(output);
     const hso = parsed.hookSpecificOutput || { hookEventName: 'PreToolUse' };
     const alreadyDenied = parsed.decision === 'block' || hso.permissionDecision === 'deny';
-    const blocks = blocksByOptIn(env);
+    // An owner override (`thumbgate unblock probe-storm --ttl ...`) lifts the opted-in block for its TTL.
+    const blocks = blocksByOptIn(env) && !(gatesEngine && typeof gatesEngine.overriddenByOwner === 'function' && gatesEngine.overriddenByOwner(GATE));
 
     if (blocks && !alreadyDenied) {
       const reason = `[GATE:${GATE}] ${stormMessage(storm)} (blocking because THUMBGATE_HARD_BLOCK_GATES names probe-storm; calls that trip no guard still run.)`;
