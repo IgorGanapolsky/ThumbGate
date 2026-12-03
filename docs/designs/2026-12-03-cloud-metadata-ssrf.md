@@ -254,12 +254,12 @@ reviewed and fewer than 10% were false, propose a default block in a separate, r
 verdict: GO
 doc_sha256: ad5fb210ec318974b02a71bb4066189f95b33efd415b5c46a5e5b9d40e14e842
 author_run: session_01XTbxEakkC7Lfmwj8CFahJ1
-stamped_at: 2026-12-03T16:12:21Z
+stamped_at: 2026-12-03T16:12:31Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/comprehension.md
 report_sha256 comprehension: e7ec4fd573d403a434d7aa4304ea368c98aab34cf6a26fcb7af3659479b798da
 review adversarial: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/adversarial.md
-report_sha256 adversarial: bb3252e1f93e31157e15ace73c26bf1fc177d2a214e4483fd325af4bc102b159
+report_sha256 adversarial: 6a0c3416b6c879319754411b14d276308d75556b87ab3749544ab5590c945c09
 review readiness: docs/designs/reviews/2026-12-03-cloud-metadata-ssrf/readiness.md
 report_sha256 readiness: 6f1daf1c93af32664141b417a84ab90ce3fd60135fbd5b807aaab3c2580bf082
 -->
