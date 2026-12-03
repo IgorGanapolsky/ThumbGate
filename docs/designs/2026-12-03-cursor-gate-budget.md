@@ -328,12 +328,12 @@ revert the release.
 verdict: GO
 doc_sha256: 5fed98c4fdfdc55b85f606801c8d1202890d8eef579fcff8f745b12923273f85
 author_run: session_01XTbxEambYJryMhrfrmtP8m
-stamped_at: 2026-12-03T17:13:54Z
+stamped_at: 2026-12-03T17:17:13Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-03-cursor-gate-budget/comprehension.md
-report_sha256 comprehension: 08e915c800e8392e1655c164a0fa9e9228edd141fc34a6131ae7499d6541302a
+report_sha256 comprehension: 99520c037d0c616ad5de06a0e3b379fff5066419a590d56187da352ac2939bae
 review adversarial: docs/designs/reviews/2026-12-03-cursor-gate-budget/adversarial.md
-report_sha256 adversarial: ba307696e29cd243a88ada6597d3aedb2564f38ce81cccc81822e99da031ef9f
+report_sha256 adversarial: 78f7124d77cb37ebe1b48fc6e93f9e0699e0951e09f0cbfbbcf5dd34328e9cdd
 review readiness: docs/designs/reviews/2026-12-03-cursor-gate-budget/readiness.md
-report_sha256 readiness: 56f726ac5c53d7a48548403ea561b7c9324c830036822f1f3568dd2f2fe10e58
+report_sha256 readiness: 6bfbf0a9089c0ae3eea2eb086ca52c01d52c8eafec77e8f1a16df425f8ac3db8
 -->
