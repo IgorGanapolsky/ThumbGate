@@ -134,15 +134,17 @@ const { createHumanGate } = require('../../scripts/checkout-human-gate');
 // Adds /js/site-funnel.js (direct-to-Stripe Pro links, data-cta-id and install-copy events) to public HTML pages.
 // Checkout and owner pages are skipped: the checkout page has its own one-button form, and owner pages send no
 // funnel events. Kept here rather than in scripts/ so the npm bundle does not grow; the script itself is not in
-// the npm package, so a local server simply answers 404 for it.
+// the npm package, so a local install skips the tag (a 404 JSON reply breaks the page's console).
 const SITE_FUNNEL_SCRIPT_SRC = '/js/site-funnel.js';
+let siteFunnelScriptAvailable;
+const hasSiteFunnelScript = () => (siteFunnelScriptAvailable ??= fs.existsSync(SITE_FUNNEL_SCRIPT_PATH));
 const SITE_FUNNEL_SKIPPED_PREFIXES = ['/admin', '/dashboard', '/checkout', '/success', '/cancel', '/v1', '/oauth', '/auth'];
 function isSiteFunnelSkippedPath(pathname = '/') {
   const p = String(pathname || '/');
   return SITE_FUNNEL_SKIPPED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}.`));
 }
-function injectSiteFunnelScript(html, { pathname = '/' } = {}) {
-  if (typeof html !== 'string' || !html || isSiteFunnelSkippedPath(pathname) || html.includes(SITE_FUNNEL_SCRIPT_SRC)) return html;
+function injectSiteFunnelScript(html, { pathname = '/', scriptAvailable = hasSiteFunnelScript() } = {}) {
+  if (!scriptAvailable || typeof html !== 'string' || !html || isSiteFunnelSkippedPath(pathname) || html.includes(SITE_FUNNEL_SCRIPT_SRC)) return html;
   if (!/<\/body>/i.test(html)) return html;
   return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${SITE_FUNNEL_SCRIPT_SRC}" defer></script>\n</body>`);
 }

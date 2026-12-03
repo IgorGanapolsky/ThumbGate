@@ -24,6 +24,11 @@ test('the funnel script is added once to public pages and never to checkout or o
   }
 });
 
+test('an npm install without the funnel script never links it (the 404 broke the local Lessons page)', () => {
+  const page = '<html><body><a href="/checkout/pro">Get Pro</a></body></html>';
+  assert.equal(injectSiteFunnelScript(page, { pathname: '/lessons', scriptAvailable: false }), page);
+});
+
 test('Get Pro posts to the direct Stripe route with a click token, and falls back to the link', () => {
   assert.match(SCRIPT, /\/v1\/checkout\/click-token/);
   assert.match(SCRIPT, /'\/go\/pro-annual' : '\/go\/pro-direct'/);
