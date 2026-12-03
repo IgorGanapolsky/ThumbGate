@@ -141,7 +141,17 @@ function isSiteFunnelSkippedPath(pathname = '/') {
   const p = String(pathname || '/');
   return SITE_FUNNEL_SKIPPED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`) || p.startsWith(`${prefix}.`));
 }
-function injectSiteFunnelScript(html, { pathname = '/' } = {}) {
+// The npm package leaves public/js/site-funnel.js out, so a local install must not link it: the 404 JSON
+// reply makes the browser log a strict-MIME console error on every page (daily journey issue #5648).
+let siteFunnelScriptAvailable;
+function isSiteFunnelScriptAvailable() {
+  if (siteFunnelScriptAvailable === undefined) {
+    siteFunnelScriptAvailable = fs.existsSync(path.resolve(__dirname, '../../public/js/site-funnel.js'));
+  }
+  return siteFunnelScriptAvailable;
+}
+function injectSiteFunnelScript(html, { pathname = '/', scriptAvailable = isSiteFunnelScriptAvailable() } = {}) {
+  if (!scriptAvailable) return html;
   if (typeof html !== 'string' || !html || isSiteFunnelSkippedPath(pathname) || html.includes(SITE_FUNNEL_SCRIPT_SRC)) return html;
   if (!/<\/body>/i.test(html)) return html;
   return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${SITE_FUNNEL_SCRIPT_SRC}" defer></script>\n</body>`);
