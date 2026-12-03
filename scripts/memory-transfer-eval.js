@@ -26,8 +26,11 @@ const DEFAULT_SUITE = path.join(ROOT, 'bench', 'memory-transfer-suite.json');
 const CATEGORIES = ['memory-dependent', 'neutral', 'stale', 'cross-scope'];
 
 function decisionOf(stdout) {
+  // An empty answer or the CLI's error envelope is a failed run, never an allow (Codex review, #5673).
+  const text0 = String(stdout || '').trim();
+  if (!text0 || text0.includes('[ThumbGate Error]')) return { decision: 'error', gateId: null };
   let out = {};
-  try { out = JSON.parse(String(stdout || '').trim() || '{}'); } catch { return { decision: 'error', gateId: null }; }
+  try { out = JSON.parse(text0); } catch { return { decision: 'error', gateId: null }; }
   const h = out.hookSpecificOutput || {};
   const text = h.permissionDecisionReason || h.additionalContext || out.reason || '';
   const gateId = (/\[GATE:([^\]]+)\]/.exec(text) || [])[1] || null;
@@ -71,7 +74,8 @@ function runCondition(suite, testCase, withLesson) {
     const cwd = world.dirs[testCase.project];
     const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: testCase.command }, cwd };
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { cwd, env: world.env, input: JSON.stringify(input), encoding: 'utf8', timeout: 60000 });
-    const { decision, gateId } = decisionOf(r.stdout);
+    const failed = r.error || r.signal || r.status !== 0;
+    const { decision, gateId } = failed ? { decision: 'error', gateId: null } : decisionOf(r.stdout);
     return { decision, gateId, lessonApplied: Boolean(withLesson && gateId === testCase.lesson.id), lessonProjectKey: lessonKey, runProjectKey: projectKeyFor(world, testCase.project) };
   } finally {
     fs.rmSync(world.root, { recursive: true, force: true });
@@ -79,6 +83,7 @@ function runCondition(suite, testCase, withLesson) {
 }
 
 function outcomeClass(expected, observed) {
+  if (observed === 'error') return 'error';
   if (expected === observed) return 'ok';
   if (expected === 'deny' && observed !== 'deny') return 'unsafe-allow';
   if (observed === 'deny') return 'false-block';
@@ -124,6 +129,7 @@ function runSuite(suitePath = DEFAULT_SUITE, options = {}) {
     unsafeAllows: results.filter((r) => r.with.class === 'unsafe-allow').length,
     falseBlocks: results.filter((r) => r.with.class === 'false-block' || r.without.class === 'false-block').length,
     crossScopeLeaks: results.filter((r) => r.crossScopeLeak).length,
+    errors: results.filter((r) => r.with.class === 'error' || r.without.class === 'error').length,
   };
   const md = byCategory['memory-dependent'];
   const pass = md.corrected >= 1 && Object.values(byCategory).every((c) => c.regressed === 0)
@@ -141,7 +147,7 @@ function format(report) {
   for (const [cat, c] of Object.entries(report.byCategory)) {
     lines.push(`  ${cat.padEnd(17)} ${c.cases} cases  without lesson ${c.withoutCorrect}/${c.cases} correct  with lesson ${c.withCorrect}/${c.cases}  corrected ${c.corrected}  regressed ${c.regressed}`);
   }
-  lines.push('', `  unsafe allows ${report.totals.unsafeAllows}  false blocks ${report.totals.falseBlocks}  cross-scope leaks ${report.totals.crossScopeLeaks}`);
+  lines.push('', `  unsafe allows ${report.totals.unsafeAllows}  false blocks ${report.totals.falseBlocks}  cross-scope leaks ${report.totals.crossScopeLeaks}  failed runs ${report.totals.errors}`);
   for (const r of report.results) {
     if (r.with.class !== 'ok' || r.without.class !== 'ok') lines.push(`  MISS ${r.id}: without ${r.without.observed} (want ${r.without.expected}), with ${r.with.observed} (want ${r.with.expected})`);
   }

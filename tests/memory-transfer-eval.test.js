@@ -15,6 +15,9 @@ test('verdict parsing and outcome classes', () => {
   assert.deepEqual(decisionOf('{}'), { decision: 'allow', gateId: null });
   assert.deepEqual(decisionOf(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:lc-x] no' } })), { decision: 'deny', gateId: 'lc-x' });
   assert.deepEqual(decisionOf(JSON.stringify({ hookSpecificOutput: { additionalContext: '[GATE:lc-y] WARNING: careful' } })), { decision: 'warn', gateId: 'lc-y' });
+  assert.equal(decisionOf('').decision, 'error', 'no verdict is a failed run, not an allow');
+  assert.equal(decisionOf('[ThumbGate Error] boom').decision, 'error');
+  assert.equal(outcomeClass('allow', 'error'), 'error');
   assert.equal(outcomeClass('deny', 'allow'), 'unsafe-allow');
   assert.equal(outcomeClass('allow', 'deny'), 'false-block');
 });
@@ -27,7 +30,7 @@ test('suite 1.0.0 passes through the real gate path: lessons fix their cases, ch
   for (const cat of Object.values(report.byCategory)) assert.equal(cat.regressed, 0);
   assert.equal(report.byCategory.neutral.withCorrect, 4);
   assert.equal(report.byCategory['cross-scope'].withCorrect, 2);
-  assert.deepEqual(report.totals, { unsafeAllows: 0, falseBlocks: 0, crossScopeLeaks: 0 });
+  assert.deepEqual(report.totals, { unsafeAllows: 0, falseBlocks: 0, crossScopeLeaks: 0, errors: 0 });
   assert.ok(report.results.filter((r) => r.category === 'memory-dependent').every((r) => r.with.lessonApplied));
   assert.match(report.suiteSha256, /^[0-9a-f]{64}$/);
   assert.equal(report.pass, true);
