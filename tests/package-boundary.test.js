@@ -1041,8 +1041,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.08 -> 12.10 MB (2026-12-03): Cursor shell gate time budget and blocking floor (~11 KB, measured 12,089,237).
   // 12.10 -> 12.12 MB (2026-12-03): 1.77.1 release with the floor's review fixes and CHANGELOG (measured 12,102,358).
   // 12.12 -> 12.14 MB (2026-12-03): scripts/cloud-metadata-check.js (measured 12,133,691 bytes, 798 files).
-  manifest.unpackedSize <= 12_140_000,
-  `npm package should stay <= 12.14 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.14 -> 12.16 MB (2026-12-03): scripts/probe-storm-gate.js (measured 12,144,850 bytes, 799 files).
+  manifest.unpackedSize <= 12_160_000,
+  `npm package should stay <= 12.16 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
