@@ -100,6 +100,29 @@ test('secrets are redacted when the logs are loaded', () => {
   assert.doesNotMatch(r.rows[0].json, /sk-ant-api03-A{20}/);
 });
 
+test('quoted credentials and credential-named fields are redacted in the json column too (Codex review)', () => {
+  const log = rawLog.openLog({ rows: { feedback: [{ id: 'fb9', timestamp: '2026-12-03T10:00:00Z', signal: 'negative', context: 'set password="abcdefghijklmnop1234" in the env', metadata: { apiToken: 'plainvalue123456' } }], lessons: [], decisions: [] } });
+  try {
+    const r = rawLog.query(log, "SELECT context, json FROM feedback");
+    assert.doesNotMatch(r.rows[0].context, /abcdefghijklmnop1234/);
+    assert.doesNotMatch(r.rows[0].json, /abcdefghijklmnop1234/);
+    assert.doesNotMatch(r.rows[0].json, /plainvalue123456/);
+    assert.doesNotMatch(JSON.stringify(rawLog.read(log, 'feedback', 1).records), /abcdefghijklmnop1234|plainvalue123456/);
+  } finally { log.db.close(); }
+});
+
+test('search finds text outside the projected columns, such as nested context and non-command tool input (Codex review)', () => {
+  const log = rawLog.openLog({ rows: {
+    feedback: [{ id: 'fb1', timestamp: '2026-12-03T10:00:00Z', signal: 'negative', context: 'x', richContext: { domain: 'uniquedomainxyz' } }],
+    lessons: [],
+    decisions: [{ id: 'a1', timestamp: '2026-12-03T10:00:00Z', toolName: 'Edit', toolInput: { old_string: 'zebraquokka' }, decision: 'warn' }],
+  } });
+  try {
+    assert.deepEqual(rawLog.search(log, 'uniquedomainxyz').hits.map((h) => h.table), ['feedback']);
+    assert.deepEqual(rawLog.search(log, 'zebraquokka').hits.map((h) => h.table), ['decisions']);
+  } finally { log.db.close(); }
+});
+
 test('`thumbgate log` reads this project\'s real logs end to end', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-rawlog-'));
   const project = path.join(dir, 'proj');

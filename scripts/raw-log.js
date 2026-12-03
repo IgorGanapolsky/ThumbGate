@@ -94,13 +94,25 @@ function scalar(value) {
   return String(value);
 }
 
+// Redact the structured record before anything is projected or serialized: string leaves go through the secret
+// patterns and credential-named keys are masked, so neither `json`/json_extract() nor `log read` can show what the
+// columns hide (a quoted password="..." is only caught before JSON escapes its quotes).
 function redactor() {
   try {
-    const { redactSecrets } = require('./secret-redaction');
-    return (text) => (text == null ? text : redactSecrets(String(text)));
+    const { redactSecrets, redactSecretKeysDeep } = require('./secret-redaction');
+    return { text: (t) => (t == null ? t : redactSecrets(String(t))), record: (r) => redactSecretKeysDeep(r) };
   } catch {
-    return (text) => text;
+    return { text: (t) => t, record: (r) => r };
   }
+}
+
+/** Every string leaf of a record, so full-text search finds text outside the projected columns too. */
+function stringLeaves(value, out = [], depth = 0) {
+  if (depth > 8 || out.length > 200) return out;
+  if (typeof value === 'string') { if (value.trim()) out.push(value); }
+  else if (Array.isArray(value)) for (const v of value) stringLeaves(v, out, depth + 1);
+  else if (value && typeof value === 'object') for (const v of Object.values(value)) stringLeaves(v, out, depth + 1);
+  return out;
 }
 
 function readRows(table, { cwd, env, allProjects }) {
@@ -129,15 +141,17 @@ function openLog({ cwd = process.cwd(), env = process.env, allProjects = false, 
     const insert = db.prepare(`INSERT INTO ${name} (seq, ${cols.join(', ')}, json) VALUES (${['?', ...cols.map(() => '?'), '?'].join(', ')})`);
     const records = (rows ? rows[name] : readRows(name, { cwd, env, allProjects })) || [];
     db.transaction(() => {
-      records.forEach((record, i) => {
-        if (!record || typeof record !== 'object') return;
+      records.forEach((raw, i) => {
+        if (!raw || typeof raw !== 'object') return;
+        const record = redact.record(raw);
         const values = cols.map((c) => {
           const v = scalar(spec.columns[c](record));
-          return typeof v === 'string' ? redact(v) : v;
+          return typeof v === 'string' ? redact.text(v) : v;
         });
         const seq = i + 1;
-        insert.run(seq, ...values, redact(JSON.stringify(record)));
-        addSearch.run(name, seq, values.filter((v) => typeof v === 'string').join('\n'));
+        insert.run(seq, ...values, redact.text(JSON.stringify(record)));
+        const body = [...new Set([...values.filter((v) => typeof v === 'string'), ...stringLeaves(record)])].join('\n');
+        addSearch.run(name, seq, body);
       });
     })();
     counts[name] = db.prepare(`SELECT count(*) AS n FROM ${name}`).get().n;
