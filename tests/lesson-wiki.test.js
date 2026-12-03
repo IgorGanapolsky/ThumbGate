@@ -293,3 +293,10 @@ test('retiring the newer thumb clears the contest; different commands never cont
   ]), { gates: [] }).wiki;
   assert.ok(apart.entries.every((e) => e.status === 'proven'));
 });
+
+test('the skill description starts with an imperative "Use when" trigger naming the commands (FrontierMemory 1.0)', () => {
+  const w = wiki.mergeWiki({ entries: [] }, wiki.rawFromLessons([down('m1', '2026-12-01T10:00:00Z', RESET, 'npm run db:reset')]), { gates: [] }).wiki;
+  const desc = /\ndescription: "([^\n]+)"\n/.exec(wiki.renderSkill(w))[1];
+  assert.match(desc, /^Use when a task runs or edits any of: npm run db:reset/);
+  assert.match(wiki.renderSkill({ entries: [] }), /\ndescription: "Use when you are about to run a shell command/);
+});

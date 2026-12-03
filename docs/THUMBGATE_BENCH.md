@@ -144,3 +144,7 @@ ThumbGate Bench gives teams a concrete evaluation story:
 - It can be extended with customer-specific workflow scenarios during a Setup Sprint.
 
 For enterprise buyers, this is the bridge from a clever local tool to an auditable rollout artifact.
+
+## Memory-transfer eval (offline, paired)
+
+`npm run eval:memory-transfer` runs `bench/memory-transfer-suite.json` (12 synthetic, held-out cases: memory-dependent, neutral, stale, cross-scope) through the real `thumbgate gate-check` path, once without a lesson and once with one reviewed, scoped lesson check, each in a fresh isolated store. It reports per-category counts, unsafe allows, false blocks and cross-scope leaks, with the suite hash and git revision. Measurement only. Field measures stay separate: lesson worth (`THUMBGATE_LESSON_HOLDOUT`) and the lesson-to-check backtest.

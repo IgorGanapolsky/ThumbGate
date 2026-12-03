@@ -315,6 +315,18 @@ test('LLM discovery file is available at root and well-known paths with canonica
   }
 });
 
+test('agent setup prompt is served as markdown and listed in the sitemap', async () => {
+  const res = await fetch(`${origin}/setup-prompt.md`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /text\/markdown/);
+  const body = await res.text();
+  assert.match(body, /^# You are setting up ThumbGate/m);
+  assert.match(body, /npx thumbgate init/);
+  assert.match(body, /npx thumbgate doctor/);
+  const xml = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(xml, /\/setup-prompt\.md<\/loc>/);
+});
+
 test('Agentic.ai domain verification file is publicly accessible without auth', async () => {
   const res = await fetch(`${origin}/.well-known/agentic-verify.txt`);
   assert.equal(res.status, 200);
