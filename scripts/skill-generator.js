@@ -202,11 +202,11 @@ function buildDoRules(posEntries, clusterTags) {
     const text = entry.whatWorked || entry.context || '';
     if (!text || text.length < 10) continue;
 
-    const normalized = text.slice(0, 120).toLowerCase().trim();
+    const normalized = generalizeIncidentalDetails(text).slice(0, 120).toLowerCase().trim();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
 
-    rules.push(text.slice(0, 200));
+    rules.push(generalizeIncidentalDetails(text).slice(0, 200));
   }
   return rules;
 }
@@ -224,13 +224,50 @@ function buildInsteadRules(negEntries) {
     const text = entry.whatWentWrong || entry.whatToChange || entry.context || '';
     if (!text || text.length < 10) continue;
 
-    const normalized = text.slice(0, 120).toLowerCase().trim();
+    const normalized = generalizeIncidentalDetails(text).slice(0, 120).toLowerCase().trim();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
 
-    rules.push(text.slice(0, 200));
+    rules.push(generalizeIncidentalDetails(text).slice(0, 200));
   }
   return rules;
+}
+
+/**
+ * Replace incidental details (hashes, UUIDs, timestamps, file sizes, line
+ * numbers, PIDs, ports) with placeholders. FrontierMemory 1.0 (Letta
+ * Research, Oct 2026) found that memories keyed to incidental details such
+ * as a file's size never triggered on new tasks, while general rules did.
+ * @param {string} text
+ * @returns {string}
+ */
+function generalizeIncidentalDetails(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>')
+    .replace(/\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?\b/g, '<date>')
+    .replace(/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/gi, '<hash>')
+    .replace(/\b\d+(?:\.\d+)?\s?(?:bytes|[KMGT]i?B|B)\b/g, '<size>')
+    .replace(/\b(line|pid|port)\s*#?\s*\d+\b/gi, '$1 <n>')
+    .replace(/(\.[a-z]{1,5}):\d+(?::\d+)?\b/gi, '$1:<line>');
+}
+
+/**
+ * Build a skill description in imperative "Use when ..." form. FrontierMemory
+ * 1.0 found task agents loaded skills whose description said when to use
+ * them, and skipped generic ones like "Prevention rules for X domain".
+ * @param {string[]} tags
+ * @param {number} count
+ * @returns {string}
+ */
+function buildSkillDescription(tags, count) {
+  const list = (tags || []).filter(Boolean);
+  const subject = list.length === 0
+    ? 'any task'
+    : list.length === 1
+      ? `a task involving ${list[0]}`
+      : `a task involving ${list.slice(0, -1).join(', ')} or ${list[list.length - 1]}`;
+  return `Use when starting ${subject}, before acting: applies ${count} past correction${count === 1 ? '' : 's'} so the same mistake is not repeated.`;
 }
 
 /**
@@ -244,7 +281,7 @@ function generateSkillFromCluster(cluster) {
   const doRules = cluster.doRules || (cluster.positiveEntries ? buildDoRules(cluster.positiveEntries, tags) : []);
   const insteadRules = cluster.insteadRules || buildInsteadRules(entries);
   const name = tags.slice(0, 3).join('-') || 'unnamed';
-  const description = `Prevention rules for ${tags.join(', ')} domain — auto-generated from ${entries.length} negative feedback signals.`;
+  const description = buildSkillDescription(tags, entries.length);
   const triggers = tags.map(t => `- Task involves \`${t}\``).join('\n');
 
   const lines = [];
@@ -439,4 +476,6 @@ module.exports = {
   extractTags,
   parseFeedbackFile,
   classifySignal,
+  buildSkillDescription,
+  generalizeIncidentalDetails,
 };
