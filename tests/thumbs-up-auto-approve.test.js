@@ -240,3 +240,16 @@ test('auto mode: a 👍 on an interpreter or package runner is left to the class
     assert.equal(auto.isArbitraryCodeRunner(cmd), false, cmd);
   }
 });
+
+test('a 👍 on python -c "print(1)" never covers another python -c: argv shape alone is not an approval', () => {
+  const opts = setup([up('Bash', 'python -c "print(1)"')], { enabled: true });
+  // Inline interpreter code is never learned, so the 👍'd call itself keeps its verdict.
+  assert.equal(auto.keyForCall('Bash', { command: 'python -c "print(1)"' }), null);
+  assert.equal(auto.learnedPatterns(opts).size, 0);
+  assert.equal(auto.applyAutoApprove(allowed, bash('python -c "print(1)"'), opts), allowed);
+  // Same argv shape (python, -c, one quoted payload) deleting a temp dir: still not approved.
+  const wipe = 'python -c "__import__(\'shutil\').rmtree(\'/tmp/tg-scratch\')"';
+  assert.equal(auto.keyForCall('Bash', { command: wipe }), null);
+  assert.equal(auto.applyAutoApprove(allowed, bash(wipe), opts), allowed);
+  assert.equal(auto.applyAutoApprove(allowed, { ...bash(wipe), permission_mode: 'auto' }, opts), allowed);
+});
