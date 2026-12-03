@@ -6200,11 +6200,9 @@ function evaluateCloudMetadataGate(view) {
     if (!result) return null;
     if (blocks) return denyRepeatedMistake(view, result);
     // Warn-only by default: count it as a warning, not a block, so the stats stay honest.
-    try {
-      recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput });
-      // One audit line per warning, so the rollout review has every fire to read (design doc, Rollout).
-      recordAuditEvent({ toolName: view.toolName, toolInput: view.toolInput, decision: 'warn', gateId: result.gate, message: result.message, severity: result.severity, source: 'gates-engine' });
-    } catch { /* counting never blocks */ }
+    try { recordStat(result.gate, 'warn', null, { toolName: view.toolName, toolInput: view.toolInput }); } catch { /* counting never blocks */ }
+    // One audit line per warning, so the rollout review has every fire to read (design doc, Rollout).
+    try { recordAuditEvent({ toolName: view.toolName, toolInput: view.toolInput, decision: 'warn', gateId: result.gate, message: result.message, severity: result.severity, source: 'gates-engine' }); } catch { /* never blocks */ }
     return result;
   } catch {
     return null; // a broken check never blocks the agent
@@ -6213,7 +6211,9 @@ function evaluateCloudMetadataGate(view) {
 
 function evaluateRepeatedMistakeGates(input = {}) {
   const view = repeatedMistakeView(input);
-  return evaluateSwarmClaimLostWriteGate(view)
+  // An opted-in metadata block runs first, so an earlier gate's demoted warning cannot hide it.
+  return (gateBlocks('cloud-metadata-ssrf') && evaluateCloudMetadataGate(view))
+    || evaluateSwarmClaimLostWriteGate(view)
     || evaluateTeamsSingleReplyGate(view)
     || evaluateAzReposPrPublishGate(view)
     || evaluateMablFailureHonestyGate(view)

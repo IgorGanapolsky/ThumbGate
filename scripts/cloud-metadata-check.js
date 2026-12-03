@@ -139,7 +139,7 @@ function classifyHost(rawHost) {
     }
     const v6 = normalizeIpv6(bare);
     if (METADATA_IPV6.has(v6)) return { kind: 'metadata', label: METADATA_IPV6.get(v6), host, address: v6 };
-    if (/^fe[89ab][0-9a-f]?:/.test(v6)) return { kind: 'link-local', label: 'an IPv6 link-local address (fe80::/10)', host, address: v6 };
+    if (/^fe[89ab][0-9a-f]:/.test(v6)) return { kind: 'link-local', label: 'an IPv6 link-local address (fe80::/10)', host, address: v6 };
     return null;
   }
   const v4 = decodeIpv4(host);
@@ -442,7 +442,15 @@ function commandReachesNetwork(command) {
 
 // A value has a scheme only with `//` after it or a known scheme name, so `host:80` is read as a host.
 const HAS_SCHEME_RE = /^(?:[a-z][a-z0-9+.-]*:\/\/|(?:https?|ftp|wss?|file|gopher|dict):)/i;
-const headAndTail = (t) => (t.length > MAX_SCAN_CHARS ? `${t.slice(0, MAX_SCAN_CHARS)}\n${t.slice(-MAX_SCAN_CHARS)}` : t);
+// Past the cap: the head, the tail, and a window around each of the first and last 50 client words in the middle.
+const CLIENT_WORD_RE = /:\/\/|\b(?:curl|wget|nc|ncat|socat|telnet|https?|fetch|requests|urllib|Invoke-WebRequest|iwr|irm)\b/gi;
+function headAndTail(t) {
+  if (t.length <= MAX_SCAN_CHARS) return t;
+  const mid = t.slice(MAX_SCAN_CHARS, -MAX_SCAN_CHARS);
+  const at = [...mid.matchAll(CLIENT_WORD_RE)].map((m) => m.index);
+  const windows = [...new Set([...at.slice(0, 50), ...at.slice(-50)])].map((i) => mid.slice(Math.max(0, i - 400), i + 400));
+  return [t.slice(0, MAX_SCAN_CHARS), ...windows, t.slice(-MAX_SCAN_CHARS)].join('\n');
+}
 
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
@@ -499,7 +507,7 @@ function isPublicName(host) {
  * hide a path sent to a variable host.
  */
 function hiddenHostMetadataShape(text, hosts) {
-  let stripped = text;
+  let stripped = text.replace(/\bfile:\/\/\S*/gi, ' '); // a local file:// URL is a file read, not a request
   const publicUrls = [...new Set(hosts.filter((h) => h.inUrl && isPublicName(h.host)).map((h) => h.url))];
   // Past 50 distinct public URLs, nothing is stripped (keeps this linear; fails toward warning).
   if (publicUrls.length <= 50) for (const url of publicUrls) stripped = stripped.split(url).join(' ');

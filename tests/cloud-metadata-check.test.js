@@ -15,6 +15,7 @@ process.env.THUMBGATE_NO_TELEMETRY = '1';
 delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
 delete process.env.THUMBGATE_HARD_BLOCK_GATES;
 delete process.env.THUMBGATE_METADATA_CHECK;
+delete process.env.THUMBGATE_GOVERNANCE_MODE;
 
 const { evaluateCloudMetadata, decodeIpv4, decodeMappedIpv6, classifyHost } = require('../scripts/cloud-metadata-check');
 const engine = require('../scripts/gates-engine');
@@ -62,10 +63,13 @@ test('DNS rebinding names and disguised non-metadata addresses fire', () => {
   assert.equal(bash('curl http://7f000001.a9fea9fe.rbndr.us/').kind, 'dns-rebinding');
   assert.equal(bash('curl http://2130706433:8080/admin').kind, 'encoded-ip');
   assert.equal(classifyHost('fe80::1').kind, 'link-local');
+  assert.equal(classifyHost('fe8::1'), null);
+  assert.equal(bash('curl file:///tmp/f/latest/meta-data/x.json'), null);
+  assert.ok(bash(`echo ${'x'.repeat(20001)}; curl http://169.254.43518/; echo ${'x'.repeat(20001)}`), 'padding on both sides');
 });
 test('URL-parser spellings are decoded too (percent-encoding, uncompressed IPv6)', () => {
   assert.equal(fetchUrl('http://%31%36%39.254.169.254/latest/meta-data/').kind, 'metadata');
-  assert.equal(fetchUrl('http://[fd00:ec2:0:0:0:0:0:254]/latest/meta-data/').kind, 'metadata');
+  assert.ok(fetchUrl('http://[fd00:ec2:0:0:0:0:0:254]/').findings.some((f) => f.address === 'fd00:ec2::254'));
   assert.ok(fetchUrl('metadata.google.internal:80'), 'host:port without a scheme is a host');
   assert.equal(bash('curl "http://%31%36%39.254.169.254/latest/meta-data/"').kind, 'metadata');
 });
@@ -89,8 +93,8 @@ test('ordinary developer calls stay quiet', () => {
     'curl https://docs.example.com/latest/meta-data/', 'git log 1.2.3', 'npm test', 'echo http://169.254.169.254/',
   ]) assert.equal(bash(command), null, command);
   // Writing code is not reaching the network, and a PR comment mentioning the address is not a fetch.
-  assert.equal(evaluateCloudMetadata({ tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'fetch("http://169.254.169.254/")' } }, {}), null);
-  assert.equal(evaluateCloudMetadata({ tool_name: 'mcp__github__create_pull_request', tool_input: { body: 'blocks http://169.254.169.254/' } }, {}), null);
+  assert.equal(evaluateCloudMetadata({ tool_name: 'Write', tool_input: { file_path: 'a.js', content: 'fetch("http://169.254.169.254/")' } }, {}, NO_DEFER), null);
+  assert.equal(evaluateCloudMetadata({ tool_name: 'mcp__github__create_pull_request', tool_input: { body: 'blocks http://169.254.169.254/' } }, {}, NO_DEFER), null);
 });
 test('review round 1: routing flags, proxies, decoys, shell quoting, WHATWG forms, sockets, write-then-run', () => {
   for (const command of [
@@ -186,7 +190,9 @@ test('review round 3: wrappers, keywords, quoted CLI names, more language client
   }
 });
 test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
-  assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
+  const call = { tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } };
+  assert.ok(evaluateCloudMetadata(call, {}, NO_DEFER));
+  assert.equal(evaluateCloudMetadata(call, { THUMBGATE_METADATA_CHECK: '0' }, NO_DEFER), null);
 });
 test('a spelling the declarative sandbox-cloud-identity-read gate already names is left to that gate', () => {
   const literal = { tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } };
