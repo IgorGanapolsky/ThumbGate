@@ -913,6 +913,13 @@ test('Deploy to Railway workflow stamps runtime deployment env metadata before h
   assert.match(workflow, /LIVE_SHA=\$\(node -e "const fs = require\('fs'\); const data = JSON\.parse/);
 });
 
+test('Publish to NPM tag step survives a plugin workflow creating the same tag first (1.75.1)', () => {
+  const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'publish-npm.yml'), 'utf8');
+  assert.match(workflow, /if ! git push origin "v\$\{VERSION\}"; then/);
+  assert.match(workflow, /if \[ "\$remote_sha" = "\$\{GITHUB_SHA\}" \]; then/);
+  assert.match(workflow, /exists at \$\{remote_sha:-unknown\}, not \$\{GITHUB_SHA\}\." && exit 1/);
+});
+
 test('Publish to NPM workflow uses the tested publish-decision guardrail', () => {
   const workflow = fs.readFileSync(path.join(PROJECT_ROOT, '.github', 'workflows', 'publish-npm.yml'), 'utf8');
 
