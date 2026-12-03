@@ -292,7 +292,9 @@ describe('Stripe checkout conversion & Payment Link / Annual routing fixes', () 
     assert.match(annualIntent.body, /\$149<small>\/yr<\/small>/);
     assert.match(annualIntent.body, /Pay \$149\/yr with Stripe/);
     assert.match(annualIntent.body, /<form action="\/go\/pro-annual" method="POST"/);
-    assert.match(annualIntent.body, /<details class="objection-box"/);
+    // #5606 made /checkout/pro one Pay button: the "not buying today?" survey is gone on purpose.
+    assert.doesNotMatch(annualIntent.body, /<details class="objection-box"/);
+    assert.match(annualIntent.body, /we refund your first payment within 7 days/);
 
     const pricingHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'pricing.html'), 'utf8');
     assert.doesNotMatch(pricingHtml, /href="\/go\/pro-direct/);
