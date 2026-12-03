@@ -587,9 +587,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 798 -> 799 (2026-12-03): public/setup-prompt.md, paste-in agent setup prompt (marketing).
     // 796 -> 798 (2026-12-03): adapters/mastra/index.js + README.md, ThumbGate processor for Mastra agents (adapter).
     // 795 -> 796 (2026-12-03): scripts/raw-log.js (`thumbgate log`: describe/search/read/read-only SQL over the raw logs).
-    // 799 -> 800 (2026-12-03): scripts/cloud-metadata-check.js (warn-only cloud metadata / disguised-address check required by gates-engine).
-    manifest.fileCount <= 800,
-    `npm package should stay <= 800 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 799,
+    `npm package should stay <= 799 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1040,9 +1039,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.06 -> 12.08 MB (2026-12-03): scripts/raw-log.js, `thumbgate log` (~11 KB) plus the wiki contested-entry pass.
   //   Measured with npm pack --dry-run --json: 12,071,412 bytes, 796 files.
   // 12.08 -> 12.10 MB (2026-12-03): Cursor shell gate time budget and blocking floor (~11 KB, measured 12,089,237).
-  // 12.10 -> 12.12 MB (2026-12-03): scripts/cloud-metadata-check.js plus its gates-engine hook. Measured with npm pack --dry-run --json: 12,114,717 bytes, 798 files.
-  manifest.unpackedSize <= 12_120_000,
-  `npm package should stay <= 12.12 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.10 -> 12.12 MB (2026-12-03): 1.77.1 release with the floor's review fixes and CHANGELOG (measured 12,102,358).
+  // 12.12 -> 12.14 MB (2026-12-03): scripts/cloud-metadata-check.js (measured 12,133,691 bytes, 798 files).
+  manifest.unpackedSize <= 12_140_000,
+  `npm package should stay <= 12.14 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
