@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThumbGate vs Fencio — Two Firewalls for AI Coding Agents, Compared Honestly</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="ThumbGate vs Fencio. Both check an AI coding agent's tool calls before they run in Claude Code, Codex and Cursor. Fencio adds a model proxy and plain-English rules behind an account sign-in. ThumbGate is an MIT-licensed local hook that turns your thumbs-down into a check.">
+<meta name="keywords" content="Fencio, Fencio CLI, ThumbGate, AI agent firewall, coding agent guardrails, Claude Code hooks, PreToolUse, Codex hooks, Cursor hooks">
+<meta property="og:title" content="ThumbGate vs Fencio — Two Firewalls for AI Coding Agents">
+<meta property="og:description" content="Same idea, different shape: hooks plus a model proxy with plain-English rules, vs a local open-source hook that learns from thumbs-downs. Fencio claims quoted from its own pages.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/compare/fencio">
+<link rel="canonical" href="https://thumbgate.ai/compare/fencio">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "ThumbGate vs Fencio — Two Firewalls for AI Coding Agents, Compared Honestly",
+  "description": "Side-by-side comparison of ThumbGate and Fencio, two tools that check AI coding agent tool calls before they run. Fencio claims are quoted from fencio.dev, fencio.dev/cli and its Product Hunt page as read on 2026-12-03.",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" },
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "datePublished": "2026-12-03",
+  "dateModified": "2026-12-03",
+  "mainEntityOfPage": "https://thumbgate.ai/compare/fencio"
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is the difference between Fencio and ThumbGate?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Both check an AI coding agent's tool calls before they run. Fencio describes itself as a firewall for coding agents: hooks on every prompt and tool call plus a model proxy, with rules you write in plain English or ask your agent to write, and each call Allowed or Blocked. Its free Community Edition needs an email sign-in. ThumbGate is a local PreToolUse hook installed with npx thumbgate init; a thumbs-down on a command becomes a check the next time the agent tries it. Its CLI and hook layer are MIT licensed and need no account."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is Fencio free?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Fencio's CLI page lists a Community Edition at $0 with an email-code sign-in and no credit card, and an Enterprise edition on a custom annual contract with SSO and a central console. ThumbGate's CLI is free and MIT licensed; Pro is a paid add-on."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I use Fencio and ThumbGate together?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Probably, since Claude Code runs every configured PreToolUse hook. We have not tested the two side by side, so try it on one machine first."
+      }
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+  .matrix { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.95rem; }
+  .matrix th, .matrix td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .matrix th { background: var(--bg-card); font-weight: 600; }
+  .matrix td:nth-child(2) { color: var(--muted); }
+  .matrix td:nth-child(3) { color: var(--text); }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/pricing">Pricing</a>
+  <a href="/case-studies">Case Studies</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/compare">Compare</a> / ThumbGate vs Fencio</div>
+  <h1>ThumbGate vs Fencio</h1>
+  <p style="color:var(--muted);">4 min read · Fencio claims quoted from <a href="https://fencio.dev/" rel="noopener">fencio.dev</a>, <a href="https://fencio.dev/cli" rel="noopener">fencio.dev/cli</a> and its <a href="https://www.producthunt.com/posts/fencio" rel="noopener">Product Hunt page</a>, read December 3, 2026. Fencio ships fast; check its site for anything newer.</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Fencio is the closest tool to ThumbGate we know of. Both sit in the agent's hooks and stop a risky tool call before it runs, in Claude Code, Codex and Cursor. Fencio adds a model proxy, rules written in plain English, and an enterprise console, behind an account sign-in. ThumbGate is an open-source local hook with no account: a thumbs-down on a command becomes the check. If you want plain-English policies and a path to a central console, look at Fencio. If you want an MIT-licensed hook that learns from your own corrections, start with ThumbGate.</div>
+
+  <h2>What Fencio says it does</h2>
+  <p>In its own words, "Fencio stops your coding agent before it does something risky." The CLI page describes "Hooks on every prompt and tool call, plus a model proxy," and says it "steps in only when a rule breaks." Each call is "Allowed or Blocked, and logged with the rule that decided."</p>
+  <p>Rules are written by people or by the agent. A maker comment on Product Hunt says "you can create custom rules using plain english or ask your agent to create them," and mentions a <code>personalise</code> command that drafts rules from past sessions. The CLI page lists "Local policy, reporting and audit logs, on your own machine." Its enterprise platform adds masking, SSO, a central console and hosting on-prem, in your own cloud or on Fencio's.</p>
+
+  <h2>Side-by-side</h2>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead>
+      <tr><th style="width:26%;">Dimension</th><th style="width:37%;">Fencio</th><th style="width:37%;">ThumbGate</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Checks before the call runs</td><td>Yes, hooks on every prompt and tool call; each call Allowed or Blocked</td><td>Yes, at the PreToolUse hook. Force-push, <code>rm -rf ~</code>, <code>DROP TABLE</code> and secret leaks are denied; other built-in checks warn by default and deny in strict mode</td></tr>
+      <tr><td>Model proxy</td><td>Yes</td><td>No. ThumbGate checks tool calls, not model traffic</td></tr>
+      <tr><td>Agents named</td><td>Claude Code, Codex, Cursor, GitHub Copilot</td><td>Claude Code and Cursor tested end to end; Codex and Gemini CLI wired through the same hook command; Cline, OpenCode, Amp and other MCP clients advisory</td></tr>
+      <tr><td>Where rules come from</td><td>Plain-English rules written by you or your agent; <code>personalise</code> drafts rules from past sessions</td><td>Your thumbs-down on a command becomes a check, plus built-in gates and rules you write</td></tr>
+      <tr><td>Where it runs</td><td>CLI with local policy and audit logs; enterprise on-prem, your cloud or Fencio's cloud</td><td>Local hook and CLI; hosted dashboard is optional</td></tr>
+      <tr><td>Account needed</td><td>Yes, sign-in with an email code</td><td>No</td></tr>
+      <tr><td>Open source</td><td>Not stated on the pages we read</td><td>CLI and hook layer are MIT licensed</td></tr>
+      <tr><td>Price</td><td>Community Edition $0; Enterprise on a custom annual contract</td><td>Free CLI; Pro is paid (<a href="/pricing">pricing</a>)</td></tr>
+      <tr><td>Install</td><td>Shell install script run with sudo; the CLI page lists macOS (Apple Silicon) and Windows (x64)</td><td><code>npx thumbgate init</code>, anywhere Node.js runs</td></tr>
+      <tr><td>Company</td><td>Fencio Private Limited, Bengaluru</td><td>Independent, built by Igor Ganapolsky</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Where Fencio fits better</h2>
+  <ul>
+    <li>You want to write policies in plain English, or have your agent draft them, instead of having them come from corrections.</li>
+    <li>You want prompts and model traffic checked through a proxy, not only tool calls.</li>
+    <li>You expect to need an enterprise console, SSO or masking later, from the same vendor.</li>
+    <li>You use GitHub Copilot as your coding agent.</li>
+  </ul>
+
+  <h2>Where ThumbGate fits better</h2>
+  <ul>
+    <li>Your agent keeps repeating a mistake specific to your codebase, and you want a thumbs-down to become the check without writing a rule.</li>
+    <li>You want an open-source hook you can read, with no account and no sign-in.</li>
+    <li>You work on Linux, or with Gemini CLI, Cline, OpenCode or Amp.</li>
+  </ul>
+
+  <h2>Can you run both?</h2>
+  <p>Claude Code runs every configured PreToolUse hook, so the two should not conflict. We have not tested them side by side, so try it on one machine first.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try ThumbGate in one command</h2>
+    <p>Free, local, MIT-licensed hook layer. Give a command a thumbs-down and ThumbGate checks it the next time your agent tries it.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+
+  <div class="related">
+    <h3>Related comparisons</h3>
+    <a href="/compare/stacktrace">ThumbGate vs Stacktrace →</a>
+    <a href="/compare/claude-code-hooks">ThumbGate vs claude-code-hooks →</a>
+    <a href="/compare">All comparisons →</a>
+  </div>
+</div>
+
+  <div class="sticky-cta">
+    <span style="color:var(--muted)">Try it now:</span>
+    <code>npx thumbgate init</code>
+    <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+  </div>
+</body>
+</html>
