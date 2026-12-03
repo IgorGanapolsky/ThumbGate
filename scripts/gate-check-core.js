@@ -71,6 +71,11 @@ async function evaluateGateCheck(input = {}, options = {}) {
   // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
   const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
   const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons }), warnings);
+  // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
+  // budget hides repeats; its warning is added after the budgets below.
+  // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
+  let storm = null;
+  try { storm = require('./probe-storm-gate').observe(output, { sessionId: input.session_id || input.sessionId, toolName, toolInput, env }); } catch { storm = null; }
   // Opt-in (`thumbgate auto-approve on`): a call you gave a thumbs-up skips the permission prompt.
   // Only ever upgrades a call every check above already let through.
   const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
@@ -78,7 +83,9 @@ async function evaluateGateCheck(input = {}, options = {}) {
   const sessionId = input.session_id || input.sessionId;
   const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
-  return require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
+  const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
+  if (!storm) return budgeted;
+  try { return require('./probe-storm-gate').apply(budgeted, storm, { env, gatesEngine, toolName, toolInput }); } catch { return budgeted; }
 }
 
 module.exports = { evaluateGateCheck };
