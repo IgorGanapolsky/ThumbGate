@@ -1156,7 +1156,7 @@
     "test:checkout-human-gate": "node --test --test-force-exit tests/checkout-human-gate.test.js",
     "test:checkout-interstitial-shown-beacon": "node --test --test-force-exit tests/checkout-interstitial-shown-beacon.test.js",
     "test:connect-panel": "node --test --test-force-exit tests/connect-panel.test.js",
-    "test:first-block-upsell": "node --test --test-force-exit tests/first-block-upsell.test.js",
+    "test:first-block-upsell": "node --test --test-force-exit tests/first-block-upsell.test.js tests/pro-value-ask.test.js",
     "test:checkout-session-count": "node --test --test-force-exit tests/checkout-session-count.test.js",
     "test:checkout-pro-confirmation-gate": "node --test --test-force-exit tests/checkout-pro-confirmation-gate.test.js tests/gemini-decisions.test.js",
     "test:revenue-observability-doctor": "node --test tests/revenue-observability-doctor.test.js",
