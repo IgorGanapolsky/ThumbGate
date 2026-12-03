@@ -299,7 +299,6 @@ function fieldValues(toolInput) {
   }
   return out;
 }
-
 const HEREDOC_RE = /(?<!<)<<(?!<)-?[ \t]*(['"]?)([A-Za-z_]\w{0,40})\1/;
 const RUNS_STDIN_RE = /\|\s*(?:(?:sudo|doas|env|exec|command)\s+(?:-\S{1,40}\s+(?:[^-\s|;&]\S{0,40}\s+)?){0,4}){0,4}(?:sh|bash|zsh|python\d*|node|ruby|perl)\b/;
 /** The file a heredoc line writes (cat > f, cat >> f, tee [-a] f), found token by token. Null when it writes none. */
@@ -431,7 +430,6 @@ function headAndTail(t) {
   const windows = [...new Set([...at.slice(0, 50), ...at.slice(-50)])].map((i) => mid.slice(Math.max(0, i - 400), i + 400));
   return [t.slice(0, MAX_SCAN_CHARS), ...windows, t.slice(-MAX_SCAN_CHARS)].join('\n');
 }
-
 /** The text to inspect for this call, or null when the call cannot reach the network. */
 function networkText(toolName, toolInput = {}) {
   const base = baseName(toolName);
@@ -469,18 +467,15 @@ function declarativeGateMatches(raw) {
   }
   return Boolean(declarativePattern && declarativePattern.test(raw));
 }
-
 function rawCallText(toolInput) {
   const command = toolInput && (toolInput.command ?? toolInput.cmd);
   if (typeof command === 'string') return command;
   if (Array.isArray(command)) return command.join(' ');
   try { return JSON.stringify(toolInput || {}); } catch { return ''; }
 }
-
 function isPublicName(host) {
   return /[a-z]/i.test(host) && host.includes('.') && !classifyHost(host);
 }
-
 /**
  * A metadata path or header counts when it is not inside a URL whose host is an ordinary public name
  * (docs.aws.amazon.com/.../latest/meta-data/ is documentation). A decoy public URL elsewhere in the command does not
