@@ -588,8 +588,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 796 -> 798 (2026-12-03): adapters/mastra/index.js + README.md, ThumbGate processor for Mastra agents (adapter).
     // 795 -> 796 (2026-12-03): scripts/raw-log.js (`thumbgate log`: describe/search/read/read-only SQL over the raw logs).
     // 799 -> 800 (2026-12-03): scripts/linear-coding-tool.js (`thumbgate linear`, Linear Work on issue custom script). npm pack --dry-run: 800.
-    manifest.fileCount <= 800,
-    `npm package should stay <= 800 files, got ${manifest.fileCount}`
+    // 800 -> 801 (2026-12-03): scripts/risky-install-check.js, opt-in warn-only install check required by gates-engine.
+    manifest.fileCount <= 801,
+    `npm package should stay <= 801 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1045,8 +1046,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.14 -> 12.16 MB (2026-12-03): scripts/probe-storm-gate.js (measured 12,144,850 bytes, 799 files).
   // 12.16 -> 12.17 MB (2026-12-03): one-time "what would make Pro worth $19/mo?" ask in
   //   scripts/first-block-upsell.js plus `thumbgate pro-ask` (~6 KB, measured 12,163,944 bytes, 800 files).
-  manifest.unpackedSize <= 12_170_000,
-  `npm package should stay <= 12.17 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.17 -> 12.18 MB (2026-12-03): scripts/risky-install-check.js (~7 KB), opt-in warn-only install check.
+  // Measured 12,171,359.
+  manifest.unpackedSize <= 12_180_000,
+  `npm package should stay <= 12.18 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
