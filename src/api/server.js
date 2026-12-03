@@ -5261,6 +5261,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/legal/msa-sow', changefreq: 'monthly', priority: '0.6' },
     { path: '/agent-manager', changefreq: 'weekly', priority: '0.9' },
     { path: '/llm-context.md', changefreq: 'weekly', priority: '0.8' },
+    { path: '/setup-prompt.md', changefreq: 'monthly', priority: '0.6' },
     { path: '/chatgpt-app', changefreq: 'weekly', priority: '0.85' },
     { path: '/codex-plugin', changefreq: 'weekly', priority: '0.75' },
     { path: '/codex-enterprise', changefreq: 'weekly', priority: '0.85' },
@@ -8588,6 +8589,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         }, {
           headOnly: isHeadRequest,
         });
+      } catch (_err) {
+        sendJson(res, 404, { error: 'Not found' });
+      }
+      return;
+    }
+
+    // Paste-in setup prompt for coding agents (idea from Supermemory's setup-prompt.md).
+    if (isGetLikeRequest && pathname === '/setup-prompt.md') {
+      try {
+        const content = fs.readFileSync(path.resolve(__dirname, '../../public/setup-prompt.md'), 'utf8');
+        sendText(res, 200, content, { 'Content-Type': 'text/markdown; charset=utf-8', 'X-Robots-Tag': 'all' }, { headOnly: isHeadRequest });
       } catch (_err) {
         sendJson(res, 404, { error: 'Not found' });
       }
