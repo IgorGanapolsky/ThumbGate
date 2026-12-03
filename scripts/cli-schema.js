@@ -900,6 +900,18 @@ const CLI_COMMANDS = [
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },
+  {
+    name: 'log',
+    description: 'Query the raw thumbs, lessons and gate-decision logs: describe, search <terms>, read <table> <seq>, query "<SELECT ...>" (read-only SQL)',
+    group: 'discovery',
+    flags: [
+      { name: 'table', type: 'string', description: 'search: only this table (feedback, lessons or decisions)' },
+      { name: 'to', type: 'number', description: 'read: last row of the window (max 20 rows)' },
+      { name: 'limit', type: 'number', description: 'Max rows or matches (query default 50, max 500)' },
+      { name: 'all-projects', type: 'boolean', description: 'Read every project, not only this one' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
 
   // -------------------------------------------------------------------------
   // Gates

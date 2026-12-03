@@ -5280,6 +5280,14 @@ switch (COMMAND) {
     }));
     break;
   }
+  case 'log':
+  case 'raw-log': {
+    // Query the raw thumbs, lessons and gate-decision logs (describe, search, read, read-only SQL): scripts/raw-log.js.
+    const { code, out } = require(path.join(PKG_ROOT, 'scripts', 'raw-log')).run(process.argv.slice(3), { cwd: CWD });
+    console.log(out);
+    process.exitCode = code;
+    break;
+  }
   case 'sessions':
   case 'session-search': {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'session-search')).run({ argv: process.argv.slice(3), cwd: CWD }));
