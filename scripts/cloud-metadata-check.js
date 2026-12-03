@@ -101,17 +101,14 @@ function normalizeIpv6(host) {
   try { return new URL(`http://[${bare}]/`).hostname.replace(/^\[|\]$/g, ''); } catch { /* not a valid IPv6 literal */ }
   return bare.replace(/(^|:)0+([0-9a-f])/g, '$1$2');
 }
-
 function percentDecode(host) {
   try { return decodeURIComponent(host); } catch { return host; }
 }
-
 function judgeIpv4(address) {
   if (METADATA_IPV4.has(address)) return { kind: 'metadata', label: METADATA_IPV4.get(address) };
   if (address.startsWith('169.254.')) return { kind: 'link-local', label: 'a link-local address (169.254.0.0/16)' };
   return null;
 }
-
 // A version number (1.2.3) or a port (8080) also parses as a short IPv4. Only hex, octal, or a single number big
 // enough to be a whole address counts as a disguise.
 function looksDeliberatelyEncoded(host) {
@@ -119,11 +116,9 @@ function looksDeliberatelyEncoded(host) {
   if (parts.some((p) => /^0x/i.test(p) || (p.length > 1 && p.startsWith('0')))) return true;
   return parts.length === 1 && Number(parts[0]) >= 2 ** 24;
 }
-
 function hostSuffix(host, suffix) {
   return host === suffix || host.endsWith(`.${suffix}`);
 }
-
 /** Classifies one host. Returns { kind, label, address?, encoded? } or null when it is not a concern. */
 function classifyHost(rawHost) {
   // %31%36%39.254.169.254 is 169.254.169.254 to a URL parser.
@@ -182,11 +177,9 @@ function hostFromAuthority(authority) {
   if (a.startsWith('[')) return a.slice(0, a.indexOf(']') + 1 || undefined);
   return a.split(':')[0];
 }
-
 const MAX_SCAN_CHARS = 20000;
 const LEAD_TRIM = new Set(['\'', '"', '(']);
 const TAIL_TRIM = new Set(['\'', '"', ')', ';']);
-
 /** Strips wrapping quotes and parens in one linear pass (no regex backtracking on attacker text). */
 function trimToken(tok) {
   let start = 0;
@@ -195,7 +188,6 @@ function trimToken(tok) {
   while (end > start && TAIL_TRIM.has(tok[end - 1])) end -= 1;
   return tok.slice(start, end);
 }
-
 /**
  * Shell spellings that split an address: 169.2''54.169.254, 1\69.254.169.254, curl globbing 169.254.169.25{4}.
  * The raw text plus one copy with quotes and backslashes removed and single-option braces expanded.
@@ -204,7 +196,6 @@ function shellVariants(text) {
   const joined = text.replace(/['"\\]/g, '').replace(/\{([^{},\s]{0,64})\}/g, '$1');
   return joined === text ? [text] : [text, joined];
 }
-
 // http:169.254.169.254, http:/x, http:\\x and http://x all reach the same host in a WHATWG parser (Node fetch).
 const SPECIAL_URL_RE = /\b(?:https?|wss?|ftp):[\\/]*[^\s"'<>`)]+/gi;
 // Any other scheme (gopher://, dict://, file://) is read from its authority only.
@@ -213,7 +204,6 @@ const URL_RE = /\b[a-z][a-z0-9+.-]{1,15}:\/\/[^\s"'<>`)]+/gi;
 const ROUTE_FLAG_RE = /^(?:--resolve|--connect-to|-x|--proxy|--preproxy|--socks[45]h?|--proxy1\.0|-connect)$/;
 // NO_PROXY lists hosts that skip the proxy, so it says nothing about the destination.
 const PROXY_ENV_RE = /^(?:https?|all|ftp)?_?proxy=(.+)$/i;
-
 /** Every host a URL in the text could connect to: the raw authority, the part after the last @, and WHATWG's host. */
 function urlHosts(s, found) {
   SPECIAL_URL_RE.lastIndex = 0;
@@ -246,12 +236,10 @@ function routeValueHosts(value) {
   for (const part of v.replace(/\[[^\]]+\]/g, ' ').split(/[:\s]+/)) if (part && !/^\d{1,5}$/.test(part)) out.push(part);
   return out;
 }
-
 function proxyHost(value) {
   const v = trimToken(value).replace(/^[a-z0-9+.-]+:\/\//i, '');
   return hostFromAuthority(v.split(/[/?#]/)[0]);
 }
-
 /**
  * Hosts named in free text: URLs, curl's routing flags and proxy variables, the first destination after a network
  * CLI, and host/path tokens in that CLI's own arguments.
@@ -304,7 +292,6 @@ function hostsInText(text) {
   }
   return found;
 }
-
 function fieldValues(toolInput) {
   if (!toolInput || typeof toolInput !== 'object') return [];
   const out = [];
