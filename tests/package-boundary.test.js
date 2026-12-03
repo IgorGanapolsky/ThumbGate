@@ -1040,8 +1040,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   Measured with npm pack --dry-run --json: 12,071,412 bytes, 796 files.
   // 12.08 -> 12.10 MB (2026-12-03): Cursor shell gate time budget and blocking floor (~11 KB, measured 12,089,237).
   // 12.10 -> 12.12 MB (2026-12-03): 1.77.1 release with the floor's review fixes and CHANGELOG (measured 12,102,358).
-  manifest.unpackedSize <= 12_120_000,
-  `npm package should stay <= 12.12 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.12 -> 12.14 MB (2026-12-03): scripts/cloud-metadata-check.js (measured 12,133,691 bytes, 798 files).
+  manifest.unpackedSize <= 12_140_000,
+  `npm package should stay <= 12.14 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -24,6 +24,7 @@
     { "id": "adapter:hotdata", "purpose": "Hotdata DB Apache DataFusion/Arrow vector store adapter and PreToolUse diode" },
     { "id": "adapter:huggingface-context-course", "purpose": "HF Context Course adapter" },
     { "id": "adapter:letta", "purpose": "Letta memory adapter" },
+    { "id": "adapter:mastra", "purpose": "Mastra agent processor adapter" },
     { "id": "adapter:mcp", "purpose": "Packaged MCP stdio server" },
     { "id": "adapter:nvidia", "purpose": "Nemotron adapter" },
     { "id": "adapter:opencode", "purpose": "OpenCode adapter" },
