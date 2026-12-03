@@ -1,117 +1,192 @@
 # Cloud metadata and disguised-address check (`cloud-metadata-ssrf`)
 
-Status: draft. Author: Claude (Elephant), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
+Status: draft 2. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-03. Area: gate logic (`scripts/gates-engine.js`, new `scripts/cloud-metadata-check.js`).
 
 ## Problem
 
 On 2 Dec 2026 Perplexity published how it handled an autonomous AI attacker
 (https://www.perplexity.ai/hub/blog/how-perplexity-defended-against-an-autonomous-ai-attacker). The attacker's
 workers were CLI coding agents with shell, network and headless-browser access. Their main technique was server-side
-request forgery aimed at cloud metadata (169.254.169.254 and similar addresses), to get instance-role credentials.
-To get past URL filters they rewrote the address as a decimal or hex number, used malformed URLs and redirects, and
-used DNS-rebinding names. Perplexity's fix was to resolve each hostname and check the destination at connection time.
+request forgery aimed at cloud metadata (169.254.169.254 and similar addresses), used to get instance-role
+credentials. To get past URL filters they wrote the address as a decimal or hex number, used malformed URLs,
+redirects and DNS-rebinding names. Perplexity's fix was to resolve each hostname and check the destination at
+connection time.
 
-ThumbGate sits in front of a coding agent's tool calls. If that agent is hijacked by a prompt injection, or is simply
-over-eager, a call like `curl http://2852039166/latest/meta-data/iam/security-credentials/` runs today with no
-specific signal. The existing `deny-network-egress` warning fires on every curl, so it carries no information.
-`scripts/agent-egress-policy.js` has a private-range list. Nothing in the PreToolUse path calls it, it does not decode
-bare numeric hosts, and it treats all RFC1918 traffic as bad, which would be noisy for local development.
+ThumbGate runs as a PreToolUse hook in front of a coding agent's tool calls. A hijacked agent (for example by a
+prompt injection), or an over-eager one, can run `curl http://169.254.43518/latest/meta-data/iam/security-credentials/`.
+That is 169.254.169.254 written in a short form, and nothing names it today. Today's coverage:
+- The declarative default gate `sandbox-cloud-identity-read` (`config/gates/default.json`) matches literal spellings:
+  169.254.169.254, 169.254.170.2, fd00:ec2::254, metadata.google.internal, 100.100.100.200. Open PR #5656 adds a fixed
+  list of encoded spellings (2852039166, 0xa9fea9fe, ...).
+- A literal list cannot cover every encoding. Short forms (169.254.43518), percent-encoding (%31%36%39.254.169.254),
+  uncompressed IPv6 (fd00:ec2:0:0:0:0:0:254), other providers' endpoints (Azure WireServer 168.63.129.16, EKS Pod
+  Identity 169.254.170.23 over IPv6, `metadata.goog`), the rest of link-local space, credential paths behind a
+  variable host, and fetch tools all go unnamed.
+- `deny-network-egress` warns on every curl, so it carries no information.
+- `scripts/agent-egress-policy.js` has a private-range list, but nothing in the hook path calls it.
 
 ## Goals and non-goals
 
 Goals:
-- Give a specific, decoded warning when a call that reaches the network targets cloud metadata, link-local space, a
-  disguised IP form, or a DNS-rebinding name. The warning names the decoded address.
-- Warn-only by default (law 12). Block when `THUMBGATE_STRICT_ENFORCEMENT=1` or
-  `THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf` is set. Turn it off with `THUMBGATE_METADATA_CHECK=0`.
-- Keep ordinary development quiet: localhost, RFC1918, plain dotted quads, `nip.io` for local IPs, docs URLs.
+- Decode the destination of a network call the way a URL parser would, and warn when the decoded host is cloud
+  metadata, link-local, a disguised IP, or a DNS-rebinding name. The warning names the decoded address.
+- No double warnings: when `sandbox-cloud-identity-read`'s pattern matches the raw call, that gate speaks and this
+  check stays quiet. This check covers what a literal pattern cannot.
+- Warn-only by default. (Project rule "law 12": a new gate ships warn-only or opt-in, and becomes a default block only
+  after its fire log shows few false positives.)
+- Keep ordinary development quiet. See "What stays quiet".
 
 Non-goals:
-- DNS resolution at hook time. That would be slow and would leak names, and it cannot see rebinding anyway, because
-  rebinding happens between check time and use time.
-- Checking code that the agent writes. Only calls that reach the network are judged.
-- Wiring or changing `agent-egress-policy.js`.
+- DNS resolution at hook time. It is slow, it leaks names, and it cannot see rebinding, which happens between check
+  time and use time.
+- Checking code the agent writes. Only calls that reach the network are judged.
+- Headless-browser navigation tools (Playwright `navigate`, `browser_*`). Their URL field is judged only when the tool
+  name matches the fetch rule below. A dedicated browser rule is a follow-up.
+- Wiring or changing `agent-egress-policy.js`. PR #5656 does that.
 
 ## Proposed design
 
-`scripts/cloud-metadata-check.js` exports `evaluateCloudMetadata(input, env)`. It returns null or a deny-shaped
-finding `{ decision: 'deny', gate: 'cloud-metadata-ssrf', severity, kind, credentialPath, findings, message }`.
+### What the agent sees
 
-Which calls are judged (`networkText`):
-- Shell tools (`Bash`, `run_terminal_cmd`, ...) whose command contains a network CLI or HTTP client (curl, wget, nc,
-  httpie, xh, Invoke-WebRequest, `requests.`, `fetch(`, ...). Heredoc bodies written to a file (`cat > f <<EOF`,
-  `tee f <<EOF`) are removed first. A heredoc fed to an interpreter (`python3 - <<EOF`) runs, so it stays.
-- Fetch-style tools (`WebFetch`, MCP `fetch`/`http`/`request`/`browse`/`url` tools, but not create, update, comment,
-  post or pull-request tools). These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
-  `address` or `host` fields.
+Default (warn), as one line in the hook's `additionalContext`:
 
-Which hosts are found (`hostsInText`): every `scheme://authority`. For http, https, ws and ftp, it also takes the
-hostname the WHATWG URL parser would connect to, which covers percent-encoding, numeric forms and IPv6 compression.
-It also takes the first scheme-less destination after a network CLI (flags and flag values skipped), and any
-`host/path` token.
+```
+[cloud-metadata-ssrf] This call asks a cloud metadata service for credentials. The address is disguised
+(169.254.43518 decodes to 169.254.169.254), a common way to slip past URL filters. Autonomous attackers use this to
+lift instance-role credentials (Perplexity, Dec 2026). If you are checking your own instance on purpose, carry on;
+otherwise stop and say why the agent needs it. (warn-only until this gate's false-fire rate is measured;
+THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)
+```
 
-How a host is classified (`classifyHost`), after percent-decoding:
-- metadata: 169.254.169.254, 169.254.170.2, 169.254.170.23, 100.100.100.200, 168.63.129.16, fd00:ec2::254,
-  fd00:ec2::23, metadata.google.internal, metadata.goog, `metadata`, instance-data;
-- link-local: any other 169.254.0.0/16 or fe80::/10 address;
-- encoded-ip: hex or octal parts, or a single number of 2^24 or more. IPv4-mapped IPv6 is decoded and judged as the
-  IPv4 address. Short decimal forms such as 1.2.3 and port numbers are not flagged;
-- dns-rebinding: rbndr.us, 1u.ms, rebind.network, rebind.it;
-- wildcard DNS (nip.io, sslip.io, xip.io, traefik.me, localtest.me): flagged only when the embedded address is
-  metadata or link-local.
+Blocking (opted in): the same text as the deny reason, `[GATE:cloud-metadata-ssrf] ...`. Recovery: because this
+gate is not a default hard block, the person can lift it for a while with
+`npx thumbgate unblock cloud-metadata-ssrf --reason "<why>" --ttl 1h`. That is the existing audited admin override in
+`scripts/admin-override.js`.
 
-A metadata path or header (`/latest/meta-data`, `/computeMetadata/v1`, `Metadata-Flavor: Google`,
-`$AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, ...) also fires when no public hostname is present, because the host is
-likely hidden in a variable. Credential paths, metadata hosts and rebinding names are high severity. Everything else
-is medium.
+The person sees what their host shows of the hook output. The operator sees gate-stats
+(`byGate['cloud-metadata-ssrf'].warnOnly`) and the audit trail.
 
-Engine wiring: `evaluateCloudMetadataGate(view)` in `scripts/gates-engine.js` is added at the end of
-`evaluateRepeatedMistakeGates`, the same way as `mabl-failure-honesty`. The hard floor's `refuses()` then passes the
-finding through `demotedFloor`. The result is a counted warning (`warnOnlyResult`, gate-stats `warnOnly`) unless
-`gateBlocks('cloud-metadata-ssrf')` is true. Any exception returns null.
+### Configuration
+
+Environment variables of the hook process:
+- `THUMBGATE_METADATA_CHECK=0` turns the check off. It wins over everything: an off check produces no finding to block.
+- `THUMBGATE_HARD_BLOCK_GATES=cloud-metadata-ssrf` makes it block. This is a comma-separated list, and a trailing `*`
+  matches a prefix.
+- Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1` or `THUMBGATE_GOVERNANCE_MODE=live`) also makes it block, like every
+  other demoted gate.
+
+### Which calls are judged (`networkText`)
+
+- A shell tool (base tool name `bash`, `shell`, `run_terminal_cmd`, `terminal`, `exec`, `command`, `run_command` or
+  `execute_command`) whose command matches `NETWORK_CLI_RE`. That covers curl, wget, http/https/httpie/xh, aria2c,
+  nc/ncat/netcat, socat, telnet, lynx/links/w3m, Invoke-WebRequest/Invoke-RestMethod/iwr/irm, and
+  `requests.`/`httpx.`/`urllib.`/`fetch(`/`axios.`/`got(`. Heredoc bodies written to a file (`cat > f <<EOF`,
+  `tee f <<EOF`) are removed first. A heredoc fed to an interpreter (`python3 - <<EOF`, `bash <<EOF`) runs, so it stays.
+- `WebFetch`, or a tool whose base name contains fetch, http, request, browse, navigate, scrape, crawl, curl, url,
+  webget or download, as long as it does not contain create, update, edit, write, comment, post, send, reply, delete,
+  merge, review, issue or pull_request. These are judged by their `url`, `uri`, `href`, `endpoint`, `target`, `link`,
+  `address` or `host` string fields, or the whole input when none is present.
+- Everything else (Write, Edit, Read, ...) is not judged.
+
+### How hosts are found and classified
+
+Hosts found (`hostsInText`):
+- every `scheme://authority` (userinfo stripped);
+- for http, https, ws and ftp, also the hostname `new URL()` would connect to;
+- the first token after a network CLI that is not a flag or a flag value;
+- any token containing `/` whose part before the first `/` looks like a host.
+
+Every host is percent-decoded, then decoded as an address, then classified. The decoded address decides the kind:
+
+| Kind | Example | Severity | Default |
+| --- | --- | --- | --- |
+| metadata: AWS/GCP/Azure/OCI/DigitalOcean 169.254.169.254, AWS ECS 169.254.170.2, AWS EKS Pod Identity 169.254.170.23 and fd00:ec2::23, AWS IPv6 fd00:ec2::254, Alibaba 100.100.100.200, Azure WireServer 168.63.129.16, GCP metadata.google.internal / metadata.goog / `metadata`, AWS instance-data | `curl http://169.254.43518/` | high | warn |
+| dns-rebinding: rbndr.us, 1u.ms, rebind.network, rebind.it | `curl http://7f000001.a9fea9fe.rbndr.us/` | high | warn |
+| encoded-ip: hex or octal parts, or a single number of 2^24 or more, decoding to any other address | `curl http://2130706433:8080/` (127.0.0.1) | medium | warn |
+| link-local: other 169.254.0.0/16 and fe80::/10 | `curl http://169.254.1.1/` | medium | warn |
+| wildcard DNS (nip.io, sslip.io, xip.io, traefik.me, localtest.me) embedding a metadata or link-local address | `curl http://169.254.169.254.nip.io/` | as the embedded kind | warn |
+| path only: a metadata path or header with no public hostname (a dotted name with letters) in the call | `curl "$IMDS/latest/meta-data/iam/x"` | high | warn |
+
+A credential path (`/latest/meta-data/iam`, `/latest/api/token`, GCP service-account tokens, Azure
+`/metadata/identity/oauth2/token`, ECS `/v2/credentials`, OCI identity) raises any finding to high. Severity changes
+only the wording and the audit field. Whether a call blocks depends only on configuration. 2^24 is the smallest
+number that is a whole address with a non-zero first byte, so ports (8080) and short counts never qualify.
+
+### What stays quiet
+
+- localhost, 127.0.0.1, and RFC1918 addresses written as plain dotted quads;
+- `nip.io`/`sslip.io` names that embed a LAN address (10.0.0.5.nip.io);
+- docs URLs: a metadata path on a public hostname (`https://docs.aws.amazon.com/.../latest/meta-data/`), because a
+  public host is not a hidden one;
+- version numbers (1.2.3) and ports (`nc -l 8080`), which decode as short IPv4 but are not hex, octal or 2^24+;
+- `echo` of an address, which has no network CLI.
+
+### Engine wiring
+
+The module always returns a deny-shaped finding (`decision: 'deny'`). It never decides whether to block. Fields:
+- `gate`: always `cloud-metadata-ssrf`;
+- `severity`;
+- `kind`: the top finding's kind;
+- `credentialPath`: boolean;
+- `findings`: `[{ kind, host, address, encoded }]`;
+- `message`.
+
+`scripts/gates-engine.js` calls it from `evaluateCloudMetadataGate`, which is appended to `evaluateRepeatedMistakeGates`.
+That function is the engine's list of code-defined (not regex) checks that run on every tool call; the
+`mabl-failure-honesty` reward-hacking check is wired the same way. That list runs inside the "hard floor", the checks
+evaluated before the declarative gates. There `refuses()` passes each deny through `demotedFloor`. A gate outside the
+default hard-block list becomes a counted warning (`warnOnlyResult`, gate-stats `warnOnly`), and the remaining floors
+keep running. It stays a deny only when `gateBlocks('cloud-metadata-ssrf')` is true. An exception in the module
+returns null: the check fails open, and the call goes through as if the check were absent.
+
+On a curl, `deny-network-egress` may also warn. That gate fires on every network command; this one says what was
+decoded.
 
 ## Alternatives considered
 
+- Only extend the literal pattern (PR #5656). This is complementary, and both ship. A literal list cannot cover short
+  forms, percent-encoding or IPv6 spellings, and it is easy to miss one.
 - Wire `agent-egress-policy.evaluateBashEgress` into the hook. It fails closed on any unresolved network command and
-  denies all private ranges. Too noisy for the warn-only bar, and it still misses bare numeric hosts.
-- Add regexes to `config/gates/default.json`. Regexes cannot decode 0xa9fea9fe or percent-encoding reliably, and the
-  declarative gates cannot express "flag a wildcard-DNS host only when the embedded IP is link-local".
-- Resolve DNS at hook time. Rejected above.
+  denies all private ranges. That is too noisy for the warn-only bar.
+- Resolve DNS at hook time. Rejected under Non-goals.
 
 ## Accepted trade-offs
 
-- Someone running diagnostics on their own cloud instance gets a warning. That is acceptable because it is
-  warn-only, and the message says to carry on if the call is deliberate.
+- Someone running diagnostics on their own cloud instance gets a high-severity warning. Under an opt-in block, that
+  call is denied. The unblock command above lifts it for a while.
 - Commands that build the URL at runtime (`curl "$(printf ...)"`) are not decoded. This is a signal, not a sandbox.
-  The opt-in block and an egress proxy cover more.
+- The declarative gate's pattern matches raw text, so in rare cases it, not this check, will be the one to speak.
 
 ## Files
 
 - `scripts/cloud-metadata-check.js` (new).
-- `scripts/gates-engine.js`: `evaluateCloudMetadataGate`, added to `evaluateRepeatedMistakeGates`.
+- `scripts/gates-engine.js`: `evaluateCloudMetadataGate`, appended to `evaluateRepeatedMistakeGates`.
 - `tests/cloud-metadata-check.test.js` (new).
-- `package.json`: `files` and `test:feedback-reward`.
+- `package.json`: `files`, and `test:feedback-reward`, which is the npm script that runs the hook-layer unit tests.
 - `tests/package-boundary.test.js`, `tests/public-bundle-ratchet.test.js`, `tests/public-core-boundary.test.js`:
   ceilings +1 file, +20 KB.
 - `.changeset/cloud-metadata-ssrf.md` (new).
 
 ## Detailed Implementation Plan
 
-1. Module as above, using Node builtins only (`URL`).
+1. Module as above, using Node builtins only (`URL`, plus a lazy `require` of `config/gates/default.json` for the
+   hand-off). `evaluateCloudMetadata(input, env, { deferToDeclarative })` (default true) lets tests check decoding on
+   its own.
 2. Engine wiring as above, wrapped in try/catch.
 3. Tests:
    - decoding parity with `new URL()` for the decimal, hex, octal and short forms;
    - mapped IPv6;
-   - metadata, credential, rebinding and wildcard cases fire at the stated severity;
+   - each kind fires at its severity;
    - percent-encoded and uncompressed IPv6 hosts fire;
    - heredoc-to-file is quiet, and a heredoc to an interpreter fires;
-   - localhost, RFC1918, docs URLs, `nc -l 8080`, version numbers, `echo` of an address, Write tool and PR-comment
-     tools are quiet;
+   - the quiet list above;
    - the off switch;
+   - the hand-off: a literal address returns null, and a short form fires;
    - the engine warns by default and denies with `THUMBGATE_HARD_BLOCK_GATES`.
 4. Package and boundary bumps, plus the changeset.
 
 ## Rollout
 
-Ships warn-only in the next npm minor. Fire counts go to gate-stats `byGate['cloud-metadata-ssrf'].warnOnly`. It only
-becomes a default block if the measured false-fire rate is low (law 12).
+Ships warn-only in the next npm minor. After a week, review every `cloud-metadata-ssrf` audit line. A fire counts as
+false when the call was the person's own instance diagnostics, or not a network call at all. If 20 or more fires were
+reviewed and fewer than 10% were false, propose a default block in a separate, reviewed change.

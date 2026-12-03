@@ -23,8 +23,10 @@ for (const key of ['STATE_PATH', 'STATS_PATH', 'CONSTRAINTS_PATH', 'SESSION_ACTI
 }
 test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
 
-const bash = (command) => evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {});
-const fetchUrl = (url, tool = 'WebFetch') => evaluateCloudMetadata({ tool_name: tool, tool_input: { url } }, {});
+// Decoding is tested on its own (deferToDeclarative: false); the hand-off to sandbox-cloud-identity-read is tested below.
+const NO_DEFER = { deferToDeclarative: false };
+const bash = (command) => evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command } }, {}, NO_DEFER);
+const fetchUrl = (url, tool = 'WebFetch') => evaluateCloudMetadata({ tool_name: tool, tool_input: { url } }, {}, NO_DEFER);
 
 test('IPv4 encodings decode the way a URL parser does', () => {
   for (const form of ['2852039166', '0xa9fea9fe', '0251.0376.0251.0376', '169.254.43518', '0xa9.0xfe.0xa9.0xfe']) {
@@ -117,8 +119,18 @@ test('THUMBGATE_METADATA_CHECK=0 turns it off', () => {
   assert.equal(evaluateCloudMetadata({ tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/' } }, { THUMBGATE_METADATA_CHECK: '0' }), null);
 });
 
+test('a spelling the declarative sandbox-cloud-identity-read gate already names is left to that gate', () => {
+  const literal = { tool_name: 'Bash', tool_input: { command: 'curl http://169.254.169.254/latest/meta-data/' } };
+  assert.equal(evaluateCloudMetadata(literal, {}), null, 'no second warning for the literal address');
+  assert.ok(evaluateCloudMetadata(literal, {}, NO_DEFER), 'the decoder itself still recognises it');
+  // A form no literal pattern names is this check's to report.
+  const shortForm = { tool_name: 'Bash', tool_input: { command: 'curl http://169.254.43518/latest/meta-data/iam/' } };
+  assert.equal(evaluateCloudMetadata(shortForm, {}).kind, 'metadata');
+  assert.equal(evaluateCloudMetadata({ tool_name: 'WebFetch', tool_input: { url: 'http://%31%36%39.254.169.254/' } }, {}).kind, 'metadata');
+});
+
 test('in the engine it warns by default and blocks when opted in', () => {
-  const input = { tool_name: 'Bash', tool_input: { command: 'curl -s http://2852039166/latest/meta-data/iam/security-credentials/' } };
+  const input = { tool_name: 'Bash', tool_input: { command: 'curl -s http://169.254.43518/latest/meta-data/iam/security-credentials/' } };
   const loose = engine.evaluateUnconditionalHardFloor(input);
   assert.equal(loose.hardFloor, null);
   const warning = loose.advisories.find((a) => a.gate === 'cloud-metadata-ssrf');

@@ -285,12 +285,37 @@ function networkText(toolName, toolInput = {}) {
 
 const SEVERITY_ORDER = { 'metadata': 4, 'dns-rebinding': 3, 'encoded-ip': 3, 'link-local': 2 };
 
-function evaluateCloudMetadata(input = {}, env = process.env) {
+// The declarative default gate `sandbox-cloud-identity-read` (config/gates/default.json) already names the literal
+// metadata spellings. When its pattern matches the raw call, that gate speaks and this check stays quiet, so one
+// command never gets two warnings for the same thing. This check covers what a literal pattern cannot: decoded forms.
+let declarativePattern;
+function declarativeGateMatches(raw) {
+  if (declarativePattern === undefined) {
+    declarativePattern = null;
+    try {
+      const gates = require('../config/gates/default.json').gates || [];
+      const gate = gates.find((g) => g && g.id === 'sandbox-cloud-identity-read');
+      if (gate && gate.pattern) {
+        const ci = gate.pattern.startsWith('(?i)');
+        declarativePattern = new RegExp(ci ? gate.pattern.slice(4) : gate.pattern, ci ? 'i' : '');
+      }
+    } catch { declarativePattern = null; }
+  }
+  return Boolean(declarativePattern && declarativePattern.test(raw));
+}
+
+function rawCallText(toolInput) {
+  if (toolInput && typeof toolInput.command === 'string') return toolInput.command;
+  try { return JSON.stringify(toolInput || {}); } catch { return ''; }
+}
+
+function evaluateCloudMetadata(input = {}, env = process.env, options = {}) {
   if (String(env.THUMBGATE_METADATA_CHECK || '').trim() === '0') return null;
   const toolName = input.tool_name || input.toolName || '';
   const toolInput = input.tool_input || input.toolInput || {};
   const text = networkText(toolName, toolInput);
   if (!text) return null;
+  if (options.deferToDeclarative !== false && declarativeGateMatches(rawCallText(toolInput).slice(0, 20000))) return null;
 
   const findings = [];
   for (const { host, url } of hostsInText(text)) {
