@@ -200,9 +200,9 @@ async function listingVersions() {
   await tryGet('health', async () => (await fetchJson(`${SITE}/health`)).version);
   await tryGet('openVsx', async () => (await fetchJson('https://open-vsx.org/api/IgorGanapolsky/thumbgate')).version);
   await tryGet('mcpRegistry', async () => {
-    const d = await fetchJson('https://registry.modelcontextprotocol.io/v0/servers?search=io.github.IgorGanapolsky/thumbgate');
-    const latest = (d.servers || []).find((s) => s._meta?.['io.modelcontextprotocol.registry/official']?.isLatest);
-    return latest ? latest.server.version : 'none marked latest';
+    // The search endpoint pages at 30 versions, so ask for the latest directly.
+    const d = await fetchJson('https://registry.modelcontextprotocol.io/v0/servers/io.github.IgorGanapolsky%2Fthumbgate/versions/latest');
+    return d.server?.version || 'none marked latest';
   });
   await tryGet('vsCodeMarketplace', async () => {
     const d = await fetchJson('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {
