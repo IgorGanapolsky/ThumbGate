@@ -8341,6 +8341,14 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           const existingEntries = fs.existsSync(newsletterPath)
             ? fs.readFileSync(newsletterPath, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean)
             : [];
+          if (pain) {
+            // Answers are kept apart from the subscriber list so a returning subscriber's answer is never dropped.
+            fs.appendFileSync(path.join(dir, 'launch-list-answers.jsonl'), JSON.stringify({
+              email,
+              pain,
+              answeredAt: new Date().toISOString(),
+            }) + '\n');
+          }
           const duplicate = existingEntries.some((line) => {
             try {
               const entry = JSON.parse(line);
@@ -8385,7 +8393,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               referrerHost,
               landingPath,
               attribution,
-              pain,
             }) + '\n');
             // Fire-and-forget welcome email. Never blocks the 200 response, never
             // throws — the mailer returns a structured result even on failure, so
