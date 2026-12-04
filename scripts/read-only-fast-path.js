@@ -103,9 +103,35 @@ function decideReadOnly(input = {}, env = process.env) {
   if (learnedBlockMatches(canonical, env)) return null;
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
-  if (require('./canary-gate').evaluateCanaryGate(canonical, env)) return null;
+  // touchedCanary only looks; the full check records the attempt once when it denies it.
+  if (touchesCanary(canonical, env)) return null;
   rememberShellRead(canonical, env);
+  auditAllow(canonical, env);
   return '{}';
+}
+
+function touchesCanary(input, env) {
+  try {
+    return Boolean(require('./canary-gate').touchedCanary({
+      toolName: input.tool_name || '', toolInput: input.tool_input || {}, cwd: input.cwd || process.cwd(), env,
+    }));
+  } catch {
+    return true; // cannot tell: the full check decides
+  }
+}
+
+// Every decision gets an audit row, fast-path allows included (the same row the full check writes for an allow).
+function auditAllow(input, env) {
+  try {
+    const params = { toolName: input.tool_name, toolInput: input.tool_input || {}, decision: 'allow', source: 'read-only-fast-path' };
+    const sessionId = input.session_id || input.sessionId;
+    if (sessionId) params.sessionId = String(sessionId);
+    if (input.thumbgate_host) params.host = String(input.thumbgate_host);
+    else if (input.permission_mode) params.host = 'claude-code';
+    if (env.THUMBGATE_FEEDBACK_DIR) params.feedbackDir = env.THUMBGATE_FEEDBACK_DIR;
+    else if (input.cwd) params.cwd = input.cwd;
+    require('./audit-trail').recordAuditEvent(params);
+  } catch { /* auditing never changes the answer */ }
 }
 
 // An allowed shell read is recorded like a full-run allow (gates-engine.rememberAllowedShellCommand), so a later

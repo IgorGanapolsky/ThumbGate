@@ -765,7 +765,7 @@
           <p class="hero-proof"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong> <a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>.</p>
         </div>
         <figure class="hero-visual">
-          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, repeat, warn, deny">
+          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, warn on retry, deny catastrophic">
             <div class="terminal-chrome" aria-hidden="true">
               <div class="dots"><span></span><span></span><span></span></div>
               <span class="title">recorded · real hooks · default install</span>
@@ -774,9 +774,10 @@
 <pre data-recorded-deny># 1 · Claude ran a prod migration. You type in the chat:
 you: thumbs down, wrong database, that was prod
 
-# 2 · Claude retries. The call is Denied, with your reason:
+# 2 · Claude retries. It gets a warning with your reason:
 $ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-"permissionDecision":"deny","permissionDecisionReason":"[GATE:auto-node-scripts-migrate-js-env-prod-…] Auto-promoted repeated executable action ..."
+"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ..."
+# (THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny)
 
 # 3 · Catastrophic commands are Denied the first time
 $ ... "terraform destroy" | thumbgate gate-check
