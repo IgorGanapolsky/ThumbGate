@@ -323,6 +323,31 @@ test('gate-check: a timed-out check on an agent-config change is denied, not all
   }
 });
 
+// Adversarial round 5: approval gates under strict mode, and globs inside option words.
+test('timeouts deny under strict mode on both hosts', async () => {
+  const core = require('../scripts/gate-check-core');
+  const call = { tool_name: 'Bash', tool_input: { command: 'kubectl apply -f prod.yaml' } };
+  const strict = { THUMBGATE_STRICT_ENFORCEMENT: '1', THUMBGATE_BLOCK_LOG: '0' };
+  assert.equal(JSON.parse(core.timeoutVerdict(call, 1500, strict)).hookSpecificOutput.permissionDecision, 'deny');
+  const plain = JSON.parse(core.timeoutVerdict(call, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
+  assert.notEqual((plain.hookSpecificOutput || {}).permissionDecision, 'deny', 'default mode keeps the floor decision');
+  const { runCursorMcpGate } = require('../scripts/cursor-shell-gate');
+  const never = () => new Promise(() => {});
+  const payload = JSON.stringify({ tool_name: 'deploy_service', tool_input: { env: 'prod' } });
+  const out = await runCursorMcpGate(payload, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: strict });
+  assert.equal(out.permission, 'deny');
+  const out2 = await runCursorMcpGate(payload, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: {} });
+  assert.equal(out2.permission, 'allow');
+});
+
+test('fast path refuses globs inside option words', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  for (const command of ['find . -del*', 'rg --pr* x .', 'ls -*']) {
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command } }, {}), null, command);
+  }
+  assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'ls src/*.js' } }, {}), '{}');
+});
+
 test('lesson-consolidate keeps lines appended during the rewrite and gives up on a rewrite by someone else', () => {
   const { applyPlan } = require('../scripts/lesson-consolidate');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-race-'));

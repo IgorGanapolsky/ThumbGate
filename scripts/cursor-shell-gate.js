@@ -394,6 +394,14 @@ async function runCursorMcpGate(stdinText, options = {}) {
     logCursorLine('deny', hit.gate, input, out.agent_message);
     return out;
   }
+  // Same rule as the Claude Code hook: under strict mode, or for a change to agent config, a timeout denies.
+  let mustDeny = true;
+  try { mustDeny = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path')).timeoutMustDeny(input, options.env || process.env); } catch { /* deny */ }
+  if (mustDeny) {
+    const reason = `ThumbGate ${why}, and strict mode is on or this send changes the agent's own config, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`;
+    logCursorLine('deny', 'cursor-mcp-budget-strict', input, reason);
+    return denyVerdict(reason);
+  }
   logCursorLine('timeout', 'cursor-mcp-budget', input, `${why}; hard-block floor passed, send allowed`);
   return { permission: 'allow' };
 }

@@ -34,8 +34,8 @@ const GIT_READ_SUBCOMMANDS = new Set(['log', 'status', 'rev-parse', 'ls-files', 
 // which can run textconv or an external diff program) sends the command to the full check.
 const GIT_SAFE_OPTION = /^(?:-\d+|-n|--oneline|--graph|--decorate|--all|--name-only|--name-status|--no-merges|--merges|--reverse|--first-parent|-s|-sb|-sn|-b|--short|--branch|--porcelain|--abbrev-ref|--show-toplevel|--git-dir|--is-inside-work-tree|--tags|--always|--long|--summary|--others|--cached|--modified|--deleted|--no-pager)$/;
 // `&` alone (background), grouping, history expansion, redirection, substitution, escapes, and option forms that write.
-// A word that starts with `*` can expand to a file named like an option (`-delete`, `--pre=x`): left out too.
-const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|(?:^|\s)\*|\s-p\S|\bkill\b|--hostname-bin|--show-signature|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
+// A word that starts with `*`, or an option word holding one (`-del*`, `--pr*`), can expand to a file named like an option (`-delete`, `--pre=x`): left out too.
+const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|(?:^|\s)\*|(?:^|\s)-\S*\*|\s-p\S|\bkill\b|--hostname-bin|--show-signature|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
 // The agent's own config, ThumbGate's own files and config, hook scripts, and secret-looking paths: always the full
 // check (self-protect and secret floors decide there).
 // It also covers text that a whole-text hard block matches even inside a read (passwords, outbound sends, kill and
@@ -83,7 +83,7 @@ function fastPathAllowed(env) {
   // A person who turned thumbs-down refusals on wants every call checked against them.
   if (env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1') return false;
   // Strict mode or opted-in hard blocks (token-shunt targets Read) need the full check on every call.
-  if (env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live') return false;
+  if (strictMode(env)) return false;
   if (String(env.THUMBGATE_HARD_BLOCK_GATES || '').trim()) return false;
   return true;
 }
@@ -166,6 +166,19 @@ function learnedBlockMatches(input, env) {
 // full check runs out of time, such a call is denied rather than allowed by the floor: the full check may have asked
 // for the owner's approval, and the floor alone cannot.
 const AGENT_CONFIG_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)(?:[\/\\]|\b)|settings(?:\.local)?\.json|hooks\.json|thumbgate/i;
+function strictMode(env = process.env) {
+  return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live';
+}
+
+/**
+ * When the full check runs out of time: true means deny instead of letting the blocking floor allow. Strict mode
+ * turns approval gates (deploys, migrations, privileged containers) into refusals that only the full check applies,
+ * and an agent-config change may need the owner's approval, which the floor cannot ask for.
+ */
+function timeoutMustDeny(input = {}, env = process.env) {
+  return strictMode(env) || touchesAgentConfig(input);
+}
+
 function touchesAgentConfig(input = {}) {
   const name = String(input.tool_name || input.toolName || '');
   const toolInput = input.tool_input || input.toolInput || {};
@@ -205,6 +218,8 @@ module.exports = {
   isReadOnlyCall,
   isReadOnlyShellCommand,
   stdinText,
+  strictMode,
+  timeoutMustDeny,
   touchesAgentConfig,
   tryFastPath,
 };

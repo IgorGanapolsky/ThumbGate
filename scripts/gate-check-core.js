@@ -123,17 +123,18 @@ function timeoutVerdict(input, limit, env) {
   }
   // A change to the agent's own config or hooks may need the owner's approval, which only the full check can ask
   // for: when the full check did not answer, it is denied, not allowed.
+  // Strict mode is denied too: there, approval gates refuse, and only the full check applies them.
   let configChange = true;
-  try { configChange = require('./read-only-fast-path').touchesAgentConfig(input); } catch { /* deny below */ }
+  try { configChange = require('./read-only-fast-path').timeoutMustDeny(input, env); } catch { /* deny below */ }
   if (configChange) {
     try {
       require('./block-log').appendBlockLine({
         decision: 'deny', gate: 'hook-budget-config', host: 'claude-code',
         tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
-        reason: `full check did not answer within ${limit} ms on a change to agent config`,
+        reason: `full check did not answer within ${limit} ms on a change to agent config or under strict mode`,
       }, { env });
     } catch { /* logging never blocks */ }
-    return denyOutput(`ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
+    return denyOutput(`ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks or strict mode is on, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
   }
   try {
     require('./block-log').appendBlockLine({
