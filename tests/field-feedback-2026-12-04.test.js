@@ -404,6 +404,13 @@ test('fast path finds a learned gate in the project folder without THUMBGATE_FEE
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+test('fast path sends reads naming whole-text hard-block words to the full check', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  for (const word of ['push', 'drop', 'truncate', 'export', 'slack.com/api', 'postMessage', 'SLACK_', 'TOKEN', 'LANEKEEP']) {
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: `grep -rn ${word} src` } }, {}), null, word);
+  }
+});
+
 test('fast path refuses the remaining shell forms that run or write', () => {
   const { decideReadOnly } = require('../scripts/read-only-fast-path');
   for (const command of [
