@@ -53,6 +53,8 @@ nav.app-top-nav .nav-github:hover{color:#f5f7fb;border-color:rgba(56,215,255,0.4
 @media (max-width:640px){nav.app-top-nav .container{padding-left:14px;padding-right:14px;gap:8px}nav.app-top-nav .nav-logo{font-size:15px;gap:8px}nav.app-top-nav .nav-links{gap:4px}nav.app-top-nav .nav-tab{font-size:13px;padding:0 10px}}
 .auth-bar{padding:24px 0;border-bottom:1px solid var(--border);margin-bottom:32px}
 .auth-bar .container{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+/* Until /v1/auth/session answers, show a neutral checking state, never the signed-out controls. */
+.auth-bar[data-auth-state="resolving"] #authHelp,.auth-bar[data-auth-state="resolving"] #dashboardSsoButtons,.auth-bar[data-auth-state="resolving"] #dashboardKeyToggle,.auth-bar[data-auth-state="resolving"] #getProBtn,.auth-bar[data-auth-state="resolving"] #demoBtn,.auth-bar[data-auth-state="resolving"] #disconnectBtn,.auth-bar[data-auth-state="resolving"] #dashboardKeyPanel{display:none !important}
 #dashboardSsoButtons:empty{display:none!important}
 .auth-input{flex:1;max-width:400px;background:var(--bg-raised);border:1px solid var(--border);border-radius:8px;padding:10px 14px;color:var(--text);font-family:var(--mono);font-size:13px}
 .auth-input:focus{outline:none;border-color:var(--cyan)}
@@ -212,10 +214,10 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 </nav>
 <!-- __SIGNED_IN_APP_NAV_END__ -->
 
-<div class="auth-bar" id="authBar">
+<div class="auth-bar" id="authBar" data-auth-state="resolving">
   <div class="container">
     <div>
-      <span id="authTitle" style="font-size:14px;font-weight:600;">Sign in to ThumbGate</span>
+      <span id="authTitle" style="font-size:14px;font-weight:600;">Checking your session…</span>
       <span id="authHelp" style="font-size:13px;color:var(--text-muted);margin-left:8px;">Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">npx thumbgate pro</code>.</span>
     </div>
     <div id="dashboardSsoButtons" style="display:flex;flex-direction:column;gap:8px;width:240px;max-width:100%;"><!-- __DASHBOARD_SSO_BUTTONS__ --></div>
@@ -717,8 +719,8 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
       <div id="exportStatus" style="margin-top:12px;font-size:13px;color:var(--text-muted);"></div>
     </div>
   </div>
-  <footer id="lessonStorageFooter" style="margin-top:32px;padding:16px 0 8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text-muted);font-family:var(--mono);">
-    <span id="lessonStorageSummary">100% On-Device Private Memory · ~/.thumbgate/feedback/memory-log.jsonl · 0 B</span>
+  <footer id="lessonStorageFooter" hidden style="margin-top:32px;padding:16px 0 8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text-muted);font-family:var(--mono);">
+    <span id="lessonStorageSummary"></span>
   </footer>
 
 </div>
@@ -996,11 +998,16 @@ function toggleLicenseKeyBox(forceOpen) {
   }
 }
 
+var AUTH_RESOLVING_TITLE = 'Checking your session…';
 var DEFAULT_AUTH_HELP_HTML = 'Sign in to open your workspace, or launch locally with <code style="font-family:var(--mono);font-size:12px;background:var(--cyan-dim);color:var(--cyan);padding:2px 6px;border-radius:4px;">npx thumbgate pro</code>.';
 
 function syncAuthBarVisibility(state, options) {
   var opts = options || {}, ssoBox = document.getElementById('dashboardSsoButtons'), helpEl = document.getElementById('authHelp'), keyToggle = document.getElementById('dashboardKeyToggle'), proBtn = document.getElementById('getProBtn'), demoBtn = document.getElementById('demoBtn'), discBtn = document.getElementById('disconnectBtn');
   var signedIn = state === 'signed_in' || state === 'signed_in_free';
+  var authBarEl = document.getElementById('authBar');
+  if (authBarEl) authBarEl.removeAttribute('data-auth-state');
+  var authTitleEl = document.getElementById('authTitle');
+  if (!signedIn && authTitleEl && authTitleEl.textContent === AUTH_RESOLVING_TITLE) authTitleEl.textContent = 'Sign in to ThumbGate';
   if (ssoBox) {
     var showSso = !signedIn && ssoBox.children.length > 0;
     ssoBox.style.display = showSso ? 'flex' : 'none';
@@ -1120,6 +1127,8 @@ async function connect(options) {
   var tierName = isEnterprise ? 'Enterprise' : (opts.tier === 'Team' ? 'Team' : 'Pro');
   if ((opts.cookieSession && /^(Pro|Team|Enterprise)$/.test(opts.tier || '')) || opts.localPro) {
     syncAuthBarVisibility('signed_in', { localPro: Boolean(opts.localPro) });
+    var earlyTitle = document.getElementById('authTitle');
+    if (earlyTitle && opts.cookieSession) earlyTitle.textContent = opts.ssoEmail ? `Signed in (${opts.ssoEmail})` : 'Signed in';
     var earlyBanner = document.getElementById('demoBanner');
     if (earlyBanner) earlyBanner.style.display = 'none';
   }
@@ -1128,7 +1137,7 @@ async function connect(options) {
   const btn = document.getElementById('connectBtn');
   btn.disabled = true;
   status.className = 'auth-status';
-  status.textContent = opts.localPro ? `Connecting local dashboard...` : 'Connecting...';
+  status.textContent = opts.localPro ? `Connecting local dashboard...` : (opts.cookieSession ? 'Loading your dashboard…' : 'Connecting...');
   try {
     const res = await projectFetch('/v1/feedback/stats', { credentials: 'same-origin', headers: getHeaders() });
     if (!res.ok) throw new Error('Invalid API key');
@@ -1195,6 +1204,7 @@ async function connect(options) {
     var paidOnboardingEl = document.getElementById('firstBlockOnboarding');
     if (paidOnboardingEl && !isDemo) paidOnboardingEl.style.display = 'none';
     document.getElementById('dashboardContent').style.display = 'block';
+    if (!document.getElementById('lessonStorageSummary').textContent) renderLessonStorageFooter(null);
     renderUpNext(null, true);
     if (opts.localPro) {
       const localProActiveMessage = 'Local Pro is active on this machine. Your dashboard is using the saved license key automatically.';
@@ -1292,7 +1302,12 @@ function renderUpNext(upNext, firstBlockRecorded) {
   btnEl.setAttribute('href', card.actionHref || DEFAULT_FINISH_SETUP_BAR.actionHref);
   btnEl.onclick = card.actionTab ? function(ev) { ev.preventDefault(); switchTab(card.actionTab); } : null;
 }
+function showLessonStorageFooter() {
+  var footer = document.getElementById('lessonStorageFooter');
+  if (footer) { footer.removeAttribute('hidden'); footer.style.display = 'flex'; }
+}
 function renderLessonStorageFooter(s) {
+  showLessonStorageFooter();
   var el = document.getElementById('lessonStorageSummary');
   if (el) el.textContent = ((s && s.label) || '100% On-Device Private Memory') + ' · ' + ((s && s.location) || '~/.thumbgate/feedback/memory-log.jsonl') + ' · ' + ((s && s.lessonDbSizeDisplay) || '0 B');
 }
@@ -2931,6 +2946,7 @@ window.addEventListener('DOMContentLoaded', function() {
         connect({ cookieSession: true, tier: session.tier, ssoProvider: session.ssoProvider, ssoEmail: session.ssoEmail, firstBlockRecorded: session.firstBlockRecorded, upNext: session.upNext || null });
         return;
       }
+      syncAuthBarVisibility('signed_out');
       if (!window.location.search.includes('noauto') && !ssoErr) {
         loadDemo();
       } else if (new URLSearchParams(window.location.search).get('noauto') === '1' && !ssoErr) {
@@ -2943,6 +2959,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
     })
     .catch(function() {
+      syncAuthBarVisibility('signed_out');
       if (!window.location.search.includes('noauto') && !ssoErr) {
         loadDemo();
       }
