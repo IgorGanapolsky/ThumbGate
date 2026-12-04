@@ -10,7 +10,7 @@ blockers: 0
 
 # Adversarial review (Goldfish, design critic)
 
-There were five rounds. Each round was a fresh reviewer with no author context, reading the doc and code as they stood then. Rounds 1 to 4 returned NO-GO, and the design was narrowed after each one. Round 5 ran every candidate input against both the fast path and the full engine and returned GO. Its two MAJOR findings were fixed after it (commit 6131309). The readiness review reads that final text.
+There were five rounds. Each round was a fresh reviewer with no author context, reading the doc and code as they stood then. Rounds 1 to 4 returned NO-GO, and the design was narrowed after each one. Round 5 ran every candidate input against both the fast path and the full engine and returned GO. Its two MAJOR findings were fixed after it (commit 6131309). The readiness review reads that final text and re-checks those two fixes, each of which has its own test.
 
 ## Round 5 (final): GO
 

@@ -175,7 +175,7 @@ const DEPLOY_ACTION_RE = new RegExp([
 ].join('|'), 'i');
 const DEPLOY_TOOL_RE = /deploy|publish|release|merge_pull_request|merge_pr/i;
 const HEALTH_READ_RE = new RegExp([
-  String.raw`\b(?:curl|wget|http|httpie|xh)\b`,
+  String.raw`\b(?:curl|wget|httpie|xh)\b|(?:^|[;&|]\s*)https?\s+(?:GET|HEAD|-)`,
   String.raw`\bgh\s+(?:run\s+(?:view|watch|list)|pr\s+(?:checks|view)|api)\b`,
   String.raw`\b(?:kubectl\s+(?:rollout\s+status|get|describe)|helm\s+status)\b`,
   String.raw`\baws\s+\S+\s+(?:describe|get|wait|list)[-\w]*\b`,

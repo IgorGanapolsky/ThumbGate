@@ -3740,11 +3740,16 @@ async function gateCheck() {
       });
     } catch (_) { /* timing never breaks the hook */ }
   } catch (err) {
+    // Nothing vouched for this call (an unreadable payload, or the check itself failed to load): deny, the same as
+    // a floor error inside the budgeted check.
     process.stderr.write(`gate-check error: ${err.message}\n`);
+    const reason = `[ThumbGate Error] ThumbGate could not check this call (${err.message}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({ decision: 'deny', gate: 'gate-check-error', host: 'claude-code', tool: '', what: '', reason }); } catch (_) { /* logging never blocks */ }
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        additionalContext: `[ThumbGate Error] ${err.message}`,
+        permissionDecision: 'deny',
+        permissionDecisionReason: reason,
       }
     }) + '\n');
   }
@@ -5062,7 +5067,9 @@ switch (COMMAND) {
       if (out.permission === 'deny') {
         try {
           const p = JSON.parse(cursorStdin || '{}');
-          require('../scripts/block-log').appendBlockLine({ decision: 'deny', gate: 'thumbgate', host: 'cursor', tool: 'Shell', what: p.command || '', reason: out.agent_message || out.user_message || '' });
+          const blockLog = require('../scripts/block-log');
+          const denial = blockLog.denialOf(out);
+          blockLog.appendBlockLine({ decision: 'deny', gate: (denial && denial.gate !== 'deny' && denial.gate) || 'thumbgate', host: 'cursor', tool: 'Shell', what: p.command || '', reason: out.agent_message || out.user_message || '' });
         } catch (_) { /* logging never changes the decision */ }
       }
       if (!cursorGate.isFallbackVerdict(out)) {

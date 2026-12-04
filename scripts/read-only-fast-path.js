@@ -23,7 +23,8 @@ const SHELL_TOOLS = new Set(['Bash', 'Shell', 'bash', 'shell', 'run_terminal_cmd
 // (sort -o, uniq IN OUT, file -C) are left out on purpose; so are `git diff` / `git show`, which can run an
 // external diff or textconv program from repository config.
 // `echo` carries arbitrary text (a pasted password, a message to send) and `tree -H` writes files: both left out.
-const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'du', 'df', 'which', 'grep', 'egrep', 'fgrep', 'rg', 'nl', 'cut', 'basename', 'dirname', 'realpath', 'date', 'whoami', 'find', 'cd']);
+// `date` is left out too: `date -s` sets the clock when the agent runs as root.
+const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'du', 'df', 'which', 'grep', 'egrep', 'fgrep', 'rg', 'nl', 'cut', 'basename', 'dirname', 'realpath', 'whoami', 'find', 'cd']);
 // The only characters a fast-path shell command may contain. No quotes, `:`, `@`, `=` or `#` means no URL, no
 // connection string, no assignment and no inline secret can ride along; such a command takes the full check, where
 // every whole-text hard block (secret detection, outbound sends, self-protect-kill) decides as before.
@@ -61,7 +62,7 @@ function segmentIsRead(segment) {
 function isReadOnlyShellCommand(command) {
   const text = String(command || '').trim();
   if (!text || text.length > 2000) return false;
-  // Test with quotes removed too: the shell strips them, so '-delete' is still -delete.
+  // Quotes are not in the allowed character set at all, so a quoted option ('-delete') never reaches the checks below.
   if (!SAFE_SHELL_CHARS.test(text)) return false;
   if (UNSAFE_SHELL.test(text) || PROTECTED_TEXT.test(text)) return false;
   return text.split(/&&|\|\||;|\||\n/).every(segmentIsRead);
@@ -102,7 +103,7 @@ function decideReadOnly(input = {}, env = process.env) {
   if (learnedBlockMatches(canonical, env)) return null;
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
-  if (require('./canary-gate').evaluateCanaryGate(canonical)) return null;
+  if (require('./canary-gate').evaluateCanaryGate(canonical, env)) return null;
   return '{}';
 }
 

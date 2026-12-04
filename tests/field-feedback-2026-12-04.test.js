@@ -348,6 +348,89 @@ test('fast path refuses globs inside option words', () => {
   assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'ls src/*.js' } }, {}), '{}');
 });
 
+// Readiness review: each fast-path and timeout safety rule has its own test.
+test('fast path: a read that only the secret scanner or the canary gate catches takes the full check', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-canary-'));
+  try {
+    const env = { HOME: home, THUMBGATE_FEEDBACK_DIR: home };
+    // Secret scanner: a key-shaped value in a plain read command, with no protected word around it. (The scanner
+    // reads shell commands and written content; a Grep pattern is not scanned by the full check either.)
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: `cat ${FAKE_KEY}` } }, env), null);
+    // Canary: a decoy file path that names nothing protected.
+    const decoy = path.join(home, 'decoys', 'billing-export.csv');
+    fs.mkdirSync(path.dirname(decoy), { recursive: true });
+    fs.writeFileSync(decoy, 'x');
+    const canaryEnv = { ...env, THUMBGATE_CANARY_FILES: decoy, THUMBGATE_CANARY_LOG: path.join(home, 'canary.log') };
+    assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: decoy } }, canaryEnv), null);
+    assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: path.join(home, 'decoys', 'other.csv') } }, canaryEnv), '{}');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('fast path finds a learned gate in the project folder without THUMBGATE_FEEDBACK_DIR', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-dirs-')));
+  try {
+    const proj = path.join(home, 'proj');
+    const dir = path.join(proj, '.claude', 'memory', 'feedback');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'auto-promoted-gates.json'), JSON.stringify({ gates: [{ id: 'g', action: 'block', pattern: 'cat\\s+huge\\.log' }] }));
+    const env = { HOME: home };
+    assert.equal(decideReadOnly({ cwd: proj, tool_name: 'Bash', tool_input: { command: 'cat huge.log' } }, env), null);
+    assert.equal(decideReadOnly({ cwd: proj, tool_name: 'Bash', tool_input: { command: 'cat small.txt' } }, env), '{}');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('fast path refuses the remaining shell forms that run or write', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  for (const command of [
+    'ls | xargs rm', 'cat a | tee b', 'sudo cat x', 'env ls', 'find . -exec rm x ;', 'find . -ok rm x ;',
+    'rg --compress-program x foo .', 'date -s tomorrow',
+  ]) assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command } }, {}), null, command);
+  assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'ls' } }, { THUMBGATE_GOVERNANCE_MODE: 'live' }), null);
+});
+
+test('gate-check: an engine that cannot load or a floor that throws denies on Claude Code', () => {
+  const core = require('../scripts/gate-check-core');
+  const engine = require('../scripts/gates-engine');
+  const real = engine.evaluateBlockingFloor;
+  engine.evaluateBlockingFloor = () => { throw new Error('floor down'); };
+  try {
+    const out = JSON.parse(core.timeoutVerdict({ tool_name: 'Bash', tool_input: { command: 'npm test' } }, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  } finally { engine.evaluateBlockingFloor = real; }
+});
+
+test('gate-check: the budget race decides by the floor when the full check never answers', async () => {
+  const core = require('../scripts/gate-check-core');
+  const engine = require('../scripts/gates-engine');
+  const realRun = engine.runAsync;
+  engine.runAsync = () => new Promise(() => {});
+  try {
+    const t = Date.now();
+    const res = await core.evaluateGateCheckBudgeted({ tool_name: 'Bash', tool_input: { command: 'npm test' } }, { budgetMs: 50, env: { THUMBGATE_BLOCK_LOG: '0' } });
+    assert.equal(res.timedOut, true);
+    assert.ok(Date.now() - t < 5000, 'answered near the budget');
+    const out = JSON.parse(res.output);
+    assert.notEqual((out.hookSpecificOutput || {}).permissionDecision, 'deny');
+  } finally { engine.runAsync = realRun; }
+});
+
+test('gate-check CLI denies when the payload cannot be read', () => {
+  const w = world();
+  try {
+    const res = cp.spawnSync(process.execPath, [CLI, 'gate-check'], { cwd: w.project, env: w.env, input: '{not json', encoding: 'utf8', timeout: 90000 });
+    const out = JSON.parse(String(res.stdout).trim().split('\n').pop());
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  } finally { w.done(); }
+});
+
+test('deploy-proof: a file named http.js is not a health read', () => {
+  const { isHealthRead } = require('../scripts/deploy-proof-gate');
+  assert.equal(isHealthRead({ name: 'Bash', summary: 'cat http.js' }), false);
+  assert.equal(isHealthRead({ name: 'Bash', summary: 'http GET https://example.com/health' }), true);
+});
+
 test('lesson-consolidate keeps lines appended during the rewrite and gives up on a rewrite by someone else', () => {
   const { applyPlan } = require('../scripts/lesson-consolidate');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-race-'));

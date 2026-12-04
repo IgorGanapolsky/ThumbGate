@@ -373,7 +373,11 @@ async function runCursorMcpGate(stdinText, options = {}) {
     const verdict = await Promise.race([run(input), timeout]);
     if (verdict !== FALLBACK) {
       const out = preToolUseVerdictToCursor(verdict);
-      if (out.permission === 'deny') logCursorLine('deny', 'thumbgate', input, out.agent_message || out.user_message || '');
+      if (out.permission === 'deny') {
+        let gate = 'thumbgate';
+        try { const d = require(path.join(PKG_ROOT, 'scripts', 'block-log')).denialOf(verdict); if (d && d.gate && d.gate !== 'deny') gate = d.gate; } catch { /* default name */ }
+        logCursorLine('deny', gate, input, out.agent_message || out.user_message || '');
+      }
       return out;
     }
   } catch (err) {

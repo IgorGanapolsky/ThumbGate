@@ -127,14 +127,8 @@ function timeoutVerdict(input, limit, env) {
   let configChange = true;
   try { configChange = require('./read-only-fast-path').timeoutMustDeny(input, env); } catch { /* deny below */ }
   if (configChange) {
-    try {
-      require('./block-log').appendBlockLine({
-        decision: 'deny', gate: 'hook-budget-config', host: 'claude-code',
-        tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
-        reason: `full check did not answer within ${limit} ms on a change to agent config or under strict mode`,
-      }, { env });
-    } catch { /* logging never blocks */ }
-    return denyOutput(`ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks or strict mode is on, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
+    // The caller's logHookVerdict writes the one block-log line; the prefix names the gate there.
+    return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks or strict mode is on, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
   }
   try {
     require('./block-log').appendBlockLine({
