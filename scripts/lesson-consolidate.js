@@ -123,6 +123,21 @@ function applyPlan(file, changes, { now = new Date(), match = () => true } = {})
   fs.copyFileSync(file, backup);
   const tmp = `${file}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, lines.join('\n'));
+  // Feedback writers append to this file while the pass runs. Re-read it just before the swap: lines appended since
+  // the snapshot are carried over; any other change means another writer rewrote it, so this pass gives up.
+  let latest;
+  try { latest = fs.readFileSync(file, 'utf8'); } catch { latest = null; }
+  if (latest === null || !latest.startsWith(text)) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    try { fs.unlinkSync(backup); } catch { /* ignore */ }
+    return { file, backup: null, demoted: 0, skipped: 'changed_during_pass' };
+  }
+  if (latest.length > text.length) fs.appendFileSync(tmp, latest.slice(text.length));
+  // Last look right before the swap, so the window for a lost append is the rename itself.
+  try {
+    const last = fs.readFileSync(file, 'utf8');
+    if (last.length > latest.length && last.startsWith(latest)) fs.appendFileSync(tmp, last.slice(latest.length));
+  } catch { /* the first re-read already passed */ }
   fs.renameSync(tmp, file);
   return { file, backup, demoted };
 }
@@ -201,3 +216,88 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
 }
 
 module.exports = { findDuplicateGroups, buildPlan, applyPlan, run, lessonText, signalOf, isActive };
+
+// ---- Automatic pass (field report, 4 Dec 2026: 80.9 repeat misses per 100 lesson injections) -------------------
+// Once a day per feedback store, the prompt hook starts this pass in a detached process: duplicates are merged into
+// the strongest copy, lessons about files that are gone and lessons that kept failing (the same mistake came back 3
+// or more times after they were shown) are retired. Retired means `demoted: true`, which no reader injects; a backup
+// is saved first. THUMBGATE_AUTO_CONSOLIDATE=0 turns it off.
+const AUTO_STAMP = 'lesson-consolidate-auto.json';
+const AUTO_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const AUTO_LOCK = 'lesson-consolidate-auto.lock';
+const AUTO_LOCK_STALE_MS = 60 * 60 * 1000;
+
+function autoDue(feedbackDir, { now = Date.now() } = {}) {
+  try {
+    const last = JSON.parse(fs.readFileSync(path.join(feedbackDir, AUTO_STAMP), 'utf8'));
+    return !(now - Date.parse(last.at || '') < AUTO_INTERVAL_MS);
+  } catch {
+    return true;
+  }
+}
+
+function runAuto({ cwd = process.cwd(), env = process.env, now = new Date() } = {}) {
+  if (env.THUMBGATE_AUTO_CONSOLIDATE === '0') return null;
+  const { resolveFeedbackDir } = require('./feedback-paths');
+  const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
+  if (!autoDue(dir, { now: now.getTime() })) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  // Claim the day's run atomically: two prompt hooks that both saw it due cannot both rewrite the store.
+  const lock = path.join(dir, AUTO_LOCK);
+  try {
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: now.toISOString() }), { flag: 'wx' });
+  } catch (err) {
+    if (!err || err.code !== 'EEXIST') return null;
+    let age = 0;
+    try { age = now.getTime() - fs.statSync(lock).mtimeMs; } catch { return null; }
+    if (age < AUTO_LOCK_STALE_MS) return null;
+    try { fs.unlinkSync(lock); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: now.toISOString() }), { flag: 'wx' }); } catch { return null; }
+  }
+  try {
+    if (!autoDue(dir, { now: now.getTime() })) return null; // another run finished while this one waited
+    return runAutoClaimed({ cwd, env, now, dir });
+  } finally {
+    try { fs.unlinkSync(lock); } catch { /* ignore */ }
+  }
+}
+
+function runAutoClaimed({ cwd, env, now, dir }) {
+  fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({ at: now.toISOString(), status: 'running' }));
+  const report = JSON.parse(run({ cwd, apply: true, json: true, env }));
+  fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({
+    at: now.toISOString(),
+    status: 'done',
+    demoted: report.applied ? report.applied.demoted : 0,
+    duplicates: report.duplicates,
+    ineffective: report.ineffective,
+    repeatMissesPer100: report.repeatMissesPer100,
+    repeatMissesPer100WithoutIneffective: report.repeatMissesPer100WithoutIneffective,
+  }));
+  return report;
+}
+
+/** Start the daily pass in a detached process when it is due. Never blocks or throws. */
+function scheduleAuto({ cwd = process.cwd(), env = process.env } = {}) {
+  try {
+    if (env.THUMBGATE_AUTO_CONSOLIDATE === '0' || env.THUMBGATE_SANDBOX_EVAL === '1') return false;
+    // Never under a test runner or CI unless asked: a background rewrite would race the test's own store.
+    if ((env.NODE_TEST_CONTEXT || env.CI === 'true' || env.CI === '1') && env.THUMBGATE_AUTO_CONSOLIDATE !== '1') return false;
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
+    if (!autoDue(dir)) return false;
+    const { spawn } = require('node:child_process');
+    const child = spawn(process.execPath, [__filename, '--auto'], { cwd, env, detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (path.resolve(process.argv[1] || '') === path.resolve(__filename) && process.argv.includes('--auto')) {
+  try { runAuto(); } catch { /* best effort */ }
+}
+
+module.exports.runAuto = runAuto;
+module.exports.scheduleAuto = scheduleAuto;
+module.exports.autoDue = autoDue;

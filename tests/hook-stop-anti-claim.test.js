@@ -66,9 +66,9 @@ function makeVerifierRoot() {
   return root;
 }
 
-test('findClaim matches "is live" / "deployed" / "fixed" wording', () => {
-  assert.ok(findClaim('The feature is live now.'));
-  assert.ok(findClaim('Deployed to production.'));
+test('findClaim matches "fixed" / "working" wording; "live" and "deployed" belong to the deploy-proof gate', () => {
+  assert.equal(findClaim('The feature is live now.'), null);
+  assert.equal(findClaim('Deployed to production.'), null);
   assert.ok(findClaim('Everything is working.'));
   assert.ok(findClaim('Production-ready.'));
   assert.ok(findClaim('GitHub About metadata has been updated and verified.'));
@@ -100,17 +100,18 @@ test('hasProof returns false on unverified prose', () => {
 test('hook emits reminder when claim has no proof in same turn', () => {
   const transcript = writeTranscript({
     content: [
-      { type: 'text', text: 'The federal page is now live on production.' },
+      { type: 'text', text: 'The login bug is fixed.' },
     ],
   });
   const { stdout } = runHook(transcript, { env: { THUMBGATE_DEPLOY_PROOF_GATE: '0' } });
   assert.match(stdout, /anti-claim gate/i);
-  assert.match(stdout, /is\s+live|now\s+live/i);
+  assert.match(stdout, /fixed/i);
 });
 
-test('deploy claim with no production proof hard-blocks by default (deploy-proof gate)', () => {
+test('deploy claim right after a push with no health read hard-blocks by default (deploy-proof gate)', () => {
   const transcript = writeTranscript({
     content: [
+      { type: 'tool_use', name: 'Bash', input: { command: 'git push origin main' } },
       { type: 'text', text: 'The federal page is now live on production.' },
     ],
   });
@@ -176,15 +177,23 @@ test('hook stays silent when claim is backed by a curl tool call in the same tur
   assert.equal(stdout.trim(), '');
 });
 
-test('deploy-proof gate wants the curl result in the reply, not just the command', () => {
-  const transcript = writeTranscript({
+test('deploy-proof gate: a health read after the push settles the claim; a read before it does not', () => {
+  const before = writeTranscript({
     content: [
-      { type: 'text', text: 'Verified — the federal page is live.' },
       { type: 'tool_use', name: 'Bash', input: { command: 'curl -s https://thumbgate-production.up.railway.app/federal | head' } },
+      { type: 'tool_use', name: 'Bash', input: { command: 'git push origin main' } },
+      { type: 'text', text: 'Verified — the federal page is live.' },
     ],
   });
-  const { stdout } = runHook(transcript, { env: { THUMBGATE_DEPLOY_PROOF_GATE: '' } });
-  assert.equal(JSON.parse(stdout.trim()).gate, 'deploy-proof');
+  assert.equal(JSON.parse(runHook(before, { env: { THUMBGATE_DEPLOY_PROOF_GATE: '' } }).stdout.trim()).gate, 'deploy-proof');
+  const after = writeTranscript({
+    content: [
+      { type: 'tool_use', name: 'Bash', input: { command: 'git push origin main' } },
+      { type: 'tool_use', name: 'Bash', input: { command: 'curl -s https://thumbgate-production.up.railway.app/health' } },
+      { type: 'text', text: 'Verified — the federal page is live.' },
+    ],
+  });
+  assert.equal(runHook(after, { env: { THUMBGATE_DEPLOY_PROOF_GATE: '' } }).stdout.trim(), '');
 });
 
 test('findClaim catches the 2026-06-11 added completion phrases', () => {

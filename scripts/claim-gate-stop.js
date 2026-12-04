@@ -159,16 +159,24 @@ function evaluateDraft(text, options = {}) {
   // 12:42 and false at 12:44), so those need a label even when the turn ran a tool.
   // A learned rule (a person's thumbs-down) also wants the check's output IN the reply, not just a tool call somewhere.
   const evidenceInReply = hasEvidence(text);
-  const claims = [...findStateClaims(text), ...findLearnedClaims(text, options.feedbackDir)]
+  // Rules learned from thumbs-downs match words in the reply, so by default they only log (dashboard and the block
+  // log), never talk back into the conversation (field report, 4 Dec 2026: a learned snapshot rule had the agent
+  // reporting tooling counts to the person 23 times). THUMBGATE_LEARNED_CLAIM_RULES=block restores the nag.
+  const env = options.env || process.env;
+  const learnedBlocks = String(env.THUMBGATE_LEARNED_CLAIM_RULES || '').toLowerCase() === 'block';
+  const learned = findLearnedClaims(text, options.feedbackDir)
+    .filter((c) => !checked || (c.requiresEvidence && !evidenceInReply));
+  const noted = learnedBlocks ? [] : learned;
+  const claims = [...findStateClaims(text), ...(learnedBlocks ? learned : [])]
     .filter((c) => !checked || STALE_PRONE_KINDS.has(c.kind) || (c.kind === 'learned' && c.requiresEvidence && !evidenceInReply));
-  if (claims.length === 0) return { block: false, claims, lessons: [], reason: null, checked };
+  if (claims.length === 0) return { block: false, claims, noted, lessons: [], reason: null, checked };
 
   // One line, and only the rule that fired: retrieved lessons were noise on screen.
   const rules = [...new Set(claims.filter((c) => c.ruleMessage).map((c) => c.ruleMessage))].join(' ');
   const sentence = String(claims[0].sentence).replace(/\s+/g, ' ').slice(0, 120);
   const more = claims.length > 1 ? ` (+${claims.length - 1} more)` : '';
   const reason = `ThumbGate claim gate: unchecked claim "${sentence}"${more}. Check it now, or label it "live", "as of <time>" or "not checked".${rules ? ` ${rules.replace(/\s+/g, ' ')}` : ''}`;
-  return { block: true, claims, lessons: [], reason, checked };
+  return { block: true, claims, noted, lessons: [], reason, checked };
 }
 
 function textOf(message) {
@@ -250,7 +258,11 @@ function main() {
   if (!text.trim()) return;
 
   const verdict = evaluateDraft(text, { toolNames, toolCalls, feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR });
+  for (const note of verdict.noted || []) {
+    try { require('./block-log').appendBlockLine({ host: 'stop', gate: `learned-claim-rule:${note.ruleId || 'rule'}`, decision: 'note', tool: 'Stop', what: note.sentence, reason: note.ruleMessage || 'matched a rule learned from a thumbs-down (log only)', cwd: payload.cwd }); } catch { /* logging never blocks */ }
+  }
   if (!verdict.block) return;
+  try { require('./block-log').appendBlockLine({ host: 'stop', gate: 'claim-gate', decision: 'nudge', tool: 'Stop', what: verdict.claims[0] && verdict.claims[0].sentence, reason: verdict.reason, cwd: payload.cwd }); } catch { /* logging never blocks */ }
   const out = acceptsStopFeedback(version)
     ? { hookSpecificOutput: { hookEventName: payload.hook_event_name === 'SubagentStop' ? 'SubagentStop' : 'Stop', additionalContext: verdict.reason } }
     : { decision: 'block', reason: verdict.reason };

@@ -89,7 +89,16 @@ function allow() {
   respond({});
 }
 
+// What the current call is, for the one-line block log (scripts/block-log.js).
+const blockLogContext = { tool: '', toolInput: {} };
+
 function block(reason, personMessage) {
+  try {
+    const gate = (/\[GATE:([\w:.-]+)\]/.exec(String(reason)) || /^([a-z][\w-]{2,40}):\s/.exec(String(reason)) || [])[1] || 'plugin-hook';
+    require('./block-log').appendBlockLine({ decision: 'block', gate, host: 'claude-plugin', tool: blockLogContext.tool, toolInput: blockLogContext.toolInput, reason });
+  } catch (err) {
+    failOpen(err);
+  }
   respond({
     decision: 'block',
     reason,
@@ -513,6 +522,15 @@ function main() {
   const input = readStdinSync() || {};
   const toolName = input.tool_name || input.toolName || process.env.CLAUDE_TOOL_NAME || '';
   const effectiveInput = resolveEffectiveInput(input.tool_input ?? input.toolInput ?? null);
+  blockLogContext.tool = toolName;
+  blockLogContext.toolInput = effectiveInput;
+  // Read-only calls are decided by the secret and canary floors alone (scripts/read-only-fast-path.js).
+  try {
+    const fast = require('./read-only-fast-path').decideReadOnly({ ...input, tool_name: toolName, tool_input: effectiveInput });
+    if (fast !== null) return allow();
+  } catch (err) {
+    failOpen(err);
+  }
   const economicAction = detectEconomicAction(toolName, effectiveInput);
 
   // Legacy model-token spend tracking remains advisory because a stale
@@ -601,10 +619,10 @@ function main() {
   const { resolveProjectFromCwd } = require('./project-scope');
   const { selectInjectableLessons, formatInjectableReminder } = require('./lesson-hook-relevance');
   const hookProject = resolveProjectFromCwd(hookCwd);
-  const retrieved = retrieveLessons(toolName, actionContext, {
-    cwd: hookCwd,
-    project: hookProject,
-  });
+  // Lessons go in once per prompt, not before every tool call; THUMBGATE_HOOK_LESSONS=1 restores per-call lessons.
+  const retrieved = isTrueEnv(process.env.THUMBGATE_HOOK_LESSONS)
+    ? retrieveLessons(toolName, actionContext, { cwd: hookCwd, project: hookProject })
+    : [];
   const lessons = selectInjectableLessons(retrieved, {
     toolName,
     actionContext,

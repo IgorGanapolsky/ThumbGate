@@ -61,6 +61,42 @@ const META_RUNS_PATH = path.join(
   'meta-agent-runs.jsonl'
 );
 
+// The Stop hook fires at the end of every agent turn. Re-sending the same
+// feedback to the LLM when the feedback log has not changed spends tokens for
+// nothing, so hook mode only allows the LLM call when the log's size or mtime
+// moved. The rest of the loop (heuristics, silent-failure clustering) still
+// runs every time, since its inputs change independently.
+const HOOK_STATE_PATH = path.join(require('os').homedir(), '.thumbgate', 'meta-agent-hook-state.json');
+
+function feedbackFingerprint(feedbackLogPath) {
+  try {
+    const st = fs.statSync(feedbackLogPath);
+    return `${st.size}:${Math.floor(st.mtimeMs)}`;
+  } catch {
+    return 'missing';
+  }
+}
+
+function shouldRunInHook({ feedbackLogPath, statePath = HOOK_STATE_PATH } = {}) {
+  const fingerprint = feedbackFingerprint(feedbackLogPath);
+  let previous = null;
+  try {
+    previous = JSON.parse(fs.readFileSync(statePath, 'utf8')).fingerprint;
+  } catch {
+    // First run or unreadable state: run.
+  }
+  return { run: fingerprint !== 'missing' && fingerprint !== previous, fingerprint };
+}
+
+function recordHookRun(fingerprint, statePath = HOOK_STATE_PATH) {
+  try {
+    ensureParentDir(statePath);
+    fs.writeFileSync(statePath, JSON.stringify({ fingerprint, at: new Date().toISOString() }));
+  } catch {
+    // Best effort: a missing state file only means the next turn runs again.
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 1. Read gate-program.md
 // ---------------------------------------------------------------------------
@@ -334,7 +370,7 @@ function readRunManifests() {
 // 7. Main entry point
 // ---------------------------------------------------------------------------
 
-async function runMetaAgentLoop({ dryRun = false, verbose = false } = {}) {
+async function runMetaAgentLoop({ dryRun = false, verbose = false, allowLlm = true } = {}) {
   const feedbackDir = resolveFeedbackDir();
   const feedbackLogPath = path.join(feedbackDir, 'feedback-log.jsonl');
   const autoGatesPath = getAutoGatesPath();
@@ -364,9 +400,12 @@ async function runMetaAgentLoop({ dryRun = false, verbose = false } = {}) {
 
   // Step 3: Generate candidate rules
   let candidates = null;
-  const analysisMode = isAvailable() ? 'llm' : 'heuristic';
+  // No failures, or no new feedback since the last hook run, means nothing
+  // new to learn from: skip the paid LLM call.
+  const useLlm = allowLlm && isAvailable() && failures.length > 0;
+  const analysisMode = useLlm ? 'llm' : 'heuristic';
 
-  if (isAvailable()) {
+  if (useLlm) {
     candidates = await generateCandidatesViaLLM(failures, successDef, blockPatterns);
   }
   if (!candidates || candidates.length === 0) {
@@ -609,7 +648,17 @@ async function main() {
   const mode = dryRun ? 'DRY RUN' : 'LIVE';
   if (!hookMode) console.log(`Meta-agent loop starting [${mode}]...`);
 
-  const manifest = await runMetaAgentLoop({ dryRun, verbose: hookMode ? false : true });
+  let allowLlm = true;
+  let hookFingerprint = null;
+  if (hookMode) {
+    const gate = shouldRunInHook({ feedbackLogPath: path.join(resolveFeedbackDir(), 'feedback-log.jsonl') });
+    allowLlm = gate.run;
+    hookFingerprint = gate.run ? gate.fingerprint : null;
+  }
+
+  const manifest = await runMetaAgentLoop({ dryRun, verbose: hookMode ? false : true, allowLlm });
+  // A dry run persists nothing, so it must not mark this feedback as handled.
+  if (hookFingerprint && !dryRun) recordHookRun(hookFingerprint);
 
   // Stop hooks may emit only empty stdout or a valid JSON object. The loop's
   // work is intentionally silent in hook mode.
@@ -664,6 +713,8 @@ module.exports = {
   appendRunManifest,
   readRunManifests,
   matchesEntry,
+  shouldRunInHook,
+  recordHookRun,
   META_RUNS_PATH,
   CANDIDATES_PER_RUN,
   MIN_SCORE_THRESHOLD,
