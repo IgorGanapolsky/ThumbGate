@@ -14,13 +14,14 @@
  *   node scripts/claude-code-value.js              # last 7 days, text
  *   node scripts/claude-code-value.js --days=30 --json
  *
- * A PR counts as Claude-authored when its body carries the Claude Code
- * footer or a claude.ai/code session link, or its branch starts "claude/".
+ * A PR counts as Claude-authored when its body carries a Claude Code footer
+ * ("Generated with/by [Claude Code]"), a claude.ai/code session or project
+ * link, or its branch starts "claude/".
  */
 
 const { execFileSync } = require('node:child_process');
 
-const CLAUDE_BODY = /Generated with \[Claude Code\]|claude\.ai\/code\/session_/i;
+const CLAUDE_BODY = /Generated (?:with|by) \[Claude Code\]|claude\.ai\/code\/(?:session_|project\/)|claude-projects-attribution/i;
 
 function isClaudePr(pr) {
   return CLAUDE_BODY.test(String(pr.body || '')) || /^claude\//.test(String(pr.head?.ref || ''));
@@ -74,9 +75,13 @@ function detectRepo() {
   return m[1];
 }
 
+const MAX_PAGES = 20;
+
+// Returns { pulls, complete }. complete is false when the page cap was hit
+// before the window boundary, so the report can say it is partial.
 function fetchClosedPulls(repo, since) {
   const all = [];
-  for (let page = 1; page <= 20; page += 1) {
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
     const raw = execFileSync(
       'gh',
       ['api', `repos/${repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}`],
@@ -85,9 +90,11 @@ function fetchClosedPulls(repo, since) {
     const batch = JSON.parse(raw);
     all.push(...batch);
     const last = batch[batch.length - 1];
-    if (batch.length < 100 || !last || Date.parse(last.updated_at) < since.getTime()) break;
+    if (batch.length < 100 || !last || Date.parse(last.updated_at) < since.getTime()) {
+      return { pulls: all, complete: true };
+    }
   }
-  return all;
+  return { pulls: all, complete: false };
 }
 
 function formatText(repo, s) {
@@ -100,6 +107,7 @@ function formatText(repo, s) {
     line('Other', s.other),
     `Reverts: ${s.reverts} (${s.revertRate ?? 'n/a'}% of merged)`,
     `Labelled for Igor (needs-igor / igor-review): ${s.labelledForHuman}`,
+    ...(s.complete === false ? [`PARTIAL: stopped after ${MAX_PAGES * 100} closed PRs; use a shorter --days window.`] : []),
   ].join('\n');
 }
 
@@ -108,7 +116,8 @@ function main(argv = process.argv.slice(2)) {
   const days = Math.max(1, Number(daysArg ? daysArg.split('=')[1] : 7) || 7);
   const since = new Date(Date.now() - days * 864e5);
   const repo = detectRepo();
-  const summary = summarize(fetchClosedPulls(repo, since), { since });
+  const { pulls, complete } = fetchClosedPulls(repo, since);
+  const summary = { ...summarize(pulls, { since }), complete };
   process.stdout.write(
     argv.includes('--json') ? `${JSON.stringify({ repo, ...summary }, null, 2)}\n` : `${formatText(repo, summary)}\n`
   );
