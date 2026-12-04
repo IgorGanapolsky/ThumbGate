@@ -197,6 +197,13 @@ function blocksCmd(argv = []) {
     const next = argv[argv.indexOf(hit) + 1];
     return next && !next.startsWith('--') ? next : true;
   };
+  if (arg('log')) {
+    // The one-line-per-block log (scripts/block-log.js): what was blocked and why, newest last.
+    const blockLog = require('./block-log');
+    const lines = blockLog.readBlockLog({ limit: Number(arg('limit')) || 50 });
+    process.stdout.write(lines.length ? `${lines.join('\n')}\n` : `No blocks logged yet (${blockLog.blockLogPath()}).\n`);
+    return;
+  }
   const sinceText = arg('since');
   const sinceMs = sinceText === undefined ? 7 * DAY : parseSince(sinceText);
   if (!sinceMs) {

@@ -70,7 +70,11 @@ async function evaluateGateCheck(input = {}, options = {}) {
   // A one-shot hook process would load the local embedding model (~250-450 ms) on every tool call just to
   // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
   const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
-  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons }), warnings);
+  // Lessons go in once per prompt (UserPromptSubmit, scripts/prompt-lessons.js), not before every tool call
+  // (field report, 4 Dec 2026: per-call lessons cost time and pulled other projects' lessons into the session).
+  // THUMBGATE_HOOK_LESSONS=1 brings per-call lessons back, scoped to this call's project.
+  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1';
+  const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons }), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
   // Fails open: a missing or broken module must never turn an engine deny into the CLI's error-allow.
@@ -88,4 +92,50 @@ async function evaluateGateCheck(input = {}, options = {}) {
   try { return require('./probe-storm-gate').apply(budgeted, storm, { env, gatesEngine, toolName, toolInput }); } catch { return budgeted; }
 }
 
-module.exports = { evaluateGateCheck };
+// ---- Time budget (field report, 4 Dec 2026: hook timeouts stalled Teams sends, commits and pushes) -------------
+// The full check gets THUMBGATE_HOOK_BUDGET_MS (default 1500 ms). When it has not answered by then, the blocking
+// floor decides on its own (secrets, self-protect, force-push and every other default hard block still deny) and
+// anything else is allowed with a one-line note and a TIMEOUT line in ~/.thumbgate/blocks.log. Fail open on time,
+// never on a hard block.
+const DEFAULT_HOOK_BUDGET_MS = 1500;
+
+function hookBudgetMs(env = process.env) {
+  const n = Number(env.THUMBGATE_HOOK_BUDGET_MS);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_HOOK_BUDGET_MS;
+  return Math.max(100, Math.min(30000, Math.round(n)));
+}
+
+function timeoutVerdict(input, limit, env) {
+  const gatesEngine = require('./gates-engine');
+  let floor = null;
+  try { floor = gatesEngine.evaluateBlockingFloor(input); } catch { floor = null; }
+  if (floor && floor.decision === 'deny') {
+    return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
+  }
+  try {
+    require('./block-log').appendBlockLine({
+      decision: 'timeout', gate: 'hook-budget', host: 'claude-code',
+      tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
+      reason: `full check did not answer within ${limit} ms; hard-block floor passed, call allowed`,
+    }, { env });
+  } catch { /* logging never blocks */ }
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.` } });
+}
+
+/** evaluateGateCheck under the hook time budget. Resolves { output, timedOut }; never rejects on time. */
+async function evaluateGateCheckBudgeted(input = {}, options = {}) {
+  const env = options.env || process.env;
+  const limit = options.budgetMs || hookBudgetMs(env);
+  let timer = null;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
+  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }));
+  try {
+    const first = await Promise.race([full, timeout]);
+    if (!first.timedOut) return first;
+    return { output: timeoutVerdict(input, limit, env), timedOut: true };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = { evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS };

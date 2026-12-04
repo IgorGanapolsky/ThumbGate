@@ -133,7 +133,7 @@ test('unbuilt bindings count as missing infrastructure', () => {
 });
 
 test('helpers: budget clamp and infra classification', () => {
-  assert.equal(gate.budgetMs({}), 6000);
+  assert.equal(gate.budgetMs({}), 2500);
   assert.equal(gate.budgetMs({ THUMBGATE_CURSOR_GATE_BUDGET_MS: '50' }), 500);
   assert.equal(gate.budgetMs({ THUMBGATE_CURSOR_GATE_BUDGET_MS: '60000' }), 6500);
   assert.equal(gate.isMissingInfrastructureError({ code: 'ERR_DLOPEN_FAILED' }), true);

@@ -104,8 +104,9 @@ test('deny list: aws s3 rm, terraform destroy and kubectl delete are refused in 
   assert.equal(claudeDecision(w, 'Bash', { command: 'kubectl get pods' }).decision, 'allow');
 });
 
-test('Claude Code: one thumbs-down on an unchecked status claim writes the rule, and the next stop with that claim is held', () => {
+test('Claude Code: one thumbs-down on an unchecked status claim writes the rule, and the next stop with that claim is held (THUMBGATE_LEARNED_CLAIM_RULES=block)', () => {
   const w = world();
+  w.env.THUMBGATE_LEARNED_CLAIM_RULES = 'block';
   const complaint = 'thumbs down. Do not say sign-in is refused, a host is down, or a ticket is blocked unless this turn opened the page or ran the check and the output is attached. A /health 200 is not a signed-in session. A log from yesterday is not the current state.';
   cli(w, 'hook-auto-capture', { prompt: complaint, session_id: 's1', cwd: w.project });
   const rules = JSON.parse(fs.readFileSync(path.join(w.feedbackDir, 'claim-gate-rules.json'), 'utf8')).rules.map((r) => r.key);

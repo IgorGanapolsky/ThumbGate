@@ -51,6 +51,14 @@ function repairCursorHooks(options = {}) {
       entry.failClosed = true;
     }
   }
+  // The MCP gate used to be failClosed, so a slow check stalled chat sends (field report, 4 Dec 2026). It keeps its
+  // own time budget and hard-block floor, so the entry drops failClosed.
+  for (const entry of Array.isArray(config.hooks.beforeMCPExecution) ? config.hooks.beforeMCPExecution : []) {
+    if (isThumbgateLoopHook(entry, 'cursor-mcp-gate') && entry.failClosed === true) {
+      delete entry.failClosed;
+      added.push({ lifecycle: 'beforeMCPExecution (failClosed removed)', command: entry.command });
+    }
+  }
   for (const spec of CURSOR_LOOP_HOOKS) {
     if (!Array.isArray(config.hooks[spec.lifecycle])) config.hooks[spec.lifecycle] = [];
     if (config.hooks[spec.lifecycle].some((entry) => isThumbgateLoopHook(entry, spec.subcommand))) continue;

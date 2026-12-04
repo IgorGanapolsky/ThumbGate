@@ -85,7 +85,7 @@ function stripQuoted(text) {
 }
 
 /** Returns the first un-negated deploy claim in the text, or null. */
-function findDeployClaim(text) {
+function findDeployClaim(text, options = {}) {
   const response = stripQuoted(text);
   const re = new RegExp(CLAIM_SOURCE, 'gi');
   let match;
@@ -95,7 +95,7 @@ function findDeployClaim(text) {
     const { clause, terminator } = clauseAround(response, match.index, match[0].length);
     if (NEGATION_BEFORE.test(before) || NEGATION_AFTER.test(after) || CONTRACTED_OR_EMPTY_BEFORE.test(before)) continue;
     if (/^live at$/i.test(match[0]) && SENTENCE_START_BEFORE.test(response.slice(0, match.index)) && TIME_LABEL_AFTER.test(response.slice(match.index + match[0].length))) continue;
-    if (NON_PROD_TARGET.test(response.slice(match.index + match[0].length, match.index + match[0].length + 40))) continue;
+    if (!options.includeNonProd && NON_PROD_TARGET.test(response.slice(match.index + match[0].length, match.index + match[0].length + 40))) continue;
     if (HEDGE_IN_CLAUSE.test(clause)) continue;
     if (terminator === '?') continue; // a question, not a claim
     return match[0];
@@ -148,20 +148,80 @@ function findDeployEvidence(text, config = { hosts: [], sentinels: [] }) {
 function deployProofReason(claim, config) {
   const where = config.hosts.length ? config.hosts.join(', ') : 'the production host';
   const sentinel = config.sentinels.length ? `, or the "${config.sentinels[0]}" CI line` : '';
-  return `ThumbGate deploy-proof gate: this reply says "${claim}" but shows no proof from production. `
+  return `ThumbGate deploy-proof gate: this turn ran a deploy and the reply says "${claim}", but no health or status read followed the deploy. `
     + `Run the check now and paste its output in the same reply: curl output from ${where}, a /health JSON snapshot, `
     + `a buildSha, an HTTP 200${sentinel}. If you can't check, say "not verified" instead of claiming it.`;
 }
 
+// ---- Actions, not words (field report, 4 Dec 2026) ------------------------------------------------------------
+// The gate fired on "shipped sample" and "nothing was deployed" in turns that deployed nothing. A claim now counts
+// only when this turn ran a deploy or push command and no health or status read followed it.
+const DEPLOY_ACTION_RE = new RegExp([
+  String.raw`\bgit\s+(?:-C\s+\S+\s+)?push\b`,
+  String.raw`\bgh\s+(?:pr\s+merge|workflow\s+run|release\s+create)\b`,
+  String.raw`\b(?:railway|fly|flyctl|netlify|firebase|wrangler|eb|sam|cdk|serverless|sls)\s+(?:up|deploy|publish)\b`,
+  String.raw`\bvercel\b[^\n;&|]*\s--prod\b|\bvercel\s+deploy\b`,
+  String.raw`\bkubectl\s+(?:apply|set\s+image|rollout\s+restart|replace|patch)\b`,
+  String.raw`\bhelm\s+(?:upgrade|install)\b`,
+  String.raw`\bterraform\s+apply\b|\bpulumi\s+up\b`,
+  String.raw`\baws\s+(?:ecs\s+update-service|lambda\s+update-function-code|cloudformation\s+(?:deploy|update-stack)|deploy\s+create-deployment|s3\s+sync)\b`,
+  String.raw`\bgcloud\s+(?:run|app|functions)\s+deploy\b`,
+  String.raw`\baz\s+(?:webapp|functionapp)\s+(?:deploy|up)\b`,
+  String.raw`\bdocker\s+push\b|\b(?:npm|pnpm|yarn)\s+publish\b|\bheroku\s+(?:releases|container:release)\b`,
+].join('|'), 'i');
+const DEPLOY_TOOL_RE = /deploy|publish|release|merge_pull_request|merge_pr/i;
+const HEALTH_READ_RE = new RegExp([
+  String.raw`\b(?:curl|wget|http|httpie|xh)\b`,
+  String.raw`\bgh\s+(?:run\s+(?:view|watch|list)|pr\s+(?:checks|view)|api)\b`,
+  String.raw`\b(?:kubectl\s+(?:rollout\s+status|get|describe)|helm\s+status)\b`,
+  String.raw`\baws\s+\S+\s+(?:describe|get|wait|list)[-\w]*\b`,
+  String.raw`\b(?:railway|fly|flyctl|vercel|netlify|heroku)\s+(?:status|logs|inspect|ps|info)\b`,
+  String.raw`\bnpm\s+view\b|\bgcloud\s+\S+\s+(?:describe|list)\b`,
+  String.raw`\/(?:health|healthz|status|ready|readyz|livez)\b`,
+].join('|'), 'i');
+const HEALTH_TOOL_RE = /^(?:WebFetch)$|fetch|health|status|navigate|get_page|read_page|get_deployment|list_deployments|get_logs/i;
+
+function callText(call) {
+  return String((call && (call.summary || call.command)) || '');
+}
+
+function isDeployAction(call) {
+  if (!call) return false;
+  if (DEPLOY_ACTION_RE.test(callText(call))) return true;
+  const name = String(call.name || '');
+  return /^mcp__/i.test(name) && DEPLOY_TOOL_RE.test(name);
+}
+
+function isHealthRead(call) {
+  if (!call) return false;
+  if (HEALTH_READ_RE.test(callText(call))) return true;
+  return HEALTH_TOOL_RE.test(String(call.name || ''));
+}
+
+/** The last deploy/push call this turn, and whether a health or status read came after it. */
+function deployActionState(calls) {
+  const list = Array.isArray(calls) ? calls : [];
+  let lastDeploy = -1;
+  list.forEach((call, i) => { if (isDeployAction(call)) lastDeploy = i; });
+  if (lastDeploy === -1) return { deployed: false, checkedAfter: false, command: null };
+  const checkedAfter = list.slice(lastDeploy + 1).some(isHealthRead);
+  return { deployed: true, checkedAfter, command: callText(list[lastDeploy]).slice(0, 120) || String(list[lastDeploy].name || '') };
+}
+
 /**
  * Evaluate a reply. Returns a Stop-hook block object, or null to allow.
+ * options.calls: this turn's tool calls in order ({ name, summary }). Without them the gate cannot see actions,
+ * so it stays silent: a word alone never fires.
  */
 function evaluateDeployProof(text, options = {}) {
   const env = options.env || process.env;
   if (env.THUMBGATE_DEPLOY_PROOF_GATE === '0') return null;
   const config = options.config || loadDeployProofConfig(options);
   if (config.enabled === false) return null;
-  const claim = findDeployClaim(text);
+  const actions = deployActionState(options.calls);
+  if (!actions.deployed || actions.checkedAfter) return null;
+  // After a real deploy, "deployed to stage" is a claim too: the non-production skip only applies to words.
+  const claim = findDeployClaim(text, { includeNonProd: true });
   if (!claim) return null;
   const evidence = findDeployEvidence(text, config);
   if (evidence.length) return null;
@@ -173,6 +233,10 @@ function evaluateDeployProof(text, options = {}) {
 }
 
 module.exports = {
+  stripQuoted,
+  deployActionState,
+  isDeployAction,
+  isHealthRead,
   evaluateDeployProof,
   findDeployClaim,
   findDeployEvidence,

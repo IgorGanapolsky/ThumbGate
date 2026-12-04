@@ -201,3 +201,66 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
 }
 
 module.exports = { findDuplicateGroups, buildPlan, applyPlan, run, lessonText, signalOf, isActive };
+
+// ---- Automatic pass (field report, 4 Dec 2026: 80.9 repeat misses per 100 lesson injections) -------------------
+// Once a day per feedback store, the prompt hook starts this pass in a detached process: duplicates are merged into
+// the strongest copy, lessons about files that are gone and lessons that kept failing (the same mistake came back 3
+// or more times after they were shown) are retired. Retired means `demoted: true`, which no reader injects; a backup
+// is saved first. THUMBGATE_AUTO_CONSOLIDATE=0 turns it off.
+const AUTO_STAMP = 'lesson-consolidate-auto.json';
+const AUTO_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+function autoDue(feedbackDir, { now = Date.now() } = {}) {
+  try {
+    const last = JSON.parse(fs.readFileSync(path.join(feedbackDir, AUTO_STAMP), 'utf8'));
+    return !(now - Date.parse(last.at || '') < AUTO_INTERVAL_MS);
+  } catch {
+    return true;
+  }
+}
+
+function runAuto({ cwd = process.cwd(), env = process.env, now = new Date() } = {}) {
+  if (env.THUMBGATE_AUTO_CONSOLIDATE === '0') return null;
+  const { resolveFeedbackDir } = require('./feedback-paths');
+  const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
+  if (!autoDue(dir, { now: now.getTime() })) return null;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({ at: now.toISOString(), status: 'running' }));
+  const report = JSON.parse(run({ cwd, apply: true, json: true, env }));
+  fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({
+    at: now.toISOString(),
+    status: 'done',
+    demoted: report.applied ? report.applied.demoted : 0,
+    duplicates: report.duplicates,
+    ineffective: report.ineffective,
+    repeatMissesPer100: report.repeatMissesPer100,
+    repeatMissesPer100WithoutIneffective: report.repeatMissesPer100WithoutIneffective,
+  }));
+  return report;
+}
+
+/** Start the daily pass in a detached process when it is due. Never blocks or throws. */
+function scheduleAuto({ cwd = process.cwd(), env = process.env } = {}) {
+  try {
+    if (env.THUMBGATE_AUTO_CONSOLIDATE === '0' || env.THUMBGATE_SANDBOX_EVAL === '1') return false;
+    // Never under a test runner or CI unless asked: a background rewrite would race the test's own store.
+    if ((env.NODE_TEST_CONTEXT || env.CI === 'true' || env.CI === '1') && env.THUMBGATE_AUTO_CONSOLIDATE !== '1') return false;
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
+    if (!autoDue(dir)) return false;
+    const { spawn } = require('node:child_process');
+    const child = spawn(process.execPath, [__filename, '--auto'], { cwd, env, detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (path.resolve(process.argv[1] || '') === path.resolve(__filename) && process.argv.includes('--auto')) {
+  try { runAuto(); } catch { /* best effort */ }
+}
+
+module.exports.runAuto = runAuto;
+module.exports.scheduleAuto = scheduleAuto;
+module.exports.autoDue = autoDue;

@@ -13,10 +13,25 @@ try {
   }
 } catch (_) { /* best-effort speed-up only */ }
 
+// PreToolUse fast path: a read-only call (Read, Grep, Glob, `ls`, `cat`, `git log`) is answered after the secret and
+// canary floors alone, before the rest of the CLI or the gates engine loads (scripts/read-only-fast-path.js).
+let fastPathModule = null;
+if (process.argv[2] === 'gate-check' && process.env.THUMBGATE_HOOK_FAST_PATH !== '0') {
+  try {
+    fastPathModule = require('../scripts/read-only-fast-path');
+    const fast = fastPathModule.tryFastPath();
+    if (fast !== null) {
+      process.stdout.write(`${fast}\n`);
+      process.exit(0);
+    }
+  } catch (_) { /* the full check runs */ }
+}
+
 // A global, npx-cached or plugin copy older than the self-updating hook runtime hands the command
 // to the runtime, so every install path runs the newest verified build (scripts/runtime-delegate.js).
 try {
-  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer();
+  const consumedStdin = fastPathModule && fastPathModule.hasConsumedStdin() ? fastPathModule.stdinText() : undefined;
+  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer({ input: consumedStdin });
   if (handedOff !== null) process.exit(handedOff);
 } catch (_) { /* run this copy */ }
 
@@ -3708,11 +3723,14 @@ function install() {
 
 async function gateCheck() {
   try {
-    const payload = readStdinText();
+    const payload = fastPathModule && fastPathModule.hasConsumedStdin() ? fastPathModule.stdinText() : readStdinText();
     const input = payload ? JSON.parse(payload) : {};
-    const { evaluateGateCheck } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
-    const output = await evaluateGateCheck(input);
+    const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
+    const { output, timedOut } = await evaluateGateCheckBudgeted(input);
     process.stdout.write(output + '\n');
+    try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
+    // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
+    if (timedOut) process.exit(0);
     // Bar 7 of the proof scorecard: time from process start to verdict, per tool call.
     try {
       const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));
@@ -3898,6 +3916,9 @@ function hookAutoCapture() {
       // run() applies the session's context budget itself, before it logs which lessons were shown.
       if (reminder) process.stdout.write(`${reminder}\n`);
     } catch { /* a lesson lookup never blocks a prompt */ }
+    // Once a day, in the background: merge duplicate lessons and retire ones the same mistake keeps following
+    // (3+ repeats), so the lessons shown stay few and useful (field report, 4 Dec 2026). THUMBGATE_AUTO_CONSOLIDATE=0 turns it off.
+    try { require(path.join(PKG_ROOT, 'scripts', 'lesson-consolidate')).scheduleAuto({ cwd: promptEnvelope.projectDir || CWD }); } catch { /* never blocks a prompt */ }
     return;
   }
 
@@ -4728,7 +4749,7 @@ const SUBCOMMAND_HELP = {
   'verify-claims': 'Usage: npx thumbgate verify-claims --claim="the row count is 1,284" [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nRecheck supported factual claims against operator-configured SQLite, filesystem, and JSON sources. Exits non-zero on mismatch, missing verifier, or verifier error.',
   'decisive-step': 'Usage: npx thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
-  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json]\n\nEvery block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
+  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] | --log [--limit=50]\n\n--log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
@@ -5034,10 +5055,17 @@ switch (COMMAND) {
   case 'cursor-gate': {
     // Cursor beforeShellExecution adapter: reads Cursor's {"command":...} JSON, answers {"permission":...}; exit 2 blocks.
     const cursorGate = require('../scripts/cursor-shell-gate');
-    // The full check runs in a child under a time budget (THUMBGATE_CURSOR_GATE_BUDGET_MS, default 6 s) so a stuck
+    // The full check runs in a child under a time budget (THUMBGATE_CURSOR_GATE_BUDGET_MS, default 2.5 s) so a stuck
     // check never reaches Cursor's 10 s timeout (docs/designs/2026-12-03-cursor-gate-budget.md).
-    cursorGate.runCursorShellGateBudgeted(require('node:fs').readFileSync(0, 'utf8'), { startedAt: Date.now() - Math.round(process.uptime() * 1000) }).then((out) => {
+    const cursorStdin = require('node:fs').readFileSync(0, 'utf8');
+    cursorGate.runCursorShellGateBudgeted(cursorStdin, { startedAt: Date.now() - Math.round(process.uptime() * 1000) }).then((out) => {
       process.stdout.write(JSON.stringify(out) + '\n');
+      if (out.permission === 'deny') {
+        try {
+          const p = JSON.parse(cursorStdin || '{}');
+          require('../scripts/block-log').appendBlockLine({ decision: 'deny', gate: 'thumbgate', host: 'cursor', tool: 'Shell', what: p.command || '', reason: out.agent_message || out.user_message || '' });
+        } catch (_) { /* logging never changes the decision */ }
+      }
       if (!cursorGate.isFallbackVerdict(out)) {
         try { require('../scripts/cursor-self-heal').repairCursorHooks(); } catch (_) { /* never changes the decision */ }
       }

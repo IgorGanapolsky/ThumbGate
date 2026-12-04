@@ -217,7 +217,9 @@ const CURSOR_LOOP_HOOKS = [
   // must not stop every tool call; beforeShellExecution stays failClosed.
   { lifecycle: 'preToolUse', subcommand: 'cursor-pretool', args: ' --shell-only', extra: { timeout: 10 } },
   { lifecycle: 'beforeSubmitPrompt', subcommand: 'cursor-prompt', extra: { timeout: 10 } },
-  { lifecycle: 'beforeMCPExecution', subcommand: 'cursor-mcp-gate', extra: { timeout: 10, failClosed: true } },
+  // Not failClosed (field report, 4 Dec 2026): a slow check must never stall a chat send. The MCP gate keeps its own
+  // time budget and its blocking floor (secrets, self-protect) still denies inside it.
+  { lifecycle: 'beforeMCPExecution', subcommand: 'cursor-mcp-gate', extra: { timeout: 10 } },
   { lifecycle: 'afterShellExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
   { lifecycle: 'afterMCPExecution', subcommand: 'cursor-record', extra: { timeout: 10 } },
   { lifecycle: 'afterAgentResponse', subcommand: 'cursor-record', extra: { timeout: 10 } },
@@ -278,6 +280,16 @@ function wireCursorBeforeShellGate(options = {}) {
     }
   }
 
+  // Installs from before 4 Dec 2026 have the MCP gate failClosed, which turned a slow check into a stalled send.
+  let upgradedMcpFailOpen = false;
+  for (const entry of existing.hooks.beforeMCPExecution || []) {
+    if (isThumbgateLoopHook(entry, 'cursor-mcp-gate') && entry.failClosed === true) {
+      delete entry.failClosed;
+      upgradedMcpFailOpen = true;
+      added.push({ lifecycle: 'beforeMCPExecution (failClosed removed)', command: entry.command });
+    }
+  }
+
   // The rest of the feedback loop: a typed thumbs-down/up reaches ThumbGate before the next tool call
   // (beforeSubmitPrompt), MCP chat sends go through the same holds and send rules (beforeMCPExecution), and the
   // claim gate sees what this turn ran and said (after* + stop). Without these a Cursor thumbs-down holds nothing.
@@ -291,7 +303,7 @@ function wireCursorBeforeShellGate(options = {}) {
     loopAdded += 1;
   }
 
-  const changed = staleRemoved.length > 0 || !alreadyWired || upgradedFailClosed || loopAdded > 0;
+  const changed = staleRemoved.length > 0 || !alreadyWired || upgradedFailClosed || upgradedMcpFailOpen || loopAdded > 0;
   if (!changed) {
     return { changed: false, settingsPath: hooksPath, added: [] };
   }

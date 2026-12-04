@@ -2,6 +2,8 @@
 // Codex review on #5513: a learned gate's id comes from its pattern and project, not the tenant. Tenant A's
 // twice-thumbed-down (hardDeny) gate must not turn tenant B's same-id warn-only gate into a block.
 delete process.env.THUMBGATE_HARD_BLOCK_GATES;
+// hardDeny gates only refuse when the person opts thumbs-down rules back into blocking (4 Dec 2026 default: a note).
+process.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

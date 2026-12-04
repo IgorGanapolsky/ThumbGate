@@ -538,7 +538,10 @@ function formatEffectReport(report) {
 // times and was followed by the same mistake at least `minRate` of those times is not changing behavior: it costs
 // context on every match and teaches nothing. Returns those lessons, worst first, plus the repeat rate of the
 // remaining shown lessons (a projection: the real number is the rate measured after they stop being shown).
-function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } = {}) {
+// A lesson is retired when it was shown at least minShown times and either half its showings were followed by the
+// same mistake (minRate), or the same mistake followed it minRepeats times or more (field report, 4 Dec 2026: a
+// lesson that keeps repeating is not working, whatever its rate). minRepeats: 0 turns the count rule off.
+function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5, minRepeats = 3 } = {}) {
   const repeated = repeatedInjections(injections, prepareDowns(downs), { nearestOnly: true });
   const byLesson = new Map();
   let shown = 0;
@@ -554,7 +557,7 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5 } =
     byLesson.set(injection.lessonId, s);
   });
   const ineffective = [...byLesson.values()]
-    .filter((s) => s.shown >= minShown && s.repeats / s.shown >= minRate)
+    .filter((s) => s.shown >= minShown && (s.repeats / s.shown >= minRate || (minRepeats > 0 && s.repeats >= minRepeats)))
     .sort((a, b) => b.repeats / b.shown - a.repeats / a.shown || b.shown - a.shown);
   const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
   const cutShown = ineffective.reduce((n, s) => n + s.shown, 0);
