@@ -73,7 +73,9 @@ async function evaluateGateCheck(input = {}, options = {}) {
   // Lessons go in once per prompt (UserPromptSubmit, scripts/prompt-lessons.js), not before every tool call
   // (field report, 4 Dec 2026: per-call lessons cost time and pulled other projects' lessons into the session).
   // THUMBGATE_HOOK_LESSONS=1 brings per-call lessons back, scoped to this call's project.
-  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1';
+  // Strict knowledge-conflict mode denies from lesson retrieval itself, so an owner who turned it on keeps it.
+  const strictKnowledge = env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' || env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === 'true';
+  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1' && !strictKnowledge;
   const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons }), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
@@ -105,7 +107,7 @@ function hookBudgetMs(env = process.env) {
   return Math.max(100, Math.min(30000, Math.round(n)));
 }
 
-function timeoutVerdict(input, limit, env) {
+function timeoutVerdict(input, limit, env, error = null) {
   let gatesEngine = null;
   let floor = null;
   try {
@@ -133,7 +135,7 @@ function timeoutVerdict(input, limit, env) {
     require('./block-log').appendBlockLine({
       decision: 'timeout', gate: 'hook-budget', host: 'claude-code',
       tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
-      reason: `full check did not answer within ${limit} ms; hard-block floor passed, call allowed`,
+      reason: `${error ? `full check failed (${error.message || 'error'})` : `full check did not answer within ${limit} ms`}; hard-block floor passed, call allowed`,
     }, { env });
   } catch { /* logging never blocks */ }
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.` } });
@@ -146,11 +148,11 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
   // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
-  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }), () => ({ timedOut: true }));
+  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
   try {
     const first = await Promise.race([full, timeout]);
     if (!first.timedOut) return first;
-    return { output: timeoutVerdict(input, limit, env), timedOut: true };
+    return { output: timeoutVerdict(input, limit, env, first.error), timedOut: true };
   } finally {
     clearTimeout(timer);
   }

@@ -454,6 +454,39 @@ test('deploy-proof: a file named http.js is not a health read', () => {
   assert.equal(isHealthRead({ name: 'Bash', summary: 'http GET https://example.com/health' }), true);
 });
 
+// Readiness round 3: per-call lessons are skipped by default, kept under strict knowledge-conflict mode, and a
+// lesson the same mistake follows 3 times is retired even below the 50% rate.
+test('gate-check skips per-call lessons by default and keeps them for strict knowledge-conflict mode', async () => {
+  const engine = require('../scripts/gates-engine');
+  const core = require('../scripts/gate-check-core');
+  const real = engine.runAsync;
+  const seen = [];
+  engine.runAsync = async (input, opts) => { seen.push(opts); return '{}'; };
+  try {
+    const call = { tool_name: 'Bash', tool_input: { command: 'npm test' } };
+    await core.evaluateGateCheck(call, { env: { THUMBGATE_BLOCK_LOG: '0' } });
+    await core.evaluateGateCheck(call, { env: { THUMBGATE_BLOCK_LOG: '0', THUMBGATE_HOOK_LESSONS: '1' } });
+    await core.evaluateGateCheck(call, { env: { THUMBGATE_BLOCK_LOG: '0', THUMBGATE_STRICT_KNOWLEDGE_CONFLICT: '1' } });
+  } finally { engine.runAsync = real; }
+  assert.deepEqual(seen.map((o) => o && o.skipLessons), [true, false, false]);
+});
+
+test('lesson-effect retires a lesson the same mistake followed 3 times, even below half its showings', () => {
+  const { ineffectiveLessons } = require('../scripts/lesson-effect');
+  const day = 24 * 3600e3;
+  const injections = [];
+  const downs = [];
+  for (let i = 0; i < 8; i += 1) {
+    const t = Date.UTC(2026, 10, 1) + i * day;
+    injections.push({ at: t, lessonId: 'L1', tags: ['force-push'], terms: [] });
+    if (i < 3) downs.push({ at: t + 1000, tags: ['force-push'], text: '' });
+  }
+  const ids = (r) => r.ineffective.map((s) => [s.lessonId, s.repeats, s.shown]);
+  assert.deepEqual(ids(ineffectiveLessons(injections, downs)), [['L1', 3, 8]], '3 repeats retire it at 3/8');
+  assert.deepEqual(ids(ineffectiveLessons(injections, downs, { minRepeats: 0 })), [], 'the rate alone would not');
+  assert.deepEqual(ids(ineffectiveLessons(injections, downs.slice(0, 2))), [], '2 repeats are not enough');
+});
+
 test('lesson-consolidate keeps lines appended during the rewrite and gives up on a rewrite by someone else', () => {
   const { applyPlan } = require('../scripts/lesson-consolidate');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-race-'));
