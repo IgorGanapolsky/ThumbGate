@@ -40,7 +40,7 @@ test('sensitive paths, size, unknown author, fork and odd branch each need Igor'
     [routinePr, [file('.github/workflows/ci.yml')], /Igor reviews/],
     [routinePr, [file('scripts/stripe-sync.js')], /Igor reviews/],
     [routinePr, [file('config/ship-policy.json')], /Igor reviews/],
-    [routinePr, [file('scripts/a.js', { additions: 900 })], /changed lines/],
+    [routinePr, [file('scripts/a.js', { additions: 1100 })], /changed lines/],
     [{ ...routinePr, author: 'someone' }, [file('docs/a.md')], /not on the auto-merge list/],
     [{ ...routinePr, isCrossRepository: true }, [file('docs/a.md')], /fork/],
     [{ ...routinePr, headRef: 'random-branch' }, [file('docs/a.md')], /routine prefix/],
@@ -52,6 +52,16 @@ test('sensitive paths, size, unknown author, fork and odd branch each need Igor'
     assert.equal(r.verdict, 'human', `${files[0].filename} should need Igor`);
     assert.match(r.reasons.join(' '), re);
   }
+});
+
+test('routine size limit is exactly 1,000 changed lines, matching the CLAUDE.md split rule', () => {
+  assert.equal(policy.autoMerge.maxChangedLines, 1000);
+  // file() adds 1 deletion, so 999 additions is exactly 1,000 changed lines.
+  const atLimit = evaluatePr(routinePr, [file('scripts/a.js', { additions: 999 })], policy);
+  assert.equal(atLimit.verdict, 'auto', atLimit.reasons.join('; '));
+  const overLimit = evaluatePr(routinePr, [file('scripts/a.js', { additions: 1000 })], policy);
+  assert.equal(overLimit.verdict, 'human');
+  assert.match(overLimit.reasons.join(' '), /1001 changed lines \(routine limit 1000\)/);
 });
 
 test('copy-only PRs over the routine size merge on their own; code, legal pages and huge sweeps still need Igor', () => {

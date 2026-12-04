@@ -13,7 +13,7 @@
   },
   "autoMerge": {
     "enabled": true,
-    "maxChangedLines": 600,
+    "maxChangedLines": 1000,
     "maxFiles": 40,
     "allowedAuthors": [
       "IgorGanapolsky",
