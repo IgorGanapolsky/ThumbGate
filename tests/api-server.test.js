@@ -516,6 +516,27 @@ test('PostHog ingest proxy rejects non-allowlisted upstream paths', async () => 
   }
 });
 
+test('newsletter endpoint stores the optional launch-list pain answer from the homepage', async () => {
+  const newsletterPath = path.join(tmpFeedbackDir, 'newsletter-subscribers.jsonl');
+  fs.rmSync(newsletterPath, { force: true });
+  const res = await fetch(apiUrl('/api/launch-list'), {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      referer: `${apiOrigin}/?utm_source=hn`,
+    },
+    body: new URLSearchParams({ email: 'Launch@Example.com', pain: '  force-pushed   over my branch  ' }),
+  });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), '/?subscribed=1');
+  const entries = readJsonl(newsletterPath);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].email, 'launch@example.com');
+  assert.equal(entries[0].pain, 'force-pushed over my branch');
+  assert.equal(entries[0].source, 'hn');
+});
+
 test('newsletter endpoint returns JSON for fetch-style lead capture and deduplicates subscribers', async () => {
   const newsletterPath = path.join(tmpFeedbackDir, 'newsletter-subscribers.jsonl');
   fs.rmSync(newsletterPath, { force: true });

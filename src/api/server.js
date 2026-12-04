@@ -8318,7 +8318,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
-    if (req.method === 'POST' && pathname === '/api/newsletter') {
+    if (req.method === 'POST' && (pathname === '/api/newsletter' || pathname === '/api/launch-list')) {
       const chunks = [];
       req.on('data', (chunk) => chunks.push(chunk));
       req.on('end', () => {
@@ -8329,6 +8329,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           const body = Buffer.concat(chunks).toString();
           const params = new URLSearchParams(body);
           const email = (params.get('email') || '').trim().toLowerCase();
+          // Optional launch-list answer: "what did your agent last do that you had to undo?"
+          const pain = String(params.get('pain') || '').replace(/\s+/g, ' ').trim().slice(0, 500) || null;
           if (!email || !email.includes('@')) {
             sendJson(res, 400, { error: 'valid email required' });
             return;
@@ -8383,6 +8385,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
               referrerHost,
               landingPath,
               attribution,
+              pain,
             }) + '\n');
             // Fire-and-forget welcome email. Never blocks the 200 response, never
             // throws — the mailer returns a structured result even on failure, so
