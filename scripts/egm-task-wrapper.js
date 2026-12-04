@@ -150,6 +150,34 @@ If any pre-action check is red, adjust your plan before proceeding.
 `;
 }
 
+// The same guidance block re-sent on every prompt costs tokens and adds no
+// information, so each distinct block is injected once per session.
+function alreadyInjected(rawStdin, additionalContext, stateDir = os.tmpdir()) {
+  let sessionId = '';
+  try {
+    sessionId = String(JSON.parse(rawStdin).session_id || '');
+  } catch {
+    return false;
+  }
+  if (!/^[\w-]{1,128}$/.test(sessionId)) return false;
+  const digest = require('node:crypto').createHash('sha256').update(additionalContext).digest('hex').slice(0, 16);
+  const statePath = path.join(stateDir, `thumbgate-egm-${sessionId}.json`);
+  let seen = [];
+  try {
+    seen = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+  } catch {
+    // First prompt of the session.
+  }
+  if (!Array.isArray(seen)) seen = [];
+  if (seen.includes(digest)) return true;
+  try {
+    fs.writeFileSync(statePath, JSON.stringify([...seen, digest].slice(-50)));
+  } catch {
+    // Best effort: without state we simply inject again.
+  }
+  return false;
+}
+
 async function main() {
   const prompt = await readStdin();
 
@@ -169,12 +197,22 @@ async function main() {
   } catch {
     // Best-effort check; primary blocking runs in hook-auto-capture / prompt-guard.
   }
-  const taskType = classifyTask(prompt);
+  let promptText = prompt;
+  try {
+    promptText = require('./feedback-sanitizer').extractPromptEnvelope(prompt)?.prompt || prompt;
+  } catch {
+    // Fall back to the raw stdin.
+  }
+  const taskType = classifyTask(promptText);
   const guidance = getEgmGuidance(taskType, prompt);
   const prevention = getPreventionNote();
   const constitution = getConstitutionCheck();
 
   const additionalContext = `${guidance}${prevention}${constitution}`;
+  if (alreadyInjected(prompt, additionalContext.trim())) {
+    process.stdout.write(JSON.stringify({}));
+    return;
+  }
 
   process.stdout.write(
     JSON.stringify({
@@ -186,7 +224,11 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  process.stderr.write(`egm-task-wrapper error: ${err.message}\n`);
-  process.stdout.write(JSON.stringify({}));
-});
+module.exports = { classifyTask, alreadyInjected };
+
+if (require.main === module) {
+  main().catch((err) => {
+    process.stderr.write(`egm-task-wrapper error: ${err.message}\n`);
+    process.stdout.write(JSON.stringify({}));
+  });
+}
