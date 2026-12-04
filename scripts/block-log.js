@@ -40,7 +40,8 @@ function maskLongTokens(text) {
     // Short passwords below the scanner's length thresholds: -pVALUE, PGPASSWORD=, MYSQL_PWD=, password=, --password.
     .replace(/(\s-p)(?=\S)\S+/g, '$1[masked]')
     .replace(/\b((?:PGPASSWORD|MYSQL_PWD|[A-Za-z_]*pass(?:word|wd)?|[A-Za-z_]*secret|[A-Za-z_]*token)\s*[=:]\s*)['"]?[^\s'"]+/gi, '$1[masked]')
-    .replace(/(--pass(?:word)?[=\s]+)\S+/gi, '$1[masked]').replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
+    .replace(/(--pass(?:word)?[=\s]+)\S+/gi, '$1[masked]')
+    .replace(/(:\/\/[^\s:@/]+:)[^\s@]+@/g, '$1[masked]@').replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
 }
 
 function redact(text) {

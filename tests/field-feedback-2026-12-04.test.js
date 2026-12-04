@@ -226,6 +226,41 @@ test('fast path refuses sed, quoted options, patch output, ThumbGate and hook fi
   assert.equal(fast('cat README.md'), '{}');
 });
 
+// Adversarial round 3: whole-text hard blocks (secret detection, outbound sends, self-protect-kill) match any text,
+// so the fast path takes only commands that cannot carry them.
+test('fast path refuses connection strings, inline passwords, echo, sends and kill text', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const fast = (tool_name, tool_input) => decideReadOnly({ tool_name, tool_input }, {});
+  const pw = ['hun', 'ter2'].join('');
+  const conn = `postgres://admin:${pw}@db.example.com/prod`;
+  for (const command of [
+    `echo ${conn}`,
+    `cat ${conn}`,
+    `grep -rn DATABASE_URL=mysql://u:${pw}@h .`,
+    `ls -p${pw}`,
+    'echo hello',
+    'grep -rn kill src',
+    'cat notes about thumbgate',
+    'ls graph.microsoft.com/v1.0/chats',
+    'tree -R -H . src',
+    `rg --hostname-bin=./x.sh x .`,
+    'git log --show-signature -1',
+  ]) assert.equal(fast('Bash', { command }), null, command);
+  assert.equal(fast('Grep', { pattern: conn, path: '.' }), null, 'connection string in a Grep call');
+});
+
+test('fast path defers to a learned blocking gate that matches the read', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-learned-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'auto-promoted-gates.json'), JSON.stringify({ gates: [{ id: 'g1', action: 'block', hardDeny: true, pattern: 'cat\\s+huge\\.log' }] }));
+    const env = { THUMBGATE_FEEDBACK_DIR: dir };
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat huge.log' } }, env), null);
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat small.txt' } }, env), '{}');
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat small.txt' } }, { ...env, THUMBGATE_THUMBS_DOWN_BLOCKS: '1' }), null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('gate-check: a full check that throws falls back to the floor instead of allowing', async () => {
   const core = require('../scripts/gate-check-core');
   const gatesEngine = require('../scripts/gates-engine');
@@ -245,7 +280,7 @@ test('gate-check: a full check that throws falls back to the floor instead of al
 test('the block log masks short passwords that sit below the scanner thresholds', () => {
   const { formatLine } = require('../scripts/block-log');
   const pw = ['Hunt', 'er2Pass'].join('');
-  const line = formatLine({ what: `mysql -u root -p${pw} prod; export PGPASSWORD=${pw}; run --password ${pw} pass=${pw}`, reason: 'x' });
+  const line = formatLine({ what: `mysql -u root -p${pw} prod; export PGPASSWORD=${pw}; run --password ${pw} pass=${pw}; psql postgres://admin:${pw}@db/prod`, reason: 'x' });
   assert.ok(!line.includes(pw), line);
 });
 

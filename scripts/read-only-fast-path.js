@@ -22,13 +22,18 @@ const SHELL_TOOLS = new Set(['Bash', 'Shell', 'bash', 'shell', 'run_terminal_cmd
 // expand a variable, background, group or run another program. Verbs that can write a file named as an argument
 // (sort -o, uniq IN OUT, file -C) are left out on purpose; so are `git diff` / `git show`, which can run an
 // external diff or textconv program from repository config.
-const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'du', 'df', 'tree', 'which', 'grep', 'egrep', 'fgrep', 'rg', 'nl', 'cut', 'basename', 'dirname', 'realpath', 'date', 'whoami', 'echo', 'find', 'cd']);
+// `echo` carries arbitrary text (a pasted password, a message to send) and `tree -H` writes files: both left out.
+const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'du', 'df', 'which', 'grep', 'egrep', 'fgrep', 'rg', 'nl', 'cut', 'basename', 'dirname', 'realpath', 'date', 'whoami', 'find', 'cd']);
+// The only characters a fast-path shell command may contain. No quotes, `:`, `@`, `=` or `#` means no URL, no
+// connection string, no assignment and no inline secret can ride along; such a command takes the full check, where
+// every whole-text hard block (secret detection, outbound sends, self-protect-kill) decides as before.
+const SAFE_SHELL_CHARS = /^[A-Za-z0-9_\s./*,+%~&|;-]+$/;
 const GIT_READ_SUBCOMMANDS = new Set(['log', 'status', 'rev-parse', 'blame', 'ls-files', 'describe', 'shortlog']);
 // `&` alone (background), grouping, history expansion, redirection, substitution, escapes, and option forms that write.
-const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
+const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|\s-p\S|\bkill\b|--hostname-bin|--show-signature|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
 // The agent's own config, ThumbGate's own files and config, hook scripts, and secret-looking paths: always the full
 // check (self-protect and secret floors decide there).
-const PROTECTED_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)\b|\.thumbgate\b|thumbgate\.json|thumbgate\/gate-state|settings(?:\.local)?\.json|hooks?\b|hook-|config\/|secret|credential|\.env\b|\.pem\b|\.key\b|id_(?:rsa|ed25519|ecdsa|dsa)|\.ssh\b|\.aws\b|\.npmrc|\.netrc|kubeconfig/i;
+const PROTECTED_TEXT = /:\/\/[^\s:@/]+:[^\s@]+@|PGPASSWORD|MYSQL_PWD|\bkill\b|\bthumbgate\b|gates-engine|budget-enforcer|graph\.microsoft\.com|slack\.com\/api|\.(?:claude|cursor|codex|gemini|githooks)\b|\.thumbgate\b|thumbgate\.json|thumbgate\/gate-state|settings(?:\.local)?\.json|hooks?\b|hook-|config\/|secret|credential|\.env\b|\.pem\b|\.key\b|id_(?:rsa|ed25519|ecdsa|dsa)|\.ssh\b|\.aws\b|\.npmrc|\.netrc|kubeconfig/i;
 
 function segmentIsRead(segment) {
   const words = segment.trim().split(/\s+/).filter(Boolean);
@@ -51,8 +56,8 @@ function isReadOnlyShellCommand(command) {
   const text = String(command || '').trim();
   if (!text || text.length > 2000) return false;
   // Test with quotes removed too: the shell strips them, so '-delete' is still -delete.
-  const unquoted = text.replace(/['"]/g, '');
-  if (UNSAFE_SHELL.test(text) || UNSAFE_SHELL.test(unquoted) || PROTECTED_TEXT.test(unquoted)) return false;
+  if (!SAFE_SHELL_CHARS.test(text)) return false;
+  if (UNSAFE_SHELL.test(text) || PROTECTED_TEXT.test(text)) return false;
   return text.split(/&&|\|\||;|\||\n/).every(segmentIsRead);
 }
 
@@ -69,6 +74,8 @@ function isReadOnlyCall(toolName, toolInput = {}) {
  */
 function fastPathAllowed(env) {
   if (env.THUMBGATE_HOOK_FAST_PATH === '0') return false;
+  // A person who turned thumbs-down refusals on wants every call checked against them.
+  if (env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1') return false;
   // Strict mode or opted-in hard blocks (token-shunt targets Read) need the full check on every call.
   if (env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live') return false;
   if (String(env.THUMBGATE_HARD_BLOCK_GATES || '').trim()) return false;
@@ -86,10 +93,30 @@ function decideReadOnly(input = {}, env = process.env) {
   // A path into the agent's own config, ThumbGate's files, or a secret-looking path always takes the full check.
   if (PROTECTED_TEXT.test(JSON.stringify(toolInput).replace(/['"\\]/g, ''))) return null;
   const canonical = { ...input, tool_name: toolName, tool_input: toolInput };
+  if (learnedBlockMatches(canonical, env)) return null;
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
   if (require('./canary-gate').evaluateCanaryGate(canonical)) return null;
   return '{}';
+}
+
+// A learned blocking gate (from thumbs-downs, lesson-to-check or the owner) that matches this call: the full check
+// decides, so a read the person thumbed down is not waved through. One small JSON read.
+function learnedBlockMatches(input, env) {
+  try {
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    const dir = resolveFeedbackDir({ cwd: input.cwd || process.cwd(), feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
+    const data = JSON.parse(fs.readFileSync(require('node:path').join(dir, 'auto-promoted-gates.json'), 'utf8'));
+    const gates = Array.isArray(data) ? data : (Array.isArray(data.gates) ? data.gates : []);
+    const text = JSON.stringify(input.tool_input || {});
+    const command = String((input.tool_input || {}).command || '');
+    return gates.some((g) => {
+      if (!g || g.action !== 'block' || typeof g.pattern !== 'string') return false;
+      try { const re = new RegExp(g.pattern, 'i'); return re.test(command) || re.test(text); } catch { return true; }
+    });
+  } catch (err) {
+    return err && err.code !== 'ENOENT'; // no gates file: nothing learned; unreadable file: be safe, full check
+  }
 }
 
 let consumed = null;

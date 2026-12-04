@@ -106,9 +106,10 @@ function hookBudgetMs(env = process.env) {
 }
 
 function timeoutVerdict(input, limit, env) {
-  const gatesEngine = require('./gates-engine');
+  let gatesEngine = null;
   let floor = null;
   try {
+    gatesEngine = require('./gates-engine');
     floor = gatesEngine.evaluateBlockingFloor(input);
   } catch (err) {
     // Nothing vouches for this call: deny, the same as the Cursor shell gate.
