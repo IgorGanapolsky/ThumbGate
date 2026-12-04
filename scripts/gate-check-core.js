@@ -136,7 +136,8 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   const limit = options.budgetMs || hookBudgetMs(env);
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
-  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }));
+  // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
+  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }), () => ({ timedOut: true }));
   try {
     const first = await Promise.race([full, timeout]);
     if (!first.timedOut) return first;

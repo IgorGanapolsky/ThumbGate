@@ -26,8 +26,9 @@ const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'd
 const GIT_READ_SUBCOMMANDS = new Set(['log', 'status', 'rev-parse', 'blame', 'ls-files', 'describe', 'shortlog']);
 // `&` alone (background), grouping, history expansion, redirection, substitution, escapes, and option forms that write.
 const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
-// The agent's own config and ThumbGate's state: always the full check (self-protect).
-const PROTECTED_TEXT = /\.(?:claude|thumbgate|cursor|codex|gemini|githooks)\b|settings(?:\.local)?\.json|hooks\.json/i;
+// The agent's own config, ThumbGate's own files and config, hook scripts, and secret-looking paths: always the full
+// check (self-protect and secret floors decide there).
+const PROTECTED_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)\b|\.thumbgate\b|thumbgate\.json|thumbgate\/gate-state|settings(?:\.local)?\.json|hooks?\b|hook-|config\/|secret|credential|\.env\b|\.pem\b|\.key\b|id_(?:rsa|ed25519|ecdsa|dsa)|\.ssh\b|\.aws\b|\.npmrc|\.netrc|kubeconfig/i;
 
 function segmentIsRead(segment) {
   const words = segment.trim().split(/\s+/).filter(Boolean);
@@ -36,19 +37,22 @@ function segmentIsRead(segment) {
   if (verb === 'git') {
     let i = 1;
     while (words[i] === '--no-pager' || words[i] === '-C') i += words[i] === '-C' ? 2 : 1;
-    return GIT_READ_SUBCOMMANDS.has(words[i]);
+    if (!GIT_READ_SUBCOMMANDS.has(words[i])) return false;
+    // Patch output can run textconv or an external diff program from repository config.
+    return !words.slice(i + 1).some((w) => /^(?:-u|--patch|--ext-diff|--textconv|--word-diff\S*|-[A-Za-z]*p[A-Za-z]*)$/.test(w));
   }
-  if (verb === 'sed') {
-    // Only `sed -n '<lines|/re/>p' file`: other sed scripts can write (w) or execute (e).
-    return words[1] === '-n' && /^['"]?(?:\d+|\$)(?:,(?:\d+|\$))?p['"]?$/.test(words[2] || '');
-  }
+  // `sed` is not on the fast path: GNU sed takes options anywhere (-i rewrites a file) and its e/w commands run
+  // programs or write files.
   return READ_VERBS.has(verb);
 }
 
 /** True for a shell command made only of plain local reads. */
 function isReadOnlyShellCommand(command) {
   const text = String(command || '').trim();
-  if (!text || text.length > 2000 || UNSAFE_SHELL.test(text) || PROTECTED_TEXT.test(text)) return false;
+  if (!text || text.length > 2000) return false;
+  // Test with quotes removed too: the shell strips them, so '-delete' is still -delete.
+  const unquoted = text.replace(/['"]/g, '');
+  if (UNSAFE_SHELL.test(text) || UNSAFE_SHELL.test(unquoted) || PROTECTED_TEXT.test(unquoted)) return false;
   return text.split(/&&|\|\||;|\||\n/).every(segmentIsRead);
 }
 
@@ -79,8 +83,8 @@ function decideReadOnly(input = {}, env = process.env) {
   // The spellings the full check sees (cmd -> command, target_file -> file_path), so the scan below reads them.
   const { toolName, toolInput } = require('./harness-tool-names').canonicalizeToolCall(rawName, rawInput);
   if (!isReadOnlyCall(rawName, toolInput) && !isReadOnlyCall(toolName, toolInput)) return null;
-  // A path into the agent's own config folders always takes the full check.
-  if (PROTECTED_TEXT.test(JSON.stringify(toolInput))) return null;
+  // A path into the agent's own config, ThumbGate's files, or a secret-looking path always takes the full check.
+  if (PROTECTED_TEXT.test(JSON.stringify(toolInput).replace(/['"\\]/g, ''))) return null;
   const canonical = { ...input, tool_name: toolName, tool_input: toolInput };
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were

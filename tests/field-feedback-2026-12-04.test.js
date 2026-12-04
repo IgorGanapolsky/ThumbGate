@@ -202,6 +202,53 @@ test('fast path refuses backgrounding, grouping, writing verbs and other spellin
   assert.equal(fast('read_file', { target_file: '/p/README.md' }), '{}');
 });
 
+// Adversarial re-review, 4 Dec 2026.
+test('fast path refuses sed, quoted options, patch output, ThumbGate and hook files, and secret paths in any segment', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const fast = (command) => decideReadOnly({ tool_name: 'Bash', tool_input: { command } }, {});
+  const pushForce = ['git', 'push', '--force', 'origin', 'main'].join(' ');
+  for (const command of [
+    'sed -n 1p -i scripts/hook-pre-tool-use.js',
+    'sed -n 1p --in-place config/gates/default.json',
+    `sed -n 1p -e '1e ${pushForce}' README.md`,
+    "find / '-delete'",
+    "rg -uuu '--pre=rm' x ~",
+    "git log '--output=notes.txt'",
+    'git log -p',
+    'git log --patch -1',
+    'cat config/gates/default.json',
+    'cat thumbgate.json',
+    'ls && cat .env',
+    'cd . && cat ~/.ssh/id_rsa',
+    'nl .env',
+  ]) assert.equal(fast(command), null, command);
+  assert.equal(fast('git status'), '{}');
+  assert.equal(fast('cat README.md'), '{}');
+});
+
+test('gate-check: a full check that throws falls back to the floor instead of allowing', async () => {
+  const core = require('../scripts/gate-check-core');
+  const gatesEngine = require('../scripts/gates-engine');
+  const original = gatesEngine.runAsync;
+  gatesEngine.runAsync = () => Promise.reject(new Error('engine exploded'));
+  try {
+    const pushForce = ['git', 'push', '--force', 'origin', 'main'].join(' ');
+    const denied = await core.evaluateGateCheckBudgeted({ tool_name: 'Bash', tool_input: { command: pushForce } }, { env: { THUMBGATE_BLOCK_LOG: '0' }, budgetMs: 2000 });
+    assert.match(denied.output, /"permissionDecision":"deny"/);
+    const allowed = await core.evaluateGateCheckBudgeted({ tool_name: 'Bash', tool_input: { command: 'npm test' } }, { env: { THUMBGATE_BLOCK_LOG: '0' }, budgetMs: 2000 });
+    assert.doesNotMatch(allowed.output, /"permissionDecision":"deny"/);
+  } finally {
+    gatesEngine.runAsync = original;
+  }
+});
+
+test('the block log masks short passwords that sit below the scanner thresholds', () => {
+  const { formatLine } = require('../scripts/block-log');
+  const pw = ['Hunt', 'er2Pass'].join('');
+  const line = formatLine({ what: `mysql -u root -p${pw} prod; export PGPASSWORD=${pw}; run --password ${pw} pass=${pw}`, reason: 'x' });
+  assert.ok(!line.includes(pw), line);
+});
+
 test('must still fire: a hard-block command hidden after a lone & runs the full check and is denied', () => {
   const w = world();
   try {

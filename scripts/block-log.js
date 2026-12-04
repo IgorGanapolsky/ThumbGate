@@ -36,7 +36,11 @@ function oneLine(value, max) {
 
 // Any run of 24+ token characters left after scanning is masked too: unknown key formats never reach the log whole.
 function maskLongTokens(text) {
-  return String(text).replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
+  return String(text)
+    // Short passwords below the scanner's length thresholds: -pVALUE, PGPASSWORD=, MYSQL_PWD=, password=, --password.
+    .replace(/(\s-p)(?=\S)\S+/g, '$1[masked]')
+    .replace(/\b((?:PGPASSWORD|MYSQL_PWD|[A-Za-z_]*pass(?:word|wd)?|[A-Za-z_]*secret|[A-Za-z_]*token)\s*[=:]\s*)['"]?[^\s'"]+/gi, '$1[masked]')
+    .replace(/(--pass(?:word)?[=\s]+)\S+/gi, '$1[masked]').replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
 }
 
 function redact(text) {
