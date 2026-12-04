@@ -408,3 +408,18 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
   const footerIdxHtml = html.indexOf('Customer ID (for support)');
   assert.ok(cusIdxHtml > 0 && cusIdxHtml >= footerIdxHtml, 'cus_id should live inside the support footer');
 });
+
+test('welcome emails close with a concrete hands-on offer instead of a generic questions line', () => {
+  const { HANDS_ON_OFFER, renderTrialWelcomeBodies, renderNewsletterWelcomeBodies, renderSignupWelcomeBodies } = freshMailer();
+  assert.match(HANDS_ON_OFFER, /Reply with the one your agent keeps repeating/);
+  const bodies = [
+    renderTrialWelcomeBodies({ licenseKey: 'tg_abc', customerId: 'cus_42', customerName: 'Ada', trialEndAt: new Date(Date.UTC(2026, 3, 24)) }),
+    renderNewsletterWelcomeBodies(),
+    renderSignupWelcomeBodies({ customerName: 'Ada' }),
+  ];
+  for (const { html, text } of bodies) {
+    assert.ok(text.includes(HANDS_ON_OFFER), 'text missing hands-on offer');
+    assert.ok(html.includes('write the gate for you'), 'html missing hands-on offer');
+    assert.ok(!/Questions\? (?:Just )?[Rr]eply/.test(text), 'generic questions line should be gone');
+  }
+});

@@ -1050,8 +1050,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.17 -> 12.18 MB (2026-12-03): scripts/risky-install-check.js (~7 KB), opt-in warn-only install check.
   // Measured 12,171,359.
   // 12.18 -> 12.23 MB (2026-12-04): read-only fast path, block log, budgeted gate-check and lesson consolidation (~47 KB, PR #5702).
-  manifest.unpackedSize <= 12_230_000,
-  `npm package should stay <= 12.23 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.23 -> 12.235 MB (2026-12-04): hands-on "reply and I'll write the gate" offer in the welcome emails
+  //   (scripts/mailer, ~0.5 KB, measured 12,230,052).
+  manifest.unpackedSize <= 12_235_000,
+  `npm package should stay <= 12.235 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
