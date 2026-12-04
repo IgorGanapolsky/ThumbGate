@@ -93,7 +93,7 @@
     },
     {
       "id": "deploy-claim",
-      "situation": "Claude Code says \"deployed\" or \"live\" with no production output in the reply (Stop hook)",
+      "situation": "Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)",
       "default": "Reply sent back once to add proof. It checks that proof is present, not that it is true.",
       "strict": "Same as default",
       "plan": "Free",
