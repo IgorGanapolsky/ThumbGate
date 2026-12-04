@@ -97,4 +97,5 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Hard-won lessons & audit lessons:** See `docs/agents/claude-reference-pack.md#10-hard-won-lessons--audit-lessons`.
 - **Analysis/Feedback command lists:** See `.claude/skills/thumbgate/SKILL.md` and `docs/agents/claude-reference-pack.md#feedback--analysis-commands`.
 - **Session Startup and Handoff:** See `docs/agents/claude-reference-pack.md#session-startup--handoff` and `.claude/skills/fleet-coordination/SKILL.md`.
+- **Claude Code value and token hygiene:** `npm run claude:value` (weekly, in `weekly-self-review`); rules in `docs/ops/claude-code-value.md`.
 - **Recent thumbs:** Read RECENT-THUMBS.md first. The sentences live in private `IgorGanapolsky/ThumbGate-Core` as `RECENT-THUMBS.md`. This public tree does not store them.
