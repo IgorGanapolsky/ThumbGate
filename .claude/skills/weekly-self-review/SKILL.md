@@ -14,9 +14,12 @@ correction is a missing rule, skill step, or memory entry.
 
 ## 1. Collect the week (evidence only)
 
-- PRs: `gh pr list --repo IgorGanapolsky/ThumbGate --state all --search "updated:>=<7 days ago>" --json number,title,state,isDraft,mergedAt,createdAt`
-  — count opened, merged, still open, and open-but-green (a green PR left open
-  is a miss).
+- Claude Code value: `npm run claude:value` (merged PRs, Claude share, median
+  hours to merge, revert rate, PRs that needed Igor). Record the numbers so next
+  week can compare. See `docs/ops/claude-code-value.md`.
+- Open PRs: `gh api "repos/IgorGanapolsky/ThumbGate/pulls?state=open&per_page=100"`
+  (REST; `gh pr list` is GraphQL and fails in cloud sessions) — a green PR
+  left open is a miss.
 - `main` health: `gh run list --branch main --limit 20`.
 - Revenue: `node scripts/revenue-status.js` (or UNKNOWN). Week-over-week only if
   last week's number was recorded.
