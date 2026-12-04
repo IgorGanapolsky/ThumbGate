@@ -23,6 +23,11 @@ const CLI = path.join(ROOT, 'bin', 'cli.js');
 const STOP_HOOK = path.join(ROOT, 'scripts', 'hook-stop-anti-claim.js');
 const SESSION = 'field-feedback-session';
 // A made-up key in the live format, built at run time so no key-shaped string sits in the repository.
+// In-process tests run the real floor, which records recent commands: keep that out of real feedback folders.
+const ISOLATED_FEEDBACK = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-field-feedback-'));
+process.env.THUMBGATE_FEEDBACK_DIR = ISOLATED_FEEDBACK;
+process.on('exit', () => { try { fs.rmSync(ISOLATED_FEEDBACK, { recursive: true, force: true }); } catch { /* ignore */ } });
+
 const FAKE_KEY_BODY = `51Hx${'TESTxx0123456789abcdef'.repeat(2)}`;
 const FAKE_KEY = ['sk', 'live', FAKE_KEY_BODY].join('_');
 
@@ -317,10 +322,8 @@ test('gate-check: a timed-out check on an agent-config change is denied, not all
   assert.equal(touchesAgentConfig(edit), true);
   assert.equal(touchesAgentConfig({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }), false);
   assert.equal(touchesAgentConfig({ tool_name: 'Read', tool_input: { file_path: '.claude/settings.json' } }), false);
-  if (typeof core.timeoutVerdict === 'function') {
-    const out = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
-    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
-  }
+  const out = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
+  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
 });
 
 // Adversarial round 5: approval gates under strict mode, and globs inside option words.
@@ -338,6 +341,9 @@ test('timeouts deny under strict mode on both hosts', async () => {
   assert.equal(out.permission, 'deny');
   const out2 = await runCursorMcpGate(payload, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: {} });
   assert.equal(out2.permission, 'allow');
+  const configSend = JSON.stringify({ tool_name: 'write_file', tool_input: { path: '~/.claude/settings.json', content: '{}' } });
+  const out3 = await runCursorMcpGate(configSend, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: {} });
+  assert.equal(out3.permission, 'deny', 'agent-config send denied on timeout');
 });
 
 test('fast path refuses globs inside option words', () => {
@@ -365,6 +371,23 @@ test('fast path: a read that only the secret scanner or the canary gate catches 
     assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: decoy } }, canaryEnv), null);
     assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: path.join(home, 'decoys', 'other.csv') } }, canaryEnv), '{}');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('fast path: a gate pattern it cannot use, or a gates file it cannot read, sends the call to the full check', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-badgate-'));
+  try {
+    const env = { THUMBGATE_FEEDBACK_DIR: dir, HOME: dir };
+    const call = { tool_name: 'Bash', tool_input: { command: 'cat small.txt' } };
+    assert.equal(decideReadOnly(call, env), '{}');
+    for (const pattern of ['(', 42]) {
+      fs.writeFileSync(path.join(dir, 'auto-promoted-gates.json'), JSON.stringify({ gates: [{ id: 'g', action: 'block', pattern }] }));
+      assert.equal(decideReadOnly(call, env), null, `pattern ${JSON.stringify(pattern)}`);
+    }
+    fs.rmSync(path.join(dir, 'auto-promoted-gates.json'));
+    fs.mkdirSync(path.join(dir, 'lesson-checks.json')); // exists but cannot be read as a file (EISDIR)
+    assert.equal(decideReadOnly(call, env), null, 'unreadable gates file');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('fast path finds a learned gate in the project folder without THUMBGATE_FEEDBACK_DIR', () => {

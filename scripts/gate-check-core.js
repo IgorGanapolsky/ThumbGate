@@ -115,9 +115,6 @@ function timeoutVerdict(input, limit, env) {
     // Nothing vouches for this call: deny, the same as the Cursor shell gate.
     return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
   }
-  // A timed-out shell call that the floor lets through is recorded like a full-run allow, so a later thumbs-down
-  // names the right command.
-  if (!floor) { try { gatesEngine.rememberAllowedShellCommand(input, ''); } catch { /* best effort */ } }
   if (floor && floor.decision === 'deny') {
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
   }
@@ -130,6 +127,8 @@ function timeoutVerdict(input, limit, env) {
     // The caller's logHookVerdict writes the one block-log line; the prefix names the gate there.
     return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks or strict mode is on, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
   }
+  // A timed-out shell call that is allowed is recorded like a full-run allow, so a later thumbs-down names it.
+  try { gatesEngine.rememberAllowedShellCommand(input, ''); } catch { /* best effort */ }
   try {
     require('./block-log').appendBlockLine({
       decision: 'timeout', gate: 'hook-budget', host: 'claude-code',
