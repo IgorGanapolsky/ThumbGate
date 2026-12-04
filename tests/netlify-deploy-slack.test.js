@@ -28,6 +28,22 @@ test('verifySignature accepts a Netlify JWS and rejects tampering', async () => 
   assert.equal(verifySignature(token, body, ''), false);
 });
 
+test('preview build fills marketing placeholders and drops analytics', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const { renderDir } = require('../deploy/netlify/render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'netlify-render-'));
+  fs.cpSync(path.join(__dirname, '..', 'public'), dir, { recursive: true });
+  assert.ok(renderDir(dir) > 0);
+  for (const page of ['index.html', 'pricing.html']) {
+    const html = fs.readFileSync(path.join(dir, page), 'utf8');
+    assert.doesNotMatch(html, /__(APP_ORIGIN|PRO_PRICE_DOLLARS|PRO_PRICE_LABEL|GA_BOOTSTRAP)__/, page);
+    assert.doesNotMatch(html, /plausible\.io\/js/, page);
+    assert.match(html, /https:\/\/thumbgate\.ai/, page);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('formatDeploy writes one compact line for previews, production and failures', async () => {
   const { formatDeploy } = await import(modUrl);
   const preview = formatDeploy({

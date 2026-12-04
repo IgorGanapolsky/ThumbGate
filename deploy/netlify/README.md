@@ -4,7 +4,10 @@ Netlify project `thumbgate` (team igorganapolsky, free plan) builds a static
 copy of `public/` for every pull request and comments the preview link on the
 PR. Production stays on Railway at https://thumbgate.ai.
 
-- `build.sh` copies `public/` into `dist/`. There is no npm install.
+- `build.sh` copies `public/` into `dist/`, then `render.js` fills the
+  placeholders the production server fills per request (prices, origin
+  links) from `scripts/hosted-config.js` defaults and strips analytics tags.
+  There is no npm install.
 - `ignore.sh` keeps production builds rare: each costs 15 of the 300 free
   monthly credits, while previews are free.
 - `functions/deploy-to-slack.mjs` receives Netlify's signed deploy webhook and
