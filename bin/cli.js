@@ -1333,8 +1333,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // ---------------------------------------------------------------------------
   console.log('');
   console.log('  ╭──────────────────────────────────────────────────────────╮');
-  console.log('  │  NEXT: Prove feedback capture works                     │');
+  console.log('  │  NEXT: Check the hooks are wired (prints READY)         │');
   console.log('  │                                                         │');
+  console.log('  │  npx thumbgate doctor                                   │');
+  console.log('  │                                                         │');
+  console.log('  │  Then prove feedback capture works:                     │');
   console.log('  │  npx thumbgate feedback-self-test                       │');
   console.log('  │                                                         │');
   console.log('  │  Then dogfood it in chat:                               │');
