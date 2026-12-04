@@ -48,11 +48,13 @@ if [ -n "${THUMBGATE_SESSION_AGENT:-}" ]; then
   FLEET_STATUS=$(bash "$THUMBGATE_ROOT/.claude/scripts/session-bootstrap/fleet-coordination-check.sh" 2>&1 | tail -3)
 fi
 
-# 4. Output EGM session-start context. Only dynamic state plus the four
-# fail-closed boundaries: the rest of the protocol lives in CLAUDE.md, and
-# repeating it here cost ~250 tokens in every session.
+# 4. Output EGM session-start context: dynamic state, the per-task Goldfish
+# check and the four fail-closed boundaries, in two lines. The long-form
+# protocol is in docs/agents/claude-reference-pack.md section 9; repeating it
+# here cost ~250 tokens in every session.
 cat <<EGMMD
-EGM session start: system $(echo "$HEALTH_OK" | tr '[:lower:]' '[:upper:]'). Fail-closed: never approve PRs or bypass branch protection; never spend money without a purchase requisition; never touch ECI from non-ECI work; never \`git add -A\` in shared checkouts.
+EGM session start: system $(echo "$HEALTH_OK" | tr '[:lower:]' '[:upper:]'). Before claiming done, re-read the result as a zero-context Goldfish reviewer and verify with evidence.
+Fail-closed: never approve PRs or bypass branch protection; never spend money without a purchase requisition; never touch ECI from non-ECI work; never \`git add -A\` in shared checkouts.
 EGMMD
 
 if [ -n "$FEEDBACK_LINES" ]; then

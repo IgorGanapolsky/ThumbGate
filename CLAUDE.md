@@ -43,7 +43,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Direct Push and PR Ownership (Igor, 2026-11-18; `/ship` preferred since 2026-11-24)
 
-- **Rule:** Direct push to `main` after `git pull --rebase origin main` is allowed; never force-push, never `--no-verify`. `required_linear_history`, no deletion and no force-push stay on with zero `bypass_actors` (`npm run rulesets:check`, `npm run branch-protection:check`). The agent that opens a PR owns it until merged or closed the same day: one topic per PR, `.changeset/<slug>.md` for release-relevant paths, all review threads resolved, PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) split with `gh stack`. Ruleset and workflow-trigger details: `docs/ops/ship-pipeline.md`.
+- **Rule:** Direct push to `main` after `git pull --rebase origin main` is allowed; never force-push, never `--no-verify`. `required_linear_history`, no deletion and no force-push stay on with zero `bypass_actors` (`npm run rulesets:check`, `npm run branch-protection:check`). The agent that opens a PR owns it until merged or closed the same day: one topic per PR, `.changeset/<slug>.md` for release-relevant paths, all review threads resolved, PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) split with `gh stack`. Ruleset and workflow-trigger details: `docs/ops/ship-pipeline.md`. Update memory and instructions together whenever a rule changes.
 - **Why:** Igor, 2026-11-18: "our repos here don't need PRs" (before-state in `docs/ops/branch-protection-before-2026-11-18.json`). Uncoordinated edits in shared checkouts wipe sibling agent work.
 
 ## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
@@ -86,7 +86,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Post-loop architecture (BRV & outcome goals):** See `docs/agents/claude-reference-pack.md#6-post-loop-architecture-outcome-goals--builderreviewerverifier-srcbuilder-reviewer-verifier-enginejs`.
 - **Context engineering table:** See `docs/agents/claude-reference-pack.md#7-context-engineering-table-binagent-loop` (`bin/agent-loop --health --json`).
 - **Graphify code search:** See `docs/agents/code-search.md` and `.claude/skills/graphify/SKILL.md`.
-- **Elephant–Goldfish sanctuary:** See `.agents/skills/elephant-goldfish-family-sanctuary/SKILL.md` and `docs/agents/claude-reference-pack.md#9-leave-work-at-work-family-sanctuary--elephantgoldfish-autonomous-loop-agentsskillselephant-goldfish-family-sanctuaryskillmd`.
+- **Elephant–Goldfish sanctuary:** See `docs/agents/claude-reference-pack.md#9-leave-work-at-work-family-sanctuary--elephantgoldfish-autonomous-loop-agentsskillselephant-goldfish-family-sanctuaryskillmd`.
 - **Session Hygiene details & board loop:** See `docs/agents/claude-reference-pack.md#11-session-hygiene-details-startup-handoff--command-reference` and `.agent/skills/thumbgate-board-loop/SKILL.md`.
 - **Hard-won lessons & audit lessons:** See `docs/agents/claude-reference-pack.md#10-hard-won-lessons--audit-lessons`.
 - **Analysis/Feedback command lists:** See `.claude/skills/thumbgate/SKILL.md` and `docs/agents/claude-reference-pack.md#feedback--analysis-commands`.
