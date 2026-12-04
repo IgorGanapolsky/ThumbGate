@@ -957,7 +957,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /Thumbs-down a bad command once\. Claude Code will not run it again\./i);
+  assert.match(body, /Thumbs-down a bad command once\. Claude Code hears your reason before it runs it again\./i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
