@@ -3822,9 +3822,13 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
     if (detected && detected.signal === 'down') {
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt });
       if (!hold) return null;
+      // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
+      let refuses = false;
+      try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }
+      const verb = refuses ? 'is refused' : 'gets a warning with your reason';
       const what = hold.kind === 'post'
-        ? 'New chat or colleague posts are refused until you edit the last bubble in place, or the person says "go ahead".'
-        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} is refused until the person says "go ahead". Ask what to change.`;
+        ? `New chat or colleague posts ${refuses ? 'are refused' : 'get a warning'} until you edit the last bubble in place, or the person says "go ahead".`
+        : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead". Ask what to change.`;
       // The exits are taught once per project, in the first hold message; later ones stay short.
       const lesson = sendGate.teachOnce({ feedbackDir }) ? ` First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run \`thumbgate holds off\` (every other gate stays on). ${sendGate.HOLD_EXITS}` : '';
       return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received. ${what}${lesson}`;
