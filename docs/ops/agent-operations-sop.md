@@ -25,3 +25,11 @@ Set by Igor on 2026-12-04. Applies to every Claude thread, scheduled task and ou
 ## 4. Reporting
 
 - Report outcomes with a link or id. Never hand Igor a to-do list.
+
+## 5. Labels, allowed sites, cheap research, resume
+
+- Labels: every assigned task and status line starts with the agent name and one surface tag (`revenue`, `product`, `outreach`, `content`, `ops`). Roll-ups list `revenue` items first.
+- Allowed sites: every browser task names the sites it may use. If a link leads elsewhere, the agent stops and reports. No agent enters a checkout, billing or "add credits" page.
+- Cheap research: research tasks name trusted domains and a date window, and agents report the short passage that answers, with its link, not whole pages.
+- Resume, don't restart: before a long browser step, log the tab URL and step. After a crash, reopen it and continue; never redo finished steps or re-send messages.
+- Hands-on offer: welcome emails ask readers to reply with the mistake their agent keeps repeating. Each reply is a `revenue` lead and gets the gate written for it the same day.
