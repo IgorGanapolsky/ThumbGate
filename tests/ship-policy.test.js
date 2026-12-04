@@ -40,7 +40,7 @@ test('sensitive paths, size, unknown author, fork and odd branch each need Igor'
     [routinePr, [file('.github/workflows/ci.yml')], /Igor reviews/],
     [routinePr, [file('scripts/stripe-sync.js')], /Igor reviews/],
     [routinePr, [file('config/ship-policy.json')], /Igor reviews/],
-    [routinePr, [file('scripts/a.js', { additions: 900 })], /changed lines/],
+    [routinePr, [file('scripts/a.js', { additions: 1100 })], /changed lines/],
     [{ ...routinePr, author: 'someone' }, [file('docs/a.md')], /not on the auto-merge list/],
     [{ ...routinePr, isCrossRepository: true }, [file('docs/a.md')], /fork/],
     [{ ...routinePr, headRef: 'random-branch' }, [file('docs/a.md')], /routine prefix/],
@@ -52,6 +52,11 @@ test('sensitive paths, size, unknown author, fork and odd branch each need Igor'
     assert.equal(r.verdict, 'human', `${files[0].filename} should need Igor`);
     assert.match(r.reasons.join(' '), re);
   }
+});
+
+test('a 900-line code PR stays routine under the 1,000-line split rule', () => {
+  const r = evaluatePr(routinePr, [file('scripts/a.js', { additions: 900 })], policy);
+  assert.equal(r.verdict, 'auto', r.reasons.join('; '));
 });
 
 test('copy-only PRs over the routine size merge on their own; code, legal pages and huge sweeps still need Igor', () => {

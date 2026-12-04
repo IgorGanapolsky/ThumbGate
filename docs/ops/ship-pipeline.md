@@ -14,7 +14,7 @@ Labels: `routine` and `needs-igor` are set by the gate and recomputed every run.
 
 Cost: ThumbGate is a public repo, so GitHub-hosted Actions minutes are free. The gate runs `npm ci` plus the fast guards and the tests matching the changed files, one file at a time, with a 20 minute cap. The full `ci.yml` suite still runs only on `v*` tags or by hand.
 
-Copy-only PRs: a PR whose every file is page copy, docs, `.changeset` notes or tests (`copyOnly.paths` in `config/ship-policy.json`, legal pages excluded) is held to the larger copy-only size limits (4,000 lines, 200 files) instead of 600 lines and 40 files, so a page sweep merges on green without Igor. Every other rule still applies.
+Copy-only PRs: a PR whose every file is page copy, docs, `.changeset` notes or tests (`copyOnly.paths` in `config/ship-policy.json`, legal pages excluded) is held to the larger copy-only size limits (4,000 lines, 200 files) instead of 1,000 lines and 40 files, so a page sweep merges on green without Igor. Every other rule still applies.
 
 Known gaps vs. real Claude Ship: the steward that edits code is an agent session four times a day (the label-and-update half runs every hour); review is CodeRabbit's free tier plus Codex, not Claude, and CodeRabbit's free tier rate-limits after a burst of PRs (Codex still reviews each new PR); the gate picks tests by file name and by which tests `require` or read a changed file, capped at 60, so an indirect dependency can still be missed until the release-tag suite; agents act with Igor's GitHub identity, so the gate cannot tell an agent label from Igor's (agents are told never to touch the override labels); ai-operations-agency is not set up (private repo, out of Actions minutes).
 
