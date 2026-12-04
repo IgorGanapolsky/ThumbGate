@@ -21,3 +21,7 @@ Known gaps vs. real Claude Ship: the steward that edits code is an agent session
 ## Direct-push settings (moved from CLAUDE.md, 2026-12-04)
 
 The `pull_request` and required-status-check rules are off in both classic protection and the `main governance` ruleset. `required_linear_history`, `deletion` and `non_fast_forward` stay on with zero `bypass_actors`; `npm run rulesets:check` and `npm run branch-protection:check` flag either removed rule coming back as drift. `.githooks/pre-push` runs the fast unit tests one file at a time under `nice -n 15`. `ci.yml`, `e2e.yml`, `sonarcloud.yml`, `changeset-check.yml` and `claude-code-review.yml` run on a `v*` tag or `workflow_dispatch` only (`codeql.yml` also keeps its weekly schedule); deploy, publish, rollback, Stripe and scheduled workflows are unchanged. Legacy PR flow (only if Trunk is used again): `npm run pr:manage` and `/trunk merge`, never raw `gh pr merge --auto`.
+
+## Netlify PR previews (2026-12-04)
+
+Every PR gets a free Netlify deploy preview of `public/` (project `thumbgate`, free plan), linked in a PR comment and posted as one line to Slack `#netlify`. Use it to check page changes before merge; production stays on Railway. Production builds on Netlify cost 15 of 300 monthly credits, so `deploy/netlify/ignore.sh` runs them only when `netlify.toml` or `deploy/netlify/` change. Setup: `deploy/netlify/README.md`.
