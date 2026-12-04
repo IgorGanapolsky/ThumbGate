@@ -1,0 +1,21 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Netlify runs a static copy of public/ for pull-request deploy previews
+# (thumbgate.netlify.app). Production stays on Railway at thumbgate.ai.
+# Everything Netlify needs lives in deploy/netlify, so the build never runs
+# the root package.json install.
+[build]
+  base = "deploy/netlify"
+  command = "sh build.sh"
+  publish = "dist"
+  functions = "functions"
+  ignore = "sh ignore.sh"
+
+[functions]
+  node_bundler = "esbuild"
+
+# The netlify.app copy duplicates thumbgate.ai, so keep it out of search.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
