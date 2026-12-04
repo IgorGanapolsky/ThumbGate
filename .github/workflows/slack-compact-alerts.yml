@@ -1,0 +1,119 @@
+name: Slack compact alerts
+
+# One plain line per GitHub event in #alerts-thumbgate, in place of the
+# GitHub Slack app's large cards (Igor, 2026-12-04: "streamline our github
+# in alerts"). It posts only:
+#   PR #N opened: <title> <url>
+#   PR #N merged: <title> <url>
+#   Release vX published <url>
+#   FAILED: <workflow> on main <run url>   (Deploy to Railway or CI only)
+# and, in #entire, one line per finished Entire check on a PR:
+#   Entire Gates: failure PR #N <url>
+#
+# Needs the repository secret SLACK_ALERTS_WEBHOOK_URL: a Slack app incoming
+# webhook for #alerts-thumbgate (https://hooks.slack.com/services/...).
+# Entire lines go to SLACK_ENTIRE_WEBHOOK_URL, a second incoming webhook for
+# #entire (a Slack app webhook is tied to one channel). Without the matching
+# secret a run logs a notice and exits green.
+#
+# pull_request_target so fork PRs are announced too. No code is checked out
+# and the PR title only reaches the shell through an env var, so nothing from
+# the PR runs here.
+
+on:
+  pull_request_target:
+    types: [opened, closed]
+  release:
+    types: [published]
+  workflow_run:
+    workflows: ['Deploy to Railway', 'CI']
+    types: [completed]
+  check_run:
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+        (github.event.action == 'opened' || github.event.pull_request.merged == true)) ||
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.conclusion == 'failure' &&
+        github.event.workflow_run.head_branch == 'main')
+    steps:
+      - name: Post one line to Slack
+        env:
+          WEBHOOK: ${{ secrets.SLACK_ALERTS_WEBHOOK_URL }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_URL: ${{ github.event.release.html_url }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WEBHOOK}" ]; then
+            echo "::notice::SLACK_ALERTS_WEBHOOK_URL is not set; nothing posted."
+            exit 0
+          fi
+          case "${WEBHOOK}" in
+            https://hooks.slack.com/*) ;;
+            *) echo "::error::SLACK_ALERTS_WEBHOOK_URL is not a hooks.slack.com URL"; exit 1 ;;
+          esac
+          case "${EVENT}" in
+            pull_request_target)
+              if [ "${PR_MERGED}" = "true" ]; then verb=merged; else verb=opened; fi
+              line="PR #${PR_NUMBER} ${verb}: ${PR_TITLE} ${PR_URL}" ;;
+            release)
+              line="Release ${RELEASE_TAG} published ${RELEASE_URL}" ;;
+            workflow_run)
+              line="FAILED: ${RUN_NAME} on main ${RUN_URL}" ;;
+            *) exit 0 ;;
+          esac
+          # Slack mrkdwn needs &, < and > escaped; jq builds the JSON safely.
+          payload=$(jq -cn --arg t "${line}" \
+            '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")), unfurl_links: false, unfurl_media: false}')
+          curl -fsS --retry 3 --max-time 20 -H 'Content-Type: application/json' -d "${payload}" "${WEBHOOK}"
+          echo
+          echo "Posted: ${line}"
+
+  entire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'check_run' && github.event.check_run.app.slug == 'entire'
+    steps:
+      - name: Post Entire check result to #entire
+        env:
+          WEBHOOK: ${{ secrets.SLACK_ENTIRE_WEBHOOK_URL }}
+          CHECK_NAME: ${{ github.event.check_run.name }}
+          CONCLUSION: ${{ github.event.check_run.conclusion }}
+          CHECK_URL: ${{ github.event.check_run.html_url }}
+          PR_NUMBER: ${{ github.event.check_run.pull_requests[0].number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WEBHOOK}" ]; then
+            echo "::notice::SLACK_ENTIRE_WEBHOOK_URL is not set; nothing posted."
+            exit 0
+          fi
+          case "${WEBHOOK}" in
+            https://hooks.slack.com/*) ;;
+            *) echo "::error::SLACK_ENTIRE_WEBHOOK_URL is not a hooks.slack.com URL"; exit 1 ;;
+          esac
+          if [ -n "${PR_NUMBER}" ]; then
+            line="${CHECK_NAME}: ${CONCLUSION} PR #${PR_NUMBER} https://github.com/${REPO}/pull/${PR_NUMBER}"
+          else
+            line="${CHECK_NAME}: ${CONCLUSION} ${CHECK_URL}"
+          fi
+          payload=$(jq -cn --arg t "${line}" \
+            '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")), unfurl_links: false, unfurl_media: false}')
+          curl -fsS --retry 3 --max-time 20 -H 'Content-Type: application/json' -d "${payload}" "${WEBHOOK}"
+          echo
+          echo "Posted: ${line}"
