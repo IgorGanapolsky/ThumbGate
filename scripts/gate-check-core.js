@@ -121,6 +121,20 @@ function timeoutVerdict(input, limit, env) {
   if (floor && floor.decision === 'deny') {
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
   }
+  // A change to the agent's own config or hooks may need the owner's approval, which only the full check can ask
+  // for: when the full check did not answer, it is denied, not allowed.
+  let configChange = true;
+  try { configChange = require('./read-only-fast-path').touchesAgentConfig(input); } catch { /* deny below */ }
+  if (configChange) {
+    try {
+      require('./block-log').appendBlockLine({
+        decision: 'deny', gate: 'hook-budget-config', host: 'claude-code',
+        tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
+        reason: `full check did not answer within ${limit} ms on a change to agent config`,
+      }, { env });
+    } catch { /* logging never blocks */ }
+    return denyOutput(`ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
+  }
   try {
     require('./block-log').appendBlockLine({
       decision: 'timeout', gate: 'hook-budget', host: 'claude-code',
@@ -148,4 +162,4 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   }
 }
 
-module.exports = { evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS };
+module.exports = { evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };

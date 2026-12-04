@@ -123,6 +123,21 @@ function applyPlan(file, changes, { now = new Date(), match = () => true } = {})
   fs.copyFileSync(file, backup);
   const tmp = `${file}.tmp.${process.pid}`;
   fs.writeFileSync(tmp, lines.join('\n'));
+  // Feedback writers append to this file while the pass runs. Re-read it just before the swap: lines appended since
+  // the snapshot are carried over; any other change means another writer rewrote it, so this pass gives up.
+  let latest;
+  try { latest = fs.readFileSync(file, 'utf8'); } catch { latest = null; }
+  if (latest === null || !latest.startsWith(text)) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    try { fs.unlinkSync(backup); } catch { /* ignore */ }
+    return { file, backup: null, demoted: 0, skipped: 'changed_during_pass' };
+  }
+  if (latest.length > text.length) fs.appendFileSync(tmp, latest.slice(text.length));
+  // Last look right before the swap, so the window for a lost append is the rename itself.
+  try {
+    const last = fs.readFileSync(file, 'utf8');
+    if (last.length > latest.length && last.startsWith(latest)) fs.appendFileSync(tmp, last.slice(latest.length));
+  } catch { /* the first re-read already passed */ }
   fs.renameSync(tmp, file);
   return { file, backup, demoted };
 }
@@ -209,6 +224,8 @@ module.exports = { findDuplicateGroups, buildPlan, applyPlan, run, lessonText, s
 // is saved first. THUMBGATE_AUTO_CONSOLIDATE=0 turns it off.
 const AUTO_STAMP = 'lesson-consolidate-auto.json';
 const AUTO_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const AUTO_LOCK = 'lesson-consolidate-auto.lock';
+const AUTO_LOCK_STALE_MS = 60 * 60 * 1000;
 
 function autoDue(feedbackDir, { now = Date.now() } = {}) {
   try {
@@ -225,6 +242,26 @@ function runAuto({ cwd = process.cwd(), env = process.env, now = new Date() } = 
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
   if (!autoDue(dir, { now: now.getTime() })) return null;
   fs.mkdirSync(dir, { recursive: true });
+  // Claim the day's run atomically: two prompt hooks that both saw it due cannot both rewrite the store.
+  const lock = path.join(dir, AUTO_LOCK);
+  try {
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: now.toISOString() }), { flag: 'wx' });
+  } catch (err) {
+    if (!err || err.code !== 'EEXIST') return null;
+    let age = 0;
+    try { age = now.getTime() - fs.statSync(lock).mtimeMs; } catch { return null; }
+    if (age < AUTO_LOCK_STALE_MS) return null;
+    try { fs.unlinkSync(lock); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: now.toISOString() }), { flag: 'wx' }); } catch { return null; }
+  }
+  try {
+    if (!autoDue(dir, { now: now.getTime() })) return null; // another run finished while this one waited
+    return runAutoClaimed({ cwd, env, now, dir });
+  } finally {
+    try { fs.unlinkSync(lock); } catch { /* ignore */ }
+  }
+}
+
+function runAutoClaimed({ cwd, env, now, dir }) {
   fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({ at: now.toISOString(), status: 'running' }));
   const report = JSON.parse(run({ cwd, apply: true, json: true, env }));
   fs.writeFileSync(path.join(dir, AUTO_STAMP), JSON.stringify({

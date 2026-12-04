@@ -261,6 +261,101 @@ test('fast path defers to a learned blocking gate that matches the read', () => 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// Adversarial round 4: proven lesson checks and owner extra gates hard-deny by default, so a matching read must take
+// the full check; inline --password values, option-injecting wildcards and git patch options do too.
+test('fast path defers to proven lesson checks and owner extra gates', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-proven-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-home-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'lesson-checks.json'), JSON.stringify({ checks: [{ id: 'lc1', pattern: 'cat\\s+huge\\.log', status: 'enabled' }] }));
+    const env = { THUMBGATE_FEEDBACK_DIR: dir, HOME: home };
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat huge.log' } }, env), null);
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat small.txt' } }, env), '{}');
+    const extra = path.join(home, 'extra-gates.json');
+    fs.writeFileSync(extra, JSON.stringify({ gates: [{ id: 'no-dump', action: 'block', hardDeny: true, pattern: 'prod-dump' }] }));
+    const env2 = { ...env, THUMBGATE_EXTRA_GATES: extra };
+    assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: '/data/prod-dump.sql' } }, env2), null);
+    assert.equal(decideReadOnly({ tool_name: 'Read', tool_input: { file_path: '/data/readme.md' } }, env2), '{}');
+    fs.writeFileSync(path.join(dir, 'lesson-checks.json'), '{not json');
+    assert.equal(decideReadOnly({ tool_name: 'Bash', tool_input: { command: 'cat small.txt' } }, env), null, 'unparseable gates file');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('fast path refuses --password, leading wildcards, git patch options and blame', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const fast = (tool_name, tool_input) => decideReadOnly({ tool_name, tool_input }, {});
+  const pw = ['Hunt3r', 'TwoXyz'].join('');
+  for (const command of [
+    `cat README.md --password ${pw}`,
+    `grep -rn x . --password ${pw}`,
+    'rg foo *',
+    'find * -name x',
+    'git log -U3',
+    'git log --unified 3',
+    'git log --cc',
+    'git log -c',
+    'git log --color-words',
+    'git log --patch-with-stat',
+    'git blame README.md',
+    'grep pkill src',
+    'grep -rn unset src',
+  ]) assert.equal(fast('Bash', { command }), null, command);
+  assert.equal(fast('Read', { file_path: 'a.md', command: `x --password ${pw}` }), null, 'stray command field');
+  for (const command of ['ls src/*.js', 'git log --oneline -5', 'git status --short', 'cat README.md']) {
+    assert.equal(fast('Bash', { command }), '{}', command);
+  }
+});
+
+test('gate-check: a timed-out check on an agent-config change is denied, not allowed', () => {
+  const core = require('../scripts/gate-check-core');
+  const { touchesAgentConfig } = require('../scripts/read-only-fast-path');
+  const edit = { tool_name: 'Edit', tool_input: { file_path: path.join(os.homedir(), '.claude', 'settings.json'), old_string: 'a', new_string: 'b' } };
+  assert.equal(touchesAgentConfig(edit), true);
+  assert.equal(touchesAgentConfig({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }), false);
+  assert.equal(touchesAgentConfig({ tool_name: 'Read', tool_input: { file_path: '.claude/settings.json' } }), false);
+  if (typeof core.timeoutVerdict === 'function') {
+    const out = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  }
+});
+
+test('lesson-consolidate keeps lines appended during the rewrite and gives up on a rewrite by someone else', () => {
+  const { applyPlan } = require('../scripts/lesson-consolidate');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-race-'));
+  try {
+    const file = path.join(dir, 'memory-log.jsonl');
+    fs.writeFileSync(file, `${JSON.stringify({ id: 'a', title: 'one' })}\n${JSON.stringify({ id: 'b', title: 'two' })}\n`);
+    const realCopy = fs.copyFileSync;
+    // Simulate a feedback writer appending right after the backup is taken.
+    fs.copyFileSync = (src, dst) => { realCopy(src, dst); fs.appendFileSync(file, `${JSON.stringify({ id: 'c', title: 'new' })}\n`); };
+    let result;
+    try { result = applyPlan(file, [{ id: 'b', reason: 'duplicate_of:a' }]); } finally { fs.copyFileSync = realCopy; }
+    assert.equal(result.demoted, 1);
+    const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(rows.map((r) => r.id), ['a', 'b', 'c']);
+    assert.equal(rows[1].demoted, true);
+    // A rewrite (not an append) by another writer: this pass gives up and leaves the file alone.
+    fs.copyFileSync = (src, dst) => { realCopy(src, dst); fs.writeFileSync(file, `${JSON.stringify({ id: 'z' })}\n`); };
+    try { result = applyPlan(file, [{ id: 'a', reason: 'x' }]); } finally { fs.copyFileSync = realCopy; }
+    assert.equal(result.demoted, 0);
+    assert.equal(fs.readFileSync(file, 'utf8'), `${JSON.stringify({ id: 'z' })}\n`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('lesson-consolidate daily run is claimed once', () => {
+  const { runAuto } = require('../scripts/lesson-consolidate');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-lock-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'lesson-consolidate-auto.lock'), '{}');
+    assert.equal(runAuto({ cwd: dir, env: { THUMBGATE_FEEDBACK_DIR: dir } }), null, 'a live claim stops a second run');
+    assert.equal(fs.existsSync(path.join(dir, 'lesson-consolidate-auto.json')), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('gate-check: a full check that throws falls back to the floor instead of allowing', async () => {
   const core = require('../scripts/gate-check-core');
   const gatesEngine = require('../scripts/gates-engine');

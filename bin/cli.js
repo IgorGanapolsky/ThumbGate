@@ -13,27 +13,25 @@ try {
   }
 } catch (_) { /* best-effort speed-up only */ }
 
+// A global, npx-cached or plugin copy older than the self-updating hook runtime hands the command
+// to the runtime, so every install path runs the newest verified build (scripts/runtime-delegate.js).
+// This runs first, before the fast path, so an older copy never answers with older rules.
+try {
+  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer();
+  if (handedOff !== null) process.exit(handedOff);
+} catch (_) { /* run this copy */ }
+
 // PreToolUse fast path: a read-only call (Read, Grep, Glob, `ls`, `cat`, `git log`) is answered after the secret and
 // canary floors alone, before the rest of the CLI or the gates engine loads (scripts/read-only-fast-path.js).
-let fastPathModule = null;
 if (process.argv[2] === 'gate-check' && process.env.THUMBGATE_HOOK_FAST_PATH !== '0') {
   try {
-    fastPathModule = require('../scripts/read-only-fast-path');
-    const fast = fastPathModule.tryFastPath();
+    const fast = require('../scripts/read-only-fast-path').tryFastPath(); // same module instance the full check reads stdin from
     if (fast !== null) {
       process.stdout.write(`${fast}\n`);
       process.exit(0);
     }
   } catch (_) { /* the full check runs */ }
 }
-
-// A global, npx-cached or plugin copy older than the self-updating hook runtime hands the command
-// to the runtime, so every install path runs the newest verified build (scripts/runtime-delegate.js).
-try {
-  const consumedStdin = fastPathModule && fastPathModule.hasConsumedStdin() ? fastPathModule.stdinText() : undefined;
-  const handedOff = require('../scripts/runtime-delegate').delegateIfNewer({ input: consumedStdin });
-  if (handedOff !== null) process.exit(handedOff);
-} catch (_) { /* run this copy */ }
 
 const fs = require('fs');
 const os = require('os');
@@ -3723,7 +3721,8 @@ function install() {
 
 async function gateCheck() {
   try {
-    const payload = fastPathModule && fastPathModule.hasConsumedStdin() ? fastPathModule.stdinText() : readStdinText();
+    const fastPath = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path'));
+    const payload = fastPath.hasConsumedStdin() ? fastPath.stdinText() : readStdinText();
     const input = payload ? JSON.parse(payload) : {};
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);

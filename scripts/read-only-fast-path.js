@@ -28,12 +28,19 @@ const READ_VERBS = new Set(['ls', 'cat', 'head', 'tail', 'wc', 'pwd', 'stat', 'd
 // connection string, no assignment and no inline secret can ride along; such a command takes the full check, where
 // every whole-text hard block (secret detection, outbound sends, self-protect-kill) decides as before.
 const SAFE_SHELL_CHARS = /^[A-Za-z0-9_\s./*,+%~&|;-]+$/;
-const GIT_READ_SUBCOMMANDS = new Set(['log', 'status', 'rev-parse', 'blame', 'ls-files', 'describe', 'shortlog']);
+// `git blame` is left out: it runs textconv from repository config by default.
+const GIT_READ_SUBCOMMANDS = new Set(['log', 'status', 'rev-parse', 'ls-files', 'describe', 'shortlog']);
+// Git options allowed on the fast path. Any other option (patch output such as -p, -U3, --cc, -c or --color-words,
+// which can run textconv or an external diff program) sends the command to the full check.
+const GIT_SAFE_OPTION = /^(?:-\d+|-n|--oneline|--graph|--decorate|--all|--name-only|--name-status|--no-merges|--merges|--reverse|--first-parent|-s|-sb|-sn|-b|--short|--branch|--porcelain|--abbrev-ref|--show-toplevel|--git-dir|--is-inside-work-tree|--tags|--always|--long|--summary|--others|--cached|--modified|--deleted|--no-pager)$/;
 // `&` alone (background), grouping, history expansion, redirection, substitution, escapes, and option forms that write.
-const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|\s-p\S|\bkill\b|--hostname-bin|--show-signature|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
+// A word that starts with `*` can expand to a file named like an option (`-delete`, `--pre=x`): left out too.
+const UNSAFE_SHELL = /[>`$\\(){}!]|(?<!&)&(?!&)|(?:^|\s)\*|\s-p\S|\bkill\b|--hostname-bin|--show-signature|\b(?:xargs|sudo|eval|exec|env|tee)\b|\s--(?:pre|output|exec|compress-program)\b|\s-(?:exec|execdir|delete|ok|okdir|fprint\w*|fls)\b|\s-[A-Za-z]*o/;
 // The agent's own config, ThumbGate's own files and config, hook scripts, and secret-looking paths: always the full
 // check (self-protect and secret floors decide there).
-const PROTECTED_TEXT = /:\/\/[^\s:@/]+:[^\s@]+@|PGPASSWORD|MYSQL_PWD|\bkill\b|\bthumbgate\b|gates-engine|budget-enforcer|graph\.microsoft\.com|slack\.com\/api|\.(?:claude|cursor|codex|gemini|githooks)\b|\.thumbgate\b|thumbgate\.json|thumbgate\/gate-state|settings(?:\.local)?\.json|hooks?\b|hook-|config\/|secret|credential|\.env\b|\.pem\b|\.key\b|id_(?:rsa|ed25519|ecdsa|dsa)|\.ssh\b|\.aws\b|\.npmrc|\.netrc|kubeconfig/i;
+// It also covers text that a whole-text hard block matches even inside a read (passwords, outbound sends, kill and
+// env overrides, pushes, DROP): such a read is refused today, and it still goes where that decision is made.
+const PROTECTED_TEXT = /:\/\/[^\s:@/]+:[^\s@]+@|PGPASSWORD|MYSQL_PWD|passw(?:or)?d|\b(?:p?kill|killall|unset|export|push|drop|truncate)\b|LANEKEEP|postMessage|SLACK_|TOKEN|thumbgate|gates-engine|budget-enforcer|graph\.microsoft\.com|slack\.com\/api|\.(?:claude|cursor|codex|gemini|githooks)\b|\.thumbgate\b|thumbgate\.json|thumbgate\/gate-state|settings(?:\.local)?\.json|hooks?\b|hook-|config\/|secret|credential|\.env\b|\.pem\b|\.key\b|id_(?:rsa|ed25519|ecdsa|dsa)|\.ssh\b|\.aws\b|\.npmrc|\.netrc|kubeconfig/i;
 
 function segmentIsRead(segment) {
   const words = segment.trim().split(/\s+/).filter(Boolean);
@@ -43,8 +50,7 @@ function segmentIsRead(segment) {
     let i = 1;
     while (words[i] === '--no-pager' || words[i] === '-C') i += words[i] === '-C' ? 2 : 1;
     if (!GIT_READ_SUBCOMMANDS.has(words[i])) return false;
-    // Patch output can run textconv or an external diff program from repository config.
-    return !words.slice(i + 1).some((w) => /^(?:-u|--patch|--ext-diff|--textconv|--word-diff\S*|-[A-Za-z]*p[A-Za-z]*)$/.test(w));
+    return words.slice(i + 1).every((w) => !w.startsWith('-') || GIT_SAFE_OPTION.test(w));
   }
   // `sed` is not on the fast path: GNU sed takes options anywhere (-i rewrites a file) and its e/w commands run
   // programs or write files.
@@ -100,23 +106,71 @@ function decideReadOnly(input = {}, env = process.env) {
   return '{}';
 }
 
-// A learned blocking gate (from thumbs-downs, lesson-to-check or the owner) that matches this call: the full check
-// decides, so a read the person thumbed down is not waved through. One small JSON read.
+// Learned and owner gates that can match this call: auto-promoted gates (from thumbs-downs), proven lesson checks
+// (lesson-checks.json, which hard-deny by default) and the owner's extra-gates file (hardDeny entries). When any of
+// their patterns matches, the full check decides, so a read the person thumbed down or the owner refused is never
+// waved through. Every folder the engine might read is checked (THUMBGATE_FEEDBACK_DIR, the project's
+// .thumbgate and .claude/memory/feedback from both the payload cwd and the process cwd, and the resolved store).
+// A file that exists but cannot be read or parsed, or a pattern that does not compile, also sends the call there.
+function feedbackDirsFor(input, env) {
+  const path = require('node:path');
+  if (env.THUMBGATE_FEEDBACK_DIR) return [env.THUMBGATE_FEEDBACK_DIR];
+  const dirs = new Set();
+  const { resolveFeedbackDir } = require('./feedback-paths');
+  for (const cwd of new Set([input.cwd, process.cwd()].filter(Boolean))) {
+    dirs.add(path.join(cwd, '.thumbgate'));
+    dirs.add(path.join(cwd, '.claude', 'memory', 'feedback'));
+    try { dirs.add(resolveFeedbackDir({ cwd })); } catch { /* resolver optional here */ }
+  }
+  return [...dirs];
+}
+
+function readGateList(file, pick) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'ENOTDIR')) return [];
+    throw err;
+  }
+  return pick(JSON.parse(raw));
+}
+
 function learnedBlockMatches(input, env) {
   try {
-    const { resolveFeedbackDir } = require('./feedback-paths');
-    const dir = resolveFeedbackDir({ cwd: input.cwd || process.cwd(), feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
-    const data = JSON.parse(fs.readFileSync(require('node:path').join(dir, 'auto-promoted-gates.json'), 'utf8'));
-    const gates = Array.isArray(data) ? data : (Array.isArray(data.gates) ? data.gates : []);
+    const path = require('node:path');
+    const os = require('node:os');
+    const asList = (data) => (Array.isArray(data) ? data : (data && Array.isArray(data.gates) ? data.gates : []));
+    const patterns = [];
+    for (const dir of feedbackDirsFor(input, env)) {
+      for (const g of readGateList(path.join(dir, 'auto-promoted-gates.json'), asList)) {
+        if (g && g.action === 'block') patterns.push(g.pattern);
+      }
+      for (const c of readGateList(path.join(dir, 'lesson-checks.json'), (d) => (d && Array.isArray(d.checks) ? d.checks : []))) {
+        if (c && c.status === 'enabled') patterns.push(c.pattern);
+      }
+    }
+    const extra = env.THUMBGATE_EXTRA_GATES || path.join(env.HOME || os.homedir(), '.config', 'thumbgate', 'extra-gates.json');
+    for (const g of readGateList(extra, asList)) if (g && g.action === 'block') patterns.push(g.pattern);
+    if (!patterns.length) return false;
     const text = JSON.stringify(input.tool_input || {});
     const command = String((input.tool_input || {}).command || '');
-    return gates.some((g) => {
-      if (!g || g.action !== 'block' || typeof g.pattern !== 'string') return false;
-      try { const re = new RegExp(g.pattern, 'i'); return re.test(command) || re.test(text); } catch { return true; }
+    return patterns.some((pattern) => {
+      if (typeof pattern !== 'string') return true; // a gate we cannot read: the full check decides
+      try { const re = new RegExp(pattern, 'i'); return re.test(command) || re.test(text); } catch { return true; }
     });
-  } catch (err) {
-    return err && err.code !== 'ENOENT'; // no gates file: nothing learned; unreadable file: be safe, full check
+  } catch {
+    return true; // unreadable gates file: be safe, full check
   }
+}
+
+// A change to the agent's own config or hooks (settings.json, hooks.json, .claude/, .cursor/ and the like). When the
+// full check runs out of time, such a call is denied rather than allowed by the floor: the full check may have asked
+// for the owner's approval, and the floor alone cannot.
+const AGENT_CONFIG_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)(?:[\/\\]|\b)|settings(?:\.local)?\.json|hooks\.json|thumbgate/i;
+function touchesAgentConfig(input = {}) {
+  const name = String(input.tool_name || input.toolName || '');
+  const toolInput = input.tool_input || input.toolInput || {};
+  if (READ_ONLY_TOOLS.has(name)) return false;
+  try { return AGENT_CONFIG_TEXT.test(JSON.stringify(toolInput)); } catch { return true; }
 }
 
 let consumed = null;
@@ -151,5 +205,6 @@ module.exports = {
   isReadOnlyCall,
   isReadOnlyShellCommand,
   stdinText,
+  touchesAgentConfig,
   tryFastPath,
 };
