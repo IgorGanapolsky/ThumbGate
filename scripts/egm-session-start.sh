@@ -48,26 +48,13 @@ if [ -n "${THUMBGATE_SESSION_AGENT:-}" ]; then
   FLEET_STATUS=$(bash "$THUMBGATE_ROOT/.claude/scripts/session-bootstrap/fleet-coordination-check.sh" 2>&1 | tail -3)
 fi
 
-# 4. Output EGM session-start context
+# 4. Output EGM session-start context: dynamic state, the per-task Goldfish
+# check and the four fail-closed boundaries, in two lines. The long-form
+# protocol is in docs/agents/claude-reference-pack.md section 9; repeating it
+# here cost ~250 tokens in every session.
 cat <<EGMMD
-
-## EGM Session Start — Agent Self-Improvement Protocol
-
-**System Status:** $(echo "$HEALTH_OK" | tr '[:lower:]' '[:upper:]')
-**Operating Rhythm:** Recollect → Plan → Observe → Act → Evaluate → Learn
-**Verification Standard:** Evidence-first — every claim verified before declaration.
-
-**Current Phase Guidance:**
-- **Elephant**: Full context loaded. AGENTS.md, CLAUDE.MD, GEMINI.MD read. Fleet coordination checked.
-- **Goldfish**: Every task will be reviewed from a zero-context perspective before completion.
-- **Engineer**: Only act after Elephant+Goldfish pass. Stage explicit paths. Verify before claiming done.
-
-**Safety Boundaries (fail-closed):**
-- NEVER approve PRs or bypass branch protection
-- NEVER spend money without purchase requisition
-- NEVER touch ECI domains from non-ECI workflows
-- NEVER git add -A in shared checkouts
-
+EGM session start: system $(echo "$HEALTH_OK" | tr '[:lower:]' '[:upper:]'). Before claiming done, re-read the result as a zero-context Goldfish reviewer and verify with evidence.
+Fail-closed: never approve PRs or bypass branch protection; never spend money without a purchase requisition; never touch ECI from non-ECI work; never \`git add -A\` in shared checkouts.
 EGMMD
 
 if [ -n "$FEEDBACK_LINES" ]; then

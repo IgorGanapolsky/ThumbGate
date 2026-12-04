@@ -41,16 +41,10 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Land work with `npm run ship` (`.claude/commands/ship.md`): it branches, opens a ready PR, and `.github/workflows/ship-gate.yml` reviews it against `config/ship-policy.json`, runs the matching tests and squash-merges routine PRs on green with zero open review threads. PRs the policy marks `needs-igor` no longer wait for Igor: the agent merges them itself once green with 0 open threads (see "Own the Repo" above). Never approve a PR and never add or remove `routine`, `needs-igor`, `igor-review` or `do-not-merge` yourself. Direct push to `main` (below) stays allowed for hotfixes and when the pipeline itself is broken. Nothing in branch protection requires the gate. Details: `docs/ops/ship-pipeline.md`.
 - **Why:** Igor, 2026-11-24, picked "/ship by default, push still OK" to get Claude Ship's review, approval policy, steward and auto-merge for free without being blocked.
 
-## Direct-Push Policy (Igor, 2026-11-18; still allowed, `/ship` preferred since 2026-11-24)
+## Direct Push and PR Ownership (Igor, 2026-11-18; `/ship` preferred since 2026-11-24)
 
-- **Rule:** Push straight to `main` after `git pull --rebase origin main`; never force-push; never `--no-verify`. The `pull_request` and required-status-check rules are off in both classic protection and the `main governance` ruleset. `required_linear_history`, `deletion` (no deletion) and `non_fast_forward` (no force-push) stay on with zero `bypass_actors`; `npm run rulesets:check` and `npm run branch-protection:check` flag either removed rule coming back as drift. `.githooks/pre-push` runs the fast unit tests one file at a time under `nice -n 15`. `ci.yml`, `e2e.yml`, `sonarcloud.yml`, `changeset-check.yml` and `claude-code-review.yml` run on a `v*` tag or `workflow_dispatch` only (`codeql.yml` also keeps its weekly schedule); deploy, publish, rollback, Stripe and scheduled workflows are unchanged.
-- **Why:** Igor, 2026-11-18: "our repos here don't need PRs". The before-state is saved in `docs/ops/branch-protection-before-2026-11-18.json` so it can be restored.
-
-## PR and CI Protocol (legacy; only if PRs are used again)
-
-- **Rule:** Work in an isolated branch/worktree off `origin/main` (`feat/...`, `fix/...`, `chore/...`), include a `.changeset/<slug>.md` when touching release-relevant paths, resolve all review threads (`gh pr view --json reviewDecision,comments,reviewThreads`), and submit only terminal-green PRs via `npm run pr:manage` and `/trunk merge` (never raw `gh pr merge --auto` or `--no-verify`). Update memory and instructions together whenever a rule changes.
-- **Why:** Uncoordinated edits in shared checkouts wipe sibling agent work, and merging before terminal CI or thread resolution breaks `main` and blocks the Trunk queue.
-- **PR ownership:** The agent that opens a PR owns it until merged or closed the same day; open as draft, mark ready only after `npm test` passes locally, keep one topic per PR, and split PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) using `gh stack` (https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available/).
+- **Rule:** Direct push to `main` after `git pull --rebase origin main` is allowed; never force-push, never `--no-verify`. `required_linear_history`, no deletion and no force-push stay on with zero `bypass_actors` (`npm run rulesets:check`, `npm run branch-protection:check`). The agent that opens a PR owns it until merged or closed the same day: one topic per PR, `.changeset/<slug>.md` for release-relevant paths, all review threads resolved, PRs over 1,000 changed lines (excluding `package-lock.json` and generated files) split with `gh stack`. Ruleset and workflow-trigger details: `docs/ops/ship-pipeline.md`. Update memory and instructions together whenever a rule changes.
+- **Why:** Igor, 2026-11-18: "our repos here don't need PRs" (before-state in `docs/ops/branch-protection-before-2026-11-18.json`). Uncoordinated edits in shared checkouts wipe sibling agent work.
 
 ## Design Reviews: Elephant-Goldfish (Igor, 2026-12-01)
 
@@ -92,7 +86,7 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Post-loop architecture (BRV & outcome goals):** See `docs/agents/claude-reference-pack.md#6-post-loop-architecture-outcome-goals--builderreviewerverifier-srcbuilder-reviewer-verifier-enginejs`.
 - **Context engineering table:** See `docs/agents/claude-reference-pack.md#7-context-engineering-table-binagent-loop` (`bin/agent-loop --health --json`).
 - **Graphify code search:** See `docs/agents/code-search.md` and `.claude/skills/graphify/SKILL.md`.
-- **Elephant–Goldfish sanctuary:** See `.agents/skills/elephant-goldfish-family-sanctuary/SKILL.md` and `docs/agents/claude-reference-pack.md#9-leave-work-at-work-family-sanctuary--elephantgoldfish-autonomous-loop-agentsskillselephant-goldfish-family-sanctuaryskillmd`.
+- **Elephant–Goldfish sanctuary:** See `docs/agents/claude-reference-pack.md#9-leave-work-at-work-family-sanctuary--elephantgoldfish-autonomous-loop-agentsskillselephant-goldfish-family-sanctuaryskillmd`.
 - **Session Hygiene details & board loop:** See `docs/agents/claude-reference-pack.md#11-session-hygiene-details-startup-handoff--command-reference` and `.agent/skills/thumbgate-board-loop/SKILL.md`.
 - **Hard-won lessons & audit lessons:** See `docs/agents/claude-reference-pack.md#10-hard-won-lessons--audit-lessons`.
 - **Analysis/Feedback command lists:** See `.claude/skills/thumbgate/SKILL.md` and `docs/agents/claude-reference-pack.md#feedback--analysis-commands`.
