@@ -4,10 +4,10 @@ Set by Igor on 2026-12-04. Applies to every Claude thread, scheduled task and ou
 
 ## 1. Outside agents always have assigned work
 
-- Every outside agent has a concrete ThumbGate task at all times, 24/7.
+- Every outside agent has a concrete ThumbGate task assigned around the clock. The longest allowed idle gap is one hour.
 - Any pass that finds an agent idle, silent, or "waiting on assignment" gives it its next task in that same pass, addressed to that agent directly.
 - A task names the outcome, the place to report it, and a deadline.
-- Each agent takes its next task without waiting when it finishes one. The pass, hourly at most, is the backstop, so the longest an agent should sit idle is one pass interval.
+- Each agent takes its next task without waiting when it finishes one. An assignment pass runs at least once an hour, day and night, as the backstop.
 - Agents paused on paid credits stay paused. Never top up.
 
 ## 2. Claude stays lean and fans out

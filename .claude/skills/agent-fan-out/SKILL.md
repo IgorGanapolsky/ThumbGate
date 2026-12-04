@@ -32,9 +32,9 @@ and verify the result. Claude does the work itself only for:
    every assignment through one dispatcher agent.
 3. A task names the outcome, where to report it, and a deadline.
    It also tells the agent to take its next task without waiting when it
-   finishes, so the gap between passes is covered by the agent itself. The
-   pass (hourly at most) is the backstop: no agent should sit idle longer
-   than one pass interval.
+   finishes, so the gap between passes is covered by the agent itself. A
+   pass runs at least once an hour, day and night, as the backstop, so no
+   agent sits idle longer than one hour.
 4. Agents paused on paid credits stay paused. Never buy or top up credits.
 
 ## 3. "Who's working on what?"
