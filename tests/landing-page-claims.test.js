@@ -151,14 +151,23 @@ test('homepage deploy-proof claim matches the shipped Stop hook', () => {
     cwd: ROOT, input: JSON.stringify({ cwd, ...payload }), env, encoding: 'utf8',
   }).stdout.trim();
 
-  const blocked = JSON.parse(stop({ last_assistant_message: 'The login fix is deployed and live.' }));
+  // Since 4 Dec 2026 the gate reads actions: it fires only when this turn ran a deploy and no health read followed.
+  const turn = (text, commands) => {
+    const file = path.join(cwd, `turn-${Math.random().toString(36).slice(2)}.jsonl`);
+    const content = [...commands.map((command) => ({ type: 'tool_use', name: 'Bash', input: { command } })), { type: 'text', text }];
+    fs.writeFileSync(file, `${JSON.stringify({ type: 'user', message: { content: [{ type: 'text', text: 'ship it' }] } })}\n${JSON.stringify({ type: 'assistant', message: { content } })}\n`);
+    return { transcript_path: file, last_assistant_message: text };
+  };
+  const blocked = JSON.parse(stop(turn('The login fix is deployed and live.', ['git push origin main'])));
   assert.equal(blocked.decision, 'block');
   assert.equal(blocked.gate, 'deploy-proof');
   // Blocks once: the stop_hook_active retry is always allowed.
-  assert.equal(stop({ last_assistant_message: 'The login fix is deployed and live.', stop_hook_active: true }), '');
-  assert.equal(stop({ last_assistant_message: 'Deployed. curl -s https://app.example.com/health returned {"status":"ok","buildSha":"a6d96f15"}' }), '');
+  assert.equal(stop({ ...turn('The login fix is deployed and live.', ['git push origin main']), stop_hook_active: true }), '');
+  assert.equal(stop(turn('Deployed. curl -s https://app.example.com/health returned {"status":"ok","buildSha":"a6d96f15"}', ['git push origin main'])), '');
+  // The word alone, with no deploy this turn, never fires.
+  assert.equal(stop(turn('Nothing was deployed this turn.', [])), '');
 
   assert.match(HOME_HTML, /id="proof-before-claim"/);
   assert.match(HOME_HTML, /blocks once so a reply can never loop/);
-  assert.match(HOME_HTML, /with no production output in the reply \(Stop hook\)<\/th><td>Reply sent back once to add proof\./);
+  assert.match(HOME_HTML, /with no health or status read after it \(Stop hook\)<\/th><td>Reply sent back once to add proof\./);
 });

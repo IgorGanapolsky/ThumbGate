@@ -34,3 +34,14 @@ Re-run `thumbgate scorecard` on the owner's Mac after the release, and again 7 a
 
 - If bar 3 goes above 2% while bar 1 has not improved, set the threshold back to 2. Record that in this file.
 - The change can be undone by reverting it. Gates created by one thumbs-down keep `hardDeny: true` until they are unblocked or removed from `auto-promoted-gates.json`.
+
+## 6. Revision, 4 Dec 2026: a thumbs-down is a note by default
+
+A team's field report (4 Dec 2026) showed the refusal landing on the wrong call: after a thumbs-down, the hold refused the chat comment and the STAGE resend that the person then asked for. The fix the person wants next looks like the call they thumbed down.
+
+- A rule learned from one thumbs-down still gets `hardDeny: true` and is still recorded, regression-tested and counted. By default it now warns (the lesson goes in the context) and does not refuse the call.
+- `THUMBGATE_THUMBS_DOWN_BLOCKS=1` brings back the refusal from section 3. `THUMBGATE_STRICT_ENFORCEMENT=1` restores every deny, as before.
+- Rules learned from thumbs-downs on claims (the Stop hook) are logged, not enforced, unless `THUMBGATE_LEARNED_CLAIM_RULES=block`.
+- The default hard blocks do not change: self-protect, secret exfiltration and detection, force-push, and the other destructive commands in `DEFAULT_HARD_BLOCK_GATE_IDS`.
+
+Result to check: bar 1 (repeat rate) on the same scorecard. If it rises above 30% while no false refusals are reported, consider turning `THUMBGATE_THUMBS_DOWN_BLOCKS` on by default for shell commands only. Regression fixtures: `tests/field-feedback-2026-12-04.test.js`.

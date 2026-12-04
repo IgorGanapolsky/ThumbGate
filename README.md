@@ -463,7 +463,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
-| Claude Code says "deployed" or "live" with no production output in the reply (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
+| Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
 | The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Not caught. A learned rule matches the command, not its purpose. | Not caught | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
 

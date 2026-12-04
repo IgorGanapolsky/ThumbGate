@@ -40,6 +40,8 @@ test('one human thumbs-down on an unchecked claim writes a rule with no file edi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-claim-learn-'));
   process.env.THUMBGATE_FEEDBACK_DIR = dir;
   process.env.THUMBGATE_NO_RATE_LIMIT = '1';
+  // Learned claim rules hold only when opted in since 4 Dec 2026 (default: logged, not held).
+  process.env.THUMBGATE_LEARNED_CLAIM_RULES = 'block';
   const { captureFeedback } = require('../scripts/feedback-loop');
   const rulesFile = path.join(dir, 'claim-gate-rules.json');
   const claim = 'The webhook endpoint is timing out.';
@@ -62,6 +64,9 @@ test('one human thumbs-down on an unchecked claim writes a rule with no file edi
   assert.equal(checkNoOutput.block, true, 'a check that ran but whose output is not in the reply does not clear a learned rule');
   const healthOnly = gate.evaluateDraft('The webhook endpoint is timing out.', { toolCalls: bash('curl -s https://x.test/health'), retrieve: () => [], feedbackDir: dir });
   assert.equal(healthOnly.block, true, 'a /health 200 does not clear it');
+  delete process.env.THUMBGATE_LEARNED_CLAIM_RULES;
+  const noted = gate.evaluateDraft('The webhook endpoint is timing out again.', { toolCalls: [], retrieve: () => [], feedbackDir: dir });
+  assert.equal(noted.block, false, 'by default a learned claim rule is logged, not held');
 });
 
 test('an agent-origin thumbs-down never writes a claim rule', () => {

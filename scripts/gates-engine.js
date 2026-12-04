@@ -274,8 +274,9 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
 // DROP TABLE, find / -delete, cloud and cluster wipes, secret exfiltration and secret detection, and attempts
 // to kill or switch off the guard. Every other gate warns, including thumbs-down holds and rules learned from
 // thumbs-downs (Igor, 1 Dec 2026: "you should not be blocked"), and counts its fires (gate-stats byGate[id].warnOnly)
-// until its false-fire rate is measured (law 12). Exception: a rule learned from the person's own thumbs-down on a
-// command (hardDeny, HARD_DENY_GATE_KEYS) refuses that command, per docs/decisions/2026-12-01-one-thumb-blocks.md.
+// until its false-fire rate is measured (law 12). A rule learned from the person's own thumbs-down on a command
+// (hardDeny, HARD_DENY_GATE_KEYS) refused that command from 1 Dec 2026; since 4 Dec 2026 it warns unless
+// THUMBGATE_THUMBS_DOWN_BLOCKS=1 (docs/decisions/2026-12-01-one-thumb-blocks.md, section 6).
 // THUMBGATE_STRICT_ENFORCEMENT=1 (or THUMBGATE_GOVERNANCE_MODE=live) restores every deny.
 const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   // A message posted as a person with no claim-evidence file (critique item 1, 1 Dec 2026). The evidence file lets it through.
@@ -319,8 +320,14 @@ const HARD_DENY_GATE_KEYS = new Set();
 function hardDenyKey(id) { const t = tenantDataScope(); return `${t ? `${t.tenantId}:${t.feedbackDir}` : ''}\u0000${id}`; }
 // Owner extra-gates file hardDeny blocks, rebuilt on every load so a gate set back to advisory stops blocking.
 const EXTRA_HARD_DENY_GATE_IDS = new Set();
+// A thumbs-down is a note, not a refusal (field report, 4 Dec 2026: a rule from one thumbs-down refused the very fix
+// the person then asked for, twice). Rules learned from thumbs-downs warn and inject their lesson; set
+// THUMBGATE_THUMBS_DOWN_BLOCKS=1 to have a thumbed-down command refused again.
+function thumbsDownBlocks(env = process.env) {
+  return env.THUMBGATE_THUMBS_DOWN_BLOCKS === '1';
+}
 function earnedHardBlock(id) {
-  return PROVEN_LESSON_GATE_IDS.has(id) || HARD_DENY_GATE_KEYS.has(hardDenyKey(id))
+  return PROVEN_LESSON_GATE_IDS.has(id) || (thumbsDownBlocks() && HARD_DENY_GATE_KEYS.has(hardDenyKey(id)))
     || (!tenantDataScope() && EXTRA_HARD_DENY_GATE_IDS.has(id));
 }
 
@@ -7064,7 +7071,10 @@ async function runAsyncCore(rawInput, runOptions = {}) {
   const behavioralContext = safeSecretStorageWrite ? null : buildBehavioralContext(toolName, toolInput);
   // Only a warning or no result prints the lesson text; any other call must not record the lesson as shown.
   const posturedResult = applyEnforcementPosture(result);
-  const lessonContext = safeSecretStorageWrite ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true });
+  // Lessons are scoped to this call's project (field report, 4 Dec 2026: no cwd reached retrieval, so other
+  // projects' lessons leaked in). `skipLessons` (gate-check's default) leaves lessons to the prompt hook.
+  const lessonCwd = input.cwd || (Array.isArray(input.workspace_roots) && input.workspace_roots[0]) || undefined;
+  const lessonContext = safeSecretStorageWrite || runOptions.skipLessons === true ? null : await buildRelevantLessonContextAsync(toolName, toolInput, { sessionId: lessonSessionId(input, posturedResult), lexicalOnly: runOptions.lexicalLessons === true, cwd: lessonCwd });
   
   if (lessonContext && lessonContext.decision === "deny") {
     return formatOutput(applyEnforcementPosture(lessonContext));

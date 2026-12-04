@@ -69,12 +69,14 @@ function delegationTarget({ env = process.env, pkgRoot = PKG_ROOT } = {}) {
  * Run the command in the newer runtime and return its exit code, or null to run it here.
  * stdin/stdout/stderr pass straight through, so hooks behave exactly as if the runtime ran them.
  */
-function delegateIfNewer({ argv = process.argv.slice(2), env = process.env, pkgRoot = PKG_ROOT, nodePath = process.execPath, run = spawnSync } = {}) {
+// `input`: stdin text this process already read (the gate-check fast path reads the payload first); the runtime gets
+// the same text on its stdin.
+function delegateIfNewer({ argv = process.argv.slice(2), env = process.env, pkgRoot = PKG_ROOT, nodePath = process.execPath, run = spawnSync, input } = {}) {
   const target = delegationTarget({ env, pkgRoot });
   if (!target) return null;
   try {
     const res = run(nodePath, [target.cli, ...argv], {
-      stdio: 'inherit',
+      ...(typeof input === 'string' ? { input, stdio: ['pipe', 'inherit', 'inherit'] } : { stdio: 'inherit' }),
       env: { ...env, THUMBGATE_DELEGATED: '1', THUMBGATE_DELEGATED_FROM: target.from },
       windowsHide: true,
     });

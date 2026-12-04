@@ -20,7 +20,7 @@
     "url": "https://github.com/IgorGanapolsky/ThumbGate/issues"
   },
   "engines": {
-    "vscode": "^1.105.0"
+    "vscode": "^1.96.0"
   },
   "categories": [
     "Testing",

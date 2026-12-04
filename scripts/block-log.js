@@ -1,0 +1,118 @@
+'use strict';
+
+// One plain line per block (field report, 4 Dec 2026: "it has to leave one line saying what it blocked and why;
+// right now the only record is a timeout"). Every refusal, every time-budget fallback and every Stop-hook nudge
+// appends one line to ~/.thumbgate/blocks.log (THUMBGATE_BLOCK_LOG overrides the path):
+//
+//   2026-12-04T15:42:00.123Z BLOCK force-push claude-code Bash "git push --force origin main" | why: <reason>
+//
+// The text of the call is cut to 120 characters and passed through the secret redactor, so a secret-exfiltration
+// line never repeats the secret. Read it with `tail ~/.thumbgate/blocks.log` or `npx thumbgate blocks --log`.
+// The file rolls over to blocks.log.1 at 1 MB. Logging never throws and never changes a decision.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const MAX_BYTES = 1024 * 1024;
+const WHAT_LEN = 120;
+const WHY_LEN = 300;
+
+function blockLogPath(env = process.env) {
+  if (env.THUMBGATE_BLOCK_LOG) return env.THUMBGATE_BLOCK_LOG;
+  return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'blocks.log');
+}
+
+function oneLine(value, max) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  if (text.length <= max) return text;
+  // Cut back to a word boundary, then mask a long token left at the end: a secret split by the cut no longer matches
+  // its scanner pattern, so its prefix must not survive.
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  const head = space > max / 2 ? cut.slice(0, space) : cut;
+  return `${head.replace(/\S{12,}$/, '[cut]')}…`;
+}
+
+// Any run of 24+ token characters left after scanning is masked too: unknown key formats never reach the log whole.
+function maskLongTokens(text) {
+  return String(text)
+    // Short passwords below the scanner's length thresholds: -pVALUE, PGPASSWORD=, MYSQL_PWD=, password=, --password.
+    .replace(/(\s-p)(?=\S)\S+/g, '$1[masked]')
+    .replace(/\b((?:PGPASSWORD|MYSQL_PWD|[A-Za-z_]*pass(?:word|wd)?|[A-Za-z_]*secret|[A-Za-z_]*token)\s*[=:]\s*)['"]?[^\s'"]+/gi, '$1[masked]')
+    .replace(/(--pass(?:word)?[=\s]+)\S+/gi, '$1[masked]')
+    .replace(/(:\/\/[^\s:@/]+:)[^\s@]+@/g, '$1[masked]@').replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
+}
+
+function redact(text) {
+  try {
+    return require('./secret-scanner').redactText(text);
+  } catch {
+    return text;
+  }
+}
+
+function describeCall(tool, toolInput) {
+  if (!toolInput || typeof toolInput !== 'object') return String(toolInput || '');
+  return toolInput.command || toolInput.cmd || toolInput.file_path || toolInput.path || toolInput.url
+    || toolInput.text || toolInput.message || toolInput.body || JSON.stringify(toolInput);
+}
+
+function formatLine({ at = new Date(), decision = 'block', gate = 'unknown', host = '', tool = '', what = '', reason = '' } = {}) {
+  const stamp = (at instanceof Date ? at : new Date(at)).toISOString();
+  // Redact the whole text first, then shorten: a pattern needs the whole secret (a PEM block needs its END line).
+  const shown = oneLine(maskLongTokens(redact(String(what == null ? '' : what))), WHAT_LEN).replace(/"/g, "'");
+  const why = oneLine(maskLongTokens(redact(String(reason == null ? '' : reason))), WHY_LEN);
+  return [stamp, String(decision).toUpperCase(), oneLine(gate, 80) || 'unknown', host || '-', tool || '-', `"${shown}"`, `| why: ${why || '-'}`].join(' ');
+}
+
+function appendBlockLine(entry = {}, options = {}) {
+  const env = options.env || process.env;
+  if (env.THUMBGATE_BLOCK_LOG === '0' || env.THUMBGATE_SANDBOX_EVAL === '1') return null;
+  try {
+    const file = blockLogPath(env);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.statSync(file).size > MAX_BYTES) fs.renameSync(file, `${file}.1`);
+    } catch { /* no file yet */ }
+    const line = formatLine({ ...entry, what: entry.what != null ? entry.what : describeCall(entry.tool, entry.toolInput) });
+    fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
+    return line;
+  } catch {
+    return null;
+  }
+}
+
+/** Gate id and reason from a PreToolUse verdict string, or null when it is not a refusal. */
+function denialOf(output) {
+  let parsed;
+  try { parsed = typeof output === 'string' ? JSON.parse(output) : output; } catch { return null; }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const hso = parsed.hookSpecificOutput || {};
+  const denied = parsed.decision === 'block' || hso.permissionDecision === 'deny' || parsed.permission === 'deny';
+  if (!denied) return null;
+  const reason = hso.permissionDecisionReason || parsed.reason || parsed.agent_message || parsed.user_message || '';
+  const gate = parsed.gate || hso.gate || hso.gateId || (/\[GATE:([\w:.-]+)\]/.exec(reason) || [])[1]
+    || (/^([a-z][\w-]{2,40}):\s/.exec(reason) || [])[1] || 'deny';
+  return { gate, reason };
+}
+
+/** Log a PreToolUse verdict when it refuses the call. Returns the line written, or null. */
+function logHookVerdict({ host = 'claude-code', input = {}, output, env } = {}) {
+  const denial = denialOf(output);
+  if (!denial) return null;
+  const tool = input.tool_name || input.toolName || '';
+  const toolInput = input.tool_input || input.toolInput || {};
+  return appendBlockLine({ decision: 'block', gate: denial.gate, host, tool, toolInput, reason: denial.reason }, { env });
+}
+
+function readBlockLog({ env = process.env, limit = 50 } = {}) {
+  try {
+    const lines = fs.readFileSync(blockLogPath(env), 'utf8').split('\n').filter(Boolean);
+    return lines.slice(-limit);
+  } catch {
+    return [];
+  }
+}
+
+module.exports = { appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog };
