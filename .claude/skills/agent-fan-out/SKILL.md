@@ -31,12 +31,16 @@ and verify the result. Claude does the work itself only for:
    task **in the same pass, addressed to that agent directly**. Do not route
    every assignment through one dispatcher agent.
 3. A task names the outcome, where to report it, and a deadline.
+   It also tells the agent to take its next task without waiting when it
+   finishes, so the gap between passes is covered by the agent itself. The
+   pass (hourly at most) is the backstop: no agent should sit idle longer
+   than one pass interval.
 4. Agents paused on paid credits stay paused. Never buy or top up credits.
 
 ## 3. "Who's working on what?"
 
 The answer is one roll-up: every agent, what it is working on now, its last
-finished action, and the time in the operator's time zone. Claude threads are
+finished action, and the time in Eastern. Claude threads are
 included. "Idle" or "no post today" in the roll-up triggers section 2.
 
 ## 4. Hard limits

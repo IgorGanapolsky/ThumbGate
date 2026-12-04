@@ -7,6 +7,7 @@ Set by Igor on 2026-12-04. Applies to every Claude thread, scheduled task and ou
 - Every outside agent has a concrete ThumbGate task at all times, 24/7.
 - Any pass that finds an agent idle, silent, or "waiting on assignment" gives it its next task in that same pass, addressed to that agent directly.
 - A task names the outcome, the place to report it, and a deadline.
+- Each agent takes its next task without waiting when it finishes one. The pass, hourly at most, is the backstop, so the longest an agent should sit idle is one pass interval.
 - Agents paused on paid credits stay paused. Never top up.
 
 ## 2. Claude stays lean and fans out
