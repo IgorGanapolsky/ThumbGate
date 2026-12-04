@@ -25,6 +25,8 @@ const {
   MIN_SCORE_THRESHOLD,
   FP_WEIGHT,
   EVOLVE_MIN_FAILURES,
+  shouldRunInHook,
+  recordHookRun,
 } = require('../scripts/meta-agent-loop');
 
 // ---------------------------------------------------------------------------
@@ -485,5 +487,22 @@ describe('module constants', () => {
 
   it('EVOLVE_MIN_FAILURES is a positive integer', () => {
     assert.ok(Number.isInteger(EVOLVE_MIN_FAILURES) && EVOLVE_MIN_FAILURES > 0);
+  });
+});
+
+describe('Stop-hook throttle (no LLM call when feedback is unchanged)', () => {
+  it('runs once per feedback-log change and skips repeat turns', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meta-hook-'));
+    const log = path.join(dir, 'feedback-log.jsonl');
+    const state = path.join(dir, 'state.json');
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, false, 'missing log never runs');
+    fs.writeFileSync(log, '{"signal":"down"}\n');
+    const first = shouldRunInHook({ feedbackLogPath: log, statePath: state });
+    assert.equal(first.run, true);
+    recordHookRun(first.fingerprint, state);
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, false, 'unchanged log is skipped');
+    fs.appendFileSync(log, '{"signal":"up"}\n');
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, true, 'new feedback runs again');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
