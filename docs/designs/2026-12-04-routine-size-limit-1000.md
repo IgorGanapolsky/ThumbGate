@@ -60,3 +60,17 @@ Update the one place in the docs that names the old number (`docs/ops/ship-pipel
 3. In `tests/ship-policy.test.js`, in the test "sensitive paths, size, unknown author, fork and odd branch each need Igor", change the size case from `additions: 900` to `additions: 1100`. Add a test "routine size limit is exactly 1,000 changed lines, matching the CLAUDE.md split rule" that asserts `policy.autoMerge.maxChangedLines === 1000`, evaluates `file('scripts/a.js', { additions: 999 })` (the helper adds 1 deletion, so 1,000 changed lines) and expects `auto`, then `additions: 1000` (1,001 lines) and expects `human` with the reason "1001 changed lines (routine limit 1000)".
 4. Verify: `node --test tests/ship-policy.test.js` passes (20 tests: main has 19; this change replaces the size case and adds one). Success check, 2026-12-04 to 2026-12-11: zero ship-gate review comments whose only needs-Igor reason is a size between 601 and 1,000 lines with 40 files or fewer, and zero reverts of PRs in that band.
 5. Rollback: revert the squash commit. The revert edits `config/ship-policy.json`, which `config/design-review-policy.json` lists under `zeroThreshold.paths` (any edit, however small, needs a reviewed design), so the revert PR must link a design doc too.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 0bc9730f7874861c1a36dcb3a560539dde01382636fec06f2eb3f46d4cbd1019
+author_run: session_01XTbxEYXSwhvkrG9rsULbb2
+stamped_at: 2026-12-04T20:42:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-04-routine-size-limit-1000/comprehension.md
+report_sha256 comprehension: cb56084e132c47dc6dc84dcc2bc3bc1fc580e3db1dcdafb0cb41430ec3db9ec5
+review adversarial: docs/designs/reviews/2026-12-04-routine-size-limit-1000/adversarial.md
+report_sha256 adversarial: 49f1159fa3707911053b0bc6bea3ea61d3694dcd3187b128561ae25c9bd9d9ac
+review readiness: docs/designs/reviews/2026-12-04-routine-size-limit-1000/readiness.md
+report_sha256 readiness: 5e23b9d991802fa029599684b2720b3e863c09d7537e82136eca6b3ebfbc1e62
+-->
