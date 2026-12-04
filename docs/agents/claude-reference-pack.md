@@ -65,7 +65,7 @@ Use Graphify-Labs `graphify` for architecture queries when wired (`npm run graph
 
 ## 9. Leave-Work-at-Work Family Sanctuary & Elephant–Goldfish Autonomous Loop (`.agents/skills/elephant-goldfish-family-sanctuary/SKILL.md`)
 
-Enforce `.agents/skills/elephant-goldfish-family-sanctuary/SKILL.md` and `evaluateElephantGoldfishAutonomousSanctuaryLoop` (`scripts/rrsi-doctor.js`):
+Enforce `evaluateElephantGoldfishAutonomousSanctuaryLoop` (`scripts/rrsi-doctor.js`); the skill file named in the heading no longer exists. Engineer gate: act only after the Elephant spec and Goldfish check pass, stage explicit paths, and verify with evidence before claiming done.
 - **Marriage Sanctuary First (`jw.org` docid=500300102):** Zero babysitting interruptions. Never make Igor act as QA or ask *"are you sure?"*.
 - **Elephant Spec (`egm.dev`):** 4-section spec (`Problem`, `Technical Plan`, `Alternatives Rejected`, `Enumerated Files`); critique first.
 - **Goldfish Amnesia Swarm:** Zero-context pre-yield verification (`Comprehension` -> `Adversarial Critic` -> `Readiness` -> `Mean Code & Runtime Review`) and vault sync between `<repo>/obsidian/` and `~/Documents/AI-Agent-Sync/Projects/<Project>/`.
