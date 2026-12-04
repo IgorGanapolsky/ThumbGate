@@ -62,6 +62,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never stop and ask Igor to unblock you. Take the gate id from `[GATE:<id>]` and run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h` (or `npx thumbgate unblock holds` for a thumbs-down hold), then retry. Skill: `skills/thumbgate-unblock/SKILL.md`. The command refuses catastrophic, secret and self-protect gates; for those, change the command, never route around the gate.
 - **Why:** Igor, 2026-12-01: "i shouldn't have to tell you every time". Only catastrophic commands block by default; everything else warns, so an override is audited and time-boxed.
 
+## Agent Fan-Out (Igor, 2026-12-04)
+
+- **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
+- **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle, and on 2026-12-04 four agents were idle because assignments went through a single dispatcher.
+
 ## Files You Must Not Commit
 
 - **Rule:** Never commit ephemeral workspaces or local runtime/secret artifacts: `.claude/worktrees/*`, `.claude/memory/*.sqlite*`, `.claude/context-engine/quality-log.json`, `.thumbgate/*` (`.thumbgate/memory-log.jsonl`, `.thumbgate/prevention-rules.md`, `.thumbgate/feedback-log.jsonl`), `.claude/memory/feedback/lancedb/*`, `.env`, `*.pem`, `*.key`.

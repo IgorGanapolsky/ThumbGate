@@ -188,3 +188,21 @@ test('dashboard hides sign-in button and sign-in copy when signed in and renders
   assert.match(dashboard, /id="lessonStorageFooter"/);
   assert.match(dashboard, /100% On-Device Private Memory/);
 });
+
+test('dashboard never paints a signed-out bar or a 0 B footer while the session is still resolving', () => {
+  const dashboard = readDashboard();
+  // First paint: neutral checking state, sign-in controls hidden by CSS until syncAuthBarVisibility runs.
+  assert.match(dashboard, /<div class="auth-bar" id="authBar" data-auth-state="resolving">/);
+  assert.match(dashboard, /<span id="authTitle"[^>]*>Checking your session…<\/span>/);
+  assert.match(dashboard, /\.auth-bar\[data-auth-state="resolving"\] #dashboardSsoButtons/);
+  assert.match(dashboard, /\.auth-bar\[data-auth-state="resolving"\] #disconnectBtn/);
+  assert.match(dashboard, /authBarEl\.removeAttribute\('data-auth-state'\)/);
+  // Footer stays hidden and empty until real (or demo) storage numbers render.
+  assert.match(dashboard, /<footer id="lessonStorageFooter" hidden /);
+  assert.match(dashboard, /<span id="lessonStorageSummary"><\/span>/);
+  // A signed-in cookie session shows "Signed in" right away, not "Sign in to ThumbGate".
+  assert.match(dashboard, /earlyTitle\.textContent = opts\.ssoEmail \? `Signed in \(\$\{opts\.ssoEmail\}\)` : 'Signed in'/);
+  // Signed-out and failed session checks leave the resolving state.
+  const boot = dashboard.slice(dashboard.indexOf("projectFetch('/v1/auth/session', { credentials: 'include' })"));
+  assert.equal((boot.match(/syncAuthBarVisibility\('signed_out'\)/g) || []).length >= 2, true);
+});

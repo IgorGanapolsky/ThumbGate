@@ -8318,7 +8318,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
-    if (req.method === 'POST' && pathname === '/api/newsletter') {
+    if (req.method === 'POST' && (pathname === '/api/newsletter' || pathname === '/api/launch-list')) {
       const chunks = [];
       req.on('data', (chunk) => chunks.push(chunk));
       req.on('end', () => {
@@ -8329,6 +8329,8 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           const body = Buffer.concat(chunks).toString();
           const params = new URLSearchParams(body);
           const email = (params.get('email') || '').trim().toLowerCase();
+          // Optional launch-list answer: "what did your agent last do that you had to undo?"
+          const pain = String(params.get('pain') || '').replace(/\s+/g, ' ').trim().slice(0, 500) || null;
           if (!email || !email.includes('@')) {
             sendJson(res, 400, { error: 'valid email required' });
             return;
@@ -8339,6 +8341,14 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
           const existingEntries = fs.existsSync(newsletterPath)
             ? fs.readFileSync(newsletterPath, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean)
             : [];
+          if (pain) {
+            // Answers are kept apart from the subscriber list so a returning subscriber's answer is never dropped.
+            fs.appendFileSync(path.join(dir, 'launch-list-answers.jsonl'), JSON.stringify({
+              email,
+              pain,
+              answeredAt: new Date().toISOString(),
+            }) + '\n');
+          }
           const duplicate = existingEntries.some((line) => {
             try {
               const entry = JSON.parse(line);
