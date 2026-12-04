@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.80.0
+
+### Minor Changes
+
+- e1d7c16: Faster, quieter gates from a team's field report (4 Dec 2026). Read-only calls (`Read`, `Grep`, `ls`, `git log`) skip the engine: 129 ms to 36 ms median per call. The PreToolUse check has a 1.5 s budget; past it, only the hard blocks decide (under strict mode, or for a change to the agent's own config, it denies instead), so a slow check never stalls a send, commit or push. Cursor's MCP gate gets a 2.5 s budget of its own; past it the hard blocks decide, and the hook stays fail-closed, so a hang still ends in a block, not a send. A thumbs-down is now a note by default instead of refusing the next similar call (`THUMBGATE_THUMBS_DOWN_BLOCKS=1` brings refusals back). Deploy and completion checks now look at what the turn ran, not at words, so quotes and "nothing was deployed" no longer fire. Lessons go in once per prompt, scoped to the project, and a lesson the same mistake follows 3 times is retired. Every block writes one line to `~/.thumbgate/blocks.log` (`thumbgate blocks --log`). The IDE extension now installs on Cursor's VS Code base (`engines.vscode ^1.96`). Hard blocks (self-protect, secrets, force-push) are unchanged.
+
+### Patch Changes
+
+- 6787ce6: Dashboard no longer flashes a signed-out "Sign in to ThumbGate" bar or a "memory-log.jsonl · 0 B" footer while a signed-in session is still loading. It shows "Checking your session…" until the session check answers.
+- 570c56e: Homepage gets a launch-list form (email plus an optional "what did your agent last do that you had to undo?" answer), posting to the new `/api/launch-list` alias of the existing signup endpoint, which now stores that answer.
+- f292ec9: The meta-agent Stop hook now runs only when the feedback log changed since its last run, and never makes an LLM call when there are no recent failures. The EGM prompt hook injects each guidance block once per session instead of on every prompt. Both cut repeated token spend at every agent turn.
+
 ## 1.79.2
 
 ### Patch Changes
