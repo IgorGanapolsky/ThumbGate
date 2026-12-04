@@ -61,9 +61,11 @@ const META_RUNS_PATH = path.join(
   'meta-agent-runs.jsonl'
 );
 
-// The Stop hook fires at the end of every agent turn. Re-running the loop
-// (and its LLM call) when the feedback log has not changed spends tokens for
-// nothing, so hook mode only runs when the log's size or mtime moved.
+// The Stop hook fires at the end of every agent turn. Re-sending the same
+// feedback to the LLM when the feedback log has not changed spends tokens for
+// nothing, so hook mode only allows the LLM call when the log's size or mtime
+// moved. The rest of the loop (heuristics, silent-failure clustering) still
+// runs every time, since its inputs change independently.
 const HOOK_STATE_PATH = path.join(require('os').homedir(), '.thumbgate', 'meta-agent-hook-state.json');
 
 function feedbackFingerprint(feedbackLogPath) {
@@ -368,7 +370,7 @@ function readRunManifests() {
 // 7. Main entry point
 // ---------------------------------------------------------------------------
 
-async function runMetaAgentLoop({ dryRun = false, verbose = false } = {}) {
+async function runMetaAgentLoop({ dryRun = false, verbose = false, allowLlm = true } = {}) {
   const feedbackDir = resolveFeedbackDir();
   const feedbackLogPath = path.join(feedbackDir, 'feedback-log.jsonl');
   const autoGatesPath = getAutoGatesPath();
@@ -398,10 +400,12 @@ async function runMetaAgentLoop({ dryRun = false, verbose = false } = {}) {
 
   // Step 3: Generate candidate rules
   let candidates = null;
-  const analysisMode = isAvailable() ? 'llm' : 'heuristic';
+  // No failures, or no new feedback since the last hook run, means nothing
+  // new to learn from: skip the paid LLM call.
+  const useLlm = allowLlm && isAvailable() && failures.length > 0;
+  const analysisMode = useLlm ? 'llm' : 'heuristic';
 
-  // No failures means nothing to learn from: skip the paid LLM call.
-  if (isAvailable() && failures.length > 0) {
+  if (useLlm) {
     candidates = await generateCandidatesViaLLM(failures, successDef, blockPatterns);
   }
   if (!candidates || candidates.length === 0) {
@@ -644,15 +648,17 @@ async function main() {
   const mode = dryRun ? 'DRY RUN' : 'LIVE';
   if (!hookMode) console.log(`Meta-agent loop starting [${mode}]...`);
 
+  let allowLlm = true;
   let hookFingerprint = null;
   if (hookMode) {
     const gate = shouldRunInHook({ feedbackLogPath: path.join(resolveFeedbackDir(), 'feedback-log.jsonl') });
-    if (!gate.run) return;
-    hookFingerprint = gate.fingerprint;
+    allowLlm = gate.run;
+    hookFingerprint = gate.run ? gate.fingerprint : null;
   }
 
-  const manifest = await runMetaAgentLoop({ dryRun, verbose: hookMode ? false : true });
-  if (hookFingerprint) recordHookRun(hookFingerprint);
+  const manifest = await runMetaAgentLoop({ dryRun, verbose: hookMode ? false : true, allowLlm });
+  // A dry run persists nothing, so it must not mark this feedback as handled.
+  if (hookFingerprint && !dryRun) recordHookRun(hookFingerprint);
 
   // Stop hooks may emit only empty stdout or a valid JSON object. The loop's
   // work is intentionally silent in hook mode.
