@@ -54,9 +54,14 @@ test('sensitive paths, size, unknown author, fork and odd branch each need Igor'
   }
 });
 
-test('a 900-line code PR stays routine under the 1,000-line split rule', () => {
-  const r = evaluatePr(routinePr, [file('scripts/a.js', { additions: 900 })], policy);
-  assert.equal(r.verdict, 'auto', r.reasons.join('; '));
+test('routine size limit is exactly 1,000 changed lines, matching the CLAUDE.md split rule', () => {
+  assert.equal(policy.autoMerge.maxChangedLines, 1000);
+  // file() adds 1 deletion, so 999 additions is exactly 1,000 changed lines.
+  const atLimit = evaluatePr(routinePr, [file('scripts/a.js', { additions: 999 })], policy);
+  assert.equal(atLimit.verdict, 'auto', atLimit.reasons.join('; '));
+  const overLimit = evaluatePr(routinePr, [file('scripts/a.js', { additions: 1000 })], policy);
+  assert.equal(overLimit.verdict, 'human');
+  assert.match(overLimit.reasons.join(' '), /1001 changed lines \(routine limit 1000\)/);
 });
 
 test('copy-only PRs over the routine size merge on their own; code, legal pages and huge sweeps still need Igor', () => {
