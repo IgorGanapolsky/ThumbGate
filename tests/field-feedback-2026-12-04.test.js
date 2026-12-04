@@ -404,6 +404,17 @@ test('fast path finds a learned gate in the project folder without THUMBGATE_FEE
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+test('fast path records an allowed shell read so a later thumbs-down names it', () => {
+  const { decideReadOnly } = require('../scripts/read-only-fast-path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fast-recent-'));
+  try {
+    const out = decideReadOnly({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'cat report.csv' } }, { THUMBGATE_FEEDBACK_DIR: dir, HOME: dir });
+    assert.equal(out, '{}');
+    const log = fs.readdirSync(dir).filter((f) => /recent-commands/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('');
+    assert.match(log, /cat report\.csv/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('fast path sends reads naming whole-text hard-block words to the full check', () => {
   const { decideReadOnly } = require('../scripts/read-only-fast-path');
   for (const word of ['push', 'drop', 'truncate', 'export', 'slack.com/api', 'postMessage', 'SLACK_', 'TOKEN', 'LANEKEEP']) {

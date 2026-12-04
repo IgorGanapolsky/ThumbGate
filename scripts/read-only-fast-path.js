@@ -104,7 +104,24 @@ function decideReadOnly(input = {}, env = process.env) {
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
   if (require('./canary-gate').evaluateCanaryGate(canonical, env)) return null;
+  rememberShellRead(canonical, env);
   return '{}';
+}
+
+// An allowed shell read is recorded like a full-run allow (gates-engine.rememberAllowedShellCommand), so a later
+// thumbs-down names this command rather than an earlier one. Best effort; never changes the answer.
+function rememberShellRead(input, env) {
+  try {
+    const toolInput = input.tool_input || {};
+    const command = toolInput.command || toolInput.cmd;
+    if (!command || !SHELL_TOOLS.has(String(input.tool_name || ''))) return;
+    const { resolveFeedbackDir } = require('./feedback-paths');
+    require('./recent-commands').recordCommand({
+      feedbackDir: resolveFeedbackDir({ cwd: input.cwd || process.cwd(), feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined }),
+      sessionId: input.session_id || input.sessionId || input.conversation_id || '',
+      command,
+    });
+  } catch { /* recording is best effort */ }
 }
 
 // Learned and owner gates that can match this call: auto-promoted gates (from thumbs-downs), proven lesson checks
