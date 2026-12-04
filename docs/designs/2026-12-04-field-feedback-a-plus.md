@@ -158,3 +158,17 @@ Fixtures: all must-not-fire and must-still-fire cases from the report pass, plus
 - On a budget timeout, non-hard-block gates are skipped for that one call, and the interrupted full check's remaining writes are skipped.
 - The fast path trusts a fixed verb list and rejection pattern; unknown verbs take the full path, but an unlisted write flag on a listed verb would not.
 - The deploy-proof false negatives listed under Risks.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c0a4b7e6eb2397e257473aa1c4ee6303a94b9d8460490e5bf48e446fdb917161
+author_run: session:session_01XTbxEWCVczafU5txzVP9tB
+stamped_at: 2026-12-04T20:06:18Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-04-field-feedback-a-plus/comprehension.md
+report_sha256 comprehension: 60668976ca16165f0989151cc703744abfae77bcab52411dc0f8e837afe5ae4f
+review adversarial: docs/designs/reviews/2026-12-04-field-feedback-a-plus/adversarial.md
+report_sha256 adversarial: e34868f0bb069cd11d7d16cb341b0e1059511beb70aec617dcfa54803e3ae8c7
+review readiness: docs/designs/reviews/2026-12-04-field-feedback-a-plus/readiness.md
+report_sha256 readiness: 03d01babfbac304d8489ad9ca677b799a173c7af71aa0030b686ffeafb7c75b9
+-->
