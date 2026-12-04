@@ -168,6 +168,10 @@ const DEPLOY_ACTION_RE = new RegExp([
   String.raw`\bgcloud\s+(?:run|app|functions)\s+deploy\b`,
   String.raw`\baz\s+(?:webapp|functionapp)\s+(?:deploy|up)\b`,
   String.raw`\bdocker\s+push\b|\b(?:npm|pnpm|yarn)\s+publish\b|\bheroku\s+(?:releases|container:release)\b`,
+  // Deploys wrapped in a script or a make target, and merges through the REST API.
+  String.raw`\b(?:npm|pnpm|yarn|bun)\s+run\s+(?:deploy|release|ship|publish)[\w:-]*\b|\bmake\s+(?:deploy|release|publish|ship)\b`,
+  String.raw`(?:^|[\s/])[\w.-]*deploy[\w.-]*\.sh\b`,
+  String.raw`\bgh\s+api\b[^\n;&|]*/merge\b`,
 ].join('|'), 'i');
 const DEPLOY_TOOL_RE = /deploy|publish|release|merge_pull_request|merge_pr/i;
 const HEALTH_READ_RE = new RegExp([
@@ -194,6 +198,7 @@ function isDeployAction(call) {
 
 function isHealthRead(call) {
   if (!call) return false;
+  if (isDeployAction(call)) return false; // `gh api .../merge` is a deploy, not a read
   if (HEALTH_READ_RE.test(callText(call))) return true;
   return HEALTH_TOOL_RE.test(String(call.name || ''));
 }
@@ -219,7 +224,9 @@ function evaluateDeployProof(text, options = {}) {
   const config = options.config || loadDeployProofConfig(options);
   if (config.enabled === false) return null;
   const actions = deployActionState(options.calls);
-  if (!actions.deployed || actions.checkedAfter) return null;
+  if (!actions.deployed) return null;
+  // A read after the deploy settles the claim, unless the reply itself shows that read failing (a 502, refused, down).
+  if (actions.checkedAfter && !FAILURE_RE.test(String(text || ''))) return null;
   // After a real deploy, "deployed to stage" is a claim too: the non-production skip only applies to words.
   const claim = findDeployClaim(text, { includeNonProd: true });
   if (!claim) return null;

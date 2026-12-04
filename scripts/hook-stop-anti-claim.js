@@ -207,7 +207,8 @@ function extractToolUseSummary(message) {
     .join('\n');
 }
 
-const NON_CHECK_TOOLS = new Set(['TodoWrite', 'ExitPlanMode', 'AskUserQuestion', 'EnterPlanMode', 'TaskStop']);
+// Calls that check nothing about outside state: planning, and plain local reads (an `ls` is not a check).
+const NON_CHECK_TOOLS = new Set(['TodoWrite', 'ExitPlanMode', 'AskUserQuestion', 'EnterPlanMode', 'TaskStop', 'Read', 'Grep', 'Glob', 'LS', 'ToolSearch']);
 
 /** Text and tool calls of the current turn (everything after the person's last prompt), or null. */
 function readCurrentTurn(transcriptPath) {

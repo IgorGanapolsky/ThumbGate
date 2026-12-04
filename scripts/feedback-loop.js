@@ -1469,6 +1469,12 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const auto = autoGateBlocking(feedbackDir, sc.recordedCommand(feedbackEvent));
     if (auto) {
       if (!enforced(auto.id)) return capped(auto.id);
+      // Since 4 Dec 2026 a one-thumbs-down gate warns unless THUMBGATE_THUMBS_DOWN_BLOCKS=1: say which it does.
+      let refuses = true;
+      try { refuses = require('./gates-engine').gateBlocks(auto.id); } catch { refuses = true; }
+      if (!refuses) {
+        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved: ${shown} now gets a warning with this lesson (gate ${auto.id}); thumbed down ${times}. It is not refused. To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1 or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.` };
+      }
       return { blocking: true, repeats, gateId: auto.id, key, note: `${shown} is blocked from now on (gate ${auto.id}); thumbed down ${times}.` };
     }
     const live = checks.find((c) => c.status === 'enabled' && !c.coveredBy);

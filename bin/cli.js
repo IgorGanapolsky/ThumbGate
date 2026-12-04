@@ -5092,7 +5092,12 @@ switch (COMMAND) {
     cursorGate.runCursorMcpGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
       process.stdout.write(JSON.stringify(out) + '\n');
       process.exit(out.permission === 'deny' ? 2 : 0);
-    }).catch(() => { process.stdout.write('{"permission":"allow"}\n'); process.exit(0); });
+    }).catch((err) => {
+      // runCursorMcpGate already falls back to the floor; reaching here means even that could not run. Fail closed.
+      const reason = `ThumbGate could not check this send (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+      process.stdout.write(JSON.stringify({ permission: 'deny', user_message: reason, agent_message: reason }) + '\n');
+      process.exit(2);
+    });
     break;
   }
   case 'cursor-pretool': {

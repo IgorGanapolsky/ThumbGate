@@ -25,7 +25,18 @@ function blockLogPath(env = process.env) {
 
 function oneLine(value, max) {
   const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  if (text.length <= max) return text;
+  // Cut back to a word boundary, then mask a long token left at the end: a secret split by the cut no longer matches
+  // its scanner pattern, so its prefix must not survive.
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  const head = space > max / 2 ? cut.slice(0, space) : cut;
+  return `${head.replace(/\S{12,}$/, '[cut]')}…`;
+}
+
+// Any run of 24+ token characters left after scanning is masked too: unknown key formats never reach the log whole.
+function maskLongTokens(text) {
+  return String(text).replace(/[A-Za-z0-9_+/=-]{24,}/g, (t) => (/^[a-z]+(?:-[a-z]+)+$/.test(t) ? t : `${t.slice(0, 4)}…[masked]`));
 }
 
 function redact(text) {
@@ -44,8 +55,9 @@ function describeCall(tool, toolInput) {
 
 function formatLine({ at = new Date(), decision = 'block', gate = 'unknown', host = '', tool = '', what = '', reason = '' } = {}) {
   const stamp = (at instanceof Date ? at : new Date(at)).toISOString();
-  const shown = redact(oneLine(what, WHAT_LEN)).replace(/"/g, "'");
-  const why = redact(oneLine(reason, WHY_LEN));
+  // Redact the whole text first, then shorten: a pattern needs the whole secret (a PEM block needs its END line).
+  const shown = oneLine(maskLongTokens(redact(String(what == null ? '' : what))), WHAT_LEN).replace(/"/g, "'");
+  const why = oneLine(maskLongTokens(redact(String(reason == null ? '' : reason))), WHY_LEN);
   return [stamp, String(decision).toUpperCase(), oneLine(gate, 80) || 'unknown', host || '-', tool || '-', `"${shown}"`, `| why: ${why || '-'}`].join(' ');
 }
 
@@ -59,7 +71,7 @@ function appendBlockLine(entry = {}, options = {}) {
       if (fs.statSync(file).size > MAX_BYTES) fs.renameSync(file, `${file}.1`);
     } catch { /* no file yet */ }
     const line = formatLine({ ...entry, what: entry.what != null ? entry.what : describeCall(entry.tool, entry.toolInput) });
-    fs.appendFileSync(file, `${line}\n`);
+    fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
     return line;
   } catch {
     return null;

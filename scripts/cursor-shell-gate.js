@@ -340,58 +340,61 @@ async function runCursorPreToolGate(stdinText, options = {}) {
   return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));
 }
 
-// MCP sends (Teams, Slack, mail) get a time budget too (field report, 4 Dec 2026: an unbudgeted check stalled sends).
-// When the full check has not answered in THUMBGATE_CURSOR_MCP_BUDGET_MS (default 2500 ms), the blocking floor
-// decides: secrets and self-protect still deny, anything else is allowed and a TIMEOUT line goes to the block log.
+// MCP sends (chat, mail) get a time budget too (field report, 4 Dec 2026: an unbudgeted check stalled sends).
+// When the full check has not answered in THUMBGATE_CURSOR_MCP_BUDGET_MS (default 2500 ms), or it throws, the
+// blocking floor decides: secrets and self-protect still deny, anything else is allowed and a TIMEOUT line goes to
+// the block log. If the floor cannot answer either, the send is denied, as the shell gate does. The hook entry
+// stays failClosed, so a hang Node cannot interrupt (a synchronous one) still ends in a deny at Cursor's 10 s limit.
 const DEFAULT_MCP_BUDGET_MS = 2500;
 
 function mcpBudgetMs(env = process.env) {
   const n = Number(env.THUMBGATE_CURSOR_MCP_BUDGET_MS);
   if (!Number.isFinite(n) || n <= 0) return DEFAULT_MCP_BUDGET_MS;
-  return Math.min(8000, Math.max(200, Math.round(n)));
+  return Math.min(6500, Math.max(200, Math.round(n)));
 }
 
-function logCursorVerdict(input, verdict, extra = {}) {
+function logCursorLine(decision, gate, input, reason) {
   try {
-    if (!verdict || verdict.permission !== 'deny') return;
     require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({
-      decision: 'deny', gate: extra.gate || 'thumbgate', host: 'cursor',
-      tool: input.tool_name || '', toolInput: input.tool_input || {},
-      reason: verdict.agent_message || verdict.user_message || '',
+      decision, gate, host: 'cursor', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason,
     });
   } catch { /* logging never changes the decision */ }
 }
 
 async function runCursorMcpGate(stdinText, options = {}) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
-  const gatesEngine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
   const input = cursorMcpPayloadToPreToolUse(payload);
   const limit = options.budgetMs || mcpBudgetMs(options.env || process.env);
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(FALLBACK), limit); });
+  let why = `full check did not answer within ${limit} ms`;
   try {
-    const verdict = await Promise.race([gatesEngine.runAsync(input), timeout]);
+    const run = options.runAsync || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync;
+    const verdict = await Promise.race([run(input), timeout]);
     if (verdict !== FALLBACK) {
       const out = preToolUseVerdictToCursor(verdict);
-      logCursorVerdict(input, out);
+      if (out.permission === 'deny') logCursorLine('deny', 'thumbgate', input, out.agent_message || out.user_message || '');
       return out;
     }
+  } catch (err) {
+    why = `full check failed (${err && err.message ? err.message : 'error'})`;
   } finally {
     clearTimeout(timer);
   }
   let hit = null;
-  try { hit = gatesEngine.evaluateBlockingFloor(input); } catch { hit = null; }
+  try {
+    hit = (options.evaluateBlockingFloor || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).evaluateBlockingFloor)(input);
+  } catch (err) {
+    const reason = `ThumbGate could not check this send (${why}; floor: ${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+    logCursorLine('deny', 'cursor-mcp-fallback', input, reason);
+    return denyVerdict(reason);
+  }
   if (hit) {
     const out = denyVerdict(String(hit.message || `Blocked by ThumbGate gate ${hit.gate}.`));
-    logCursorVerdict(input, out, { gate: hit.gate });
+    logCursorLine('deny', hit.gate, input, out.agent_message);
     return out;
   }
-  try {
-    require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({
-      decision: 'timeout', gate: 'cursor-mcp-budget', host: 'cursor', tool: input.tool_name || '', toolInput: input.tool_input || {},
-      reason: `full check did not answer within ${limit} ms; hard-block floor passed, send allowed`,
-    });
-  } catch { /* logging never blocks */ }
+  logCursorLine('timeout', 'cursor-mcp-budget', input, `${why}; hard-block floor passed, send allowed`);
   return { permission: 'allow' };
 }
 
@@ -523,6 +526,7 @@ if (require.main === module) {
 
 module.exports = {
   budgetMs,
+  mcpBudgetMs,
   isFallbackVerdict,
   isMissingInfrastructureError,
   runCursorShellGateBudgeted,

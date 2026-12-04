@@ -108,7 +108,15 @@ function hookBudgetMs(env = process.env) {
 function timeoutVerdict(input, limit, env) {
   const gatesEngine = require('./gates-engine');
   let floor = null;
-  try { floor = gatesEngine.evaluateBlockingFloor(input); } catch { floor = null; }
+  try {
+    floor = gatesEngine.evaluateBlockingFloor(input);
+  } catch (err) {
+    // Nothing vouches for this call: deny, the same as the Cursor shell gate.
+    return denyOutput(`ThumbGate could not check this call in time (${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
+  }
+  // A timed-out shell call that the floor lets through is recorded like a full-run allow, so a later thumbs-down
+  // names the right command.
+  if (!floor) { try { gatesEngine.rememberAllowedShellCommand(input, ''); } catch { /* best effort */ } }
   if (floor && floor.decision === 'deny') {
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
   }

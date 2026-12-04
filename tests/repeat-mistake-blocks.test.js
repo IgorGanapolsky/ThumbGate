@@ -122,8 +122,10 @@ async function decision(toolName, toolInput) {
   return { deny: (parsed.hookSpecificOutput || {}).permissionDecision === 'deny', text: JSON.stringify(parsed) };
 }
 
-test('a thumbs-down on a command says it is blocked now instead of "advice only", and it is', async (t) => {
+test('a thumbs-down on a command says it is blocked now instead of "advice only", and it is (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', async (t) => {
   captureSandbox(t);
+  process.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
+  t.after(() => { delete process.env.THUMBGATE_THUMBS_DOWN_BLOCKS; });
   const { captureFeedback } = require('../scripts/feedback-loop');
   const res = captureFeedback({
     signal: 'down', reviewOrigin: 'human', context: 'you unloaded the sync agent again',
@@ -135,6 +137,21 @@ test('a thumbs-down on a command says it is blocked now instead of "advice only"
   assert.match(res.message, /blocked from now on|now blocks it/);
   assert.equal((await decision('Bash', { command: BAD })).deny, true);
   assert.equal((await decision('Bash', { command: 'launchctl list' })).deny, false);
+});
+
+test('by default a thumbs-down on a command says truthfully that it warns, and it is not refused', async (t) => {
+  captureSandbox(t);
+  delete process.env.THUMBGATE_THUMBS_DOWN_BLOCKS;
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const res = captureFeedback({
+    signal: 'down', reviewOrigin: 'human', context: 'you unloaded the sync agent again',
+    whatWentWrong: 'unloaded the LaunchAgent that keeps sync running', whatToChange: 'restart it with kickstart instead',
+    lastAction: { tool: 'Bash', command: BAD },
+  });
+  assert.equal(res.enforcement && res.enforcement.blocking, false, res.message);
+  assert.doesNotMatch(res.message, /blocked from now on/);
+  assert.match(res.message, /not refused/);
+  assert.equal((await decision('Bash', { command: BAD })).deny, false);
 });
 
 test('end to end: 3 thumbs-downs on the same tool and file become one block; the capture counts up to it', async (t) => {
