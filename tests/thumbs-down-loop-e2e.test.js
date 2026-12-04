@@ -1,6 +1,8 @@
 'use strict';
-// Default settings on purpose: no THUMBGATE_HARD_BLOCK_GATES opt-in. Since 1 Dec 2026 learned gates warn by default;
-// a person's thumbs-down on one command (hardDeny) are the exception and must block out of the box.
+// Default settings on purpose: no THUMBGATE_HARD_BLOCK_GATES opt-in. Since 1 Dec 2026 learned gates warn by default.
+// From 1 to 4 Dec 2026 a thumbs-down on one command (hardDeny) blocked out of the box; the 4 Dec field report showed
+// that refusing the fix the person asked for next, so it is a note by default and blocks with
+// THUMBGATE_THUMBS_DOWN_BLOCKS=1 (the blocking tests below opt in).
 delete process.env.THUMBGATE_HARD_BLOCK_GATES;
 
 // Cursor's item 4 (Igor, 1 Dec 2026): thumbs-downs on one command must create a block gate, and the next run of that
@@ -85,8 +87,9 @@ function gates(w) {
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')).gates || [] : [];
 }
 
-test('one thumbs-down on a command creates a block gate, and the next run of it is denied', () => {
+test('one thumbs-down on a command creates a block gate, and the next run of it is denied (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', () => {
   const w = world();
+  w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
   try {
     agentRan(w, 'tell the customers about the outage');
     assert.equal(preToolUse(w).denied, false, 'before any thumbs-down the command runs');
@@ -108,8 +111,24 @@ test('one thumbs-down on a command creates a block gate, and the next run of it 
   }
 });
 
-test('a second thumbs-down on the same command keeps one gate, still denying', () => {
+test('by default a thumbs-down is a note: the learned gate is written, and the next run warns instead of being refused', () => {
   const w = world();
+  try {
+    agentRan(w, 'tell the customers about the outage');
+    preToolUse(w);
+    userTypes(w, 'thumbs down', 'p1');
+    userTypes(w, 'go ahead', 'p2');
+    assert.equal(gates(w).filter((g) => g.action === 'block' && g.hardDeny).length, 1, 'the lesson is still recorded');
+    const next = preToolUse(w);
+    assert.equal(next.denied, false, `the fix the person asks for next is not refused: ${next.out}`);
+  } finally {
+    w.done();
+  }
+});
+
+test('a second thumbs-down on the same command keeps one gate, still denying (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', () => {
+  const w = world();
+  w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
   try {
     agentRan(w, 'tell the customers about the outage');
     preToolUse(w);

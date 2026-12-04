@@ -14,8 +14,9 @@ const index = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
 const pricing = fs.readFileSync(path.join(ROOT, 'public', 'pricing.html'), 'utf8');
 
 test('recorded hero transcript matches what the hooks do on a default install', () => {
-  // The hero shows a typed thumbs-down refusing the retry of that command, and catastrophic commands denied.
-  // No strict mode.
+  // The hero shows a typed thumbs-down putting a warning with the person's reason on the retry of that command
+  // (4 Dec 2026 field report: one thumbs-down warns by default; THUMBGATE_THUMBS_DOWN_BLOCKS=1 makes it a deny),
+  // and catastrophic commands denied. No strict mode.
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-claims-'));
   const project = path.join(home, 'my-app');
   fs.mkdirSync(project);
@@ -36,13 +37,14 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   say('thumbs down, wrong database, that was prod');
   const run = cli('gate-check', { tool_name: 'Bash', tool_input: { command: `${migrate} --force` }, cwd: project, session_id: 's1' });
   const retried = JSON.parse(String(run.stdout).trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {};
-  // #5530 (npm 1.64.0): one typed thumbs-down makes a learned rule that denies the next run, and the hero shows that deny.
-  assert.equal(retried.permissionDecision, 'deny', 'the repo code denies the retry after one thumbs-down');
-  assert.match(String(retried.permissionDecisionReason || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] Auto-promoted repeated executable action/);
+  // One typed thumbs-down makes a learned rule that warns on the next run with the person's reason.
+  assert.notEqual(retried.permissionDecision, 'deny', 'one thumbs-down warns by default');
+  assert.match(String(retried.additionalContext || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] WARNING: Auto-promoted repeated executable action/);
 
   const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="try">'));
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
-  assert.match(hero, /# 2 · Claude retries\. The call is Denied, with your reason:\n\$ [^\n]*\n"permissionDecision":"deny","permissionDecisionReason":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] Auto-promoted repeated executable action/);
+  assert.match(hero, /# 2 · Claude retries\. It gets a warning with your reason:\n\$ [^\n]*\n"additionalContext":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] WARNING: Auto-promoted repeated executable action/);
+  assert.match(hero, /THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny/);
   assert.doesNotMatch(hero, /1\.63\.0|From the next release the retry/);
   assert.doesNotMatch(hero, /second thumbs-down makes it a deny/);
   for (const command of ['terraform destroy', 'kubectl delete namespace prod', 'aws s3 rm s3://prod-backups --recursive', 'git reset --hard HEAD~5', 'rm -rf ~/']) {

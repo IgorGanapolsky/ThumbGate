@@ -87,7 +87,8 @@ async function runCursorShellGate(stdinText, options = {}) {
 // blocks by default still denies, and anything else is allowed with a warning. If the floor cannot answer either,
 // or strict mode is on, the command is denied. Any other error still denies.
 
-const DEFAULT_BUDGET_MS = 6000;
+// 2500 ms (was 6000; field report, 4 Dec 2026: commits and pushes waited on the full check).
+const DEFAULT_BUDGET_MS = 2500;
 const MAX_BUDGET_MS = 6500;
 const FLOOR_DEADLINE_MS = 2000;
 const TOTAL_DEADLINE_MS = 9000; // from process start (Node start included), leaving 1 s of Cursor's 10 s for printing.
@@ -339,11 +340,74 @@ async function runCursorPreToolGate(stdinText, options = {}) {
   return withDecision(await runCursorMcpGate(JSON.stringify({ ...payload, mcp_server_name: payload.mcp_server_name || 'cursor_hosted', tool_name: name.replace(/^MCP:/i, '') })));
 }
 
-async function runCursorMcpGate(stdinText) {
+// MCP sends (chat, mail) get a time budget too (field report, 4 Dec 2026: an unbudgeted check stalled sends).
+// When the full check has not answered in THUMBGATE_CURSOR_MCP_BUDGET_MS (default 2500 ms), or it throws, the
+// blocking floor decides: secrets and self-protect still deny, anything else is allowed and a TIMEOUT line goes to
+// the block log. If the floor cannot answer either, the send is denied, as the shell gate does. The hook entry
+// stays failClosed, so a hang Node cannot interrupt (a synchronous one) still ends in a deny at Cursor's 10 s limit.
+const DEFAULT_MCP_BUDGET_MS = 2500;
+
+function mcpBudgetMs(env = process.env) {
+  const n = Number(env.THUMBGATE_CURSOR_MCP_BUDGET_MS);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_MCP_BUDGET_MS;
+  return Math.min(6500, Math.max(200, Math.round(n)));
+}
+
+function logCursorLine(decision, gate, input, reason) {
+  try {
+    require(path.join(PKG_ROOT, 'scripts', 'block-log')).appendBlockLine({
+      decision, gate, host: 'cursor', tool: input.tool_name || '', toolInput: input.tool_input || {}, reason,
+    });
+  } catch { /* logging never changes the decision */ }
+}
+
+async function runCursorMcpGate(stdinText, options = {}) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
-  const { runAsync } = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
-  const verdict = await runAsync(cursorMcpPayloadToPreToolUse(payload));
-  return preToolUseVerdictToCursor(verdict);
+  const input = cursorMcpPayloadToPreToolUse(payload);
+  const limit = options.budgetMs || mcpBudgetMs(options.env || process.env);
+  let timer = null;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(FALLBACK), limit); });
+  let why = `full check did not answer within ${limit} ms`;
+  try {
+    const run = options.runAsync || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync;
+    const verdict = await Promise.race([run(input), timeout]);
+    if (verdict !== FALLBACK) {
+      const out = preToolUseVerdictToCursor(verdict);
+      if (out.permission === 'deny') {
+        let gate = 'thumbgate';
+        try { const d = require(path.join(PKG_ROOT, 'scripts', 'block-log')).denialOf(verdict); if (d && d.gate && d.gate !== 'deny') gate = d.gate; } catch { /* default name */ }
+        logCursorLine('deny', gate, input, out.agent_message || out.user_message || '');
+      }
+      return out;
+    }
+  } catch (err) {
+    why = `full check failed (${err && err.message ? err.message : 'error'})`;
+  } finally {
+    clearTimeout(timer);
+  }
+  let hit = null;
+  try {
+    hit = (options.evaluateBlockingFloor || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).evaluateBlockingFloor)(input);
+  } catch (err) {
+    const reason = `ThumbGate could not check this send (${why}; floor: ${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
+    logCursorLine('deny', 'cursor-mcp-fallback', input, reason);
+    return denyVerdict(reason);
+  }
+  if (hit) {
+    const out = denyVerdict(String(hit.message || `Blocked by ThumbGate gate ${hit.gate}.`));
+    logCursorLine('deny', hit.gate, input, out.agent_message);
+    return out;
+  }
+  // Same rule as the Claude Code hook: under strict mode, or for a change to agent config, a timeout denies.
+  let mustDeny = true;
+  try { mustDeny = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path')).timeoutMustDeny(input, options.env || process.env); } catch { /* deny */ }
+  if (mustDeny) {
+    const reason = `ThumbGate ${why}, and strict mode is on or this send changes the agent's own config, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`;
+    logCursorLine('deny', 'cursor-mcp-budget-strict', input, reason);
+    return denyVerdict(reason);
+  }
+  logCursorLine('timeout', 'cursor-mcp-budget', input, `${why}; hard-block floor passed, send allowed`);
+  return { permission: 'allow' };
 }
 
 // ---------------------------------------------------------------------------
@@ -474,6 +538,7 @@ if (require.main === module) {
 
 module.exports = {
   budgetMs,
+  mcpBudgetMs,
   isFallbackVerdict,
   isMissingInfrastructureError,
   runCursorShellGateBudgeted,

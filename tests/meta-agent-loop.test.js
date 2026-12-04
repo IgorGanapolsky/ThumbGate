@@ -25,6 +25,8 @@ const {
   MIN_SCORE_THRESHOLD,
   FP_WEIGHT,
   EVOLVE_MIN_FAILURES,
+  shouldRunInHook,
+  recordHookRun,
 } = require('../scripts/meta-agent-loop');
 
 // ---------------------------------------------------------------------------
@@ -485,5 +487,41 @@ describe('module constants', () => {
 
   it('EVOLVE_MIN_FAILURES is a positive integer', () => {
     assert.ok(Number.isInteger(EVOLVE_MIN_FAILURES) && EVOLVE_MIN_FAILURES > 0);
+  });
+});
+
+describe('Stop-hook throttle (no LLM call when feedback is unchanged)', () => {
+  it('runs once per feedback-log change and skips repeat turns', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meta-hook-'));
+    const log = path.join(dir, 'feedback-log.jsonl');
+    const state = path.join(dir, 'state.json');
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, false, 'missing log never runs');
+    fs.writeFileSync(log, '{"signal":"down"}\n');
+    const first = shouldRunInHook({ feedbackLogPath: log, statePath: state });
+    assert.equal(first.run, true);
+    recordHookRun(first.fingerprint, state);
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, false, 'unchanged log is skipped');
+    fs.appendFileSync(log, '{"signal":"up"}\n');
+    assert.equal(shouldRunInHook({ feedbackLogPath: log, statePath: state }).run, true, 'new feedback runs again');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('Stop-hook dry run', () => {
+  it('does not mark feedback as handled', () => {
+    const { spawnSync } = require('child_process');
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'meta-home-'));
+    const fbDir = path.join(home, 'fb');
+    fs.mkdirSync(fbDir);
+    fs.writeFileSync(path.join(fbDir, 'feedback-log.jsonl'), '{"signal":"down"}\n');
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'meta-agent-loop.js'), '--hook', '--dry-run'], {
+      cwd: home,
+      input: '{}',
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, USERPROFILE: home, THUMBGATE_FEEDBACK_DIR: fbDir, ANTHROPIC_API_KEY: '' },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(path.join(home, '.thumbgate', 'meta-agent-hook-state.json')), false);
+    fs.rmSync(home, { recursive: true, force: true });
   });
 });
