@@ -87,3 +87,8 @@ test('Q&A page answers the buyer questions from the product facts, in markup and
   assert.doesNotMatch(page, /__PRO_PRICE/, 'static guide has real prices, not server placeholders');
   assert.match(page, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/guides\/thumbgate-questions-answered"/);
 });
+
+test('the /lessons app page is noindex', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'lessons.html'), 'utf8');
+  assert.match(html, /<meta name="robots" content="noindex">/);
+});
