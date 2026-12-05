@@ -14,11 +14,25 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const vm = require('node:vm');
+const { withFileLedgerLock } = require('./file-ledger-lock');
 const { redactSecrets } = require('./secret-redaction');
 
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_PATTERN = 200;
 const MAX_RULE = 300;
+const MATCH_TIMEOUT_MS = 250;
+
+// A path is outside the repo when it is '..' itself or starts with '../' (a file named '..auth.js' is fine).
+function escapes(rel) {
+  return rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+}
+
+// Regex test with a time limit, so a pattern like (a+)+$ cannot hang verify.
+function safeTest(pattern, text) {
+  return vm.runInNewContext('new RegExp(p).test(t)', { p: pattern, t: text }, { timeout: MATCH_TIMEOUT_MS });
+}
 
 function clean(text, max = 200) {
   const one = redactSecrets(String(text == null ? '' : text)).replace(/\s+/g, ' ').trim();
@@ -71,16 +85,14 @@ function parseCheckSpec(spec, root) {
   const pattern = text.slice(at + 1);
   const abs = path.resolve(root, file);
   const rel = path.relative(root, abs);
-  if (path.isAbsolute(file) || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('A check file must be inside this repository');
+  if (path.isAbsolute(file) || escapes(rel)) throw new Error('A check file must be inside this repository');
   if (pattern.length > MAX_PATTERN) throw new Error(`A check pattern is at most ${MAX_PATTERN} characters`);
   new RegExp(pattern); // throws on a bad pattern
   return { file: rel.split(path.sep).join('/'), pattern };
 }
 
 function pinId(rule) {
-  let h = 0;
-  for (const ch of rule) h = ((h * 31) + ch.charCodeAt(0)) >>> 0;
-  return `pin_${h.toString(36)}`;
+  return `pin_${crypto.createHash('sha256').update(rule).digest('hex').slice(0, 10)}`;
 }
 
 function addPin(root, rule, { mustMatch, mustNotMatch, now = Date.now() } = {}) {
@@ -89,29 +101,37 @@ function addPin(root, rule, { mustMatch, mustNotMatch, now = Date.now() } = {}) 
   const pin = { id: pinId(text), rule: text, addedAt: new Date(now).toISOString() };
   if (mustMatch) pin.mustMatch = parseCheckSpec(mustMatch, root);
   if (mustNotMatch) pin.mustNotMatch = parseCheckSpec(mustNotMatch, root);
-  const pins = readPins(root).filter((p) => p.id !== pin.id);
-  pins.push(pin);
-  writePins(root, pins);
+  withFileLedgerLock(`${pinsPath(root)}.lock`, () => {
+    const pins = readPins(root).filter((p) => p.id !== pin.id);
+    pins.push(pin);
+    writePins(root, pins);
+  });
   return pin;
 }
 
 function removePin(root, id) {
-  const pins = readPins(root);
-  const next = pins.filter((p) => p.id !== id);
-  if (next.length === pins.length) return false;
-  writePins(root, next);
-  return true;
+  return withFileLedgerLock(`${pinsPath(root)}.lock`, () => {
+    const pins = readPins(root);
+    const next = pins.filter((p) => p.id !== id);
+    if (next.length === pins.length) return false;
+    writePins(root, next);
+    return true;
+  });
 }
 
 function readInside(root, file) {
   const abs = path.resolve(root, file);
   const rel = path.relative(root, abs);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return { error: 'outside the repository' };
+  if (escapes(rel)) return { error: 'outside the repository' };
   try {
-    const stat = fs.statSync(abs);
+    // Follow symlinks before reading: the real file must still be inside the real repository.
+    const realRoot = fs.realpathSync(root);
+    const realAbs = fs.realpathSync(abs);
+    if (escapes(path.relative(realRoot, realAbs))) return { error: 'outside the repository' };
+    const stat = fs.statSync(realAbs);
     if (!stat.isFile()) return { error: 'not a file' };
     if (stat.size > MAX_FILE_BYTES) return { error: 'file too large to check' };
-    return { text: fs.readFileSync(abs, 'utf8') };
+    return { text: fs.readFileSync(realAbs, 'utf8') };
   } catch { return { error: 'file not found' }; }
 }
 
@@ -123,14 +143,14 @@ function verifyPin(root, pin) {
     const read = readInside(root, spec.file);
     if (read.error) { problems.push(`${spec.file}: ${read.error}`); return; }
     let hit = false;
-    try { hit = new RegExp(spec.pattern).test(read.text); } catch { problems.push(`${spec.file}: bad pattern`); return; }
+    try { hit = safeTest(spec.pattern, read.text); } catch { problems.push(`${spec.file}: bad or too slow pattern`); return; }
     if (wantMatch && !hit) problems.push(`${spec.file} no longer matches /${spec.pattern}/`);
     if (!wantMatch && hit) problems.push(`${spec.file} now matches /${spec.pattern}/, which this pin forbids`);
   };
   run(pin.mustMatch, true);
   run(pin.mustNotMatch, false);
   const checked = Boolean(pin.mustMatch || pin.mustNotMatch);
-  return { id: pin.id, rule: pin.rule, status: !checked ? 'unchecked' : problems.length ? 'drifted' : 'ok', problems: problems.map((p) => clean(p)) };
+  return { id: pin.id, rule: clean(pin.rule, MAX_RULE), status: !checked ? 'unchecked' : problems.length ? 'drifted' : 'ok', problems: problems.map((p) => clean(p)) };
 }
 
 function verifyAll(root) {
@@ -189,7 +209,7 @@ function flag(argv, name) {
 function positionals(argv) {
   const out = [];
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i].startsWith('--')) { if (!argv[i].includes('=') && argv[i + 1] && !argv[i + 1].startsWith('--')) i += 1; continue; }
+    if (argv[i].startsWith('--')) { if (argv[i] !== '--json' && !argv[i].includes('=') && argv[i + 1] && !argv[i + 1].startsWith('--')) i += 1; continue; }
     out.push(argv[i]);
   }
   return out;
@@ -203,7 +223,7 @@ function run(argv = [], { root: given = process.cwd(), feedbackDir } = {}) {
     if (sub === 'pin') {
       const rule = rest.join(' ');
       const pin = addPin(root, rule, { mustMatch: flag(argv, 'must-match'), mustNotMatch: flag(argv, 'must-not-match') });
-      return { code: 0, out: json ? JSON.stringify(pin, null, 2) : `Pinned ${pin.id}: ${pin.rule}` };
+      return { code: 0, out: json ? redactSecrets(JSON.stringify(pin, null, 2)) : `Pinned ${pin.id}: ${pin.rule}` };
     }
     if (sub === 'unpin') {
       const ok = removePin(root, rest[0]);
@@ -215,7 +235,7 @@ function run(argv = [], { root: given = process.cwd(), feedbackDir } = {}) {
       const text = results.length
         ? results.map((r) => `${r.status.padEnd(9)} ${r.id}  ${r.rule}${r.problems.length ? `\n          ${r.problems.join('\n          ')}` : ''}`).join('\n')
         : 'No pins. Add one with: thumbgate brief pin "<rule>" [--must-match file:regex]';
-      return { code: sub === 'verify' && drifted ? 1 : 0, out: json ? JSON.stringify({ pins: results, drifted }, null, 2) : text };
+      return { code: sub === 'verify' && drifted ? 1 : 0, out: json ? redactSecrets(JSON.stringify({ pins: results, drifted }, null, 2)) : text };
     }
     const task = [sub, ...rest].filter(Boolean).join(' ');
     const limit = Math.max(1, Math.min(10, Number(flag(argv, 'limit')) || 5));
@@ -224,7 +244,7 @@ function run(argv = [], { root: given = process.cwd(), feedbackDir } = {}) {
       try { scope = JSON.parse(flag(argv, 'scope')); } catch { throw new Error('--scope must be JSON like {"entityId":"..","projectId":"..","processId":"..","sessionId":".."}'); }
     }
     const brief = buildBrief({ root, task, limit, feedbackDir, scope });
-    return { code: 0, out: json ? JSON.stringify(brief, null, 2) : formatBrief(brief) };
+    return { code: 0, out: json ? redactSecrets(JSON.stringify(brief, null, 2)) : formatBrief(brief) };
   } catch (err) {
     return { code: 1, out: `thumbgate brief: ${clean(err.message)}` };
   }

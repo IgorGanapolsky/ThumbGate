@@ -61,11 +61,57 @@ test('pinning the same rule twice keeps one pin, and unpin removes it', () => {
 test('the packet shows drift loudly and redacts secrets in pins and lessons', () => {
   const root = repo();
   brief.addPin(root, `Use key ${FAKE_KEY} only in CI`, { mustMatch: 'src/auth.js:nothing-like-this' });
-  const packet = brief.buildBrief({ root, task: '' });
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-fb-'));
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), `${JSON.stringify({
+    id: 'm1', title: `Never paste ${FAKE_KEY} when deploying`, content: `Never paste ${FAKE_KEY} into logs when deploying the release`,
+    signal: 'negative', tags: ['negative'], metadata: { scope: 'global' }, timestamp: new Date().toISOString(),
+  })}\n`);
+  const packet = brief.buildBrief({ root, task: 'deploy the release', feedbackDir });
   const text = brief.formatBrief(packet);
   assert.equal(packet.drifted, 1);
   assert.match(text, /DRIFTED/);
+  assert.ok(packet.lessons.length >= 1, 'the lesson must be retrieved so its redaction is exercised');
+  assert.match(text, /Never paste/);
   assert.ok(!text.includes(FAKE_KEY));
+  const json = brief.run(['pin', `Use key ${FAKE_KEY}`, '--json'], { root, feedbackDir }).out;
+  assert.ok(!json.includes(FAKE_KEY));
+  assert.ok(!brief.run(['verify', '--json'], { root, feedbackDir }).out.includes(FAKE_KEY));
+});
+
+test('a symlink to a file outside the repository is refused; a file named ..auth.js is allowed', () => {
+  const root = repo();
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brief-out-')), 'outside.txt');
+  fs.writeFileSync(outside, 'secret-data');
+  fs.symlinkSync(outside, path.join(root, 'link.txt'));
+  fs.writeFileSync(path.join(root, '..auth.js'), 'ok');
+  const pin = brief.addPin(root, 'Link check', { mustMatch: 'link.txt:secret' });
+  assert.match(brief.verifyPin(root, pin).problems.join(' '), /outside the repository/);
+  assert.doesNotThrow(() => brief.parseCheckSpec('..auth.js:ok', root));
+  fs.symlinkSync(path.join(root, 'src', 'auth.js'), path.join(root, 'inner.js'));
+  assert.equal(brief.verifyPin(root, brief.addPin(root, 'Inner', { mustMatch: 'inner.js:tenant' })).status, 'ok');
+});
+
+test('distinct rules with a colliding simple hash both stay pinned', () => {
+  const root = repo();
+  brief.addPin(root, 'Never use Aa');
+  brief.addPin(root, 'Never use BB');
+  assert.equal(brief.readPins(root).length, 2);
+});
+
+test('a catastrophic-backtracking pattern is reported, not hung on', () => {
+  const root = repo();
+  fs.writeFileSync(path.join(root, 'src', 'big.js'), `${'a'.repeat(40)}!`);
+  const pin = brief.addPin(root, 'Slow check', { mustMatch: 'src/big.js:^(a+)+$' });
+  const started = Date.now();
+  const result = brief.verifyPin(root, pin);
+  assert.ok(Date.now() - started < 5000);
+  assert.equal(result.status, 'drifted');
+});
+
+test('--json before verify still reaches verify and exits 1 on drift', () => {
+  const root = repo();
+  brief.addPin(root, 'Needs nothing', { mustMatch: 'src/auth.js:nothing-like-this' });
+  assert.equal(brief.run(['--json', 'verify'], { root }).code, 1);
 });
 
 test('a malformed pins file fails verify and is never overwritten by pin; a missing file is just empty', () => {
