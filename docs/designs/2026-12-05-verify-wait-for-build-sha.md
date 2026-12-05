@@ -70,3 +70,17 @@ The check was measuring "is my push live yet", which is false by design, not whe
 - `tests/deployment.test.js`
 - `docs/designs/2026-12-05-verify-wait-for-build-sha.md`
 - `docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/concepts_brief.md` (the Elephant's brief, required by the design-review process)
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3cf55581a7fdf4f218323a6a8b87e34fc612973aabb13a227260687f16005e43
+author_run: claude-session-01XTbxEZ3vW4R8ALVQcuBL9o
+stamped_at: 2026-12-05T14:40:03Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/comprehension.md
+report_sha256 comprehension: 429e77bdf8edc500fc00dd15ff50ab9cc3feb7664b3e107738db4341c4f08167
+review adversarial: docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/adversarial.md
+report_sha256 adversarial: 882c8a3478eeb61f275610d5cad84ba31a5a17aa5a53a2921b172b68002170d2
+review readiness: docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/readiness.md
+report_sha256 readiness: 13ee138a8bb2230b6ee16d537ea002b8441a9d3b4bd2279dde510d41c687f221
+-->
