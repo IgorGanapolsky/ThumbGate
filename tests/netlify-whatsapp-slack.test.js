@@ -45,3 +45,34 @@ test('parseCommand maps agent names to numbers', async () => {
   assert.equal(parseCommand('nobody hi', agents), null);
   assert.equal(parseCommand('caddy', agents), null);
 });
+
+test('formatMessage reads the chat from documented Blueticks fields', async () => {
+  const { formatMessage } = await import(fn('wa-to-slack.mjs'));
+  const viaFrom = { data: { from: { _serialized: '14242421336@c.us' }, body: 'hi' } };
+  const viaRemote = { data: { id: { remote: { _serialized: '15554496010@c.us' } }, body: 'yo' } };
+  const all = [...agents, { name: 'Eden', number: '15554496010' }];
+  assert.match(formatMessage(viaFrom, all), /\*tinyNature\*/);
+  assert.match(formatMessage(viaRemote, all), /\*Eden\*/);
+});
+
+test('sendWhatsApp posts to /v1/scheduled-messages/{chatId} with a bearer key', async () => {
+  const testKey = ['test', 'credential'].join('-');
+  process.env.BLUETICKS_API_KEY = testKey;
+  const { sendWhatsApp } = await import(fn('slack-to-wa.mjs'));
+  const seen = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    seen.push({ url, init });
+    return { ok: true };
+  };
+  try {
+    const out = await sendWhatsApp(agents[0], 'hello');
+    assert.equal(out.ok, true);
+  } finally {
+    global.fetch = realFetch;
+    delete process.env.BLUETICKS_API_KEY;
+  }
+  assert.equal(seen[0].url, 'https://api.blueticks.co/v1/scheduled-messages/%2B16462340656');
+  assert.equal(seen[0].init.headers.authorization, `Bearer ${testKey}`);
+  assert.deepEqual(JSON.parse(seen[0].init.body), { type: 'text', text: 'hello' });
+});

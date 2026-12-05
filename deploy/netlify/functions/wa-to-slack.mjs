@@ -3,10 +3,17 @@
 // chats listed in WA_AGENTS are relayed, so no other chat can leak into Slack.
 import { agentByChat, parseAgents, slackSafe, verifyBlueticks } from './lib/wa.mjs';
 
+// Blueticks documents the chat as data.from._serialized or
+// data.id.remote._serialized; the MCP docs call it chatId. Accept all three.
+export function chatOf(d) {
+  const pick = (v) => (typeof v === 'string' ? v : v?._serialized);
+  return pick(d.chatId) || pick(d.from) || pick(d.id?.remote) || '';
+}
+
 export function formatMessage(event, agents) {
   const d = event?.data || event;
   if (!d || d.fromMe || !d.body) return null;
-  const agent = agentByChat(agents, d.chatId);
+  const agent = agentByChat(agents, chatOf(d));
   if (!agent) return null;
   return `:speech_balloon: *${agent.name}* (WhatsApp): ${slackSafe(d.body)}`;
 }

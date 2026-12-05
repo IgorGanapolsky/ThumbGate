@@ -6,15 +6,16 @@
 // The message goes out through the Blueticks API from Igor's own number.
 import { parseAgents, parseCommand, safeEqual, verifySlack, agentByName } from './lib/wa.mjs';
 
+// Documented endpoint: POST /v1/scheduled-messages/{chatId}; no send_at sends now.
 const BLUETICKS = 'https://api.blueticks.co/v1/scheduled-messages';
 
-async function sendWhatsApp(agent, text) {
+export async function sendWhatsApp(agent, text) {
   const key = process.env.BLUETICKS_API_KEY;
   if (!key) return { ok: false, error: 'BLUETICKS_API_KEY missing' };
-  const res = await fetch(BLUETICKS, {
+  const res = await fetch(`${BLUETICKS}/${encodeURIComponent(`+${agent.number}`)}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ to: `+${agent.number}`, type: 'text', text }),
+    body: JSON.stringify({ type: 'text', text }),
   });
   return res.ok ? { ok: true } : { ok: false, error: `blueticks ${res.status}` };
 }
