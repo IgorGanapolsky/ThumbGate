@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Request a 30-day team pilot | ThumbGate</title>
-<meta name="description" content="Ask for a 30-day ThumbGate pilot for your team. Tell us your team size and which coding agent you use.">
+<title>Request a 14-day team pilot | ThumbGate</title>
+<meta name="description" content="Ask for a 14-day ThumbGate pilot for your team, $2,500. Tell us your team size and which coding agent you use.">
 <link rel="canonical" href="__APP_ORIGIN__/pilot">
-<meta property="og:title" content="Request a 30-day team pilot | ThumbGate">
-<meta property="og:description" content="A 30-day pilot of ThumbGate for a team using AI coding agents.">
+<meta property="og:title" content="Request a 14-day team pilot | ThumbGate">
+<meta property="og:description" content="A 14-day, $2,500 pilot of ThumbGate for a team using AI coding agents.">
 <meta property="og:url" content="__APP_ORIGIN__/pilot">
 <meta property="og:type" content="website">
 __GOOGLE_SITE_VERIFICATION_META__
@@ -60,9 +60,9 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
 <main>
   <div class="layout">
     <section aria-labelledby="pilot-title">
-      <div class="eyebrow">30-day team pilot</div>
-      <h1 id="pilot-title">Try ThumbGate with your team for 30 days.</h1>
-      <p class="lede"><strong>$500 for 30 days</strong>, one repo and one agent to start, ending with an assurance report from your own logs. Book a 20-minute kickoff call and we plan it together; you are invoiced after the call, not before.</p>
+      <div class="eyebrow">14-day team pilot</div>
+      <h1 id="pilot-title">Try ThumbGate with your team for 14 days.</h1>
+      <p class="lede"><strong>$2,500 for a 14-day bounded evaluation</strong>, one repo and one agent to start, ending with an assurance report from your own logs. Book a 20-minute kickoff call and we plan it together.</p>
       <p><a class="book" href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=pilot_page" data-cta-id="pilot_book_kickoff" rel="noopener">Book the 20-minute kickoff call</a></p>
       <p class="lede">Rather write first? Use the form and a person replies by email.</p>
       <ul class="signals">
@@ -71,12 +71,12 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
         <li><strong>One reply:</strong> a person answers, not an automated drip.</li>
         <li><strong>Shared Slack channel:</strong> during the pilot your team gets a Slack Connect channel with the founder, plus optional Slack alerts when a gate blocks or holds an action.</li>
         <li><strong>Start small:</strong> one repo and one agent first, then the rest of the team.</li>
-        <li><strong>At day 30:</strong> an assurance report from your own logs: what the agents tried, what was stopped, the rules to fix first, and what your people decided, with the log entry behind each line.</li>
+        <li><strong>At day 14:</strong> an assurance report from your own logs: what the agents tried, what was stopped, the rules to fix first, and what your people decided, with the log entry behind each line.</li>
       </ul>
       <p class="lede">ThumbGate finds the risky actions. Your team decides what to do about them.</p>
     </section>
     <form class="card" id="pilot-form" action="/v1/intake/pilot-request" method="POST" data-pilot-form>
-      <h2>Request a 30-day team pilot</h2>
+      <h2>Request a 14-day team pilot</h2>
       <input type="hidden" name="page" value="/pilot">
       <input type="hidden" name="source" value="website">
       <label for="pilot-name">Name</label>
@@ -93,7 +93,7 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
         <option value="" disabled selected>Choose one</option>
         <option>Claude Code</option><option>Cursor</option><option>Codex</option><option>Gemini</option><option>Other</option>
       </select>
-      <button type="submit" id="pilot-submit">Request a 30-day team pilot</button>
+      <button type="submit" id="pilot-submit">Request a 14-day team pilot</button>
       <p class="status" id="pilot-status" role="status" aria-live="polite"></p>
       <p class="hint">We use your details only to reply about the pilot.</p>
     </form>
@@ -105,7 +105,7 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <li><strong>Start with one repo.</strong>Run <code>npx thumbgate init</code> in the repository where an agent mistake would hurt most. Nothing else changes.</li>
       <li><strong>Your team decides.</strong>When the agent does something wrong, give it a thumbs-down. That becomes a prevention rule, and ThumbGate warns or blocks the next repeat before it runs.</li>
       <li><strong>Evidence for every decision.</strong>Each allow, warn and block is logged on your machine. <code>npx thumbgate inventory</code> turns the log into a report: decisions per tool, the gates that blocked most, activity per day and the false-block rate.</li>
-      <li><strong>Decide at day 30.</strong>Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
+      <li><strong>Decide at day 14.</strong>Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
     </ol>
   </section>
 </main>
