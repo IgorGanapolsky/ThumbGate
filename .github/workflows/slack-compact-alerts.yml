@@ -87,7 +87,16 @@ jobs:
   entire:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event_name == 'check_run' && github.event.check_run.app.slug == 'entire'
+    # Only finished results that say something: skipped, neutral, cancelled
+    # and stale checks stay out of the channel so it keeps one useful line
+    # per verdict.
+    if: >-
+      github.event_name == 'check_run' &&
+      github.event.check_run.app.slug == 'entire' &&
+      (github.event.check_run.conclusion == 'success' ||
+        github.event.check_run.conclusion == 'failure' ||
+        github.event.check_run.conclusion == 'timed_out' ||
+        github.event.check_run.conclusion == 'action_required')
     steps:
       - name: Post Entire check result to #entire
         env:
@@ -95,6 +104,7 @@ jobs:
           CHECK_NAME: ${{ github.event.check_run.name }}
           CONCLUSION: ${{ github.event.check_run.conclusion }}
           CHECK_URL: ${{ github.event.check_run.html_url }}
+          CHECK_TITLE: ${{ github.event.check_run.output.title }}
           PR_NUMBER: ${{ github.event.check_run.pull_requests[0].number }}
           REPO: ${{ github.repository }}
         run: |
@@ -112,6 +122,9 @@ jobs:
           else
             line="${CHECK_NAME}: ${CONCLUSION} ${CHECK_URL}"
           fi
+          # Add the check's own one-line verdict, first line only, trimmed.
+          reason=$(printf '%s' "${CHECK_TITLE}" | head -n1 | cut -c1-120)
+          if [ -n "${reason}" ]; then line="${line} (${reason})"; fi
           payload=$(jq -cn --arg t "${line}" \
             '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")), unfurl_links: false, unfurl_media: false}')
           curl -fsS --retry 3 --max-time 20 -H 'Content-Type: application/json' -d "${payload}" "${WEBHOOK}"
