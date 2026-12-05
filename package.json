@@ -434,6 +434,7 @@
     "scripts/warn-budget.js",
     "scripts/lesson-to-check.js",
     "scripts/block-report.js",
+    "scripts/recap.js",
     "scripts/block-log.js",
     "scripts/read-only-fast-path.js",
     "scripts/clairic-lesson-extract.js",
