@@ -590,8 +590,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 799 -> 800 (2026-12-03): scripts/linear-coding-tool.js (`thumbgate linear`, Linear Work on issue custom script). npm pack --dry-run: 800.
     // 800 -> 801 (2026-12-03): scripts/risky-install-check.js, opt-in warn-only install check required by gates-engine.
     // 801 -> 803 (2026-12-04): scripts/read-only-fast-path.js and scripts/block-log.js, required by the CLI's gate-check (PR #5702).
-    manifest.fileCount <= 803,
-    `npm package should stay <= 803 files, got ${manifest.fileCount}`
+    // 803 -> 804 (2026-12-05): scripts/recap.js, the `thumbgate recap` command (PR #5728).
+    manifest.fileCount <= 804,
+    `npm package should stay <= 804 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1052,8 +1053,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.18 -> 12.23 MB (2026-12-04): read-only fast path, block log, budgeted gate-check and lesson consolidation (~47 KB, PR #5702).
   // 12.23 -> 12.235 MB (2026-12-04): hands-on "reply and I'll write the gate" offer in the welcome emails
   //   (scripts/mailer, ~0.5 KB, measured 12,230,052).
-  manifest.unpackedSize <= 12_235_000,
-  `npm package should stay <= 12.235 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.235 -> 12.24 MB (2026-12-05): scripts/recap.js and its changelog entry (~7 KB, measured 12,238,721).
+  manifest.unpackedSize <= 12_240_000,
+  `npm package should stay <= 12.24 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
