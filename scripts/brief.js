@@ -1,0 +1,203 @@
+'use strict';
+
+// brief — a pre-task packet for an agent, and pinned rules that are checked against the code.
+//   thumbgate brief "<task>" [--limit=5] [--json]     lessons that fit the task + pinned rules + their drift status
+//   thumbgate brief pin "<rule>" [--must-match <file>:<regex>] [--must-not-match <file>:<regex>]
+//   thumbgate brief pins                               list pins with drift status
+//   thumbgate brief unpin <id>
+//   thumbgate brief verify [--json]                    exit 1 when a pin has drifted
+//
+// A pin is a rule a person wants every agent to know before it starts ("tenant id comes from the session, never the
+// request"). A pin with a check also says what the code must (or must not) contain, so a pin that no longer matches
+// the code is reported as drifted instead of being trusted. Pins live in <repo>/.thumbgate/pins.json. Everything
+// printed passes through the canonical secret redaction. Read-only except `pin` and `unpin`, which write pins.json.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { redactSecrets } = require('./secret-redaction');
+
+const MAX_FILE_BYTES = 1024 * 1024;
+const MAX_PATTERN = 200;
+const MAX_RULE = 300;
+
+function clean(text, max = 200) {
+  const one = redactSecrets(String(text == null ? '' : text)).replace(/\s+/g, ' ').trim();
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+function pinsPath(root) {
+  return path.join(root, '.thumbgate', 'pins.json');
+}
+
+function readPins(root) {
+  try {
+    const data = JSON.parse(fs.readFileSync(pinsPath(root), 'utf8'));
+    return Array.isArray(data.pins) ? data.pins.filter((p) => p && p.id && p.rule) : [];
+  } catch { return []; }
+}
+
+function writePins(root, pins) {
+  const file = pinsPath(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ version: 1, pins }, null, 2)}\n`);
+}
+
+/** "<file>:<regex>" → { file, pattern }; the file must stay inside the repository. */
+function parseCheckSpec(spec, root) {
+  const text = String(spec || '');
+  const at = text.indexOf(':');
+  if (at <= 0 || at === text.length - 1) throw new Error('A check looks like <file>:<regex>');
+  const file = text.slice(0, at);
+  const pattern = text.slice(at + 1);
+  const abs = path.resolve(root, file);
+  const rel = path.relative(root, abs);
+  if (path.isAbsolute(file) || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('A check file must be inside this repository');
+  if (pattern.length > MAX_PATTERN) throw new Error(`A check pattern is at most ${MAX_PATTERN} characters`);
+  new RegExp(pattern); // throws on a bad pattern
+  return { file: rel.split(path.sep).join('/'), pattern };
+}
+
+function pinId(rule) {
+  let h = 0;
+  for (const ch of rule) h = ((h * 31) + ch.charCodeAt(0)) >>> 0;
+  return `pin_${h.toString(36)}`;
+}
+
+function addPin(root, rule, { mustMatch, mustNotMatch, now = Date.now() } = {}) {
+  const text = clean(rule, MAX_RULE);
+  if (!text) throw new Error('A pin needs a rule');
+  const pin = { id: pinId(text), rule: text, addedAt: new Date(now).toISOString() };
+  if (mustMatch) pin.mustMatch = parseCheckSpec(mustMatch, root);
+  if (mustNotMatch) pin.mustNotMatch = parseCheckSpec(mustNotMatch, root);
+  const pins = readPins(root).filter((p) => p.id !== pin.id);
+  pins.push(pin);
+  writePins(root, pins);
+  return pin;
+}
+
+function removePin(root, id) {
+  const pins = readPins(root);
+  const next = pins.filter((p) => p.id !== id);
+  if (next.length === pins.length) return false;
+  writePins(root, next);
+  return true;
+}
+
+function readInside(root, file) {
+  const abs = path.resolve(root, file);
+  const rel = path.relative(root, abs);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return { error: 'outside the repository' };
+  try {
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) return { error: 'not a file' };
+    if (stat.size > MAX_FILE_BYTES) return { error: 'file too large to check' };
+    return { text: fs.readFileSync(abs, 'utf8') };
+  } catch { return { error: 'file not found' }; }
+}
+
+/** status: ok (checks pass), drifted (a check fails), unchecked (a pin with no check). */
+function verifyPin(root, pin) {
+  const problems = [];
+  const run = (spec, wantMatch) => {
+    if (!spec) return;
+    const read = readInside(root, spec.file);
+    if (read.error) { problems.push(`${spec.file}: ${read.error}`); return; }
+    let hit = false;
+    try { hit = new RegExp(spec.pattern).test(read.text); } catch { problems.push(`${spec.file}: bad pattern`); return; }
+    if (wantMatch && !hit) problems.push(`${spec.file} no longer matches /${spec.pattern}/`);
+    if (!wantMatch && hit) problems.push(`${spec.file} now matches /${spec.pattern}/, which this pin forbids`);
+  };
+  run(pin.mustMatch, true);
+  run(pin.mustNotMatch, false);
+  const checked = Boolean(pin.mustMatch || pin.mustNotMatch);
+  return { id: pin.id, rule: pin.rule, status: !checked ? 'unchecked' : problems.length ? 'drifted' : 'ok', problems: problems.map((p) => clean(p)) };
+}
+
+function verifyAll(root) {
+  return readPins(root).map((p) => verifyPin(root, p));
+}
+
+function findLessons(task, { limit = 5, feedbackDir } = {}) {
+  try {
+    const { retrieveRelevantLessons } = require('./lesson-retrieval');
+    const dir = feedbackDir || require('./feedback-paths').resolveFeedbackDir();
+    return retrieveRelevantLessons('Task', task, { maxResults: limit, feedbackDir: dir }).map((l) => ({
+      id: l.id,
+      kind: l.signal === 'negative' ? 'avoid' : 'repeat',
+      title: clean(l.title, 120),
+      detail: clean(l.content, 220),
+    }));
+  } catch { return []; }
+}
+
+function buildBrief({ root = process.cwd(), task, limit = 5, feedbackDir } = {}) {
+  const pins = verifyAll(root);
+  const lessons = task ? findLessons(task, { limit, feedbackDir }) : [];
+  return { task: clean(task, 300), pins, lessons, drifted: pins.filter((p) => p.status === 'drifted').length };
+}
+
+function formatBrief(b) {
+  const lines = ['# ThumbGate brief', ''];
+  if (b.task) lines.push(`Task: ${b.task}`, '');
+  lines.push('## Pinned rules', '');
+  if (!b.pins.length) lines.push('- none pinned (`thumbgate brief pin "<rule>"`)');
+  for (const p of b.pins) {
+    const tag = p.status === 'drifted' ? ' **DRIFTED, do not trust until re-checked**' : p.status === 'ok' ? ' (checked against the code)' : '';
+    lines.push(`- ${p.rule}${tag}`);
+    for (const why of p.problems) lines.push(`  - ${why}`);
+  }
+  lines.push('', '## Lessons that fit this task', '');
+  if (!b.lessons.length) lines.push(b.task ? '- no stored lessons matched' : '- pass a task to retrieve lessons');
+  for (const l of b.lessons) lines.push(`- ${l.kind === 'avoid' ? 'Avoid' : 'Repeat'}: ${l.title}${l.detail && l.detail !== l.title ? ` (${l.detail})` : ''}`);
+  lines.push('', '_Read this before you act. ThumbGate still checks each tool call; this packet only tells you what it already knows._');
+  return lines.join('\n');
+}
+
+function flag(argv, name) {
+  const hit = argv.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  if (hit < 0) return undefined;
+  if (argv[hit].includes('=')) return argv[hit].slice(argv[hit].indexOf('=') + 1);
+  const next = argv[hit + 1];
+  return next && !next.startsWith('--') ? next : true;
+}
+
+function positionals(argv) {
+  const out = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i].startsWith('--')) { if (!argv[i].includes('=') && argv[i + 1] && !argv[i + 1].startsWith('--')) i += 1; continue; }
+    out.push(argv[i]);
+  }
+  return out;
+}
+
+function run(argv = [], { root = process.cwd(), feedbackDir } = {}) {
+  const [sub, ...rest] = positionals(argv);
+  const json = argv.includes('--json');
+  try {
+    if (sub === 'pin') {
+      const rule = rest.join(' ');
+      const pin = addPin(root, rule, { mustMatch: flag(argv, 'must-match'), mustNotMatch: flag(argv, 'must-not-match') });
+      return { code: 0, out: json ? JSON.stringify(pin, null, 2) : `Pinned ${pin.id}: ${pin.rule}` };
+    }
+    if (sub === 'unpin') {
+      const ok = removePin(root, rest[0]);
+      return { code: ok ? 0 : 1, out: ok ? `Removed ${rest[0]}` : `No pin ${rest[0] || ''}`.trim() };
+    }
+    if (sub === 'pins' || sub === 'verify') {
+      const results = verifyAll(root);
+      const drifted = results.filter((r) => r.status === 'drifted').length;
+      const text = results.length
+        ? results.map((r) => `${r.status.padEnd(9)} ${r.id}  ${r.rule}${r.problems.length ? `\n          ${r.problems.join('\n          ')}` : ''}`).join('\n')
+        : 'No pins. Add one with: thumbgate brief pin "<rule>" [--must-match file:regex]';
+      return { code: sub === 'verify' && drifted ? 1 : 0, out: json ? JSON.stringify({ pins: results, drifted }, null, 2) : text };
+    }
+    const task = [sub, ...rest].filter(Boolean).join(' ');
+    const limit = Math.max(1, Math.min(10, Number(flag(argv, 'limit')) || 5));
+    const brief = buildBrief({ root, task, limit, feedbackDir });
+    return { code: 0, out: json ? JSON.stringify(brief, null, 2) : formatBrief(brief) };
+  } catch (err) {
+    return { code: 1, out: `thumbgate brief: ${clean(err.message)}` };
+  }
+}
+
+module.exports = { clean, pinsPath, readPins, parseCheckSpec, addPin, removePin, verifyPin, verifyAll, buildBrief, formatBrief, run };

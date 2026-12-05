@@ -6237,6 +6237,13 @@ switch (COMMAND) {
   case 'blocks':
     require(path.join(PKG_ROOT, 'scripts', 'block-report')).blocksCmd(process.argv.slice(3));
     break;
+  case 'brief': {
+    // Pre-task packet: lessons that fit the task plus pinned rules checked against the code (scripts/brief.js).
+    const { code, out } = require(path.join(PKG_ROOT, 'scripts', 'brief')).run(process.argv.slice(3), { root: CWD });
+    console.log(out);
+    process.exitCode = code;
+    break;
+  }
   case 'recap':
     // Shareable markdown summary of blocks, false blocks, lessons and the commit each block happened around: scripts/recap.js.
     require(path.join(PKG_ROOT, 'scripts', 'recap')).recapCmd(process.argv.slice(3));
