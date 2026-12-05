@@ -37,6 +37,24 @@ test('a block links to the first commit made within 12 hours after it, never an 
   assert.equal(r.linkedBlocks, 1);
 });
 
+test('blocks from another project are not linked to this repository\'s commits', () => {
+  const mixed = { ...report, blocks: [{ ...report.blocks[0], project: 'proj-other' }, { ...report.blocks[1], at: iso(T0 + 3 * H), project: 'proj-here' }] };
+  const commits = [{ sha: 'e'.repeat(40), at: T0 + 4 * H, subject: 'here' }];
+  const r = recap.buildRecap({ report: mixed, commits, projectKey: 'proj-here', sinceMs: 7 * 24 * H, now: T0 + 60 * H });
+  assert.equal(r.blocks[0].commit, null);
+  assert.equal(r.blocks[1].commit.sha, 'e'.repeat(40));
+});
+
+test('space-separated flag values are read like the equals form', () => {
+  const orig = process.stdout.write;
+  let out = '';
+  process.stdout.write = (c) => { out += c; return true; };
+  try { recap.recapCmd(['--since', '1h', '--json', '--repo', os.tmpdir()]); } finally { process.stdout.write = orig; }
+  const j = JSON.parse(out);
+  assert.equal(Math.round((Date.parse(j.until) - Date.parse(j.since)) / 60000), 60);
+  assert.equal(j.commits, 0);
+});
+
 test('secrets in block targets and commit subjects are redacted in the output', () => {
   const commits = [{ sha: 'd'.repeat(40), at: T0 + 2 * H, subject: recap.clean(`use key ${FAKE_KEY} here`) }];
   const r = recap.buildRecap({ report, commits, sinceMs: 7 * 24 * H, now: T0 + 60 * H });

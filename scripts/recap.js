@@ -44,12 +44,14 @@ function commitAfter(commits, atMs) {
   return null;
 }
 
-function buildRecap({ report, thumbs = [], commits = [], sinceMs, now = Date.now() }) {
+function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinceMs, now = Date.now() }) {
   const since = now - sinceMs;
   const windowThumbs = thumbs.filter((t) => t.at >= since && t.at <= now);
   const down = windowThumbs.filter((t) => t.sig === 'down');
   const blocks = (report.blocks || []).map((b) => {
-    const commit = commitAfter(commits, Date.parse(b.at));
+    // Commits come from one repository, so a block from another project (recap --all) is never linked to them.
+    const sameProject = !projectKey || !b.project || b.project === projectKey;
+    const commit = sameProject ? commitAfter(commits, Date.parse(b.at)) : null;
     return { ...b, target: b.target ? clean(b.target) : null, commit: commit ? { sha: commit.sha, subject: commit.subject } : null };
   });
   return {
@@ -102,14 +104,18 @@ function buildRecapReport({ sinceMs = 7 * DAY, all = false, repo = process.cwd()
   const report = blockReport.buildBlockReport({ sinceMs, all, now, env });
   let thumbs = [];
   try { thumbs = sc.loadThumbs(report.stores, { env }); } catch { /* thumbs are optional */ }
-  return buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), sinceMs, now });
+  let projectKey = null;
+  try { projectKey = require('./project-identity').resolveLocalProject(repo).projectKey || null; } catch { /* link by time only */ }
+  return buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), projectKey, sinceMs, now });
 }
 
 function recapCmd(argv = []) {
   const arg = (name) => {
     const hit = argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`));
     if (!hit) return undefined;
-    return hit.includes('=') ? hit.slice(hit.indexOf('=') + 1) : true;
+    if (hit.includes('=')) return hit.slice(hit.indexOf('=') + 1);
+    const next = argv[argv.indexOf(hit) + 1];
+    return next && !next.startsWith('--') ? next : true;
   };
   const sinceText = arg('since');
   const sinceMs = sinceText === undefined ? 7 * DAY : blockReport.parseSince(sinceText);
