@@ -50,24 +50,38 @@ jobs:
       - name: Wait for Railway rebuild
         run: sleep 180
 
-      - name: Verify /health serves expected version
+      - name: Verify /health serves expected version and build
         id: health
         run: |
+          # Many commits share one package.json version, so a version match alone can
+          # be an OLDER build still serving while Railway rebuilds this commit. Wait
+          # for the exact buildSha (up to ~10 min). If main has moved on, this commit
+          # was superseded and its build will never serve: pass, the newer run proves it.
           attempts=0
-          max=12
+          max=40
           version='${{ steps.pkg.outputs.version }}'
           until [ $attempts -ge $max ]; do
             attempts=$((attempts + 1))
             body="$(curl -fsS --max-time 10 "${PROD_URL}/health" 2>/dev/null || true)"
-            if printf '%s' "$body" | grep -q "\"version\":\"${version}\""; then
-              printf '✅ /health reports version %s\n' "$version"
+            if printf '%s' "$body" | grep -q "\"version\":\"${version}\"" \
+              && printf '%s' "$body" | grep -q "\"buildSha\":\"${GITHUB_SHA}\""; then
+              printf '✅ /health reports version %s at build %s\n' "$version" "$GITHUB_SHA"
               printf 'ok=true\n' >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            printf 'Attempt %d/%d: version not yet visible. Sleeping 15s...\n' "$attempts" "$max"
+            if [ $((attempts % 4)) -eq 0 ]; then
+              head_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
+              if [ -n "$head_sha" ] && [ "$head_sha" != "$GITHUB_SHA" ]; then
+                printf '⚠️ main moved to %s; %s is superseded, newer run verifies prod.\n' "$head_sha" "$GITHUB_SHA"
+                printf 'ok=true\n' >> "$GITHUB_OUTPUT"
+                printf 'superseded=true\n' >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            printf 'Attempt %d/%d: build %s not yet visible. Sleeping 15s...\n' "$attempts" "$max" "$GITHUB_SHA"
             sleep 15
           done
-          printf '❌ /health did not report version %s after %ds\n' "$version" "$((max * 15))"
+          printf '❌ /health did not report version %s at build %s after %ds\n' "$version" "$GITHUB_SHA" "$((max * 15))"
           printf 'ok=false\n' >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -92,6 +106,7 @@ jobs:
           node-version: 20
 
       - name: Verify authenticated production search and export
+        if: steps.health.outputs.superseded != 'true'
         env:
           THUMBGATE_API_KEY: ${{ secrets.THUMBGATE_API_KEY }}
         run: |
