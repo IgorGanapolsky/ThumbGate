@@ -1,41 +1,72 @@
 name: Verify Production Deploy
 
-# Auto-runs the Deployment Verification Gate from CLAUDE.md after every push
-# to main. Replaces the manual curl-and-paste ritual. Posts a green/red comment
-# on the merging PR so "did it actually deploy" stops being a question.
-#
-# Triggers only on pushes that change deployed surfaces (skip docs-only commits).
+# Runs the Deployment Verification Gate from CLAUDE.md AFTER "Deploy to Railway" finishes on
+# main, against the customer host thumbgate.ai. Production deploys at most once an hour from the
+# head of main (deploy-railway.yml), so a push to main is not live until the next hourly deploy.
+# This used to run on every push and failed whenever its commit was not yet served, so it was red
+# all of 4-5 Dec 2026 (run 47440388624). It now verifies the commit the deploy built, and skips
+# quiet hourly runs that shipped nothing. Manual runs verify the dispatched commit.
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Deploy to Railway"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'public/**'
-      - 'src/**'
-      - 'scripts/**'
-      - 'bin/**'
-      - 'adapters/**'
-      - 'package.json'
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
 concurrency:
-  group: deploy-verify-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy-verify-${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  verify:
+  scope:
+    # A quiet hourly deploy run (production already at main HEAD, or HEAD already queued by an
+    # earlier run) ships nothing; verifying it would test a build that is not new or not live yet.
+    # Same deploy-scope artifact verify-deploy-comment.yml reads. Missing artifact = verify.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.scope.outputs.required }}
+    steps:
+      - name: Read deploy scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          DEPLOY_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          required=true
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            mkdir -p deploy-scope
+            if gh run download "$DEPLOY_RUN_ID" --repo "$GITHUB_REPOSITORY" --name deploy-scope --dir deploy-scope; then
+              required="$(node -e "try{const s=JSON.parse(require('fs').readFileSync('deploy-scope/deploy-scope.json','utf8'));process.stdout.write(s.shouldDeploy===false?'false':'true')}catch{process.stdout.write('true')}")"
+            else
+              echo "::warning::deploy-scope artifact missing; verifying conservatively."
+            fi
+          fi
+          echo "deploy required: $required"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: scope
+    if: needs.scope.outputs.required == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       PROD_URL: https://thumbgate.ai
+      # The commit the deploy built (workflow_run), or the dispatched commit.
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           # 0: the release-identity guard resolves ancestry with local git,
           # which needs the published release commit present in the clone.
           fetch-depth: 0
@@ -48,26 +79,43 @@ jobs:
           printf 'Expected version: %s\n' "$version"
 
       - name: Wait for Railway rebuild
-        run: sleep 180
+        run: sleep 60
 
-      - name: Verify /health serves expected version
+      - name: Verify /health serves expected version and build
         id: health
+        env:
+          EXPECTED_VERSION: ${{ steps.pkg.outputs.version }}
         run: |
+          # Many commits share one package.json version, so a version match alone can
+          # be an OLDER build still serving while Railway rebuilds this commit. Wait
+          # up to ~10 min for a build that contains this commit: the served buildSha
+          # is this commit or a descendant of it (a later push can replace this
+          # commit's build before it ever serves). The proof below then checks that
+          # served SHA exactly, so a pass always proves a real production build.
           attempts=0
-          max=12
-          version='${{ steps.pkg.outputs.version }}'
-          until [ $attempts -ge $max ]; do
+          deadline=$((SECONDS + 600))
+          version="$EXPECTED_VERSION"
+          until [ "$SECONDS" -ge "$deadline" ]; do
             attempts=$((attempts + 1))
             body="$(curl -fsS --max-time 10 "${PROD_URL}/health" 2>/dev/null || true)"
-            if printf '%s' "$body" | grep -q "\"version\":\"${version}\""; then
-              printf '✅ /health reports version %s\n' "$version"
-              printf 'ok=true\n' >> "$GITHUB_OUTPUT"
-              exit 0
+            served="$(printf '%s' "$body" | EXPECTED_VERSION="$version" node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const h=JSON.parse(d);if(h.version===process.env.EXPECTED_VERSION&&/^[0-9a-f]{40}\$/.test(h.buildSha||''))process.stdout.write(h.buildSha)}catch{}})")"
+            if [ -n "$served" ]; then
+              if [ "$served" = "$TARGET_SHA" ]; then
+                ok=1
+              else
+                git fetch --quiet origin main 2>/dev/null || true
+                if git merge-base --is-ancestor "$TARGET_SHA" "$served" 2>/dev/null; then ok=1; else ok=0; fi
+              fi
+              if [ "$ok" = 1 ]; then
+                printf '✅ /health reports version %s at build %s (contains %s)\n' "$version" "$served" "$TARGET_SHA"
+                printf 'ok=true\nbuild_sha=%s\n' "$served" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
-            printf 'Attempt %d/%d: version not yet visible. Sleeping 15s...\n' "$attempts" "$max"
+            printf 'Attempt %d: build containing %s not yet visible (serving %s). Sleeping 15s...\n' "$attempts" "$TARGET_SHA" "${served:-unknown}"
             sleep 15
           done
-          printf '❌ /health did not report version %s after %ds\n' "$version" "$((max * 15))"
+          printf '❌ /health did not report version %s at a build containing %s after 600s\n' "$version" "$TARGET_SHA"
           printf 'ok=false\n' >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -92,13 +140,15 @@ jobs:
           node-version: 20
 
       - name: Verify authenticated production search and export
+        id: proof
         env:
           THUMBGATE_API_KEY: ${{ secrets.THUMBGATE_API_KEY }}
+          EXPECTED_VERSION: ${{ steps.pkg.outputs.version }}
         run: |
           node scripts/prove-production-authenticated.js \
             --base-url="${PROD_URL}" \
-            --expected-version="${{ steps.pkg.outputs.version }}" \
-            --expected-sha="${GITHUB_SHA}" \
+            --expected-version="${EXPECTED_VERSION}" \
+            --expected-sha="${{ steps.health.outputs.build_sha }}" \
             --max-attempts=6 \
             --retry-delay-ms=10000 \
             --json
@@ -141,7 +191,7 @@ jobs:
             route="${file#public}"
             route="${route%.html}"
             checked=$((checked + 1))
-            status="$(curl -s -o /dev/null -w '%{http_code}' "${PROD_URL}${route}" || echo '000')"
+            status="$(curl -s --max-time 15 -o /dev/null -w '%{http_code}' "${PROD_URL}${route}" || echo '000')"
             if [ "$status" = "200" ]; then
               printf '✅ %s → %s\n' "$route" "$status"
             else
@@ -162,7 +212,7 @@ jobs:
           MARKETING_TOTAL: ${{ steps.marketing.outputs.total }}
         with:
           script: |
-            const sha = context.sha;
+            const sha = process.env.TARGET_SHA || context.sha;
             const prodUrl = 'https://thumbgate.ai';
             const resp = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner,
@@ -207,7 +257,7 @@ jobs:
           MARKETING_FAILED: ${{ steps.marketing.outputs.failed || '0' }}
         with:
           script: |
-            const sha = context.sha;
+            const sha = process.env.TARGET_SHA || context.sha;
             const prodUrl = 'https://thumbgate.ai';
             const resp = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner,
@@ -218,7 +268,7 @@ jobs:
             const pr = resp.data[0];
             const lines = ['### ❌ Production deploy verification FAILED', ''];
             if (process.env.HEALTH_OK !== 'true') {
-              lines.push(`- \`${prodUrl}/health\` did not report version **${process.env.EXPECTED_VERSION}** within retry budget (12 × 15s)`);
+              lines.push(`- \`${prodUrl}/health\` did not report version **${process.env.EXPECTED_VERSION}** at a build containing this commit within 10 minutes`);
             }
             if (process.env.DASHBOARD_OK !== 'true') {
               lines.push(`- \`${prodUrl}/dashboard\` did not render (missing sentinel)`);
@@ -230,6 +280,9 @@ jobs:
             const learnFailed = parseInt(process.env.LEARN_FAILED || '0', 10);
             if (learnFailed > 0) {
               lines.push(`- ${learnFailed} \`public/learn|guides|compare/*.html\` route(s) added in this diff returned non-200`);
+            }
+            if (lines.length === 2) {
+              lines.push('- A verification step after the health check failed (authenticated search and export proof, or a route check); see the workflow log for which one');
             }
             lines.push('', `Investigate at \`${sha.slice(0, 7)}\`. Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`);
             await github.rest.issues.createComment({
