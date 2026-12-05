@@ -77,7 +77,9 @@ function serve(root) {
 async function shoot(page, url) {
   await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 }).catch(() => {});
   await page.addStyleTag({
-    content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}',
+    // Media load and buffer at different speeds on each run; hide them but keep their box, so layout still counts.
+    content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}'
+      + 'video,iframe,canvas,audio{visibility:hidden!important}',
   }).catch(() => {});
   await page.waitForTimeout(300);
   const height = Math.min(MAX_HEIGHT, await page.evaluate(() => document.documentElement.scrollHeight));
