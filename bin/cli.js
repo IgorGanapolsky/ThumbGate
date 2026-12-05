@@ -6237,6 +6237,10 @@ switch (COMMAND) {
   case 'blocks':
     require(path.join(PKG_ROOT, 'scripts', 'block-report')).blocksCmd(process.argv.slice(3));
     break;
+  case 'recap':
+    // Shareable markdown summary of blocks, false blocks, lessons and the commit each block happened around: scripts/recap.js.
+    require(path.join(PKG_ROOT, 'scripts', 'recap')).recapCmd(process.argv.slice(3));
+    break;
   case 'effect': {
     // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
     const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
