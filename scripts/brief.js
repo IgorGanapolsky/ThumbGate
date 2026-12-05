@@ -29,11 +29,31 @@ function pinsPath(root) {
   return path.join(root, '.thumbgate', 'pins.json');
 }
 
+// A missing pins file is an empty list. A file that exists but cannot be read or parsed throws, so `verify` fails
+// and `pin` never overwrites a damaged store with a single new rule.
 function readPins(root) {
+  let raw;
   try {
-    const data = JSON.parse(fs.readFileSync(pinsPath(root), 'utf8'));
-    return Array.isArray(data.pins) ? data.pins.filter((p) => p && p.id && p.rule) : [];
-  } catch { return []; }
+    raw = fs.readFileSync(pinsPath(root), 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return [];
+    throw new Error(`cannot read ${pinsPath(root)}: ${err.message}`);
+  }
+  let data;
+  try { data = JSON.parse(raw); } catch { throw new Error(`${pinsPath(root)} is not valid JSON; fix or remove it`); }
+  if (!data || !Array.isArray(data.pins)) throw new Error(`${pinsPath(root)} has no "pins" list; fix or remove it`);
+  return data.pins.filter((p) => p && p.id && p.rule);
+}
+
+/** The repository root for `dir`: the nearest parent holding .git or an existing pins file; `dir` when none. */
+function findRoot(dir) {
+  let cur = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(cur, '.git')) || fs.existsSync(pinsPath(cur))) return cur;
+    const up = path.dirname(cur);
+    if (up === cur) return path.resolve(dir);
+    cur = up;
+  }
 }
 
 function writePins(root, pins) {
@@ -117,11 +137,16 @@ function verifyAll(root) {
   return readPins(root).map((p) => verifyPin(root, p));
 }
 
-function findLessons(task, { limit = 5, feedbackDir } = {}) {
+// Lessons are filtered to the repository's project (the same project filter the hooks use) and, when a four-field
+// scope is given (--scope '{"entityId":..,"projectId":..,"processId":..,"sessionId":..}'), to that scope, so a brief
+// never shows another project's or another user's lessons.
+function findLessons(task, { limit = 5, feedbackDir, root = process.cwd(), scope } = {}) {
   try {
     const { retrieveRelevantLessons } = require('./lesson-retrieval');
     const dir = feedbackDir || require('./feedback-paths').resolveFeedbackDir();
-    return retrieveRelevantLessons('Task', task, { maxResults: limit, feedbackDir: dir }).map((l) => ({
+    const options = { maxResults: limit, feedbackDir: dir, cwd: root };
+    if (scope) { options.scope = scope; options.requireScope = true; }
+    return retrieveRelevantLessons('Task', task, options).map((l) => ({
       id: l.id,
       kind: l.signal === 'negative' ? 'avoid' : 'repeat',
       title: clean(l.title, 120),
@@ -130,9 +155,9 @@ function findLessons(task, { limit = 5, feedbackDir } = {}) {
   } catch { return []; }
 }
 
-function buildBrief({ root = process.cwd(), task, limit = 5, feedbackDir } = {}) {
+function buildBrief({ root = process.cwd(), task, limit = 5, feedbackDir, scope } = {}) {
   const pins = verifyAll(root);
-  const lessons = task ? findLessons(task, { limit, feedbackDir }) : [];
+  const lessons = task ? findLessons(task, { limit, feedbackDir, root, scope }) : [];
   return { task: clean(task, 300), pins, lessons, drifted: pins.filter((p) => p.status === 'drifted').length };
 }
 
@@ -170,7 +195,8 @@ function positionals(argv) {
   return out;
 }
 
-function run(argv = [], { root = process.cwd(), feedbackDir } = {}) {
+function run(argv = [], { root: given = process.cwd(), feedbackDir } = {}) {
+  const root = findRoot(given);
   const [sub, ...rest] = positionals(argv);
   const json = argv.includes('--json');
   try {
@@ -193,11 +219,15 @@ function run(argv = [], { root = process.cwd(), feedbackDir } = {}) {
     }
     const task = [sub, ...rest].filter(Boolean).join(' ');
     const limit = Math.max(1, Math.min(10, Number(flag(argv, 'limit')) || 5));
-    const brief = buildBrief({ root, task, limit, feedbackDir });
+    let scope;
+    if (typeof flag(argv, 'scope') === 'string') {
+      try { scope = JSON.parse(flag(argv, 'scope')); } catch { throw new Error('--scope must be JSON like {"entityId":"..","projectId":"..","processId":"..","sessionId":".."}'); }
+    }
+    const brief = buildBrief({ root, task, limit, feedbackDir, scope });
     return { code: 0, out: json ? JSON.stringify(brief, null, 2) : formatBrief(brief) };
   } catch (err) {
     return { code: 1, out: `thumbgate brief: ${clean(err.message)}` };
   }
 }
 
-module.exports = { clean, pinsPath, readPins, parseCheckSpec, addPin, removePin, verifyPin, verifyAll, buildBrief, formatBrief, run };
+module.exports = { clean, pinsPath, findRoot, findLessons, readPins, parseCheckSpec, addPin, removePin, verifyPin, verifyAll, buildBrief, formatBrief, run };

@@ -155,6 +155,7 @@ const CLI_COMMANDS = [
     group: 'discovery',
     flags: [
       { name: 'limit', type: 'string', description: 'Most lessons to include (default 5)' },
+      { name: 'scope', type: 'string', description: 'JSON four-field scope (entityId, projectId, processId, sessionId) to limit lessons to' },
       { name: 'must-match', type: 'string', description: 'With pin: <file>:<regex> the code must contain' },
       { name: 'must-not-match', type: 'string', description: 'With pin: <file>:<regex> the code must not contain' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },

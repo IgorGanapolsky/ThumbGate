@@ -68,6 +68,40 @@ test('the packet shows drift loudly and redacts secrets in pins and lessons', ()
   assert.ok(!text.includes(FAKE_KEY));
 });
 
+test('a malformed pins file fails verify and is never overwritten by pin; a missing file is just empty', () => {
+  const root = repo();
+  assert.deepEqual(brief.readPins(root), []);
+  fs.mkdirSync(path.join(root, '.thumbgate'));
+  fs.writeFileSync(brief.pinsPath(root), '{ not json');
+  assert.equal(brief.run(['verify'], { root }).code, 1);
+  assert.equal(brief.run(['pin', 'New rule'], { root }).code, 1);
+  assert.equal(fs.readFileSync(brief.pinsPath(root), 'utf8'), '{ not json');
+});
+
+test('run from a subdirectory finds the repository root and its one pin store', () => {
+  const root = repo();
+  fs.mkdirSync(path.join(root, '.git'));
+  const sub = path.join(root, 'src');
+  assert.equal(brief.run(['pin', 'Tenant from session', '--must-match', 'src/auth.js:session'], { root: sub }).code, 0);
+  assert.equal(fs.existsSync(path.join(sub, '.thumbgate')), false);
+  assert.equal(brief.readPins(root).length, 1);
+  assert.equal(brief.run(['verify'], { root: sub }).code, 0);
+});
+
+test('lessons from another project are not shown in the brief', () => {
+  const root = repo();
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-fb-'));
+  const row = (id, title, metadata) => JSON.stringify({ id, title, content: `${title} when deploying the release`, signal: 'negative', tags: ['negative'], metadata, timestamp: new Date().toISOString() });
+  fs.writeFileSync(path.join(feedbackDir, 'memory-log.jsonl'), [
+    row('m1', 'Never skip the deploy check', { project: 'some-other-project' }),
+    row('m2', 'Never skip the deploy smoke test', { scope: 'global' }),
+  ].join('\n') + '\n');
+  const lessons = brief.findLessons('deploy the release', { feedbackDir, root, limit: 5 });
+  const titles = lessons.map((l) => l.title).join('|');
+  assert.ok(!titles.includes('deploy check'), titles);
+  assert.ok(titles.includes('smoke test'), titles);
+});
+
 test('the command line: pin, pins, verify exits 1 on drift, brief prints a packet', () => {
   const root = repo();
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-fb-'));
