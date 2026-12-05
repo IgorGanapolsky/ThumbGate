@@ -69,6 +69,19 @@ test('formatDeploy writes one compact line for previews, production and failures
     failed,
     ':x: production deploy failed · Build script returned non-zero exit code: 2 · <https://app.netlify.com/projects/thumbgate/deploys/d1|log>',
   );
+  assert.equal(
+    formatDeploy({
+      state: 'error',
+      context: 'production',
+      title: 'feat(mailer): welcome (#5717)',
+      error_message: "Failed during stage 'checking build content for changes': Canceled build due to no content change",
+    }),
+    ':fast_forward: production build skipped (no site change) · feat(mailer): welcome (#5717)',
+  );
+  assert.match(
+    formatDeploy({ state: 'ready', context: 'deploy-preview', review_id: 7, commit_ref: 'a65a1e4b4c0ffee' }),
+    /^:white_check_mark: PR #7 preview ready \(a65a1e4\)/,
+  );
   assert.equal(formatDeploy({ state: 'building', context: 'production' }), null);
   assert.equal(formatDeploy(null), null);
   assert.ok(!formatDeploy({ state: 'ready', context: 'production', title: '<!channel> hi' }).includes('<!channel>'));
