@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.81.0
+
+### Minor Changes
+
+- 89c5543: New `thumbgate recap`: a shareable markdown summary of the last 7 days (or `--since`) for a standup, PR comment or handoff. It lists blocks and false blocks, the lessons captured from thumbs, and the git commit each block happened around. Read-only, secrets redacted, nothing added to the PreToolUse hook.
+
+### Patch Changes
+
+- aa150b0: Homepage hero now matches 1.80.0: one thumbs-down warns the agent with your reason (it no longer says Claude Code "will not run it again").
+- f834922: The /lessons app page is now noindex, so search engines index the guides and learn pages instead of an app screen.
+- c39f8b0: Welcome emails (signup, newsletter and Pro trial) now end with a concrete offer: reply with the mistake your agent keeps repeating and we write the gate for you.
+
 ## 1.80.0
 
 ### Minor Changes
