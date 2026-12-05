@@ -1,6 +1,6 @@
 name: Slack compact alerts
 
-# One plain line per GitHub event in #alerts-thumbgate, in place of the
+# One plain line per GitHub event in #github-alerts-thumbgate, in place of the
 # GitHub Slack app's large cards (Igor, 2026-12-04: "streamline our github
 # in alerts"). It posts only:
 #   PR #N opened: <title> <url>
@@ -11,7 +11,7 @@ name: Slack compact alerts
 #   Entire Gates: failure PR #N <url>
 #
 # Needs the repository secret SLACK_ALERTS_WEBHOOK_URL: a Slack app incoming
-# webhook for #alerts-thumbgate (https://hooks.slack.com/services/...).
+# webhook for #github-alerts-thumbgate (https://hooks.slack.com/services/...).
 # Entire lines go to SLACK_ENTIRE_WEBHOOK_URL, a second incoming webhook for
 # #entire (a Slack app webhook is tied to one channel). Without the matching
 # secret a run logs a notice and exits green.
