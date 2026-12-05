@@ -127,7 +127,9 @@ async function compare(page, basePng, headPng) {
     }
     octx.putImageData(diff, 0, 0);
     return {
-      changedPct: Math.round((changed / (w * h)) * 1000) / 10,
+      changedPixels: changed,
+      // Round only for display; any changed pixel keeps a non-zero percentage.
+      changedPct: changed ? Math.max(0.01, Math.round((changed / (w * h)) * 10000) / 100) : 0,
       heightChanged: ia.height !== ib.height,
       diffPng: out.toDataURL('image/png').split(',')[1],
     };
@@ -152,19 +154,23 @@ async function run(opts) {
       for (const name of pages) {
         const exists = (dir) => fs.existsSync(path.join(path.resolve(dir), name));
         const entry = { page: name, viewport: vp.name };
-        if (!exists(opts.head)) entry.status = 'removed';
-        else if (!exists(opts.base)) entry.status = 'new';
-        if (!entry.status) {
+        const stem = `${name.replace(/[^\w.-]+/g, '_')}.${vp.name}`;
+        if (!exists(opts.head)) {
+          entry.status = 'removed';
+          fs.writeFileSync(path.join(out, `${stem}.base.png`), await shoot(page, `${origin(baseServer)}/${name}`));
+        } else if (!exists(opts.base)) {
+          entry.status = 'new';
+          fs.writeFileSync(path.join(out, `${stem}.head.png`), await shoot(page, `${origin(headServer)}/${name}`));
+        } else {
           const basePng = await shoot(page, `${origin(baseServer)}/${name}`);
           const headPng = await shoot(page, `${origin(headServer)}/${name}`);
           const result = await compare(page, basePng, headPng);
-          const stem = `${name.replace(/[^\w.-]+/g, '_')}.${vp.name}`;
           fs.writeFileSync(path.join(out, `${stem}.base.png`), basePng);
           fs.writeFileSync(path.join(out, `${stem}.head.png`), headPng);
-          if (result.changedPct > 0) fs.writeFileSync(path.join(out, `${stem}.diff.png`), Buffer.from(result.diffPng, 'base64'));
+          if (result.changedPixels > 0) fs.writeFileSync(path.join(out, `${stem}.diff.png`), Buffer.from(result.diffPng, 'base64'));
           entry.changedPct = result.changedPct;
           entry.heightChanged = result.heightChanged;
-          entry.status = result.changedPct > 0 || result.heightChanged ? 'changed' : 'same';
+          entry.status = result.changedPixels > 0 || result.heightChanged ? 'changed' : 'same';
         }
         results.push(entry);
       }
