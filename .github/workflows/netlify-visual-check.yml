@@ -1,0 +1,93 @@
+name: Netlify visual check
+
+# Screenshots the pages a PR changes (desktop and mobile), built the same way as the
+# Netlify deploy preview, against the same pages built from main, and posts one line
+# with how much each page changed to Slack #netlify (deploy/netlify/functions/visual-check.mjs).
+# Screenshots and highlighted diffs are uploaded as a run artifact. Free: GitHub-hosted
+# minutes on a public repo and a Netlify function; no secret is stored in GitHub, the
+# function checks this run's OIDC token instead.
+
+on:
+  pull_request:
+    paths:
+      - 'public/**'
+      - 'deploy/netlify/**'
+      - 'netlify.toml'
+      - 'scripts/netlify-visual-check.js'
+      - '.github/workflows/netlify-visual-check.yml'
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: netlify-visual-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  visual:
+    # OIDC tokens are not issued to fork PRs.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Build base and PR sites
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          (cd "$RUNNER_TEMP/base/deploy/netlify" && sh build.sh)
+          (cd deploy/netlify && sh build.sh)
+          git diff --name-only "$BASE_SHA" HEAD -- 'public/*.html' 'public/**/*.html' > "$RUNNER_TEMP/changed.txt"
+          cat "$RUNNER_TEMP/changed.txt"
+
+      - name: Install Playwright
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.2
+          pw="$RUNNER_TEMP/pw/node_modules/.bin/playwright-core"
+          # Newer runner images can be ahead of Playwright's dependency list; the browser alone still runs there.
+          "$pw" install --with-deps chromium || "$pw" install chromium
+
+      - name: Screenshot and compare
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/pw/node_modules/playwright-core
+        run: |
+          # shellcheck disable=SC2046
+          node scripts/netlify-visual-check.js --base "$RUNNER_TEMP/base/deploy/netlify/dist" \
+            --head deploy/netlify/dist --out "$RUNNER_TEMP/visual" $(cat "$RUNNER_TEMP/changed.txt") | tee "$RUNNER_TEMP/summary.txt"
+          { echo '### Netlify visual check'; sed 's/^/- /' "$RUNNER_TEMP/summary.txt"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload screenshots
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: visual-check-pr-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/visual
+          retention-days: 14
+
+      - name: Post to Slack #netlify
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value||""))')
+          body=$(node -e '
+            const { summarize } = require("./scripts/netlify-visual-check.js");
+            const results = require(process.env.RUNNER_TEMP + "/visual/results.json");
+            process.stdout.write(JSON.stringify({ pr: Number(process.env.PR), sha: process.env.SHA, artifactUrl: process.env.ARTIFACT_URL, pages: summarize(results) }));
+          ')
+          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/visual-check \
+            -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
+          echo "visual-check hook: $code $(cat "$RUNNER_TEMP/post.txt")"
+          # The function ships with the Netlify production deploy of main; until then 404 is expected.
+          case "$code" in 200|202|404) ;; *) exit 1 ;; esac
