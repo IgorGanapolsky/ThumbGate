@@ -7,14 +7,10 @@ name: Slack compact alerts
 #   PR #N merged: <title> <url>
 #   Release vX published <url>
 #   FAILED: <workflow> on main <run url>   (Deploy to Railway or CI only)
-# and, in #entire, one line per finished Entire check on a PR:
-#   Entire Gates: failure PR #N <url>
 #
 # Needs the repository secret SLACK_ALERTS_WEBHOOK_URL: a Slack app incoming
 # webhook for #github-alerts-thumbgate (https://hooks.slack.com/services/...).
-# Entire lines go to SLACK_ENTIRE_WEBHOOK_URL, a second incoming webhook for
-# #entire (a Slack app webhook is tied to one channel). Without the matching
-# secret a run logs a notice and exits green.
+# Without the secret a run logs a notice and exits green.
 #
 # pull_request_target so fork PRs are announced too. No code is checked out
 # and the PR title only reaches the shell through an env var, so nothing from
@@ -27,8 +23,6 @@ on:
     types: [published]
   workflow_run:
     workflows: ['Deploy to Railway', 'CI']
-    types: [completed]
-  check_run:
     types: [completed]
 
 permissions: {}
@@ -78,53 +72,6 @@ jobs:
             *) exit 0 ;;
           esac
           # Slack mrkdwn needs &, < and > escaped; jq builds the JSON safely.
-          payload=$(jq -cn --arg t "${line}" \
-            '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")), unfurl_links: false, unfurl_media: false}')
-          curl -fsS --retry 3 --max-time 20 -H 'Content-Type: application/json' -d "${payload}" "${WEBHOOK}"
-          echo
-          echo "Posted: ${line}"
-
-  entire:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # Only finished results that say something: skipped, neutral, cancelled
-    # and stale checks stay out of the channel so it keeps one useful line
-    # per verdict.
-    if: >-
-      github.event_name == 'check_run' &&
-      github.event.check_run.app.slug == 'entire' &&
-      (github.event.check_run.conclusion == 'success' ||
-        github.event.check_run.conclusion == 'failure' ||
-        github.event.check_run.conclusion == 'timed_out' ||
-        github.event.check_run.conclusion == 'action_required')
-    steps:
-      - name: Post Entire check result to #entire
-        env:
-          WEBHOOK: ${{ secrets.SLACK_ENTIRE_WEBHOOK_URL }}
-          CHECK_NAME: ${{ github.event.check_run.name }}
-          CONCLUSION: ${{ github.event.check_run.conclusion }}
-          CHECK_URL: ${{ github.event.check_run.html_url }}
-          CHECK_TITLE: ${{ github.event.check_run.output.title }}
-          PR_NUMBER: ${{ github.event.check_run.pull_requests[0].number }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          if [ -z "${WEBHOOK}" ]; then
-            echo "::notice::SLACK_ENTIRE_WEBHOOK_URL is not set; nothing posted."
-            exit 0
-          fi
-          case "${WEBHOOK}" in
-            https://hooks.slack.com/*) ;;
-            *) echo "::error::SLACK_ENTIRE_WEBHOOK_URL is not a hooks.slack.com URL"; exit 1 ;;
-          esac
-          if [ -n "${PR_NUMBER}" ]; then
-            line="${CHECK_NAME}: ${CONCLUSION} PR #${PR_NUMBER} https://github.com/${REPO}/pull/${PR_NUMBER}"
-          else
-            line="${CHECK_NAME}: ${CONCLUSION} ${CHECK_URL}"
-          fi
-          # Add the check's own one-line verdict, first line only, trimmed.
-          reason=$(printf '%s' "${CHECK_TITLE}" | head -n1 | cut -c1-120)
-          if [ -n "${reason}" ]; then line="${line} (${reason})"; fi
           payload=$(jq -cn --arg t "${line}" \
             '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;")), unfurl_links: false, unfurl_media: false}')
           curl -fsS --retry 3 --max-time 20 -H 'Content-Type: application/json' -d "${payload}" "${WEBHOOK}"

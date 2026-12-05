@@ -54,17 +54,17 @@ function preTool(sessionId, toolName, toolInput) {
 const prompt = (sessionId, text) => cli(['hook-auto-capture'], { hook_event_name: 'UserPromptSubmit', prompt: text, cwd: project, session_id: sessionId });
 
 /** Run every wired Stop hook over one reply from a Claude Code that accepts Stop feedback. */
-function stop(reply) {
+function stop(reply, command = 'gh pr view 1') {
   const transcript = path.join(home, `${newSession()}.jsonl`);
   const entries = [
     { type: 'user', version: '2.1.200', message: { content: 'status?' } },
-    { type: 'assistant', version: '2.1.200', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'gh pr view 1' } }] } },
+    { type: 'assistant', version: '2.1.200', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } },
     { type: 'assistant', version: '2.1.200', message: { content: [{ type: 'text', text: reply }] } },
   ];
   fs.writeFileSync(transcript, entries.map((e) => JSON.stringify(e)).join('\n'));
   return wired('Stop').map((sub) => lastJson(cli([sub], { hook_event_name: 'Stop', transcript_path: transcript, cwd: project, session_id: 'stop' }).stdout));
 }
-const objections = (reply) => stop(reply)
+const objections = (reply, command) => stop(reply, command)
   .map((out) => ({ crashLike: out.decision === 'block', text: out.reason || (out.hookSpecificOutput || {}).additionalContext || '' }))
   .filter((o) => o.text);
 
@@ -86,7 +86,8 @@ test('replies that claim nothing unproven are not stopped', () => {
 
 test('a real unproven shipping claim is still sent back and says how to continue', () => {
   for (const reply of ['The fix is deployed.', 'We shipped it to production.', 'The new site went live at 1:29 PM.', 'The fix went live at 2 PM on app.example.com.', 'The new page is live at https://example.com/pricing.']) {
-    const found = objections(reply);
+    // The deploy-proof gate reads the turn's actions: a deploy or push with no health read after it.
+    const found = objections(reply, 'git push origin main');
     assert.ok(found.length > 0, reply);
     assert.match(found[0].text, /not verified|not checked|check/i, 'says how to continue');
   }
