@@ -25,3 +25,7 @@ The `pull_request` and required-status-check rules are off in both classic prote
 ## Netlify PR previews (2026-12-04)
 
 Every PR gets a free Netlify deploy preview of `public/` (project `thumbgate`, free plan), linked in a PR comment and posted as one line to Slack `#netlify`. Use it to check page changes before merge; production stays on Railway. Production builds on Netlify cost 15 of 300 monthly credits, so `deploy/netlify/ignore.sh` runs them only when `netlify.toml` or `deploy/netlify/` change. Setup: `deploy/netlify/README.md`.
+
+## Linear keys on PRs (2026-12-05)
+
+Linear's GitHub integration links a PR to an issue, and moves the issue on merge, only when the issue key (for example `AGENT-3702`) is in the PR title, the branch name or the body (`Closes AGENT-3702`). Linear's free plan has no automations, so this is the only free way to keep issues current without an agent re-checking them. When a task came from a Linear issue, put its key in the PR title or body and use Linear's suggested branch name (`agent-3702`) when you can. Never create an issue only to have a key to cite; the free plan caps the workspace at 250 issues.
