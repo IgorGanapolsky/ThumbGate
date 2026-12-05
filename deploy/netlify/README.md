@@ -16,3 +16,18 @@ PR. Production stays on Railway at https://thumbgate.ai.
 Netlify environment variables (set on the project, never in this repo):
 `SLACK_WEBHOOK_URL` (Slack incoming webhook for `#netlify`) and
 `NETLIFY_WEBHOOK_SECRET` (the JWS secret on the deploy notifications).
+
+## WhatsApp <-> Slack bridge (`#team-thumbgate`)
+
+Free two-way bridge for agents that only live on WhatsApp (Caddy, tinyNature,
+Eden). Uses Blueticks webhooks/API and Netlify functions; no paid plan.
+
+- `functions/wa-to-slack.mjs` (`/hooks/whatsapp-in`): Blueticks signed webhook
+  for new WhatsApp messages; relays only chats listed in `WA_AGENTS` to Slack.
+- `functions/slack-to-wa.mjs` (`/hooks/whatsapp-out`): the `/wa <agent> <text>`
+  slash command, or a Slack agent POSTing `{agent, text}` with
+  `Authorization: Bearer $WA_RELAY_TOKEN`; sends through the Blueticks API.
+
+Env vars (Netlify project, never in this repo): `WA_AGENTS` (JSON name ->
+number), `BLUETICKS_WEBHOOK_SECRET`, `BLUETICKS_API_KEY`,
+`SLACK_TEAM_WEBHOOK_URL`, `SLACK_SIGNING_SECRET`, `WA_RELAY_TOKEN`.
