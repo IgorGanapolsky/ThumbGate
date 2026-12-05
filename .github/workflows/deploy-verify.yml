@@ -1,21 +1,17 @@
 name: Verify Production Deploy
 
-# Auto-runs the Deployment Verification Gate from CLAUDE.md after every push
-# to main. Replaces the manual curl-and-paste ritual. Posts a green/red comment
-# on the merging PR so "did it actually deploy" stops being a question.
-#
-# Triggers only on pushes that change deployed surfaces (skip docs-only commits).
+# Runs the Deployment Verification Gate from CLAUDE.md AFTER "Deploy to Railway" finishes on
+# main. Production deploys at most once an hour from the head of main and Railway holds each
+# deployment 40 to 60 minutes (deploy-railway.yml), so a push to main is not live for an hour or
+# more. This used to run on every push and failed whenever its commit was not yet served, so it
+# was red all of 4-5 Dec 2026 (run 47440388624). It now verifies the commit the deploy built.
+# Manual runs verify the dispatched commit.
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Deploy to Railway"]
+    types: [completed]
     branches: [main]
-    paths:
-      - 'public/**'
-      - 'src/**'
-      - 'scripts/**'
-      - 'bin/**'
-      - 'adapters/**'
-      - 'package.json'
   workflow_dispatch:
 
 permissions:
@@ -23,19 +19,23 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: deploy-verify-${{ github.workflow }}-${{ github.ref }}
+  group: deploy-verify-${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   verify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       PROD_URL: https://thumbgate.ai
+      # The commit the deploy built (workflow_run), or the dispatched commit.
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           # 0: the release-identity guard resolves ancestry with local git,
           # which needs the published release commit present in the clone.
           fetch-depth: 0
@@ -48,7 +48,7 @@ jobs:
           printf 'Expected version: %s\n' "$version"
 
       - name: Wait for Railway rebuild
-        run: sleep 180
+        run: sleep 60
 
       - name: Verify /health serves expected version and build
         id: health
@@ -67,22 +67,22 @@ jobs:
             body="$(curl -fsS --max-time 10 "${PROD_URL}/health" 2>/dev/null || true)"
             served="$(printf '%s' "$body" | sed -n 's/.*"buildSha":"\([0-9a-f]\{40\}\)".*/\1/p')"
             if printf '%s' "$body" | grep -q "\"version\":\"${version}\"" && [ -n "$served" ]; then
-              if [ "$served" = "$GITHUB_SHA" ]; then
+              if [ "$served" = "$TARGET_SHA" ]; then
                 ok=1
               else
                 git fetch --quiet origin main 2>/dev/null || true
-                if git merge-base --is-ancestor "$GITHUB_SHA" "$served" 2>/dev/null; then ok=1; else ok=0; fi
+                if git merge-base --is-ancestor "$TARGET_SHA" "$served" 2>/dev/null; then ok=1; else ok=0; fi
               fi
               if [ "$ok" = 1 ]; then
-                printf '✅ /health reports version %s at build %s (contains %s)\n' "$version" "$served" "$GITHUB_SHA"
+                printf '✅ /health reports version %s at build %s (contains %s)\n' "$version" "$served" "$TARGET_SHA"
                 printf 'ok=true\nbuild_sha=%s\n' "$served" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
-            printf 'Attempt %d: build containing %s not yet visible (serving %s). Sleeping 15s...\n' "$attempts" "$GITHUB_SHA" "${served:-unknown}"
+            printf 'Attempt %d: build containing %s not yet visible (serving %s). Sleeping 15s...\n' "$attempts" "$TARGET_SHA" "${served:-unknown}"
             sleep 15
           done
-          printf '❌ /health did not report version %s at a build containing %s after 600s\n' "$version" "$GITHUB_SHA"
+          printf '❌ /health did not report version %s at a build containing %s after 600s\n' "$version" "$TARGET_SHA"
           printf 'ok=false\n' >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -177,7 +177,7 @@ jobs:
           MARKETING_TOTAL: ${{ steps.marketing.outputs.total }}
         with:
           script: |
-            const sha = context.sha;
+            const sha = process.env.TARGET_SHA || context.sha;
             const prodUrl = 'https://thumbgate.ai';
             const resp = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner,
@@ -222,7 +222,7 @@ jobs:
           MARKETING_FAILED: ${{ steps.marketing.outputs.failed || '0' }}
         with:
           script: |
-            const sha = context.sha;
+            const sha = process.env.TARGET_SHA || context.sha;
             const prodUrl = 'https://thumbgate.ai';
             const resp = await github.rest.repos.listPullRequestsAssociatedWithCommit({
               owner: context.repo.owner,
