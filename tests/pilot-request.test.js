@@ -54,6 +54,8 @@ test('the home page and the pricing page link to /pilot, and the form posts to t
   assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot"[^>]*>Request a 30-day team pilot</);
   const page = fs.readFileSync(path.join(root, 'pilot.html'), 'utf8');
   assert.match(page, /action="\/v1\/intake\/pilot-request"/);
+  assert.match(page, /\$2,500 for a 14-day bounded evaluation/, 'the pilot page states the $2,500 price and term');
+  assert.doesNotMatch(page, /\$500|30-day/, 'the retired $500 / 30-day offer is not on the pilot page');
   for (const field of ['name="name"', 'name="email"', 'name="teamSize"', 'name="agent"']) assert.ok(page.includes(field), field);
 });
 
@@ -69,8 +71,9 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
     const page = await fetch(`${origin}/pilot`);
     assert.equal(page.status, 200);
     const pilotHtml = await page.text();
-    assert.match(pilotHtml, /Request a 30-day team pilot/);
-    assert.match(pilotHtml, /\$500 for 30 days/, 'the pilot has a fixed price');
+    assert.match(pilotHtml, /Request a 14-day team pilot/);
+    assert.match(pilotHtml, /\$2,500 for a 14-day bounded evaluation/, 'the pilot has a fixed price');
+    assert.doesNotMatch(pilotHtml, /\$500|30-day/, 'the retired $500 / 30-day offer is not served');
     assert.match(pilotHtml, /href="https:\/\/calendly\.com\/igorganapolsky\/thumbgate-team-pilot-kickoff/, 'and a direct booking link');
 
     const bad = await fetch(`${origin}/v1/intake/pilot-request`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }) });
