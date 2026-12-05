@@ -40,9 +40,10 @@ jobs:
           node-version: '22'
 
       - name: Build base and PR sites
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          # The checkout is the PR merged into current main, so its first parent is the right
+          # baseline. pull_request.base.sha can be older and would count main's own changes.
+          BASE_SHA=$(git rev-parse HEAD^1)
           git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
           (cd "$RUNNER_TEMP/base/deploy/netlify" && sh build.sh)
           (cd deploy/netlify && sh build.sh)
