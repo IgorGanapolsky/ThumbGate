@@ -51,8 +51,10 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.59.1
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install --with-deps chromium
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.2
+          pw="$RUNNER_TEMP/pw/node_modules/.bin/playwright-core"
+          # Newer runner images can be ahead of Playwright's dependency list; the browser alone still runs there.
+          "$pw" install --with-deps chromium || "$pw" install chromium
 
       - name: Screenshot and compare
         env:
