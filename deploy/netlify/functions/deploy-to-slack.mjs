@@ -39,14 +39,25 @@ function target(deploy, ok) {
   return deploy.admin_url || '';
 }
 
+// ignore.sh cancels production builds when no Netlify file changed. Netlify reports that as an
+// error, but it is the intended skip, so it must not read as a failed deploy.
+export function isSkippedBuild(deploy) {
+  return deploy.skipped === true || /no content change/i.test(String(deploy.error_message || ''));
+}
+
 export function formatDeploy(deploy) {
   if (!deploy || typeof deploy !== 'object') return null;
+  if (deploy.state === 'error' && isSkippedBuild(deploy)) {
+    const title = clean(deploy.title);
+    return `:fast_forward: ${label(deploy)} build skipped (no site change)${title ? ` · ${title}` : ''}`;
+  }
   const ok = deploy.state === 'ready';
   if (!ok && deploy.state !== 'error') return null;
   const preview = deploy.context === 'deploy-preview';
   const title = clean(deploy.title);
   const url = target(deploy, ok);
-  const parts = [`${ok ? ':white_check_mark:' : ':x:'} ${label(deploy)} ${ok ? (preview ? 'preview ready' : 'deployed') : 'deploy failed'}`];
+  const sha = /^[0-9a-f]{7,40}$/i.test(String(deploy.commit_ref || '')) ? ` (${deploy.commit_ref.slice(0, 7)})` : '';
+  const parts = [`${ok ? ':white_check_mark:' : ':x:'} ${label(deploy)} ${ok ? (preview ? 'preview ready' : 'deployed') : 'deploy failed'}${sha}`];
   if (title) parts.push(title);
   if (!ok) parts.push(clean(deploy.error_message, 100) || 'see log');
   let text = parts.join(' · ');
