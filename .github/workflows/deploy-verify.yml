@@ -15,6 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pull-requests: write
 
@@ -23,8 +24,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  scope:
+    # A quiet hourly deploy run (production already at main HEAD, or HEAD already queued by an
+    # earlier run) ships nothing; verifying it would test a build that is not new or not live yet.
+    # Same deploy-scope artifact verify-deploy-comment.yml reads. Missing artifact = verify.
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.scope.outputs.required }}
+    steps:
+      - name: Read deploy scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          DEPLOY_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          required=true
+          if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+            mkdir -p deploy-scope
+            if gh run download "$DEPLOY_RUN_ID" --repo "$GITHUB_REPOSITORY" --name deploy-scope --dir deploy-scope; then
+              required="$(node -e "try{const s=JSON.parse(require('fs').readFileSync('deploy-scope/deploy-scope.json','utf8'));process.stdout.write(s.shouldDeploy===false?'false':'true')}catch{process.stdout.write('true')}")"
+            else
+              echo "::warning::deploy-scope artifact missing; verifying conservatively."
+            fi
+          fi
+          echo "deploy required: $required"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: scope
+    if: needs.scope.outputs.required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -52,6 +83,8 @@ jobs:
 
       - name: Verify /health serves expected version and build
         id: health
+        env:
+          EXPECTED_VERSION: ${{ steps.pkg.outputs.version }}
         run: |
           # Many commits share one package.json version, so a version match alone can
           # be an OLDER build still serving while Railway rebuilds this commit. Wait
@@ -61,12 +94,12 @@ jobs:
           # served SHA exactly, so a pass always proves a real production build.
           attempts=0
           deadline=$((SECONDS + 600))
-          version='${{ steps.pkg.outputs.version }}'
+          version="$EXPECTED_VERSION"
           until [ "$SECONDS" -ge "$deadline" ]; do
             attempts=$((attempts + 1))
             body="$(curl -fsS --max-time 10 "${PROD_URL}/health" 2>/dev/null || true)"
-            served="$(printf '%s' "$body" | sed -n 's/.*"buildSha":"\([0-9a-f]\{40\}\)".*/\1/p')"
-            if printf '%s' "$body" | grep -q "\"version\":\"${version}\"" && [ -n "$served" ]; then
+            served="$(printf '%s' "$body" | EXPECTED_VERSION="$version" node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const h=JSON.parse(d);if(h.version===process.env.EXPECTED_VERSION&&/^[0-9a-f]{40}\$/.test(h.buildSha||''))process.stdout.write(h.buildSha)}catch{}})")"
+            if [ -n "$served" ]; then
               if [ "$served" = "$TARGET_SHA" ]; then
                 ok=1
               else

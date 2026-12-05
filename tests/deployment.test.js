@@ -874,6 +874,8 @@ test('Deploy verification fails closed on authenticated production search and ex
   // Production deploys hourly with a 40-60 minute Railway hold, so verification runs after the deploy, not on push.
   assert.match(workflow, /workflow_run:\n\s+workflows: \["Deploy to Railway"\]/);
   assert.doesNotMatch(workflow, /\n  push:/);
+  assert.match(workflow, /--name deploy-scope/);
+  assert.match(workflow, /needs\.scope\.outputs\.required == 'true'/);
   assert.match(workflow, /TARGET_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/);
 });
 
