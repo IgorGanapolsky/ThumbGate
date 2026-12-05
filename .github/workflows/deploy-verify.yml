@@ -1,11 +1,11 @@
 name: Verify Production Deploy
 
 # Runs the Deployment Verification Gate from CLAUDE.md AFTER "Deploy to Railway" finishes on
-# main. Production deploys at most once an hour from the head of main and Railway holds each
-# deployment 40 to 60 minutes (deploy-railway.yml), so a push to main is not live for an hour or
-# more. This used to run on every push and failed whenever its commit was not yet served, so it
-# was red all of 4-5 Dec 2026 (run 47440388624). It now verifies the commit the deploy built.
-# Manual runs verify the dispatched commit.
+# main, against the customer host thumbgate.ai. Production deploys at most once an hour from the
+# head of main (deploy-railway.yml), so a push to main is not live until the next hourly deploy.
+# This used to run on every push and failed whenever its commit was not yet served, so it was red
+# all of 4-5 Dec 2026 (run 47440388624). It now verifies the commit the deploy built, and skips
+# quiet hourly runs that shipped nothing. Manual runs verify the dispatched commit.
 
 on:
   workflow_run:
@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: deploy-verify-${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   scope:
@@ -140,12 +140,14 @@ jobs:
           node-version: 20
 
       - name: Verify authenticated production search and export
+        id: proof
         env:
           THUMBGATE_API_KEY: ${{ secrets.THUMBGATE_API_KEY }}
+          EXPECTED_VERSION: ${{ steps.pkg.outputs.version }}
         run: |
           node scripts/prove-production-authenticated.js \
             --base-url="${PROD_URL}" \
-            --expected-version="${{ steps.pkg.outputs.version }}" \
+            --expected-version="${EXPECTED_VERSION}" \
             --expected-sha="${{ steps.health.outputs.build_sha }}" \
             --max-attempts=6 \
             --retry-delay-ms=10000 \
@@ -189,7 +191,7 @@ jobs:
             route="${file#public}"
             route="${route%.html}"
             checked=$((checked + 1))
-            status="$(curl -s -o /dev/null -w '%{http_code}' "${PROD_URL}${route}" || echo '000')"
+            status="$(curl -s --max-time 15 -o /dev/null -w '%{http_code}' "${PROD_URL}${route}" || echo '000')"
             if [ "$status" = "200" ]; then
               printf '✅ %s → %s\n' "$route" "$status"
             else
@@ -278,6 +280,9 @@ jobs:
             const learnFailed = parseInt(process.env.LEARN_FAILED || '0', 10);
             if (learnFailed > 0) {
               lines.push(`- ${learnFailed} \`public/learn|guides|compare/*.html\` route(s) added in this diff returned non-200`);
+            }
+            if (lines.length === 2) {
+              lines.push('- A verification step after the health check failed (authenticated search and export proof, or a route check); see the workflow log for which one');
             }
             lines.push('', `Investigate at \`${sha.slice(0, 7)}\`. Workflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`);
             await github.rest.issues.createComment({

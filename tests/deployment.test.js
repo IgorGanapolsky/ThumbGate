@@ -866,12 +866,12 @@ test('Deploy verification fails closed on authenticated production search and ex
   assert.match(workflow, /name: Verify authenticated production search and export/);
   assert.match(workflow, /THUMBGATE_API_KEY:\s*\$\{\{ secrets\.THUMBGATE_API_KEY \}\}/);
   assert.match(workflow, /node scripts\/prove-production-authenticated\.js/);
-  assert.match(workflow, /--expected-version="\$\{\{ steps\.pkg\.outputs\.version \}\}"/);
+  assert.match(workflow, /--expected-version="\$\{EXPECTED_VERSION\}"/);
   assert.match(workflow, /--expected-sha="\$\{\{ steps\.health\.outputs\.build_sha \}\}"/);
   assert.match(workflow, /merge-base --is-ancestor "\$TARGET_SHA" "\$served"/);
   assert.match(workflow, /--max-attempts=6/);
   assert.match(workflow, /--retry-delay-ms=10000/);
-  // Production deploys hourly with a 40-60 minute Railway hold, so verification runs after the deploy, not on push.
+  // Production deploys hourly, so a pushed commit is not live yet: verification runs after the deploy, not on push.
   assert.match(workflow, /workflow_run:\n\s+workflows: \["Deploy to Railway"\]/);
   assert.doesNotMatch(workflow, /\n  push:/);
   assert.match(workflow, /--name deploy-scope/);
