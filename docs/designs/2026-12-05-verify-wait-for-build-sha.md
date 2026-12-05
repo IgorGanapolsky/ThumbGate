@@ -1,6 +1,6 @@
 # Change: deploy-verify waits for the exact build SHA before proving production
 
-Status: proposed, 2026-12-05. Base commit: `c39f8b069` on `main`.
+Status: revised after Goldfish round 1 (comprehension GO, adversarial NO-GO on a false-pass Blocker, now resolved), 2026-12-05. Base commit: `c39f8b069` on `main`.
 
 ## Problem
 
@@ -18,28 +18,48 @@ The "Verify Production Deploy" check has been red since the night of 4 Dec 2026 
 
 ## Plan
 
+Background the reader needs: `deploy-verify.yml` runs on every push to `main` that touches `public/`, `src/`, `scripts/`, `bin/`, `adapters/` or `package.json` (docs-only pushes start no run), and has `concurrency: cancel-in-progress: true` per ref, so a newer matching push cancels an older run, even during its sleep. Railway rebuilds on every push to `main`, including docs-only ones, so the SHA served in production can be a descendant of the commit a run is verifying, and a commit's own build may never serve.
+
 In the health wait step of `.github/workflows/deploy-verify.yml`:
 
-1. Match both `"version":"<version>"` and `"buildSha":"<GITHUB_SHA>"` in the `/health` body.
-2. Poll up to 40 times at 15 seconds (about 10 minutes, after the existing 180 second sleep).
-3. Every 4th attempt, read the tip of `main` with `git ls-remote origin refs/heads/main`. If it differs from `GITHUB_SHA`, print a notice, set outputs `ok=true` and `superseded=true`, and exit 0. The newer commit's own run verifies production.
-4. Skip the authenticated proof step when `steps.health.outputs.superseded == 'true'`. The dashboard, marketing and learn steps are cheap reads and still run.
-5. If the budget runs out without a match and `main` has not moved, exit 1 with the existing failure message, now naming the build SHA.
+1. Read `/health` and extract `buildSha` (40 hex characters). Require `"version"` to match and `buildSha` to be this run's `GITHUB_SHA` or a descendant of it (`git merge-base --is-ancestor "$GITHUB_SHA" "$served"`, after `git fetch origin main`; the checkout has full history).
+2. Poll on a 600 second wall-clock deadline (15 second sleep, 10 second curl limit), after the existing 180 second sleep. The job `timeout-minutes` goes from 15 to 20 so the wait, the proof (up to about 3 minutes) and the failure-comment step fit.
+3. On a match, write `build_sha=<served sha>` to `$GITHUB_OUTPUT`. The authenticated proof now receives `--expected-sha=<served sha>`, so it still requires an exact, real production build, and a pass proves production serves code containing this commit.
+4. There is no "superseded" pass. If the deadline passes with no matching build, the step fails and the failure comment says the build containing this commit was not seen within 10 minutes (the old text said "12 x 15s" and named only the version).
 
 ## Alternatives
 
-- Raise `--max-attempts` in the verifier script: leaves the workflow wait wrong and hides which phase failed.
+- Skip the proof when `main` moved on (the first draft): rejected by review. Path-filtered pushes (docs-only) start no replacement run, so the commit would go green with no proof. Concurrency already cancels older runs when a newer matching push starts one, so that logic was either dead or unsound.
+- Rely on the existing `concurrency` group alone: it handles the matching-push case but not the failing night's case, a single push whose rebuild is slow, nor a docs-only push that replaces the build.
+- Raise `--max-attempts` in the verifier script: leaves the version-only wait in place and hides which phase failed.
 - Drop the SHA requirement from the proof: it exists so a stale container cannot pass production proof.
-- Cancel older runs with a `concurrency` group: the repo already has other workflows depend on per-commit results, and cancelled runs would still need a pass or fail signal for the commit.
+- Query the Railway deployments API for this commit: needs a Railway token in CI that does not exist today; `/health.buildSha` is already the customer-visible truth.
+
+## Risks and mitigations
+
+- A descendant build that is itself broken passes the ancestry check but must still pass the exact-SHA proof and the route checks, so a broken build still goes red.
+- Rolling deploy flapping (one replica new, one old): the proof's `health_identity` check retries 6 times at 10 second spacing; a flap that outlasts it fails closed.
+- `git fetch` failure: tolerated (`|| true`); then only an exact match passes and the run waits or fails, never a false pass.
+- Manual `workflow_dispatch` on an old SHA: production never serves a build containing it if main has since reset, so it fails after 10 minutes; that is correct (it cannot be verified).
+- Test coverage: `tests/deployment.test.js` asserts the workflow text (the `build_sha` hand-off and the ancestry check), not the shell behavior. The shell logic was exercised by hand (the `buildSha` extraction and `merge-base --is-ancestor`), and the next push to `main` that touches a deployed path is the live acceptance test: its run must log `at build <sha> (contains <sha>)` and the proof must pass.
+- Rollback: revert this file; behavior returns to the version-only wait.
+
+## Accepted trade-offs
+
+- A passing run proves production serves a build containing the commit, not that Railway built that exact commit; the proof checks the build that was actually served.
+- Wait budget grows from 3 to 13 minutes in the worst case; runs that previously failed fast on a slow rebuild now wait.
 
 ## Detailed Implementation Plan
 
-1. Edit the step `Verify /health serves expected version` (id `health`) as in Plan items 1 to 3. `GITHUB_SHA` is already in the job environment; the checkout uses `fetch-depth: 0` and has `origin`.
-2. Add `if: steps.health.outputs.superseded != 'true'` to the step `Verify authenticated production search and export`.
-3. Verify with `node --test tests/deployment.test.js`, a YAML parse, then watch the next push's run on `main` finish green at `buildSha` equal to its SHA.
+1. Edit the step `Verify /health serves expected version and build` (id `health`) as in Plan items 1 to 4.
+2. Change `--expected-sha` of the step `Verify authenticated production search and export` to `${{ steps.health.outputs.build_sha }}`.
+3. Set `timeout-minutes: 20` and update the failure comment text in the `github-script` step.
+4. Update `tests/deployment.test.js` (the fail-closed test) for the `build_sha` hand-off and the ancestry check.
+5. Verify with `node --test tests/deployment.test.js` (73 of 73) and a YAML parse, then confirm the next qualifying push's run on `main`.
 
 ## Files
 
 - `.github/workflows/deploy-verify.yml`
+- `tests/deployment.test.js`
 - `docs/designs/2026-12-05-verify-wait-for-build-sha.md`
-- `docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/concepts_brief.md`
+- `docs/designs/reviews/2026-12-05-verify-wait-for-build-sha/concepts_brief.md` (the Elephant's brief, as the design-review process requires)

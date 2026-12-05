@@ -29,7 +29,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       PROD_URL: https://thumbgate.ai
     steps:
@@ -55,33 +55,34 @@ jobs:
         run: |
           # Many commits share one package.json version, so a version match alone can
           # be an OLDER build still serving while Railway rebuilds this commit. Wait
-          # for the exact buildSha (up to ~10 min). If main has moved on, this commit
-          # was superseded and its build will never serve: pass, the newer run proves it.
+          # up to ~10 min for a build that contains this commit: the served buildSha
+          # is this commit or a descendant of it (a later push can replace this
+          # commit's build before it ever serves). The proof below then checks that
+          # served SHA exactly, so a pass always proves a real production build.
           attempts=0
-          max=40
+          deadline=$((SECONDS + 600))
           version='${{ steps.pkg.outputs.version }}'
-          until [ $attempts -ge $max ]; do
+          until [ "$SECONDS" -ge "$deadline" ]; do
             attempts=$((attempts + 1))
             body="$(curl -fsS --max-time 10 "${PROD_URL}/health" 2>/dev/null || true)"
-            if printf '%s' "$body" | grep -q "\"version\":\"${version}\"" \
-              && printf '%s' "$body" | grep -q "\"buildSha\":\"${GITHUB_SHA}\""; then
-              printf '✅ /health reports version %s at build %s\n' "$version" "$GITHUB_SHA"
-              printf 'ok=true\n' >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            if [ $((attempts % 4)) -eq 0 ]; then
-              head_sha="$(git ls-remote origin refs/heads/main | cut -f1)"
-              if [ -n "$head_sha" ] && [ "$head_sha" != "$GITHUB_SHA" ]; then
-                printf '⚠️ main moved to %s; %s is superseded, newer run verifies prod.\n' "$head_sha" "$GITHUB_SHA"
-                printf 'ok=true\n' >> "$GITHUB_OUTPUT"
-                printf 'superseded=true\n' >> "$GITHUB_OUTPUT"
+            served="$(printf '%s' "$body" | sed -n 's/.*"buildSha":"\([0-9a-f]\{40\}\)".*/\1/p')"
+            if printf '%s' "$body" | grep -q "\"version\":\"${version}\"" && [ -n "$served" ]; then
+              if [ "$served" = "$GITHUB_SHA" ]; then
+                ok=1
+              else
+                git fetch --quiet origin main 2>/dev/null || true
+                if git merge-base --is-ancestor "$GITHUB_SHA" "$served" 2>/dev/null; then ok=1; else ok=0; fi
+              fi
+              if [ "$ok" = 1 ]; then
+                printf '✅ /health reports version %s at build %s (contains %s)\n' "$version" "$served" "$GITHUB_SHA"
+                printf 'ok=true\nbuild_sha=%s\n' "$served" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
             fi
-            printf 'Attempt %d/%d: build %s not yet visible. Sleeping 15s...\n' "$attempts" "$max" "$GITHUB_SHA"
+            printf 'Attempt %d: build containing %s not yet visible (serving %s). Sleeping 15s...\n' "$attempts" "$GITHUB_SHA" "${served:-unknown}"
             sleep 15
           done
-          printf '❌ /health did not report version %s at build %s after %ds\n' "$version" "$GITHUB_SHA" "$((max * 15))"
+          printf '❌ /health did not report version %s at a build containing %s after 600s\n' "$version" "$GITHUB_SHA"
           printf 'ok=false\n' >> "$GITHUB_OUTPUT"
           exit 1
 
@@ -106,14 +107,13 @@ jobs:
           node-version: 20
 
       - name: Verify authenticated production search and export
-        if: steps.health.outputs.superseded != 'true'
         env:
           THUMBGATE_API_KEY: ${{ secrets.THUMBGATE_API_KEY }}
         run: |
           node scripts/prove-production-authenticated.js \
             --base-url="${PROD_URL}" \
             --expected-version="${{ steps.pkg.outputs.version }}" \
-            --expected-sha="${GITHUB_SHA}" \
+            --expected-sha="${{ steps.health.outputs.build_sha }}" \
             --max-attempts=6 \
             --retry-delay-ms=10000 \
             --json
@@ -233,7 +233,7 @@ jobs:
             const pr = resp.data[0];
             const lines = ['### ❌ Production deploy verification FAILED', ''];
             if (process.env.HEALTH_OK !== 'true') {
-              lines.push(`- \`${prodUrl}/health\` did not report version **${process.env.EXPECTED_VERSION}** within retry budget (12 × 15s)`);
+              lines.push(`- \`${prodUrl}/health\` did not report version **${process.env.EXPECTED_VERSION}** at a build containing this commit within 10 minutes`);
             }
             if (process.env.DASHBOARD_OK !== 'true') {
               lines.push(`- \`${prodUrl}/dashboard\` did not render (missing sentinel)`);

@@ -867,7 +867,8 @@ test('Deploy verification fails closed on authenticated production search and ex
   assert.match(workflow, /THUMBGATE_API_KEY:\s*\$\{\{ secrets\.THUMBGATE_API_KEY \}\}/);
   assert.match(workflow, /node scripts\/prove-production-authenticated\.js/);
   assert.match(workflow, /--expected-version="\$\{\{ steps\.pkg\.outputs\.version \}\}"/);
-  assert.match(workflow, /--expected-sha="\$\{GITHUB_SHA\}"/);
+  assert.match(workflow, /--expected-sha="\$\{\{ steps\.health\.outputs\.build_sha \}\}"/);
+  assert.match(workflow, /merge-base --is-ancestor "\$GITHUB_SHA" "\$served"/);
   assert.match(workflow, /--max-attempts=6/);
   assert.match(workflow, /--retry-delay-ms=10000/);
 });
