@@ -9,6 +9,12 @@ on:
   schedule:
     - cron: '23 14 * * 1' # Mondays 9:23 AM ET
   workflow_dispatch:
+    inputs:
+      provider:
+        description: 'auto uses the first key found (SubQ, NVIDIA, OpenRouter); openrouter forces the free Nemotron route'
+        type: choice
+        default: auto
+        options: [auto, openrouter]
 
 permissions:
   contents: read
@@ -34,12 +40,14 @@ jobs:
       - name: Audit shipped gates
         id: audit
         env:
-          SUBQ_API_KEY: ${{ secrets.SUBQ_API_KEY }}
+          SUBQ_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.SUBQ_API_KEY || '' }}
+          NVIDIA_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.NVIDIA_API_KEY || '' }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           THUMBGATE_NO_TELEMETRY: '1'
         run: |
           fb="$(mktemp -d)"
-          if [ -z "$SUBQ_API_KEY" ]; then
-            echo "SUBQ_API_KEY secret is not set; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$SUBQ_API_KEY$NVIDIA_API_KEY$OPENROUTER_API_KEY" ]; then
+            echo "No SUBQ_API_KEY, NVIDIA_API_KEY or OPENROUTER_API_KEY secret is set; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
             THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -53,7 +61,7 @@ jobs:
             fs.writeFileSync("audit.md", "```\n" + text + "\n```\n");
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings=${(r.findings || []).length}\n`);
           '
-          cat audit.md >> "$GITHUB_STEP_SUMMARY"
+          cat audit.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: File findings for a human check
         if: steps.audit.outputs.findings != '' && steps.audit.outputs.findings != '0'
         env:

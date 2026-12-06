@@ -18,6 +18,8 @@ const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
 const SUBQ_MODEL = 'subq-savant-latest';
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const NVIDIA_MODEL = 'nvidia/nemotron-3-nano-30b-a3b';
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const DEFAULT_MAX_FINDINGS = 25;
 // Launch-day SubQ Savant generated slowly (~7 tokens/s, reasoning included) and connections without traffic were cut
 // at ~10 minutes, so 15k-472k-token requests never answered. The audit is therefore sent in small chunks, each a
@@ -51,6 +53,9 @@ function resolveProvider(env = process.env, args = {}) {
   if (nvidiaKey) {
     const nvidiaBase = (env.NVIDIA_NIM_BASE_URL || NVIDIA_BASE_URL).replace(/\/+$/, '');
     return { name: 'nvidia', baseUrl: nvidiaBase, model: model || NVIDIA_MODEL, apiKey: nvidiaKey };
+  }
+  if (env.OPENROUTER_API_KEY) {
+    return { name: 'openrouter', baseUrl: OPENROUTER_BASE_URL, model: model || OPENROUTER_MODEL, apiKey: env.OPENROUTER_API_KEY };
   }
   return { name: 'none', baseUrl: '', model, apiKey: '' };
 }
@@ -151,14 +156,39 @@ function mergeFindings(lists, maxFindings = DEFAULT_MAX_FINDINGS) {
   return [...byKey.values()].sort((a, b) => b.confidence - a.confidence).slice(0, maxFindings);
 }
 
-function parseFindings(content, maxFindings = DEFAULT_MAX_FINDINGS) {
-  const raw = String(content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
-  let parsed;
-  try { parsed = JSON.parse(raw); } catch {
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return { findings: [], parseError: 'model reply was not JSON' };
-    try { parsed = JSON.parse(m[0]); } catch { return { findings: [], parseError: 'model reply was not JSON' }; }
+/** First balanced {...} in text that parses and has a `findings` array (string-aware brace scan). */
+function extractFindingsObject(text) {
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let i = start; i < text.length; i += 1) {
+      const c = text[i];
+      if (inStr) {
+        if (c === '\\') i += 1;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{') depth += 1;
+      else if (c === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const obj = JSON.parse(text.slice(start, i + 1));
+            if (obj && Array.isArray(obj.findings)) return obj;
+          } catch { /* try the next opening brace */ }
+          break;
+        }
+      }
+    }
   }
+  return null;
+}
+
+function parseFindings(content,maxFindings = DEFAULT_MAX_FINDINGS) {
+  // Reasoning models (Nemotron) may wrap the answer in <think> blocks, code fences or prose.
+  const raw = String(content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { parsed = extractFindingsObject(raw); }
+  if (!parsed) return { findings: [], parseError: 'model reply was not JSON' };
   const findings = (Array.isArray(parsed && parsed.findings) ? parsed.findings : [])
     .filter((f) => f && CATEGORIES.includes(f.category) && Array.isArray(f.ids) && f.ids.length)
     .map((f) => ({
@@ -224,7 +254,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
   if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first, or add --config-gates to audit the shipped gates.' };
   if (!send) return { ...base, sent: false, findings: [], note: `Dry run: nothing was sent. Add --send to run the audit (${chunks.length} request${chunks.length === 1 ? '' : 's'}).` };
   if (provider.name === 'none') {
-    throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
+    throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, OPENROUTER_API_KEY for free Nemotron on OpenRouter, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_AUDIT_MODEL.');
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');
@@ -249,18 +279,24 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
       ],
     };
     try {
-      const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
-        body: JSON.stringify(body),
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
-      });
-      const { content, usage: u } = await readReply(res);
-      if (u) {
-        usage.prompt_tokens += Number(u.prompt_tokens) || 0;
-        usage.completion_tokens += Number(u.completion_tokens) || 0;
+      let parsedReply;
+      // One retry when the model did not return JSON: free reasoning models sometimes spend the budget thinking.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
+          body: JSON.stringify(body),
+          signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
+        });
+        const { content, usage: u } = await readReply(res);
+        if (u) {
+          usage.prompt_tokens += Number(u.prompt_tokens) || 0;
+          usage.completion_tokens += Number(u.completion_tokens) || 0;
+        }
+        parsedReply = parseFindings(content, maxFindings);
+        if (!parsedReply.parseError) break;
       }
-      const { findings, parseError } = parseFindings(content, maxFindings);
+      const { findings, parseError } = parsedReply;
       if (parseError) parseErrors += 1;
       const grounded = keepGroundedFindings(findings, chunks[i]);
       dropped += findings.length - grounded.length;

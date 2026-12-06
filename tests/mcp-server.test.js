@@ -107,6 +107,7 @@ test('tools/list returns only tools allowed by the active profile and available 
   assert.ok(result.tools.some((tool) => tool.name === 'plan_reward_hacking_guardrails'));
   assert.ok(result.tools.some((tool) => tool.name === 'plan_oss_pr_opportunity_scout'));
   assert.ok(result.tools.some((tool) => tool.name === 'plan_chatgpt_ads_readiness'));
+  assert.ok(result.tools.some((tool) => tool.name === 'ask_nemotron'));
   for (const tool of result.tools) {
     const annotations = tool.annotations || {};
     const hasReadOnlyHint = annotations.readOnlyHint === true;
@@ -181,6 +182,21 @@ test('plan_reward_hacking_guardrails returns proxy optimization safeguards', asy
   assert.equal(payload.name, 'thumbgate-reward-hacking-guardrails');
   assert.equal(payload.status, 'blocked');
   assert.ok(payload.signals.some((signal) => signal.id === 'hallucinated_verification'));
+});
+
+test('ask_nemotron is a dry run unless send is true', async () => {
+  const saved = { o: process.env.OPENROUTER_API_KEY, n: process.env.NVIDIA_API_KEY };
+  delete process.env.NVIDIA_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  try {
+    const result = await handleRequest({ jsonrpc: '2.0', id: 38, method: 'tools/call', params: { name: 'ask_nemotron', arguments: { prompt: 'hello' } } });
+    const payload = JSON.parse(result.content[0].text);
+    assert.equal(payload.sent, false);
+    assert.equal(payload.provider, 'openrouter');
+  } finally {
+    if (saved.o === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = saved.o;
+    if (saved.n !== undefined) process.env.NVIDIA_API_KEY = saved.n;
+  }
 });
 
 test('plan_oss_pr_opportunity_scout returns upstream GitHub opportunities', async () => {
