@@ -40,8 +40,8 @@ jobs:
       - name: Audit shipped gates
         id: audit
         env:
-          SUBQ_API_KEY: ${{ inputs.provider == 'openrouter' && '' || secrets.SUBQ_API_KEY }}
-          NVIDIA_API_KEY: ${{ inputs.provider == 'openrouter' && '' || secrets.NVIDIA_API_KEY }}
+          SUBQ_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.SUBQ_API_KEY || '' }}
+          NVIDIA_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.NVIDIA_API_KEY || '' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           THUMBGATE_NO_TELEMETRY: '1'
         run: |
