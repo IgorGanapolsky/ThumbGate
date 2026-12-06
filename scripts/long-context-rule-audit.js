@@ -156,14 +156,39 @@ function mergeFindings(lists, maxFindings = DEFAULT_MAX_FINDINGS) {
   return [...byKey.values()].sort((a, b) => b.confidence - a.confidence).slice(0, maxFindings);
 }
 
-function parseFindings(content, maxFindings = DEFAULT_MAX_FINDINGS) {
-  const raw = String(content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
-  let parsed;
-  try { parsed = JSON.parse(raw); } catch {
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return { findings: [], parseError: 'model reply was not JSON' };
-    try { parsed = JSON.parse(m[0]); } catch { return { findings: [], parseError: 'model reply was not JSON' }; }
+/** First balanced {...} in text that parses and has a `findings` array (string-aware brace scan). */
+function extractFindingsObject(text) {
+  for (let start = text.indexOf('{'); start >= 0; start = text.indexOf('{', start + 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let i = start; i < text.length; i += 1) {
+      const c = text[i];
+      if (inStr) {
+        if (c === '\\') i += 1;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === '{') depth += 1;
+      else if (c === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const obj = JSON.parse(text.slice(start, i + 1));
+            if (obj && Array.isArray(obj.findings)) return obj;
+          } catch { /* try the next opening brace */ }
+          break;
+        }
+      }
+    }
   }
+  return null;
+}
+
+function parseFindings(content,maxFindings = DEFAULT_MAX_FINDINGS) {
+  // Reasoning models (Nemotron) may wrap the answer in <think> blocks, code fences or prose.
+  const raw = String(content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { parsed = extractFindingsObject(raw); }
+  if (!parsed) return { findings: [], parseError: 'model reply was not JSON' };
   const findings = (Array.isArray(parsed && parsed.findings) ? parsed.findings : [])
     .filter((f) => f && CATEGORIES.includes(f.category) && Array.isArray(f.ids) && f.ids.length)
     .map((f) => ({
@@ -254,18 +279,24 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
       ],
     };
     try {
-      const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
-        body: JSON.stringify(body),
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
-      });
-      const { content, usage: u } = await readReply(res);
-      if (u) {
-        usage.prompt_tokens += Number(u.prompt_tokens) || 0;
-        usage.completion_tokens += Number(u.completion_tokens) || 0;
+      let parsedReply;
+      // One retry when the model did not return JSON: free reasoning models sometimes spend the budget thinking.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
+          body: JSON.stringify(body),
+          signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined,
+        });
+        const { content, usage: u } = await readReply(res);
+        if (u) {
+          usage.prompt_tokens += Number(u.prompt_tokens) || 0;
+          usage.completion_tokens += Number(u.completion_tokens) || 0;
+        }
+        parsedReply = parseFindings(content, maxFindings);
+        if (!parsedReply.parseError) break;
       }
-      const { findings, parseError } = parseFindings(content, maxFindings);
+      const { findings, parseError } = parsedReply;
       if (parseError) parseErrors += 1;
       const grounded = keepGroundedFindings(findings, chunks[i]);
       dropped += findings.length - grounded.length;

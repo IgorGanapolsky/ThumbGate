@@ -197,3 +197,10 @@ test('streamed (SSE) replies are read: content deltas joined, usage kept', async
   assert.equal(result.findings.length, 1);
   assert.deepEqual(result.usage, { prompt_tokens: 50, completion_tokens: 9 });
 });
+
+test('parseFindings strips think blocks and finds the findings object in prose', () => {
+  const reply = '<think>maybe {"a":1} here</think>Sure! {"note":"x"} then {"findings":[{"category":"dead","ids":["g1"],"confidence":0.5,"explanation":"a } b"}]} done';
+  const r = audit.parseFindings(reply);
+  assert.equal(r.parseError, undefined);
+  assert.equal(r.findings[0].ids[0], 'g1');
+});
