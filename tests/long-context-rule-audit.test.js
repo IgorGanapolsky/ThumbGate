@@ -84,6 +84,13 @@ test('a custom OpenAI-compatible endpoint wins over SubQ, and --send without a p
   await assert.rejects(audit.runRuleAudit({ feedbackDir, cwd, send: true, env: {}, fetchImpl: fakeFetch('{}') }), /No provider/);
 });
 
+test('NVIDIA_API_KEY selects Nemotron on build.nvidia.com, after SubQ and a custom endpoint', () => {
+  const p = audit.resolveProvider({ NVIDIA_API_KEY: 'nvapi-test' });
+  assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3-nano-30b-a3b' });
+  assert.equal(audit.resolveProvider({ NVIDIA_API_KEY: 'n', SUBQ_API_KEY: 's' }).name, 'subq');
+  assert.equal(audit.resolveProvider({}).name, 'none');
+});
+
 test('parseFindings tolerates fenced JSON and rejects prose', () => {
   assert.equal(audit.parseFindings('```json\n{"findings":[{"category":"dead","ids":["a"],"confidence":2}]}\n```').findings[0].confidence, 1);
   assert.match(audit.parseFindings('no json here').parseError, /not JSON/);
