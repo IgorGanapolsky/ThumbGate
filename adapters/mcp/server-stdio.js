@@ -1960,6 +1960,14 @@ async function callToolInner(name, args) {
         matryoshkaEmbedding: args.matryoshkaEmbedding !== false,
         matryoshkaOptions: args.matryoshkaOptions || undefined,
       }));
+    case 'ask_nemotron': {
+      const { askNemotron } = require('../../scripts/nemotron-infer');
+      return toTextResult(await askNemotron({
+        prompt: args.prompt,
+        send: args.send === true,
+        args: { ...(args.model ? { model: args.model } : {}), ...(args.maxTokens ? { 'max-tokens': args.maxTokens } : {}) },
+      }));
+    }
     case 'graphrag_traverse':
     case 'route_workload':
     case 'trim_context':
