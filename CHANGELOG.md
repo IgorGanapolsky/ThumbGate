@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.83.0
+
+### Minor Changes
+
+- 3110ec4: New MCP tool ask_nemotron: agents ask NVIDIA Nemotron one question (free via OpenRouter or NVIDIA NIM). Dry run by default; the prompt is redacted first.
+- cfc8fb5: New `thumbgate nemotron "<prompt>"`: one chat call to an NVIDIA Nemotron model so an agent can use it for inference. It uses `NVIDIA_API_KEY` (build.nvidia.com), then `OPENROUTER_API_KEY` (free Nemotron models), then any OpenAI-compatible endpoint. Dry run by default; nothing leaves the machine without `--send`, and secrets are redacted first.
+- 9cb8a41: `thumbgate rule-audit --send` now uses NVIDIA Nemotron on build.nvidia.com when `NVIDIA_API_KEY` is set (SubQ and a custom endpoint still win), so the audit runs on a free developer key. The key is read from the environment only. Dry run stays the default.
+
+### Patch Changes
+
+- c6199e6: Rule audit now strips reasoning blocks, finds the JSON object inside prose and retries once when a model reply is not JSON.
+- 91a108d: `thumbgate rule-audit --send` can now use free NVIDIA Nemotron models on OpenRouter when `OPENROUTER_API_KEY` is set (SubQ, a custom endpoint and `NVIDIA_API_KEY` still win). The weekly audit workflow passes both keys when present.
+
 ## 1.82.0
 
 ### Minor Changes
