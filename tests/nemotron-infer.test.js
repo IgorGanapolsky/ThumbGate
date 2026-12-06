@@ -1,0 +1,42 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const nem = require('../scripts/nemotron-infer');
+
+test('provider order: custom endpoint, then NVIDIA, then OpenRouter, then none', () => {
+  assert.equal(nem.resolveNemotron({ THUMBGATE_NEMOTRON_BASE_URL: 'http://x/v1/', THUMBGATE_NEMOTRON_MODEL: 'm', NVIDIA_API_KEY: 'k' }).name, 'custom');
+  const nv = nem.resolveNemotron({ NVIDIA_API_KEY: 'k', OPENROUTER_API_KEY: 'o' });
+  assert.deepEqual({ n: nv.name, b: nv.baseUrl, m: nv.model }, { n: 'nvidia', b: nem.NVIDIA_BASE_URL, m: nem.NVIDIA_MODEL });
+  const or = nem.resolveNemotron({ OPENROUTER_API_KEY: 'o' });
+  assert.deepEqual({ n: or.name, b: or.baseUrl, m: or.model }, { n: 'openrouter', b: nem.OPENROUTER_BASE_URL, m: nem.OPENROUTER_MODEL });
+  assert.equal(nem.resolveNemotron({}).name, 'none');
+});
+
+test('dry run sends nothing and a missing provider fails clearly', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return { ok: true, text: async () => '{}' }; };
+  const plan = await nem.askNemotron({ prompt: 'hi', env: { OPENROUTER_API_KEY: 'o' }, fetchImpl });
+  assert.equal(plan.sent, false);
+  assert.equal(calls, 0);
+  await assert.rejects(nem.askNemotron({ prompt: 'hi', env: {}, fetchImpl }), /No provider/);
+  await assert.rejects(nem.askNemotron({ prompt: '  ', env: { OPENROUTER_API_KEY: 'o' }, fetchImpl }), /No prompt/);
+});
+
+test('--send posts a redacted prompt with the bearer key and returns the reply', async () => {
+  let seen;
+  const fetchImpl = async (url, init) => {
+    seen = { url, init };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'pong' } }] }) };
+  };
+  const out = await nem.askNemotron({ prompt: 'ping nvapi-ABCDEFGHIJKLMNOPQRSTUV', send: true, env: { NVIDIA_API_KEY: 'nvapi-test-key' }, fetchImpl });
+  assert.equal(out.reply, 'pong');
+  assert.equal(seen.url, `${nem.NVIDIA_BASE_URL}/chat/completions`);
+  assert.equal(seen.init.headers.Authorization, 'Bearer nvapi-test-key');
+  assert.doesNotMatch(seen.init.body, /ABCDEFGHIJKLMNOPQRSTUV/);
+});
+
+test('an HTTP error surfaces the provider and status', async () => {
+  const fetchImpl = async () => ({ ok: false, status: 401, text: async () => 'bad key' });
+  await assert.rejects(nem.askNemotron({ prompt: 'x', send: true, env: { NVIDIA_API_KEY: 'k' }, fetchImpl }), /nvidia returned HTTP 401/);
+});
