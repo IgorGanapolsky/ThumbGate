@@ -9,7 +9,7 @@
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const NVIDIA_MODEL = 'nvidia/nemotron-3-nano-30b-a3b';
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-const OPENROUTER_MODEL = 'nvidia/nemotron-3-nano-30b-a3b:free';
+const OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 
 function trimSlash(url) {
   return String(url).replace(/\/+$/, '');
