@@ -88,6 +88,9 @@ test('NVIDIA_API_KEY selects Nemotron on build.nvidia.com, after SubQ and a cust
   const p = audit.resolveProvider({ NVIDIA_API_KEY: 'nvapi-test' });
   assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3-nano-30b-a3b' });
   assert.equal(audit.resolveProvider({ NVIDIA_API_KEY: 'n', SUBQ_API_KEY: 's' }).name, 'subq');
+  const or = audit.resolveProvider({ OPENROUTER_API_KEY: 'sk-or-test' });
+  assert.deepEqual({ name: or.name, baseUrl: or.baseUrl, model: or.model }, { name: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'nvidia/nemotron-3.5-lightning:free' });
+  assert.equal(audit.resolveProvider({ OPENROUTER_API_KEY: 'o', NVIDIA_API_KEY: 'n' }).name, 'nvidia');
   assert.equal(audit.resolveProvider({}).name, 'none');
 });
 
@@ -193,4 +196,11 @@ test('streamed (SSE) replies are read: content deltas joined, usage kept', async
   const result = await audit.runRuleAudit({ feedbackDir, cwd, send: true, env: { SUBQ_API_KEY: 'k' }, fetchImpl: streamFetch });
   assert.equal(result.findings.length, 1);
   assert.deepEqual(result.usage, { prompt_tokens: 50, completion_tokens: 9 });
+});
+
+test('parseFindings strips think blocks and finds the findings object in prose', () => {
+  const reply = '<think>maybe {"a":1} here</think>Sure! {"note":"x"} then {"findings":[{"category":"dead","ids":["g1"],"confidence":0.5,"explanation":"a } b"}]} done';
+  const r = audit.parseFindings(reply);
+  assert.equal(r.parseError, undefined);
+  assert.equal(r.findings[0].ids[0], 'g1');
 });

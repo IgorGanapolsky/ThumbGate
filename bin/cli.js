@@ -2564,6 +2564,21 @@ async function ruleAuditCmd() {
   console.log(args.json ? JSON.stringify(result, null, 2) : formatReport(result));
 }
 
+async function nemotronCmd() {
+  const rest = process.argv.slice(3);
+  const { askNemotron, parseNemotronArgs } = require(path.join(PKG_ROOT, 'scripts', 'nemotron-infer'));
+  try {
+    const { args, prompt } = parseNemotronArgs(rest);
+    const result = await askNemotron({ prompt, send: args.send === true, args });
+    if (args.json) console.log(JSON.stringify(result, null, 2));
+    else if (result.sent) console.log(result.reply);
+    else console.log(`Dry run: would call ${result.model} via ${result.provider} (${result.baseUrl}). Add --send to send the prompt (secrets are redacted first).`);
+  } catch (err) {
+    console.error(err && err.message ? err.message : err);
+    process.exitCode = 1;
+  }
+}
+
 function selfHeal() {
   try {
     const output = execSync(
@@ -4784,6 +4799,7 @@ const SUBCOMMAND_HELP = {
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
+  'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
@@ -5620,6 +5636,9 @@ switch (COMMAND) {
     break;
   case 'rule-audit':
     ruleAuditCmd();
+    break;
+  case 'nemotron':
+    nemotronCmd();
     break;
   case 'cloud-setup':
   case 'cloud':
