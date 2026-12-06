@@ -16,6 +16,8 @@ const path = require('path');
 
 const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
 const SUBQ_MODEL = 'subq-savant-latest';
+const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const NVIDIA_MODEL = 'nvidia/nemotron-3-nano-30b-a3b';
 const DEFAULT_MAX_FINDINGS = 25;
 // Launch-day SubQ Savant generated slowly (~7 tokens/s, reasoning included) and connections without traffic were cut
 // at ~10 minutes, so 15k-472k-token requests never answered. The audit is therefore sent in small chunks, each a
@@ -45,6 +47,11 @@ function resolveProvider(env = process.env, args = {}) {
     return { name: 'custom', baseUrl: baseUrl.replace(/\/+$/, ''), model, apiKey: env.THUMBGATE_AUDIT_API_KEY || '' };
   }
   if (subqKey) return { name: 'subq', baseUrl: SUBQ_BASE_URL, model: model || SUBQ_MODEL, apiKey: subqKey };
+  const nvidiaKey = env.NVIDIA_API_KEY || env.NGC_API_KEY || '';
+  if (nvidiaKey) {
+    const nvidiaBase = (env.NVIDIA_NIM_BASE_URL || NVIDIA_BASE_URL).replace(/\/+$/, '');
+    return { name: 'nvidia', baseUrl: nvidiaBase, model: model || NVIDIA_MODEL, apiKey: nvidiaKey };
+  }
   return { name: 'none', baseUrl: '', model, apiKey: '' };
 }
 
@@ -217,7 +224,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
   if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first, or add --config-gates to audit the shipped gates.' };
   if (!send) return { ...base, sent: false, findings: [], note: `Dry run: nothing was sent. Add --send to run the audit (${chunks.length} request${chunks.length === 1 ? '' : 's'}).` };
   if (provider.name === 'none') {
-    throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
+    throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_AUDIT_MODEL.');
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');
@@ -298,6 +305,8 @@ function formatReport(result) {
 module.exports = {
   SUBQ_BASE_URL,
   SUBQ_MODEL,
+  NVIDIA_BASE_URL,
+  NVIDIA_MODEL,
   SYSTEM_PROMPT,
   resolveProvider,
   DEFAULT_CHUNK_TOKENS,
