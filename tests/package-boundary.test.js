@@ -1057,9 +1057,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   (scripts/mailer, ~0.5 KB, measured 12,230,052).
   // 12.235 -> 12.24 MB (2026-12-05): scripts/recap.js and its changelog entry (~7 KB, measured 12,238,721).
   // 12.24 -> 12.25 MB (2026-12-05): scripts/brief.js and its changelog entry (~10 KB, measured 12,248,945).
+  // 12.255 -> 12.27 MB (2026-12-06): scripts/nemotron-infer.js and its CLI wiring (measured 12,258,399).
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
-  manifest.unpackedSize <= 12_255_000,
-  `npm package should stay <= 12.255 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_270_000,
+  `npm package should stay <= 12.27 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
