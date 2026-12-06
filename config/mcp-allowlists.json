@@ -98,7 +98,8 @@
       "route_workload",
       "trim_context",
       "graphrag_traverse",
-      "claude_memory"
+      "claude_memory",
+      "ask_nemotron"
     ],
     "essential": [
       "append_feedback_context",
@@ -284,7 +285,8 @@
       "trim_context",
       "unified_context",
       "verify_claim",
-      "workflow_sentinel"
+      "workflow_sentinel",
+      "ask_nemotron"
     ],
     "locked": [
       "check_operational_integrity",

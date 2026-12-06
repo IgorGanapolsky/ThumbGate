@@ -505,6 +505,21 @@ const TOOLS = [
     },
   }),
   readOnlyTool({
+    name: 'ask_nemotron',
+    description: 'Ask NVIDIA Nemotron one question (free via OpenRouter, or NVIDIA NIM when NVIDIA_API_KEY is set). The prompt is redacted for keys and personal data first. Dry run by default: returns the provider and model it would use; set send to true to make the call.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['prompt'],
+      properties: {
+        prompt: { type: 'string', description: 'The question or task for Nemotron.' },
+        send: { type: 'boolean', description: 'Make the network call. Default: false (dry run).' },
+        model: { type: 'string', description: 'Override the model id.' },
+        maxTokens: { type: 'integer', minimum: 1, maximum: 4096, description: 'Reply token cap. Default: 1024.' },
+      },
+    },
+  }),
+  readOnlyTool({
     name: 'trim_context',
     description: 'Compact retrieved context for one target operation before inference: drops metadata and boilerplate, collapses repeats, and keeps error lines, stack frames, trace ids and matching declarations verbatim. Deterministic unless useModel is true and the result is still over tokenBudget.',
     inputSchema: {
