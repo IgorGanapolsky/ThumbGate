@@ -46,16 +46,28 @@ function redactPrompt(text) {
 
 /** `send` and `json` are boolean flags; only model, base-url and max-tokens take a value, so a prompt after a flag is kept. */
 function parseNemotronArgs(rest) {
-  const valueFlags = new Set(['--model', '--base-url', '--max-tokens']);
+  const valueFlags = new Set(['model', 'base-url', 'max-tokens']);
+  const boolFlags = new Set(['send', 'json']);
   const words = [];
   const args = {};
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (!arg.startsWith('--')) { words.push(arg); continue; }
     const [key, ...inline] = arg.slice(2).split('=');
-    if (inline.length) args[key] = inline.join('=');
-    else if (valueFlags.has(arg) && rest[i + 1] !== undefined) { args[key] = rest[i + 1]; i += 1; }
-    else args[key] = true;
+    if (boolFlags.has(key)) {
+      // Only an affirmative value turns a boolean flag on: `--send=false` must stay a dry run.
+      const value = inline.length ? inline.join('=').toLowerCase() : 'true';
+      args[key] = value === 'true' || value === '1';
+    } else if (valueFlags.has(key)) {
+      const value = inline.length ? inline.join('=') : rest[i + 1];
+      if (!inline.length) i += 1;
+      if (value === undefined || value === '' || (!inline.length && /^--(send|json|model|base-url|max-tokens)(=|$)/.test(value))) {
+        throw new Error(`--${key} needs a value.`);
+      }
+      args[key] = value;
+    } else {
+      args[key] = inline.length ? inline.join('=') : true;
+    }
   }
   return { args, prompt: words.join(' ') };
 }
@@ -68,6 +80,8 @@ async function askNemotron({ prompt, send = false, env = process.env, args = {},
     throw new Error('No provider. Set NVIDIA_API_KEY (build.nvidia.com), OPENROUTER_API_KEY (free Nemotron models), or THUMBGATE_NEMOTRON_BASE_URL + THUMBGATE_NEMOTRON_API_KEY.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_NEMOTRON_MODEL.');
+  const maxTokens = args['max-tokens'] === undefined ? 1024 : Number(args['max-tokens']);
+  if (!Number.isInteger(maxTokens) || maxTokens < 1) throw new Error('--max-tokens must be a positive whole number.');
   if (!send) return plan;
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');
   const controller = new AbortController();
@@ -76,11 +90,11 @@ async function askNemotron({ prompt, send = false, env = process.env, args = {},
     const res = await fetchImpl(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}) },
-      body: JSON.stringify({ model: provider.model, messages: [{ role: 'user', content: redactPrompt(prompt) }], max_tokens: Number(args['max-tokens']) || 1024 }),
+      body: JSON.stringify({ model: provider.model, messages: [{ role: 'user', content: redactPrompt(prompt) }], max_tokens: maxTokens }),
       signal: controller.signal,
     });
     const body = await res.text();
-    if (!res.ok) throw new Error(`${provider.name} returned HTTP ${res.status}: ${body.slice(0, 300)}`);
+    if (!res.ok) throw new Error(`${provider.name} returned HTTP ${res.status}: ${redactPrompt(body).slice(0, 300)}`);
     const reply = JSON.parse(body).choices?.[0]?.message?.content || '';
     return { ...plan, sent: true, reply };
   } finally {
