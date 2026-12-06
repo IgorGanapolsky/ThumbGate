@@ -592,8 +592,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 801 -> 803 (2026-12-04): scripts/read-only-fast-path.js and scripts/block-log.js, required by the CLI's gate-check (PR #5702).
     // 803 -> 804 (2026-12-05): scripts/recap.js, the `thumbgate recap` command (PR #5728).
     // 804 -> 805 (2026-12-05): scripts/brief.js, `thumbgate brief` pre-task packet and pinned rules.
-    manifest.fileCount <= 805,
-    `npm package should stay <= 805 files, got ${manifest.fileCount}`
+    // 805 -> 806 (2026-12-06): scripts/nemotron-infer.js, `thumbgate nemotron` free Nemotron inference.
+    manifest.fileCount <= 806,
+    `npm package should stay <= 806 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
