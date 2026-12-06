@@ -35,6 +35,20 @@ test('--send posts a redacted prompt with the bearer key and returns the reply',
   assert.equal(seen.url, `${nem.NVIDIA_BASE_URL}/chat/completions`);
   assert.equal(seen.init.headers.Authorization, 'Bearer nvapi-test-key');
   assert.doesNotMatch(seen.init.body, /ABCDEFGHIJKLMNOPQRSTUV/);
+  const sent = JSON.parse(seen.init.body).messages[0].content;
+  assert.match(sent, /^ping /);
+  assert.equal(nem.redactPrompt('plain question about sorting'), 'plain question about sorting');
+});
+
+test('--send=false stays a dry run and bad flag operands are rejected', async () => {
+  assert.equal(nem.parseNemotronArgs(['--send=false', 'hi']).args.send, false);
+  assert.equal(nem.parseNemotronArgs(['--send=true', 'hi']).args.send, true);
+  assert.throws(() => nem.parseNemotronArgs(['hi', '--send', '--model']), /--model needs a value/);
+  assert.throws(() => nem.parseNemotronArgs(['hi', '--model', '--send']), /--model needs a value/);
+  const fetchImpl = async () => ({ ok: true, status: 200, text: async () => '{}' });
+  for (const bad of ['-1', 'abc', 'Infinity', '1.5']) {
+    await assert.rejects(nem.askNemotron({ prompt: 'x', send: true, args: { 'max-tokens': bad }, env: { NVIDIA_API_KEY: 'k' }, fetchImpl }), /positive whole number/);
+  }
 });
 
 test('flags before the prompt keep the prompt, and value flags consume their value', () => {
@@ -46,4 +60,6 @@ test('flags before the prompt keep the prompt, and value flags consume their val
 test('an HTTP error surfaces the provider and status', async () => {
   const fetchImpl = async () => ({ ok: false, status: 401, text: async () => 'bad key' });
   await assert.rejects(nem.askNemotron({ prompt: 'x', send: true, env: { NVIDIA_API_KEY: 'k' }, fetchImpl }), /nvidia returned HTTP 401/);
+  const echo = async () => ({ ok: false, status: 401, text: async () => 'Invalid API key: nvapi-ABCDEFGHIJKLMNOPQRSTUV' });
+  await assert.rejects(nem.askNemotron({ prompt: 'x', send: true, env: { NVIDIA_API_KEY: 'k' }, fetchImpl: echo }), (err) => !/ABCDEFGHIJKLMNOPQRSTUV/.test(err.message));
 });
