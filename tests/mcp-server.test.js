@@ -199,6 +199,19 @@ test('ask_nemotron is a dry run unless send is true', async () => {
   }
 });
 
+test('ask_nemotron rejects paid model ids', async () => {
+  const saved = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  try {
+    await assert.rejects(
+      handleRequest({ jsonrpc: '2.0', id: 39, method: 'tools/call', params: { name: 'ask_nemotron', arguments: { prompt: 'hi', send: true, model: 'anthropic/claude-opus-4' } } }),
+      /only accepts free Nemotron models/,
+    );
+  } finally {
+    if (saved === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = saved;
+  }
+});
+
 test('plan_oss_pr_opportunity_scout returns upstream GitHub opportunities', async () => {
   const result = await handleRequest({
     jsonrpc: '2.0',
