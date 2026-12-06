@@ -19,7 +19,7 @@ const SUBQ_MODEL = 'subq-savant-latest';
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
 const NVIDIA_MODEL = 'nvidia/nemotron-3-nano-30b-a3b';
 const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-const OPENROUTER_MODEL = 'nvidia/nemotron-3-nano-30b-a3b:free';
+const OPENROUTER_MODEL = 'nvidia/nemotron-3.5-lightning:free';
 const DEFAULT_MAX_FINDINGS = 25;
 // Launch-day SubQ Savant generated slowly (~7 tokens/s, reasoning included) and connections without traffic were cut
 // at ~10 minutes, so 15k-472k-token requests never answered. The audit is therefore sent in small chunks, each a
