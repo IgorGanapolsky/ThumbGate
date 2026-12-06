@@ -88,6 +88,9 @@ test('NVIDIA_API_KEY selects Nemotron on build.nvidia.com, after SubQ and a cust
   const p = audit.resolveProvider({ NVIDIA_API_KEY: 'nvapi-test' });
   assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'nvidia', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3-nano-30b-a3b' });
   assert.equal(audit.resolveProvider({ NVIDIA_API_KEY: 'n', SUBQ_API_KEY: 's' }).name, 'subq');
+  const or = audit.resolveProvider({ OPENROUTER_API_KEY: 'sk-or-test' });
+  assert.deepEqual({ name: or.name, baseUrl: or.baseUrl, model: or.model }, { name: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'nvidia/nemotron-3.5-lightning:free' });
+  assert.equal(audit.resolveProvider({ OPENROUTER_API_KEY: 'o', NVIDIA_API_KEY: 'n' }).name, 'nvidia');
   assert.equal(audit.resolveProvider({}).name, 'none');
 });
 
