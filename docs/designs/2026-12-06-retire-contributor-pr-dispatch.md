@@ -31,3 +31,17 @@ The design-review policy continues to classify the deleted path so a future rein
 2. Complete the design reviews before deleting the workflow and updating the three comments. Commit the design and review reports with the change and include its GO stamp and a `Design-Doc: docs/designs/2026-12-06-retire-contributor-pr-dispatch.md` line as required by `config/design-review-policy.json`.
 3. Run `node --test tests/ship-policy.test.js tests/design-review-gate.test.js` and verify the design with `node scripts/design-review-gate.js verify docs/designs/2026-12-06-retire-contributor-pr-dispatch.md`. Confirm the steward still filters for open, non-draft forks and trusted authors.
 4. Open a draft PR against main. After it lands, inspect a new PR head for the absence of a legacy run. For an eligible fork, confirm the trusted-fork step in the steward run lists or dispatches that PR and that a corresponding `workflow_dispatch` ship-gate run targets its PR number and evaluates policy. An eligible fork is required to verify that path end to end.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 51e1aa2d9466d7d2ca6962433cfa1392e882546b51554be50c778caa9e009e29
+author_run: 8c11b9de-ecce-4ed7-91e4-cb0f4a76d36c
+stamped_at: 2026-12-06T23:04:33Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-06-retire-contributor-pr-dispatch/comprehension.md
+report_sha256 comprehension: 6023e8476cdd4ab9221d44b0046f900569f858e2bc1b35b5dca7295fc026ab28
+review adversarial: docs/designs/reviews/2026-12-06-retire-contributor-pr-dispatch/adversarial.md
+report_sha256 adversarial: f8603ad808de267bf33c26ce70841b6693af4640b52c79956f6523165e15895d
+review readiness: docs/designs/reviews/2026-12-06-retire-contributor-pr-dispatch/readiness.md
+report_sha256 readiness: bbb6fe31188f839553894dab8b7e20c0390d035992b44819455bb3dfdf1a6890
+-->
