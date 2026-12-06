@@ -150,6 +150,18 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'brief',
+    description: 'Pre-task packet: lessons that fit the task plus pinned rules checked against the code. Subcommands: pin, pins, unpin, verify',
+    group: 'discovery',
+    flags: [
+      { name: 'limit', type: 'string', description: 'Most lessons to include (default 5)' },
+      { name: 'scope', type: 'string', description: 'JSON four-field scope (entityId, projectId, processId, sessionId) to limit lessons to' },
+      { name: 'must-match', type: 'string', description: 'With pin: <file>:<regex> the code must contain' },
+      { name: 'must-not-match', type: 'string', description: 'With pin: <file>:<regex> the code must not contain' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'recap',
     description: 'Shareable markdown recap for a standup, PR or handoff: blocks, false blocks, new lessons and the commit each block happened around',
     group: 'discovery',
