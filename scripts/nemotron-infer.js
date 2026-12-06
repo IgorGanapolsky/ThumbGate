@@ -34,13 +34,30 @@ function resolveNemotron(env = process.env, args = {}) {
 function redactPrompt(text) {
   let out = String(text);
   try {
-    const { redactText } = require('./secret-scanner');
-    if (typeof redactText === 'function') out = redactText(out);
+    // redactPii redacts secrets first, then emails, SSNs and other personal data.
+    const { redactPii } = require('./pii-scanner');
+    if (typeof redactPii === 'function') out = redactPii(out);
   } catch (_) { /* the basic redaction below still runs */ }
   // The shared scanner does not know NVIDIA keys, so always cover them here too.
   return out
     .replace(/\b(nvapi|sk|ghp|gho|xox[abp])[-_][A-Za-z0-9_-]{16,}/g, '[REDACTED]')
     .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}/g, 'Bearer [REDACTED]');
+}
+
+/** `send` and `json` are boolean flags; only model, base-url and max-tokens take a value, so a prompt after a flag is kept. */
+function parseNemotronArgs(rest) {
+  const valueFlags = new Set(['--model', '--base-url', '--max-tokens']);
+  const words = [];
+  const args = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    const arg = rest[i];
+    if (!arg.startsWith('--')) { words.push(arg); continue; }
+    const [key, ...inline] = arg.slice(2).split('=');
+    if (inline.length) args[key] = inline.join('=');
+    else if (valueFlags.has(arg) && rest[i + 1] !== undefined) { args[key] = rest[i + 1]; i += 1; }
+    else args[key] = true;
+  }
+  return { args, prompt: words.join(' ') };
 }
 
 async function askNemotron({ prompt, send = false, env = process.env, args = {}, fetchImpl = globalThis.fetch, timeoutMs = 60000 }) {
@@ -71,4 +88,4 @@ async function askNemotron({ prompt, send = false, env = process.env, args = {},
   }
 }
 
-module.exports = { NVIDIA_BASE_URL, NVIDIA_MODEL, OPENROUTER_BASE_URL, OPENROUTER_MODEL, resolveNemotron, redactPrompt, askNemotron };
+module.exports = { NVIDIA_BASE_URL, NVIDIA_MODEL, OPENROUTER_BASE_URL, OPENROUTER_MODEL, resolveNemotron, redactPrompt, parseNemotronArgs, askNemotron };

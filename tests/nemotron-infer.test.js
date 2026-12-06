@@ -29,11 +29,18 @@ test('--send posts a redacted prompt with the bearer key and returns the reply',
     seen = { url, init };
     return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'pong' } }] }) };
   };
+  assert.doesNotMatch(nem.redactPrompt('mail alice@example.com ssn 123-45-6789'), /alice@example\.com|123-45-6789/);
   const out = await nem.askNemotron({ prompt: 'ping nvapi-ABCDEFGHIJKLMNOPQRSTUV', send: true, env: { NVIDIA_API_KEY: 'nvapi-test-key' }, fetchImpl });
   assert.equal(out.reply, 'pong');
   assert.equal(seen.url, `${nem.NVIDIA_BASE_URL}/chat/completions`);
   assert.equal(seen.init.headers.Authorization, 'Bearer nvapi-test-key');
   assert.doesNotMatch(seen.init.body, /ABCDEFGHIJKLMNOPQRSTUV/);
+});
+
+test('flags before the prompt keep the prompt, and value flags consume their value', () => {
+  assert.deepEqual(nem.parseNemotronArgs(['--json', 'Explain a binary search']), { args: { json: true }, prompt: 'Explain a binary search' });
+  assert.deepEqual(nem.parseNemotronArgs(['--send', 'hi', 'there', '--model', 'm1']), { args: { send: true, model: 'm1' }, prompt: 'hi there' });
+  assert.deepEqual(nem.parseNemotronArgs(['--model=m2', 'x']), { args: { model: 'm2' }, prompt: 'x' });
 });
 
 test('an HTTP error surfaces the provider and status', async () => {

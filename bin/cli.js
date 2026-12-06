@@ -2566,9 +2566,8 @@ async function ruleAuditCmd() {
 
 async function nemotronCmd() {
   const rest = process.argv.slice(3);
-  const args = parseArgs(rest);
-  const prompt = rest.filter((arg, i) => !arg.startsWith('--') && !(i > 0 && rest[i - 1].startsWith('--') && !rest[i - 1].includes('='))).join(' ');
-  const { askNemotron } = require(path.join(PKG_ROOT, 'scripts', 'nemotron-infer'));
+  const { askNemotron, parseNemotronArgs } = require(path.join(PKG_ROOT, 'scripts', 'nemotron-infer'));
+  const { args, prompt } = parseNemotronArgs(rest);
   try {
     const result = await askNemotron({ prompt, send: Boolean(args.send), args });
     if (args.json) console.log(JSON.stringify(result, null, 2));
