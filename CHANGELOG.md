@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.83.1
+
+### Patch Changes
+
+- e2ea8af: thumbgate nemotron: --send=false stays a dry run, flags missing a value and bad --max-tokens are rejected, and provider error text is redacted before it is shown.
+
 ## 1.83.0
 
 ### Minor Changes
