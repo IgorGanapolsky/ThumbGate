@@ -61,7 +61,7 @@ jobs:
             fs.writeFileSync("audit.md", "```\n" + text + "\n```\n");
             fs.appendFileSync(process.env.GITHUB_OUTPUT, `findings=${(r.findings || []).length}\n`);
           '
-          cat audit.md >> "$GITHUB_STEP_SUMMARY"
+          cat audit.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: File findings for a human check
         if: steps.audit.outputs.findings != '' && steps.audit.outputs.findings != '0'
         env:
