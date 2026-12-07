@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.88.0
+
+### Minor Changes
+
+- 085ffa6: Every refusal ends with one `thumbgate-hold:` JSON line (reason, matched text, whether the agent can clear it, safe next step, human approve line). `thumbgate holds --json` lists held steps and `thumbgate holds wait <id>` marks one waiting so the agent finishes other work.
+- c828cc5: A thumbs-up now says what it changed: it releases held steps, pre-approves the same safe action next time (opt-in `auto-approve on`, never for rm, force-push, publish or secret actions), or says why it is stored as a lesson only. Each effect is logged; `thumbgate auto-approve effects` and the recap show them.
+
+### Patch Changes
+
+- 4c07370: Hard-block messages now say why the command is refused and what to do instead (force push, rm -rf, and the self-protect gates for config, env, hooks and kill). A new contract test fails if a default hard block ships without both.
+- 6f91c17: `thumbgate capture --feedback=down` now attaches the last command the hook recorded (or `--command`), so a CLI thumbs-down builds a gate that matches the command instead of the typed words.
+- bdef9d2: Correct the dejavu-gates comparison: the failure learner is on main but not in npm 1.86.0.
+- 332915e: Funnel install-version summary now also reports installs that have the silent updater (1.73.0+) and, of installs seen in the last 7 days, how many run the current release, so "0 on current" is not read as "updates are broken".
+- 5b49d6a: Make the homepage line that says what Pro adds ("Free remembers 3 lessons. Pro remembers all of them.") larger and easier to read, following Orion's session-replay review. No copy change.
+- 40da2f0: Pricing page: a Free card now sits above the Pro card, so the two plans are side by side with the Free vs Pro table below.
+- afb97d3: `thumbgate effect --receipts` now names the correction that came back most often as "Fix first", so you fix the most common mistake before the most recent one.
+- 884b9fe: Site audit round two: Free and Pro now sit side by side on the homepage, with the rule states (saved, active and warns, active and denies, inactive at plan limit) spelled out under the coverage table. The Stop-hook section became one line. Install and onboarding pages share the homepage header, logo and green action color. Code text is at least 14px and FAQ toggles point at their answers. Google Analytics now starts with analytics storage denied for every visitor and turns granted only after Accept on the banner; the privacy page says so.
+
 ## 1.87.0
 
 ### Minor Changes
