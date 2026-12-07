@@ -357,7 +357,123 @@ function main(argv = process.argv.slice(2)) {
   return args.strict && report.counts.unprovable > 0 ? 1 : 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// "Why was this blocked?" as a checkable trace, and receipts anyone can re-verify without trusting the log.
+//
+// Same article, second idea: Isabelle output stays readable so a person can audit each step, and an unchecked
+// step goes back for revision instead of being trusted. A block explanation should read the same way: the rule,
+// the exact text it matched and where, whether the small checker agrees, and what to do when it does not.
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Explain one recorded block as a proof-style trace. Picks the newest deny, or the one matching `id` / `gateId`.
+ * @returns {null | { status, row, gate, certificate, verdict, nextStep }}
+ */
+function whyBlocked(options = {}) {
+  const { rows } = options.rows ? { rows: options.rows } : readDecisions(options);
+  const wanted = (r) => r && r.decision === 'deny' && r.gateId
+    && (!options.id || r.id === options.id) && (!options.gateId || r.gateId === options.gateId);
+  const row = rows.filter(wanted).sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))[0];
+  if (!row) return null;
+  const gate = loadCatalog(options).get(row.gateId) || null;
+  const toolInput = row.toolInput && typeof row.toolInput === 'object' ? row.toolInput : {};
+  let status;
+  let certificate = null;
+  let verdict = null;
+  if (!gate) status = 'no-catalog-rule';
+  else if (typeof gate.pattern !== 'string' || !gate.pattern) status = 'no-pattern';
+  else {
+    certificate = certifyBlock(gate, row.toolName, toolInput);
+    verdict = checkCertificate(certificate, gate);
+    status = verdict.ok ? verdict.level : 'unprovable';
+  }
+  const proven = status.startsWith('proven');
+  let nextStep;
+  if (proven && certificate.crossesCommands) {
+    nextStep = `Likely a false block: the match stitches two separate commands together. Run \`thumbgate unblock ${row.gateId} --reason "..." --ttl 1h\`, then fix the pattern.`;
+  } else if (proven) {
+    nextStep = `The rule really matched. If the rule is wrong for this case: \`thumbgate unblock ${row.gateId} --reason "..." --ttl 1h\` (refused for catastrophic, secret and self-protect gates).`;
+  } else {
+    nextStep = 'The checker cannot re-derive this block. Treat it as unverified, do not retry the same call, and ask a human instead of forcing it through.';
+  }
+  return { status, row, gate, certificate: proven ? certificate : null, verdict, nextStep };
+}
+
+function formatWhy(result) {
+  if (!result) return 'No recorded block found. Nothing to explain.';
+  const { row, gate, certificate: c, status } = result;
+  const clip = (t, n = 160) => (String(t).length > n ? `${String(t).slice(0, n)}...` : String(t));
+  const lines = [`Why was this blocked? ${row.timestamp || '?'}  gate ${row.gateId}  (${row.toolName || 'tool'})`, ''];
+  lines.push(`  1. Rule      ${gate ? clip(gate.message || gate.description || gate.id) : 'not in the current catalog (built-in code check or removed rule)'}`);
+  if (c) {
+    lines.push(`  2. Matched   "${clip(c.witness, 100)}" at characters ${c.span[0]}-${c.span[1]} of ${c.derivation === 'literal' ? 'the command as recorded' : `text derived from it (${c.derivation})`}`);
+    lines.push(`  3. Checked   proven by a checker that shares no code with the gate engine (${status}); rule fingerprint ${c.patternSha256.slice(0, 12)}`);
+    if (c.crossesCommands) lines.push('  4. Warning   the match runs across a command separator');
+  } else {
+    lines.push(`  2. Matched   not re-derivable (${status})`);
+  }
+  lines.push('', `  Next: ${result.nextStep}`, '', '  A proof shows the rule matched, not that the rule says what you meant. Read the rule.');
+  return lines.join('\n');
+}
+
+/** Re-verify a saved receipt (the `certificate` from `why-blocked --json`) against the rules as they stand now. */
+function verifyReceipt(receipt, options = {}) {
+  const cert = receipt && receipt.certificate ? receipt.certificate : receipt;
+  const gate = cert && cert.gateId ? loadCatalog(options).get(cert.gateId) || null : null;
+  return checkCertificate(cert, gate);
+}
+
+const WHY_USAGE = 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--file <audit-trail.jsonl>] [--json]\n'
+  + '       npx thumbgate why-blocked --verify <receipt.json>\n\n'
+  + 'Explains the newest recorded block as a short trace (rule, matched text and span, checker verdict, next step).\n'
+  + '--json prints a receipt; --verify re-checks a saved receipt against today\'s rules without trusting the log.';
+
+function whyMain(argv = process.argv.slice(2)) {
+  const opt = {};
+  let json = false;
+  let verify = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--json') json = true;
+    else if (a === '--gate') opt.gateId = argv[++i];
+    else if (a.startsWith('--gate=')) opt.gateId = a.slice(7);
+    else if (a === '--id') opt.id = argv[++i];
+    else if (a.startsWith('--id=')) opt.id = a.slice(5);
+    else if (a === '--file') opt.logPath = argv[++i];
+    else if (a.startsWith('--file=')) opt.logPath = a.slice(7);
+    else if (a === '--verify') verify = argv[++i];
+    else if (a.startsWith('--verify=')) verify = a.slice(9);
+    else if (a === '-h' || a === '--help') {
+      console.log(WHY_USAGE);
+      return 0;
+    }
+  }
+  if (verify) {
+    let receipt;
+    try { receipt = JSON.parse(fs.readFileSync(verify, 'utf8')); } catch (err) {
+      console.error(`Cannot read receipt: ${err.message}`);
+      return 2;
+    }
+    const verdict = verifyReceipt(receipt);
+    console.log(json ? JSON.stringify(verdict, null, 2) : (verdict.ok ? `Receipt verified (${verdict.level}).` : `Receipt rejected: ${verdict.reason}`));
+    return verdict.ok ? 0 : 1;
+  }
+  const result = whyBlocked(opt);
+  if (json) {
+    console.log(JSON.stringify(result ? {
+      status: result.status, gateId: result.row.gateId, timestamp: result.row.timestamp || null,
+      certificate: result.certificate, nextStep: result.nextStep,
+    } : null, null, 2));
+  } else console.log(formatWhy(result));
+  return 0;
+}
+
 module.exports = {
+  WHY_USAGE,
+  whyBlocked,
+  formatWhy,
+  verifyReceipt,
+  whyMain,
   USAGE,
   patternDigest,
   kernelCompile,
