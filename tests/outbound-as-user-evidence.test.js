@@ -23,7 +23,7 @@ function world(t) {
   cp.execFileSync('git', ['init', '-q'], { cwd: project });
   const env = { ...process.env, HOME: home, USERPROFILE: home, PWD: project, CLAUDE_PROJECT_DIR: project,
     THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_STATE_DIR: path.join(home, 'state'),
-    THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_NUDGE: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
+    THUMBGATE_HOOK_BUDGET_MS: '60000', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_NUDGE: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
   for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_HARD_BLOCK_GATES', 'THUMBGATE_GATES_CONFIG']) delete env[n];
   return { home, project, env };
 }

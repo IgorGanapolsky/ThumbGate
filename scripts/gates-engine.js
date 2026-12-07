@@ -3597,8 +3597,8 @@ const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-a
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
 // A short acknowledgement sent as the person ("Thanks, will do", "On it") makes no claim that needs proof, so it does
-// not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Anything with a number, a status
-// word or real length still does.
+// not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Only a closed list of phrases
+// passes (see docs/designs/2026-12-07-claim-free-chat-replies.md); anything else still needs it.
 const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
 // An acknowledgement is one of a few fixed phrases, matched on the raw text (no normalisation, so a styled or fullwidth
 // letter, a hidden character or any other lookalike simply fails to match). No free words, no names, no digits: a short
