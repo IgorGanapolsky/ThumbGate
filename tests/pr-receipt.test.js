@@ -27,3 +27,13 @@ test('an end-to-end test raises depth, and the always-run baseline does not coun
 test('the receipt never claims production or older-version checks', () => {
   assert.match(buildReceipt({ changed: ['a.js'], tests: ['tests/a.test.js'] }), /Not verified by this receipt:\*\* behavior in production, older installed versions/);
 });
+
+test('a rerun refreshes only the marked receipt block and leaves a hand-written body alone', () => {
+  const { wrapReceipt, refreshReceipt } = require('../scripts/pr-receipt');
+  const body = `## What Changed\n\n- x\n\n${wrapReceipt('old receipt')}\n\nShipped.`;
+  const next = refreshReceipt(body, 'new receipt');
+  assert.match(next, /new receipt/);
+  assert.doesNotMatch(next, /old receipt/);
+  assert.ok(next.startsWith('## What Changed') && next.endsWith('Shipped.'));
+  assert.equal(refreshReceipt('hand written body', 'new receipt'), null);
+});

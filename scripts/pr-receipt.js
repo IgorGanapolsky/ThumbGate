@@ -54,6 +54,20 @@ function buildReceipt({ changed = [], tests = [], baseline = [] } = {}) {
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
 }
 
+const START = '<!-- pr-receipt:start -->';
+const END = '<!-- pr-receipt:end -->';
+
+/** The receipt wrapped in markers so a later `npm run ship` can refresh just this block. */
+function wrapReceipt(receipt) { return `${START}\n${receipt}\n${END}`; }
+
+/** Swap the marked block in an existing PR body for a fresh receipt; null when the body has no marked block (author-written body stays untouched). */
+function refreshReceipt(body = '', receipt = '') {
+  const a = body.indexOf(START);
+  const b = body.indexOf(END);
+  if (a < 0 || b < a) return null;
+  return `${body.slice(0, a)}${wrapReceipt(receipt)}${body.slice(b + END.length)}`;
+}
+
 function changedFiles(base = 'origin/main') {
   const r = spawnSync('git', ['diff', '--name-only', `${base}...HEAD`], { encoding: 'utf8' });
   return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
@@ -70,4 +84,4 @@ if (require.main === module) {
   process.stdout.write(`${receiptForBranch(i > -1 ? process.argv[i + 1] : 'origin/main')}\n`);
 }
 
-module.exports = { CONTRACT_PATHS, classify, buildReceipt, receiptForBranch };
+module.exports = { START, END, wrapReceipt, refreshReceipt, CONTRACT_PATHS, classify, buildReceipt, receiptForBranch };
