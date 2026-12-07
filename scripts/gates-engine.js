@@ -3596,6 +3596,29 @@ const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-a
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
+// A short acknowledgement sent as the person ("Thanks, will do", "On it") makes no claim that needs proof, so it does
+// not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Anything with a number, a status
+// word or real length still does. Only a shorter-than-this text that carries none of those passes.
+const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
+const FACTUAL_CLAIM_RE = /\d|%|\b(?:verified|confirmed|checked|tested|deployed|shipped|merged|fixed|resolved|completed?|done|passed|failed|sent|logged|approved|signed|paid|total|count|only|all|every|none|never|always|because|since|per|report|log|ticket|invoice|contract)\b/i;
+const MAX_ACK_CHARS = 280;
+
+function outboundMessageBody(toolInput = {}) {
+  for (const key of OUTBOUND_BODY_KEYS) {
+    const v = toolInput[key];
+    if (typeof v === 'string') return v;
+    if (v && typeof v === 'object' && typeof v.content === 'string') return v.content;
+  }
+  return null;
+}
+
+function isClaimFreeAcknowledgement(toolInput) {
+  const body = outboundMessageBody(toolInput);
+  if (body === null) return false;
+  const text = body.trim();
+  return text.length > 0 && text.length <= MAX_ACK_CHARS && !FACTUAL_CLAIM_RE.test(text);
+}
+
 // curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
 // the URL, and nothing fed in from a file or a substitution. Output may be piped to a reader (grep/head/jq/…).
 const HTTP_READER_STAGE_RE = /^(?:grep|rg|head|tail|jq|wc|cut|sort|uniq|tr|cat|less|python3?\s+-m\s+json\.tool)\b/;
@@ -3682,6 +3705,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     // the check stricter, never stand in for the command (round 12: canonicalisation does not keep shell meaning).
     && !chatEndpointInRunningSegment(toolInput.command)
     && !(toolInput.originalCommand && chatEndpointInRunningSegment(toolInput.originalCommand))) {
+    return { matched: false };
+  }
+  // A claim-free acknowledgement through a chat tool (not a shell call) needs no evidence file.
+  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && isClaimFreeAcknowledgement(toolInput)) {
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).

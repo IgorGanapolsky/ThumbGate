@@ -215,3 +215,18 @@ test('an agent cannot open the gate by writing gate-state.json itself (review ro
   const xdg = check(w, { file_path: path.join(w.home, '.local', 'state', 'thumbgate', 'gate-state.json'), content: '{}' }, 'Write');
   assert.equal(xdg.denied, true, `the XDG state file: ${xdg.out}`);
 });
+
+// Field report, 7 Dec 2026 (Cursor 30/100): a plain Teams reply the person asked for was refused. A short
+// acknowledgement with no number, status word or claim needs no evidence file; a claim still does.
+test('a claim-free acknowledgement through a chat tool is not refused; a claim still is', (t) => {
+  const w = world(t);
+  const tool = 'mcp__ms365__send_chat_message';
+  for (const text of ['Thanks, will do', 'On it, I will take a look this afternoon.', 'Sounds good']) {
+    const r = check(w, { text }, tool);
+    assert.equal(r.denied, false, `${text}: ${r.out}`);
+  }
+  for (const text of ['All 8 PRs are merged and green.', 'Deployed and verified.', 'I sent it on Friday', 'x'.repeat(400)]) {
+    const r = check(w, { text }, tool);
+    assert.equal(r.denied, true, `${text.slice(0, 40)}: ${r.out}`);
+  }
+});
