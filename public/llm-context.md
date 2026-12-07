@@ -292,7 +292,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 **Teams:** Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
 
-**What leaves your machine:** Off by default. Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
+**What leaves your machine:** Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
 <!-- product-facts:facts-md:end -->
 
 ## Comparison vs Alternatives

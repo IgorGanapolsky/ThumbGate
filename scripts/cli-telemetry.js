@@ -216,6 +216,11 @@ function setTelemetry(enabled, env = process.env) {
 
 function telemetryOff(env = process.env) { return telemetryOffFor(env); }
 
+/** True only when the person said no (env switch or an explicit "off"), not merely when they never said yes. */
+function telemetryRefused(env = process.env) {
+  return env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1' || savedChoice(env) === false;
+}
+
 /**
  * Send anonymous telemetry ping. Fire-and-forget, never blocks CLI.
  * Respects THUMBGATE_NO_TELEMETRY=1 opt-out.
@@ -223,7 +228,9 @@ function telemetryOff(env = process.env) { return telemetryOffFor(env); }
  * it returns a promise that settles within about 3s.
  */
 function trackEvent(eventType, metadata = {}, options = {}) {
-  if (telemetryOff()) return options.awaitDelivery ? Promise.resolve(false) : undefined;
+  // `userInitiated`: the person typed this message themselves (the Pro question), so it may go out while usage
+  // pings are merely off by default. An explicit "no" still wins.
+  if (options.userInitiated ? telemetryRefused() : telemetryOff()) return options.awaitDelivery ? Promise.resolve(false) : undefined;
   let payload;
   try { payload = buildPayload(eventType, metadata); } catch (_) { return options.awaitDelivery ? Promise.resolve(false) : undefined; }
   const sent = postPayload(payload, options);
@@ -332,7 +339,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryState, setTelemetry, consentFile };
+module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';
