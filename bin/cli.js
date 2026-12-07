@@ -4499,7 +4499,7 @@ function holdsCommand() {
     console.log(`${sendGate.releaseHolds({ feedbackDir, by: 'cli' })} hold(s) released.`);
   } else if (action === 'wait') {
     const noteAt = rest.indexOf('--note');
-    const hold = sendGate.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
+    const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
     if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
     console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {

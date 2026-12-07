@@ -76,4 +76,16 @@ function holdFromSendHold(hold) {
   };
 }
 
-module.exports = { SCHEMA, LINE_PREFIX, holdFromDeny, holdLine, holdFromSendHold, matchedTextOf, firstSentence };
+/** Mark an active thumbs-down hold as waiting on a person so the agent can finish other work. It stays held. */
+function markHoldWaiting({ feedbackDir, id, note = '', now = Date.now() }) {
+  const sendGate = require('./send-gate');
+  if (!feedbackDir || !sendGate.listHolds({ feedbackDir, now }).holds.some((h) => h.id === id)) return null;
+  const state = sendGate.readState(feedbackDir);
+  const hold = state.holds.find((h) => h && h.id === id);
+  if (!hold) return null;
+  hold.waiting = { at: new Date(now).toISOString(), note: String(note || '').slice(0, 200) };
+  sendGate.writeState(feedbackDir, state);
+  return hold;
+}
+
+module.exports = { SCHEMA, LINE_PREFIX, holdFromDeny, holdLine, holdFromSendHold, markHoldWaiting, matchedTextOf, firstSentence };
