@@ -98,6 +98,17 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <p class="hint">We use your details only to reply about the pilot.</p>
     </form>
   </div>
+  <section class="runs" id="who-its-not-for" aria-labelledby="notfor-title">
+    <h2 id="notfor-title">This is probably not for you if</h2>
+    <p>We would rather say so now than after two weeks of your time.</p>
+    <ul class="signals">
+      <li><strong>You work alone.</strong> The free local version is enough. A team pilot only pays off when several people give the agent feedback.</li>
+      <li><strong>Your agent has never done anything you regretted.</strong> ThumbGate learns from mistakes you mark. With none to learn from, there is nothing for the pilot to show.</li>
+      <li><strong>You want a tool that decides for you.</strong> ThumbGate flags and, where you ask it to, refuses what your team has marked bad. It does not judge new situations on its own.</li>
+      <li><strong>You need a vendor to manage it.</strong> You run it on your own machines and keep the log. We help set it up; we do not operate it.</li>
+    </ul>
+    <p>If you still want to try it, the call is the quickest way to find out whether it fits.</p>
+  </section>
   <section class="runs" id="how-the-pilot-runs" aria-labelledby="runs-title">
     <h2 id="runs-title">How the pilot runs</h2>
     <p>Your agent proposes actions. Your team decides which ones it may repeat. Every decision is written down, so at the end you have a record, not an impression.</p>
@@ -109,7 +120,7 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </ol>
   </section>
 </main>
-<footer>ThumbGate is a pre-action check for AI coding agents: it blocks a known-bad action before it runs.</footer>
+<footer>ThumbGate is a pre-action check for AI coding agents: it flags a known-bad action before it runs, and refuses the catastrophic ones.</footer>
 <script>
 (function () {
   var form = document.getElementById('pilot-form');
