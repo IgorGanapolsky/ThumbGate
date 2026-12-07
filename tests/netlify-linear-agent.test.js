@@ -32,6 +32,7 @@ test('handler replies to a mention as an agent activity and ignores other events
     const body = String(url).includes('oauth/token') ? { access_token: 't' } : { data: { agentActivityCreate: { success: true } } };
     return { ok: true, json: async () => body };
   };
+  const realFetch2 = global.fetch;
   try {
     const mk = (extra) => {
       const body = JSON.stringify({ type: 'AgentSessionEvent', action: 'created', webhookTimestamp: Date.now(), agentSession: { id: 'sess1', issue: { identifier: 'AGENT-1', title: 'Demo' } }, ...extra });
@@ -44,7 +45,11 @@ test('handler replies to a mention as an agent activity and ignores other events
     assert.equal(sent.variables.input.agentSessionId, 'sess1');
     assert.equal(sent.variables.input.content.type, 'response');
     assert.match(sent.variables.input.content.body, /AGENT-1/);
-    assert.match(sent.variables.input.content.body, /thumbgate linear open/);
+    assert.match(sent.variables.input.content.body, /thumbgate linear install/);
+    assert.match(sent.variables.input.content.body, /Custom script/);
+    global.fetch = async () => ({ ok: false, json: async () => ({}) });
+    assert.equal((await handler(mk({}))).status, 500, 'failed reply must make Linear retry');
+    global.fetch = realFetch2;
     calls.length = 0;
     assert.equal((await handler(mk({ action: 'other' }))).status, 200);
     assert.equal(calls.length, 0);

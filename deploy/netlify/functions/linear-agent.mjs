@@ -26,11 +26,12 @@ export function buildReply(payload) {
   return [
     `ThumbGate here. I don't write code. I check what your AI coding agent is about to do and block repeats of mistakes you gave a thumbs-down.`,
     ``,
-    `To work on ${ref} with your saved rules in force, run this in your repo:`,
+    `To work on ${ref} with your saved rules in force, start it from Linear's Work on issue menu:`,
     ``,
-    '`npx thumbgate linear open`',
+    '1. One time, in your repo: `npx thumbgate linear install` (adds ThumbGate as a Custom script).',
+    `2. In Linear, open the issue, choose Work on issue, then Custom script, then ThumbGate.`,
     ``,
-    `It starts your coding agent on the issue with the matching lessons loaded, and the gate explains any action it blocks. Setup and docs: https://thumbgate.ai/guide`,
+    `It starts your coding agent on the issue with the matching lessons loaded, and the gate explains any action it blocks. Docs: https://thumbgate.ai/guide`,
   ].join('\n');
 }
 
@@ -80,7 +81,11 @@ export default async (req) => {
   const id = payload?.agentSession?.id;
   if (payload.type === 'AgentSessionEvent' && id && (payload.action === 'created' || payload.action === 'prompted')) {
     const out = await postActivity(id, { type: 'response', body: buildReply(payload) });
-    if (!out.ok) console.log('linear-agent: reply failed', out.error);
+    if (!out.ok) {
+      // Non-200 makes Linear retry the delivery instead of losing the reply.
+      console.log('linear-agent: reply failed', out.error);
+      return new Response('reply failed', { status: 500 });
+    }
   }
   return new Response('ok', { status: 200 });
 };
