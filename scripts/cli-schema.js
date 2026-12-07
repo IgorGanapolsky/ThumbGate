@@ -879,6 +879,18 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'why-blocked',
+    description: 'Explain the newest recorded block as a checkable trace (rule, matched text and span, checker verdict, next step); --verify re-checks a saved receipt',
+    group: 'discovery',
+    flags: [
+      { name: 'gate', type: 'string', description: 'Explain the newest block from this gate id' },
+      { name: 'id', type: 'string', description: 'Explain the block with this audit id' },
+      { name: 'file', type: 'string', description: 'Read this audit-trail.jsonl instead of the project log' },
+      { name: 'verify', type: 'string', description: 'Re-check a saved receipt file against current rules' },
+      { name: 'json', type: 'boolean', description: 'Output a receipt as JSON' },
+    ],
+  },
+  {
     name: 'prove-blocks',
     description: 'Re-check every recorded block with a small checker separate from the gate engine; flags blocks that cannot be re-derived or that match across two commands; report only',
     group: 'discovery',
@@ -901,6 +913,15 @@ const CLI_COMMANDS = [
       { name: 'send', type: 'boolean', description: 'With --fresh-model: send the redacted lessons to the provider' },
       { name: 'batch-size', type: 'number', description: 'With --fresh-model: lessons per request (default 40)' },
       { name: 'model', type: 'string', description: 'With --fresh-model: model id (default: SubQ Savant, or THUMBGATE_AUDIT_MODEL)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
+    name: 'forget',
+    description: 'Forget a lesson and everything built on it: thumbs, memory records, lesson database rows, wiki entries and the exported skill. Dry run by default; --apply needs an interactive terminal',
+    group: 'discovery',
+    flags: [
+      { name: 'apply', type: 'boolean', description: 'Delete for real (interactive terminal only; type "forget" to confirm)' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },

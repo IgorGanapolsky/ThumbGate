@@ -93,3 +93,32 @@ test('handler rejects a bad signature and an unconfigured deploy; records a clic
     process.env = saved;
   }
 });
+
+test('with waitUntil the handler answers Slack before the capture call finishes', async () => {
+  const { default: handler } = await import(modUrl);
+  const saved = { ...process.env };
+  const realFetch = global.fetch;
+  try {
+    process.env.SLACK_SIGNING_SECRET = 's3';
+    process.env.THUMBGATE_CAPTURE_KEY = 'k';
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const calls = [];
+    global.fetch = async (url) => {
+      calls.push(String(url));
+      await gate;
+      return { ok: true, status: 200, json: async () => ({ accepted: true }) };
+    };
+    const pending = [];
+    const body = form(click(POSITIVE_VALUE));
+    const res = await handler(new Request('https://x/hooks/slack-feedback', { method: 'POST', body, headers: signed(body, 's3') }), { waitUntil: (p) => pending.push(p) });
+    assert.equal(res.status, 200, 'answered while the capture call was still pending');
+    assert.equal(pending.length, 1);
+    release();
+    await Promise.all(pending);
+    assert.match(calls[0], /\/v1\/feedback\/capture$/);
+  } finally {
+    global.fetch = realFetch;
+    process.env = saved;
+  }
+});

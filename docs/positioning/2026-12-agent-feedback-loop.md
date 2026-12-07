@@ -17,7 +17,7 @@ The gap this opens for ThumbGate: when one person delegates to many agents, the 
 ## New one-liner
 Recommended: **"ThumbGate is the feedback loop for AI coding agents: a thumbs-down becomes a check before the next command, and your corrections become data you own."**
 
-Homepage hero (changed 2026-12-07, after the reworded-repeat benchmark reached 14 of 20): "Your agent shouldn't need the same correction twice." The lede carries the spine "Claude's memory remembers your corrections. ThumbGate enforces them." It is locked by tests. The one-liner above is for the README, directory listings, social bios and pitches.
+Homepage hero (changed 2026-12-07, after the reworded-repeat benchmark reached 14 of 20): "Your agent shouldn't need the same correction twice." The lede carries the spine "Claude's memory remembers your corrections. ThumbGate checks them." (softened 2026-12-07: a learned rule warns by default, and a real Claude Code test did not stop a re-requested command; restore "enforces" only when the opt-in hold ships with proof, AGENT-3751) It is locked by tests. The one-liner above is for the README, directory listings, social bios and pitches.
 
 Retired framings: "self-improving firewall" (overclaims: the model is not retrained) and "sentiment tracker" (see below).
 

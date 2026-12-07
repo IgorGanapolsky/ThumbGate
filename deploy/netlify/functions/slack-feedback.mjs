@@ -97,7 +97,25 @@ async function postJson(url, body, headers = {}) {
   return { ok: res.ok, status: res.status, json };
 }
 
-export default async (req) => {
+// Slack drops a click if the app does not answer within 3 seconds, and the capture call can take longer than that.
+// So after the signature check the function answers 200 at once and finishes the capture (and the 👎 reason picker) in
+// context.waitUntil, which keeps the function running after the response is sent.
+async function recordClick(payload, key) {
+  const capture = captureForAction(payload);
+  if (!capture) return;
+  const base = (process.env.THUMBGATE_API_URL || 'https://thumbgate.ai').replace(/\/$/, '');
+  const result = await postJson(`${base}/v1/feedback/capture`, capture, { authorization: `Bearer ${key}` });
+  if (!result.ok) {
+    console.error(`slack-feedback: capture failed with ${result.status}`);
+    return;
+  }
+  const feedbackId = result.json && (result.json.feedbackId || result.json.feedbackEvent?.id || result.json.id || null);
+  if (capture.signal === 'down' && !capture.reason && payload.response_url) {
+    await postJson(payload.response_url, { response_type: 'ephemeral', replace_original: false, blocks: reasonPickerBlocks(feedbackId) });
+  }
+}
+
+export default async (req, context) => {
   if (req.method !== 'POST') return new Response('POST only', { status: 405 });
   const secret = process.env.SLACK_SIGNING_SECRET;
   const key = process.env.THUMBGATE_CAPTURE_KEY;
@@ -112,15 +130,10 @@ export default async (req) => {
   } catch {
     return new Response('bad payload', { status: 400 });
   }
-  const capture = captureForAction(payload);
-  if (!capture) return new Response('ignored', { status: 200 });
-  const base = (process.env.THUMBGATE_API_URL || 'https://thumbgate.ai').replace(/\/$/, '');
-  const result = await postJson(`${base}/v1/feedback/capture`, capture, { authorization: `Bearer ${key}` });
-  if (!result.ok) return new Response(`capture ${result.status}`, { status: 502 });
-  const feedbackId = result.json && (result.json.feedbackId || result.json.feedbackEvent?.id || result.json.id || null);
-  if (capture.signal === 'down' && !capture.reason && payload.response_url) {
-    await postJson(payload.response_url, { response_type: 'ephemeral', replace_original: false, blocks: reasonPickerBlocks(feedbackId) });
-  }
+  if (!captureForAction(payload)) return new Response('ignored', { status: 200 });
+  const work = recordClick(payload, key).catch((err) => console.error(`slack-feedback: ${err && err.message}`));
+  if (context && typeof context.waitUntil === 'function') context.waitUntil(work);
+  else await work;
   return new Response('', { status: 200 });
 };
 
