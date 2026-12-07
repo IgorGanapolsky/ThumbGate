@@ -458,6 +458,7 @@
     "scripts/git-hook-installer.js",
     "scripts/pii-scanner.js",
     "scripts/send-gate.js",
+    "scripts/hold-record.js",
     "scripts/social-post-check.js",
     "scripts/teams-send-check.js",
     "scripts/risky-install-check.js",
