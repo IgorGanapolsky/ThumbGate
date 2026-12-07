@@ -692,7 +692,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
-  assert.match(hero, /the next matching one is flagged before it runs\. A reworded one is not caught/i);
+  assert.match(hero, /the next matching one is flagged before it runs\. Rewordings are not caught/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
