@@ -24,9 +24,9 @@ const PACKAGE_VERBS = new Set(['install', 'i', 'add', 'ci', 'test', 'publish', '
 const SHELLS = new Set(['bash', 'sh', 'zsh']);
 // Flags that change how a command prints or confirms, never what it does.
 const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-input', '--async',
-  '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--', '--no-progress', '--color']);
+  '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--']);
 // A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
-const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--no-op', '--help', '-help', '--version', '--check', '--plan']);
+const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--help', '-help', '--version', '--check', '--plan']);
 // Short flags mean different things in different programs, so aliases are per program.
 const FLAG_ALIASES_BY_PROGRAM = {
   heroku: { '-a': '--app', '-r': '--remote' }, rm: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },

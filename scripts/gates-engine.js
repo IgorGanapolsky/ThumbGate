@@ -7794,6 +7794,7 @@ module.exports = {
   buildSecretGuardResult,
   buildReasoning,
   matchGate,
+  gateForIntentMatch,
   isPrThreadCheckpointCommand,
   isProtectedBranchPush,
   unwrapCommandPayloads,

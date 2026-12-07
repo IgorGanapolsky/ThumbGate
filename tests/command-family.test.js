@@ -115,3 +115,32 @@ test('review round 2: -h is a host, --dry-run=false runs, git -C picks the repo,
   assert.ok(covers('npm run deploy:prod 2>&1', 'npm run deploy:prod'));
   assert.ok(!covers('docker logs -f web', 'docker logs --force web'));
 });
+
+test('gateForIntentMatch: a family match warns, except for a hardDeny gate when thumbs-down blocking is on', () => {
+  const { gateForIntentMatch } = require('../scripts/gates-engine');
+  const gate = { id: 'auto-x', action: 'block', hardDeny: true, intent: { kind: 'command-family', v: 2, tokens: ['vercel', '--prod'] } };
+  const viaIntent = { matched: true, intentOnly: true };
+  const saved = { a: process.env.THUMBGATE_THUMBS_DOWN_BLOCKS, b: process.env.THUMBGATE_INTENT_GATES };
+  try {
+    delete process.env.THUMBGATE_INTENT_GATES;
+    delete process.env.THUMBGATE_THUMBS_DOWN_BLOCKS;
+    assert.equal(gateForIntentMatch(gate, viaIntent).action, 'warn');
+    process.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
+    assert.equal(gateForIntentMatch(gate, viaIntent), gate);
+    assert.equal(gateForIntentMatch({ ...gate, hardDeny: false }, viaIntent).action, 'warn');
+    assert.equal(gateForIntentMatch({ ...gate, intent: { kind: 'force-push' } }, viaIntent).action, 'warn');
+    assert.equal(gateForIntentMatch(gate, { matched: true }), gate);
+  } finally {
+    for (const [k, v] of [['THUMBGATE_THUMBS_DOWN_BLOCKS', saved.a], ['THUMBGATE_INTENT_GATES', saved.b]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
+test('a family stored by another tokenizer version never matches', () => {
+  const m = require('../scripts/rule-mutation');
+  const intent = m.intentFor('vercel --prod');
+  assert.equal(intent.kind, 'command-family');
+  assert.equal(m.intentMatches({ intent }, 'Bash', { command: 'npx vercel --prod' }), true);
+  assert.equal(m.intentMatches({ intent: { ...intent, v: intent.v - 1 } }, 'Bash', { command: 'npx vercel --prod' }), false);
+});
