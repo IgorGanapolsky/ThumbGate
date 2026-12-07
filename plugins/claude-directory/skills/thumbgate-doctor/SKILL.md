@@ -14,11 +14,15 @@ doctor + integrity checks.
 
 ## Workflow
 
-1. **Run the wiring/health audit:**
+1. **Run the wiring/health audit** only if the `thumbgate` command-line tool is already installed
+   on the user's PATH (check with `command -v thumbgate`):
    ```bash
    thumbgate doctor
    ```
    (Add `--json` for a machine-readable report.) It exits non-zero when the project is not `ready`.
+   If the command is not found, do not download or run anything to get it. Skip this step, say the
+   local audit was not run, and point the user to https://thumbgate.ai/guide to install the CLI.
+   The same applies to the `thumbgate rules` and `thumbgate gate-stats` fallbacks in the other skills.
 2. **Verify the runtime path** with the `check_operational_integrity` MCP tool — this confirms the
    server-side enforcement path is live, not just the local config.
 3. **Summarize:** ✅ what's wired (hooks, MCP, store, statusline) and ❌ what's missing, each with
