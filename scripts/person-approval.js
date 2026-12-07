@@ -11,6 +11,16 @@ const PATHLIKE_RE = /^(?:~\/|\.{0,2}\/)?[\w.*?\-[\]{}@+]+(?:\/[\w.*?\-[\]{}@+]+)
 const MAX_GLOBS = 8;
 const PERSON_APPROVAL_TTL_MS = 60 * 60 * 1000;
 
+/** True when every target is a bounded, path-shaped glob and none is a blanket grant. */
+function validTargets(globs) {
+  if (!Array.isArray(globs) || !globs.length || globs.length > MAX_GLOBS) return false;
+  // Each target must look like a path (has a / . or *), so "approve it" or "approve the plan" grants nothing.
+  if (!globs.every((g) => typeof g === 'string' && PATHLIKE_RE.test(g) && /[./*]/.test(g) && !g.split('/').includes('..'))) return false;
+  // Never a blanket grant, judged after the same normalization the gate applies (`./**` is `**`).
+  const normalized = globs.map((g) => g.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '').replace(/\/+$/, ''));
+  return !normalized.some((g) => !g || /^[*/]+$/.test(g));
+}
+
 /** @returns {{pathGlobs: string[], note: string}|null} */
 function parseApproval(prompt) {
   const text = String(prompt || '').trim();
@@ -18,12 +28,7 @@ function parseApproval(prompt) {
   const m = APPROVE_RE.exec(text);
   if (!m) return null;
   const globs = m[1].split(/\s*,\s*|\s+and\s+/).map((g) => g.trim().replace(/^[`'"]|[`'"]$/g, '')).filter(Boolean);
-  if (!globs.length || globs.length > MAX_GLOBS) return null;
-  // Each target must look like a path (has a / . or *), so "approve it" or "approve the plan" grants nothing.
-  if (!globs.every((g) => PATHLIKE_RE.test(g) && /[./*]/.test(g) && !g.split('/').includes('..'))) return null;
-  // Never a blanket grant, judged after the same normalization the gate applies (`./**` is `**`).
-  const normalized = globs.map((g) => g.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '').replace(/\/+$/, ''));
-  if (normalized.some((g) => !g || /^[*/]+$/.test(g))) return null;
+  if (!validTargets(globs)) return null;
   return { pathGlobs: globs, note: (m[2] || '').trim().slice(0, 200) };
 }
 
@@ -43,4 +48,4 @@ function grantFromPrompt(prompt, { approveProtectedAction, now = Date.now() } = 
   };
 }
 
-module.exports = { parseApproval, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
+module.exports = { parseApproval, validTargets, grantFromPrompt, PERSON_APPROVAL_TTL_MS };

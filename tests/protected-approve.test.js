@@ -1,0 +1,85 @@
+'use strict';
+// A refusal on ThumbGate's own files must show the person how to approve the one file, and only the person can.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-protected-approve-'));
+process.env.HOME = tmp;
+process.env.USERPROFILE = tmp;
+process.env.THUMBGATE_FEEDBACK_DIR = path.join(tmp, 'feedback');
+process.env.THUMBGATE_NO_TELEMETRY = '1';
+fs.mkdirSync(process.env.THUMBGATE_FEEDBACK_DIR, { recursive: true });
+
+const engine = require('../scripts/gates-engine');
+const approve = require('../scripts/protected-approve');
+
+const editHook = (file) => ({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'a', new_string: 'b' } });
+const reasonOf = (result) => JSON.parse(engine.formatOutput(result)).hookSpecificOutput.permissionDecisionReason;
+const fakeTty = (isTTY) => ({ isTTY, on() {}, once() {}, removeListener() {}, resume() {}, pause() {}, setEncoding() {} });
+
+test('a self-protect deny names the file and the three human ways to approve it', () => {
+  const file = path.join(process.cwd(), 'scripts', 'hook-pre-tool-use.js');
+  const result = engine.evaluateSelfProtectHardFloor(editHook(file));
+  assert.equal(result.decision, 'deny');
+  assert.equal(result.gate, 'self-protect-hooks-disable');
+  const reason = reasonOf(result);
+  assert.doesNotMatch(reason, /No override/);
+  assert.match(reason, /approve .*hook-pre-tool-use\.js — <why>/);
+  assert.match(reason, /npx thumbgate approve .*hook-pre-tool-use\.js --reason/);
+  assert.match(reason, /dashboard --open/);
+  assert.match(reason, /an agent cannot approve itself/);
+});
+
+test('killing or uninstalling the guard still has no override', () => {
+  assert.match(reasonOf({ decision: 'deny', gate: 'self-protect-kill', message: 'x' }), /No override for self-protect-kill/);
+  assert.match(reasonOf({ decision: 'deny', gate: 'self-protect-env-override', message: 'x' }), /No override for self-protect-env-override/);
+});
+
+test('approving the file lifts the deny for that file only, and leaves an audit receipt', () => {
+  const file = 'scripts/hook-session-start.js'; // the repo-relative path a deny shows
+  const other = 'scripts/hook-post-tool-use.js';
+  assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)).decision, 'deny');
+  const granted = approve.approvePaths({ paths: [file], reason: 'owner reviewed the diff by hand', via: 'dashboard', by: 'dashboard' });
+  assert.equal(granted.ok, true, JSON.stringify(granted));
+  assert.equal(granted.receipt, true);
+  assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)), null);
+  assert.equal(engine.evaluateSelfProtectHardFloor(editHook(other)).decision, 'deny');
+  assert.ok(approve.listActive().some((a) => a.pathGlobs.includes(file)));
+  const ttl = new Date(granted.expiresAt).getTime() - Date.now();
+  assert.ok(ttl > 59 * 60_000 && ttl <= 60 * 60_000, 'one hour');
+  const { readOverrides } = require('../scripts/override-audit');
+  const receipts = readOverrides({ feedbackDir: process.env.THUMBGATE_FEEDBACK_DIR });
+  assert.ok(receipts.some((r) => r.gateId === 'protected-path-approval'), 'who approved what is on the audit log');
+});
+
+test('blanket, traversal and reasonless approvals are refused', () => {
+  for (const paths of [['*'], ['**'], ['../../etc/passwd'], [], ['a.js', 'b.js', 'c.js', 'd.js', 'e.js', 'f.js', 'g.js', 'h.js', 'i.js']]) {
+    assert.equal(approve.approvePaths({ paths, reason: 'long enough reason here', via: 'dashboard' }).ok, false, JSON.stringify(paths));
+  }
+  assert.equal(approve.approvePaths({ paths: ['CLAUDE.md'], reason: 'short', via: 'dashboard' }).ok, false);
+});
+
+test('the terminal command refuses a non-interactive shell, as an agent has', async () => {
+  const errors = [];
+  const code = await approve.runCli(['CLAUDE.md', '--reason', 'owner approved this edit'], {
+    io: { input: fakeTty(false), output: fakeTty(false) }, log() {}, error: (m) => errors.push(m),
+  });
+  assert.equal(code, 2);
+  assert.match(errors.join('\n'), /needs a person at a terminal/);
+  assert.ok(!approve.listActive().some((a) => a.pathGlobs.includes('CLAUDE.md')));
+});
+
+test('the terminal command needs a reason and a path before it asks anything', async () => {
+  assert.equal(await approve.runCli([], { log() {}, error() {} }), 1);
+  assert.equal(await approve.runCli(['CLAUDE.md'], { log() {}, error() {} }), 1);
+});
+
+test('the status line and CLI refusal point path-approvable gates at the one-file approval', () => {
+  const unblock = require('../scripts/unblock');
+  assert.match(unblock.refusalFor('self-protect-hooks-disable'), /npx thumbgate approve <file>/);
+  assert.match(unblock.refusalFor('self-protect-kill'), /never unblocked/);
+  assert.equal(unblock.unblockGate({ gateId: 'self-protect-config', reason: 'owner approved this edit' }).refused, true);
+});

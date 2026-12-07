@@ -22,7 +22,7 @@ let handle;
 test.before(async () => { handle = await startServer({ port: 0, host: '127.0.0.1' }); });
 test.after(async () => { if (handle) await new Promise((r) => handle.server.close(r)); });
 
-function call(method, route, { body, host } = {}) {
+function call(method, route, { body, host, headers: extraHeaders } = {}) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : null;
     const req = http.request({
@@ -34,6 +34,7 @@ function call(method, route, { body, host } = {}) {
         Authorization: 'Bearer test-api-key',
         'Content-Type': 'application/json',
         Host: host || `localhost:${handle.port}`,
+        ...(extraHeaders || {}),
         ...(data ? { 'Content-Length': Buffer.byteLength(data) } : {}),
       },
     }, (res) => {
@@ -69,6 +70,21 @@ test('dashboard refuses a hard block and grants, then revokes, an ordinary overr
   assert.equal(revoked.status, 200);
   const after = await call('GET', '/v1/unblock');
   assert.ok(!after.body.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
+});
+
+test('dashboard approves one protected file only with the typed word, and not from another site', async () => {
+  const body = { path: 'scripts/hook-pre-tool-use.js', reason: 'owner reviewed the patch by hand' };
+  const noWord = await call('POST', '/v1/unblock/approve-path', { body });
+  assert.equal(noWord.status, 400);
+  const crossSite = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(crossSite.status, 403);
+  const blanket = await call('POST', '/v1/unblock/approve-path', { body: { path: '**', reason: 'owner reviewed the patch by hand', confirm: 'approve' } });
+  assert.equal(blanket.status, 400);
+  const hosted = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, host: 'thumbgate.ai' });
+  assert.equal(hosted.status, 404);
+  const ok = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, headers: { 'Sec-Fetch-Site': 'same-origin' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.ok(ok.body.status.protectedApprovals.some((a) => a.pathGlobs.includes('scripts/hook-pre-tool-use.js')));
 });
 
 test('the dashboard page carries the Unblock panel', () => {

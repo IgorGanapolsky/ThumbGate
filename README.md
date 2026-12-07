@@ -220,6 +220,7 @@ Limits: a hold matches the same tool or the same first three words, so a reworde
 - `npx thumbgate unblock <gate> --reason "why" --ttl 1h` grants a time-boxed, audited override for that one gate (24 hours at most; `--revoke` ends it early). The override turns the gate into a warning even in strict mode or under `THUMBGATE_HARD_BLOCK_GATES`.
 - Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked. Change the command instead. From 1.61.0 the money and outbound-send gates (`financial-control`, `outbound-email-send` and the other never-demoted floors) can't be unblocked either, if you've turned them into blocks with `THUMBGATE_HARD_BLOCK_GATES`.
 - From 1.61.0 the local dashboard (`npx thumbgate dashboard --open`) has an Unblock panel that does the same with buttons.
+- **Editing ThumbGate's own files** (hook scripts, gate config, agent settings): the refusal shows the exact line to approve that one file for 1 hour. Type `approve <file> — <why>` in chat, run `npx thumbgate approve <file> --reason "<why>"` in a terminal (it needs a real terminal and a typed word, so an agent's shell cannot run it), or use *Approve a protected file* in the dashboard. Only you can do this; an agent cannot approve itself. Every approval is written to the audit log. Killing or uninstalling ThumbGate has no override.
 
 Agents can use the `thumbgate-unblock` skill (`skills/thumbgate-unblock/SKILL.md`) instead of asking a person.
 

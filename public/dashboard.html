@@ -445,6 +445,14 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
         <p style="margin:4px 0 8px;color:var(--text-muted);">Only catastrophic commands, secrets and attempts to kill the guard block by default, and those never unblock. Anything else that refuses a call can be overridden here for up to 24 hours. Every override is written to the audit log.</p>
         <input id="unblockReason" type="text" maxlength="200" placeholder="Why (one sentence, required)" style="width:100%;margin-bottom:8px;">
         <div id="unblockList"></div>
+        <div id="approvePathBox" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border,#2a2a2a);">
+          <strong>Approve a protected file</strong>
+          <p style="margin:4px 0 8px;color:var(--text-muted);">For ThumbGate's own config, hook scripts and agent settings. This lets the agent edit that one file for 1 hour. Only you can do this: the agent has no button, and you must type the word below.</p>
+          <input id="approvePathFile" type="text" maxlength="200" placeholder="File, e.g. scripts/hook-pre-tool-use.js" style="width:100%;margin-bottom:8px;">
+          <input id="approvePathConfirm" type="text" maxlength="20" placeholder='Type "approve" to confirm' autocomplete="off" style="width:100%;margin-bottom:8px;">
+          <button class="btn-outline" onclick="approveProtectedPath()">Approve this file for 1 hour</button>
+          <div id="approvedList" style="margin-top:6px;"></div>
+        </div>
         <div id="unblockResult" role="status" aria-live="polite" style="margin-top:6px;"></div>
       </div>
       <div id="gatesList" tabindex="-1"><div class="loading">Loading gates...</div></div>
@@ -1683,10 +1691,31 @@ function renderUnblock(status) {
   });
   (status.blockedGates || []).forEach(function (g) {
     rows.push('<div style="margin:4px 0;"><code>' + chatEscape(g.gate) + '</code> refused ' + Number(g.blocked) + ' call(s) '
-      + (g.hard ? '<span style="color:var(--text-muted);">hard block: change the command instead</span>'
+      + (g.pathApprovable ? '<span style="color:var(--text-muted);">protected file: approve the one file below</span>'
+        : g.hard ? '<span style="color:var(--text-muted);">hard block: change the command instead</span>'
         : '<button class="btn-outline" data-gate="' + chatEscape(g.gate) + '" onclick="unblockGate(this.dataset.gate)">Unblock for 1 hour</button>') + '</div>');
   });
   document.getElementById('unblockList').innerHTML = rows.length ? rows.join('') : '<div style="color:var(--text-muted);">Nothing is blocking right now.</div>';
+  document.getElementById('approvedList').innerHTML = (status.protectedApprovals || []).map(function (a) {
+    return '<div style="margin:4px 0;">Approved: <code>' + chatEscape((a.pathGlobs || []).join(', ')) + '</code> until ' + chatEscape(new Date(a.expiresAt).toLocaleString()) + '</div>';
+  }).join('');
+}
+
+async function approveProtectedPath() {
+  var out = document.getElementById('unblockResult');
+  var file = (document.getElementById('approvePathFile').value || '').trim();
+  var reason = (document.getElementById('unblockReason').value || '').trim();
+  var confirmWord = (document.getElementById('approvePathConfirm').value || '').trim();
+  if (!file) { out.textContent = 'Name the file first.'; return; }
+  if (reason.length < 12) { out.textContent = 'Write why in one sentence (12+ characters) in the Why box first.'; return; }
+  try {
+    var res = await fetch('/v1/unblock/approve-path', { method: 'POST', headers: getHeaders(), body: JSON.stringify({ path: file, reason: reason, confirm: confirmWord }) });
+    var body = await res.json();
+    if (!res.ok) { out.textContent = body.error || 'Approval failed'; return; }
+    out.textContent = file + ' is approved until ' + new Date(body.expiresAt).toLocaleString() + '. Tell the agent to retry.';
+    document.getElementById('approvePathConfirm').value = '';
+    if (body.status) renderUnblock(body.status);
+  } catch (e) { out.textContent = e && e.message ? e.message : 'Approval failed'; }
 }
 
 async function unblockGate(gate) {

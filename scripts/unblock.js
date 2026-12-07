@@ -36,6 +36,11 @@ function parseTtl(value) {
 // Why a gate can't be unblocked, or null when it can.
 function refusalFor(gateId) {
   const id = String(gateId || '').trim();
+  if (require('./protected-approve').isPathApprovable(id)) {
+    return `${id} protects ThumbGate's own config and hooks, so it is not unblocked as a whole gate. Only the person can approve `
+      + 'the one file, for 1 hour: type  approve <file> — <why>  in chat, run  npx thumbgate approve <file> --reason "<why>"  in a terminal, '
+      + 'or use the dashboard (npx thumbgate dashboard --open).';
+  }
   const engine = gatesEngine();
   if (engine.isNeverUnblockable(id)) {
     return `${id} is a hard block (catastrophic commands, secrets, money, outbound sends, killing the guard). `
@@ -63,7 +68,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
   const stats = (() => { try { return engine.loadStats(); } catch { return { byGate: {} }; } })();
   const blockedGates = Object.entries(stats.byGate || {})
     .filter(([, b]) => (b && b.blocked) > 0)
-    .map(([gate, b]) => ({ gate, blocked: b.blocked, hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)) }))
+    .map(([gate, b]) => ({ gate, blocked: b.blocked, hard: engine.isNeverUnblockable(gate) || Boolean(refusalFor(gate)), pathApprovable: require('./protected-approve').isPathApprovable(gate) }))
     .sort((a, b) => b.blocked - a.blocked)
     .slice(0, 10);
   return {
@@ -72,6 +77,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
     holdsOff: Boolean(holds.holdsOff),
     holds: holds.holds || [],
     overrides: adminOverride.listActiveOverrides(),
+    protectedApprovals: require('./protected-approve').listActive(),
     blockedGates,
   };
 }
@@ -108,9 +114,10 @@ function formatStatus(status) {
   if (status.blockedGates.length) {
     lines.push('Gates that have refused calls:');
     for (const g of status.blockedGates) {
-      lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → npx thumbgate unblock ${g.gate} --reason "<why>"`}`);
+      lines.push(`  - ${g.gate}: ${g.blocked}${g.pathApprovable ? '  → only you can approve one file: npx thumbgate approve <file> --reason "<why>"' : g.hard ? '  (hard block, change the command instead)' : `  → npx thumbgate unblock ${g.gate} --reason "<why>"`}`);
     }
   }
+  for (const a of status.protectedApprovals || []) lines.push(`Approved by you: ${a.pathGlobs.join(', ')} until ${a.expiresAt}`);
   if (status.holds.length) lines.push('Release the holds: npx thumbgate unblock holds');
   return lines.join('\n');
 }

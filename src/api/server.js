@@ -14307,7 +14307,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       }
       // /v1/unblock -- the dashboard's Unblock panel (`thumbgate dashboard --open`). Local only: overrides and holds
       // live on this machine, so the hosted server never serves these routes.
-      if (pathname === '/v1/unblock' || pathname === '/v1/unblock/revoke') {
+      if (pathname === '/v1/unblock' || pathname === '/v1/unblock/revoke' || pathname === '/v1/unblock/approve-path') {
         const remote = String(req.socket && req.socket.remoteAddress || '');
         const local = isLoopbackHost(getRequestHostHeader(req))
           && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)
@@ -14325,6 +14325,28 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         }
         if (req.method === 'POST') {
           const body = await readProjectBody(req);
+          if (pathname === '/v1/unblock/approve-path') {
+            // The person's click: a same-origin browser request plus the typed word. A page on another site cannot send it.
+            const site = String(req.headers['sec-fetch-site'] || '');
+            if (site && site !== 'same-origin') {
+              sendJson(res, 403, { ok: false, error: 'Approvals must come from the dashboard page itself.' });
+              return;
+            }
+            const approve = require('../../scripts/protected-approve');
+            if (String(body?.confirm || '').trim().toLowerCase() !== approve.CONFIRM_WORD) {
+              sendJson(res, 400, { ok: false, error: `Type "${approve.CONFIRM_WORD}" to confirm.` });
+              return;
+            }
+            const result = approve.approvePaths({
+              paths: Array.isArray(body?.paths) ? body.paths : [body?.path],
+              reason: typeof body?.reason === 'string' ? body.reason : '',
+              via: 'dashboard',
+              by: 'dashboard',
+              feedbackDir: requestFeedbackDir,
+            });
+            sendJson(res, result.ok ? 200 : 400, { ...result, status: unblock.unblockStatus(unblockScope) });
+            return;
+          }
           if (pathname === '/v1/unblock/revoke') {
             const result = require('../../scripts/admin-override').revokeOverride(String(body?.gate || ''), 'dashboard');
             sendJson(res, result.ok ? 200 : 400, result);
