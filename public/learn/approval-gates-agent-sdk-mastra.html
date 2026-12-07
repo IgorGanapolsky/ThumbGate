@@ -84,6 +84,7 @@ const agent = new Agent({
   <ul>
     <li><strong>It does not ask a person.</strong> A match is denied; nothing pauses for a yes. The rules are the ones you taught it with a thumbs-down, plus defaults that block only catastrophic commands and secrets by default and warn on the rest.</li>
     <li><strong>It cannot see what a rule does not name.</strong> A call that matches no rule goes through.</li>
+    <li><strong>Test that the hook fires for the tools you care about.</strong> An <a href="https://github.com/anthropics/claude-agent-sdk-typescript/issues/493" target="_blank" rel="noopener">open report on the SDK repo</a> says file writes inside the working directory skipped hooks and <code>canUseTool</code> in some permission modes. We have not reproduced it, and it may be fixed in your SDK version. Run a denied write through your own setup before you rely on it.</li>
     <li><strong>Scrubbing happens after the tool ran.</strong> In the SDK, <code>PostToolUse</code> changes what the model reads. The command already ran, and traces still hold the original output.</li>
     <li><strong>Injection detection is a short phrase list.</strong> It warns by default because it can be wrong both ways.</li>
     <li><strong>If ThumbGate crashes, the call is allowed,</strong> like the CLI hook. Set <code>THUMBGATE_SDK_FAIL_CLOSED=1</code> to deny instead.</li>
