@@ -1495,6 +1495,7 @@ function capture() {
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
     whatWorked: args['what-worked'],
+    reason: args.reason,
     tags: args.tags,
     gateAction: gateAction || undefined,
     reviewOrigin: 'human',
