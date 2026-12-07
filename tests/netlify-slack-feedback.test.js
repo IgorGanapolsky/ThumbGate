@@ -62,11 +62,11 @@ test('handler rejects a bad signature and an unconfigured deploy; records a clic
   const realFetch = global.fetch;
   try {
     delete process.env.SLACK_SIGNING_SECRET;
-    delete process.env.THUMBGATE_API_KEY;
+    delete process.env.THUMBGATE_CAPTURE_KEY;
     assert.equal((await handler(new Request('https://x/hooks/slack-feedback', { method: 'POST', body: 'a=b' }))).status, 500);
 
     process.env.SLACK_SIGNING_SECRET = 's3';
-    process.env.THUMBGATE_API_KEY = 'k';
+    process.env.THUMBGATE_CAPTURE_KEY = 'k';
     const body = form(click(NEGATIVE_VALUE));
     assert.equal((await handler(new Request('https://x/hooks/slack-feedback', { method: 'POST', body, headers: signed(body, 'wrong') }))).status, 401);
 

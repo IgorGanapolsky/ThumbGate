@@ -68,6 +68,6 @@ OpenRouter key), `NEMOTRON_RELAY_TOKEN` (random bearer for agents and MCP),
   same feedback event). It stores nothing itself.
 
 Env vars (Netlify project, never in this repo): `SLACK_SIGNING_SECRET` and
-`THUMBGATE_API_KEY` (operator key for the capture API); optional
+`THUMBGATE_CAPTURE_KEY` (capture-only key that opens just POST /v1/feedback/capture, set the same value on the API server; never the admin key); optional
 `THUMBGATE_API_URL` (default `https://thumbgate.ai`). Without both, it answers
 "not configured" and records nothing.
