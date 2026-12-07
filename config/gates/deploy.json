@@ -19,7 +19,7 @@
       "toolNames": ["Bash"],
       "action": "block",
       "severity": "critical",
-      "message": "Force-push to a protected branch is blocked. Use --force-with-lease if you need to force-push a feature branch."
+      "message": "Force-push to a protected branch is blocked, and so is --force-with-lease (the force-push gate denies every force form). Push a new branch name instead."
     },
     {
       "id": "deploy-skip-ci",

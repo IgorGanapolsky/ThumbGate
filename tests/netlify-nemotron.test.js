@@ -86,7 +86,7 @@ test('a signed slash command acks at once and posts the answer through waitUntil
     assert.equal(res.status, 200);
     assert.match((await res.json()).text, /Asking Nemotron/);
     await Promise.all(jobs);
-    const follow = posted.find((p) => p.url.startsWith('https://hooks.slack.com'));
+    const follow = posted.find((p) => new URL(p.url).hostname === 'hooks.slack.com');
     assert.match(follow.body, /forty-two/);
     assert.match(follow.body, /replace_original/);
   } finally {
@@ -136,7 +136,7 @@ test('prompts with secrets are redacted in Slack messages, and every attempt log
     const res = await mod.default(new Request('https://x', { method: 'POST', body, headers: { 'x-slack-signature': sig, 'x-slack-request-timestamp': ts } }), { waitUntil: (p) => jobs.push(p) });
     await Promise.all(jobs);
     assert.doesNotMatch(await res.text(), /ABCDEFGHIJKLMNOPQRSTUV/);
-    assert.doesNotMatch(posted.find((p) => p.url.startsWith('https://hooks.slack.com')).body, /ABCDEFGHIJKLMNOPQRSTUV/);
+    assert.doesNotMatch(posted.find((p) => new URL(p.url).hostname === 'hooks.slack.com').body, /ABCDEFGHIJKLMNOPQRSTUV/);
     await mod.default(new Request('https://x', { method: 'POST', body: 'text=hi', headers: { 'x-slack-signature': 'v0=bad', 'x-slack-request-timestamp': ts } }), {});
   } finally {
     globalThis.fetch = realFetch;
