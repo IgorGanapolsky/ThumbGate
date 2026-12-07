@@ -905,6 +905,15 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'forget',
+    description: 'Forget a lesson and everything built on it: thumbs, memory records, lesson database rows, wiki entries and the exported skill. Dry run by default; --apply needs an interactive terminal',
+    group: 'discovery',
+    flags: [
+      { name: 'apply', type: 'boolean', description: 'Delete for real (interactive terminal only; type "forget" to confirm)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'wiki',
     description: 'Lesson wiki (WikiSkill): merge thumbs and recovered failures into one entry per lesson, link gates, export proven entries as a Claude Code skill',
     group: 'discovery',
