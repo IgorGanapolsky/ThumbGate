@@ -22,16 +22,16 @@ A cell says **enforced** only when the generator ran that gate's denial through 
 
 | Host | Hard-stops a bad call | Fails open or closed | Evidence |
 |---|---|---|---|
-| Claude Code | yes (8 of 9 gates denied) | Fails open | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
-| Cursor | yes (8 of 9 gates denied) | Fails closed | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
+| Claude Code | yes (8 of 9 gates denied) | Fails closed | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
+| Cursor | yes (8 of 9 gates denied) | Fails open | [tests/cursor-fail-closed.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js) |
 | Codex | untested | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Gemini CLI | untested | untested | [docs/host-compatibility.md](https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md) |
 | Cline | no, warns only | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 | OpenCode | no, warns only | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 | Amp | no, warns only | no hook, so not applicable | [tests/advisory-hosts-honesty.test.js](https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/advisory-hosts-honesty.test.js) |
 
-- **Claude Code**: gate-check given unreadable input -> exit 0, permissionDecision none. If ThumbGate errors, the command runs: the hook exits 0 with no decision.
-- **Cursor**: plugin gate-check.sh when the ThumbGate command fails -> exit 2, permission deny. Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here.
+- **Claude Code**: gate-check given unreadable input -> exit 0, permissionDecision deny. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.
+- **Cursor**: plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.
 - **Codex**: No test sends the gate this host's own payload, so nothing is claimed.
 - **Gemini CLI**: No test sends the gate this host's own payload, so nothing is claimed.
 - **Cline**: No hook: init writes an MCP server entry and a .clinerules file. Advisory, because the model has to call gate_check itself.

@@ -637,7 +637,7 @@ test('homepage names the installers that ship', () => {
   assert.doesNotMatch(landingPage, /thumbgate@1\.39\.0 init/);
   assert.doesNotMatch(landingPage, /Muse/);
   assert.match(installPage, /init --agent claude/);
-  assert.match(installPage, /The public Cursor Marketplace listing is not live/);
+  assert.doesNotMatch(installPage, /submission|Marketplace Plugin Not Found|PENDING|BLOCKED/, 'the install page carries no distribution-workflow notes');
   assert.match(installPage, /hermes-gate/);
   assert.match(installPage, /grok mcp add thumbgate/);
   assert.match(installPage, /id="grok"/);
@@ -734,8 +734,8 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
   assert.match(coverageRow(coverage, '<code>git push --force</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   // Verdict rows are generated from config/product-facts.json (scripts/product-facts.js); pin the ones buyers ask about.
-  // #5530 (npm 1.64.0): one typed thumbs-down makes the next run of that command Denied.
-  assert.match(coverageRow(coverage, 'A command you gave a thumbs-down, right after and each time it runs again'), /<\/th><td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  // Since 4 Dec 2026 a rule learned from one thumbs-down warns by default (the env switch denies); strict mode denies.
+  assert.match(coverageRow(coverage, 'A command you gave a thumbs-down, right after and each time it runs again'), /<\/th><td>Warning\. [^<]*<\/td><td>Denied[^<]*<\/td><\/tr>$/);
   assert.doesNotMatch(coverage, /In 1\.63\.0|From the next release/);
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);

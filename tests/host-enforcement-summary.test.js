@@ -22,12 +22,12 @@ test('every host has a summary row with hard-stops, fail mode and an evidence li
   }
 });
 
-test('the summary says what the probes recorded: Cursor fails closed, Claude Code fails open, Cline/OpenCode/Amp have no hook', () => {
+test('the summary says what the probes recorded: Claude Code denies on an unreadable call, Cursor allows a harmless command when ThumbGate does not answer, Cline/OpenCode/Amp have no hook', () => {
   const by = Object.fromEntries(committed.summary.map((s) => [s.id, s]));
   assert.equal(by.cursor.hardStops, 'yes');
-  assert.equal(by.cursor.failMode, 'closed');
+  assert.equal(by.cursor.failMode, 'open');
   assert.equal(by['claude-code'].hardStops, 'yes');
-  assert.equal(by['claude-code'].failMode, 'open');
+  assert.equal(by['claude-code'].failMode, 'closed');
   for (const id of ['cline', 'opencode', 'amp']) {
     assert.equal(by[id].hardStops, 'no', id);
     assert.equal(by[id].failMode, 'not applicable', id);
