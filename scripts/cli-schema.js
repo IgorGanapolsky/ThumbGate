@@ -879,6 +879,18 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'why-blocked',
+    description: 'Explain the newest recorded block as a checkable trace (rule, matched text and span, checker verdict, next step); --verify re-checks a saved receipt',
+    group: 'discovery',
+    flags: [
+      { name: 'gate', type: 'string', description: 'Explain the newest block from this gate id' },
+      { name: 'id', type: 'string', description: 'Explain the block with this audit id' },
+      { name: 'file', type: 'string', description: 'Read this audit-trail.jsonl instead of the project log' },
+      { name: 'verify', type: 'string', description: 'Re-check a saved receipt file against current rules' },
+      { name: 'json', type: 'boolean', description: 'Output a receipt as JSON' },
+    ],
+  },
+  {
     name: 'prove-blocks',
     description: 'Re-check every recorded block with a small checker separate from the gate engine; flags blocks that cannot be re-derived or that match across two commands; report only',
     group: 'discovery',

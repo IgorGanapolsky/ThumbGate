@@ -691,8 +691,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate enforces them/i);
-  assert.match(hero, /the next match, even reworded, is checked before it runs/i);
+  assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
+  assert.match(hero, /the next match, and most rewordings, get flagged before it runs/i);
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);

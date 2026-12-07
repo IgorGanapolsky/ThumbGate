@@ -195,11 +195,11 @@ test('the current project store is included, and a new link starts a fresh backf
   const root = tmp('tg-cur-');
   const project = tmp('tg-proj-');
   writeJsonl(path.join(project, '.thumbgate', 'feedback-log.jsonl'), [{ id: 'fb_proj', signal: 'positive', timestamp: '2026-12-02T10:00:00.000Z', context: 'in project' }]);
-  assert.ok(sync.collectLocalRows(root, 'feedback', { cwd: project }).some((r) => r.id === 'fb_proj'));
+  assert.ok(sync.collectLocalRows(root, 'feedback', { cwd: project, includeCwd: true }).some((r) => r.id === 'fb_proj'));
   writeJsonl(path.join(root, 'feedback-log.jsonl'), [{ id: 'fb_a', signal: 'positive', timestamp: '2026-12-02T10:00:00.000Z', context: 'a' }]);
   fs.writeFileSync(path.join(root, 'hosted-sync.json'), JSON.stringify({ token: 'tgsync_one', baseUrl: 'https://one.test' }));
   const ok = async () => ({ ok: true, status: 200, json: async () => ({ accepted: 1, duplicates: 0, rejected: 0 }) });
-  await sync.pushLocalToHosted({ syncDir: root, fetchImpl: ok, cwd: root });
+  await sync.pushLocalToHosted({ syncDir: root, fetchImpl: ok, cwd: root, includeCwd: true });
   const server = tmp('tg-new-');
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -221,7 +221,28 @@ test('the current project store is included, and a new link starts a fresh backf
     },
   });
   assert.equal(login.ok, true);
-  const pushed = await sync.pushLocalToHosted({ syncDir: root, fetchImpl, cwd: root });
+  const pushed = await sync.pushLocalToHosted({ syncDir: root, fetchImpl, cwd: root, includeCwd: true });
   assert.equal(pushed.backfill, true);
   assert.equal(pushed.perKind.feedback.accepted, 1, 'the second account receives the full history');
+});
+
+test('a hook-run auto push never reads the store of the folder it starts in', () => {
+  const root = tmp('tg-auto-');
+  const project = tmp('tg-work-');
+  writeJsonl(path.join(project, '.thumbgate', 'feedback-log.jsonl'), [{ id: 'fb_work', signal: 'negative', timestamp: '2026-12-02T10:00:00.000Z', context: 'work repo' }]);
+  assert.equal(sync.collectLocalRows(root, 'feedback', { cwd: project }).some((r) => r.id === 'fb_work'), false);
+  assert.equal(sync.collectLocalRows(root, 'feedback', { cwd: project, includeCwd: true }).some((r) => r.id === 'fb_work'), true);
+});
+
+test('purgeIngested removes only device-pushed rows and the id cache forgets them', () => {
+  const dir = tmp('tg-purge-');
+  const file = path.join(dir, 'feedback-log.jsonl');
+  writeJsonl(file, [{ id: 'own_1', signal: 'positive', timestamp: '2026-12-01T10:00:00.000Z' }]);
+  const row = { id: 'dev_1', signal: 'negative', timestamp: '2026-12-02T10:00:00.000Z', context: 'x' };
+  assert.equal(sync.ingestRows(dir, 'feedback', [row]).accepted, 1);
+  assert.deepEqual(sync.purgeIngested(dir), { feedback: 1, lesson: 0, gate: 0 });
+  const left = fs.readFileSync(file, 'utf8');
+  assert.match(left, /own_1/);
+  assert.doesNotMatch(left, /dev_1/);
+  assert.equal(sync.ingestRows(dir, 'feedback', [row]).accepted, 1);
 });
