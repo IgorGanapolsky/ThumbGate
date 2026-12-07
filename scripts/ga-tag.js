@@ -8,8 +8,8 @@
 //   public HTML page gets it from sendHtml.
 // - Never on private surfaces (admin, dashboard, sign-in, billing portal, JSON API, lessons).
 // - Never for a visitor who sends Global Privacy Control or Do Not Track (checked on the server and in the browser).
-// - Google Consent Mode v2: ads storage is always denied. Analytics storage starts denied in the EEA, UK and
-//   Switzerland (cookieless pings only) and granted elsewhere; the visitor's choice on the site's analytics banner
+// - Google Consent Mode v2: ads storage is always denied. Analytics storage starts denied for every visitor, in
+//   every region (cookieless pings only, no GA cookie) and turns granted only when the visitor presses Accept; the choice on the site's analytics banner
 //   (localStorage thumbgate_analytics_consent) overrides both, and scripts/clarity.js updates it on Accept/Decline.
 // - Event parameters never carry an email. GA's web-stream data redaction (on by default) removes an email that
 //   appears in a page URL, such as /checkout/pro?customer_email=; a gtag page_location override is ignored by the
@@ -63,8 +63,7 @@ function buildGaBootstrap(ids, { events = [] } = {}) {
     '    (function(){',
     `      var ids = ${inlineJson(gaIds)};`,
     "      try { if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1') { ids.forEach(function (id) { window['ga-disable-' + id] = true; }); } } catch (_) {}",
-    `      gtag('consent', 'default', ${inlineJson({ ...denied, analytics_storage: 'denied', region: CONSENT_REQUIRED_REGIONS })});`,
-    `      gtag('consent', 'default', ${inlineJson({ ...denied, analytics_storage: 'granted' })});`,
+    `      gtag('consent', 'default', ${inlineJson({ ...denied, analytics_storage: 'denied' })});`,
     `      try { var c = window.localStorage.getItem(${inlineJson(CONSENT_KEY)}); if (c === 'granted' || c === 'denied') gtag('consent', 'update', { analytics_storage: c }); } catch (_) {}`,
     '    })();',
     "    gtag('js', new Date());",

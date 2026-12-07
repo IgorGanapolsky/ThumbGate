@@ -50,8 +50,8 @@ __GA_BOOTSTRAP__
     --line: #27313d;
     --text: #f1f5f9;
     --muted: #9ba8b6;
-    --cyan: #22d3ee;
-    --green: #4ade80;
+    --cyan: #38d7ff;
+    --green: #56e39f;
     --amber: #fbbf24;
     --red: #fb7185;
     --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
@@ -62,12 +62,12 @@ __GA_BOOTSTRAP__
   nav { border-bottom: 1px solid rgba(39, 49, 61, 0.9); background: rgba(9, 11, 15, 0.92); position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px); }
   nav .container { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
   .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 900; }
-  .brand img { width: 28px; height: 28px; }
-  .brand span { color: var(--cyan); }
+  .brand img { width: 31px; height: 31px; }
+  .brand span { color: var(--text); letter-spacing: -0.02em; }
   .nav-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 13px; }
   .nav-links a:hover { color: var(--text); }
-  .nav-links a.nav-cta, .nav-links a.nav-cta:hover { color: #090b0f; }
+  .nav-links a.nav-cta, .nav-links a.nav-cta:hover { color: #06130d; }
   .nav-cta, .btn-primary, .btn-secondary {
     display: inline-flex;
     align-items: center;
@@ -79,7 +79,7 @@ __GA_BOOTSTRAP__
     text-decoration: none;
     border: 1px solid transparent;
   }
-  .nav-cta, .btn-primary { background: var(--cyan); color: #06121a; }
+  .nav-cta, .btn-primary { background: var(--green); color: #06130d; font-weight: 850; }
   .btn-secondary { background: rgba(17, 21, 28, 0.82); color: var(--text); border-color: var(--line); }
   header { padding: 72px 0 44px; }
   .eyebrow { display: inline-flex; padding: 7px 11px; border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, 0.1); font-size: 12px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -119,14 +119,15 @@ __GA_BOOTSTRAP__
 </style>
 </head>
 <body>
-<nav>
+<nav aria-label="Primary navigation">
   <div class="container">
-    <a class="brand" href="/"><img src="/assets/brand/thumbgate-mark.svg" alt="" aria-hidden="true">Thumb<span>Gate</span></a>
+    <a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="31" height="31"><span>ThumbGate</span></a>
     <div class="nav-links">
-      <a href="/guide">Guide</a>
-      <a href="/learn">Learn</a>
+      <a href="/#install">Install free</a>
+      <a href="/#how-it-works">How it works</a>
       <a href="/pricing">Pricing</a>
-      <a href="/pilot" class="nav-cta">Team pilot</a>
+      <a href="/#coverage">Coverage</a>
+      <a href="/checkout/pro" class="nav-cta" data-cta-id="install_nav_pro_checkout">Get Pro</a>
     </div>
   </div>
 </nav>
