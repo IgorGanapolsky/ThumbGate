@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.86.0
+
+### Minor Changes
+
+- 119f4df: `thumbgate effect --receipts` lists each thumbs-down correction from the last 30 days and says whether it came back (a later thumbs-down named the same mistake), had no repeat yet after its lesson was shown again, or could not be matched. `thumbgate blocks` and `recap` now report quick overrides: blocks overridden within 10 seconds, with the median. The log does not say whether a person or the agent overrode, so both are signals to look at, not proof.
+- 380cf35: `thumbgate recap` now ends its counts with an "immune balance" line: thumbs-down seen, blocks that held, and false blocks, with a plain read of over-blocking, weak response or balanced. It is an analogy over numbers the recap already had, and the thresholds are printed so you can recompute the verdict.
+- ae8dd77: `thumbgate recap` now shows how many of the commits in the window were reverts, counted from commit subjects that start with "Revert". It reports the count only, with no claim about cause.
+
+### Patch Changes
+
+- cc3a126: Add an optional capture-only API key (`THUMBGATE_CAPTURE_KEY`, 24+ characters) that opens only `POST /v1/feedback/capture`, so a hosted relay such as the Slack thumbs function can record feedback without holding the admin key.
+- b467015: Homepage hero now reads "Your agent shouldn't need the same correction twice" and says ThumbGate enforces the corrections Claude's memory remembers. It claims reworded matches are checked, backed by the 14 of 20 benchmark result.
+- 5357813: Fix `npm run revenue:truth` falling back to local data and blaming a stale operator key: the hosted billing summary (about 32s for lifetime) now has a 45s timeout instead of 15s.
+- 9f2aaaa: Hosted dashboard sync: the hook-run `sync auto` no longer reads the `.thumbgate` store of whatever folder it starts in. Only a manual `sync push` or `sync login` includes the current project's store, so employer or client repos are never uploaded by a background run.
+- e4e0b02: Keep the ChatGPT adapter's OpenAPI copy in sync with the new `reason` field on feedback capture, which fixes the adapter proof that blocked the Codex plugin publish.
+- 9f2aaaa: Hosted dashboard sync: `thumbgate sync purge` removes every row this account's devices pushed to the hosted dashboard, so a sync that took in the wrong rows can be undone and re-sent clean. Local logs are never touched.
+- c5bf659: The silent self-update now counts its one-hour safety wait from the moment npm published a release, not from the moment your machine first noticed it. A machine that checks hours after a release installs it on that check, so installs stay on the newest version without waiting a second hour.
+- a760266: Add `thumbgate why-blocked`: explains the newest recorded block as a short, checkable trace (the rule, the exact text it matched and where, whether a separate checker agrees, and the next step), prints a receipt with `--json`, and re-checks a saved receipt with `--verify`. Report only; no gate changes.
+
 ## 1.85.0
 
 ### Minor Changes
