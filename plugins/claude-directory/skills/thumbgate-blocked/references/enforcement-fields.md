@@ -10,7 +10,7 @@ Headline enforcement counters:
 - **top gates** — the gates with the most hits, with per-gate counts.
 - token/cost savings estimates, when available (a block avoids the cost of the mistake + the re-run).
 
-CLI fallback: `npx thumbgate gate-stats` (`--json` for structured output).
+CLI fallback: `thumbgate gate-stats` (`--json` for structured output).
 
 ## `enforcement_matrix` MCP tool
 The full pipeline view:
