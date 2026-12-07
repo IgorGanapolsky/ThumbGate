@@ -12,35 +12,29 @@
  *   node scripts/pr-receipt.js [--base origin/main]
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { matchesAny, selectTests, loadPolicy } = require('./ship-policy');
+const { selectTests, loadPolicy, evidenceFor, fileList } = require('./ship-policy');
 
-// Files other code, other versions or other people read: a change here can break a consumer that unit tests never load.
-const CONTRACT_PATHS = [
-  'openapi/**', 'specs/**', 'conformance/**', 'server.json', 'config/gates/**', 'adapters/**',
-  'scripts/*receipt*.js', 'scripts/*ledger*.js', 'src/api/**', 'public/openapi*',
-];
-const INTEGRATION_NAME = /(e2e|integration|journey|smoke|conformance|proof)/i;
+const START = '<!-- pr-receipt:start -->';
+const END = '<!-- pr-receipt:end -->';
 
-function classify(changed = [], tests = []) {
-  // tests already filtered by the caller to the ones chosen for this diff, not the always-run baseline
-  const contract = changed.filter((f) => matchesAny(f, CONTRACT_PATHS));
-  const deep = tests.filter((t) => INTEGRATION_NAME.test(t));
-  const unit = tests.length - deep.length;
-  let depth = 'none';
-  if (deep.length) depth = 'integration';
-  else if (unit > 0) depth = 'unit';
-  return { depth, contract, deep, unit };
+function classify(changed = [], tests = [], policy = loadPolicy(), options = {}) {
+  return evidenceFor(changed, tests, policy, options);
 }
 
-function buildReceipt({ changed = [], tests = [], baseline = [] } = {}) {
-  const base = new Set(baseline);
-  const { depth, contract, deep, unit } = classify(changed, tests.filter((t) => !base.has(t)));
+function buildReceipt({ changed = [], tests = [], baseline, exists } = {}) {
+  const base = loadPolicy();
+  // Forced to observe: the receipt only reports, so it never shows the gate's fail-closed value.
+  const policy = { ...base, fastTests: baseline || base.fastTests, evidence: { ...(base.evidence || {}), mode: 'observe' } };
+  const ev = evidenceFor(changed, tests, policy, { exists: exists || (() => true) });
+  if (!ev) return '## Verification receipt\n\n- Evidence depth could not be computed here. See the ship gate comment.';
+  const { depth, contract, chosen, unit, integration, baseline: base0 } = ev;
   const lines = ['## Verification receipt', ''];
-  const chosen = unit + deep.length;
-  lines.push(`- **Evidence depth: ${depth}.** ${chosen} test file${chosen === 1 ? '' : 's'} chosen for this diff (${unit} unit, ${deep.length} integration or end-to-end), plus ${tests.length - chosen} always-run baseline, across ${changed.length} changed file${changed.length === 1 ? '' : 's'}.`);
+  lines.push(`- **Evidence depth: ${depth}** (by test file name, on this branch). ${chosen.length} test file${chosen.length === 1 ? '' : 's'} chosen for this diff (${unit.length} unit, ${integration.length} integration or end-to-end), plus ${base0.length} always-run baseline, across ${changed.length} changed file${changed.length === 1 ? '' : 's'}.`);
   if (contract.length) {
-    lines.push(`- **Contract surface touched:** ${contract.slice(0, 5).map((f) => `\`${f}\``).join(', ')}${contract.length > 5 ? `, and ${contract.length - 5} more` : ''}.`);
+    lines.push(`- **Contract surface touched:** ${fileList(contract)}.`);
     lines.push(depth === 'integration'
       ? '  - An integration-level test is selected. Reviewer: confirm it reads an older payload or a real consumer, not only a fresh one.'
       : '  - Only unit-level evidence is selected. Reviewer: unit tests do not show an older reader or a downstream consumer still works. Say what was run against one, or treat this as unverified.');
@@ -51,11 +45,8 @@ function buildReceipt({ changed = [], tests = [], baseline = [] } = {}) {
   if (tests.length) {
     lines.push('', '<details><summary>Tests selected</summary>', '', ...tests.slice(0, 20).map((t) => `- \`${t}\``), tests.length > 20 ? `- and ${tests.length - 20} more` : '', '', '</details>');
   }
-  return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n');
+  return lines.filter((l, i, arr) => !(l === '' && arr[i - 1] === '')).join('\n');
 }
-
-const START = '<!-- pr-receipt:start -->';
-const END = '<!-- pr-receipt:end -->';
 
 /** The receipt wrapped in markers so a later `npm run ship` can refresh just this block. */
 function wrapReceipt(receipt) { return `${START}\n${receipt}\n${END}`; }
@@ -76,7 +67,7 @@ function changedFiles(base = 'origin/main') {
 function receiptForBranch(base = 'origin/main') {
   const changed = changedFiles(base);
   const policy = loadPolicy();
-  return buildReceipt({ changed, tests: selectTests(changed, policy), baseline: policy.fastTests || [] });
+  return buildReceipt({ changed, tests: selectTests(changed, { ...policy, maxSelectedTests: Infinity }), baseline: policy.fastTests || [], exists: (p) => fs.existsSync(path.join(__dirname, '..', p)) });
 }
 
 if (require.main === module) {
@@ -84,4 +75,4 @@ if (require.main === module) {
   process.stdout.write(`${receiptForBranch(i > -1 ? process.argv[i + 1] : 'origin/main')}\n`);
 }
 
-module.exports = { START, END, wrapReceipt, refreshReceipt, CONTRACT_PATHS, classify, buildReceipt, receiptForBranch };
+module.exports = { START, END, wrapReceipt, refreshReceipt, classify, buildReceipt, receiptForBranch };
