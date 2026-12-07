@@ -291,7 +291,8 @@ test('the quiet probe stops a current runtime before any npm child starts, and o
   // Real probe: 304 with nothing pending is "unchanged"; a new ETag, an error, or a pending release is not.
   const reply = (statusCode, etag) => (url, opts, cb) => {
     const req = { on() { return req; }, destroy() {} };
-    setImmediate(() => cb({ statusCode, headers: etag ? { etag } : {}, resume() {} }));
+    const res = { statusCode, headers: etag ? { etag } : {}, resume() {}, setEncoding() {}, on(ev, fn) { if (ev === 'data') setImmediate(() => fn('{"version":"1.51.0"}')); if (ev === 'end') setTimeout(fn, 5); return res; } };
+    setImmediate(() => cb(res));
     return req;
   };
   assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: reply(304) })).unchanged, true);
@@ -301,4 +302,14 @@ test('the quiet probe stops a current runtime before any npm child starts, and o
   assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: boom })).unchanged, false);
   fs.writeFileSync(file, JSON.stringify({ latestVersion: '1.50.0', latestEtag: 'W/"a"', seen: { '1.51.0': 1 } }));
   assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: reply(304) })).unchanged, false);
+});
+
+test('an ETag is cached only when the public version matches what the (possibly mirrored) lookup returned', async () => {
+  const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.50.0');
+  const file = path.join(path.dirname(dir), au.RUNTIME_AUTO_UPDATE_STATE_FILE);
+  const refresh = async () => {};
+  // Public npm is on 1.51.0 but the mirror still says 1.50.0: the ETag must not be bound to the mirror's version.
+  await au.checkLatest(dir, { probe: async () => ({ unchanged: false, etag: 'W/"p"', version: '1.51.0' }), lookup: () => ({ version: '1.50.0' }), refresh, minAgeMs: 0 });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).latestEtag || null, null);
 });

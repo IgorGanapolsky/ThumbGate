@@ -244,12 +244,21 @@ function quietLatestProbe(file, current, { get = https.get, timeoutMs = 4000 } =
     try {
       const req = get('https://registry.npmjs.org/thumbgate/latest', { headers, timeout: timeoutMs }, (res) => {
         const etag = res.headers && res.headers.etag ? String(res.headers.etag) : null;
-        if (res.resume) res.resume();
-        const same = res.statusCode === 304 || (etag && etag === state.latestEtag);
-        finish({
-          unchanged: Boolean(same && !pending && state.latestEtag && current && current === state.latestVersion),
-          etag: res.statusCode === 304 ? state.latestEtag : etag,
-        });
+        if (res.statusCode === 304) {
+          finish({ unchanged: Boolean(!pending && state.latestEtag && current && current === state.latestVersion), etag: state.latestEtag });
+          if (res.resume) res.resume();
+          return;
+        }
+        // 200: read the public version so the caller can bind this ETag to it (a lagging npm mirror must not match).
+        let body = '';
+        if (res.setEncoding) res.setEncoding('utf8');
+        if (res.on) res.on('data', (c) => { if (body.length < 65536) body += c; });
+        const end = () => {
+          let version = null;
+          try { version = JSON.parse(body).version || null; } catch { /* unparsable: no binding */ }
+          finish({ unchanged: false, etag, version });
+        };
+        if (res.on) { res.on('end', end); res.on('error', () => finish({ unchanged: false })); } else end();
       });
       req.on('timeout', () => { try { req.destroy(); } catch { /* gone */ } finish({ unchanged: false }); });
       req.on('error', () => finish({ unchanged: false }));
@@ -300,20 +309,22 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
   // Quiet path: when the runtime is already on the version we last saw as latest and the registry says that document
   // has not changed, stop here. No npm child process starts for a public version read (field report, 7 Dec 2026).
   let etag = null;
-  if (!lookup && !latestVersion) {
+  let publicVersion = null;
+  if (probe || (!lookup && !latestVersion)) {
     const quiet = await (probe || quietLatestProbe)(file, readRuntimeVersion(dir));
     if (quiet && quiet.unchanged) {
       writeState(file, { ...readState(file), latestSeenAt: now });
       return { updated: false, reason: 'unchanged' };
     }
     etag = quiet && quiet.etag ? quiet.etag : null;
+    publicVersion = quiet && quiet.version ? quiet.version : null;
   }
   let info;
   try { info = look('latest'); } catch { return { updated: false, reason: 'lookup-failed' }; }
   const latest = info && info.version;
   if (!VERSION_RE.test(String(latest || ''))) return { updated: false, reason: 'bad-version' };
   // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
-  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, ...(etag ? { latestEtag: etag } : {}) });
+  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, ...(etag && publicVersion === latest ? { latestEtag: etag } : { latestEtag: null }) });
   const current = readRuntimeVersion(dir);
   if (!current) return { updated: false, reason: 'current' };
 
