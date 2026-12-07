@@ -1,0 +1,30 @@
+name: Proofs
+
+# Machine-checks the small Isabelle model in proofs/gate-core (a wrapper-invariance property of a catastrophic
+# deny rule). Isabelle runs from the official makarius/isabelle Docker image on a standard GitHub-hosted runner,
+# which is free for this public repository. Not a required check: a red run is a signal to read the proof.
+
+on:
+  pull_request:
+    paths:
+      - 'proofs/**'
+      - '.github/workflows/proofs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isabelle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Gate_Core session
+        run: |
+          docker run --rm -v "$PWD/proofs/gate-core:/home/isabelle/gate-core" makarius/isabelle:Isabelle2025 \
+            build -v -D /home/isabelle/gate-core

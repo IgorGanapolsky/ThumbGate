@@ -1,0 +1,4 @@
+session Gate_Core = HOL +
+  options [document = false]
+  theories
+    Gate_Core
