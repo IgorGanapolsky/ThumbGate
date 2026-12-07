@@ -49,14 +49,17 @@ function writeAtomic(file, content) {
   fs.renameSync(tmp, file);
 }
 
-/** Seed ids: records whose id fields equal the target, or whose text contains it. Then close over linked ids. */
+/** Seed ids: an exact id match wins (fb_1 never drags in fb_10); only with none, records whose text contains the target. */
 function collectIds(entries, target) {
   const needle = str(target).trim().toLowerCase();
   const seeds = new Set();
   for (const { record } of entries.flat()) {
     if (!record) continue;
     const ids = idsOf(record);
-    if (ids.some((id) => id.toLowerCase() === needle) || (needle.length >= MIN_QUERY && matchesQuery(record, needle))) ids.forEach((id) => seeds.add(id));
+    if (ids.some((id) => id.toLowerCase() === needle)) seeds.add(ids.find((id) => id.toLowerCase() === needle));
+  }
+  if (!seeds.size && needle.length >= MIN_QUERY) {
+    for (const { record } of entries.flat()) if (record && matchesQuery(record, needle)) idsOf(record).forEach((id) => seeds.add(id));
   }
   // A memory record names the feedback it came from (sourceFeedbackId) and a thumb names nothing back: close the set
   // both ways so the thumb, the memory and any row built on either go together.
@@ -89,13 +92,11 @@ function planWiki(feedbackDir, ids) {
     const dropped = [];
     for (const e of entries) {
       const own = Array.isArray(e.sources) ? e.sources : [];
-      const left = own.filter((s) => !ids.has(str(s.id)));
-      sources += own.length - left.length;
-      if (own.length && !left.length) dropped.push(e);
-      else if (left.length !== own.length) kept.push({ ...e, sources: left });
-      else kept.push(e);
+      const hit = own.filter((x) => ids.has(str(x.id))).length;
+      sources += hit;
+      (hit ? dropped : kept).push(e);
     }
-    if (sources || dropped.length) plans.push({ ...p, data, kept, dropped, sources });
+    if (sources) plans.push({ ...p, data, kept, dropped, sources });
   }
   return plans;
 }
@@ -124,7 +125,12 @@ function plan({ feedbackDir, target }) {
   const ids = collectIds(logs.map((l) => l.lines), target);
   const perLog = logs.map((l) => ({ name: l.name, file: l.file, lines: l.lines, remove: l.lines.filter(({ record }) => record && idsOf(record).some((id) => ids.has(id))) }));
   const samples = perLog.flatMap((l) => l.remove).map(({ record }) => str(record.title || record.whatToChange || record.context || record.content || record.id).replace(/\s+/g, ' ').slice(0, 100));
-  const wiki = planWiki(feedbackDir, ids);
+  const wikiIds = new Set(ids);
+  const lessonWikiMod = require('./lesson-wiki');
+  for (const { record } of perLog.filter((l) => l.name === 'recovery-pairs.jsonl').flatMap((l) => l.remove)) {
+    if (record.rejectedKey && record.chosenKey) wikiIds.add(lessonWikiMod.recoverySourceId(record.rejectedKey, record.chosenKey));
+  }
+  const wiki = planWiki(feedbackDir, wikiIds);
   const db = planDb(feedbackDir, ids);
   const total = perLog.reduce((n, l) => n + l.remove.length, 0) + wiki.reduce((n, w) => n + w.sources, 0) + (db ? db.rows : 0);
   return { feedbackDir, target: str(target), ids, perLog, wiki, db, samples: [...new Set(samples)].slice(0, 5), total };
@@ -138,24 +144,37 @@ function dirOf(cwd, env) {
 /** Delete everything the plan lists. Returns counts. */
 function apply(p, { cwd = process.cwd(), now = new Date() } = {}) {
   const counts = { logLines: 0, wikiSources: 0, wikiEntries: 0, dbRows: 0, skillRefreshed: false };
+  // Re-read each log now and filter by id, so a record a hook appended while the person was confirming survives.
   for (const l of p.perLog) {
     if (!l.remove.length) continue;
-    const drop = new Set(l.remove);
-    writeAtomic(l.file, `${l.lines.filter((x) => !drop.has(x)).map((x) => x.raw).join('\n')}\n`);
-    counts.logLines += l.remove.length;
+    const fresh = readJsonl(l.file) || [];
+    const keep = fresh.filter(({ record }) => !(record && idsOf(record).some((id) => p.ids.has(id))));
+    writeAtomic(l.file, keep.length ? `${keep.map((x) => x.raw).join('\n')}\n` : '');
+    counts.logLines += fresh.length - keep.length;
   }
   const lessonWiki = require('./lesson-wiki');
+  const here = lessonWiki.wikiPaths(p.feedbackDir, cwd).dir;
   for (const w of p.wiki) {
-    const next = { ...w.data, entries: w.kept };
-    writeAtomic(w.file, `${JSON.stringify(next, null, 2)}\n`);
+    writeAtomic(w.file, `${JSON.stringify({ ...w.data, entries: w.kept }, null, 2)}\n`);
     for (const e of w.dropped) { try { fs.rmSync(path.join(w.pages, `${e.slug}.md`), { force: true }); } catch { /* page already gone */ } }
-    for (const e of w.kept) { try { writeAtomic(path.join(w.pages, `${e.slug}.md`), lessonWiki.renderPage(e)); } catch { /* page dir missing */ } }
-    try { writeAtomic(w.index, lessonWiki.renderIndex(next)); } catch { /* index optional */ }
     counts.wikiSources += w.sources;
     counts.wikiEntries += w.dropped.length;
-    for (const target of Object.values(lessonWiki.SKILL_TARGETS)) {
-      const skill = path.join(cwd, target);
-      try { if (fs.readFileSync(skill, 'utf8').includes(lessonWiki.MARKER)) { writeAtomic(skill, lessonWiki.renderSkill(next)); counts.skillRefreshed = true; } } catch { /* not exported */ }
+    let final = { ...w.data, entries: w.kept };
+    if (w.dir === here) {
+      // Entries that lost a source are rebuilt from the thumbs that remain, so their wording, history and counts
+      // no longer carry the forgotten one; a person's notes on an entry are kept.
+      const notes = new Map(w.dropped.filter((e) => e.notes).map((e) => [e.slug, e.notes]));
+      final = lessonWiki.buildWiki({ cwd, feedbackDir: p.feedbackDir }).wiki;
+      for (const e of final.entries) if (!e.notes && notes.has(e.slug)) e.notes = notes.get(e.slug);
+      writeAtomic(w.file, `${JSON.stringify(final, null, 2)}\n`);
+    }
+    for (const e of final.entries) { try { writeAtomic(path.join(w.pages, `${e.slug}.md`), lessonWiki.renderPage(e)); } catch { /* page dir missing */ } }
+    try { writeAtomic(w.index, lessonWiki.renderIndex(final)); } catch { /* index optional */ }
+    if (w.dir === here) {
+      for (const target of Object.values(lessonWiki.SKILL_TARGETS)) {
+        const skill = path.join(cwd, target);
+        try { if (fs.readFileSync(skill, 'utf8').includes(lessonWiki.MARKER)) { writeAtomic(skill, lessonWiki.renderSkill(final)); counts.skillRefreshed = true; } } catch { /* not exported */ }
+      }
     }
   }
   if (p.db && p.db.rows) {
@@ -176,7 +195,7 @@ function apply(p, { cwd = process.cwd(), now = new Date() } = {}) {
 function render(p) {
   const lines = [`thumbgate forget "${p.target}": ${p.total} item(s) in ${p.feedbackDir}`];
   for (const l of p.perLog) if (l.remove.length) lines.push(`  ${l.name}: ${l.remove.length} line(s)`);
-  for (const w of p.wiki) lines.push(`  lesson wiki: ${w.sources} source(s), ${w.dropped.length} entr${w.dropped.length === 1 ? 'y' : 'ies'} left empty and removed`);
+  for (const w of p.wiki) lines.push(`  lesson wiki: ${w.sources} source(s) in ${w.dropped.length} entr${w.dropped.length === 1 ? 'y' : 'ies'}, rebuilt from the thumbs that remain`);
   if (p.db) lines.push(`  lessons.sqlite: ${p.db.rows} row(s)`);
   for (const s of p.samples) lines.push(`  e.g. ${s}`);
   lines.push('  Not rewritten: prevention-rules.md and auto-promoted gates are built from many thumbs; rebuild them with `npx thumbgate rules`.');

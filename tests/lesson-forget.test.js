@@ -106,3 +106,47 @@ test('the CLI dry run works and --apply from a non-interactive shell exits 3', (
   assert.equal(applied.status, 3);
   assert.match(read(dir, 'feedback-log.jsonl'), /fb_2/);
 });
+
+test('an exact id never drags in a longer id that contains it', () => {
+  const { dir } = store();
+  fs.appendFileSync(path.join(dir, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'fb_10', signal: 'down', context: 'unrelated lesson about lint' })}\n`);
+  const p = forget.plan({ feedbackDir: dir, target: 'fb_1' });
+  assert.equal(p.perLog.find((l) => l.name === 'feedback-log.jsonl').remove.length, 1);
+  assert.ok(!p.ids.has('fb_10'));
+});
+
+test('a record appended while the person was confirming survives the delete', () => {
+  const { dir } = store();
+  const p = forget.plan({ feedbackDir: dir, target: 'fb_1' });
+  fs.appendFileSync(path.join(dir, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'fb_late', signal: 'down', context: 'arrived after the plan' })}\n`);
+  forget.apply(p, { cwd: dir });
+  assert.match(read(dir, 'feedback-log.jsonl'), /fb_late/);
+  assert.doesNotMatch(read(dir, 'feedback-log.jsonl'), /fb_1"/);
+});
+
+test('a wiki entry merged from two thumbs is rebuilt without the forgotten one, keeping notes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-forget-'));
+  const again = 'you reset the database again with npm run db:reset. Always ask before any reset and back up the seed first.';
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(dir).projectKey;
+  const rows = [{ ...lesson('mem_1', RESET, 'npm run db:reset'), projectKey, sourceFeedbackId: 'fb_1' }, { ...lesson('mem_2', again, 'npm run db:reset'), projectKey, timestamp: '2026-12-02T10:00:00Z', sourceFeedbackId: 'fb_2' }];
+  fs.writeFileSync(path.join(dir, 'memory-log.jsonl'), `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), `${JSON.stringify({ id: 'fb_1' })}\n${JSON.stringify({ id: 'fb_2' })}\n`);
+  const built = wiki.buildWiki({ cwd: dir, feedbackDir: dir, lessons: rows });
+  assert.equal(built.wiki.entries.length, 1);
+  const file = wiki.wikiPaths(dir, dir).file;
+  const w = JSON.parse(fs.readFileSync(file, 'utf8'));
+  w.entries[0].notes = 'seed lives in prisma/seed.ts';
+  fs.writeFileSync(file, JSON.stringify(w));
+  forget.apply(forget.plan({ feedbackDir: dir, target: 'mem_2' }), { cwd: dir });
+  const left = wiki.loadWiki(dir, dir).entries;
+  assert.equal(left.length, 1);
+  assert.equal(left[0].counts.down, 1);
+  assert.doesNotMatch(JSON.stringify(left[0]), /Always ask before any reset/);
+  assert.equal(left[0].notes, 'seed lives in prisma/seed.ts');
+});
+
+test('forgetting a recovery pair finds its wiki source through the derived id', () => {
+  const id = wiki.recoverySourceId('npm test', 'npm run test:unit');
+  assert.match(id, /^recovery:[0-9a-f]+$/);
+  assert.equal(id, wiki.recoverySourceId('npm test', 'npm run test:unit'));
+});
