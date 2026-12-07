@@ -437,7 +437,7 @@ function versionAtLeast(version, min) {
  * How many CLI installs run the current release, by the version on each install's newest ping.
  * `runtime_version_skew` is skipped: the MCP server sends it with its own version, not the hooks'.
  */
-function summarizeInstallVersions(entries = [], currentVersion = '') {
+function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.now()) {
   const newest = new Map();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e) || !e.installId) continue;
@@ -459,8 +459,7 @@ function summarizeInstallVersions(entries = [], currentVersion = '') {
   // release and checks every four), and a dormant install cannot update at all. So also report who has the silent
   // updater (1.73.0+) and, of the installs that pinged in the last 7 days, who is on the current release.
   const onAutoUpdate = [...counts].reduce((n, [v, c]) => n + (versionAtLeast(v, AUTO_UPDATE_MIN_VERSION) ? c : 0), 0);
-  const newestAt = Math.max(0, ...[...newest.values()].map((n) => n.at));
-  const activeCutoff = newestAt - 7 * 24 * 3600 * 1000;
+  const activeCutoff = now - 7 * 24 * 3600 * 1000;
   const active = [...newest.values()].filter((n) => n.at >= activeCutoff);
   const activeOnCurrent = active.filter((n) => n.version === currentVersion).length;
   return {
