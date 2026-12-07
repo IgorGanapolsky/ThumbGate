@@ -240,3 +240,17 @@ Edited or added by this change, by exact path:
 
 Rollback: delete the one `pre_bash` entry from `config.json` in an editor. The adapter keeps no state beyond the shared
 timing log, which is harmless.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 5cd3528e3b3117bd67c5d2dd7b8f3a12d461cf96f1310066868d43cfef91f298
+author_run: session_01XTbxEXTkB7YMGHQgUYehfX
+stamped_at: 2026-12-07T20:32:36Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-07-freehand-pre-bash-gate/comprehension.md
+report_sha256 comprehension: 1505f35a5bf6dcb0a75bfa2024834e9c10eda14b373c93fd4ff6c24682ef9a89
+review adversarial: docs/designs/reviews/2026-12-07-freehand-pre-bash-gate/adversarial.md
+report_sha256 adversarial: 3ec7c4376955cb8b5398530fab67438065d79af6bd8e67f9950dd562397c1348
+review readiness: docs/designs/reviews/2026-12-07-freehand-pre-bash-gate/readiness.md
+report_sha256 readiness: 60fd41dee29d3566d489cfad6d4cb5f154356bfa6aeb26e8f5b9a7ddd2574fe7
+-->
