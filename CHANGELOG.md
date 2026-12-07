@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.83.7
+
+### Patch Changes
+
+- 4a85831: Pricing page keeps CLI attribution: a visitor sent from the CLI (utm_source=cli) now has that source on every pricing ping and on the Get Pro links, so pricing-page checkout clicks count in the CLI funnel's cliCheckoutClicks instead of showing as organic.
+- e10161b: README: new "A feedback loop, not a black box" section that says what stats, effect, recap, improve and the Pro DPO export do today, and states plainly that ThumbGate does not retrain your model or analyze text sentiment. Adds docs/positioning/2026-12-agent-feedback-loop.md.
+
 ## 1.83.6
 
 ### Patch Changes
