@@ -278,18 +278,8 @@ function recordAuditEvent(params = {}) {
     record.override = params.override;
   }
 
-  // Safe stringify: never let circular/toxic tool inputs crash the gate path
-  // (Antithesis-style invariant: evaluation + audit must not throw).
-  let line;
-  try {
-    line = JSON.stringify(record);
-  } catch (err) {
-    line = JSON.stringify({
-      ...record,
-      toolInput: { _unserializable: true, reason: String(err.message || err).slice(0, 120) },
-    });
-  }
-  fs.appendFileSync(logPath, `${line}\n`);
+  // Safe stringify, the hash chain and the append live in appendChained: evaluation + audit must not throw.
+  const stored = appendChained(logPath, record);
   if (interventionPolicyStale(path.dirname(logPath))) {
     try {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
@@ -298,7 +288,7 @@ function recordAuditEvent(params = {}) {
       // Keep audit recording resilient even if the learned policy refresh fails.
     }
   }
-  return record;
+  return stored;
 }
 
 // Retraining reads up to 64 MiB of history. It ran on every audited tool call, inside the
@@ -315,6 +305,117 @@ function interventionPolicyStale(feedbackDir, now = Date.now()) {
   } catch {
     return true;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tamper-evident hash chain (prevHash / entryHash)
+//
+// Each new line carries prevHash (the previous line's entryHash, or null for the first chained line) and
+// entryHash = sha256(prevHash + "\n" + the line's JSON without entryHash). `thumbgate audit-verify` re-walks the file.
+// Detects: an edited line, a deleted or inserted line in the middle, reordered lines.
+// Does NOT detect: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Anchor the
+// last entryHash somewhere the agent cannot write if you need that. Lines written before this feature carry no
+// hashes and are skipped as legacy; once chained lines start, an unchained line is a failure.
+// ---------------------------------------------------------------------------
+
+function chainHash(prevHash, record) {
+  const { entryHash, ...rest } = record; // eslint-disable-line no-unused-vars
+  return crypto.createHash('sha256').update(`${prevHash || ''}\n${JSON.stringify(rest)}`).digest('hex');
+}
+
+function lastEntryHash(logPath) {
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'r');
+    const size = fs.fstatSync(fd).size;
+    if (!size) return null;
+    const len = Math.min(size, 256 * 1024);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString('utf8').split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      try { const r = JSON.parse(lines[i]); return r && r.entryHash ? r.entryHash : null; } catch { /* partial first line of the window */ }
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) try { fs.closeSync(fd); } catch { /* ignore */ }
+  }
+}
+
+/** Appends one record to the audit log with prevHash/entryHash, under a short lock so parallel hooks keep one chain. */
+function appendChained(logPath, record) {
+  const lock = `${logPath}.lock`;
+  let held = false;
+  for (let i = 0; i < 40 && !held; i += 1) {
+    try { fs.closeSync(fs.openSync(lock, 'wx')); held = true; } catch {
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 2000) fs.unlinkSync(lock); } catch { /* raced */ }
+      const until = Date.now() + 5; while (Date.now() < until) { /* brief spin */ }
+    }
+  }
+  try {
+    const prevHash = lastEntryHash(logPath);
+    const chained = { ...record, prevHash };
+    chained.entryHash = chainHash(prevHash, chained);
+    let line;
+    try { line = JSON.stringify(chained); } catch (err) {
+      chained.toolInput = { _unserializable: true, reason: String(err.message || err).slice(0, 120) };
+      chained.entryHash = chainHash(prevHash, chained);
+      line = JSON.stringify(chained);
+    }
+    fs.appendFileSync(logPath, `${line}\n`);
+    return chained;
+  } finally {
+    if (held) try { fs.unlinkSync(lock); } catch { /* ignore */ }
+  }
+}
+
+/** Walks the file. Returns { ok, lines, chained, legacy, errors:[{line, reason}] }. Never throws. */
+function verifyAuditChain(logPath) {
+  const result = { ok: true, file: logPath, lines: 0, chained: 0, legacy: 0, errors: [] };
+  let raw;
+  try { raw = fs.readFileSync(logPath, 'utf8'); } catch (err) {
+    result.ok = false; result.errors.push({ line: 0, reason: `cannot read file: ${err.message}` }); return result;
+  }
+  let prev = null;
+  let started = false;
+  raw.split('\n').forEach((text, idx) => {
+    if (!text.trim()) return;
+    result.lines += 1;
+    const n = idx + 1;
+    let rec;
+    try { rec = JSON.parse(text); } catch { result.errors.push({ line: n, reason: 'line is not valid JSON' }); return; }
+    if (!rec || typeof rec.entryHash !== 'string') {
+      if (started) result.errors.push({ line: n, reason: 'line has no entryHash after the chain started' });
+      else result.legacy += 1;
+      return;
+    }
+    if (!started) { started = true; if (rec.prevHash !== null) result.errors.push({ line: n, reason: 'first chained line must have prevHash null' }); }
+    else if (rec.prevHash !== prev) result.errors.push({ line: n, reason: 'prevHash does not match the previous line (line deleted, inserted or reordered)' });
+    if (chainHash(rec.prevHash, rec) !== rec.entryHash) result.errors.push({ line: n, reason: 'entryHash does not match the line content (line edited)' });
+    result.chained += 1;
+    prev = rec.entryHash;
+  });
+  result.ok = result.errors.length === 0;
+  return result;
+}
+
+/** CLI: thumbgate audit-verify [--file <path>] [--json]. Exit 1 when the chain is broken. */
+function auditVerifyMain(argv = []) {
+  const json = argv.includes('--json');
+  const fi = argv.indexOf('--file');
+  const file = fi >= 0 && argv[fi + 1] ? argv[fi + 1] : getAuditLogPath();
+  const r = verifyAuditChain(file);
+  if (json) console.log(JSON.stringify(r, null, 2));
+  else {
+    console.log(`${r.ok ? 'OK' : 'BROKEN'}: ${r.file}`);
+    console.log(`  ${r.lines} lines, ${r.chained} chained, ${r.legacy} legacy (written before the chain, not checked)`);
+    for (const e of r.errors.slice(0, 20)) console.log(`  line ${e.line}: ${e.reason}`);
+    if (r.errors.length > 20) console.log(`  ... ${r.errors.length - 20} more`);
+    console.log('  Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain.');
+  }
+  return r.ok ? 0 : 1;
 }
 
 const KNOWN_HOSTS = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli']);
@@ -626,6 +727,8 @@ function tuneCacheThreshold(logPath) {
 module.exports = {
   interventionPolicyStale,
   recordAuditEvent,
+  verifyAuditChain,
+  auditVerifyMain,
   auditToFeedback,
   readAuditLog,
   registerAgent,
