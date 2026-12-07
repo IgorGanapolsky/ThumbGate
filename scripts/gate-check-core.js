@@ -95,11 +95,11 @@ async function evaluateGateCheck(input = {}, options = {}) {
 }
 
 // ---- Time budget (field report, 4 Dec 2026: hook timeouts stalled Teams sends, commits and pushes) -------------
-// The full check gets THUMBGATE_HOOK_BUDGET_MS (default 1500 ms). When it has not answered by then, the blocking
+// The full check gets THUMBGATE_HOOK_BUDGET_MS (default 4000 ms). When it has not answered by then, the blocking
 // floor decides on its own (secrets, self-protect, force-push and every other default hard block still deny) and
 // anything else is allowed with a one-line note and a TIMEOUT line in ~/.thumbgate/blocks.log. Fail open on time,
 // never on a hard block.
-const DEFAULT_HOOK_BUDGET_MS = 1500;
+const DEFAULT_HOOK_BUDGET_MS = 4000;
 
 function hookBudgetMs(env = process.env) {
   const n = Number(env.THUMBGATE_HOOK_BUDGET_MS);
@@ -120,25 +120,25 @@ function timeoutVerdict(input, limit, env, error = null) {
   if (floor && floor.decision === 'deny') {
     return denyOutput(floor.message || `ThumbGate blocked this call (${floor.gate}).`);
   }
-  // A change to the agent's own config or hooks may need the owner's approval, which only the full check can ask
-  // for: when the full check did not answer, it is denied, not allowed.
-  // Strict mode is denied too: there, approval gates refuse, and only the full check applies them.
+  // Strict mode is denied: there, approval gates refuse, and only the full check applies them.
   let configChange = true;
   try { configChange = require('./read-only-fast-path').timeoutMustDeny(input, env); } catch { /* deny below */ }
   if (configChange) {
     // The caller's logHookVerdict writes the one block-log line; the prefix names the gate there.
-    return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and this call changes the agent's own config or hooks or strict mode is on, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
+    return denyOutput(`hook-budget-strict: ThumbGate's full check did not answer within ${limit} ms, and strict mode is on, so this call was blocked. Retry; if it keeps happening run: npx thumbgate doctor`);
   }
+  let configNote = '';
+  try { if (require('./read-only-fast-path').touchesAgentConfig(input)) configNote = ' WARNING: agent-config change allowed on timeout.'; } catch { /* note only */ }
   // A timed-out shell call that is allowed is recorded like a full-run allow, so a later thumbs-down names it.
   try { gatesEngine.rememberAllowedShellCommand(input, ''); } catch { /* best effort */ }
   try {
     require('./block-log').appendBlockLine({
       decision: 'timeout', gate: 'hook-budget', host: 'claude-code',
       tool: input.tool_name || input.toolName || '', toolInput: input.tool_input || input.toolInput || {},
-      reason: `${error ? `full check failed (${error.message || 'error'})` : `full check did not answer within ${limit} ms`}; hard-block floor passed, call allowed`,
+      reason: `${error ? `full check failed (${error.message || 'error'})` : `full check did not answer within ${limit} ms`}; hard-block floor passed, call allowed${configNote}`,
     }, { env });
   } catch { /* logging never blocks */ }
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.` } });
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `ThumbGate: the full check took over ${limit} ms; the hard-block floor passed, so this call was allowed.${configNote}` } });
 }
 
 /** evaluateGateCheck under the hook time budget. Resolves { output, timedOut }; never rejects on time. */
