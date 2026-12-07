@@ -34,6 +34,13 @@ tg_cmd() {
   fi
 }
 
+# Kill a process and every descendant (pkill -P only reaches direct children, so npx -> node would survive).
+tg_kill_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do tg_kill_tree "$child"; done
+  kill "$1" 2>/dev/null
+}
+
 tg_run() {
   local out pid ticks=0 max status
   TG_RESULT=""
@@ -44,8 +51,7 @@ tg_run() {
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     if [ "$ticks" -ge "$max" ]; then
-      pkill -P "$pid" 2>/dev/null
-      kill "$pid" 2>/dev/null
+      tg_kill_tree "$pid"
       rm -f "$out"
       return 1
     fi

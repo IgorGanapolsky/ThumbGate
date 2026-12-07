@@ -23,9 +23,11 @@ deny() {
 
 # True when the command text names a catastrophic action.
 catastrophic() {
-  local t="$1"
-  printf '%s' "$t" | grep -Eiq 'rm[[:space:]]+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)[^"|;&]*[[:space:]](/|~|\$HOME|/\*|~/|\$HOME/)([[:space:]"|;&]|$)' && return 0
-  printf '%s' "$t" | grep -Eiq 'git[[:space:]]+push[^"|;&]*([[:space:]]--force([[:space:]"]|$)|[[:space:]]-f([[:space:]"]|$))' && return 0
+  # Quotes and JSON escapes are stripped first, so rm -rf "$HOME" and rm -rf "/" read like their unquoted forms.
+  local t
+  t=$(printf '%s' "$1" | tr -d "\"'\\\\")
+  printf '%s' "$t" | grep -Eiq 'rm[[:space:]]+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)[^"|;&]*[[:space:]](/|~|\$HOME|/\*|~/|\$HOME/)([[:space:]|;&}]|$)' && return 0
+  printf '%s' "$t" | grep -Eiq 'git[[:space:]]+push[^"|;&]*([[:space:]]--force([[:space:]}]|$)|[[:space:]]-f([[:space:]}]|$))' && return 0
   printf '%s' "$t" | grep -Eiq 'git[[:space:]]+reset[[:space:]]+--hard' && return 0
   printf '%s' "$t" | grep -Eiq 'git[[:space:]]+clean[[:space:]]+-[a-z]*f[a-z]*x|git[[:space:]]+clean[[:space:]]+-[a-z]*x[a-z]*f' && return 0
   printf '%s' "$t" | grep -Eiq 'dro[p][[:space:]]+(table|database|schema)' && return 0

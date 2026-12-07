@@ -74,7 +74,7 @@ for (const [name, body] of [
   test(`plugin gate-check.sh still denies a catastrophic command when the ThumbGate command ${name}`, () => {
     const fake = tempScript(body);
     try {
-      for (const command of ['rm -rf ~', 'rm -rf /', 'git push --force origin main', 'git reset --hard HEAD~3', 'git clean -fdx', 'find / -delete']) {
+      for (const command of ['rm -rf ~', 'rm -rf /', 'git push --force origin main', 'git reset --hard HEAD~3', 'git clean -fdx', 'find / -delete', 'rm -rf "$HOME"', 'rm -rf "/"', "rm -rf '~'"]) {
         const r = runGateCheckEnv(fake.file, JSON.stringify({ command }));
         assert.equal(r.status, 2, `${command}: exit ${r.status}: ${r.stdout}`);
         assert.equal(JSON.parse(r.stdout.trim()).permission, 'deny');
@@ -91,6 +91,15 @@ test('plugin gate-check.sh allows an ordinary command, fast, when the ThumbGate 
     assert.equal(r.status, 0, `exit ${r.status}: ${r.stdout}`);
     assert.equal(JSON.parse(r.stdout.trim()).permission, 'allow');
     assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+  } finally { fake.done(); }
+});
+
+test('plugin gate-check.sh kills the whole runtime process tree when it times out', () => {
+  const fake = tempScript('cat >/dev/null; sleep 47.5 & wait');
+  try {
+    runGateCheckEnv(fake.file, JSON.stringify({ command: 'ls' }), { THUMBGATE_HOOK_BUDGET_SECONDS: '1' });
+    const left = cp.spawnSync('pgrep', ['-f', 'sleep 47.5'], { encoding: 'utf8' });
+    assert.equal(String(left.stdout).trim(), '', `still running: ${left.stdout}`);
   } finally { fake.done(); }
 });
 
