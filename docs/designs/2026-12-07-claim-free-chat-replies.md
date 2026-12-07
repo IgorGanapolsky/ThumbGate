@@ -80,8 +80,8 @@ get this exemption.
 
 ## Detailed Implementation Plan
 
-1. Add constants `OUTBOUND_BODY_KEYS`, `FACTUAL_CLAIM_RE`, `ROUTING_KEY_RE` and `MAX_ACK_CHARS = 280`, and two functions
-   `collectCallStrings(value, out)` and `isClaimFreeAcknowledgement(toolInput)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
+1. Add constants `OUTBOUND_BODY_KEYS`, `ACK_WORDS`, `NAME_LEADS`, `ROUTING_KEY_RE` and `MAX_ACK_CHARS = 140`, and three functions
+   `isAcknowledgementText(text)`, `collectCallStrings(value, out)` and `isClaimFreeAcknowledgement(toolInput)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
 2. In the gate-match function, right after the shell-mention exemption for this gate (the order does not matter for correctness; it keeps the two exemptions for this one gate side by side), add: when `gate.id` is
    `outbound-message-as-user`, `toolName !== 'Bash'` and `isClaimFreeAcknowledgement(toolInput)`, return
    `{ matched: false }`.
