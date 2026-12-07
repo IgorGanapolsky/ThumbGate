@@ -329,14 +329,19 @@ function lastEntryHash(logPath) {
     fd = fs.openSync(logPath, 'r');
     const size = fs.fstatSync(fd).size;
     if (!size) return null;
-    const len = Math.min(size, 256 * 1024);
-    const buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, size - len);
-    const lines = buf.toString('utf8').split('\n').filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      try { const r = JSON.parse(lines[i]); return r && r.entryHash ? r.entryHash : null; } catch { /* partial first line of the window */ }
+    // Read a window from the end and double it until it holds one complete last record (or the whole file).
+    for (let len = 64 * 1024; ; len *= 2) {
+      const take = Math.min(size, len);
+      const buf = Buffer.alloc(take);
+      fs.readSync(fd, buf, 0, take, size - take);
+      const lines = buf.toString('utf8').split('\n');
+      const completeFrom = take < size ? 1 : 0; // when the window starts mid-file, its first fragment is partial
+      for (let i = lines.length - 1; i >= completeFrom; i -= 1) {
+        if (!lines[i]) continue;
+        try { const r = JSON.parse(lines[i]); return r && r.entryHash ? r.entryHash : null; } catch { /* torn last line: try the one before */ }
+      }
+      if (take >= size || len >= 256 * 1024 * 1024) return null;
     }
-    return null;
   } catch {
     return null;
   } finally {
@@ -344,26 +349,35 @@ function lastEntryHash(logPath) {
   }
 }
 
-/** Appends one record to the audit log with prevHash/entryHash, under a short lock so parallel hooks keep one chain. */
+/** One chained line. Hashing and serializing share one fallback, so an unserializable tool input (BigInt, cycle) never throws. */
+function chainLine(prevHash, record) {
+  const build = (rec) => {
+    const chained = { ...rec, prevHash };
+    chained.entryHash = chainHash(prevHash, chained);
+    return { chained, line: JSON.stringify(chained) };
+  };
+  try { return build(record); } catch (err) {
+    return build({ ...record, toolInput: { _unserializable: true, reason: String(err.message || err).slice(0, 120) } });
+  }
+}
+
+/**
+ * Appends one record to the audit log with prevHash/entryHash, under a lock so parallel hooks keep one chain. A lock
+ * older than 1 s is treated as abandoned. If the lock still cannot be taken after about 3 s the event is written anyway
+ * (an audit record must never be dropped): two writers can then share a predecessor and `audit-verify` reports a
+ * break. That is a false alarm in a rare race, never a missed edit.
+ */
 function appendChained(logPath, record) {
   const lock = `${logPath}.lock`;
   let held = false;
-  for (let i = 0; i < 40 && !held; i += 1) {
+  for (let i = 0; i < 600 && !held; i += 1) {
     try { fs.closeSync(fs.openSync(lock, 'wx')); held = true; } catch {
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 2000) fs.unlinkSync(lock); } catch { /* raced */ }
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 1000) fs.unlinkSync(lock); } catch { /* raced */ }
       const until = Date.now() + 5; while (Date.now() < until) { /* brief spin */ }
     }
   }
   try {
-    const prevHash = lastEntryHash(logPath);
-    const chained = { ...record, prevHash };
-    chained.entryHash = chainHash(prevHash, chained);
-    let line;
-    try { line = JSON.stringify(chained); } catch (err) {
-      chained.toolInput = { _unserializable: true, reason: String(err.message || err).slice(0, 120) };
-      chained.entryHash = chainHash(prevHash, chained);
-      line = JSON.stringify(chained);
-    }
+    const { chained, line } = chainLine(lastEntryHash(logPath), record);
     fs.appendFileSync(logPath, `${line}\n`);
     return chained;
   } finally {

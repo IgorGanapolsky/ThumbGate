@@ -82,3 +82,34 @@ test('documented limits: tail truncation and a full re-chained rewrite are NOT d
   assert.equal(verifyAuditChain(file).ok, true, 'truncating the end of the file is not detected');
   assert.match(cli(file).stdout, /Not detected: truncating the end/);
 });
+
+test('a record larger than the tail window keeps the chain connected', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-audit-big-'));
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { nested: { blob: 'x'.repeat(300000) } } });
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'ls' } });
+  const r = verifyAuditChain(path.join(dir, 'audit-trail.jsonl'));
+  assert.equal(r.ok, true, JSON.stringify(r.errors));
+  assert.equal(r.chained, 2);
+});
+
+test('an unserializable tool input is still recorded and chained', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-audit-bigint-'));
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { n: BigInt(1) } });
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'ls' } });
+  const file = path.join(dir, 'audit-trail.jsonl');
+  const first = JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0]);
+  assert.equal(first.toolInput._unserializable, true);
+  assert.equal(verifyAuditChain(file).ok, true);
+});
+
+test('a fresh lock held by another writer delays the append instead of racing it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-audit-lock-'));
+  const file = path.join(dir, 'audit-trail.jsonl');
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'a' } });
+  fs.writeFileSync(`${file}.lock`, '');
+  setTimeout(() => { try { fs.unlinkSync(`${file}.lock`); } catch { /* gone */ } }, 300);
+  const t0 = Date.now();
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'b' } });
+  assert.ok(Date.now() - t0 >= 250, 'waited for the lock');
+  assert.equal(verifyAuditChain(file).ok, true);
+});
