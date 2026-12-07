@@ -233,7 +233,7 @@
       "name": "Does a thumbs-down block the command next time?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose."
+        "text": "A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged."
       }
     },
     {
@@ -311,7 +311,7 @@
 <h3>What does ThumbGate deny on a fresh install?</h3>
 <p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
 <h3>Does a thumbs-down block the command next time?</h3>
-<p>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Not caught. A learned rule matches the command, not its purpose.</p>
+<p>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning): Denied. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</p>
 <h3>What only warns?</h3>
 <p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees the check and your reason. The command can still run. Strict mode denies these instead.</p>
 <h3>What does strict mode change?</h3>
@@ -332,7 +332,7 @@
           <div class="table-wrap">
 <!-- product-facts:capability-table:start -->
 <table class="compare">
-<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.64.0.</caption>
+<caption>What ThumbGate does in Claude Code. Rows last checked through the real PreToolUse hook on 2026-12-01 against npm 1.64.0.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
@@ -344,7 +344,7 @@
 <tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
-<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 <tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
 </tbody>
 </table>

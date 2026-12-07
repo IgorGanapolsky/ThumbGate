@@ -692,7 +692,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
-  assert.match(hero, /the next match, and most rewordings, get flagged before it runs/i);
+  assert.match(hero, /the same command and some rewordings are flagged before they run/i);
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
@@ -738,7 +738,7 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   assert.doesNotMatch(coverage, /In 1\.63\.0|From the next release/);
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
-  assert.match(coverage, /A learned rule matches the command, not its purpose/);
+  assert.match(coverage, /Warning for common rewordings of a delete/);
   const testerIndex = landingPage.indexOf('id="preview-app"');
   assert.ok(testerIndex !== -1 && testerIndex < landingPage.indexOf('<section id="coverage">'), 'the in-browser tester comes before the coverage table');
 });
