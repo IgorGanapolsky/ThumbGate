@@ -6695,7 +6695,9 @@ function notifySlackForResult(result) {
 function approveHint(gate) {
   const id = String(gate || '');
   if (!id) return '';
-  if (isNeverUnblockable(id)) return `\nNo override for ${id}: change the command.`;
+  let refused = isNeverUnblockable(id);
+  if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
+  if (refused) return `\nNo override for ${id}: change the command.`;
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 

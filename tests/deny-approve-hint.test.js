@@ -19,3 +19,7 @@ test('a never-unblockable gate says there is no override', () => {
   assert.match(r, /No override for secret-exfiltration/);
   assert.doesNotMatch(r, /thumbgate unblock/);
 });
+
+test('the hint follows the CLI refusal policy for secret-named gates', () => {
+  assert.match(reason('secret-egress'), /No override for secret-egress/);
+});
