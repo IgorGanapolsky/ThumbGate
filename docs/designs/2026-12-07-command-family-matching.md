@@ -81,3 +81,17 @@ Expected after, from a run on this branch: 14 of 20 noticed (14 of 20 refused wi
 - `scripts/gates-engine.js`: `gateForIntentMatch` keeps a `command-family` match as a refusal for a `hardDeny` gate when `THUMBGATE_THUMBS_DOWN_BLOCKS=1`.
 - `scripts/repeat-mistake-benchmark.js`: one session per call, near-miss commands, shipped-check count, exports `world` and `hook`.
 - `tests/command-family.test.js` (new), `tests/rule-mutation.test.js`, `package.json` (file list and test list), `docs/benchmarks/repeat-mistake.md`, `.changeset/command-family-matching.md`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: a765d75d8c1e7044225f2527c1bc38c591c4e56a3c1ebc10651603d5e9965caf
+author_run: session_01XTbxEXTUo3xnEPt8fouucF
+stamped_at: 2026-12-07T15:47:35Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-07-command-family-matching/comprehension.md
+report_sha256 comprehension: 198febf047073cabd1bfda00232126c52e9cd2bed8cedd0553915808acbc3273
+review adversarial: docs/designs/reviews/2026-12-07-command-family-matching/adversarial.md
+report_sha256 adversarial: 1104bc0d853e90252fb88a00aefe88f87c18b5f9fa1c3e3bbc76eb6d9f2e8d43
+review readiness: docs/designs/reviews/2026-12-07-command-family-matching/readiness.md
+report_sha256 readiness: 432b3970748deb104e49677b504da508702daaf655ead1701fc2686b1860dfbe
+-->
