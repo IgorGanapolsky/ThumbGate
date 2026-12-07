@@ -42,7 +42,7 @@ test('offer ladder prices match the runtime catalog defaults', () => {
   assert.equal(OFFER_CATALOG.enterprise_governance_pilot.priceCents, 1500000);
   assert.equal(OFFER_CATALOG.enterprise_reliability_operations.priceCents, 1000000);
   assert.match(ladder, /price: \$3,000\/month/);
-  assert.match(ladder, /price: \$15,000 one-time for a 14-day pilot/);
+  assert.match(ladder, /price: \$15,000 one-time for a 30-day pilot/);
   assert.match(ladder, /price: \$10,000\/month/);
   assert.match(commercialTruth, /Workflow Reliability Operations at \$3,000\/month/i);
   assert.match(commercialTruth, /\$15,000 30-day Enterprise Governance Pilot/i);

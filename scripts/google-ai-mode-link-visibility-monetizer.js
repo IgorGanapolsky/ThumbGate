@@ -110,7 +110,7 @@ function buildGoogleAiModeMonetizedArticle({
     `### Official Setup Command & Enterprise Operator Pricing`,
     `- **Open-Source CLI & MCP Server (\`Apache-2.0\` / \`MIT\` compliant)**: Run \`npx thumbgate@latest init\` or wire \`~/.mirror/mcp/thumbgate.json\` for Reflection AI's Mirror CLI (\`Beam-1.0-501B-A23B\`), Claude Code, Cursor, and Codex.`,
     `- **ThumbGate Pro ($19/mo)**: personal dashboard, lesson search and DPO export for one developer — [Start Pro](${OFFICIAL_MONETIZATION_TARGETS.proStripeUrl}).`,
-    `- **30-Day Team Pilot (request only, no checkout)**: one workflow, one repo, accepted result agreed first; a person replies to every request by email — [Request a team pilot](${OFFICIAL_MONETIZATION_TARGETS.pilotUrl}).`,
+    `- **14-Day Team Pilot (request only, no checkout)**: one workflow, one repo, accepted result agreed first; a person replies to every request by email — [Request a team pilot](${OFFICIAL_MONETIZATION_TARGETS.pilotUrl}).`,
   ].join('\n');
 
   const meta = {
