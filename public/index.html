@@ -817,13 +817,13 @@ $ ... "terraform destroy" | thumbgate gate-check
         <ol class="install-steps">
           <li><strong>Install.</strong> In your project folder:
             <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-            <p class="hero-note">Adds ThumbGate's hooks and status line to <code>~/.claude/settings.json</code> and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
+            <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
           <li><strong>Restart Claude Code.</strong> The status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
           <li><strong>Check it works.</strong>
             <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check</code></pre>
             <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
         </ol>
-        <p class="hero-note"><strong>Remove it:</strong> run <code>npx thumbgate uninstall</code> yourself in a terminal (from the next release; ThumbGate stops agents from running it). Until then, delete the ThumbGate entries under <code>hooks</code> and <code>statusLine</code> in <code>~/.claude/settings.json</code>. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+        <p class="hero-note"><strong>Remove it:</strong> run <code>npx thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->
@@ -849,7 +849,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <tr data-capability="catastrophic-cloud"><th><code>terraform destroy</code>, <code>kubectl delete</code>, <code>aws s3 rm</code> and other cloud or cluster wipes</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="secrets"><th>Sending a secret out, for example <code>curl -d @.env</code></th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
-<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again (a rule that would have blocked your past safe calls stays a Warning)</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
 <tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Not caught. A learned rule matches the command, not its purpose.</td><td>Not caught</td></tr>
@@ -1107,11 +1107,14 @@ $ ... "terraform destroy" | thumbgate gate-check
     // "Watch it block rm -rf": open the tester with the sample commands and run it.
     document.querySelectorAll('[data-run-sample]').forEach(function (link) {
       link.addEventListener('click', function () {
-        window.setTimeout(function () {
+        // The tester mounts from a deferred script: wait for it (up to 4 s) instead of giving up after one try.
+        let tries = 0;
+        (function runWhenMounted() {
           const sample = document.getElementById('tg-sample');
           const run = document.getElementById('tg-run');
-          if (sample && run) { sample.click(); run.click(); }
-        }, 350);
+          if (sample && run) { sample.click(); run.click(); return; }
+          if (++tries < 20) window.setTimeout(runWhenMounted, 200);
+        })();
       });
     });
 

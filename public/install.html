@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_SITE_VERIFICATION_META__
 <title>Install ThumbGate | Live agent guardrails for Claude, Cursor, Codex, and VS Code</title>
-<meta name="description" content="Install ThumbGate from npm, VS Code Marketplace, Open VSX, GitHub Release, or MCP Registry. See what is live now, what is pending, and how to request a team pilot.">
+<meta name="description" content="Install ThumbGate from npm, VS Code Marketplace, Open VSX, GitHub Release, or MCP Registry. See where each install comes from and how to request a team pilot.">
 <meta property="og:title" content="Install ThumbGate">
 <meta property="og:description" content="Proof-backed install paths for ThumbGate agent guardrails, plus the paid diagnostic path for one repeated workflow failure.">
 <meta property="og:type" content="website">
@@ -67,6 +67,7 @@ __GA_BOOTSTRAP__
   .nav-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   .nav-links a { color: var(--muted); text-decoration: none; font-size: 13px; }
   .nav-links a:hover { color: var(--text); }
+  .nav-links a.nav-cta, .nav-links a.nav-cta:hover { color: #090b0f; }
   .nav-cta, .btn-primary, .btn-secondary {
     display: inline-flex;
     align-items: center;
@@ -158,10 +159,10 @@ __GA_BOOTSTRAP__
       <article class="card"><h3>CLI and MCP-compatible agents</h3><p>Fastest path for Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and local MCP-compatible agents.</p><pre><code>npx -y thumbgate@latest init --agent claude
 npx -y thumbgate@latest doctor
 npx -y thumbgate@latest doctor --fix</code></pre></article>
-      <article class="card"><h3>Claude Desktop</h3><p>Use the npm-backed MCP server today. The Claude Desktop `.mcpb` directory submission packet is prepared separately.</p><pre><code>claude mcp add thumbgate -- npx --yes --package thumbgate@latest thumbgate serve</code></pre></article>
-      <article class="card"><h3>Cursor</h3><p>The public Cursor Marketplace listing is not live yet. Use the CLI wiring while the dashboard submission is resolved.</p><pre><code>npx -y thumbgate@latest init --agent cursor</code></pre></article>
-      <article class="card"><h3>Codex</h3><p>Use the local adapter now. Public Codex self-serve plugin publishing is not open yet, so the GitHub Release asset is the distribution proof.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre></article>
-      <article class="card" id="grok"><h3>Grok</h3><p>Grok Build CLI. There is no Grok store listing. This command adds the npm server. <code>npx thumbgate init</code> also writes the Claude-style config Grok reads.</p><pre><code>grok mcp add thumbgate -- npx -y thumbgate mcp</code></pre></article>
+      <article class="card"><h3>Claude Desktop</h3><p>Use the npm-backed MCP server.</p><pre><code>claude mcp add thumbgate -- npx --yes --package thumbgate@latest thumbgate serve</code></pre></article>
+      <article class="card"><h3>Cursor</h3><p>Wire it from the CLI.</p><pre><code>npx -y thumbgate@latest init --agent cursor</code></pre></article>
+      <article class="card"><h3>Codex</h3><p>Use the local adapter.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre></article>
+      <article class="card" id="grok"><h3>Grok</h3><p>Grok Build CLI. There is no Grok store listing. This command adds the npm server. A signed-in Grok Build session has not confirmed it end to end. <code>npx thumbgate init</code> also writes the Claude-style config Grok reads.</p><pre><code>grok mcp add thumbgate -- npx -y thumbgate mcp</code></pre></article>
       <article class="card" id="hermes"><h3>Hermes</h3><p>Local hook for Nous Research Hermes. Merge <code>adapters/hermes/config.yaml</code> into <code>~/.hermes/config.yaml</code>. There is no Hermes directory listing.</p><pre><code>npx --yes --package thumbgate thumbgate hermes-gate</code></pre></article>
     </div>
   </div>
@@ -169,18 +170,14 @@ npx -y thumbgate@latest doctor --fix</code></pre></article>
 <section>
   <div class="container">
     <h2>Verified public surfaces.</h2>
-    <p class="section-lede">These are the surfaces safe to claim in public copy right now. Pending surfaces are listed so buyers do not get sent to dead marketplace pages.</p>
+    <p class="section-lede">Where to install ThumbGate from, and what each source publishes.</p>
     <div class="status-list">
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://www.npmjs.com/package/thumbgate">npm package</a></strong><span>`thumbgate@1.86.0` is the canonical runtime install.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate">VS Code Marketplace</a></strong><span>The release workflow publishes each npm release here, and a daily check flags any listing that falls behind npm. If it lags, install the VSIX from the latest GitHub Release.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://open-vsx.org/extension/igorganapolsky/thumbgate">Open VSX</a></strong><span>Use this path for VS Code-compatible IDEs that consume Open VSX. Published by the same release workflow and checked daily against npm.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a></strong><span><code>io.github.IgorGanapolsky/thumbgate</code> is republished after each npm release and checked daily against npm.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude Desktop `.mcpb`, Claude review zip, and Codex plugin zip assets.</span></div></div>
-      <div class="status"><span class="badge pending">PENDING</span><div><strong>Claude Desktop directory</strong><span>Official MCPB form is reachable; submission needs account/email/file-upload approval.</span></div></div>
-      <div class="status"><span class="badge blocked">BLOCKED</span><div><strong>Cursor public Marketplace</strong><span>Public listing returns "Marketplace Plugin Not Found"; dashboard requires sign-in to inspect or resubmit.</span></div></div>
-      <div class="status"><span class="badge pending">PENDING</span><div><strong>Codex public directory</strong><span>OpenAI docs say public plugin publishing and self-serve management are coming soon.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong>Hermes local hook</strong><span><code>thumbgate hermes-gate</code> is a shipped CLI command. Wire it from <code>adapters/hermes/config.yaml</code>. No public Hermes directory.</span></div></div>
-      <div class="status"><span class="badge pending">PENDING</span><div><strong>Grok Build live confirmation</strong><span>The CLI command is published. A signed-in Grok Build session has not confirmed it end to end. No Grok store listing.</span></div></div>
     </div>
   </div>
 </section>
