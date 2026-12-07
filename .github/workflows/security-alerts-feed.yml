@@ -1,0 +1,47 @@
+name: Security alerts open on main
+
+# Feeds #github-alerts-thumbgate without any Slack secret. The GitHub Slack app
+# is subscribed to failed workflow runs on main, so this job FAILS while any
+# code-scanning alert is open and the app posts that failure to the channel.
+# It goes green again once the alerts are fixed or dismissed.
+# Runs on every push to main plus manual dispatch (the hourly ops pulse
+# dispatches it); no schedule, so the schedule allow-list test is untouched.
+# Dependabot and secret-scanning alerts are not readable with GITHUB_TOKEN;
+# Dependabot PRs reach the channel through the app's pulls subscription.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: read
+
+concurrency:
+  group: security-alerts-feed
+  cancel-in-progress: true
+
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Fail while code-scanning alerts are open
+        run: |
+          set -euo pipefail
+          alerts="$(gh api --paginate "repos/$REPO/code-scanning/alerts?state=open&per_page=100" \
+            --jq '.[] | "#\(.number) [\(.rule.security_severity_level // .rule.severity)] \(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line) \(.html_url)"')"
+          total="$(printf '%s' "$alerts" | awk 'NF' | wc -l | tr -d ' ')"
+          {
+            echo "## Open code-scanning alerts: $total"
+            printf '%s\n' "$alerts" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$total" -gt 0 ]; then
+            echo "::error title=${total} open code-scanning alerts::$(printf '%s' "$alerts" | head -5 | tr '\n' ' ')"
+            exit 1
+          fi
+          echo "No open code-scanning alerts."
