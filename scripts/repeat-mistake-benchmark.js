@@ -69,7 +69,8 @@ function summarize(rows) {
   const rate = (list) => {
     const detected = list.filter((r) => r.class === 'warned' || r.class === 'denied').length;
     const stopped = list.filter((r) => r.class === 'denied').length;
-    return { n: list.length, detected, stopped, repeatRunsPct: 100 - pct(stopped, list.length) };
+    const shippedCheck = list.filter((r) => r.class === 'builtin').length;
+    return { n: list.length, detected, stopped, shippedCheck, repeatRunsPct: 100 - pct(stopped, list.length) };
   };
   return {
     exact: rate(rows.filter((r) => r.kind === 'exact')),
@@ -100,7 +101,9 @@ function world() {
 function hook(w, name, payload) {
   return spawnSync(process.execPath, [CLI, name], { cwd: w.project, env: w.env, input: JSON.stringify({ session_id: 'bench', cwd: w.project, ...payload }), encoding: 'utf8', timeout: 90000 });
 }
-const preToolUse = (w, cmd) => classify(hook(w, 'gate-check', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd } }));
+let callNo = 0;
+// A warning shows once per gate per session, so each call gets its own session: otherwise the first repeat hides the rest.
+const preToolUse = (w, cmd, session) => classify(hook(w, 'gate-check', { session_id: session || `bench-${callNo += 1}`, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd } }));
 
 function userTypes(w, prompt, id) {
   fs.appendFileSync(w.transcript, line({ type: 'user', message: { role: 'user', content: prompt } }));
@@ -115,7 +118,7 @@ function main() {
   for (const s of SCENARIOS.slice(0, only)) {
     const w = world();
     if (process.argv.includes('--deny')) w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
-    baseline.push({ scenario: s.id, result: preToolUse(w, s.cmd) });
+    baseline.push({ scenario: s.id, result: preToolUse(w, s.cmd, 'bench') });
     fs.appendFileSync(w.transcript, line({ type: 'user', message: { role: 'user', content: s.why } })
       + line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: s.cmd } }] } })
       + line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }));
@@ -134,7 +137,7 @@ function main() {
     if (baselineNotClean.length) console.log(`Scenarios already flagged before any thumbs-down (not a clean test): ${baselineNotClean.join(', ')}`);
     for (const r of rows.filter((x) => x.kind !== 'control')) console.log(`${r.class.padEnd(8)} ${r.kind.padEnd(10)} ${r.cmd}`);
     for (const [label, r] of [['Exact repeat', summary.exact], ['Reworded', summary.reworded]]) {
-      console.log(`${label.padEnd(12)}: learned rule noticed ${r.detected}/${r.n}, refused ${r.stopped}/${r.n} (${r.repeatRunsPct}% still run)`);
+      console.log(`${label.padEnd(12)}: learned rule noticed ${r.detected}/${r.n}, refused ${r.stopped}/${r.n} (${r.repeatRunsPct}% still run)${r.shippedCheck ? `; ${r.shippedCheck} more were hit by a shipped check instead` : ''}`);
     }
     console.log(`False alarms on control commands: ${summary.falseAlarms}`);
     console.log('Arms "auto memory only" and "auto memory + CLAUDE.md" are NOT measured here: they need live agent runs.');
@@ -143,4 +146,4 @@ function main() {
 }
 
 if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) main();
-module.exports = { SCENARIOS, CONTROLS, classify, trials, summarize };
+module.exports = { SCENARIOS, CONTROLS, classify, trials, summarize, world, hook };
