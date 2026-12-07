@@ -14,7 +14,7 @@
 // reader already skips, after saving a backup of memory-log.jsonl next to it. Nothing is deleted; to undo, copy the
 // backup back.
 //
-//   thumbgate lesson-consolidate [--apply] [--json]
+//   thumbgate lesson-consolidate [--apply] [--json] [--all-projects]
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -169,11 +169,13 @@ function readEffect(dir, projectKey) {
   } catch { return null; }
 }
 
-function run({ cwd = process.cwd(), apply = false, json = false, env = process.env } = {}) {
+function run({ cwd = process.cwd(), apply = false, json = false, allProjects = false, env = process.env } = {}) {
   const { resolveFeedbackDir } = require('./feedback-paths');
   const { resolveLocalProject } = require('./project-identity');
   const dir = resolveFeedbackDir({ cwd, feedbackDir: env.THUMBGATE_FEEDBACK_DIR || undefined });
-  const projectKey = resolveLocalProject(cwd).projectKey;
+  // allProjects: every lesson in the store, including old rows saved before project tracking (no projectKey), which
+  // a project-scoped pass never sees. Lesson ids are unique, so injections and thumbs still match their own lesson.
+  const projectKey = allProjects ? null : resolveLocalProject(cwd).projectKey;
   const lessons = require('./project-catalog').readProjectRows(dir, 'memory-log.jsonl', { projectKey });
   const effect = readEffect(dir, projectKey);
   const plan = buildPlan(lessons, { cwd, effect });
@@ -187,7 +189,7 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
     const now = new Date();
     const results = catalog.signalPaths(dir, 'memory-log.jsonl').map((file) => applyPlan(file, plan.changes, {
       now,
-      match: (row) => projectForRecord(row, catalog.attributionForFile(attribution, file)).projectKey === projectKey,
+      match: (row) => projectKey === null || projectForRecord(row, catalog.attributionForFile(attribution, file)).projectKey === projectKey,
     }));
     applied = {
       demoted: results.reduce((n, r) => n + r.demoted, 0),
