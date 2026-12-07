@@ -230,11 +230,23 @@ function blocksCmd(argv = []) {
   const sinceText = arg('since');
   const sinceMs = sinceText === undefined ? 7 * DAY : parseSince(sinceText);
   if (!sinceMs) {
-    process.stderr.write('Usage: npx thumbgate blocks [--since=7d] [--all] [--json]   (--since takes 90m, 12h, 7d or 2w)\n');
+    process.stderr.write('Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]]   (--since takes 90m, 12h, 7d or 2w; --notify posts new blocks to THUMBGATE_BLOCK_WEBHOOK)\n');
     process.exitCode = 1;
     return null;
   }
   const report = buildBlockReport({ sinceMs, all: Boolean(arg('all')) });
+  if (argv.includes('--notify')) {
+    // Push blocks not yet sent to THUMBGATE_BLOCK_WEBHOOK (scripts/block-notify.js). Returns a promise.
+    return require('./block-notify').notifyNewBlocks({ report, dryRun: argv.includes('--dry-run') }).then((res) => {
+      if (res.dryRun) process.stdout.write(`${res.title}\n${res.message}\n(dry run: nothing sent, platform ${res.platform})\n`);
+      else if (res.sent) process.stdout.write(`Sent ${res.count} block${res.count === 1 ? '' : 's'} to the ${res.platform} webhook.\n`);
+      else {
+        process.stdout.write(`Nothing sent: ${res.reason}.\n`);
+        if (res.count) process.exitCode = 1;
+      }
+      return res;
+    });
+  }
   process.stdout.write(argv.includes('--json') ? `${JSON.stringify(report, null, 2)}\n` : `${formatBlockReport(report)}\n`);
   return report;
 }
