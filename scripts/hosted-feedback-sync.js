@@ -273,9 +273,17 @@ function sanitizeSyncRow(kind, row) {
   if (kind === 'feedback') {
     const signal = normalizeSignal(row.signal);
     if (!signal) return null;
+    // The device already ran the one counter (statusline-human-counts) over its own rows, including the rules that need
+    // fields that never leave the machine (scope.sessionId, sourceEvent, the not-counted ledger). Its verdict travels
+    // with the row, so the account counts the same thumbs the status line does (Igor, 7 Dec 2026: 34/28 vs 45/73).
+    const stamped = typeof row.humanCounted === 'boolean' ? row.humanCounted : undefined;
+    let origin = ['human', 'automated', 'unverified'].includes(row.reviewOrigin) ? row.reviewOrigin : 'unverified';
+    if (stamped === true) origin = 'human';
+    else if (stamped === false && origin === 'human') origin = 'unverified';
     return strip({
       id: row.id,
       timestamp,
+      humanCounted: stamped,
       signal: signal === 'up' ? 'positive' : 'negative',
       context: clip(row.context, 500),
       whatWentWrong: clip(row.whatWentWrong, 400),
@@ -284,7 +292,7 @@ function sanitizeSyncRow(kind, row) {
       reasoning: clip(row.reasoning, 300),
       tags: clipTags(row.tags, ['local-origin', 'device-sync']),
       skill: clip(row.skill, 80),
-      reviewOrigin: ['human', 'automated', 'unverified'].includes(row.reviewOrigin) ? row.reviewOrigin : 'unverified',
+      reviewOrigin: origin,
       actionType: clip(row.actionType, 40),
       failureType: clip(row.failureType, 60),
       tool: clip(row.lastAction && row.lastAction.tool, 60),
@@ -580,11 +588,20 @@ function collectLocalRows(root, kind, options = {}) {
   const seen = new Map();
   let skipKey = () => false;
   try { skipKey = require('./feedback-store-registry').projectKeyFilter(); } catch { /* registry optional */ }
-  for (const dir of localStoreDirs(root, options)) {
+  const dirs = localStoreDirs(root, options);
+  // Which feedback rows the status line counts as a person's thumb: the same function, over the same stores.
+  let counted = null;
+  if (kind === 'feedback') {
+    try {
+      const { collectAllProjectsThumbs } = require('./statusline-human-counts');
+      counted = new Set(collectAllProjectsThumbs({ onlyDirs: dirs, env: options.env }).thumbs.map((t) => t.row.id).filter(Boolean));
+    } catch { counted = null; /* unstamped rows fall back to the account's own rule */ }
+  }
+  for (const dir of dirs) {
     for (const row of jsonlRows(path.join(dir, SYNC_KINDS[kind]))) {
       // Rows a shared store keeps for an excluded (employer) project never leave the machine.
       if (row.projectKey && skipKey(row.projectKey)) continue;
-      const clean = sanitizeSyncRow(kind, row);
+      const clean = sanitizeSyncRow(kind, counted ? { ...row, humanCounted: counted.has(row.id) } : row);
       if (clean && !seen.has(clean.id)) seen.set(clean.id, clean);
     }
   }
