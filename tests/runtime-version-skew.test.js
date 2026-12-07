@@ -48,10 +48,12 @@ test('reportSkewOnce pings at most once per 24h and respects opt-out', () => {
   const track = (eventType, metadata) => calls.push({ eventType, metadata });
   const skew = { skewed: true, runtimeVersion: '1.39.1', currentVersion: '1.40.13' };
   const t0 = Date.parse('2026-11-24T12:00:00Z');
-  assert.equal(cu.reportSkewOnce({ skew, env: {}, now: t0, stateDir, track }), true);
-  assert.equal(cu.reportSkewOnce({ skew, env: {}, now: t0 + 60_000, stateDir, track }), false);
-  assert.equal(cu.reportSkewOnce({ skew, env: {}, now: t0 + 25 * 3600_000, stateDir, track }), true);
-  assert.equal(cu.reportSkewOnce({ skew, env: { THUMBGATE_NO_TELEMETRY: '1' }, now: t0 + 60 * 3600_000, stateDir, track }), false);
+  const on = { THUMBGATE_TELEMETRY: '1' };
+  assert.equal(cu.reportSkewOnce({ skew, env: {}, now: t0 - 1, stateDir, track }), false, 'off by default');
+  assert.equal(cu.reportSkewOnce({ skew, env: on, now: t0, stateDir, track }), true);
+  assert.equal(cu.reportSkewOnce({ skew, env: on, now: t0 + 60_000, stateDir, track }), false);
+  assert.equal(cu.reportSkewOnce({ skew, env: on, now: t0 + 25 * 3600_000, stateDir, track }), true);
+  assert.equal(cu.reportSkewOnce({ skew, env: { ...on, THUMBGATE_NO_TELEMETRY: '1' }, now: t0 + 60 * 3600_000, stateDir, track }), false);
   assert.equal(cu.reportSkewOnce({ skew: { skewed: false }, env: {}, now: t0 + 90 * 3600_000, stateDir, track }), false);
   assert.deepEqual(calls.map((c) => c.eventType), ['runtime_version_skew', 'runtime_version_skew']);
   assert.deepEqual(calls[0].metadata, { runtimeVersion: '1.39.1', currentVersion: '1.40.13' });

@@ -183,7 +183,7 @@ function syncActiveProjectContext(options = {}) {
 }
 
 function telemetryPing(installId) {
-  if (process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1') return;
+  if (require('../scripts/cli-telemetry').telemetryOff()) return;
   const payloadObject = {
     installId,
     eventType: 'cli_init',
@@ -6427,6 +6427,22 @@ switch (COMMAND) {
     } else {
       process.stdout.write(renderInventoryText(inventory));
     }
+    break;
+  }
+  case 'telemetry': {
+    // Anonymous usage pings are off until you turn them on. `status` reads, `on` and `off` save your choice.
+    const consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'));
+    const choice = String(process.argv[3] || 'status').toLowerCase();
+    if (choice === 'on' || choice === 'off') consent.setTelemetry(choice === 'on');
+    else if (choice !== 'status') {
+      console.error('Usage: thumbgate telemetry [on|off|status]');
+      process.exitCode = 1;
+      break;
+    }
+    const state = consent.telemetryState();
+    console.log(`Anonymous usage pings: ${state.enabled ? 'ON' : 'OFF'} (${state.reason}).`);
+    if (state.enabled) console.log('Sends: a random install id, versions, the event name and which built-in check fired. Never your code, commands, file paths or lesson text. Turn off: thumbgate telemetry off');
+    else console.log('Turn on to help improve ThumbGate: thumbgate telemetry on   (what is sent: thumbgate data-control)');
     break;
   }
   case 'control':

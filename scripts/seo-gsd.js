@@ -2266,7 +2266,7 @@ const PAGE_BLUEPRINTS = [
         bullets: [
           'The decision: made by npx thumbgate gate-check, run by Claude Code\'s PreToolUse hook or Cursor\'s beforeShellExecution hook on your machine.',
           'Your data: lessons and rules stay in .thumbgate/ in your repo. Nothing about your commands is uploaded to decide anything.',
-          'Telemetry: the CLI sends anonymous usage events (a random install id, versions, the event name and which built-in check fired), never the words of your rules. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off.',
+          'Telemetry: off until you run thumbgate telemetry on. Then the CLI sends anonymous usage events (a random install id, versions, the event name and which built-in check fired), never the words of your rules. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off.',
           'No account is needed for the free plan.',
         ],
       },

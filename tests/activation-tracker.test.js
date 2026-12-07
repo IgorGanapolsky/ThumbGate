@@ -59,6 +59,7 @@ test('recordFirstRulePromotion writes marker, returns true on first call, false 
 test('recordFirstRulePromotion fires telemetry when opt-out flag is clear', () => {
   delete process.env.THUMBGATE_NO_TELEMETRY;
   delete process.env.DO_NOT_TRACK;
+  process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
   seedInstallMarker({ ageMs: 0.5 * 86_400_000 }); // 12h ago
   const fired = tracker.recordFirstRulePromotion({ promotionCount: 2, totalGates: 3 });
   // Restore for other tests

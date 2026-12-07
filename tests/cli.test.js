@@ -1489,6 +1489,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_TELEMETRY: '1',
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_API_URL: 'http://127.0.0.1:1',
         HOME: testHomeDir,

@@ -41,6 +41,7 @@ function cleanEnv() {
   const env = { ...process.env };
   for (const k of ['THUMBGATE_NO_TELEMETRY', 'DO_NOT_TRACK', 'NODE_TEST_CONTEXT', 'NODE_ENV',
     'THUMBGATE_API_KEY', 'THUMBGATE_PRO_KEY', 'THUMBGATE_LICENSE', 'THUMBGATE_OPERATOR_KEY']) delete env[k];
+  env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
   return env;
 }
 
@@ -79,6 +80,7 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     activatedInstalls: 1,
     upsellCapableActivatedInstalls: 0,
     upsellShownInstalls: 1,
+    ruleCapHitInstalls: 0,
     limitHitInstalls: 1,
     runtimeSkewInstalls: 0,
     runtimeAutoUpdatedInstalls: 0,

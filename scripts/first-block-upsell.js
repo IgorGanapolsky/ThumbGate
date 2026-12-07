@@ -100,7 +100,7 @@ function readState(file) {
 // on production while the line was showing); a detached child delivers it instead.
 function defaultTrack(eventType, metadata, env) {
   if (env.NODE_TEST_CONTEXT || env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) return;
-  if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return;
+  if (require('./cli-telemetry').telemetryOff(env)) return;
   try { require('./cli-telemetry').trackEventDetached(eventType, metadata); } catch { /* best-effort */ }
 }
 
@@ -262,7 +262,7 @@ function defaultProTier() {
  */
 function proAskSkipReason({ env = process.env, stdin = process.stdin, stdout = process.stdout, stateDir, isPro = defaultProTier, force = false } = {}) {
   if (env.THUMBGATE_NO_PRO_ASK === '1') return 'opted_out';
-  if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return 'telemetry_off';
+  if (require('./cli-telemetry').telemetryOff(env)) return 'telemetry_off';
   if ([...CI_VARS, 'BUILDKITE'].some((name) => env[name])) return 'ci';
   if (!stdin || !stdin.isTTY || !stdout || !stdout.isTTY) return 'not_tty';
   if (isPro()) return 'pro';

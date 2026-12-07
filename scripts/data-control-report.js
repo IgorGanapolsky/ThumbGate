@@ -82,7 +82,7 @@ function buildControlReport(options = {}) {
   const machineDir = path.join(home, '.thumbgate');
   stores.push(describeDir('Machine-wide files (install id, install source, settings)', machineDir));
 
-  const pingOff = env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1';
+  const pingOff = require('./cli-telemetry').telemetryOff(env);
   const pingHost = (() => {
     try { return new URL(env.THUMBGATE_API_URL || DEFAULT_PING_HOST).host; } catch (_) { return 'invalid THUMBGATE_API_URL'; }
   })();
@@ -133,7 +133,8 @@ function renderControlReportText(report) {
   lines.push(`    Fields: ${ping.fields.join(', ')} (+ ${ping.optionalFields.join(', ')} when the install source is known: the one you set, else git-clone or npm)`);
   lines.push(`    ${ping.eventMetadata}`);
   lines.push(`    Anonymous install id: ${ping.installIdPath}${ping.installIdExists ? '' : ' (not created yet)'}`);
-  if (ping.enabled) lines.push('    Turn it off:  export THUMBGATE_NO_TELEMETRY=1', '    DO_NOT_TRACK=1 works too.');
+  if (ping.enabled) lines.push('    Turn it off:  thumbgate telemetry off', '    THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 also work, and win over everything.');
+  else lines.push('    Off by default. To help improve ThumbGate with anonymous usage counts:  thumbgate telemetry on');
   lines.push(`  Hosted API key (THUMBGATE_API_KEY): ${report.hostedKeySet ? 'set; commands that use the hosted API will call it' : 'not set'}`);
   lines.push('', 'Take it with you');
   lines.push(`  See what agents did:  ${report.actions.inventory}`);
