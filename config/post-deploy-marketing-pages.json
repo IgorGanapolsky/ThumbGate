@@ -4,7 +4,7 @@
   "pages": [
     {
       "route": "/",
-      "sentinel": "Thumbs-down a bad command once. Claude Code hears your reason before it runs it again.",
+      "sentinel": "Your agent shouldn't need the same correction twice.",
       "description": "Home page hero (lifeblood \u2014 never regress)"
     },
     {
