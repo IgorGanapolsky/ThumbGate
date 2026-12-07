@@ -229,7 +229,7 @@
 <tr><th>DPO and training-data exports</th><td>No</td><td>Yes</td></tr>
 </tbody>
 </table>
-<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
+<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
 <!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so a reworded command is not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
     </section>
@@ -298,6 +298,10 @@
       };
     }
 
+    function sendGa4Event(name, params) {
+      try { if (typeof window.gtag === 'function') window.gtag('event', name, params || {}); } catch (_) {}
+    }
+
     document.querySelectorAll('[data-offer-link]').forEach(function (link) {
       link.addEventListener('click', function () {
         const props = offerProps(
@@ -310,9 +314,11 @@
         if (privacySignalOptOut()) return;
         window.plausible('pricing_cta_click', { props: props });
         sendFirstPartyTelemetry('cta_click', props);
+        sendGa4Event('pricing_cta_click', props);
         if (link.getAttribute('href') === '/checkout/pro') {
           window.plausible('checkout_start', { props: props });
           sendFirstPartyTelemetry('checkout_start', props);
+          sendGa4Event('checkout_start', props);
         }
       });
     });
