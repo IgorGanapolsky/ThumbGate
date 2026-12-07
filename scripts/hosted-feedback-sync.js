@@ -510,8 +510,9 @@ function writePushState(state, options = {}) {
  */
 function localStoreDirs(root, options = {}) {
   const dirs = [root, path.join(root, '.thumbgate')];
-  // The store the current project's hooks write to (<project>/.thumbgate), when the push runs inside one.
-  try { dirs.push(require('./feedback-paths').resolveFeedbackDir({ cwd: options.cwd || process.cwd() })); } catch { /* no project store */ }
+  // The store the current project's hooks write to (<project>/.thumbgate), only for a push the owner ran by hand.
+  // A detached hook run (`sync auto`) can start inside any repo, including employer work, so it never reads it.
+  if (options.includeCwd) try { dirs.push(require('./feedback-paths').resolveFeedbackDir({ cwd: options.cwd || process.cwd() })); } catch { /* no project store */ }
   const projects = path.join(root, 'projects');
   try {
     for (const item of fs.readdirSync(projects, { withFileTypes: true })) if (item.isDirectory()) dirs.push(path.join(projects, item.name));
@@ -625,7 +626,7 @@ async function pushLocalToHosted(options = {}) {
   state.lastAttemptAt = Date.now();
   for (const kind of Object.keys(SYNC_KINDS)) {
     const sent = new Set(state.ids[kind] || []);
-    const pending = collectLocalRows(root, kind, { cwd: options.cwd }).filter((row) => !sent.has(row.id));
+    const pending = collectLocalRows(root, kind, { cwd: options.cwd, includeCwd: options.includeCwd }).filter((row) => !sent.has(row.id));
     perKind[kind] = { pending: pending.length, accepted: 0, duplicates: 0, rejected: 0 };
     if (options.dryRun) continue;
     for (let i = 0; i < pending.length; i += PUSH_BATCH_ROWS) {
@@ -671,7 +672,7 @@ async function syncCommand(argv = []) {
   const [sub = 'status', ...rest] = argv;
   const json = rest.includes('--json');
   const baseArg = rest.find((a) => a.startsWith('--base-url='));
-  const options = { ...(baseArg ? { baseUrl: baseArg.slice('--base-url='.length) } : {}), open: !rest.includes('--no-open'), dryRun: rest.includes('--dry-run') };
+  const options = { includeCwd: sub !== 'auto', ...(baseArg ? { baseUrl: baseArg.slice('--base-url='.length) } : {}), open: !rest.includes('--no-open'), dryRun: rest.includes('--dry-run') };
   const say = (text) => process.stdout.write(`${text}\n`);
   if (sub === 'login') {
     const result = await loginDevice(options);
