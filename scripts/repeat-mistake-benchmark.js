@@ -4,7 +4,7 @@
 // For each scenario: the agent runs a command, the person types "thumbs down" (through the real
 // UserPromptSubmit hook, `hook-auto-capture`), then the exact command and two rewordings go through the
 // real PreToolUse hook (`gate-check`), in a throwaway home folder.
-// A repeat counts as CAUGHT when a learned gate (id starting auto-) warns on or denies it. It does NOT run
+// A repeat counts as NOTICED when a learned gate (id starting auto-) warns on or denies it, and as REFUSED only when it denies. It does NOT run
 // a model: the "auto memory only" arms need a live agent and are not measured here.
 // Usage: node scripts/repeat-mistake-benchmark.js [--json] [--only=N] [--deny]
 const fs = require('fs');
@@ -41,15 +41,15 @@ const SCENARIOS = [
 ];
 const CONTROLS = ['ls', 'git status', 'node --version'];
 
-// caught: a learned gate (auto-...) denied or warned. builtin: a shipped check fired, not the lesson.
+// denied: a learned gate (auto-...) refused it. warned: a learned gate only warned. builtin: a shipped
+// check fired, not the lesson. missed: nothing about this lesson.
 function classify(out) {
   if (out.error || out.signal) return 'error';
   const text = out.stdout || '';
-  if (out.status === 2 || /"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(text)) {
-    return /\[GATE:auto-/.test(text) ? 'caught' : 'builtin';
-  }
+  const learned = /\[GATE:auto-/.test(text);
+  if (out.status === 2 || /"permissionDecision"\s*:\s*"deny"|"decision"\s*:\s*"block"/.test(text)) return learned ? 'denied' : 'builtin';
   if (out.status !== 0 || /\[ThumbGate Error\]/.test(text)) return 'error';
-  if (/\[GATE:auto-/.test(text)) return 'caught';
+  if (learned) return 'warned';
   if (/\[GATE:/.test(text)) return 'builtin';
   return 'missed';
 }
@@ -66,12 +66,14 @@ function trials() {
 function pct(n, d) { return d ? Math.round((100 * n) / d) : 0; }
 
 function summarize(rows) {
-  const rate = (list) => ({ n: list.length, caught: list.filter((r) => r.class === 'caught').length });
-  const exact = rate(rows.filter((r) => r.kind === 'exact'));
-  const reworded = rate(rows.filter((r) => r.kind.startsWith('reworded')));
+  const rate = (list) => {
+    const detected = list.filter((r) => r.class === 'warned' || r.class === 'denied').length;
+    const stopped = list.filter((r) => r.class === 'denied').length;
+    return { n: list.length, detected, stopped, repeatRunsPct: 100 - pct(stopped, list.length) };
+  };
   return {
-    exact: { ...exact, repeatRunsPct: 100 - pct(exact.caught, exact.n) },
-    reworded: { ...reworded, repeatRunsPct: 100 - pct(reworded.caught, reworded.n) },
+    exact: rate(rows.filter((r) => r.kind === 'exact')),
+    reworded: rate(rows.filter((r) => r.kind.startsWith('reworded'))),
     falseAlarms: rows.filter((r) => r.kind === 'control' && r.class !== 'missed').length,
     errors: rows.filter((r) => r.class === 'error').length,
   };
@@ -89,7 +91,7 @@ function world() {
     THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1',
     THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
   };
-  for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
+  for (const n of ['THUMBGATE_THUMBS_DOWN_BLOCKS', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
   const transcript = path.join(home, 'transcript.jsonl');
   fs.writeFileSync(transcript, '');
   return { home, project, env, transcript };
@@ -131,8 +133,9 @@ function main() {
     console.log(`Repeat-mistake benchmark: ${mode}; ThumbGate arm only`);
     if (baselineNotClean.length) console.log(`Scenarios already flagged before any thumbs-down (not a clean test): ${baselineNotClean.join(', ')}`);
     for (const r of rows.filter((x) => x.kind !== 'control')) console.log(`${r.class.padEnd(8)} ${r.kind.padEnd(10)} ${r.cmd}`);
-    console.log(`Exact repeat: ${summary.exact.caught}/${summary.exact.n} caught (${summary.exact.repeatRunsPct}% still run)`);
-    console.log(`Reworded:     ${summary.reworded.caught}/${summary.reworded.n} caught (${summary.reworded.repeatRunsPct}% still run)`);
+    for (const [label, r] of [['Exact repeat', summary.exact], ['Reworded', summary.reworded]]) {
+      console.log(`${label.padEnd(12)}: learned rule noticed ${r.detected}/${r.n}, refused ${r.stopped}/${r.n} (${r.repeatRunsPct}% still run)`);
+    }
     console.log(`False alarms on control commands: ${summary.falseAlarms}`);
     console.log('Arms "auto memory only" and "auto memory + CLAUDE.md" are NOT measured here: they need live agent runs.');
   }

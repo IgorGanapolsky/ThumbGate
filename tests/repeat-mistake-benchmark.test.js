@@ -15,25 +15,29 @@ test('corpus has 10 scenarios, each with an exact command and two distinct rewor
   assert.ok(CONTROLS.length >= 3);
 });
 
-test('classify separates a learned gate from a shipped check and from silence', () => {
-  assert.equal(classify({ status: 0, stdout: '[GATE:auto-node-scripts-migrate] WARNING' }), 'caught');
-  assert.equal(classify({ status: 2, stdout: '{"permissionDecision":"deny"} [GATE:auto-x]' }), 'caught');
-  assert.equal(classify({ status: 0, stdout: '[GATE:force-push] denied' }), 'builtin');
+test('classify separates a learned deny, a learned warning, a shipped check and silence', () => {
+  assert.equal(classify({ status: 0, stdout: '[GATE:auto-node-scripts-migrate] WARNING' }), 'warned');
+  assert.equal(classify({ status: 2, stdout: '{"permissionDecision":"deny"} [GATE:auto-x]' }), 'denied');
+  assert.equal(classify({ status: 0, stdout: '{"permissionDecision":"deny"} [GATE:force-push]' }), 'builtin');
+  assert.equal(classify({ status: 0, stdout: '[GATE:force-push] warning' }), 'builtin');
   assert.equal(classify({ status: 0, stdout: '{}' }), 'missed');
   assert.equal(classify({ status: 1, stdout: '' }), 'error');
   assert.equal(classify({ signal: 'SIGTERM', stdout: '' }), 'error');
 });
 
-test('summarize reports how many repeats still run, and counts false alarms and errors', () => {
+test('summarize counts a warning as noticed but not refused, and a shipped deny as neither', () => {
   const rows = [
-    { kind: 'exact', class: 'caught' }, { kind: 'exact', class: 'missed' },
-    { kind: 'reworded-1', class: 'missed' }, { kind: 'reworded-2', class: 'caught' },
-    { kind: 'control', class: 'missed' }, { kind: 'control', class: 'caught' }, { kind: 'exact', class: 'error' },
+    { kind: 'exact', class: 'warned' }, { kind: 'exact', class: 'denied' }, { kind: 'exact', class: 'builtin' },
+    { kind: 'reworded-1', class: 'missed' }, { kind: 'reworded-2', class: 'warned' },
+    { kind: 'control', class: 'missed' }, { kind: 'control', class: 'warned' }, { kind: 'exact', class: 'error' },
   ];
   const s = summarize(rows);
-  assert.equal(s.exact.n, 3);
-  assert.equal(s.exact.caught, 1);
-  assert.equal(s.reworded.repeatRunsPct, 50);
+  assert.equal(s.exact.n, 4);
+  assert.equal(s.exact.detected, 2);
+  assert.equal(s.exact.stopped, 1);
+  assert.equal(s.exact.repeatRunsPct, 75);
+  assert.equal(s.reworded.detected, 1);
+  assert.equal(s.reworded.repeatRunsPct, 100);
   assert.equal(s.falseAlarms, 1);
   assert.equal(s.errors, 1);
 });
