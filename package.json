@@ -33,6 +33,7 @@
     "!public/js/webmcp.js",
     "!public/js/site-funnel.js",
     "!src/webmcp-governance.js",
+    "!scripts/repeat-mistake-benchmark.js",
     ".claude-plugin/plugin.json",
     ".claude/commands/",
     "!.claude/commands/egm-*.md",
