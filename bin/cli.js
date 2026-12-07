@@ -4129,7 +4129,7 @@ function sessionStart() {
 
   // Risk pause (SaferAI 2.2.4): mistake classes over the declared tolerance with no blocking check (scripts/risk-register.js).
   try {
-    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines();
+    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines({ cwd: CWD });
     if (pause.length > 0) {
       if (reminderLines.length > 0) reminderLines.push('');
       reminderLines.push(...pause);
