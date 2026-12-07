@@ -30,16 +30,18 @@ test('the homepage install command names its source with --ref, on every OS', ()
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const block = html.match(/var BASE = 'npx thumbgate init --agent claude';[\s\S]*?(?=\n    function legacyCopy)/)[0];
   const run = (search) => {
-    const code = { textContent: 'npx thumbgate init --agent claude --ref home' };
+    const code = { textContent: 'npx thumbgate init --agent claude' };
     const context = { URLSearchParams, location: { search }, document: { querySelectorAll: () => [code] } };
     vm.runInNewContext(`${block}\nresult = CMD;`, context);
     return [context.result, code.textContent];
   };
   const cmd = (ref) => `npx thumbgate init --agent claude --ref ${ref}`;
-  assert.deepEqual(run('?utm_source=bluesky'), [cmd('bluesky'), cmd('bluesky')]);
-  assert.deepEqual(run(''), [cmd('home'), cmd('home')]);
-  assert.deepEqual(run('?utm_source=x%3Brm%20-rf'), [cmd('xrm-rf'), cmd('xrm-rf')]);
-  assert.match(html, /<code>npx thumbgate init --agent claude --ref home<\/code>/);
+  const shown = 'npx thumbgate init --agent claude';
+  // One command is displayed; only the copied text carries --ref.
+  assert.deepEqual(run('?utm_source=bluesky'), [cmd('bluesky'), shown]);
+  assert.deepEqual(run(''), [cmd('home'), shown]);
+  assert.deepEqual(run('?utm_source=x%3Brm%20-rf'), [cmd('xrm-rf'), shown]);
+  assert.match(html, /<code>npx thumbgate init --agent claude<\/code>/);
 });
 
 test('init --ref is saved as the install source', () => {

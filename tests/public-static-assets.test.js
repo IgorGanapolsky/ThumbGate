@@ -262,7 +262,7 @@ test('GET /install serves the verified distribution and buyer path page', async 
     assert.match(html, /VS Code Marketplace/);
     assert.match(html, /Open VSX/);
     assert.match(html, /MCP Registry/);
-    assert.match(html, /Cursor public Marketplace/);
+    assert.doesNotMatch(html, /Cursor public Marketplace|Marketplace Plugin Not Found/, 'no distribution-workflow notes on the install page');
     assert.match(html, /id="grok"/);
     assert.match(html, /id="hermes"/);
     assert.match(html, /grok mcp add thumbgate/);

@@ -189,8 +189,12 @@ function buildSummary(rows) {
       const enforced = gateRows.filter((r) => r.cells[id].status === 'enforced').length;
       const fail = probeFailMode(id);
       const note = id === 'cursor'
-        ? "Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here."
-        : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.';
+        ? (fail.mode === 'closed'
+          ? "Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here."
+          : "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.")
+        : (fail.mode === 'closed'
+          ? 'If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.'
+          : 'If ThumbGate errors, the command runs: the hook exits 0 with no decision.');
       return { id, label, hardStops: enforced > 0 ? 'yes' : 'no', gatesDenied: `${enforced} of ${gateRows.length}`, failMode: fail.mode, failCheck: `${fail.check}. ${note}`, evidence: BLOB + SUMMARY_EVIDENCE[id], note };
     }
     const st = SUMMARY_STATIC[id];

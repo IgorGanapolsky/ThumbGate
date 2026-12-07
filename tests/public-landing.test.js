@@ -637,7 +637,7 @@ test('homepage names the installers that ship', () => {
   assert.doesNotMatch(landingPage, /thumbgate@1\.39\.0 init/);
   assert.doesNotMatch(landingPage, /Muse/);
   assert.match(installPage, /init --agent claude/);
-  assert.match(installPage, /The public Cursor Marketplace listing is not live/);
+  assert.doesNotMatch(installPage, /submission|Marketplace Plugin Not Found|PENDING|BLOCKED/, 'the install page carries no distribution-workflow notes');
   assert.match(installPage, /hermes-gate/);
   assert.match(installPage, /grok mcp add thumbgate/);
   assert.match(installPage, /id="grok"/);
@@ -692,7 +692,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
-  assert.match(hero, /the next match, and most rewordings, get flagged before it runs/i);
+  assert.match(hero, /the next matching one is flagged before it runs\. Rewordings are not caught/i);
+  assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
@@ -733,8 +734,8 @@ test('enforcement promise distinguishes default denies from strict-mode blocks',
   const coverage = landingPage.slice(landingPage.indexOf('<section id="coverage">'), landingPage.indexOf('<section id="faq">'));
   assert.match(coverageRow(coverage, '<code>git push --force</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   // Verdict rows are generated from config/product-facts.json (scripts/product-facts.js); pin the ones buyers ask about.
-  // #5530 (npm 1.64.0): one typed thumbs-down makes the next run of that command Denied.
-  assert.match(coverageRow(coverage, 'A command you gave a thumbs-down, right after and each time it runs again'), /<\/th><td>Denied<\/td><td>Denied<\/td><\/tr>$/);
+  // Since 4 Dec 2026 a rule learned from one thumbs-down warns by default (the env switch denies); strict mode denies.
+  assert.match(coverageRow(coverage, 'A command you gave a thumbs-down, right after and each time it runs again'), /<\/th><td>Warning\. [^<]*<\/td><td>Denied[^<]*<\/td><\/tr>$/);
   assert.doesNotMatch(coverage, /In 1\.63\.0|From the next release/);
   assert.match(coverageRow(coverage, '<code>terraform destroy</code>'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
   assert.match(coverageRow(coverage, 'Other flagged actions'), /<td>Warning<\/td><td>Denied<\/td><\/tr>$/);
@@ -793,7 +794,7 @@ test('homepage keeps the thumbs branding and one Pro checkout card', () => {
   assert.match(landingPage, /id="hero-thumb-down"/);
   assert.match(landingPage, /only warn unless you turn on strict mode/);
   assert.match(landingPage, /data-cta-placement="offers"/);
-  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<aside id="why-pro"/);
+  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<h2 class="section-title">Free or Pro: what you get\.<\/h2>\s*<div class="plan-grid">\s*<article id="free-plan"[\s\S]*?<aside id="why-pro"/);
   assert.match(landingPage, /data-plan-id="pro"/);
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
@@ -1067,7 +1068,7 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude --ref home<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /npx thumbgate gate-check<\/code>/);

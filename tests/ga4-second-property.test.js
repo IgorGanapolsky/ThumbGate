@@ -131,12 +131,13 @@ test('REQ-06: a purchase event carries the transaction id and value, and joins a
   assert.doesNotMatch(hostile, /<\/script><script>alert/);
 });
 
-test('REQ-07: Consent Mode v2 denies ads always, denies analytics in the EEA/UK/CH, and follows the banner choice', () => {
+test('REQ-07: Consent Mode v2 denies ads always, denies analytics for every visitor until Accept, and follows the banner choice', () => {
   const tag = gaTag.buildGaBootstrap([THUMBGATE_ID]);
   const defaults = tag.split('\n').filter((l) => l.includes("gtag('consent', 'default'"));
-  assert.equal(defaults.length, 2);
-  assert.match(defaults[0], /"analytics_storage":"denied","region":\[[^\]]*"DE"[^\]]*"GB"[^\]]*"CH"\]/);
-  assert.match(defaults[1], /"analytics_storage":"granted"/);
+  assert.equal(defaults.length, 1);
+  assert.match(defaults[0], /"analytics_storage":"denied"/);
+  assert.doesNotMatch(tag, /"analytics_storage":"granted"/);
+  assert.doesNotMatch(defaults[0], /"region"/);
   for (const line of defaults) assert.match(line, /"ad_storage":"denied","ad_user_data":"denied","ad_personalization":"denied"/);
   assert.match(tag, /localStorage\.getItem\("thumbgate_analytics_consent"\)/);
   assert.ok(tag.indexOf("gtag('consent', 'default'") < tag.indexOf("gtag('config'"), 'consent defaults before config');

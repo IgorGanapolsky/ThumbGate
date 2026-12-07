@@ -109,3 +109,11 @@ test('pages mount the panel and the preview, and pricing shows the annual saving
   assert.ok(pricing.includes(`saves $${saving}`));
   assert.ok(pricing.includes('/checkout/pro?billing_cycle=annual'));
 });
+
+test('the tester runs the sample on an empty first click and never says "warned" twice', () => {
+  const src = read('public', 'js', 'connect-panel.js');
+  assert.match(src, /sampleBtn\.click\(\);\s*\n\s*var results = classifyCommands/, 'an empty box runs the sample instead of asking for a paste');
+  const summaryLine = src.split('\n').find((l) => l.includes("'tg-summary'"));
+  assert.equal((summaryLine.match(/ warned/g) || []).length, 1, 'one "warned" count in the summary');
+  assert.ok(C.AGENTS.every((a) => !/--agent claude-code/.test(a.initCmd)), 'the tester shows the same install command as the homepage');
+});
