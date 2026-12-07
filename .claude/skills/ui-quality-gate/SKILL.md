@@ -32,10 +32,12 @@ kind of thing (tap targets, contrast, agent files).
    pixel wide viewport. Check with Playwright (`require("playwright")` is installed;
    `chromium.launch()` needs no options) by reading `getBoundingClientRect()` for
    every `a, button, input, select`, and list the ones under 44.
-3. **Zero errors in a real browser.** `npm run test:journeys:local` loads the
-   dashboard and fails on any `pageerror` or console error. For a changed public
-   page, load it in Playwright with `page.on("pageerror")` and `page.on("console")`
-   listeners and require both lists to be empty.
+3. **Zero errors in a real browser.** `npm run test:journeys:local` fails on any
+   `pageerror` but only on console errors of the "Refused to execute/apply/load"
+   kind, so a green run is not proof of zero console errors. Run it, then also load
+   the page (dashboard included) in Playwright with `page.on("pageerror")` and an
+   unfiltered `page.on("console")` listener that records every `type() === "error"`
+   message, and require both lists to be empty.
 4. **Look at it.** Take a screenshot at 390 and 1280 wide (`deviceScaleFactor: 1`
    for your own checking, `2` for one a person will see) and read it. A passing
    number on an unreadable page is still a fail.
