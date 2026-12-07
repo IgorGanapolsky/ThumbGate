@@ -19,7 +19,7 @@ const CLI = path.join(ROOT, 'bin', 'cli.js');
 const SESSIONS = require('./fixtures/field-reports/sessions.json').sessions;
 
 // Words that promise a block. A warning that uses them while the call runs makes agents stop work for nothing.
-const BLOCK_CLAIM = /\b(?:is held|are held|held until|refused until|are refused|is refused|refused|will not run|cannot proceed|until the person says|do not retry|route around)\b/i;
+const BLOCK_CLAIM = /\b(?:is held|are held|held until|refused until|are refused|is refused|refused|(?<!not )blocked|denied|will not run|cannot proceed|until the person says|do not retry|route around|do not switch to another chat)\b/i;
 
 function world() {
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fr-fb-'));
@@ -107,7 +107,7 @@ test('invariant 2: ThumbGate advisories and read-only calls never count toward p
     results.push(storm.observe(warn('auto-abc', 'learned-xyz'), { sessionId: 's', toolName: 'Bash', toolInput: { command: `node build-${i}.js` }, env, now: 1e6 + i }));
   }
   assert.ok(results.every((r) => r === null), 'no storm from own advisories or reads');
-  for (const g of ['thumbs-down-hold', 'learned-lesson', 'auto-1', 'repeat-after-deny']) assert.ok(storm.isOwnAdvisory(g), g);
+  for (const g of ['thumbs-down-hold', 'learned-lesson', 'auto-1']) assert.ok(storm.isOwnAdvisory(g), g);
   assert.equal(storm.isOwnAdvisory('cloud-metadata-ssrf'), false, 'a real guard still counts');
   assert.equal(storm.isOwnAdvisory('lessons-learned-exfil'), false, 'a prefix needs its hyphen');
 });
@@ -135,16 +135,17 @@ test('invariant 3: a person\'s feedback is never silently pruned, whatever its o
     rows.forEach((r) => { r.bayesian = { priorProbability: 0.1, uncertainty: 0.9, observations: 5 }; });
     fs.writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\\n') + '\\n');
     const out = {};
-    for (const o of ['human', 'unverified', 'automated']) { const r = cap(o); out[o] = { accepted: r.accepted, pruned: Boolean(r.memoryRecord.pruned), flag: r.memoryRecord.contradictionFlag || null }; }
+    for (const o of ['human', 'unverified', 'automated', 'imported']) { const r = cap(o); out[o] = { accepted: r.accepted, pruned: Boolean(r.memoryRecord.pruned), flag: r.memoryRecord.contradictionFlag || null }; }
     console.log(JSON.stringify(out));`;
   const res = spawnSync(process.execPath, ['-e', script], { env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, HOME: dir, THUMBGATE_NO_TELEMETRY: '1' }, encoding: 'utf8', timeout: 60000 });
   const out = JSON.parse(res.stdout.trim().split('\n').pop());
-  for (const o of ['human', 'unverified']) {
+  for (const o of ['human', 'unverified', 'automated']) {
     assert.equal(out[o].accepted, true, o);
     assert.equal(out[o].pruned, false, `${o} feedback must not be pruned`);
     assert.equal(out[o].flag, 'high_entropy_contradiction', `${o} feedback is kept and flagged for review`);
   }
-  assert.equal(out.automated.pruned, true, 'machine-made feedback may still be pruned');
+  assert.equal(out.automated.pruned, false, 'an agent-relayed thumb is marked automated and must be kept too');
+  assert.equal(out.imported.pruned, true, 'only bulk-imported feedback may still be pruned');
 });
 
 test('egress classifier: a health read with a harmless header is not egress; an Authorization header still is', () => {
@@ -157,6 +158,9 @@ test('egress classifier: a health read with a harmless header is not egress; an 
   assert.equal(isPlainHttpRead('curl -s https://health.internal.test/Zk3x9QpL7vTn2MwR8sYb4cHd/health'), false);
   assert.equal(isPlainHttpRead('curl -s https://health.internal.test/a/b/c/d/health'), false);
   assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: $(whoami)' https://health.internal.test/health"), false);
+  // Header values are a fixed allowlist, so free text cannot carry data to an arbitrary host.
+  assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: my-secret-token-value' https://health.internal.test/health"), false);
+  assert.equal(isPlainHttpRead("curl -s -H 'Accept: application/json' -H 'User-Agent: curl/8.4.0' https://health.internal.test/health"), true);
 });
 
 test('lessons on reads: loose word overlap is dropped, a lesson naming the file being read still shows', () => {

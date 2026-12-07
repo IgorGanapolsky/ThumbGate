@@ -2025,10 +2025,11 @@ function captureFeedback(params, options = {}) {
       
       if (shouldPrune(memoryRecord.bayesian)) {
         // A person's thumb is never silently discarded (field report 2026-12-07: a real thumbs-down came back
-        // pruned). Only feedback explicitly marked automated or imported may be pruned; everything else, including
-        // unverified MCP captures, is kept and flagged for review instead.
+        // pruned). An agent relaying a person's thumb through MCP is marked automated unless it carries the
+        // user-prompt-thumbs tag, so only explicitly imported bulk feedback may be pruned; everything else is kept
+        // and flagged for review instead.
         const origin = normalizeReviewOrigin(feedbackEvent.reviewOrigin);
-        if (origin === 'automated' || origin === 'imported') {
+        if (origin === 'imported') {
           memoryRecord.pruned = true;
           memoryRecord.pruneReason = 'high_entropy_contradiction';
         } else {

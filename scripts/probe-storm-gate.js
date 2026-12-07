@@ -37,7 +37,7 @@ const IGNORED_GATES = new Set([
 
 // ThumbGate's own lesson and hold advisories are reminders about the person's feedback, not guard trips by an
 // actor probing a target (field report 2026-12-07: "15 different calls tripped guards" were these, on read-only commands).
-const OWN_ADVISORY_PREFIXES = ['auto-', 'learned-', 'lesson-', 'thumbs-down-', 'repeat-after-deny', 'send-'];
+const OWN_ADVISORY_PREFIXES = ['auto-', 'learned-', 'lesson-', 'thumbs-down-', 'send-'];
 function isOwnAdvisory(gate) {
   return OWN_ADVISORY_PREFIXES.some((p) => gate.startsWith(p)) || gate === 'thumbs-down';
 }

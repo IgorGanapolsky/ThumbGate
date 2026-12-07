@@ -3703,7 +3703,7 @@ function isPlainHttpRead(command) {
     // A header that only names a format or a client carries no data out (Authorization, Cookie and the rest stay flagged).
     if (/^(?:-H|--header)$/.test(tok)) {
       const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
-      if (!/^(?:Accept:\s*[\w./+*;=-]{1,60}|User-Agent:\s*[\w./ -]{1,40})$/i.test(value)) return false;
+      if (!/^(?:Accept:\s*(?:application\/json|text\/plain|text\/html|application\/xml|\*\/\*)|User-Agent:\s*[A-Za-z][\w.-]{0,24}\/[\d.]{1,12})$/i.test(value)) return false;
       i += 1;
       continue;
     }

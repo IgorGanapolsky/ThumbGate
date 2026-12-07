@@ -4,7 +4,7 @@
 // warnings before I wrote a text file, warnings about the status band and a Teams message to Jason. When
 // everything gets a warning, I learn to skim them."). The recent-mistakes and recurring-rules blocks used to be
 // pasted on every call whatever it did; now each line must share a file, command term or two meaningful words
-// with the call (lesson-hook-relevance.lessonSharesAction), and all lesson blocks together show at most
+// with the call (a read-only call needs the file or command term) (lesson-hook-relevance.lessonSharesAction), and all lesson blocks together show at most
 // MAX_LESSONS_PER_CALL lines.
 
 const MAX_LESSONS_PER_CALL = 2;
