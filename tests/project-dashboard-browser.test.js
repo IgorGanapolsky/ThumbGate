@@ -39,12 +39,14 @@ test('dashboard and Lessons preserve selection and display actual selected recor
   for (const [project, feedbackCount] of [[a, 1], [b, 2]]) {
     const card = page.locator('#projectCards a').filter({ has: page.locator('strong', { hasText: project.projectName }) });
     const text = await card.innerText();
-    assert(text.includes(feedbackCount + ' feedback · 1 lessons · 1 active gates'));
+    assert.equal(await card.locator('[data-stat="feedback"] dd').innerText(), String(feedbackCount));
+    assert.equal(await card.locator('[data-stat="lessons"] dd').innerText(), '1');
+    assert.equal(await card.locator('[data-stat="gates"] dd').innerText(), '1');
     assert(text.includes('Last activity '));
     assert(!text.includes('No recorded activity'));
     assert((await card.getAttribute('href')).includes(project.projectKey));
   }
-  assert.match(await page.locator('#projectGlobalGates').innerText(), /^\d+ global gates shared across projects$/);
+  assert.match(await page.locator('#projectGlobalGates').innerText(), /^\d+ active gates: \d+ global \(apply to every project\) \+ \d+ in single projects$/);
   await page.selectOption('#projectSwitcher', b.projectKey);
   await page.waitForURL('**project=' + b.projectKey);
   await page.waitForFunction(() => document.querySelector('#projectStatus')?.textContent === 'Beta' && document.querySelector('#statTotal')?.textContent === '2');

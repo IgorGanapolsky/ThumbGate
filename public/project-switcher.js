@@ -15,25 +15,37 @@
     if (selected && selectedDir) target.searchParams.set('projectDir', selectedDir);
     return target.pathname + target.search + target.hash;
   }
+  var STYLE = '#projectCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:12px}'
+    + '#projectCards .pc{display:flex;flex-direction:column;gap:10px;min-width:0;padding:14px;border:1px solid var(--border,#444);border-radius:10px;color:inherit;text-decoration:none;background:var(--bg-raised,#18181b)}'
+    + '#projectCards .pc:hover,#projectCards .pc:focus-visible{border-color:var(--cyan,#22d3ee)}'
+    + '.pc-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:600}'
+    + '.pc-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}'
+    + '.pc-stat{min-width:0}.pc-stat dd{margin:0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}'
+    + '.pc-stat dt{font-size:11px;color:var(--text-muted,#a1a1aa);text-transform:uppercase;letter-spacing:.04em}'
+    + '.pc-when{font-size:12px;color:var(--text-muted,#a1a1aa)}'
+    + '#projectEmpty{margin-top:12px;font-size:13px;color:var(--text-muted,#a1a1aa)}#projectEmpty summary{cursor:pointer}'
+    + '#projectEmpty ul{margin:8px 0 0;padding-left:18px}';
   function mount() {
     if (document.getElementById('projectSwitcher')) return;
+    var style = document.createElement('style'); style.textContent = STYLE; document.head.appendChild(style);
     var container = document.createElement('section');
     container.id = 'projectOverview';
     container.className = 'container';
-    container.style.cssText = 'padding:12px 20px;max-width:1200px;margin:auto';
+    container.style.cssText = 'padding-top:12px;padding-bottom:12px';
     var bar = document.createElement('div'); bar.style.cssText = 'display:flex;align-items:center;gap:12px;flex-wrap:wrap';
     var label = document.createElement('label');
     label.htmlFor = 'projectSwitcher'; label.textContent = 'Project'; label.style.cssText = 'font-weight:600';
     var select = document.createElement('select');
     select.id = 'projectSwitcher'; select.style.cssText = 'padding:8px;min-width:260px;max-width:100%;background:var(--bg-raised,#18181b);color:var(--text,#fafafa);border:1px solid var(--border,#444);border-radius:6px';
-    var all = document.createElement('option'); all.value = ''; all.textContent = 'All projects (account-wide, not one project)'; select.appendChild(all);
+    var all = document.createElement('option'); all.value = ''; all.textContent = 'All projects'; select.appendChild(all);
     if (selected) { var pending = document.createElement('option'); pending.value = selected; pending.textContent = selectedDir ? selectedDir.split('/').filter(Boolean).pop() : 'Loading project…'; select.appendChild(pending); select.value = selected; }
     select.addEventListener('change', function () { var next = new URL(window.location.href); next.searchParams.delete('projectDir'); next.searchParams.set('project', select.value || 'all'); window.location.assign(next.href); });
     var status = document.createElement('span'); status.id = 'projectStatus'; status.setAttribute('role', 'status'); status.style.cssText = 'color:var(--text-muted,#a1a1aa)';
-    var cards = document.createElement('div'); cards.id = 'projectCards'; cards.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px';
+    var cards = document.createElement('div'); cards.id = 'projectCards';
     var sharedGates = document.createElement('p'); sharedGates.id = 'projectGlobalGates'; sharedGates.style.cssText = 'margin:8px 0 0;color:var(--text-muted,#a1a1aa);font-size:13px';
     bar.append(label, select, status);
-    container.append(bar, sharedGates, cards);
+    var empty = document.createElement('details'); empty.id = 'projectEmpty'; empty.hidden = true;
+    container.append(bar, sharedGates, cards, empty);
     // The dashboard's top bar is a <nav class="app-top-nav">, not a <header>: anchor under it so the switcher never lands above the site nav.
     var anchor = document.querySelector('.app-top-nav') || document.querySelector('header');
     if (anchor) anchor.after(container); else document.body.prepend(container);
@@ -48,6 +60,25 @@
   function displayName(project) {
     if (project.projectKey === selected && selectedDir) return selectedDir.split('/').filter(Boolean).pop();
     return String(project.projectName || '').split('/').pop();
+  }
+  // Only counts that are above zero get a tile: "0 feedback" on a project card read as broken next to the account's real thumbs.
+  var TILES = [['blocks', 'Blocked'], ['warns', 'Warned'], ['toolCalls', 'Tool calls'], ['feedback', 'Feedback'], ['lessons', 'Lessons'], ['gates', 'Gates'], ['agents', 'Agents']];
+  function projectCard(project) {
+    var card = document.createElement('a'); card.className = 'pc'; card.href = '?project=' + encodeURIComponent(project.projectKey);
+    var title = document.createElement('strong'); title.className = 'pc-name'; title.textContent = project.projectName; title.title = project.projectName;
+    var stats = document.createElement('dl'); stats.className = 'pc-stats';
+    var c = project.counts || {};
+    TILES.forEach(function (tile) {
+      if (!c[tile[0]]) return;
+      var box = document.createElement('div'); box.className = 'pc-stat'; box.dataset.stat = tile[0];
+      var label = document.createElement('dt'); label.textContent = tile[1];
+      var value = document.createElement('dd'); value.textContent = String(c[tile[0]]);
+      box.append(label, value); stats.appendChild(box);
+    });
+    var when = document.createElement('span'); when.className = 'pc-when';
+    when.textContent = project.lastActivity ? 'Last activity ' + new Date(project.lastActivity).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'No recorded activity';
+    card.append(title, stats, when);
+    return card;
   }
   function refresh(headers) {
     mount();
@@ -88,21 +119,28 @@
       var where = selectedDir ? selectedDir.replace(/^\/Users\/[^/]+/, '~') : '';
       var folder = nonProject && data.projectDir ? String(data.projectDir).replace(/^\/Users\/[^/]+/, '~') : '';
       var movedNote = new URL(window.location.href).searchParams.get('moved') === 'empty' ? 'The link named a project with nothing recorded, so the dashboard moved to where your data is. ' : '';
-      document.getElementById('projectStatus').textContent = movedNote + (current ? displayName(current) + (where ? ' · ' + where : '') : folder ? 'All projects · you are in ' + folder + ' (not a project)' : 'All projects: account-wide, mixes every project. Pick a project for its own numbers.');
+      document.getElementById('projectStatus').textContent = movedNote + (current ? displayName(current) + (where ? ' · ' + where : '') : folder ? 'All projects · you are in ' + folder + ' (not a project)' : 'Showing every project combined. Pick one for its own numbers.');
       // The Active gates card counts global gates plus this project's own, so name both parts: "48 active gates here: 47 global + 1 for this project".
       var globalGates = data.globalGateCount || 0;
+      var projectGateTotal = projects.reduce(function (sum, project) { return sum + ((project.counts && project.counts.gates) || 0); }, 0);
       var ownGates = current && current.counts ? (current.counts.gates || 0) : 0;
       document.getElementById('projectGlobalGates').textContent = current
         ? (globalGates + ownGates) + ' active gates here: ' + globalGates + ' global (shared across projects) + ' + ownGates + ' for this project'
-        : globalGates + ' global gates shared across projects';
+        : (globalGates + projectGateTotal) + ' active gates: ' + globalGates + ' global (apply to every project) + ' + projectGateTotal + ' in single projects';
       var cards = document.getElementById('projectCards'); cards.replaceChildren();
-      if (!selected) shown.forEach(function (project) {
-        var card = document.createElement('a'); card.href = '?project=' + encodeURIComponent(project.projectKey); card.style.cssText = 'display:flex;flex-direction:column;gap:4px;border:1px solid var(--border,#444);border-radius:8px;padding:12px;color:inherit;min-width:0;text-decoration:none';
-        var title = document.createElement('strong'); title.textContent = project.projectName;
-        var counts = document.createElement('div'); var c = project.counts || {}; counts.style.cssText = 'font-size:13px'; counts.textContent = (c.feedback || 0) + ' feedback · ' + (c.lessons || 0) + ' lessons · ' + (c.gates || 0) + ' active gates · ' + (c.blocks || 0) + ' blocks · ' + (c.warns || 0) + ' warnings · ' + (c.toolCalls || 0) + ' tool calls · ' + (c.agents || 0) + ' agents';
-        var activity = document.createElement('small'); activity.style.cssText = 'color:var(--text-muted,#a1a1aa)'; activity.textContent = project.lastActivity ? 'Last activity ' + new Date(project.lastActivity).toLocaleString() : 'No recorded activity';
-        card.append(title, counts, activity); cards.appendChild(card);
-      });
+      var emptyBox = document.getElementById('projectEmpty'); emptyBox.replaceChildren(); emptyBox.hidden = true;
+      if (!selected) {
+        var byRecent = function (a, b) { return (Date.parse(b.lastActivity) || 0) - (Date.parse(a.lastActivity) || 0); };
+        var active = shown.filter(hasActivity).sort(byRecent);
+        var idle = shown.filter(function (project) { return !hasActivity(project); });
+        active.forEach(function (project) { cards.appendChild(projectCard(project)); });
+        if (idle.length) {
+          var summary = document.createElement('summary'); summary.textContent = idle.length + (idle.length === 1 ? ' project' : ' projects') + ' with no activity';
+          var list = document.createElement('ul');
+          idle.forEach(function (project) { var item = document.createElement('li'); var link = document.createElement('a'); link.href = '?project=' + encodeURIComponent(project.projectKey); link.textContent = project.projectName; link.style.color = 'inherit'; item.appendChild(link); list.appendChild(item); });
+          emptyBox.append(summary, list); emptyBox.hidden = false;
+        }
+      }
     }).catch(function () { document.getElementById('projectStatus').textContent = 'Project list unavailable'; }).finally(function () { loading = null; });
     return loading;
   }
