@@ -234,7 +234,8 @@ function blocksCmd(argv = []) {
     process.exitCode = 1;
     return null;
   }
-  const report = buildBlockReport({ sinceMs, all: Boolean(arg('all')) });
+  // --notify keeps one cursor per store, so it reads the current store only; --all would skip other stores' blocks.
+  const report = buildBlockReport({ sinceMs, all: Boolean(arg('all')) && !argv.includes('--notify') });
   if (argv.includes('--notify')) {
     // Push blocks not yet sent to THUMBGATE_BLOCK_WEBHOOK (scripts/block-notify.js). Returns a promise.
     return require('./block-notify').notifyNewBlocks({ report, dryRun: argv.includes('--dry-run') }).then((res) => {
