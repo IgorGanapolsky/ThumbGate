@@ -91,7 +91,7 @@ function world() {
     THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_NO_RATE_LIMIT: '1',
     THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1',
   };
-  for (const n of ['THUMBGATE_THUMBS_DOWN_BLOCKS', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
+  for (const n of ['THUMBGATE_THUMBS_DOWN_BLOCKS', 'THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_CLI', 'CLAUDE_USER_PROMPT', 'CODEX_USER_PROMPT', 'THUMBGATE_USER_PROMPT', 'USER_PROMPT', 'CLAUDE_TRANSCRIPT_PATH', 'CLAUDE_SESSION_ID']) delete env[n];
   const transcript = path.join(home, 'transcript.jsonl');
   fs.writeFileSync(transcript, '');
   return { home, project, env, transcript };
