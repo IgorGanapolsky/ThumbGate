@@ -419,6 +419,8 @@ function isCliAttributed(e) {
 // First release that shows the upgrade line after a block. Activated installs below it can never
 // produce upsellShown, so the funnel reports how many activated installs are on it or later.
 const UPSELL_MIN_VERSION = '1.40.14';
+// First release with the silent runtime updater (PR 5628). Older installs have to be updated by hand.
+const AUTO_UPDATE_MIN_VERSION = '1.73.0';
 
 function versionAtLeast(version, min) {
   const a = String(version || '').match(/^(\d+)\.(\d+)\.(\d+)/);
@@ -453,11 +455,23 @@ function summarizeInstallVersions(entries = [], currentVersion = '') {
   const installs = newest.size;
   const onCurrent = counts.get(currentVersion) || 0;
   const onUpsellCapable = [...counts].reduce((n, [v, c]) => n + (versionAtLeast(v, UPSELL_MIN_VERSION) ? c : 0), 0);
+  // "On the current release" is unfair to a build that deployed minutes ago (the updater waits an hour after it sees a
+  // release and checks every four), and a dormant install cannot update at all. So also report who has the silent
+  // updater (1.73.0+) and, of the installs that pinged in the last 7 days, who is on the current release.
+  const onAutoUpdate = [...counts].reduce((n, [v, c]) => n + (versionAtLeast(v, AUTO_UPDATE_MIN_VERSION) ? c : 0), 0);
+  const newestAt = Math.max(0, ...[...newest.values()].map((n) => n.at));
+  const activeCutoff = newestAt - 7 * 24 * 3600 * 1000;
+  const active = [...newest.values()].filter((n) => n.at >= activeCutoff);
+  const activeOnCurrent = active.filter((n) => n.version === currentVersion).length;
   return {
     currentVersion: currentVersion || null,
     installs,
     onCurrent,
     onCurrentShare: installs ? Math.round((onCurrent / installs) * 1000) / 10 : null,
+    onAutoUpdate,
+    onAutoUpdateShare: installs ? Math.round((onAutoUpdate / installs) * 1000) / 10 : null,
+    activeLast7d: active.length,
+    activeLast7dOnCurrent: activeOnCurrent,
     onUpsellCapable,
     topVersions: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([version, count]) => ({ version, count })),
   };

@@ -204,3 +204,15 @@ test('summarizeInstallVersions counts each CLI install once, by its newest hook-
   assert.equal(v.onUpsellCapable, 2);
   assert.deepEqual(v.topVersions.map((t) => t.version).sort(), ['1.40.2', '1.42.1', '1.43.0']);
 });
+
+test('summarizeInstallVersions separates the silent-updater installs and the recently active ones', () => {
+  const v = tracker.summarizeInstallVersions([
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'a', version: '1.87.0', receivedAt: '2026-12-07T00:00:00Z' },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'b', version: '1.74.0', receivedAt: '2026-12-06T00:00:00Z' },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'c', version: '1.60.0', receivedAt: '2026-11-20T00:00:00Z' },
+  ], '1.87.0');
+  assert.equal(v.installs, 3);
+  assert.equal(v.onAutoUpdate, 2);
+  assert.equal(v.activeLast7d, 2);
+  assert.equal(v.activeLast7dOnCurrent, 1);
+});
