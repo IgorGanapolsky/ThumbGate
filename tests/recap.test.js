@@ -93,3 +93,14 @@ test('empty window prints zeros without throwing', () => {
   const md = recap.formatRecapMarkdown(recap.buildRecap({ report: empty, sinceMs: 7 * 24 * H, now: T0 }));
   assert.match(md, /Blocks: \*\*0\*\*/);
 });
+
+test('oversight counts calls that stayed stopped and gives a digest that changes when an outcome changes', () => {
+  const r = recap.buildRecap({ report, commits: [], sinceMs: 7 * 24 * H, now: T0 + 60 * H });
+  assert.equal(r.oversight.stoppedBeforeRun, 1);
+  assert.equal(r.oversight.letThrough, 1);
+  assert.match(r.oversight.digest, /^[0-9a-f]{64}$/);
+  const flipped = { ...report, blocks: [{ ...report.blocks[0], outcome: 'overridden' }, report.blocks[1]] };
+  const r2 = recap.buildRecap({ report: flipped, commits: [], sinceMs: 7 * 24 * H, now: T0 + 60 * H });
+  assert.notEqual(r2.oversight.digest, r.oversight.digest);
+  assert.match(recap.formatRecapMarkdown(r), /Oversight: \*\*1\*\* of 2 blocked calls stayed stopped/);
+});

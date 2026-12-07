@@ -10,6 +10,7 @@
 // the canonical secret redaction first, because commit subjects and command targets can hold credentials.
 
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { redactSecrets } = require('./secret-redaction');
 const blockReport = require('./block-report');
@@ -44,6 +45,19 @@ function commitAfter(commits, atMs) {
   return null;
 }
 
+/**
+ * Oversight view of the same blocks: how many calls stayed stopped before they ran, how many a person let through,
+ * and a SHA-256 over the (time, gate, outcome) rows so a reviewer can recompute it from the same audit log.
+ * A digest is not a signature: it shows the summary matches those rows, not that the log itself is untampered.
+ */
+function oversightOf(blocks) {
+  const stopped = blocks.filter((b) => b.outcome === 'held').length;
+  const digest = crypto.createHash('sha256')
+    .update(JSON.stringify(blocks.map((b) => [b.at, b.gateId, b.outcome])))
+    .digest('hex');
+  return { stoppedBeforeRun: stopped, letThrough: blocks.length - stopped, digest };
+}
+
 function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinceMs, now = Date.now() }) {
   const since = now - sinceMs;
   const windowThumbs = thumbs.filter((t) => t.at >= since && t.at <= now);
@@ -67,6 +81,7 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
       down: down.length,
       latestDown: down.slice(-5).reverse().map((t) => clean(t.context || t.reason || t.whatWentWrong || '', 140)),
     },
+    oversight: oversightOf(blocks),
     commits: commits.length,
     linkedBlocks: blocks.filter((b) => b.commit).length,
   };
@@ -81,6 +96,10 @@ function formatRecapMarkdown(r) {
   lines.push(`- Warnings (not blocked): ${r.warnings}`);
   lines.push(`- Thumbs captured: ${r.lessons.down} down, ${r.lessons.up} up`);
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
+  if (r.oversight) {
+    const o = r.oversight;
+    lines.push(`- Oversight: **${o.stoppedBeforeRun}** of ${t.blocks} blocked calls stayed stopped before they ran; ${o.letThrough} were let through after a block (override or re-run). Digest \`${o.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable from the audit log)`);
+  }
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');
     for (const g of r.byGate.slice(0, 8)) lines.push(`- \`${g.gateId}\`: ${g.blocks} blocks, ${g.falseBlocks} false, ${g.held} held`);
