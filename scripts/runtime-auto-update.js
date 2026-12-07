@@ -24,6 +24,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
 
@@ -226,6 +227,36 @@ function defaultLookup(spec) {
   return parseLookup(out);
 }
 
+/**
+ * Quiet version read: one conditional GET of npm's public `latest` document (ETag kept in the state file), no npm
+ * child, no install lookups. Returns { unchanged: true } only when the registry answered 304 (or the same ETag),
+ * the runtime already is the version we last saw as latest, and no newer release is cooling down. Any other
+ * outcome (error, new ETag, pending release) returns { unchanged: false, etag } so the caller does the full check.
+ */
+function quietLatestProbe(file, current, { get = https.get, timeoutMs = 4000 } = {}) {
+  return new Promise((resolve) => {
+    const state = readState(file);
+    const pending = state.seen && Object.keys(state.seen).length > 0;
+    const headers = { 'user-agent': 'thumbgate-updater', accept: 'application/json' };
+    if (state.latestEtag) headers['if-none-match'] = state.latestEtag;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const req = get('https://registry.npmjs.org/thumbgate/latest', { headers, timeout: timeoutMs }, (res) => {
+        const etag = res.headers && res.headers.etag ? String(res.headers.etag) : null;
+        if (res.resume) res.resume();
+        const same = res.statusCode === 304 || (etag && etag === state.latestEtag);
+        finish({
+          unchanged: Boolean(same && !pending && state.latestEtag && current && current === state.latestVersion),
+          etag: res.statusCode === 304 ? state.latestEtag : etag,
+        });
+      });
+      req.on('timeout', () => { try { req.destroy(); } catch { /* gone */ } finish({ unchanged: false }); });
+      req.on('error', () => finish({ unchanged: false }));
+    } catch { finish({ unchanged: false }); }
+  });
+}
+
 function parseLookup(out) {
   const text = String(out || '').trim();
   let data;
@@ -259,19 +290,30 @@ function newestFirst(a, b) {
  * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
-async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs } = {}) {
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe } = {}) {
   // The shim and older runtimes start this child directly, so the off switches are enforced here too.
   if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
     ? (spec) => (spec === 'latest' ? { version: latestVersion(), deprecated: false, provenance: true } : { version: spec, deprecated: false, provenance: true })
     : defaultLookup);
+  const file = path.join(path.dirname(dir), STATE_FILE);
+  // Quiet path: when the runtime is already on the version we last saw as latest and the registry says that document
+  // has not changed, stop here. No npm child process starts for a public version read (field report, 7 Dec 2026).
+  let etag = null;
+  if (!lookup && !latestVersion) {
+    const quiet = await (probe || quietLatestProbe)(file, readRuntimeVersion(dir));
+    if (quiet && quiet.unchanged) {
+      writeState(file, { ...readState(file), latestSeenAt: now });
+      return { updated: false, reason: 'unchanged' };
+    }
+    etag = quiet && quiet.etag ? quiet.etag : null;
+  }
   let info;
   try { info = look('latest'); } catch { return { updated: false, reason: 'lookup-failed' }; }
   const latest = info && info.version;
   if (!VERSION_RE.test(String(latest || ''))) return { updated: false, reason: 'bad-version' };
-  const file = path.join(path.dirname(dir), STATE_FILE);
   // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
-  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now });
+  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, ...(etag ? { latestEtag: etag } : {}) });
   const current = readRuntimeVersion(dir);
   if (!current) return { updated: false, reason: 'current' };
 
@@ -538,6 +580,7 @@ async function runChild(argv) {
 module.exports = {
   autoUpdateDisabledReason,
   checkLatest,
+  quietLatestProbe,
   consumeUpdateNotice,
   defaultInstallArgs,
   defaultInstall,

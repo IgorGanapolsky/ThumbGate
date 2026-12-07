@@ -277,3 +277,28 @@ test('defaultInstall rebuilds better-sqlite3 after an install that had to skip s
   assert.ok(calls[1].includes('--ignore-scripts'));
   assert.deepEqual(calls[2].slice(0, 2), ['rebuild', 'better-sqlite3']);
 });
+
+test('the quiet probe stops a current runtime before any npm child starts, and only on an unchanged registry answer', async () => {
+  const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.50.0');
+  const file = path.join(path.dirname(dir), au.RUNTIME_AUTO_UPDATE_STATE_FILE);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: '1.50.0', latestEtag: 'W/"a"' }));
+  const probes = [];
+  const unchanged = async (f, current) => { probes.push(current); return { unchanged: true, etag: 'W/"a"' }; };
+  assert.deepEqual(await au.checkLatest(dir, { probe: unchanged }), { updated: false, reason: 'unchanged' });
+  assert.deepEqual(probes, ['1.50.0']);
+
+  // Real probe: 304 with nothing pending is "unchanged"; a new ETag, an error, or a pending release is not.
+  const reply = (statusCode, etag) => (url, opts, cb) => {
+    const req = { on() { return req; }, destroy() {} };
+    setImmediate(() => cb({ statusCode, headers: etag ? { etag } : {}, resume() {} }));
+    return req;
+  };
+  assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: reply(304) })).unchanged, true);
+  assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: reply(200, 'W/"b"') })).unchanged, false);
+  assert.equal((await au.quietLatestProbe(file, '1.49.0', { get: reply(304) })).unchanged, false);
+  const boom = () => { throw new Error('offline'); };
+  assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: boom })).unchanged, false);
+  fs.writeFileSync(file, JSON.stringify({ latestVersion: '1.50.0', latestEtag: 'W/"a"', seen: { '1.51.0': 1 } }));
+  assert.equal((await au.quietLatestProbe(file, '1.50.0', { get: reply(304) })).unchanged, false);
+});
