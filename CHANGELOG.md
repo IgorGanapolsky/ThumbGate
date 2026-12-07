@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.90.0
+
+### Minor Changes
+
+- e888495: The audit log is now a hash chain: every new line in audit-trail.jsonl carries prevHash and entryHash. `thumbgate audit-verify` re-walks it and exits 1 if a line was edited, deleted, inserted or reordered. Honest limits: truncating the end of the file, or rewriting the whole file with a fresh valid chain, is not detected. Lines written before this version are skipped as legacy.
+
+### Patch Changes
+
+- 1db039e: Add a learn page that maps the principles in Anthropic's Zero Trust for AI Agents guide to what ThumbGate does today: covered, partial or not covered, with the source file for each claim. It says which chapters were read and implies no endorsement.
+- 26c0d16: The tool-result scan (web fetch, web search and MCP results) now also warns when a result holds credential-looking values. Warn only: the result is not rewritten, the log records the tool and the kinds of secret and never the values, and `THUMBGATE_SECRET_SCAN=0` turns it off. Bash, Read and other local tool results are not covered by this hook.
+
 ## 1.89.0
 
 ### Minor Changes
