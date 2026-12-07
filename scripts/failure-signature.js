@@ -171,6 +171,9 @@ function parametrizeWord(word) {
 function describeSegment(segment) {
   let tokens = stripWrappers(tokenize(segment));
   // Output plumbing never changes what was attempted.
+  // A trailing shell comment (`# thumbgate:proceed`) is not part of the attempt.
+  const hash = tokens.findIndex((tok) => tok[0] === '#');
+  if (hash >= 0) tokens = tokens.slice(0, hash);
   const kept = [];
   for (let i = 0; i < tokens.length; i += 1) {
     if (/^[12&]?>>?$/.test(tokens[i])) { i += 1; continue; } // `> file` and its target

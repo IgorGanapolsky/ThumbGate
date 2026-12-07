@@ -83,3 +83,7 @@ test('never throws on junk', () => {
     assert.doesNotThrow(() => invokesProgram(junk, 'x'));
   }
 });
+
+test('a trailing shell comment is not part of the signature', () => {
+  assert.equal(signatureOf('npm run build # thumbgate:proceed').primary, 'npm run build');
+});
