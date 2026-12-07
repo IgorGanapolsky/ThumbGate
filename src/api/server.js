@@ -7677,6 +7677,22 @@ function isOperatorReadonlyGet(req, expectedOperatorKey, pathname) {
   return safeKeyEqual(extractApiKey(req), expectedOperatorKey);
 }
 
+/**
+ * Capture-only key (THUMBGATE_CAPTURE_KEY): lets a hosted relay such as the Slack
+ * thumbs function record feedback without holding the admin key. It opens exactly
+ * POST /v1/feedback/capture and nothing else; a value shorter than 24 characters is ignored.
+ */
+function getExpectedCaptureKey() {
+  const key = String(process.env.THUMBGATE_CAPTURE_KEY || '').trim();
+  return key.length >= 24 ? key : null;
+}
+
+function isCaptureOnlyPost(req, pathname) {
+  const expected = getExpectedCaptureKey();
+  if (!expected || req.method !== 'POST' || pathname !== '/v1/feedback/capture') return false;
+  return safeKeyEqual(extractApiKey(req), expected);
+}
+
 function extractTags(input) {
   if (Array.isArray(input)) return input;
   if (typeof input === 'string') {
@@ -12291,7 +12307,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     }
 
     // Operator key: read-only operational endpoints only (see OPERATOR_READONLY_GET_PATHS).
-    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isAuthorized(req, expectedApiKey)) {
+    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isCaptureOnlyPost(req, pathname) && !isAuthorized(req, expectedApiKey)) {
       sendProblem(res, {
         type: PROBLEM_TYPES.UNAUTHORIZED,
         title: 'Unauthorized',

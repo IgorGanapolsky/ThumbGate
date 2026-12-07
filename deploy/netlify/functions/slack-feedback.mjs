@@ -2,7 +2,7 @@
 // Slack's feedback_buttons block (inside a context_actions block) only posts a block_actions interaction to the
 // app's Interactivity Request URL. This function verifies Slack's signature, records the click through the
 // ThumbGate capture API, and on a 👎 answers with an ephemeral one-tap reason picker.
-// Needs SLACK_SIGNING_SECRET and THUMBGATE_API_KEY; without them it answers "not configured" and stores nothing.
+// Needs SLACK_SIGNING_SECRET and THUMBGATE_CAPTURE_KEY (a capture-only key, never the admin key); without them it answers "not configured" and stores nothing.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 const ACTION_ID = 'thumbgate_feedback';
@@ -100,7 +100,7 @@ async function postJson(url, body, headers = {}) {
 export default async (req) => {
   if (req.method !== 'POST') return new Response('POST only', { status: 405 });
   const secret = process.env.SLACK_SIGNING_SECRET;
-  const key = process.env.THUMBGATE_API_KEY;
+  const key = process.env.THUMBGATE_CAPTURE_KEY;
   if (!secret || !key) return new Response('slack feedback not configured', { status: 500 });
   const body = await req.text();
   if (!verifySlackSignature({ secret, timestamp: req.headers.get('x-slack-request-timestamp'), body, signature: req.headers.get('x-slack-signature') })) {
