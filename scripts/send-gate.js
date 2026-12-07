@@ -411,6 +411,17 @@ function listHolds({ feedbackDir, now = Date.now() }) {
   return { holdsOff: !holdsEnabled(state), holds: activeHolds(state, now) };
 }
 
+/** Mark a hold as waiting on a person, so the agent can finish other work. It stays held. Returns the hold or null. */
+function markHoldWaiting({ feedbackDir, id, note = '', now = Date.now() }) {
+  if (!feedbackDir) return null;
+  const state = readState(feedbackDir);
+  const hold = activeHolds(state, now).find((h) => h.id === id);
+  if (!hold) return null;
+  hold.waiting = { at: new Date(now).toISOString(), note: String(note || '').slice(0, 200) };
+  writeState(feedbackDir, state);
+  return hold;
+}
+
 /** Plain text for `thumbgate doctor`: each current hold and the one command that clears it. */
 function formatHolds({ holdsOff, holds }) {
   const lines = ['Holds (pauses after a thumbs-down)'];
@@ -641,6 +652,7 @@ module.exports = {
   readState,
   setHoldsEnabled,
   listHolds,
+  markHoldWaiting,
   teachOnce,
   formatHolds,
   HOLD_EXITS,

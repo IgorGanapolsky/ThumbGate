@@ -6703,6 +6703,14 @@ function approveHint(gate) {
   return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 
+// The last line of a refusal, machine-readable (scripts/hold-record.js). Never changes the decision.
+function holdJsonLine(result) {
+  try {
+    const holdRecord = require('./hold-record');
+    return holdRecord.holdLine(holdRecord.holdFromDeny(result, approveHint(result.gate).trim()));
+  } catch { return ''; }
+}
+
 function formatOutput(result, behavioralContext) {
   notifySlackForResult(result);
   if (result && result.decision === 'ask') {
@@ -6736,7 +6744,7 @@ function formatOutput(result, behavioralContext) {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}${holdJsonLine(result)}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
