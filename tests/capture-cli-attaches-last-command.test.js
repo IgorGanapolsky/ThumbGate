@@ -13,13 +13,15 @@ const { spawnSync } = require('node:child_process');
 const ROOT = path.join(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
 
-function capture(t, args, { recorded } = {}) {
+function capture(t, args, { recorded, recordedAfter } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capture-cmd-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const feedbackDir = path.join(dir, 'feedback');
   fs.mkdirSync(feedbackDir);
   if (recorded) require('../scripts/recent-commands').recordCommand({ feedbackDir, command: recorded, sessionId: '' });
-  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
+  if (recordedAfter) require('../scripts/recent-commands').recordCommand({ feedbackDir, command: recordedAfter, sessionId: '' });
+  // Own HOME and no rate limit: the free-tier usage counter must not leak in from the operator's machine.
+  const env = { ...process.env, HOME: dir, THUMBGATE_NO_RATE_LIMIT: '1', THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_NUDGE: '1', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
   delete env.CLAUDE_CODE_SESSION_ID;
   const out = spawnSync(process.execPath, [CLI, 'capture', ...args], { cwd: dir, env, encoding: 'utf8' });
   assert.equal(out.status, 0, out.stderr);
@@ -37,6 +39,11 @@ test('a CLI thumbs-down names the last command the hook recorded', (t) => {
 test('--command wins over the recorded command', (t) => {
   const row = capture(t, [...DOWN, '--command=sh deploy.sh'], { recorded: './deploy.sh' });
   assert.equal(row.failedCommand, 'sh deploy.sh');
+});
+
+test('the capture call itself, which the hook records first, is not the command attached', (t) => {
+  const row = capture(t, DOWN, { recorded: './deploy.sh', recordedAfter: 'npx thumbgate capture --feedback=down --context=x' });
+  assert.equal(row.failedCommand, './deploy.sh');
 });
 
 test('a thumbs-up and a thumbs-down with no recorded command attach nothing', (t) => {

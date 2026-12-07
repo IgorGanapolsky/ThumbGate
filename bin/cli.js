@@ -1500,6 +1500,7 @@ function capture() {
         failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
           feedbackDir: resolveFeedbackDir({ cwd: CWD }),
           sessionId: process.env.CLAUDE_CODE_SESSION_ID || '',
+          skip: (c) => /\b(?:thumbgate(?:@\S+)?|cli\.js)\s+(?:capture|feedback)\b/.test(String(c)),
         }) || undefined;
       } catch { /* no recent command is fine */ }
     }
