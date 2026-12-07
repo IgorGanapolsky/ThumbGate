@@ -6691,6 +6691,16 @@ function notifySlackForResult(result) {
   } catch { /* Slack alert is optional and best-effort */ }
 }
 
+// One line under every refusal: what to run to approve it, or that nothing can (a hang with no reason is the failure).
+function approveHint(gate) {
+  const id = String(gate || '');
+  if (!id) return '';
+  let refused = isNeverUnblockable(id);
+  if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
+  if (refused) return `\nNo override for ${id}: change the command.`;
+  return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
+}
+
 function formatOutput(result, behavioralContext) {
   notifySlackForResult(result);
   if (result && result.decision === 'ask') {
@@ -6724,13 +6734,13 @@ function formatOutput(result, behavioralContext) {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${reasoningSuffix}${reminderSuffix}${proCta}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
     if (result.endTurn) {
       payload.continue = false;
-      payload.stopReason = `[GATE:${result.gate}] ${result.message}`;
+      payload.stopReason = `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}`;
       hookSpecificOutput.continue = false;
     }
     return JSON.stringify(payload);
