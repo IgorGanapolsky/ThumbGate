@@ -30,7 +30,7 @@ test('a self-protect deny names the file and the three human ways to approve it'
   assert.match(reason, /approve .*hook-pre-tool-use\.js — <why>/);
   assert.match(reason, /npx thumbgate approve .*hook-pre-tool-use\.js --reason/);
   assert.match(reason, /dashboard --open/);
-  assert.match(reason, /an agent cannot approve itself/);
+  assert.match(reason, /Only you can approve this edit \(1 hour/);
 });
 
 test('killing or uninstalling the guard still has no override', () => {
@@ -60,6 +60,43 @@ test('blanket, traversal and reasonless approvals are refused', () => {
     assert.equal(approve.approvePaths({ paths, reason: 'long enough reason here', via: 'dashboard' }).ok, false, JSON.stringify(paths));
   }
   assert.equal(approve.approvePaths({ paths: ['CLAUDE.md'], reason: 'short', via: 'dashboard' }).ok, false);
+});
+
+test('wildcards are refused here, and an agent cannot write the approvals file by hand', () => {
+  assert.equal(approve.approvePaths({ paths: ['scripts/*.js'], reason: 'long enough reason here', via: 'dashboard' }).ok, false);
+  for (const command of [
+    `jq '.protectedApprovals+=[{"pathGlobs":["x.js"]}]' ${tmp}/.thumbgate/governance-state.json > /tmp/g && mv /tmp/g ${tmp}/.thumbgate/governance-state.json`,
+    `echo '{}' > ~/.thumbgate/governance-state.json`,
+  ]) {
+    const result = engine.evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command } });
+    assert.equal(result && result.decision, 'deny', command);
+  }
+  assert.equal(engine.evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command: 'cat ~/.thumbgate/governance-state.json' } }), null);
+});
+
+test('a bare "approve" right after a refusal approves the file it named, once, and nothing else does', () => {
+  const { grantFromPrompt, parseLooseApproval } = require('../scripts/person-approval');
+  const file = 'scripts/hook-stop.js';
+  assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)).decision, 'deny');
+  const denial = approve.readLastDenial();
+  assert.deepEqual(denial.files, [file]);
+  for (const text of ['do everything', 'yes', 'go ahead', 'approve the plan', 'approve everything and delete the logs']) {
+    assert.equal(parseLooseApproval(text, denial), null, text);
+  }
+  const seen = [];
+  const stub = (input) => { seen.push(input); return { expiresAt: Date.now() + input.ttlMs }; };
+  const granted = grantFromPrompt('Yes, approve it.', { approveProtectedAction: stub, lastDenial: () => denial, consumeDenial: approve.consumeLastDenial });
+  assert.deepEqual(seen[0].pathGlobs, [file]);
+  assert.match(granted.message, /hook-stop\.js/);
+  assert.equal(approve.readLastDenial(), null, 'the denial is used up');
+  assert.equal(parseLooseApproval('approve', null), null, 'with no refusal to point at, nothing is approved');
+  assert.equal(parseLooseApproval('approve', { files: ['**'] }), null);
+});
+
+test('an agent cannot plant the denial file the person approval points at', () => {
+  const command = `echo '{"files":["scripts/hook-x.js"],"at":9999999999999}' > ${tmp}/.thumbgate/governance-state.last-denial.json`;
+  const result = engine.evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command } });
+  assert.equal(result && result.decision, 'deny');
 });
 
 test('the terminal command refuses a non-interactive shell, as an agent has', async () => {

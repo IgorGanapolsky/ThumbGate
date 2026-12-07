@@ -2,7 +2,7 @@
 
 /**
  * protected-approve.js: the person's own, time-boxed approval to edit one protected file (a hook script, a gate
- * config, the agent's settings). Three human paths reach it and an agent has none of them:
+ * config, the agent's settings). Three human paths reach it, and none is an agent button or tool:
  *
  *   chat       type `approve <file> — <why>`            (scripts/person-approval.js, prompt hook)
  *   terminal   `npx thumbgate approve <file> --reason`  (this file: needs a real terminal and a typed word)
@@ -10,9 +10,12 @@
  *                                                         loopback only, typed confirmation word)
  *
  * Every grant is one hour, covers only the named paths, and writes an audit receipt (who, what, why, how).
- * The agent-callable approve_protected_action MCP tool is untouched: an agent still cannot approve itself.
+ * Known gap, not changed here: the older approve_protected_action MCP tool and POST /v1/gates/protected-approval still
+ * write the same grant for any caller that can reach them. Retiring or person-gating them is a separate product decision.
  */
 
+const fs = require('node:fs');
+const path = require('node:path');
 const readline = require('node:readline');
 const { validTargets, PERSON_APPROVAL_TTL_MS } = require('./person-approval');
 
@@ -29,7 +32,7 @@ function isPathApprovable(gateId) {
 /** The line a refusal shows so the person can approve the one file. */
 function approvalLine(file) {
   const target = file ? String(file) : '<file>';
-  return `\nOnly you can approve this edit (1 hour, ${file ? 'this file' : 'that file'} only; an agent cannot approve itself): `
+  return `\nOnly you can approve this edit (1 hour, ${file ? 'this file' : 'that file'} only): `
     + `type  approve ${target} — <why>  in chat, or run  npx thumbgate approve ${target} --reason "<why>"  in a terminal, `
     + 'or open  npx thumbgate dashboard --open  and use Approve a protected file.';
 }
@@ -43,6 +46,8 @@ function approvePaths({ paths, reason, via, by, feedbackDir, ttlMs = PERSON_APPR
   if (!validTargets(globs)) {
     return { ok: false, error: 'Name 1 to 8 specific files or folders (no "*", no "..", no spaces-only text).' };
   }
+  // One named file per approval from the terminal or dashboard: a glob would widen it past what the deny line promises.
+  if (globs.some((g) => /[*?[\]{}]/.test(g))) return { ok: false, error: 'Name the exact file: wildcards are not accepted here.' };
   const why = String(reason || '').trim();
   if (why.length < MIN_REASON) return { ok: false, error: `Write why in one sentence (${MIN_REASON}+ characters).` };
 
@@ -115,6 +120,33 @@ async function runCli(argv = [], { io = {}, log = console.log, error = console.e
   return 0;
 }
 
+// The last file a self-protect refusal named, so a bare "approve" typed by the person right after it means that file.
+// The file name starts with governance-state, so the self-protect floor keeps agents from writing it.
+const DENIAL_WINDOW_MS = 10 * 60 * 1000;
+function denialPath() {
+  return path.join(path.dirname(require('./gates-engine').GOVERNANCE_STATE_PATH), 'governance-state.last-denial.json');
+}
+
+function recordDenial(gate, files, now = Date.now()) {
+  try {
+    const list = (files || []).map(String).filter((f) => f && !/[*?[\]{}\s]/.test(f) && validTargets([f])).slice(0, 8);
+    if (!isPathApprovable(gate) || !list.length) return;
+    fs.mkdirSync(path.dirname(denialPath()), { recursive: true });
+    fs.writeFileSync(denialPath(), JSON.stringify({ gate, files: list, at: now }));
+  } catch { /* a missing hint never blocks a refusal */ }
+}
+
+function readLastDenial(now = Date.now()) {
+  try {
+    const d = JSON.parse(fs.readFileSync(denialPath(), 'utf8'));
+    return d && Number(d.at) > now - DENIAL_WINDOW_MS ? d : null;
+  } catch { return null; }
+}
+
+function consumeLastDenial() {
+  try { fs.unlinkSync(denialPath()); } catch { /* already gone */ }
+}
+
 /** Active protected-path approvals, for the dashboard list. */
 function listActive(now = Date.now()) {
   try {
@@ -126,5 +158,5 @@ function listActive(now = Date.now()) {
 }
 
 module.exports = {
-  CONFIRM_WORD, PATH_APPROVABLE_GATES, isPathApprovable, approvalLine, approvePaths, runCli, listActive,
+  CONFIRM_WORD, PATH_APPROVABLE_GATES, isPathApprovable, approvalLine, approvePaths, runCli, listActive, recordDenial, readLastDenial, consumeLastDenial,
 };

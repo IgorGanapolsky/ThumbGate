@@ -74,15 +74,20 @@ test('dashboard refuses a hard block and grants, then revokes, an ordinary overr
 
 test('dashboard approves one protected file only with the typed word, and not from another site', async () => {
   const body = { path: 'scripts/hook-pre-tool-use.js', reason: 'owner reviewed the patch by hand' };
-  const noWord = await call('POST', '/v1/unblock/approve-path', { body });
+  const sameSite = { 'Sec-Fetch-Site': 'same-origin' };
+  const noHeader = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' } });
+  assert.equal(noHeader.status, 403, 'a client that is not the dashboard page sends no Sec-Fetch-Site');
+  const noWord = await call('POST', '/v1/unblock/approve-path', { body, headers: sameSite });
   assert.equal(noWord.status, 400);
   const crossSite = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, headers: { 'Sec-Fetch-Site': 'cross-site' } });
   assert.equal(crossSite.status, 403);
-  const blanket = await call('POST', '/v1/unblock/approve-path', { body: { path: '**', reason: 'owner reviewed the patch by hand', confirm: 'approve' } });
-  assert.equal(blanket.status, 400);
+  for (const path of ['**', 'scripts/*.js']) {
+    const wide = await call('POST', '/v1/unblock/approve-path', { body: { path, reason: 'owner reviewed the patch by hand', confirm: 'approve' }, headers: sameSite });
+    assert.equal(wide.status, 400, path);
+  }
   const hosted = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, host: 'thumbgate.ai' });
   assert.equal(hosted.status, 404);
-  const ok = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, headers: { 'Sec-Fetch-Site': 'same-origin' } });
+  const ok = await call('POST', '/v1/unblock/approve-path', { body: { ...body, confirm: 'approve' }, headers: sameSite });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.ok(ok.body.status.protectedApprovals.some((a) => a.pathGlobs.includes('scripts/hook-pre-tool-use.js')));
 });

@@ -14328,7 +14328,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           if (pathname === '/v1/unblock/approve-path') {
             // The person's click: a same-origin browser request plus the typed word. A page on another site cannot send it.
             const site = String(req.headers['sec-fetch-site'] || '');
-            if (site && site !== 'same-origin') {
+            if (site !== 'same-origin') {
               sendJson(res, 403, { ok: false, error: 'Approvals must come from the dashboard page itself.' });
               return;
             }

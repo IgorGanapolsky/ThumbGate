@@ -3972,7 +3972,11 @@ function hookAutoCapture() {
   // "approve <file or glob>" typed by the person grants the protected-file approval an agent may not grant itself.
   try {
     const { grantFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+    const protectedApprove = require(path.join(PKG_ROOT, 'scripts', 'protected-approve'));
     const granted = grantFromPrompt(prompt, {
+      // A bare "approve" right after a refusal means the file that refusal named (10 minutes, once).
+      lastDenial: () => protectedApprove.readLastDenial(),
+      consumeDenial: () => protectedApprove.consumeLastDenial(),
       // Loaded only when the prompt is an approval: the gates engine is heavy for every prompt.
       approveProtectedAction: (input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).approveProtectedAction(input),
     });
@@ -4868,7 +4872,7 @@ const SUBCOMMAND_HELP = {
   'decisive-step': 'Usage: npx thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
   blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] | --log [--limit=50]\n\n--log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
-  approve: 'Usage: npx thumbgate approve <file> [<file>...] --reason="why"\n\nYou approve edits to one protected file (a hook script, a gate config, agent settings) for 1 hour. Needs a real terminal and a typed confirmation, so an agent cannot run it. You can also type `approve <file> — why` in chat or use the dashboard (npx thumbgate dashboard --open). Every approval is written to the audit log.',
+  approve: 'Usage: npx thumbgate approve <file> [<file>...] --reason="why"\n\nYou approve edits to one protected file (a hook script, a gate config, agent settings) for 1 hour. Needs a real terminal and a typed confirmation, so a non-interactive agent shell cannot run it. You can also type `approve <file> — why` in chat or use the dashboard (npx thumbgate dashboard --open). Every approval is written to the audit log.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',

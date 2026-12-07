@@ -32,9 +32,20 @@ function parseApproval(prompt) {
   return { pathGlobs: globs, note: (m[2] || '').trim().slice(0, 200) };
 }
 
-function grantFromPrompt(prompt, { approveProtectedAction, now = Date.now() } = {}) {
-  const parsed = parseApproval(prompt);
+// A bare "approve" (or "approve it", "yes, approve") right after a refusal approves the file that refusal named.
+const LOOSE_APPROVE_RE = /^\s*(?:(?:yes|yep|ok|okay|sure|please)[,.!]?\s+)*(?:go ahead and\s+)?approved?(?:\s+(?:it|that|this|those|the (?:edit|change|file)s?|this (?:edit|change)))?\s*[.!]?\s*$/i;
+
+function parseLooseApproval(prompt, lastDenial) {
+  const text = String(prompt || '');
+  if (text.length > 80 || !LOOSE_APPROVE_RE.test(text)) return null;
+  const files = lastDenial && Array.isArray(lastDenial.files) ? lastDenial.files : [];
+  return validTargets(files) ? { pathGlobs: files, note: 'after a refusal' } : null;
+}
+
+function grantFromPrompt(prompt, { approveProtectedAction, lastDenial, consumeDenial, now = Date.now() } = {}) {
+  const parsed = parseApproval(prompt) || parseLooseApproval(prompt, typeof lastDenial === 'function' ? lastDenial() : lastDenial);
   if (!parsed || typeof approveProtectedAction !== 'function') return null;
+  if (typeof consumeDenial === 'function') consumeDenial();
   const entry = approveProtectedAction({
     pathGlobs: parsed.pathGlobs,
     reason: `Approved by the person in chat${parsed.note ? `: ${parsed.note}` : ''}`,
@@ -48,4 +59,4 @@ function grantFromPrompt(prompt, { approveProtectedAction, now = Date.now() } = 
   };
 }
 
-module.exports = { parseApproval, validTargets, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
+module.exports = { parseApproval, parseLooseApproval, validTargets, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
