@@ -101,3 +101,17 @@ This is a single phase: one pull request, no migration.
 
 - Prior decision: `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md` (the gate and its floor).
 - Field report sources: Cursor and Claude Code feedback relayed by Igor on 6-7 Dec 2026 (the second is saved at `~/Downloads/thumbgate-feedback-2026-12-06.md` on the owner's Mac). The 30 and 35 scores are the agents' own judgments, not measurements; they are the reason for the change, not proof of its size.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 2c1fb7675f3e0427c03e1163c6779493ba581edef97821532baba7832f6dfa44
+author_run: e72b0279-24b6-5096-994c-7870c80169e3
+stamped_at: 2026-12-07T01:58:33Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-07-claim-free-chat-replies/comprehension.md
+report_sha256 comprehension: 8460626f105da600dfed5a2b90ce3397990d278ab6408cc5f34194e9034ad3dd
+review adversarial: docs/designs/reviews/2026-12-07-claim-free-chat-replies/adversarial.md
+report_sha256 adversarial: ce8ba9defe6444a7dd7c5faf5790410ac46a3748ef47c3a4be82068d72778ad5
+review readiness: docs/designs/reviews/2026-12-07-claim-free-chat-replies/readiness.md
+report_sha256 readiness: 9379606505e16f49a67b3988a0f959f6945d26ba2463cefd86e3ccf99656c419
+-->
