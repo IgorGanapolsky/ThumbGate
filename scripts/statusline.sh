@@ -134,7 +134,8 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "BE_PCT=\(.blockEffect.overriddenPct // "")",
     @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)",
     @sh "ALL_UP=\(.allProjects.up // "")",
-    @sh "ALL_DOWN=\(.allProjects.down // "")"
+    @sh "ALL_DOWN=\(.allProjects.down // "")",
+    @sh "ALL_NOT_COUNTED=\(.allProjects.notCounted // 0)"
   ' 2>/dev/null)"
 else
   # The counter printed nothing. That is a failure, not an absence of feedback.
@@ -297,7 +298,10 @@ LINE="${LINE:+${LINE} · }ThumbGate ${TG_VERSION_LABEL} · ${TG_TIER}"
 # One counter across every project on this machine, so a thumb given elsewhere is never invisible.
 ALL_LABEL=""
 if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DOWN" != "$DOWN" ) ]]; then
-  ALL_LABEL=" · ${D}all projects on machine ${ALL_UP}👍 ${ALL_DOWN}👎${RST}"
+  # Same words on every surface (scripts/human-feedback.js): this project, this machine, account. The filter rides along.
+  ALL_LABEL=" · ${D}this machine ${ALL_UP}👍 ${ALL_DOWN}👎"
+  [[ "${ALL_NOT_COUNTED:-0}" != "0" ]] && ALL_LABEL="${ALL_LABEL} (${ALL_NOT_COUNTED} not counted)"
+  ALL_LABEL="${ALL_LABEL}${RST}"
 fi
 if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   if [[ "${EXCLUDED_FOLDER:-0}" = "1" ]]; then

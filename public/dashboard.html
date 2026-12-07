@@ -1327,11 +1327,14 @@ function renderFeedbackScope(data) {
   var agg = data.aggregate || {};
   var stores = Array.isArray(agg.stores) ? agg.stores.length : null;
   var parts = [];
-  if (agg.enabled && stores != null) parts.push('Counts human-reviewed feedback merged from ' + stores + ' data folder' + (stores === 1 ? '' : 's') + ' on this machine');
-  else if (window.ThumbGateProjects && window.ThumbGateProjects.selected) parts.push('Counts for the selected project only');
-  else parts.push('Counts human-reviewed feedback from this data folder');
+  // Same scope words as the status line and CLI: this project, this machine, account (scripts/human-feedback.js).
+  if (agg.enabled && stores != null) parts.push('Scope: this machine. Counts thumbs a person gave, merged from ' + stores + ' data folder' + (stores === 1 ? '' : 's'));
+  else if (window.ThumbGateProjects && window.ThumbGateProjects.selected) parts.push('Scope: this project. Counts thumbs a person gave');
+  else if (data.scopeLabel) parts.push('Scope: ' + data.scopeLabel + '. Counts thumbs a person gave');
+  else parts.push('Scope: account. Counts thumbs a person gave on the machines linked to this account');
   var excluded = Number(data.excludedTotal || 0);
-  if (excluded > 0) parts.push(excluded + ' automated or unreviewed event' + (excluded === 1 ? '' : 's') + ' not counted');
+  var recorded = Number(data.rawTotal || 0);
+  if (excluded > 0) parts.push((recorded ? recorded + ' recorded, ' : '') + excluded + ' not counted (automated, guessed or unreviewed)');
   note.textContent = parts.join('; ') + '. Pick a project above for its own numbers.';
 }
 
