@@ -392,7 +392,9 @@ function warnOnlyResult(result) {
     ...result,
     decision: 'warn',
     warnByDefault: true,
-    message: `${describeAsFlagged(result.message)} (warn-only until this gate's false-fire rate is measured; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`,
+    message: result.advisoryMessage
+      ? result.advisoryMessage
+      : `${describeAsFlagged(result.message)} (warn-only until this gate's false-fire rate is measured; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`,
   };
 }
 // Catastrophic, effectively irreversible commands (issue #2782): `rm -rf ~`, a
@@ -3685,6 +3687,13 @@ function isPlainHttpRead(command) {
     const tok = tokens[i].replace(/^(["'])(.*)\1$/, '$2');
     if (/^https?:\/\//.test(tok)) { urls.push(tok); continue; }
     if (CURL_SAFE_SHORT_RE.test(tok) || CURL_SAFE_LONG.has(tok) || /^--(?:max-time|connect-timeout|retry|timeout|tries)=\d+$/.test(tok)) continue;
+    // A header that only names a format or a client carries no data out (Authorization, Cookie and the rest stay flagged).
+    if (/^(?:-H|--header)$/.test(tok)) {
+      const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
+      if (!/^(?:Accept|User-Agent):\s*[\w./;=*+ ()-]{1,80}$/i.test(value)) return false;
+      i += 1;
+      continue;
+    }
     if (CURL_SAFE_WITH_VALUE.has(tok)) {
       const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
       i += 1;
@@ -3699,7 +3708,9 @@ function isPlainHttpRead(command) {
   // Any other GET can still carry data out in its URL, so it keeps warning.
   const headFlag = first.split(/\s+/).some((w) => (/^-[a-zA-Z]+$/.test(w) && w.includes('I')) || w === '--head' || w === '--spider');
   if (headFlag || /%\{(?:http_code|response_code)\}/.test(first)) return true;
-  return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u));
+  return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|healthcheck|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u)
+    // A health endpoint under a service prefix (`/actuator/health`, `/internal/api/health`, `/health/ready`) is the same read.
+    || /^https?:\/\/[^/]+(?:\/[\w.-]+){0,3}\/(?:health|healthz|healthcheck|_health|readyz|livez)(?:\/(?:ready|live|liveness|readiness))?(?:\.json)?\/?$/.test(u));
 }
 
 const PROTECTED_BRANCH_NAMES = new Set(['main', 'master', 'develop']);

@@ -2024,8 +2024,17 @@ function captureFeedback(params, options = {}) {
       memoryRecord.revisedFromId = similarMemory.id;
       
       if (shouldPrune(memoryRecord.bayesian)) {
-        memoryRecord.pruned = true;
-        memoryRecord.pruneReason = 'high_entropy_contradiction';
+        // A person's thumb is never silently discarded (field report 2026-12-07: a real thumbs-down came back
+        // pruned). Only feedback explicitly marked automated or imported may be pruned; everything else, including
+        // unverified MCP captures, is kept and flagged for review instead.
+        const origin = normalizeReviewOrigin(feedbackEvent.reviewOrigin);
+        if (origin === 'automated' || origin === 'imported') {
+          memoryRecord.pruned = true;
+          memoryRecord.pruneReason = 'high_entropy_contradiction';
+        } else {
+          memoryRecord.contradictionFlag = 'high_entropy_contradiction';
+          memoryRecord.keptReason = 'human_feedback_never_pruned';
+        }
       }
     }
   } catch (_err) { /* bayesian update is non-blocking */ }
