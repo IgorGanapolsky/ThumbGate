@@ -116,6 +116,15 @@ test('review round 2: -h is a host, --dry-run=false runs, git -C picks the repo,
   assert.ok(!covers('docker logs -f web', 'docker logs --force web'));
 });
 
+test('review round 3: arguments keep their case, env survives npx, flag values stay paired', () => {
+  assert.ok(!covers('node -e "console.log(process.argv[1])" -- Alice', 'node -e "console.log(process.argv[1])" -- alice'));
+  assert.ok(covers('redis-cli FLUSHALL', 'redis-cli flushall'));
+  assert.ok(!covers('AWS_PROFILE=prod npx serverless deploy', 'AWS_PROFILE=dev npx serverless deploy'));
+  assert.ok(covers('AWS_PROFILE=prod npx serverless deploy', 'AWS_PROFILE=prod serverless deploy'));
+  assert.ok(!covers('node scripts/migrate.js --env prod --source staging', 'node scripts/migrate.js --env staging --source prod'));
+  assert.ok(covers('node scripts/migrate.js --env prod --source staging', 'node scripts/migrate.js --source staging --env prod'));
+});
+
 test('gateForIntentMatch: a family match warns, except for a hardDeny gate when thumbs-down blocking is on', () => {
   const { gateForIntentMatch } = require('../scripts/gates-engine');
   const gate = { id: 'auto-x', action: 'block', hardDeny: true, intent: { kind: 'command-family', v: 2, tokens: ['vercel', '--prod'] } };

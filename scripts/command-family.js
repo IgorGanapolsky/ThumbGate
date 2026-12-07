@@ -14,7 +14,7 @@
  */
 
 // Bump when any table or rule below changes what a command reduces to: stored families from another version stop matching.
-const TOKENIZER_VERSION = 2;
+const TOKENIZER_VERSION = 3;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
@@ -78,8 +78,9 @@ function words(segment) {
   return out;
 }
 
-// A word that names a target keeps its case (branches, paths, ids); a plain word is case-insensitive (FLUSHALL).
-function cleanValue(text, quoted, cwd) {
+// A word that names a target keeps its case (branches, paths, ids, `Alice` vs `alice`). Only a subcommand-position
+// word (`fold`) or an all-caps keyword is case-insensitive, because commands like redis-cli FLUSHALL are.
+function cleanValue(text, quoted, cwd, fold) {
   let t = String(text).trim();
   if (quoted && /\s/.test(t)) return t.toLowerCase().replace(/[;\s]+$/g, '').replace(/\s+/g, ' ');
   t = t.replace(/^["']|["']$/g, '').replace(/;+$/, '');
@@ -91,11 +92,11 @@ function cleanValue(text, quoted, cwd) {
     if (cwd && !t.startsWith('/') && /^(?:[\w.-]+\/)*[\w-]+\.\w+$/.test(t)) t = `${cwd}/${t}`; // cd scripts && node f.js == node scripts/f.js
     return t;
   }
-  return t.toLowerCase();
+  return fold || /^[A-Z_]{3,}$/.test(t) ? t.toLowerCase() : t; // FLUSHALL, DROP: all-caps words are keywords
 }
 
 function applyCd(cwd, ws) {
-  const dir = ws[1] ? cleanValue(ws[1].text, ws[1].quoted) : '';
+  const dir = ws[1] ? cleanValue(ws[1].text, ws[1].quoted, '', false) : '';
   if (!dir || dir === '-' || dir.startsWith('$') || dir.startsWith('/') || dir.startsWith('~')) return dir || cwd;
   const joined = cwd ? `${cwd}/${dir}` : dir;
   return joined.replace(/(^|\/)\.(?=\/|$)/g, '$1').replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '';
@@ -103,16 +104,30 @@ function applyCd(cwd, ws) {
 
 const requote = (list) => list.map((w) => (w.quoted ? `'${w.text}'` : w.text)).join(' ');
 
+// Flags that never take a value, so the word after them is a separate argument.
+const BOOLEAN_FLAGS = new Set(['--force', '--recursive', '--prod', '--production', '--delete', '--hard', '--all', '--no-verify',
+  '--amend', '--auto-approve', '--follow-tags', '--tags', '--global', '--save', '--save-dev', '--cached', '-f', '-r', '-R', '-D']);
+
+// `--env prod --source staging` must not match `--env staging --source prod`: keep each value with its flag.
+function flagPairs(tokens) {
+  const pairs = [];
+  tokens.forEach((t, i) => {
+    const next = tokens[i + 1];
+    if (t.startsWith('-') && !BOOLEAN_FLAGS.has(t) && next && !next.startsWith('-')) pairs.push(`pair:${t} ${next}`);
+  });
+  return pairs;
+}
+
 function finish(tokens, env, state, joinedCwd, prog) {
-  const out = [...tokens, ...env];
+  const out = [...tokens, ...flagPairs(tokens), ...env];
   if (state.cwd && !joinedCwd) out.push(`cwd:${state.cwd}`); // the directory picks the target (cd infra/prod && terraform apply)
   return { prog, tokens: [...new Set(out.filter(Boolean))] };
 }
 
 /** One shell segment to { prog, tokens } or null. `state.cwd` follows `cd`. */
-function segmentTokens(segment, state) {
+function segmentTokens(segment, state, outerEnv = []) {
   let ws = words(segment);
-  const env = [];
+  const env = [...outerEnv];
   while (ws.length && (WRAPPERS.has(ws[0].text) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text))) {
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text)) env.push(`env:${ws[0].text}`);
     ws = ws.slice(1);
@@ -122,12 +137,12 @@ function segmentTokens(segment, state) {
   let prog = ws[0].text.includes('/') ? ws[0].text.replace(/^\.\//, '') : ws[0].text.toLowerCase();
   prog = PROGRAM_ALIASES[prog] || prog;
   let rest = ws.slice(1);
-  if (prog === 'npx' || prog === 'bunx') return segmentTokens(requote(rest), state);
-  if (RUNNERS.has(prog) && rest.length && EXEC_WORDS.has(rest[0].text)) return segmentTokens(requote(rest.slice(1)), state);
+  if (prog === 'npx' || prog === 'bunx') return segmentTokens(requote(rest), state, env);
+  if (RUNNERS.has(prog) && rest.length && EXEC_WORDS.has(rest[0].text)) return segmentTokens(requote(rest.slice(1)), state, env);
   const cwdBefore = state.cwd;
   let joinedCwd = false;
-  const value = (w) => {
-    const t = cleanValue(w.text, w.quoted, state.cwd);
+  const value = (w, fold) => {
+    const t = cleanValue(w.text, w.quoted, state.cwd, fold);
     if (cwdBefore && t === `${cwdBefore}/${String(w.text).replace(/^\.\//, '')}`) joinedCwd = true;
     return t;
   };
@@ -137,8 +152,8 @@ function segmentTokens(segment, state) {
     if (rest.length && RUN_WORDS.has(rest[0].text)) rest = rest.slice(1);
     const script = rest.shift();
     if (!script) return null;
-    const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted)];
-    tokens.push(...lead, ...rest.map(value).filter((t) => !NOISE_FLAGS.has(t) && !/^\d*>[>&]?\S*$/.test(t)));
+    const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted, '', true)];
+    tokens.push(...lead, ...rest.map((w, i) => value(w, i < 2)).filter((t) => !NOISE_FLAGS.has(t) && !/^\d*>[>&]?\S*$/.test(t)));
     return finish(tokens, env, state, joinedCwd, lead[0]);
   }
   tokens.push(prog);
@@ -152,7 +167,7 @@ function segmentTokens(segment, state) {
     }
   }
   const bundleKey = `${prog} ${rest[0] ? rest[0].text : ''}`;
-  rest.forEach((w) => {
+  rest.forEach((w, idx) => {
     const raw = w.text;
     if (!w.quoted && /^-[A-Za-z]$/.test(raw) && BUNDLES[bundleKey] && BUNDLES[bundleKey][raw[1]]) {
       tokens.push(...BUNDLES[bundleKey][raw[1]]);
@@ -162,7 +177,7 @@ function segmentTokens(segment, state) {
       raw.slice(1).split('').forEach((ch) => tokens.push(aliasFlag(prog, `-${ch}`)));
       return;
     }
-    let t = value(w);
+    let t = value(w, idx < 2);
     if (!t || NOISE_FLAGS.has(t) || /^\d*>[>&]?\S*$/.test(t)) return; // redirections (2>&1, >/dev/null) are not part of the action
     if (t.startsWith('-') && t.includes('=')) { // --app=x and -var=a=b: flag, then value
       const at = t.indexOf('=');
