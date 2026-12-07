@@ -1570,6 +1570,7 @@ function capture() {
           .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
       } catch { return false; }
     })();
+    if (aboutAClaim) failedCommand = undefined;
     if (!failedCommand && !aboutAClaim) {
       try {
         const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));

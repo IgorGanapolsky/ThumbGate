@@ -82,6 +82,11 @@ test('a thumbs-down on an unchecked claim is not attached to the last command', 
   assert.equal(row.failedCommand, undefined);
 });
 
+test('a claim complaint drops an explicit --command too, so it cannot be promoted into a gate', (t) => {
+  const row = capture(t, ['--feedback=down', '--context=you claimed the deploy succeeded without checking', '--what-went-wrong=unverified claim, said it was live without evidence', '--what-to-change=check before claiming', '--command=git status'], { recorded: 'git status' });
+  assert.equal(row.failedCommand, undefined);
+});
+
 const user = (text) => ({ type: 'user', message: { role: 'user', content: text }, timestamp: '2026-12-07T10:00:00Z' });
 const assistant = (text, command) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }, ...(command ? [{ type: 'tool_use', name: 'Bash', input: { command } }] : [])] } });
 
