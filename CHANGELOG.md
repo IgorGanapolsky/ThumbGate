@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.86.0
+
+### Minor Changes
+
+- 119f4df: `thumbgate effect --receipts` lists each thumbs-down correction from the last 30 days and says whether it came back (a later thumbs-down named the same mistake), had no repeat yet after its lesson was shown again, or could not be matched. `thumbgate blocks` and `recap` now report quick overrides: blocks overridden within 10 seconds, with the median. The log does not say whether a person or the agent overrode, so both are signals to look at, not proof.
+- 85ab34d: Add `thumbgate forget <id|text>`: forget a lesson and everything built on it (thumbs, memory records, lesson database rows, lesson wiki entries and the exported skill). Dry run by default; `--apply` needs an interactive terminal and a typed confirmation, and leaves a tombstone of hashed ids only. Idea from Axel Labs Mynd.
+- 380cf35: `thumbgate recap` now ends its counts with an "immune balance" line: thumbs-down seen, blocks that held, and false blocks, with a plain read of over-blocking, weak response or balanced. It is an analogy over numbers the recap already had, and the thresholds are printed so you can recompute the verdict.
+- ae8dd77: `thumbgate recap` now shows how many of the commits in the window were reverts, counted from commit subjects that start with "Revert". It reports the count only, with no claim about cause.
+
+### Patch Changes
+
+- cc3a126: Add an optional capture-only API key (`THUMBGATE_CAPTURE_KEY`, 24+ characters) that opens only `POST /v1/feedback/capture`, so a hosted relay such as the Slack thumbs function can record feedback without holding the admin key.
+- b467015: Homepage hero now reads "Your agent shouldn't need the same correction twice" and says ThumbGate enforces the corrections Claude's memory remembers. It claims reworded matches are checked, backed by the 14 of 20 benchmark result.
+- e93f442: `npm run bench:hooks -- --receipt=<dir>` writes a hook-latency proof packet (the exact calls, first/p50/p95/max for every figure, SHA256SUMS), and `--verify=<dir>` re-checks it. Idea from the Axel Labs run receipts.
+- ae4a1b6: Pilot page: add a plain "probably not for you if" section and soften the footer to say catastrophic actions are refused and others are flagged.
+- 5357813: Fix `npm run revenue:truth` falling back to local data and blaming a stale operator key: the hosted billing summary (about 32s for lifetime) now has a 45s timeout instead of 15s.
+- 028c0fe: Ship scripts/git-hook-installer.js, which the plugin hooks load through cloud-setup, and keep the package-size ceilings and landing-page test in step with main.
+- f1109a7: Add opt-in Slack 👍/👎 buttons under gate alerts (`THUMBGATE_SLACK_FEEDBACK_BUTTONS=1`), so a click on an alert records feedback through the Slack thumbs function. The Slack thumbs function now answers Slack at once and finishes the capture in the background, because Slack drops a click that is not answered within 3 seconds and the capture call took about 5.
+- a661858: Soften the homepage lede: ThumbGate "checks" a corrected command and flags most rewordings, instead of "enforces ... even reworded". A learned rule warns by default.
+- 9f2aaaa: Hosted dashboard sync: the hook-run `sync auto` no longer reads the `.thumbgate` store of whatever folder it starts in. Only a manual `sync push` or `sync login` includes the current project's store, so employer or client repos are never uploaded by a background run.
+- e4e0b02: Keep the ChatGPT adapter's OpenAPI copy in sync with the new `reason` field on feedback capture, which fixes the adapter proof that blocked the Codex plugin publish.
+- 9f2aaaa: Hosted dashboard sync: `thumbgate sync purge` removes every row this account's devices pushed to the hosted dashboard, so a sync that took in the wrong rows can be undone and re-sent clean. Local logs are never touched.
+- c5bf659: The silent self-update now counts its one-hour safety wait from the moment npm published a release, not from the moment your machine first noticed it. A machine that checks hours after a release installs it on that check, so installs stay on the newest version without waiting a second hour.
+- a760266: Add `thumbgate why-blocked`: explains the newest recorded block as a short, checkable trace (the rule, the exact text it matched and where, whether a separate checker agrees, and the next step), prints a receipt with `--json`, and re-checks a saved receipt with `--verify`. Report only; no gate changes.
+
 ## 1.85.0
 
 ### Minor Changes
