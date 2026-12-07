@@ -1791,7 +1791,10 @@ function stats() {
   trackEvent('cli_stats', { command: 'stats' });
   const args = parseArgs(process.argv.slice(3));
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
-  const data = analyzeFeedback(undefined, { humanOnly: true });
+  // The thumb totals are the status line's own count (applyHumanCounts), never a second tally of the same file.
+  const { applyHumanCounts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts'));
+  const { withScope } = require(path.join(PKG_ROOT, 'scripts', 'human-feedback'));
+  const data = withScope(applyHumanCounts(analyzeFeedback(undefined, { humanOnly: true })), 'project');
 
   // Gate enforcement stats — runtime intercepts + configured gates
   let gateData = { blocked: 0, warned: 0, passed: 0, byGate: {} };
@@ -1805,6 +1808,8 @@ function stats() {
     total: data.total,
     positives: data.totalPositive,
     negatives: data.totalNegative,
+    scope: data.scopeLabel,
+    filter: data.filterLine,
     approvalRate: Math.round(data.approvalRate * 100),
     recentTrend: Math.round(data.recentRate * 100),
     revenueAtRisk: Number((data.totalNegative * avgCostOfMistake).toFixed(2)),
@@ -1826,6 +1831,7 @@ function stats() {
 
   console.log('\n📊 ThumbGate Performance Metrics');
   console.log('─'.repeat(50));
+  console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
   console.log(`  Approval Rate   : ${payload.approvalRate}%`);
   console.log(`  Recent Trend    : ${payload.recentTrend}%`);

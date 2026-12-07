@@ -1400,13 +1400,14 @@ async function callToolInner(name, args) {
       // One counter (bar 5 of the proof scorecard): the same all-projects count the status line shows.
       // A hosted tenant's request may read only its own store, so it keeps the plain per-store analysis.
       const stats = analyzeFeedback(undefined, { humanOnly: true });
-      if (require('../../scripts/feedback-scope').tenantDataScope()) return toTextResult({ ...stats, allProjects: null });
+      const { withScope } = require('../../scripts/human-feedback');
+      if (require('../../scripts/feedback-scope').tenantDataScope()) return toTextResult({ ...withScope(stats, 'account'), allProjects: null });
       let allProjects = null;
       try { allProjects = require('../../scripts/statusline-human-counts').computeAllProjectsCounts(); } catch (_) { /* optional */ }
       // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
       const { applyHumanCounts } = require('../../scripts/statusline-human-counts');
       const cwd = resolveWorkspaceCwd(args.cwd);
-      return toTextResult({ ...applyHumanCounts(stats, cwd ? { cwd } : {}), allProjects });
+      return toTextResult({ ...withScope(applyHumanCounts(stats, cwd ? { cwd } : {}), 'project'), allProjects });
     }
     case 'gold_gate_check': {
       const cudaGateBatch = require(path.join(__dirname, '..', '..', 'scripts', 'cuda-gate-batch'));
