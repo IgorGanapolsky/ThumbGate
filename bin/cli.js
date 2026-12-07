@@ -1494,14 +1494,34 @@ function capture() {
   let failedCommand;
   if (normalized === 'down') {
     failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
-    if (!failedCommand) {
+    // A thumbs-down on what the agent SAID (an unchecked status claim) is not about the last command; the claim rule
+    // handles it. Same exclusion as the typed hook, so the check itself never becomes a gate.
+    const aboutAClaim = (() => {
+      try {
+        return require(path.join(PKG_ROOT, 'scripts', 'claim-gate-rules'))
+          .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
+      } catch { return false; }
+    })();
+    if (!failedCommand && !aboutAClaim) {
       try {
         const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        const sessionId = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+        // Only an actual capture/feedback invocation at the start of a shell step is skipped: a command that merely
+        // mentions one (`grep 'thumbgate capture' README.md`) is a real command. Quoted `node "./bin/cli.js"` counts.
+        const selfInvocation = /^\s*(?:(?:[A-Za-z_]\w*=\S*|sudo|env)\s+)*(?:(?:npx|bunx)\s+(?:(?:-y|--yes)\s+)?|pnpm\s+dlx\s+)?(?:node\s+)?["']?(?:\S*\/)?(?:thumbgate(?:@[^\s"']+)?|cli\.js)["']?\s+(?:capture|feedback)\b/;
         failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
           feedbackDir: resolveFeedbackDir({ cwd: CWD }),
-          sessionId: process.env.CLAUDE_CODE_SESSION_ID || '',
-          skip: (c) => /\b(?:thumbgate(?:@\S+)?|cli\.js)\s+(?:capture|feedback)\b/.test(String(c)),
+          sessionId,
+          skip: (c) => String(c).split(/&&|\|\||[;|\n]/).some((step) => selfInvocation.test(step)),
         }) || undefined;
+        // Only a command from the rated turn: a thumbs-down on a reply is not about a command from an older turn.
+        // No readable transcript (another agent) keeps the command, as before.
+        if (failedCommand) {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const transcriptPath = process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId, projectDir: CWD });
+          const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
+          if (rated && !tp.commandInTurn(rated, failedCommand)) failedCommand = undefined;
+        }
       } catch { /* no recent command is fine */ }
     }
   }
