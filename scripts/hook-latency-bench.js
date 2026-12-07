@@ -8,10 +8,16 @@
 // Cold minus warm is the price of process start, module loading and first-run JIT; warm is
 // the gate logic itself. Run before deciding whether to optimize, rewrite or daemonize.
 //
-// Usage: node scripts/hook-latency-bench.js [--runs=30] [--json]
+// Usage: node scripts/hook-latency-bench.js [--runs=30] [--json] [--receipt=<dir>] [--verify=<dir>]
+//
+// --receipt writes a small proof packet (calls.json, receipt.json, SHA256SUMS.txt) so anyone can re-check a latency
+// claim: the exact calls measured, every figure with its first call, p50, p95 and max, and the checksums. The idea is
+// Axel Labs' run receipts (research post on DeepSeek-V4.1-Flash, 2026-12-03): publish the best case next to the aggregate
+// and ship hashes. --verify recomputes the checksums and fails if any file changed.
 
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { makeSandbox, sandboxEnv, buildInput } = require('./gate-verdict-diff');
 
@@ -29,7 +35,7 @@ function percentile(values, p) {
 
 function summarize(samples, first) {
   const round = (n) => Math.round(n * 10) / 10;
-  return { first: round(first), p50: round(percentile(samples, 0.5)), p95: round(percentile(samples, 0.95)), runs: samples.length };
+  return { first: round(first), p50: round(percentile(samples, 0.5)), p95: round(percentile(samples, 0.95)), max: round(Math.max(...samples)), runs: samples.length };
 }
 
 function timeSpawn(args, options) {
@@ -40,6 +46,53 @@ function timeSpawn(args, options) {
     throw new Error(`benchmark child failed (status ${result.status}, signal ${result.signal}): ${result.error ? result.error.message : String(result.stderr || '').slice(0, 300)}`);
   }
   return ms;
+}
+
+const RECEIPT_FILES = ['calls.json', 'receipt.json'];
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+/** Write calls.json, receipt.json and SHA256SUMS.txt into dir. Returns the receipt. */
+function writeReceipt(report, dir, { runs, commit = null, now = new Date() } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const receipt = {
+    kind: 'thumbgate-hook-latency-receipt',
+    version: 1,
+    at: now.toISOString(),
+    commit,
+    runs,
+    node: report.node,
+    platform: report.platform,
+    unit: 'milliseconds per call',
+    figures: { floor: report.floorMs, coldGateCheck: report.coldGateCheckMs, warmGateCheck: report.warmGateCheckMs },
+    reading: 'first is the very first call (cold caches), p50 and p95 are over the timed runs, max is the slowest. Cold is a fresh process per tool call, as the hook runs today; warm is one long-lived process. Measured in a sandbox on one machine with three tool-call shapes (Bash, Read, Edit): treat it as a floor for a quiet machine, not a promise for yours. Re-run it with `npm run bench:hooks -- --receipt=<dir>`.',
+  };
+  fs.writeFileSync(path.join(dir, 'calls.json'), `${JSON.stringify(CALLS, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, 'receipt.json'), `${JSON.stringify(receipt, null, 2)}\n`);
+  const sums = RECEIPT_FILES.map((f) => `${sha256(fs.readFileSync(path.join(dir, f)))}  ${f}`).join('\n');
+  fs.writeFileSync(path.join(dir, 'SHA256SUMS.txt'), `${sums}\n`);
+  return receipt;
+}
+
+/** Recompute SHA256SUMS.txt. Returns { ok, bad: [file] }. */
+function verifyReceipt(dir) {
+  const lines = fs.readFileSync(path.join(dir, 'SHA256SUMS.txt'), 'utf8').split('\n').filter(Boolean);
+  const bad = [];
+  const seen = new Set();
+  for (const line of lines) {
+    const m = /^([0-9a-f]{64}) {2}(\S+)$/.exec(line);
+    if (!m || !RECEIPT_FILES.includes(m[2])) { bad.push(line); continue; }
+    seen.add(m[2]);
+    let actual = '';
+    try { actual = sha256(fs.readFileSync(path.join(dir, m[2]))); } catch { /* missing file */ }
+    if (actual !== m[1]) bad.push(m[2]);
+  }
+  for (const f of RECEIPT_FILES) if (!seen.has(f)) bad.push(f);
+  return { ok: bad.length === 0, bad };
+}
+
+function gitCommit() {
+  const r = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
 }
 
 async function bench({ runs = 30 } = {}) {
@@ -93,13 +146,26 @@ async function bench({ runs = 30 } = {}) {
 }
 
 async function main(argv) {
+  const verifyArg = argv.find((a) => a.startsWith('--verify='));
+  if (verifyArg) {
+    const result = verifyReceipt(verifyArg.slice(9));
+    console.log(result.ok ? 'receipt checksums match' : `receipt checksums do not match: ${result.bad.join(', ')}`);
+    if (!result.ok) process.exitCode = 1;
+    return;
+  }
   const runsArg = argv.find((a) => a.startsWith('--runs='));
-  const report = await bench({ runs: runsArg ? Number(runsArg.slice(7)) : 30 });
+  const runs = runsArg ? Number(runsArg.slice(7)) : 30;
+  const report = await bench({ runs });
+  const receiptArg = argv.find((a) => a.startsWith('--receipt='));
+  if (receiptArg) {
+    writeReceipt(report, receiptArg.slice(10), { runs, commit: gitCommit() });
+    console.error(`receipt written to ${receiptArg.slice(10)} (verify with --verify=${receiptArg.slice(10)})`);
+  }
   if (argv.includes('--json')) {
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return;
   }
-  const row = (label, s) => console.log(`${label.padEnd(30)} first ${String(s.first).padStart(6)} ms   p50 ${String(s.p50).padStart(6)} ms   p95 ${String(s.p95).padStart(6)} ms`);
+  const row = (label, s) => console.log(`${label.padEnd(30)} first ${String(s.first).padStart(6)} ms   p50 ${String(s.p50).padStart(6)} ms   p95 ${String(s.p95).padStart(6)} ms   max ${String(s.max).padStart(6)} ms`);
   console.log(`hook latency (${report.node}, ${report.platform}, ${report.coldGateCheckMs.runs} runs)`);
   row('node startup floor', report.floorMs);
   row('gate-check, cold process', report.coldGateCheckMs);
@@ -113,4 +179,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { bench, percentile };
+module.exports = { bench, percentile, writeReceipt, verifyReceipt };
