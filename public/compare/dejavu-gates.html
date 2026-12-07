@@ -37,7 +37,7 @@
       "name": "What is the difference between dejavu-gates and ThumbGate?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "dejavu-gates is an MIT-licensed, local tool that watches tool calls for failures. After 3 failures across 2 sessions it promotes the failing call into a gate, reminds the agent on the next attempt and blocks a same-session retry. It uses no model in that path. ThumbGate is a local PreToolUse hook that turns your thumbs-down into prevention rules, hard-blocks only catastrophic commands by default, and, from the release after 1.85.0, also counts repeated failed shell commands across sessions and adds a reminder beside the error."
+        "text": "dejavu-gates is an MIT-licensed, local tool that watches tool calls for failures. After 3 failures across 2 sessions it promotes the failing call into a gate, reminds the agent on the next attempt and blocks a same-session retry. It uses no model in that path. ThumbGate is a local PreToolUse hook that turns your thumbs-down into prevention rules, hard-blocks only catastrophic commands by default, and, in an upcoming release (merged to main, not in npm 1.86.0), also counts repeated failed shell commands across sessions and adds a reminder beside the error."
       }
     },
     {
@@ -85,7 +85,7 @@
   <h1>ThumbGate vs dejavu-gates</h1>
   <p style="color:var(--muted);">4 min read · dejavu-gates claims read from its <a href="https://www.npmjs.com/package/dejavu-gates" rel="noopener">npm package</a> (version 2.68.0, published November 8, 2026) and the README inside it, December 7, 2026. We could not read its GitHub page directly, so we did not check star counts or open issues.</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Both tools exist because agents repeat mistakes between sessions and a markdown note does not stop them. dejavu-gates learns from what fails: it counts tool calls that error and turns the repeats into gates, with no input from you. ThumbGate learns from what you say: a thumbs-down becomes a rule, and only catastrophic commands hard-block by default. On learning from failures with no human in the loop, dejavu-gates is ahead today. ThumbGate has just added a smaller version of it for shell commands.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Both tools exist because agents repeat mistakes between sessions and a markdown note does not stop them. dejavu-gates learns from what fails: it counts tool calls that error and turns the repeats into gates, with no input from you. ThumbGate learns from what you say: a thumbs-down becomes a rule, and only catastrophic commands hard-block by default. On learning from failures with no human in the loop, dejavu-gates is ahead today. ThumbGate has added a smaller version of it for shell commands on main; it is not in a published npm release yet.</div>
 
   <h2>What dejavu-gates says it does</h2>
   <p>Its README calls it a "memory prosthesis with teeth." It watches tool calls (bash, read, edit, write, glob and grep) and strips the parts that vary, such as paths, numbers and hashes, so the same mistake counts as the same mistake. After "3 failures across 2 distinct sessions" it promotes the call into a gate. The next attempt is aborted with a reminder that shows the evidence. A same-session retry after an ignored reminder is blocked. Its README says "no LLM-based error classification in the hot path."</p>
