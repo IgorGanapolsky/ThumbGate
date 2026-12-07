@@ -5306,6 +5306,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/lesson-dose-in-context-examples', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/raw-logs-agent-memory', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-memory-tool-backend', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/approval-gates-agent-sdk-mastra', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/proof-scorecard-method', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-code-auto-mode-default', changefreq: 'weekly', priority: '0.9' },
     { path: '/compare/claude-code-hooks', changefreq: 'weekly', priority: '0.85' },

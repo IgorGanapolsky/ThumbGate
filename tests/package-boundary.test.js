@@ -599,8 +599,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
     // 811 -> 813 (2026-12-07): scripts/failure-signature.js and scripts/observed-failure-learner.js.
     // 813 -> 814 (2026-12-07): scripts/freehand-hook-gate.js and adapters/freehand/README.md, the Freehand pre_bash hook (`thumbgate freehand-gate`, `init --agent freehand`); measured 814, one slot of headroom was already there (+2).
-    manifest.fileCount <= 814,
-    `npm package should stay <= 814 files, got ${manifest.fileCount}`
+    // 814 -> 815 (2026-12-07): public/learn/approval-gates-agent-sdk-mastra.html, learn page for Agent SDK and Mastra builders.
+    manifest.fileCount <= 815,
+    `npm package should stay <= 815 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
