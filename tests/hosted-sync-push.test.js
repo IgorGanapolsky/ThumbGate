@@ -28,7 +28,7 @@ function localRows(root) {
     {
       id: 'fb_1', signal: 'negative', timestamp: '2026-12-01T10:00:00.000Z', context: 'Agent force-pushed main',
       whatToChange: 'never force push', conversationWindow: [{ role: 'user', content: 'PRIVATE CHAT' }],
-      lastAction: { tool: 'Bash', command: 'git push --force' }, reviewOrigin: 'human', tags: ['git'],
+      lastAction: { tool: 'Bash', command: 'rm -rf build' }, reviewOrigin: 'human', tags: ['git'],
     },
     { id: 'fb_2', signal: 'positive', timestamp: '2026-12-02T10:00:00.000Z', context: 'Good verification', reviewOrigin: 'automated' },
     { id: 'fb_bad', signal: 'meh', timestamp: '2026-12-02T10:00:00.000Z' },
