@@ -204,6 +204,8 @@
     .release-badge:hover { color: var(--text, #e6edf3); }
     .eyebrow, .section-kicker { color: var(--green); font: 800 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.13em; text-transform: uppercase; }
     h1 { max-width: 760px; margin: 18px 0; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.08; letter-spacing: -0.04em; }
+    .why-list { margin: 18px 0 0; padding-left: 20px; display: grid; gap: 10px; max-width: 760px; color: #c5ceda; }
+    .why-list li strong { color: var(--text); }
     .hero-lede { max-width: 650px; margin: 0 0 24px; color: #c5ceda; font-size: clamp(18px, 2vw, 22px); line-height: 1.5; }
     .fit-line { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
     .fit-line strong { color: var(--text); }
@@ -797,6 +799,20 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
+    <section id="why-not-auto-mode">
+      <div class="shell">
+        <div class="section-kicker">Next to Claude Code auto mode</div>
+        <h2 class="section-title">Auto mode guesses. ThumbGate remembers.</h2>
+        <p class="section-lede">Auto mode judges each action as it comes. ThumbGate adds checks you taught it yourself, and it runs as a hook beside auto mode, so a Denied command is stopped either way.</p>
+        <ul class="why-list">
+          <li><strong>Learned from your corrections.</strong> A thumbs-down with a reason becomes a check for that command in your repo.</li>
+          <li><strong>Same answer every time.</strong> A check matches the command text. It does not ask a model, so it does not change with the conversation.</li>
+          <li><strong>Plain files you own.</strong> Rules live in <code>.thumbgate/</code>. Read them, version them, delete them.</li>
+        </ul>
+        <p class="hero-note">It does not replace auto mode's judgement on new situations: ThumbGate only checks what it ships with or what you taught it. <a href="#coverage">See coverage</a>.</p>
+      </div>
+    </section>
+
     <section id="how-it-works">
       <div class="shell">
         <div class="section-kicker">How it works</div>
@@ -886,8 +902,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     <section id="proof-before-claim">
       <div class="shell">
         <div class="section-kicker">Claude Code · Stop hook</div>
-        <h2 class="section-title">Also: "it's live" needs proof.</h2>
-        <p class="section-lede">When Claude Code runs a deploy and then says <em>deployed</em> or <em>live</em> without reading health or status afterwards, the Stop hook sends the reply back once. Words alone, quotes and "nothing was deployed" never trigger it. It blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
+        <p class="section-lede"><strong>Also: "it's live" needs proof.</strong> When Claude Code runs a deploy and then says <em>deployed</em> or <em>live</em> without reading health or status afterwards, the Stop hook sends the reply back once. Words alone, quotes and "nothing was deployed" never trigger it. It blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
       </div>
     </section>
 
