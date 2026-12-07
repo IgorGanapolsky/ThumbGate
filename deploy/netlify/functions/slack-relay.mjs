@@ -29,21 +29,29 @@ export function relayText(botIds) {
   return `${botIds.map((id) => `<@${id}>`).join(' ')} ${ASK}`;
 }
 
-async function slack(method, token, params) {
+// conversations.members and users.info only read form-encoded arguments (JSON is ignored), so reads are form-encoded.
+// chat.postMessage accepts JSON, so it keeps the JSON body.
+async function slack(method, token, params, { json = false } = {}) {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
-    body: JSON.stringify(params),
+    headers: { authorization: `Bearer ${token}`, 'content-type': json ? 'application/json; charset=utf-8' : 'application/x-www-form-urlencoded' },
+    body: json ? JSON.stringify(params) : new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString(),
   });
-  const json = await res.json().catch(() => null);
-  if (!json || !json.ok) throw new Error(`${method}: ${(json && json.error) || res.status}`);
-  return json;
+  const reply = await res.json().catch(() => null);
+  if (!reply || !reply.ok) throw new Error(`${method}: ${(reply && reply.error) || res.status}`);
+  return reply;
 }
 
 async function channelApps(token, channel, skip, selfId) {
-  const members = await slack('conversations.members', token, { channel, limit: 200 });
+  const ids = [];
+  let cursor = '';
+  do {
+    const page = await slack('conversations.members', token, cursor ? { channel, limit: 200, cursor } : { channel, limit: 200 });
+    ids.push(...(page.members || []));
+    cursor = (page.response_metadata && page.response_metadata.next_cursor) || '';
+  } while (cursor);
   const apps = [];
-  for (const id of members.members || []) {
+  for (const id of ids) {
     if (id === selfId) continue;
     const { user } = await slack('users.info', token, { user: id });
     if (!user || !user.is_bot || user.deleted) continue;
@@ -58,7 +66,7 @@ async function relay(event, token, skip) {
   const auth = await slack('auth.test', token, {});
   const apps = await channelApps(token, event.channel, skip, auth.user_id);
   if (!apps.length) return;
-  await slack('chat.postMessage', token, { channel: event.channel, thread_ts: event.ts, text: relayText(apps), unfurl_links: false });
+  await slack('chat.postMessage', token, { channel: event.channel, thread_ts: event.ts, text: relayText(apps), unfurl_links: false }, { json: true });
 }
 
 export default async (req, context) => {

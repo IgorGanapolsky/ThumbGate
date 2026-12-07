@@ -39,3 +39,37 @@ test('handler verifies the signature and answers the url_verification challenge'
   const bad = await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': 'v0=bad' } }));
   assert.equal(bad.status, 401);
 });
+
+test('reads are form-encoded and membership pages are followed', async () => {
+  process.env.SLACK_SIGNING_SECRET = 's3';
+  process.env.SLACK_BOT_TOKEN = 'dummy-credential';
+  delete process.env.SLACK_RELAY_CHANNELS;
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const method = String(url).split('/').pop();
+    calls.push({ method, type: init.headers['content-type'], body: String(init.body) });
+    const ok = (o) => new Response(JSON.stringify({ ok: true, ...o }));
+    if (method === 'auth.test') return ok({ user_id: 'USELF' });
+    if (method === 'conversations.members') return ok(/cursor=p2/.test(String(init.body)) ? { members: ['UBOT2'] } : { members: ['UHUMAN', 'UBOT1'], response_metadata: { next_cursor: 'p2' } });
+    if (method === 'users.info') return ok({ user: { is_bot: /UBOT/.test(String(init.body)), name: 'a' } });
+    return ok({});
+  };
+  try {
+    const { default: handler } = await import(modUrl);
+    const body = JSON.stringify({ type: 'event_callback', event: human });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = `v0=${createHmac('sha256', 's3').update(`v0:${ts}:${body}`).digest('hex')}`;
+    const res = await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }));
+    assert.equal(res.status, 200);
+    const read = calls.find((c) => c.method === 'conversations.members');
+    assert.equal(read.type, 'application/x-www-form-urlencoded');
+    assert.match(read.body, /channel=C1/);
+    const post = calls.find((c) => c.method === 'chat.postMessage');
+    assert.match(post.body, /<@UBOT1> <@UBOT2>/);
+    assert.match(post.body, /"thread_ts":"1.1"/);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.SLACK_BOT_TOKEN;
+  }
+});
