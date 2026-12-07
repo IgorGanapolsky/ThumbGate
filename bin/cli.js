@@ -3929,8 +3929,18 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' })
         : null;
       const parts = [];
-      if (released) parts.push(`${released} hold(s) released by the person.`);
-      if (approval) parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+      const effects = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects'));
+      if (released) {
+        parts.push(`${released} hold(s) released by the person.`);
+        effects.recordEffect({ feedbackDir, kind: 'released-hold', label: `${released} hold(s)`, sentence: `Released ${released} held step(s); the agent may continue.` });
+      }
+      if (approval) {
+        parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+        try {
+          const effect = effects.explainApproval(approval, { cwd: promptEnvelope.projectDir || CWD, feedbackDir });
+          if (effect) { parts.push(effect.sentence); effects.recordEffect({ feedbackDir, ...effect }); }
+        } catch (_) { /* describing a thumbs-up never breaks capture */ }
+      }
       return parts.length ? `ThumbGate: ${parts.join(' ')}` : null;
     }
   } catch { /* a hold never breaks prompt capture */ }

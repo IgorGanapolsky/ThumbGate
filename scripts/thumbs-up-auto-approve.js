@@ -347,6 +347,11 @@ function runCli(args = [], options = {}) {
     }
     return 0;
   }
+  if (sub === 'effects') {
+    const effects = require('./thumbs-up-effects').readEffects({ feedbackDir: feedbackDirFor(options) });
+    log(args.includes('--json') ? JSON.stringify({ schema: 'thumbgate.thumbs-up-effects/1', effects }, null, 2) : require('./thumbs-up-effects').formatEffects(effects));
+    return 0;
+  }
   if (sub === 'status' || sub === 'list') {
     const conf = settings(options);
     log(`Auto-approve: ${conf.enabled ? 'ON' : 'OFF'} (commands need ${conf.minCommand} 👍, whole tools need ${conf.minTool} 👍)`);
@@ -360,7 +365,7 @@ function runCli(args = [], options = {}) {
     }
     return 0;
   }
-  log('Usage: npx thumbgate auto-approve [on|off|status] [--min N]');
+  log('Usage: npx thumbgate auto-approve [on|off|status|effects] [--min N] [--json]');
   return 1;
 }
 
