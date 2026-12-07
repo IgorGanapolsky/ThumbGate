@@ -1,6 +1,6 @@
 {
   "name": "thumbgate-marketplace",
-  "version": "1.83.4",
+  "version": "1.83.5",
   "owner": {
     "name": "Igor Ganapolsky",
     "email": "ig5973700@gmail.com"
@@ -14,7 +14,7 @@
         "source": "npm",
         "package": "thumbgate"
       },
-      "version": "1.83.4",
+      "version": "1.83.5",
       "author": {
         "name": "Igor Ganapolsky",
         "email": "ig5973700@gmail.com",
