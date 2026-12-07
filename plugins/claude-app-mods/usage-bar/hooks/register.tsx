@@ -243,17 +243,24 @@ async function refreshUsage($: any): Promise<void> {
   await update($, usage, () => snap)
 }
 
+// The public npm version read is cached for 30 minutes: the 👍/👎 stats refresh every 5 minutes, the version rarely moves.
+let cachedVersion: string | null = null
+let cachedVersionAt = 0
+
 async function refreshThumbs($: any): Promise<void> {
-  let version: string | null = null
+  let version: string | null = cachedVersion
   let up: number | null = null
   let down: number | null = null
   let trend: string | null = null
   let source = 'your Mac'
-  try {
-    const r = await $.http.fetch('https://registry.npmjs.org/thumbgate/latest')
-    if (r.ok) version = JSON.parse(r.text).version ?? null
-  } catch {
-    // leave version unknown
+  if (Date.now() - cachedVersionAt >= 30 * 60_000) {
+    cachedVersionAt = Date.now()
+    try {
+      const r = await $.http.fetch('https://registry.npmjs.org/thumbgate/latest')
+      if (r.ok) cachedVersion = version = JSON.parse(r.text).version ?? cachedVersion
+    } catch {
+      // keep the last known version
+    }
   }
   for (const [server, tool] of STATS_ROUTES) {
     try {
