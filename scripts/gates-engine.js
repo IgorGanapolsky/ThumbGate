@@ -3603,24 +3603,33 @@ const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'h
 // An acknowledgement is built only from these words (plus a capitalised name right after a greeting or thanks, "Thanks, Sarah!"). Anything
 // else, a status ("the build is green"), a number, a verb of result, needs the evidence file. An allowlist, so a claim
 // in words nobody thought of is refused, not passed.
-const ACK_WORDS = new Set(('thanks thank thx ty you ok okay sure yes yep yeah no noted got it ack roger agreed understood '
-  + 'sounds good great perfect cool nice awesome appreciate appreciated that this will do on i ill ive let me know '
-  + 'take a look check into get back to follow up later today tomorrow soon shortly asap please hi hello hey '
-  + 'problem worries np much so very again team everyone sorry my bad welcome afternoon morning evening').split(/\s+/));
+const ACK_WORDS = new Set(('thanks thank thx ty you noted got it ack roger understood '
+  + 'sounds good great cool nice awesome appreciate appreciated that this will do on i ill ive let me know '
+  + 'take a look check into get back to follow up later today tomorrow soon shortly asap hi hello hey '
+  + 'problem worries np much so very again team everyone sorry welcome afternoon morning evening').split(/\s+/));
+// Words that answer a question or approve something ("yes", "no", "sure", "ok", "agreed", "please", "perfect") are
+// deliberately absent: sent as the person, they would approve or veto an action. "do" is allowed only as "will do".
 const NAME_LEADS = new Set(['thanks', 'thank', 'you', 'hi', 'hello', 'hey', 'thx', 'ty']);
 const MAX_ACK_CHARS = 140;
-const MAX_ACK_NAMES = 2;
+const MAX_ACK_NAMES = 1;
+// Character allowlist: ASCII letters, space and . , ! ? ' - only. Digits, emoji, symbols, combining marks, tag characters,
+// variation selectors and zero-width characters are all outside it, so no hidden or encoded data can ride in a message.
+const ACK_CHARS_RE = /^[A-Za-z .,!?'\u2019-]+$/;
 
 function isAcknowledgementText(text) {
   const raw = String(text || '').trim();
-  if (!raw || raw.length > MAX_ACK_CHARS || /[\d\p{Nd}%@#/\\:]|https?/u.test(raw)) return false;
+  if (!raw || raw.length > MAX_ACK_CHARS || !ACK_CHARS_RE.test(raw)) return false;
   let names = 0;
   let previous = '';
-  for (const token of raw.replace(/['\u2019]/g, '').split(/[^\p{L}]+/u).filter(Boolean)) {
+  for (const token of raw.replace(/['\u2019]/g, '').split(/[^A-Za-z]+/).filter(Boolean)) {
     const word = token.toLowerCase();
-    if (ACK_WORDS.has(word)) { previous = word; continue; }
-    // One capitalised name, only right after a greeting or thanks ("Thanks, Sarah!"), never after another word.
-    if (/^\p{Lu}\p{Ll}+$/u.test(token) && NAME_LEADS.has(previous) && (names += 1) <= MAX_ACK_NAMES) { previous = ''; continue; }
+    if (ACK_WORDS.has(word)) {
+      if (word === 'do' && previous !== 'will') return false;
+      previous = word;
+      continue;
+    }
+    // One short capitalised name, only right after a greeting or thanks ("Thanks, Sarah!"), never after another word.
+    if (/^[A-Z][a-z]{1,11}$/.test(token) && NAME_LEADS.has(previous) && (names += 1) <= MAX_ACK_NAMES) { previous = ''; continue; }
     return false;
   }
   return true;
@@ -3631,6 +3640,9 @@ function isAcknowledgementText(text) {
 // Routing fields (chat, channel and message ids, recipients) are not message text and carry digits legitimately.
 const ROUTING_KEY_RE = /(?:^|[_-])(?:id|ids|uuid|chat|channel|thread|recipient|recipients|to|user|users|team|workspace)$|[a-z]Id$/;
 
+// A routing value is skipped only when it looks like an id: one token of id characters with a digit, colon, @ or underscore.
+const ROUTING_ID_RE = /^[A-Za-z0-9_:.@=-]{1,64}$/;
+
 function collectCallStrings(value, out, depth = 0) {
   if (out.overflow) return;
   if (typeof value === 'string') { out.items.push(value); if (out.items.length > 40) out.overflow = true; return; }
@@ -3640,7 +3652,7 @@ function collectCallStrings(value, out, depth = 0) {
   for (const [key, v] of Object.entries(value)) {
     // A routing field is skipped only when it holds a short string (an id); an object or a long string under such a
     // key (a quoted reply_to message) is still read. Key names are read too, so a claim cannot hide in a key.
-    if (ROUTING_KEY_RE.test(key) && typeof v === 'string' && v.length <= 64) continue;
+    if (ROUTING_KEY_RE.test(key) && typeof v === 'string' && ROUTING_ID_RE.test(v) && /[\d:@_]/.test(v)) continue;
     // Key names are read as identifiers only: a key with a space, capital run or sentence in it is prose, not a field name.
     if (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(key)) { out.overflow = true; return; }
     collectCallStrings(v, out, depth + 1);
@@ -3650,18 +3662,20 @@ function collectCallStrings(value, out, depth = 0) {
 // Only a chat-send tool is exempt (the same names the gate's own pattern matches), and never a call that also carries
 // a command, URL, method or headers: a shell or HTTP tool with a decoy body field must still be judged by the gate.
 const CHAT_SEND_TOOL_RE = /^mcp__[^\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\s]*?__[\w-]*?(?:send|post|reply)[\w-]*$/i;
-const SHELL_OR_HTTP_KEY_RE = /^(?:command|cmd|script|code|args|argv|url|uri|endpoint|method|headers|header|path)$/i;
+const SHELL_OR_HTTP_KEY_RE = /^(?:command|cmd|script|code|args|argv|url|uri|endpoint|method|headers|header|path)$|file|attach|upload|image|media|document/i;
+// Mail, file and forward tools are not chat replies even on a chat server.
+const NOT_CHAT_REPLY_TOOL_RE = /mail|file|upload|attach|document|image|forward|[_-]all(?:$|[_-])/i;
 
 function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
-  if (!CHAT_SEND_TOOL_RE.test(String(toolName || ''))) return false;
+  if (!CHAT_SEND_TOOL_RE.test(String(toolName || '')) || NOT_CHAT_REPLY_TOOL_RE.test(String(toolName || ''))) return false;
   if (Object.keys(toolInput).some((key) => SHELL_OR_HTTP_KEY_RE.test(key))) return false;
   // One of the known body keys must hold a string; otherwise the tool shape is unknown and the gate applies.
   if (!OUTBOUND_BODY_KEYS.some((key) => typeof toolInput[key] === 'string' || (toolInput[key] && typeof toolInput[key] === 'object'))) return false;
   const out = { items: [], overflow: false };
   collectCallStrings(toolInput, out);
   if (out.overflow) return false;
-  // NFKC folds fullwidth and styled letters; zero-width and soft-hyphen characters are dropped so they cannot split a word.
-  const text = out.items.join(' ').normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').trim();
+  // NFKC folds fullwidth and styled letters to ASCII; zero-width and every other non-allowlisted character fails the check.
+  const text = out.items.join(' ').normalize('NFKC').trim();
   return isAcknowledgementText(text);
 }
 

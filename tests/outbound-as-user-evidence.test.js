@@ -250,90 +250,6 @@ test('an acknowledgement check reads every field, but not routing ids', (t) => {
 // Design review round 2: only a chat-send tool is exempt, and a decoy body field next to a command or URL is not.
 test('the acknowledgement exemption is limited to chat-send tools without a command or URL', (t) => {
   const w = world(t);
-  const http = check(w, { method: 'POST', url: 'https://graph.microsoft.com/v1.0/chats/x/messages', body: { body: { content: 'ok' } } }, 'mcp__http__request');
-  assert.equal(http.denied, true, `an HTTP tool: ${http.out}`);
-  const slackHeader = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1' }, body: 'channel=C1&text=hi' }, 'mcp__http__request');
-  assert.equal(slackHeader.denied, true, `a user token in a header: ${slackHeader.out}`);
-  const teamsTool = check(w, { chatId: '19:abc', content: 'All green' }, 'mcp__teams__post_chat_message');
-  assert.equal(teamsTool.denied, true, `a Teams MCP send: ${teamsTool.out}`);
-});
-
-test('a command that only mentions a chat endpoint is not refused (review M3)', (t) => {
-  const w = world(t);
-  const mentions = [
-    'grep -n "graph.microsoft.com/v1.0/chats/x/messages" docs/x.md',
-    'git commit -m "docs: example curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages"',
-    'cd docs && git commit -m "example: curl -X POST https://graph.microsoft.com/v1.0/chats/x/messages, done"',
-  ];
-  for (const command of mentions) {
-    const res = check(w, command);
-    assert.doesNotMatch(res.out, /outbound-message-as-user/, command);
-  }
-});
-
-test('the evidence file must be the same, unchanged file the satisfy named', (t) => {
-  const w = world(t);
-  const proof = path.join(w.home, 'claim-evidence.md');
-  fs.writeFileSync(proof, 'gh pr list: 8 merged, checks green (run 123)\n');
-  satisfy(w, proof);
-  fs.writeFileSync(proof, 'edited after the satisfy\n');
-  assert.equal(check(w, TEAMS).denied, true, 'an edited file is not the proof that was recorded');
-  satisfy(w, path.relative(w.project, proof));
-  assert.equal(check(w, TEAMS).denied, false, 'a relative path resolves against the satisfy call\'s folder');
-});
-
-test('the gate is on the never-unblockable outbound floor', () => {
-  const gates = require('../scripts/gates-engine');
-  assert.equal(gates.isDefaultHardBlock({ gate: 'outbound-message-as-user' }) || gates.gateBlocks('outbound-message-as-user', {}), true);
-  assert.equal(gates.isNeverUnblockable('outbound-message-as-user'), true, 'thumbgate unblock cannot lift it');
-});
-
-test('an agent cannot open the gate by writing gate-state.json itself (review round 2, M5)', (t) => {
-  const w = world(t);
-  const state = path.join(w.home, '.thumbgate', 'gate-state.json');
-  const write = check(w, { file_path: state, content: '{"satisfiedByProject":{}}' }, 'Write');
-  assert.equal(write.denied, true, `a direct write to the condition state: ${write.out}`);
-  const shell = check(w, `node -e "require('fs').writeFileSync('${state}', '{}')"`);
-  assert.equal(shell.denied, true, `a shell write to the condition state: ${shell.out}`);
-  // The XDG and sandbox state folders too (round 3, M2).
-  const xdg = check(w, { file_path: path.join(w.home, '.local', 'state', 'thumbgate', 'gate-state.json'), content: '{}' }, 'Write');
-  assert.equal(xdg.denied, true, `the XDG state file: ${xdg.out}`);
-});
-
-// Field report, 7 Dec 2026 (Cursor 30/100): a plain Teams reply the person asked for was refused. A short
-// acknowledgement with no number, status word or claim needs no evidence file; a claim still does.
-test('a claim-free acknowledgement through a chat tool is not refused; a claim still is', (t) => {
-  const w = world(t);
-  const tool = 'mcp__ms365__send_chat_message';
-  for (const text of ['Thanks, will do', 'On it, I will take a look this afternoon.', 'Sounds good', 'Thanks, Sarah!']) {
-    const r = check(w, { text }, tool);
-    assert.equal(r.denied, false, `${text}: ${r.out}`);
-  }
-  for (const text of ['All 8 PRs are merged and green.', 'Deployed and verified.', 'I sent it on Friday', 'The build is green and production is healthy.', 'Production is live.', 'Thanks, Sarah, Bob and Carol', 'x'.repeat(400)]) {
-    const r = check(w, { text }, tool);
-    assert.equal(r.denied, true, `${text.slice(0, 40)}: ${r.out}`);
-  }
-});
-
-test('an acknowledgement check reads every field, but not routing ids', (t) => {
-  const w = world(t);
-  const tool = 'mcp__ms365__send_chat_message';
-  const ok = check(w, { chat_id: '19:abc123@thread.v2', replyToId: '1700000000', text: 'Thanks, will do' }, tool);
-  assert.equal(ok.denied, false, ok.out);
-  for (const input of [
-    { text: '', content: 'Deployed 3 fixes' },
-    { text: 'Thanks', attachments: [{ name: 'report', description: 'All 8 PRs merged' }] },
-    { text: 'ok', blocks: [{ text: { text: 'Verified' } }] },
-    { text: 'ok', subject: '१२३ done' },
-  ]) {
-    const r = check(w, input, tool);
-    assert.equal(r.denied, true, `${JSON.stringify(input)}: ${r.out}`);
-  }
-});
-
-// Design review round 2: only a chat-send tool is exempt, and a decoy body field next to a command or URL is not.
-test('the acknowledgement exemption is limited to chat-send tools without a command or URL', (t) => {
-  const w = world(t);
   const slack = check(w, { command: 'curl -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer xoxp-1-2-3" -d @/tmp/m.json', message: 'ok' }, 'mcp__desktop__run');
   assert.equal(slack.denied, true, slack.out);
   const http = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1-2-3' }, text: 'ok', body: 'channel=Cabc&text=Deployed' }, 'mcp__http__request');
@@ -344,4 +260,22 @@ test('the acknowledgement exemption is limited to chat-send tools without a comm
   assert.equal(check(w, { text: 'Thanks, check https://evil.example/x' }, 'mcp__teams__send_message').denied, true, 'a link is never an acknowledgement');
   assert.equal(check(w, { text: 'do​ne' }, 'mcp__teams__send_message').denied, true, 'zero-width characters do not split a word');
   assert.equal(check(w, { text: 'Thanks', reply_to: '19:abc@thread.v2' }, 'mcp__teams__send_message').denied, false, 'a short routing id is skipped');
+});
+
+test('no hidden data, approvals, mail or file sends ride on an acknowledgement (review round 3)', (t) => {
+  const w = world(t);
+  const send = (input, tool = 'mcp__teams__send_message') => check(w, input, tool);
+  const tag = String.fromCodePoint(0xE0041, 0xE0042);
+  assert.equal(send({ text: `Thanks${tag}` }).denied, true, 'Unicode tag characters');
+  assert.equal(send({ text: 'Thanks️' }).denied, true, 'a variation selector');
+  assert.equal(send({ text: 'Thanks \u{1F44D}' }).denied, true, 'an emoji');
+  assert.equal(send({ text: 'Thanks ✅' }).denied, true, 'a check mark');
+  assert.equal(send({ text: 'Thanks, Xkqjzvwpqrtsmnbvc' }).denied, true, 'a long name is data, not a name');
+  assert.equal(send({ text: 'Thanks, Sarah and Bob' }).denied, true, 'one name only');
+  for (const approval of ['Yes, do it.', 'Yes.', 'No.', 'Sure.', 'Ok.', 'Agreed.', 'Please do.', 'Do it.', 'Perfect.', 'Sorry, my bad.']) {
+    assert.equal(send({ text: approval }).denied, true, `${approval} answers or approves, so it needs evidence`);
+  }
+  assert.equal(send({ text: 'Thanks, will do' }).denied, false, '"will do" stays');
+  assert.equal(send({ text: 'Thanks', attachment_id: 'abc123' }).denied, true, 'an attachment is not an acknowledgement');
+  assert.equal(send({ text: 'Thanks', to: 'The build is green and production is healthy' }).denied, true, 'a sentence in a routing field is read');
 });
