@@ -15,7 +15,7 @@ const { readProjectRows } = require('./project-catalog');
 const { resolveLocalProject, hash } = require('./project-identity');
 const { resolveProjectDir, resolveFeedbackDir, getHomeDir, isTrashedDir } = require('./feedback-paths');
 const { isCountedHumanFeedback, isLegacyMcpCapture } = require('./human-feedback');
-const { readInjections, computeLessonEffect, computeLessonLift, computeBlockOverrides, readJsonl } = require('./lesson-effect');
+const { readInjections, computeLessonEffect, computeLessonLift, computeBlockOverrides, readJsonl, buildCorrectionReceipts } = require('./lesson-effect');
 
 function normalizeSignal(entry) {
   const raw = String(entry.signal || entry.feedback || '').toLowerCase();
@@ -331,6 +331,8 @@ function computeHumanCounts(options = {}) {
   const lessonEffect = computeLessonEffect(injections, downs);
   // Lift against a control (arXiv 2611.34751) is for `thumbgate effect` and the dashboard, not the status line.
   const lessonLift = options.withLift ? computeLessonLift(injections, humanDowns) : undefined;
+  // Receipts for `thumbgate effect --receipts`: the person's own thumbs only, never the agent's records of them.
+  const receipts = options.withReceipts ? buildCorrectionReceipts({ downs: humanDowns, injections }) : undefined;
   // The other half of `thumbgate effect`: blocks the person later overrode (likely false positives). Last 1 MB only.
   let blockEffect = null;
   try {
@@ -342,9 +344,9 @@ function computeHumanCounts(options = {}) {
   const env = options.env || process.env;
   const home = path.resolve(getHomeDir({ env }));
   if (!projectDir || path.resolve(projectDir) === home || isTrashedDir(projectDir)) {
-    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects };
+    return { up, down, label: 'not in a project folder', project: null, projectDir: null, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
   }
-  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects };
+  return { up, down, label: 'this project', project: projectName, projectDir, latestDown: describeLatestDown(latestDown), notCounted: excluded.unassignedNoEvidence, lessonEffect, lessonLift, blockEffect, allProjects, receipts };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

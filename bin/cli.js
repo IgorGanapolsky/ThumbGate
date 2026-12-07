@@ -6293,11 +6293,19 @@ switch (COMMAND) {
     break;
   case 'effect': {
     // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
-    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
+    const { buildEffectReport, formatEffectReport, formatCorrectionReceipts } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     let lessonEffect = null;
     let lessonLift = null;
-    try { ({ lessonEffect, lessonLift } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true })); } catch (_) { /* fall back to retrieval counts only */ }
+    let receipts = null;
+    const wantReceipts = process.argv.includes('--receipts');
+    try { ({ lessonEffect, lessonLift, receipts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true, withReceipts: wantReceipts })); } catch (_) { /* fall back to retrieval counts only */ }
+    if (wantReceipts) {
+      // Did each thumbs-down correction stick? One row per correction (scripts/lesson-effect.js buildCorrectionReceipts).
+      const receiptReport = receipts || { available: false, windowDays: 30, totals: null, receipts: [] };
+      console.log(process.argv.includes('--json') ? JSON.stringify(receiptReport, null, 2) : formatCorrectionReceipts(receiptReport));
+      break;
+    }
     const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect, lessonLift });
     console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : formatEffectReport(report));
     break;
