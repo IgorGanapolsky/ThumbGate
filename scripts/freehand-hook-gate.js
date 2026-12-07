@@ -1,21 +1,11 @@
 'use strict';
 
 /**
- * Freehand `pre_bash` hook adapter.
- *
- * Freehand (github.com/microsoft/FreeHand, MIT, PyPI `freehand-ai`; not affiliated with ThumbGate) gives the model one
- * `bash` tool, no sandbox and no approval prompt. Its one control point is a user-configured hook in
- * `~/.freehand/config.json` (or `$FREEHAND_HOME/config.json`): `hooks.pre_bash`. Contract, read from
- * freehand-ai 0.1.3 `freehand/hooks.py`: the hook command gets one JSON line on stdin,
- * `{"event":"pre_bash","session":"<id>","cwd":"<dir>","command":"<text>"}`; any non-zero exit blocks the command and
- * its stderr (else stdout, first 1000 characters) goes to the model as the reason; a timeout or a hook that cannot
- * start also blocks the command.
- *
- * ThumbGate's gate engine speaks Claude Code PreToolUse JSON, so this maps the payload to a `Bash` call, runs the
- * same engine as every other host adapter and maps the verdict to an exit code. Only a deny exits 2. Warnings print
- * on stderr and exit 0 (Freehand drops stderr on success, so a warning is silent there, as in the Pax adapter), so
- * the default "catastrophic and secrets block, everything else warns" policy is unchanged. If the gate itself
- * cannot decide, it exits 2: it fails closed, like the Pax and Cursor gates.
+ * Freehand `pre_bash` hook adapter (github.com/microsoft/FreeHand; not affiliated with ThumbGate). Contract, read from
+ * freehand-ai 0.1.3 `freehand/hooks.py`: stdin is `{"event","session","cwd","command"}`; any non-zero exit blocks the command
+ * and stderr (else stdout, first 1000 chars) goes to the model; a timeout or a hook that cannot start also blocks.
+ * Maps the payload to a Claude `Bash` call, runs the same gate engine as every adapter, and exits 2 only on a deny. Warnings
+ * go to stderr and exit 0 (Freehand drops them). If the gate cannot decide it exits 2 (fails closed).
  */
 
 const fs = require('fs');
@@ -40,15 +30,9 @@ function str(value) {
   return value === undefined || value === null ? '' : String(value);
 }
 
-// ---------------------------------------------------------------------------
-// Self-protection for the hook registration. Freehand's hooks are user-only config, and the model's bash runs as the
-// person, so one shell write to config.json would switch ThumbGate off for every later session (Freehand also reads
-// a config it cannot parse as "no hooks", so a corrupting write has the same effect). This is a best-effort guard
-// against ordinary shell edits of that one file, not a sandbox: an interpreter, a glob or a symlink swap can still
-// get around it, and the adapter cannot notice a config that no longer names it, because it would not be run.
-// Only config.json (and its config.lock) and the hook home itself are protected; sessions, snapshots, skills and the
-// rest of the hook home stay free to change.
-// ---------------------------------------------------------------------------
+// Self-protection: the model's bash runs as the person, so one shell write to Freehand's config.json would turn the gate off.
+// Best-effort against ordinary shell edits of config.json, config.lock and the hook home, not a sandbox: an interpreter, a glob
+// or a symlink swap gets around it, and a config that no longer names the hook is never seen, because the adapter is not run.
 
 function escapeRe(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

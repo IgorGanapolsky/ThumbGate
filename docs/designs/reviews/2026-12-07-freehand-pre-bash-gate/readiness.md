@@ -8,30 +8,15 @@ verdict: GO
 blockers: 0
 ---
 
-Read the final text (draft 3) and the code and tests that implement it. The reviewer had no shell: it traced the code by
-reading it and did not run tests. It verified the Freehand contract claims against `hooks.py` and confirmed that every
-Blocker and Major in `adversarial.md` is resolved in the doc and the code, not only claimed (matcher forms, false
-positives, event handling, hold wording, config-parse wording, the 950-character cut, the `null`/`false`/`0`/`[]` refusal,
-the 45 s minimum timeout, the `chmod 444` alternative).
+Read the final text (draft 3) and the code and tests; no shell, traced by reading. Contract claims checked against `hooks.py`; every
+Blocker and Major in `adversarial.md` confirmed resolved in doc and code. Blockers: none.
 
-**Blocker:** none.
+Majors: (1) stamp and hash currency: only readiness must match the final hash (`finalDoc: false` for the others); `stamp` and `verify` run on the
+final text. (2) The deadline and fail-closed-on-throw paths had no direct test: a test now pins the 40 s default and the 1 s to 55 s clamp; a
+hung or throwing engine is not injected (known gap). (3) The command `init` writes was never executed: a test now runs it through `sh -c`
+against a seeded runtime directory, expecting exit 2 for `rm -rf /` and 0 for `ls`.
 
-**Major**
-
-1. Stamp and hash currency: `adversarial.md` carries the hash of draft 2, not the final text. Resolution: the adversarial
-   reviews are not required to match the final hash (`finalDoc: false`); only readiness is, and this report carries the final
-   hash. `node scripts/design-review-gate.js stamp` and `verify` are run on the final text.
-2. The deadline and fail-closed-on-throw behaviour had no direct test. Resolution: a test now pins the 40 s default and the
-   1 s to 55 s clamp of `THUMBGATE_FREEHAND_GATE_BUDGET_MS`. A hung or throwing engine is not injected; the fail-closed text is
-   covered through bad input. Recorded as a known gap.
-3. The command `init` writes was never executed. Resolution: a test now writes the config with `init`, takes the written
-   `pre_bash` command, runs it through `sh -c` against a seeded runtime directory exactly as Freehand does, and expects exit 2
-   for `rm -rf /` and 0 for `ls`.
-
-**Nits (not changed in the doc, to keep this review current):** Plan step 6 and step 8 mention two ceiling tests while Files
-lists three (the third is `tests/public-core-boundary.test.js`); the `init` matcher also accepts `freehand-hook-gate`; the
-pure self-protect tests now pass an explicit environment instead of the ambient one; a positive control for the approve-once
-code is not added; a dangling symlinked config falls back to replacing the link; the written file mode is subject to umask;
-`adversarial.md` mixes two rounds (its front matter verdict covers round 2).
+Nits left in the doc: step 6 and 8 name two ceiling tests where Files lists three; `init` also accepts `freehand-hook-gate`; a dangling symlinked
+config is replaced; file mode is subject to umask; `adversarial.md` mixes two rounds.
 
 Verdict: GO
