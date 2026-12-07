@@ -4547,9 +4547,18 @@ function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   const feedbackDir = resolveFeedbackDir({ cwd: CWD });
-  const action = String(process.argv[3] || 'list').toLowerCase();
+  const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
+  const rest = process.argv.slice(3);
+  const json = rest.includes('--json');
+  const words = rest.filter((w) => !w.startsWith('--'));
+  const action = String(words[0] || 'list').toLowerCase();
   if (action === 'release') {
     console.log(`${sendGate.releaseHolds({ feedbackDir, by: 'cli' })} hold(s) released.`);
+  } else if (action === 'wait') {
+    const noteAt = rest.indexOf('--note');
+    const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
+    if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
+    console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {
     sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
     console.log(action === 'off'
@@ -4557,11 +4566,15 @@ function holdsCommand() {
       : 'Thumbs-down holds are on for this project.');
   } else if (action === 'list') {
     const { holdsOff, holds } = sendGate.listHolds({ feedbackDir });
+    if (json) {
+      console.log(JSON.stringify({ schema: holdRecord.SCHEMA, holdsOff, holds: holds.map(holdRecord.holdFromSendHold) }, null, 2));
+      return;
+    }
     console.log(`Thumbs-down holds: ${holdsOff ? 'OFF' : 'on'}. Active: ${holds.length}.`);
-    for (const h of holds) console.log(`  - ${h.signature ? `${h.signature} …` : h.toolName || 'posts'} (since ${h.createdAt})`);
-    if (holds.length) console.log('Clear them: `npx thumbgate holds release`. Turn the hold off: `npx thumbgate holds off`.');
+    for (const h of holds) console.log(`  - ${h.signature ? `${h.signature} …` : h.toolName || 'posts'} (since ${h.createdAt})${h.waiting ? ' [waiting]' : ''}`);
+    if (holds.length) console.log('Clear them: `npx thumbgate holds release`. Turn the hold off: `npx thumbgate holds off`. As JSON: `npx thumbgate holds --json`.');
   } else {
-    console.error('Usage: npx thumbgate holds [list|release|off|on]');
+    console.error('Usage: npx thumbgate holds [list|release|wait <id>|off|on] [--json]');
     process.exit(1);
   }
 }

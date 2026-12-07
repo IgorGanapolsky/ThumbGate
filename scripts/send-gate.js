@@ -639,6 +639,7 @@ module.exports = {
   describeAction,
   evaluate,
   readState,
+  writeState,
   setHoldsEnabled,
   listHolds,
   teachOnce,
