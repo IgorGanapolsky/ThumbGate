@@ -824,6 +824,7 @@ const SUPPORTED_AGENTS = {
   amp: { hookAgent: false, setup: () => setupAmp() },
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
+  freehand: { hookAgent: false, setup: () => setupFreehand() },
 };
 
 function setupCursor() {
@@ -852,6 +853,72 @@ function setupPax() {
   fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   console.log(`  Pax: added ThumbGate before_tool hook to ${path.relative(CWD, settingsPath)}`);
   console.log('       In Pax run: /plugins enable project_hooks');
+  return true;
+}
+
+// Freehand (github.com/microsoft/FreeHand): a `pre_bash` command in the person's own config.json (any non-zero exit
+// blocks). Freehand reads hooks only from that user config, never from a repository, so the file is not project-level.
+function freehandHome() {
+  return process.env.FREEHAND_HOME || path.join(HOME, '.freehand');
+}
+
+function shellQuote(part) {
+  const text = String(part);
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+function setupFreehand() {
+  let configPath = path.join(freehandHome(), 'config.json');
+  // A dotfile manager may link config.json elsewhere; write through the link instead of replacing it.
+  try { configPath = fs.realpathSync(configPath); } catch { /* not there yet */ }
+  const refuse = (why) => {
+    console.error(`  Freehand: ${configPath} ${why}; left unchanged`);
+    process.exitCode = 1;
+    return false;
+  };
+  let config = {};
+  if (fs.existsSync(configPath)) {
+    try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (err) {
+      return refuse(`is not valid JSON (${err.message})`);
+    }
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return refuse('is not a JSON object');
+  if (config.hooks !== undefined && (!config.hooks || typeof config.hooks !== 'object' || Array.isArray(config.hooks))) {
+    return refuse('has a "hooks" value that is not an object');
+  }
+  config.hooks = config.hooks || {};
+  const raw = config.hooks.pre_bash;
+  const before = Array.isArray(raw) ? raw : (raw === undefined || raw === null ? [] : [raw]);
+  const MIN_TIMEOUT_S = 45; // Freehand's default is 15 s and a timeout blocks the command; the adapter's own deadline is 40 s
+  const commandOf = (h) => (typeof h === 'string' ? h : (h && typeof h.command === 'string' ? h.command : ''));
+  const isOurs = (h) => /thumbgate/.test(commandOf(h)) && /freehand-gate|freehand-hook-gate/.test(commandOf(h));
+  const ours = before.findIndex(isOurs);
+  let next;
+  if (ours >= 0) {
+    const entry = before[ours];
+    const seconds = entry && typeof entry === 'object' ? Number(entry.timeout_s) : NaN;
+    if (Number.isFinite(seconds) && seconds >= MIN_TIMEOUT_S) return false;
+    // Wired with the 15 s default (a bare string, or no timeout_s): raise it, change nothing else.
+    next = before.map((h, i) => (i === ours ? { ...(typeof h === 'object' ? h : {}), command: commandOf(h), timeout_s: 60 } : h));
+    console.log('  Freehand: raised the ThumbGate pre_bash hook timeout to 60 s');
+  } else {
+    const entry = canonicalCodexCliEntry(['freehand-gate']);
+    // 60 s: a timeout blocks the command, and a cold npx start can be slower than Freehand's 15 s default.
+    next = [...before, { command: [entry.command, ...entry.args].map(shellQuote).join(' '), timeout_s: 60 }];
+    console.log(`  Freehand: added ThumbGate pre_bash hook to ${configPath}`);
+  }
+  config.hooks.pre_bash = next;
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  let mode = 0o600; // a new config may hold more later; keep it private like Freehand's auth.json
+  try { mode = fs.statSync(configPath).mode & 0o777; } catch { /* new file */ }
+  const tmpPath = `${configPath}.thumbgate-${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(config, null, 2)}\n`, { mode });
+    fs.renameSync(tmpPath, configPath);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch { /* nothing to clean */ }
+    return refuse(`could not be written (${err.message})`);
+  }
   return true;
 }
 
@@ -1245,6 +1312,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     { agent: 'amp', name: 'Amp', detect: [() => whichExists('amp'), () => fs.existsSync(path.join(HOME, '.amp'))], setup: setupAmp },
     { agent: 'cursor', name: 'Cursor', detect: [() => fs.existsSync(path.join(HOME, '.cursor', 'mcp.json')), () => fs.existsSync(path.join(CWD, '.cursor'))], setup: setupCursor },
     { agent: 'pax', name: 'Pydantic AI Pax', detect: [() => whichExists('pax'), () => whichExists('clai'), () => fs.existsSync(path.join(CWD, '.clai')), () => fs.existsSync(path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'pydantic-ai-pax'))], setup: setupPax },
+    { agent: 'freehand', name: 'Freehand', detect: [() => whichExists('freehand'), () => fs.existsSync(freehandHome())], setup: setupFreehand },
     { agent: 'forge', name: 'ForgeCode', detect: [() => whichExists('forge'), () => fs.existsSync(path.join(CWD, 'forge.yaml'))], setup: setupForge },
     { agent: 'cline', name: 'Cline', detect: [
       () => fs.existsSync(path.join(CWD, '.clinerules')),
@@ -4565,6 +4633,7 @@ function help() {
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
   console.log('  cloud-setup           Wire gates + thumbs capture into cloud agents (Claude Code cloud, Cursor cloud)');
   console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  freehand-gate         Freehand pre_bash hook (exit 2 blocks)');
   console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
@@ -5127,6 +5196,14 @@ switch (COMMAND) {
   case 'pax-gate': {
     // Pydantic AI Pax before_tool adapter: reads Pax's {event, tool_name, args, cwd} JSON; exit 2 blocks, stderr goes to the model.
     require('../scripts/pax-hook-gate').runPaxGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
+    });
+    break;
+  }
+  case 'freehand-gate': {
+    // Freehand pre_bash adapter: reads {event, session, cwd, command} JSON; any non-zero exit blocks, stderr goes to the model.
+    require('../scripts/freehand-hook-gate').runFreehandGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
       if (out.stderr) process.stderr.write(out.stderr);
       process.exit(out.exitCode);
     });

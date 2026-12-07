@@ -1,7 +1,7 @@
 # ThumbGate gate for Freehand's `pre_bash` hook
 
-Status: draft 2 (after one comprehension review, GO, and a first adversarial review, NO-GO with three Blockers, all
-resolved below). Author: Claude (thread "Borrow Microsoft FreeHand ideas for ThumbGate"). Brief:
+Status: draft 3 (after one comprehension review, GO; a first adversarial review, NO-GO with three Blockers, resolved in
+draft 2; and a second adversarial review, GO with four Majors, resolved here). Author: Claude (thread "Borrow Microsoft FreeHand ideas for ThumbGate"). Brief:
 `docs/designs/reviews/2026-12-07-freehand-pre-bash-gate/concepts_brief.md`. A first prototype of the code existed while
 draft 1 was under review; this draft changes it to match.
 
@@ -37,7 +37,10 @@ Cursor, Codex, Gemini and Pax the same way.
 What a Freehand user gets, stated at its real size: a refusal, with the reason shown to the model, for catastrophic
 commands, secrets in a command, and held actions. Freehand shows nothing from a hook that exits 0, so ThumbGate's
 warnings are invisible in Freehand. Holds exist only when the person gave a thumbs-down through another
-ThumbGate-wired agent on the same machine; this change adds no feedback capture to Freehand.
+ThumbGate-wired agent on the same machine; this change adds no feedback capture to Freehand. ThumbGate's own rule for
+agents is that a blocked agent may run `npx thumbgate unblock` for a non-catastrophic gate or a hold (never for a
+secret, catastrophic or self-protect gate); the model in Freehand can do the same through its bash, as in every other
+host, so a hold is a speed bump the model can choose to lift and the audit log records, not a lock.
 
 ## Goals and non-goals
 
@@ -55,9 +58,11 @@ a glob, a symlink swap) to slip past text matching, and it does not stop edits m
 prompt injection from a hostile repository is a risk the harness does not remove; this adapter narrows what a steered
 model can do through the engine's checks, no more.
 
-One limit is stated outright. If `config.json` stops naming the hook, or stops parsing (Freehand reads an unparsable
-config as "no hooks"), Freehand stops calling the adapter and the gate is off. The adapter is not run in that case, so
-it cannot detect it. Self-protect (below) refuses the common shell edits that would cause it, and the person's
+One limit is stated outright. If `config.json` stops naming the hook, Freehand stops calling the adapter and the gate is
+off; the adapter is not run in that case, so it cannot detect it, and nothing reports it. A config that stops parsing
+also turns the hook off for the rest of an open session (Freehand reads it again on every event and treats a file it
+cannot parse as "no hooks"), though Freehand refuses to start with such a file, so that case shows itself at the next
+launch. Self-protect (below) refuses the common shell edits that would cause it, and the person's
 `thumbgate doctor` is where a missing hook is reported; this change does not add that doctor check (see Accepted
 trade-offs).
 
@@ -90,7 +95,7 @@ trade-offs).
 5. Build `{tool_name: "Bash", tool_input: {command}, cwd, session_id: <payload.session>, thumbgate_host: "freehand"}` and
    call `runAsync`, raced against an in-adapter deadline of 40 s (`THUMBGATE_FREEHAND_GATE_BUDGET_MS`, 1 s to 55 s),
    shorter than the 60 s Freehand timeout `init` writes, so the adapter answers before Freehand kills its shell and no
-   node child is left behind. `deny`/`block` gives exit 2 with the reason on stderr; anything else exits 0 with any
+   node child is left behind. `deny`/`block` gives exit 2 with the reason on stderr, cut to 950 characters because Freehand keeps only the first 1000 (the gate id is at the start); anything else exits 0 with any
    advisory text on stderr (discarded by Freehand, as the Problem section says).
 6. Any thrown error, or the deadline: exit 2 with "ThumbGate could not check this command (...), so it was blocked. Do
    not retry it in a loop: tell the person, who can run "npx thumbgate doctor" in a terminal." The model is told to
@@ -105,23 +110,31 @@ Self-protect. `selfProtectReason(command, env)` protects `<hook home>/config.jso
 hook home directory itself, and nothing else in the hook home (sessions, snapshots, skills, worktrees and hook scripts
 stay free to change). The hook home is spelled `.freehand`, `$FREEHAND_HOME`, `${FREEHAND_HOME}`, or the resolved path
 in the hook's own `FREEHAND_HOME` (the hook inherits Freehand's environment, so the adapter can see the real value).
-The command is split into segments at `;`, `&&`, `||`, `|` and newlines, and each segment is judged on its own, so
-`rm -rf build && cat ~/.freehand/config.json` is not refused. A segment is refused when it writes to a protected path:
-a redirect `>` or `>>` aimed at it; `rm`, `unlink`, `rmdir`, `shred`, `truncate`, `mv` with it or the home directory
-as any argument; `tee` or `dd of=` naming it; `cp`, `ln`, `install` with it as the last argument (the destination);
-`sed -i` or `perl -i` on it. A `cd` or `pushd` into the hook home earlier in the command makes a bare `config.json` in
-a later segment count. Reads (`cat`, `jq`, `cp` with the config as the source) pass. Refusal text is under 400 characters.
+A relative `.freehand` is not the hook home: it is a project's own skills folder, so only `~/.freehand`,
+`$HOME/.freehand`, an absolute path ending in `/.freehand`, and the `FREEHAND_HOME` spellings count.
+The command is split into segments at `;`, `&&`, `||`, `|`, a single `&` and newlines (after the redirect spellings
+`&>`, `>|` and `2>&1` are rewritten), and each segment is judged on its own, so `rm -rf build && cat
+~/.freehand/config.json` is not refused. Leading grouping characters, `then`/`do`, a backslash, `VAR=value` prefixes and
+wrapper verbs with their options (`env`, `time`, `nohup`, `nice`, `xargs`, `sudo -u user`, `timeout`) are stripped
+before the verb is read, and the text of a `bash -c`, `sh -c` or `zsh -c` argument is judged the same way, three levels
+deep. A segment is refused when it writes to a protected path: a redirect (`>`, `>>`, `1>`, `&>`, `>|`) aimed at it;
+`rm`, `unlink`, `rmdir`, `shred`, `truncate`, `mv` with it or the home directory as any argument; `tee` or `sponge` naming
+it; `dd` with `of=` naming it; `cp`, `ln`, `install` with it as the last argument (the destination); `sed -i` or `perl -i`
+on it; `chmod 000` on it; `find ... -delete` or `-exec` under the home. A `cd` or `pushd` into the hook home earlier in
+the command makes a bare `config.json` in a later segment count, until a later `cd` goes elsewhere. Reads (`cat`, `jq`,
+`dd if=`, `cp` with the config as the source) pass. Refusal text is under 400 characters. `tests/freehand-hook-gate.test.js`
+holds the full list of refused and allowed forms as a regression list.
 
 Limits of self-protect, plainly: an interpreter (`python -c`), a glob (`config.*`), a variable that splices a path,
-`awk -i inplace`, `ed`, a symlink swap, or an edit by another program can still change the file. The goal is the
-ordinary mistake, not an attacker.
+`cp -t`, `awk -i inplace`, `ed`, `git -C`, a symlink swap, a relative `.freehand` reached after an unrelated `cd`, or an
+edit by another program can still change the file. The goal is the ordinary mistake, not an attacker.
 
 `init`. `setupFreehand()` in `bin/cli.js`, registered as `freehand` in `SUPPORTED_AGENTS` (`hookAgent: false`) and in
 the detected-agent list (found when `freehand` is on PATH or the hook home exists). Steps: resolve `config.json` through
 any symlink (so a dotfile manager's link is kept); read it (a missing file starts as `{}`); refuse, exit code 1 and write
 nothing, when it is not valid JSON, not an object, or has a `hooks` value that is not an object. Normalise
 `hooks.pre_bash` to a list. If an item mentions both `thumbgate` and `freehand-gate`, it is the ThumbGate hook: when its
-`timeout_s` is 30 or more, do nothing; otherwise (a bare string, or no or a short timeout) rewrite that one item as an
+`timeout_s` is 45 or more (above the adapter's own 40 s deadline), do nothing; otherwise (a bare string, or no or a short timeout) rewrite that one item as an
 object with `timeout_s: 60`, keeping its command. If none, append `{"command": "<canonical command, shell-quoted>",
 "timeout_s": 60}`. Every other key and hook is kept. Write to a temp file in the same folder with the original mode (a
 new file gets 0600) and rename it over the config; remove the temp file when the write fails. `init` does not take
@@ -164,6 +177,9 @@ code. It is listed in the help text and in `scripts/cli-schema.js`.
   something installs it, and `init` runs before any other ThumbGate hook may have.
 - Skipping self-protect: the model's bash can delete the hook in one command and the gate is off for every later
   session; a deny on those few commands is cheap.
+- Making `config.json` read-only (`chmod 444`) in `init`: it would stop Freehand's own settings writes, and the model's
+  `chmod`, `rm` or `mv` of the file would still work, so it adds friction for the person and little against the model.
+  Not adopted.
 
 ## Accepted trade-offs
 
@@ -186,8 +202,9 @@ Edited or added by this change, by exact path:
 - `scripts/cli-schema.js` (command entry)
 - `package.json` (`files` entry, `test:freehand-hook-gate` script, wired into `test`)
 - `tests/freehand-hook-gate.test.js` (new)
-- `tests/package-boundary.test.js` (file-count ceiling, with its dated comment)
+- `tests/package-boundary.test.js` (file-count and unpacked-size ceilings, with their dated comments)
 - `tests/public-bundle-ratchet.test.js` (file-count ceiling, with its dated comment)
+- `tests/public-core-boundary.test.js` (file-count ceiling, with its dated comment)
 - `adapters/freehand/README.md` (new)
 - `adapters/README.md` (one list line)
 - `.changeset/freehand-pre-bash-gate.md` (new)

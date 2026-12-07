@@ -1025,6 +1025,12 @@ const CLI_COMMANDS = [
     flags: [],
   },
   {
+    name: 'freehand-gate',
+    description: 'Freehand pre_bash hook: map the bash command to the gate pipeline; exit 2 blocks with the reason on stderr',
+    group: 'gates',
+    flags: [],
+  },
+  {
     name: 'tool-result-scan',
     description: 'PostToolUse hook: flag instruction-like text (prompt injection) in WebFetch, WebSearch and MCP results; report-only',
     group: 'gates',
