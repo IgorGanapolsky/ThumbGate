@@ -596,9 +596,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 806 -> 808 (2026-12-07): scripts/command-family.js (command-family matching) and one script from #5784 that landed without a bump.
     // 810 -> 811 (2026-12-07): scripts/git-hook-installer.js, shipped because the plugin hooks load it via cloud-setup.
     // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
-    // 811 -> 814 (2026-12-07): scripts/failure-signature.js, scripts/observed-failure-learner.js and public/compare/dejavu-gates.html.
-    manifest.fileCount <= 814,
-    `npm package should stay <= 814 files, got ${manifest.fileCount}`
+    // 811 -> 813 (2026-12-07): scripts/failure-signature.js and scripts/observed-failure-learner.js.
+    manifest.fileCount <= 813,
+    `npm package should stay <= 813 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1071,7 +1071,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.27 -> 12.28 MB (2026-12-07): per-rule repeat misses and dead-rule demotion in lesson-effect.js and lesson-consolidate.js (measured 12,272,088).
   // 12.38 -> 12.40 MB (2026-12-07): sync purge and scripts/git-hook-installer.js now shipped. Measured 12,388,421.
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
-  // 12.40 -> 12.44 MB (2026-12-07): failure-signature.js, observed-failure-learner.js and public/compare/dejavu-gates.html (~37 KB).
+  // 12.40 -> 12.44 MB (2026-12-07): failure-signature.js and observed-failure-learner.js (~25 KB).
   manifest.unpackedSize <= 12_440_000,
   `npm package should stay <= 12.44 MB unpacked, got ${manifest.unpackedSize}`
 );

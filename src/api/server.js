@@ -5310,7 +5310,6 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/claude-code-auto-mode-default', changefreq: 'weekly', priority: '0.9' },
     { path: '/compare/claude-code-hooks', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/stacktrace', changefreq: 'weekly', priority: '0.85' },
-    { path: '/compare/dejavu-gates', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/fencio', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/bumblebee', changefreq: 'weekly', priority: '0.85' },
     { path: '/compare/anthropic-containment', changefreq: 'weekly', priority: '0.85' },
