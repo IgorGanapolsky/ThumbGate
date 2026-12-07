@@ -594,8 +594,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 804 -> 805 (2026-12-05): scripts/brief.js, `thumbgate brief` pre-task packet and pinned rules.
     // 805 -> 806 (2026-12-06): scripts/nemotron-infer.js, `thumbgate nemotron` free Nemotron inference.
     // 806 -> 808 (2026-12-07): scripts/command-family.js (command-family matching) and one script from #5784 that landed without a bump.
-    manifest.fileCount <= 808,
-    `npm package should stay <= 808 files, got ${manifest.fileCount}`
+    // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
+    manifest.fileCount <= 810,
+    `npm package should stay <= 810 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
