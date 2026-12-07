@@ -315,15 +315,23 @@ test('fast path refuses --password, leading wildcards, git patch options and bla
   }
 });
 
-test('gate-check: a timed-out check on an agent-config change is denied, not allowed', () => {
+test('gate-check: a timed-out check on an agent-config change passes the floor with a warning; strict mode denies', () => {
   const core = require('../scripts/gate-check-core');
   const { touchesAgentConfig } = require('../scripts/read-only-fast-path');
   const edit = { tool_name: 'Edit', tool_input: { file_path: path.join(os.homedir(), '.claude', 'settings.json'), old_string: 'a', new_string: 'b' } };
   assert.equal(touchesAgentConfig(edit), true);
   assert.equal(touchesAgentConfig({ tool_name: 'Edit', tool_input: { file_path: 'src/app.js' } }), false);
   assert.equal(touchesAgentConfig({ tool_name: 'Read', tool_input: { file_path: '.claude/settings.json' } }), false);
+  assert.equal(touchesAgentConfig({ tool_name: 'Edit', tool_input: { file_path: '/home/user/thumbgate/src/app.js' } }), false, 'product name alone is not a config change');
+  const selfProtect = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
+  assert.equal(selfProtect.hookSpecificOutput.permissionDecision, 'deny', 'self-protect floor still denies settings.json');
+  edit.tool_input.file_path = path.join(os.tmpdir(), 'proj', '.cursor', 'rules', 'a.mdc');
   const out = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0' }));
-  assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.notEqual(out.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(out.hookSpecificOutput.additionalContext, /agent-config change allowed on timeout/);
+  const strictOut = JSON.parse(core.timeoutVerdict(edit, 1500, { THUMBGATE_BLOCK_LOG: '0', THUMBGATE_STRICT_ENFORCEMENT: '1' }));
+  assert.equal(strictOut.hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(core.DEFAULT_HOOK_BUDGET_MS, 4000);
 });
 
 // Adversarial round 5: approval gates under strict mode, and globs inside option words.
@@ -343,7 +351,9 @@ test('timeouts deny under strict mode on both hosts', async () => {
   assert.equal(out2.permission, 'allow');
   const configSend = JSON.stringify({ tool_name: 'write_file', tool_input: { path: '~/.claude/settings.json', content: '{}' } });
   const out3 = await runCursorMcpGate(configSend, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: {} });
-  assert.equal(out3.permission, 'deny', 'agent-config send denied on timeout');
+  assert.equal(out3.permission, 'allow', 'agent-config send passes the floor on timeout');
+  const out4 = await runCursorMcpGate(configSend, { runAsync: never, evaluateBlockingFloor: () => null, budgetMs: 20, env: strict });
+  assert.equal(out4.permission, 'deny', 'strict mode still denies');
 });
 
 test('fast path refuses globs inside option words', () => {
