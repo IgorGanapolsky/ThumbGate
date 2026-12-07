@@ -444,7 +444,6 @@
     "scripts/lesson-to-check.js",
     "scripts/block-report.js",
     "scripts/block-notify.js",
-    "scripts/webhook-delivery.js",
     "scripts/recap.js",
     "scripts/brief.js",
     "scripts/block-log.js",

@@ -16,6 +16,8 @@
 //   - A block is "open" while it held, and "closed" once it was overridden or the call re-ran and was allowed.
 
 const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
 const path = require('node:path');
 
 const CURSOR_FILE = 'block-notify-cursor.json';
@@ -39,6 +41,43 @@ function platformOf(rawUrl) {
   if ((host === 'discord.com' || host === 'discordapp.com') && url.pathname.startsWith('/api/webhooks/')) return 'discord';
   if (host.endsWith('.webhook.office.com') || host === 'outlook.office.com') return 'teams';
   return 'generic';
+}
+
+// Small self-contained sender: the package ships this file alone (scripts/webhook-delivery.js is a dev surface).
+function payloadFor(platform, title, message) {
+  if (platform === 'slack') return { text: `*${title}*\n${message}` };
+  if (platform === 'discord') return { embeds: [{ title, description: message.slice(0, 4096), color: 0x0076d7 }] };
+  if (platform === 'teams') return { '@type': 'MessageCard', '@context': 'http://schema.org/extensions', summary: title, title, text: message };
+  return { title, message };
+}
+
+function postJson(rawUrl, payload, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(rawUrl);
+    const body = JSON.stringify(payload);
+    const req = (url.protocol === 'https:' ? https : http).request(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      timeout: timeoutMs,
+    }, (res) => {
+      res.resume();
+      res.on('end', () => {
+        const status = Number(res.statusCode || 0);
+        if (status >= 200 && status < 300) { resolve({ status }); return; }
+        const err = new Error('webhook rejected');
+        err.status = status;
+        reject(err);
+      });
+    });
+    req.on('error', (e) => { const err = new Error('webhook unreachable'); err.code = e && e.code; reject(err); });
+    req.on('timeout', () => { req.destroy(); const err = new Error('webhook timeout'); err.code = 'ETIMEDOUT'; reject(err); });
+    req.write(body);
+    req.end();
+  });
+}
+
+async function deliver(platform, url, title, message) {
+  return postJson(url, payloadFor(platform, title, message));
 }
 
 function cursorPath(dir) { return path.join(dir, CURSOR_FILE); }
@@ -96,9 +135,9 @@ async function notifyNewBlocks({ report, env = process.env, dryRun = false, deps
   if (!fresh.length) return { sent: false, reason: 'no new blocks since the last notification', count: 0 };
   const msg = buildMessage(fresh, { now });
   if (dryRun) return { sent: false, dryRun: true, platform: platformOf(url), ...msg };
-  const deliver = deps.deliver || require('./webhook-delivery').deliver;
+  const send = deps.deliver || deliver;
   try {
-    await deliver(platformOf(url), url, msg.title, msg.message);
+    await send(platformOf(url), url, msg.title, msg.message);
   } catch (err) {
     // The error text can echo the request; keep only the HTTP status or a short code.
     const why = err && err.status ? `HTTP ${err.status}` : (err && err.code) || 'delivery failed';
@@ -108,4 +147,4 @@ async function notifyNewBlocks({ report, env = process.env, dryRun = false, deps
   return { sent: true, platform: platformOf(url), ...msg };
 }
 
-module.exports = { CURSOR_FILE, webhookUrlFrom, platformOf, readCursor, writeCursor, newBlocks, buildMessage, notifyNewBlocks };
+module.exports = { CURSOR_FILE, payloadFor, postJson, webhookUrlFrom, platformOf, readCursor, writeCursor, newBlocks, buildMessage, notifyNewBlocks };

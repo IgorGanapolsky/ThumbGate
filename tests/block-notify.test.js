@@ -94,3 +94,20 @@ test('without a webhook nothing is sent', async () => {
   assert.equal(res.sent, false);
   assert.match(res.reason, /THUMBGATE_BLOCK_WEBHOOK/);
 });
+
+test('the real sender posts the platform payload and surfaces only the status on failure', async () => {
+  const http = require('node:http');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c; });
+    req.on('end', () => { seen.push({ url: req.url, body: JSON.parse(b) }); res.statusCode = req.url === '/bad' ? 500 : 200; res.end('ok'); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await bn.postJson(`${base}/ok`, bn.payloadFor('slack', 'T', 'M'));
+    assert.deepEqual(seen[0].body, { text: '*T*\nM' });
+    assert.deepEqual(bn.payloadFor('generic', 'T', 'M'), { title: 'T', message: 'M' });
+    await assert.rejects(bn.postJson(`${base}/bad`, {}), (e) => e.status === 500 && !String(e.message).includes('127.0.0.1'));
+  } finally { server.close(); }
+});
