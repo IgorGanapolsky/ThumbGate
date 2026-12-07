@@ -5244,6 +5244,7 @@ function renderSitemapXml(runtimeConfig) {
   const entries = [
     { path: '/', changefreq: 'weekly', priority: '1.0' },
     { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
+    { path: '/pilot', changefreq: 'monthly', priority: '0.8' },
     { path: '/demo', changefreq: 'monthly', priority: '0.8' },
     { path: '/operator-framework', changefreq: 'weekly', priority: '0.9' },
     { path: '/peter', changefreq: 'weekly', priority: '0.9' },
@@ -7285,6 +7286,99 @@ async function handleAppleSsoCallback(req, res) {
 }
 
 
+// ---- Device link + ingest: a signed-in person opts a machine in; the machine then pushes its own history ----------
+const SYNC_MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+function syncIdentityFromSession(entry) {
+  if (!entry) return null;
+  if (['admin', 'operator', 'dev_enterprise'].includes(entry.subjectType)) return { subjectType: entry.subjectType, email: entry.ssoEmail || null };
+  if (entry.subjectType === 'customer' && entry.customerId) return { subjectType: 'customer', customerId: entry.customerId, email: entry.ssoEmail || null };
+  return null;
+}
+
+function syncFeedbackDirFor(identity) {
+  const main = getFeedbackPaths();
+  if (identity.subjectType === 'customer') {
+    return partitionFeedbackPaths(main, { partition: hashDataIdentity('tenant', identity.customerId) }).FEEDBACK_DIR;
+  }
+  return main.FEEDBACK_DIR;
+}
+
+function renderSyncLinkPage(code, state) {
+  const safeCode = escapeHtml(code);
+  const codeJson = JSON.stringify(String(code)).replaceAll('<', String.raw`<`);
+  const body = state === 'free'
+    ? '<p>Syncing a machine needs the owner or a Pro account. This account is signed in but has no paid plan yet.</p>'
+    : `<p>Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.</p>
+<p>Code shown in your terminal: <strong id="code">${safeCode}</strong></p>
+<button id="approve" type="button">Approve</button> <span id="result" role="status"></span>
+<script>
+document.getElementById('approve').addEventListener('click', function () {
+  fetch('/v1/sync/device/approve', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userCode: ${codeJson} }) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { document.getElementById('result').textContent = j.ok ? 'Approved. You can close this tab; your terminal continues on its own.' : 'Could not approve: ' + (j.error || 'unknown error'); });
+});
+</script>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Link this machine - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;padding:28px;background:#121b2e;border:1px solid #243049;border-radius:12px}button{min-height:44px;padding:10px 20px;border:0;border-radius:8px;background:#22d3ee;color:#04202a;font-weight:700;cursor:pointer}code{background:#0b1220;padding:2px 6px;border-radius:4px}</style></head><body><main><h1>Link this machine</h1>${body}</main></body></html>`;
+}
+
+async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
+  const sync = require('../../scripts/hosted-feedback-sync');
+  const noStore = { 'Cache-Control': 'no-store' };
+  const storeDir = getFeedbackPaths().FEEDBACK_DIR;
+  const sessionEntry = () => getPaidAuthSessionEntry(parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME]);
+
+  if (req.method === 'GET' && pathname === '/sync/link') {
+    const code = String(parsed.searchParams.get('code') || '').trim().slice(0, 12);
+    const entry = sessionEntry();
+    if (!entry) {
+      res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent(`/sync/link?code=${encodeURIComponent(code)}`)}` });
+      res.end();
+      return true;
+    }
+    sendHtml(res, 200, renderSyncLinkPage(code, syncIdentityFromSession(entry) ? 'ok' : 'free'), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/v1/sync/device/code') {
+    const body = await parseJsonBody(req, 4096).catch(() => ({}));
+    const created = sync.createDeviceCode(storeDir, { label: body && body.label });
+    sendJson(res, created.ok ? 200 : 429, created.ok ? created : { error: created.error }, noStore);
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/v1/sync/device/token') {
+    const body = await parseJsonBody(req, 4096).catch(() => ({}));
+    sendJson(res, 200, sync.exchangeDeviceCode(storeDir, String((body && body.deviceCode) || '')), noStore);
+    return true;
+  }
+  if (req.method === 'POST' && pathname === '/v1/sync/device/approve') {
+    const entry = sessionEntry();
+    if (!entry) { sendJson(res, 401, { ok: false, error: 'Sign in first' }, noStore); return true; }
+    const identity = syncIdentityFromSession(entry);
+    if (!identity) { sendJson(res, 403, { ok: false, error: 'Syncing needs the owner or a Pro account' }, noStore); return true; }
+    const body = await parseJsonBody(req, 4096).catch(() => ({}));
+    const approved = sync.approveDeviceCode(storeDir, body && body.userCode, identity);
+    sendJson(res, approved.ok ? 200 : 400, approved, noStore);
+    return true;
+  }
+  if (pathname === '/v1/sync/ingest' || pathname === '/v1/sync/status') {
+    const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
+    if (!device) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; }
+    const dir = syncFeedbackDirFor(device.identity);
+    if (req.method === 'GET' && pathname === '/v1/sync/status') {
+      sendJson(res, 200, { ok: true, label: device.label, counts: sync.countIngested(dir) }, noStore);
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/v1/sync/ingest') {
+      const body = await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null);
+      if (!body) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
+      const result = sync.ingestRows(dir, String(body.kind || ''), body.rows);
+      sendJson(res, result.ok ? 200 : 400, result, noStore);
+      return true;
+    }
+  }
+  return false;
+}
+
 async function handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey) {
   const noStoreHeaders = { 'Cache-Control': 'no-store' };
   if (req.method === 'GET') {
@@ -7581,6 +7675,22 @@ function isOperatorReadonlyGet(req, expectedOperatorKey, pathname) {
   if (!expectedOperatorKey || req.method !== 'GET') return false;
   if (!OPERATOR_READONLY_GET_PATHS.has(pathname)) return false;
   return safeKeyEqual(extractApiKey(req), expectedOperatorKey);
+}
+
+/**
+ * Capture-only key (THUMBGATE_CAPTURE_KEY): lets a hosted relay such as the Slack
+ * thumbs function record feedback without holding the admin key. It opens exactly
+ * POST /v1/feedback/capture and nothing else; a value shorter than 24 characters is ignored.
+ */
+function getExpectedCaptureKey() {
+  const key = String(process.env.THUMBGATE_CAPTURE_KEY || '').trim();
+  return key.length >= 24 ? key : null;
+}
+
+function isCaptureOnlyPost(req, pathname) {
+  const expected = getExpectedCaptureKey();
+  if (!expected || req.method !== 'POST' || pathname !== '/v1/feedback/capture') return false;
+  return safeKeyEqual(extractApiKey(req), expected);
 }
 
 function extractTags(input) {
@@ -9358,7 +9468,7 @@ async function addContext(){
     }
 
     // The founders page sold the retired $499 Setup Sprint. Its routes now send visitors to the
-    // request-only 30-day team pilot and keep the query string for attribution.
+    // request-only 14-day team pilot and keep the query string for attribution.
     if (isGetLikeRequest && /^\/(?:founders|operators|agent-operators)(?:\.html)?\/?$/.test(pathname)) {
       res.writeHead(301, { Location: `/pilot${parsed.search || ''}`, 'Cache-Control': 'no-store' });
       res.end();
@@ -11195,7 +11305,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       return;
     }
 
-    // POST /v1/intake/pilot-request: the "Request a 30-day team pilot" form. Stores the request and emails the owner.
+    // POST /v1/intake/pilot-request: the "Request a 14-day team pilot" form. Stores the request and emails the owner.
     if (req.method === 'POST' && pathname === '/v1/intake/pilot-request') {
       const { FEEDBACK_DIR } = getFeedbackPaths();
       const traceId = createTraceId('pilot_request');
@@ -11612,7 +11722,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 <li><strong>Stripe</strong> payment tokens and billing metadata when you check out</li>
 <li>Device pairing identifiers for thumbgate.app</li>
 <li>Cloud-runner operational logs (timestamps, success/fail, error summaries)</li>
-<li>Optional CLI telemetry (disable with THUMBGATE_NO_TELEMETRY=1)</li>
+<li>Optional CLI telemetry (off unless you run thumbgate telemetry on; THUMBGATE_NO_TELEMETRY=1 always keeps it off)</li>
 <li>Support email content you voluntarily send</li>
 </ul>
 <p>Full map: <code>docs/legal/DATA_FLOW_MAP.md</code> · <a href="/privacy">Privacy Policy</a></p>
@@ -12181,6 +12291,8 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
       return;
     }
 
+    if ((pathname === '/sync/link' || pathname.startsWith('/v1/sync/')) && await handleSyncRoute(req, res, pathname, parsed, isHeadRequest)) return;
+
     if (pathname === '/v1/auth/session') {
       await handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey);
       return;
@@ -12195,7 +12307,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     }
 
     // Operator key: read-only operational endpoints only (see OPERATOR_READONLY_GET_PATHS).
-    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isAuthorized(req, expectedApiKey)) {
+    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isCaptureOnlyPost(req, pathname) && !isAuthorized(req, expectedApiKey)) {
       sendProblem(res, {
         type: PROBLEM_TYPES.UNAUTHORIZED,
         title: 'Unauthorized',
@@ -13162,8 +13274,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         }
         const captureProject = projectForCapture({ ...body, projectKey: body.projectKey || requestProjectKey || undefined }, { hosted: Boolean(requestDataIdentity.partition) || !isLoopbackHost(getRequestHostHeader(req)), cwd: resolveRequestProjectDir(req, parsed) });
         // Auto-include only conversation events attributed to this project
+        // A capture-only key is write-only: it never pulls stored conversation
+        // history into the capture and only gets a minimal acknowledgement back.
+        const captureOnly = isCaptureOnlyPost(req, pathname);
         let chatHistory = Array.isArray(body.chatHistory) ? body.chatHistory : body.messages;
-        if (!chatHistory || chatHistory.length === 0) {
+        if (!captureOnly && (!chatHistory || chatHistory.length === 0)) {
           try {
             chatHistory = readRecentConversationWindow({
               feedbackDir: requestFeedbackDir,
@@ -13179,11 +13294,12 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           scope: body.scope,
           signal: body.signal,
           context: body.context || '',
-          relatedFeedbackId: body.relatedFeedbackId,
+          relatedFeedbackId: captureOnly ? undefined : body.relatedFeedbackId,
           chatHistory,
           whatWentWrong: body.whatWentWrong,
           whatToChange: body.whatToChange,
           whatWorked: body.whatWorked,
+          reason: body.reason,
           reasoning: body.reasoning,
           visualEvidence: body.visualEvidence,
           packId: body.packId,
@@ -13230,6 +13346,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           });
         }
         const code = result.accepted ? 200 : 422;
+        if (captureOnly) {
+          sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId: result.feedbackId || null, promoted: Boolean(result.promoted) });
+          return;
+        }
         sendJson(res, code, result);
         return;
       }

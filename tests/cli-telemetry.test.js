@@ -65,6 +65,7 @@ test('trackEventDetached hands the built payload to one detached child with igno
   const saved = { a: process.env.THUMBGATE_NO_TELEMETRY, b: process.env.DO_NOT_TRACK };
   delete process.env.THUMBGATE_NO_TELEMETRY;
   delete process.env.DO_NOT_TRACK;
+  process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
   try {
     const calls = [];
     const spawnFn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { on() {}, unref() {} }; };

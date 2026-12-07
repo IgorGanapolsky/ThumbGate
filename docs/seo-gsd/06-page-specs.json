@@ -2382,10 +2382,10 @@
     "pageType": "guide",
     "persona": "engineering-lead",
     "opportunityScore": 83,
-    "title": "AI Agent Governance Sprint | Request a 30-Day Team Pilot",
+    "title": "AI Agent Governance Sprint | Request a 14-Day Team Pilot",
     "description": "ThumbGate turns one repeated AI-agent failure into approval boundaries, pre-action checks, rollback safety, and rollout proof in a request-only 30-day team p...",
     "heroTitle": "AI Agent Governance Sprint for One Risky Workflow",
-    "heroSummary": "ThumbGate turns one repeated AI-agent failure into approval boundaries, pre-action checks, rollback safety, and rollout proof in a request-only 30-day team pilot.",
+    "heroSummary": "ThumbGate turns one repeated AI-agent failure into approval boundaries, pre-action checks, rollback safety, and rollout proof in a request-only 14-day team pilot.",
     "takeaways": [
       "The fastest paid wedge is not a broad platform migration; it is one repo, one workflow owner, and one repeated failure that already has budget pressure.",
       "A governance sprint should ship evidence: rule inventory, pre-action checks, review routing, rollback notes, and a buyer-ready proof pack.",
@@ -2420,7 +2420,7 @@
     "faq": [
       {
         "question": "What is included in the AI Agent Governance Sprint?",
-        "answer": "A request-only 30-day team pilot around one workflow: intake, governance mapping, pre-action checks, background-agent risk routing, rollback notes, and a proof pack for the buyer review. A person replies by email to scope it."
+        "answer": "A request-only 14-day team pilot around one workflow: intake, governance mapping, pre-action checks, background-agent risk routing, rollback notes, and a proof pack for the buyer review. A person replies by email to scope it."
       },
       {
         "question": "How is this different from the team pilot?",
@@ -3207,7 +3207,7 @@
     "takeaways": [
       "AI deployment readiness is about workflow controls, not just prompts, demos, or model selection.",
       "The high-ROI starting point is one priority workflow with mapped tools, data, owners, risky actions, and proof-backed gates.",
-      "ThumbGate turns deployment demand into a free local install, self-serve Pro, and a request-only 30-day team pilot."
+      "ThumbGate turns deployment demand into a free local install, self-serve Pro, and a request-only 14-day team pilot."
     ],
     "sections": [
       {
@@ -3230,7 +3230,7 @@
       {
         "heading": "How this makes money",
         "paragraphs": [
-          "The page should convert deployment curiosity into a concrete next step: the free local CLI for one engineer, Pro for one person who wants every learned rule kept, or a request-only 30-day team pilot when a team is rolling agents out.",
+          "The page should convert deployment curiosity into a concrete next step: the free local CLI for one engineer, Pro for one person who wants every learned rule kept, or a request-only 14-day team pilot when a team is rolling agents out.",
           "This keeps the offer honest. ThumbGate does not claim to be the deployment company or a generic AI consultancy. It is the enforcement, governance, and proof layer that lets deployment work survive contact with production."
         ]
       }
@@ -3246,7 +3246,7 @@
       },
       {
         "question": "Can this start before procurement?",
-        "answer": "Yes. Request a 30-day team pilot. The point is to prove one workflow before asking a buyer to fund a broad platform rollout."
+        "answer": "Yes. Request a 14-day team pilot. The point is to prove one workflow before asking a buyer to fund a broad platform rollout."
       }
     ],
     "relatedPages": [

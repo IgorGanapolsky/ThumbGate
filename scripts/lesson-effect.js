@@ -546,8 +546,10 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5, mi
   const byLesson = new Map();
   let shown = 0;
   let repeats = 0;
+  let firstAt = null;
   injections.forEach((injection, i) => {
     if (injection.heldOut) return;
+    if (firstAt === null || injection.at < firstAt) firstAt = injection.at;
     shown += 1;
     if (repeated.has(i)) repeats += 1;
     if (!injection.lessonId) return;
@@ -562,12 +564,36 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5, mi
   const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
   const cutShown = ineffective.reduce((n, s) => n + s.shown, 0);
   const cutRepeats = ineffective.reduce((n, s) => n + s.repeats, 0);
+  // Every shown lesson with its own repeat rate, worst first (field report, 7 Dec 2026: "repeat-miss rate per rule").
+  const rules = [...byLesson.values()]
+    .map((s) => ({ ...s, per100: per100(s.repeats, s.shown) }))
+    .sort((a, b) => b.repeats / b.shown - a.repeats / a.shown || b.shown - a.shown);
   return {
     lessons: byLesson.size,
+    rules,
+    shownIds: new Set(byLesson.keys()),
+    firstInjectionAt: firstAt,
     ineffective,
     before: { shown, repeats, per100: per100(repeats, shown) },
     withoutIneffective: { shown: shown - cutShown, repeats: repeats - cutRepeats, per100: per100(repeats - cutRepeats, shown - cutShown) },
   };
+}
+
+// Lessons that never fire: negative-signal lessons older than `days` that were not shown once while the injection
+// log itself covers at least `days` (a log younger than that cannot say a lesson is dead). `lessons` are memory-log
+// rows; `effect` is the result of ineffectiveLessons. Returns [{ id, ageDays }], oldest first.
+function deadLessons(lessons, effect, { now = Date.now(), days = 30, isNegative = (l) => /^(negative|down|thumbs?[_-]?down)$/i.test(String(l.signal || l.feedback || '')) } = {}) {
+  if (!effect || effect.firstInjectionAt == null) return [];
+  const cutoff = now - days * 86400000;
+  if (effect.firstInjectionAt > cutoff) return [];
+  const out = [];
+  for (const lesson of lessons || []) {
+    if (!lesson || !lesson.id || !isNegative(lesson)) continue;
+    const at = Date.parse(lesson.timestamp || lesson.createdAt || '');
+    if (!Number.isFinite(at) || at > cutoff || effect.shownIds.has(String(lesson.id))) continue;
+    out.push({ id: String(lesson.id), ageDays: Math.floor((now - at) / 86400000) });
+  }
+  return out.sort((a, b) => b.ageDays - a.ageDays);
 }
 
 // Field report, 2 Dec 2026: an agent counted 500 "blocks" for one gate by counting the gate's name in injected lesson
@@ -630,8 +656,89 @@ function formatDecisions(d) {
   return out;
 }
 
+// Correction receipts (7 Dec 2026, from Anthropic's agent-autonomy and disempowerment research): a thumbs-down is the
+// person correcting the agent, and a thumbs-up only measures the moment. For each correction in the window, did it
+// stick? A correction "came back" when a later thumbs-down, more than a minute after it (a double press is one
+// thumb), names the same mistake: a shared specific tag, or MIN_SHARED_TERMS shared words. "No repeat yet" means a
+// lesson for it was shown again and no later thumbs-down matched; it is a log observation, not proof the mistake
+// stopped. A correction with no specific tag and too few words cannot be matched at all, and is counted as such.
+const RECEIPT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const SAME_THUMB_MS = 60 * 1000;
+
+function mistakeProfile(tags, terms) {
+  return { tags: specificTags(tags), terms: [...new Set((terms || []).map((t) => String(t).toLowerCase()))] };
+}
+
+function sharesMistake(a, b) {
+  if (a.tags.some((tag) => b.tags.includes(tag))) return true;
+  const other = new Set(b.terms);
+  let shared = 0;
+  for (const term of a.terms) if (other.has(term) && (shared += 1) >= MIN_SHARED_TERMS) return true;
+  return false;
+}
+
+function buildCorrectionReceipts({ downs, injections = [], now = Date.now(), windowMs = RECEIPT_WINDOW_MS, limit = 20 } = {}) {
+  // No thumbs supplied means they could not be read: say so instead of reporting zero corrections.
+  if (!Array.isArray(downs)) return { available: false, windowDays: Math.round(windowMs / 86400000), totals: null, receipts: [] };
+  const { redactSecrets } = require('./secret-redaction');
+  const all = downs
+    .filter((d) => d && Number.isFinite(d.at))
+    .map((d) => ({ at: d.at, text: String(d.text || ''), ...mistakeProfile(d.tags, [...textTerms(d.text)]) }))
+    .sort((a, b) => a.at - b.at);
+  const shownRows = injections.filter((inj) => !inj.heldOut).map((inj) => ({ at: inj.at, ...mistakeProfile(inj.tags, inj.terms) }));
+  const receipts = [];
+  all.forEach((down, i) => {
+    if (down.at < now - windowMs || down.at > now) return;
+    const later = all.slice(i + 1).filter((o) => o.at <= now && o.at - down.at > SAME_THUMB_MS && sharesMistake(down, o));
+    const shown = shownRows.filter((inj) => inj.at > down.at && inj.at <= now && sharesMistake(down, inj));
+    const matchable = down.tags.length > 0 || down.terms.length >= MIN_SHARED_TERMS;
+    const status = !matchable ? 'untracked' : later.length ? 'came-back' : shown.length ? 'no-repeat-yet' : 'not-shown-yet';
+    const clean = redactSecrets(down.text).replace(/\s+/g, ' ').trim();
+    receipts.push({
+      at: new Date(down.at).toISOString(),
+      text: clean.length > 100 ? `${clean.slice(0, 99)}…` : clean,
+      tags: down.tags,
+      status,
+      lessonShownSince: shown.length,
+      repeatsSince: later.length,
+      lastRepeatAt: later.length ? new Date(later[later.length - 1].at).toISOString() : null,
+    });
+  });
+  const count = (status) => receipts.filter((r) => r.status === status).length;
+  const totals = {
+    corrections: receipts.length,
+    cameBack: count('came-back'),
+    noRepeatYet: count('no-repeat-yet'),
+    notShownYet: count('not-shown-yet'),
+    untracked: count('untracked'),
+  };
+  return { available: true, windowDays: Math.round(windowMs / 86400000), totals, receipts: receipts.reverse().slice(0, limit) };
+}
+
+function formatCorrectionReceipts(report) {
+  const lines = [`ThumbGate correction receipts, last ${report.windowDays} days`];
+  if (!report.available) {
+    lines.push('  Your thumbs could not be read here, so no receipts can be built.');
+    return lines.join('\n');
+  }
+  const t = report.totals;
+  if (!t.corrections) {
+    lines.push('  No thumbs-down corrections in this window.');
+    return lines.join('\n');
+  }
+  lines.push(`  ${t.corrections} corrections: ${t.cameBack} came back, ${t.noRepeatYet} no repeat yet, ${t.notShownYet} not shown again yet, ${t.untracked} could not be matched`);
+  const label = { 'came-back': 'came back', 'no-repeat-yet': 'no repeat yet', 'not-shown-yet': 'not shown again yet', untracked: 'cannot be matched' };
+  for (const r of report.receipts) {
+    const detail = r.status === 'came-back' ? ` x${r.repeatsSince}, last ${r.lastRepeatAt.slice(0, 10)}` : r.lessonShownSince ? `, lesson shown ${r.lessonShownSince}x since` : '';
+    lines.push(`    ${r.at.slice(0, 16).replace('T', ' ')} UTC  ${label[r.status]}${detail}${r.text ? `  "${r.text}"` : ''}`);
+  }
+  lines.push('  "No repeat yet" means the lesson was shown again and no later thumbs-down named the same mistake. It is not proof the mistake stopped. Matching uses shared tags or words, so some repeats are missed.');
+  return lines.join('\n');
+}
+
 module.exports = {
-  ineffectiveLessons, decisionCounts, readDecisions, formatDecisions,
+  buildCorrectionReceipts, formatCorrectionReceipts, RECEIPT_WINDOW_MS,
+  ineffectiveLessons, deadLessons, decisionCounts, readDecisions, formatDecisions,
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,

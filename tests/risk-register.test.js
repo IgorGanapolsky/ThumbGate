@@ -322,6 +322,28 @@ test('session-start pause notice lists only classes over tolerance, and can be s
   assert.deepEqual(rr.sessionPauseLines({ env, now: NOW + 60 * DAY, stores: [store] }), [], 'outside the window there is nothing to pause');
 });
 
+test('session-start pause with a cwd counts only thumbs-down given in that project', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-pause-scope-'));
+  const mk = (name, id, tag) => {
+    const dir = path.join(tmp, 'work', name);
+    fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.thumbgate'), { recursive: true });
+    const row = { id, signal: 'negative', reviewOrigin: 'human', timestamp: new Date(NOW - 3 * DAY).toISOString(), tags: [tag, 'user-prompt-thumbs'], context: `${name} mistake` };
+    fs.writeFileSync(path.join(dir, '.thumbgate', 'feedback-log.jsonl'), `${JSON.stringify(row)}\n`);
+    return dir;
+  };
+  const teams = mk('teams-app', 'fb_teams', 'personal-accounts-only');
+  const other = mk('other-app', 'fb_other', 'secret');
+  const env = { HOME: tmp, CLAUDE_CONFIG_DIR: path.join(tmp, '.claude') };
+  const stores = [path.join(teams, '.thumbgate'), path.join(other, '.thumbgate')];
+  const all = rr.sessionPauseLines({ env, now: NOW, stores }).join('\n');
+  assert.match(all, /tag:secret/);
+  assert.match(all, /tag:personal-accounts-only/);
+  const scoped = rr.sessionPauseLines({ env, now: NOW, stores, cwd: teams }).join('\n');
+  assert.match(scoped, /tag:personal-accounts-only/);
+  assert.doesNotMatch(scoped, /tag:secret/, "another project's mistake class is not paused on here");
+});
+
 test('pauseNotice ignores within, accepted and controlled classes and caps the list', () => {
   assert.deepEqual(rr.pauseNotice({ classes: [{ key: 'a', status: 'within' }, { key: 'b', status: 'accepted' }, { key: 'c', status: 'controlled' }] }), []);
   assert.deepEqual(rr.pauseNotice(null), []);

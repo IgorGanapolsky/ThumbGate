@@ -49,8 +49,11 @@ test('VS Code extension registers ThumbGate MCP provider and conversion commands
   assert.match(readme, /Antigravity/i);
   assert.match(readme, /marketplace-hero\.png/);
   assert.match(readme, /marketplace-flow\.png/);
-  assert.match(readme, /VS Code Marketplace availability until the listing exists/i);
-  assert.match(readme, /Do not claim Marketplace installs/i);
+  assert.match(readme, /https:\/\/thumbgate\.ai\//);
+  assert.doesNotMatch(readme, /Distribution Status/);
+  const distributionDoc = fs.readFileSync(path.join(root, 'docs/IDE_MARKETPLACE_DISTRIBUTION.md'), 'utf8');
+  assert.match(distributionDoc, /VS Code Marketplace availability until the listing exists/i);
+  assert.match(distributionDoc, /Do not claim Marketplace installs/i);
   assert.ok(fs.existsSync(licensePath));
   assert.ok(fs.existsSync(path.join(root, 'plugins/vscode-extension/assets/marketplace-hero.png')));
   assert.ok(fs.existsSync(path.join(root, 'plugins/vscode-extension/assets/marketplace-flow.png')));

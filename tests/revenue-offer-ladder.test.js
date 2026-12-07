@@ -20,7 +20,7 @@ const commercialTruth = read('docs/COMMERCIAL_TRUTH.md');
 const ladder = read('docs/business/REVENUE_OFFER_LADDER.md');
 
 test('commercial truth names the team pilot and retires the Setup Sprint', () => {
-  assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 30-day team pilot\*\* at `\/pilot`/i);
+  assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 14-day team pilot\*\* at `\/pilot`/i);
   assert.match(commercialTruth, /no public price and no self-serve team checkout/i);
   assert.match(commercialTruth, /`\$499` Setup Sprint.*and the `\$1,500` Setup Sprint are retired/i);
   assert.doesNotMatch(commercialTruth, /only (?:currently )?promoted public (?:one-time service )?offer.*\$499/i);

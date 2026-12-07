@@ -1071,7 +1071,7 @@ describe('bin/cli.js', () => {
     assert.match(result.stdout, /Every learned rule stays active \(free keeps 3\)/);
     // adapters install free, so they are not sold as a Pro feature
     assert.doesNotMatch(result.stdout, /Managed adapters/);
-    assert.match(result.stdout, /Separate from Pro:\n  - 30-day team pilot: request only, link below; hosted team sync and org dashboard are not GA/);
+    assert.match(result.stdout, /Separate from Pro:\n  - 14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA/);
     assert.match(result.stdout, /Team pilot\s*: https:\/\/thumbgate\.ai\/pilot/);
     assert.doesNotMatch(result.stdout, /\$499|Setup Sprint/);
     assert.match(result.stdout, /personal local dashboard/i);
@@ -1373,7 +1373,7 @@ describe('bin/cli.js', () => {
     assert.equal(checkoutUrl, PRO_MONTHLY_PAYMENT_LINK, 'Pro command should include the attributed Pro checkout URL');
     assert.ok(result.stdout.includes('$19/mo or $149/yr'), 'Pro command should include current pricing');
     assert.ok(result.stdout.includes('Recall and lesson search: ask what the agent got wrong before'), 'Pro command should list recall');
-    assert.ok(result.stdout.includes('30-day team pilot: request only, link below; hosted team sync and org dashboard are not GA'), 'Pro command should separate the individual product from unavailable hosted team features');
+    assert.ok(result.stdout.includes('14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA'), 'Pro command should separate the individual product from unavailable hosted team features');
     assert.ok(result.stdout.includes('Launch dashboard: npx thumbgate pro'), 'Pro command should include the local dashboard launcher');
     assert.ok(result.stdout.includes('Private core    : ThumbGate-Core (private repo)'), 'Pro command should describe the current private-core split');
   });
@@ -1489,6 +1489,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_TELEMETRY: '1',
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_API_URL: 'http://127.0.0.1:1',
         HOME: testHomeDir,

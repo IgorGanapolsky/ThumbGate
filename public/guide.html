@@ -135,7 +135,7 @@
       "name": "What leaves my machine?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo."
+        "text": "Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo."
       }
     },
     {
@@ -143,7 +143,7 @@
       "name": "Can my team share rules?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout."
+        "text": "Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout."
       }
     }
   ]
@@ -405,7 +405,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 
 <h2 id="telemetry">What the CLI sends</h2>
 <!-- product-facts:telemetry:start -->
-<p class="hero-note">The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<p class="hero-note">Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 <!-- product-facts:telemetry:end -->
 
 <h2 id="holds">Holds, and how to release or remove a gate</h2>
@@ -426,7 +426,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
   <ul>
     <li><strong>Free:</strong> use <code>npx thumbgate init</code> to prove one workflow on one machine.</li>
     <li><strong>Pro:</strong> buy it when you hit the 3-rule limit and want every learned rule kept, plus recall, lesson search and exports. The local dashboard is free on both plans.</li>
-    <li><strong>Team pilot:</strong> request a 30-day pilot with the team when one workflow, one owner, and one repeated failure are already clear. No checkout is live for this.</li>
+    <li><strong>Team pilot:</strong> request a 14-day pilot with the team when one workflow, one owner, and one repeated failure are already clear. No checkout is live for this.</li>
   </ul>
 </div>
 
@@ -459,9 +459,9 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h3>What is free and what does Pro add?</h3>
 <p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
 <h3>What leaves my machine?</h3>
-<p>The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<p>Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 <h3>Can my team share rules?</h3>
-<p>Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
+<p>Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
 </section>
 <!-- product-facts:faq:end -->
 

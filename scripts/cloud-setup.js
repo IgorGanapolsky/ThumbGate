@@ -181,6 +181,18 @@ function forwardCloudFeedback(payload = {}, options = {}) {
   return { forwarded: true };
 }
 
+/**
+ * A fresh clone has no git hooks until the installer runs, and `npm install` is not part of every cloud session, so
+ * pre-commit and pre-push were silently off there. Runs the repo's own installer; a failure is reported, never thrown.
+ */
+function installRepoGitHooks({ projectDir, dryRun = false } = {}) {
+  if (dryRun || !isThumbgateRepo(projectDir) || !fs.existsSync(path.join(projectDir, '.githooks'))) return null;
+  try {
+    const r = require('./git-hook-installer').installGitHooks({ repoRoot: projectDir });
+    return { changed: Boolean(r.changed), mode: r.mode };
+  } catch (err) { return { changed: false, error: err.message }; }
+}
+
 function setupCloud(options = {}) {
   const env = options.env || process.env;
   const home = options.home || os.homedir();
@@ -192,6 +204,7 @@ function setupCloud(options = {}) {
     report.cursor = wireCursorProjectHooks({ projectDir, dryRun, runner: options.runner, version: options.version });
     report.cursorMcp = wireCursorProjectMcp({ projectDir, dryRun, runner: options.runner, version: options.version });
   }
+  if (options.gitHooks !== false) report.gitHooks = installRepoGitHooks({ projectDir, dryRun });
   if (!dryRun && options.rules !== false) report.rules = refreshRules({ projectDir });
   report.feedbackForwarding = forwardingBlocker(env) === null;
   report.feedbackForwardingBlocker = forwardingBlocker(env);
@@ -215,6 +228,7 @@ function formatReport(report) {
     if (report.cursorMcp.error) lines.push(`  Cursor MCP: ${report.cursorMcp.error}`);
     else lines.push(`  Cursor MCP server: ${report.cursorMcp.changed ? `added to ${report.cursorMcp.mcpPath} (commit it too)` : `already in ${report.cursorMcp.mcpPath}`}`);
   }
+  if (report.gitHooks) lines.push(`  Git hooks (pre-commit, pre-push): ${report.gitHooks.error ? `not installed, ${report.gitHooks.error}` : report.gitHooks.changed ? `installed (${report.gitHooks.mode})` : 'already installed'}`);
   const why = { disabled: 'forwarding is off (THUMBGATE_FORWARD_FEEDBACK=0)', not_cloud: 'not forwarded outside a cloud session (THUMBGATE_FORWARD_FEEDBACK=1 forces it)', no_key: 'set THUMBGATE_API_KEY to also forward it to your hosted store' };
   lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store, best effort with retries' : `; ${why[report.feedbackForwardingBlocker] || 'not forwarded'}`}`);
   lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: npx thumbgate unblock <gate-id> --reason "..." --ttl 1h');
@@ -247,6 +261,7 @@ module.exports = {
   CURSOR_PROJECT_HOOKS,
   setupCloud,
   wireCursorProjectMcp,
+  installRepoGitHooks,
   forwardCloudFeedback,
   forwardingBlocker,
   wireCursorProjectHooks,

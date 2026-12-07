@@ -3596,6 +3596,75 @@ const REQUEST_BODY_GATE_IDS = new Set(['outbound-chat-send', 'outbound-message-a
 
 const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
+// A short acknowledgement sent as the person ("Thanks, will do", "On it") makes no claim that needs proof, so it does
+// not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Only a closed list of phrases
+// passes (see docs/designs/2026-12-07-claim-free-chat-replies.md); anything else still needs it.
+const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
+// An acknowledgement is one of a few fixed phrases, matched on the raw text (no normalisation, so a styled or fullwidth
+// letter, a hidden character or any other lookalike simply fails to match). No free words, no names, no digits: a short
+// closed set cannot carry a claim, an approval ("yes", "sounds good") or hidden data. "will do" is the one commitment kept.
+const ACK_LEAD = '(?:thanks|thank you)(?: so much)?';
+const ACK_CORE = "(?:will do|on it|noted|got it|i(?:'ll| will) take a look)";
+const ACK_PHRASE_RE = new RegExp(`^(?:${ACK_LEAD}(?:, ${ACK_CORE})?|${ACK_CORE})[.!]?$`);
+const MAX_ACK_CHARS = 60;
+
+// Up to four spellings of a phrase pass: all lowercase, first letter capitalised, and either of those with the
+// pronoun written "I". Any other casing would be a free bit per letter, so it fails.
+function isAcknowledgementText(text) {
+  const raw = String(text || '');
+  if (!raw || raw.length > MAX_ACK_CHARS) return false;
+  const lower = raw.toLowerCase();
+  const capitalised = lower[0].toUpperCase() + lower.slice(1);
+  const withI = (value) => value.replace(/(^|\s)i(?=['\s])/g, '$1I');
+  const spellings = new Set([lower, capitalised, withI(lower), withI(capitalised)]);
+  return spellings.has(raw) && ACK_PHRASE_RE.test(lower);
+}
+
+// Routing fields are not message text. Only these exact key names are accepted, each with a value in a known id format
+// (a Teams chat or thread id, a Slack channel or message timestamp, a Graph message id, a UUID). No `to`, `user`, `team`
+// or suffix patterns: those can address an email recipient or smuggle a label. The values are still caller-chosen ids,
+// so an id field can carry a few dozen characters; that is accepted below.
+const ROUTING_KEYS = new Set(['chat_id', 'chatId', 'channel', 'channel_id', 'channelId', 'thread_id', 'threadId',
+  'message_id', 'messageId', 'reply_to_id', 'replyToId', 'conversation_id', 'conversationId']);
+const ROUTING_ID_RES = [
+  /^19:[A-Za-z0-9_-]{4,60}@thread\.[A-Za-z0-9]{2,12}$/, // Teams chat or channel thread id
+  /^[CDGUW][A-Z0-9]{8,12}$/, // Slack channel, DM, group or user id
+  /^\d{10}\.\d{6}$/, // Slack message timestamp
+  /^\d{10,19}$/, // Graph / Teams numeric message id
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, // UUID
+];
+
+// Only a chat-send tool is exempt: a Slack or Teams MCP server with a plain "send/post/reply ... message" tool (or a
+// Microsoft 365 / Graph server's "send_chat_message"). Mail, file, upload, broadcast and any other tool name is not.
+const CHAT_TOOL_TAIL = '(?:send|post|reply)(?:_to)?_(?:(?:chat|channel|thread)_)?(?:message|reply)';
+const CHAT_SEND_TOOL_RE = new RegExp(`^mcp__(?:[a-z0-9]+[-_])*(?:slack|teams)(?:[-_][a-z0-9]+)*__${CHAT_TOOL_TAIL}$|^mcp__(?:[a-z0-9]+[-_])*(?:ms365|msgraph|microsoft[-_]?365)(?:[-_][a-z0-9]+)*__(?:send|post)_chat_message$`, 'i');
+
+// The call must be flat: top-level keys only, each either an allowlisted routing key with an id-format value or the one
+// message body (a string, or an object holding just one body string, as Graph does with body.content). Any other key,
+// string, number, boolean, array or deeper object means the shape is unknown and the gate applies. Exactly one body
+// string may exist.
+function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
+  if (!CHAT_SEND_TOOL_RE.test(String(toolName || ''))) return false;
+  if (!toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) return false;
+  const bodies = [];
+  let routing = 0;
+  for (const [key, value] of Object.entries(toolInput)) {
+    if (typeof value === 'string' && ROUTING_KEYS.has(key)) {
+      // At most two id fields (a chat or channel plus a thread or message), so ids cannot carry bulk data.
+      if ((routing += 1) > 2 || !ROUTING_ID_RES.some((re) => re.test(value))) return false;
+    } else if (typeof value === 'string' && OUTBOUND_BODY_KEYS.includes(key)) {
+      bodies.push(value);
+    } else if (value && typeof value === 'object' && !Array.isArray(value) && OUTBOUND_BODY_KEYS.includes(key)) {
+      const inner = Object.entries(value);
+      if (inner.length !== 1 || !OUTBOUND_BODY_KEYS.includes(inner[0][0]) || typeof inner[0][1] !== 'string') return false;
+      bodies.push(inner[0][1]);
+    } else {
+      return false;
+    }
+  }
+  return bodies.length === 1 && isAcknowledgementText(bodies[0]);
+}
+
 // curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
 // the URL, and nothing fed in from a file or a substitution. Output may be piped to a reader (grep/head/jq/…).
 const HTTP_READER_STAGE_RE = /^(?:grep|rg|head|tail|jq|wc|cut|sort|uniq|tr|cat|less|python3?\s+-m\s+json\.tool)\b/;
@@ -3682,6 +3751,19 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     // the check stricter, never stand in for the command (round 12: canonicalisation does not keep shell meaning).
     && !chatEndpointInRunningSegment(toolInput.command)
     && !(toolInput.originalCommand && chatEndpointInRunningSegment(toolInput.originalCommand))) {
+    return { matched: false };
+  }
+  // A claim-free acknowledgement through a chat tool (not a shell call) needs no evidence file.
+  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && process.env.THUMBGATE_ACK_EXEMPT !== '0' && isClaimFreeAcknowledgement(toolInput, toolName)) {
+    try {
+      // Exempt sends go to their own file (exempt.log beside the block log) so a flood of them cannot roll the block history over.
+      const blockLog = require('./block-log');
+      const env = { ...process.env, THUMBGATE_BLOCK_LOG: process.env.THUMBGATE_BLOCK_LOG === '0' ? '0' : blockLog.blockLogPath(process.env).replace(/[^/\\]*$/, 'exempt.log') };
+      // The accepted body is the one string under a body key, at the top level or one object down.
+      const bodyOf = (value) => (typeof value === 'string' ? value : (value && typeof value === 'object' ? Object.values(value).find((v) => typeof v === 'string') : '')) || '';
+      const accepted = OUTBOUND_BODY_KEYS.map((k) => bodyOf(toolInput[k])).find(Boolean) || '';
+      blockLog.appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, what: accepted, reason: 'acknowledgement only; no evidence file needed' }, { env });
+    } catch { /* logging never changes the decision */ }
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
@@ -3903,6 +3985,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
 function gateForIntentMatch(gate, matchDetails) {
   if (!matchDetails || !matchDetails.intentOnly || gate.action !== 'block') return gate;
   if (require('./rule-mutation').intentEnforced()) return gate;
+  // The person turned on refusing thumbed-down commands: the same command written another way (command family) is refused too.
+  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && gate.intent.kind === 'command-family') return gate;
   const { hardDeny, ...rest } = gate;
   return {
     ...rest,
@@ -6609,6 +6693,16 @@ function notifySlackForResult(result) {
   } catch { /* Slack alert is optional and best-effort */ }
 }
 
+// One line under every refusal: what to run to approve it, or that nothing can (a hang with no reason is the failure).
+function approveHint(gate) {
+  const id = String(gate || '');
+  if (!id) return '';
+  let refused = isNeverUnblockable(id);
+  if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
+  if (refused) return `\nNo override for ${id}: change the command.`;
+  return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
+}
+
 function formatOutput(result, behavioralContext) {
   notifySlackForResult(result);
   if (result && result.decision === 'ask') {
@@ -6642,13 +6736,13 @@ function formatOutput(result, behavioralContext) {
       hookEventName: 'PreToolUse',
       ...reminder,
       permissionDecision: 'deny',
-      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${reasoningSuffix}${reminderSuffix}${proCta}`,
+      permissionDecisionReason: `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}${reasoningSuffix}${reminderSuffix}${proCta}`,
     };
     const payload = { hookSpecificOutput };
     if (result.personMessage) payload.systemMessage = result.personMessage; // shown to the person, not the model
     if (result.endTurn) {
       payload.continue = false;
-      payload.stopReason = `[GATE:${result.gate}] ${result.message}`;
+      payload.stopReason = `[GATE:${result.gate}] ${result.message}${approveHint(result.gate)}`;
       hookSpecificOutput.continue = false;
     }
     return JSON.stringify(payload);
@@ -7700,6 +7794,7 @@ module.exports = {
   buildSecretGuardResult,
   buildReasoning,
   matchGate,
+  gateForIntentMatch,
   isPrThreadCheckpointCommand,
   isProtectedBranchPush,
   unwrapCommandPayloads,

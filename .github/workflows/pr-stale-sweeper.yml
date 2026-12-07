@@ -66,9 +66,8 @@ jobs:
           done
 
       - name: Re-run the ship gate on trusted contributors' fork PRs
-        # GitHub blocks pull_request_target in public repos from 2026-12-02, so
-        # contributor-pr-dispatch.yml no longer starts. This hourly run gives
-        # trusted fork PRs (config/ship-policy.json) their write-token gate run.
+        # The hourly steward dispatches a write-token gate run for eligible
+        # fork PRs from authors listed in config/ship-policy.json.
         if: github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

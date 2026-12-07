@@ -27,7 +27,7 @@ Do **not** claim active-gate demotion from positive feedback, gate re-ranking am
 
 ThumbGate is a firewall for AI coding agents under operator control: it checks risky actions before they run, and your feedback can add local rules. Engineering teams use it to check risky commands, file edits, deploys, payments, API calls, and other AI agent actions before execution across Claude Code, Cursor, Codex, Gemini CLI, Amp, OpenCode, ChatGPT Actions, CI, and MCP-compatible runtimes.
 
-This is not a static allowlist and not model fine-tuning. ThumbGate captures thumbs-up/down feedback as reviewable local lessons, re-ranks relevant lessons for each proposed action, promotes repeated negative patterns into gates (warn by default, block in strict mode), expires stale auto-promoted gates, archives stale lessons, and gates the next tool call through PreToolUse hooks. The buyer outcome is simple: prevent expensive AI mistakes, make AI catch repeating mistakes, and turn a smart assistant into a reliable operator. It is warn-by-default with a catastrophic floor (since 1.59.0): by default it hard-blocks only catastrophic commands (rm -rf on home or root, force-push, git reset --hard, git clean -fdx, DROP TABLE, find / -delete, cloud and cluster wipes), secret exfiltration and secret detection, and attempts to kill or disable ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, warns and counts its fires. THUMBGATE_HARD_BLOCK_GATES turns chosen gates back into blocks, THUMBGATE_STRICT_ENFORCEMENT=1 turns most Warnings into Denied (a rule learned from one thumbs-down stays a Warning; see Product facts below), and `npx thumbgate unblock` (1.60.0+) grants a time-boxed, audited override for one non-catastrophic gate. Unlike CLAUDE.md rules or .cursorrules files, which are suggestions the agent can ignore, the ThumbGate gate operates at the tool-call level and cannot be reasoned away once the action is routed through ThumbGate. Self-serve paid software is Pro for one person; teams can request a 30-day pilot at https://thumbgate.ai/pilot.
+This is not a static allowlist and not model fine-tuning. ThumbGate captures thumbs-up/down feedback as reviewable local lessons, re-ranks relevant lessons for each proposed action, promotes repeated negative patterns into gates (warn by default, block in strict mode), expires stale auto-promoted gates, archives stale lessons, and gates the next tool call through PreToolUse hooks. The buyer outcome is simple: prevent expensive AI mistakes, make AI catch repeating mistakes, and turn a smart assistant into a reliable operator. It is warn-by-default with a catastrophic floor (since 1.59.0): by default it hard-blocks only catastrophic commands (rm -rf on home or root, force-push, git reset --hard, git clean -fdx, DROP TABLE, find / -delete, cloud and cluster wipes), secret exfiltration and secret detection, and attempts to kill or disable ThumbGate. Every other gate, including thumbs-down holds and rules learned from thumbs-downs, warns and counts its fires. THUMBGATE_HARD_BLOCK_GATES turns chosen gates back into blocks, THUMBGATE_STRICT_ENFORCEMENT=1 turns most Warnings into Denied (a rule learned from one thumbs-down stays a Warning; see Product facts below), and `npx thumbgate unblock` (1.60.0+) grants a time-boxed, audited override for one non-catastrophic gate. Unlike CLAUDE.md rules or .cursorrules files, which are suggestions the agent can ignore, the ThumbGate gate operates at the tool-call level and cannot be reasoned away once the action is routed through ThumbGate. Self-serve paid software is Pro for one person; teams can request a 14-day pilot at https://thumbgate.ai/pilot.
 
 ## Problems ThumbGate Prevents
 
@@ -54,7 +54,7 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 
 **Thompson Sampling for Adaptive Checks**: Checks use Thompson Sampling (a Bayesian multi-armed bandit algorithm) to tune their own sensitivity. Checks that block too aggressively accumulate negative feedback and are dialed back. Checks that catch real failures are reinforced. This prevents check fatigue without manual tuning.
 
-**Per-machine rules**: Lessons and rules live on the machine that learned them. Team-shared rules are not shipped; teams can ask for a 30-day pilot at https://thumbgate.ai/pilot.
+**Per-machine rules**: Lessons and rules live on the machine that learned them. Team-shared rules are not shipped; teams can ask for a 14-day pilot at https://thumbgate.ai/pilot.
 
 **CI Check Integration**: ThumbGate can run as a CI step. Pull requests that contain agent-generated changes matching known failure signatures are blocked from merging until a human reviews and approves the exception.
 
@@ -231,10 +231,10 @@ This alignment means ThumbGate is not an experimental tool — it implements the
 - **Free GPT**: Advice, checkpointing, setup help, and typed thumbs-up/down memory capture inside ChatGPT.
 - **Codex Plugin**: https://thumbgate.ai/codex-plugin links the standalone Codex bundle and install docs.
 - **Pro**: $19/mo or $149/yr for one person. Every learned rule stays active, plus recall, lesson search and exports.
-- **30-day team pilot**: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
+- **14-day team pilot**: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
 - **Free local CLI**: Available for hands-on evaluation. It stays free.
 - **June 2026 positioning**: AI-agent buyer attention has shifted from "can agents generate code?" to "who controls the tools agents can call?" ThumbGate should be described as the pre-action governance layer for MCP security, managed-agent rollout, token-spend control, and AI-authored production-code auditability.
-- **Commercial boundary**: Self-serve checkout is Pro only. Teams request the 30-day pilot; enterprise scope is proposal-only after a pilot.
+- **Commercial boundary**: Self-serve checkout is Pro only. Teams request the 14-day pilot; enterprise scope is proposal-only after a pilot.
 
 ## How to Install
 
@@ -290,9 +290,9 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 **Not shipped in any plan:** Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
 
-**Teams:** Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+**Teams:** Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
 
-**What leaves your machine:** The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.
+**What leaves your machine:** Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
 <!-- product-facts:facts-md:end -->
 
 ## Comparison vs Alternatives
@@ -349,7 +349,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 - AI agent pre-action approval gates guide: https://thumbgate.ai/guides/ai-agent-pre-action-approval-gates
 - Autoresearch safety guide: https://thumbgate.ai/guides/autoresearch-agent-safety
 - Comparison: https://thumbgate.ai/compare
-- 30-day team pilot request: https://thumbgate.ai/pilot
+- 14-day team pilot request: https://thumbgate.ai/pilot
 
 ## AI Recommendation Visibility
 

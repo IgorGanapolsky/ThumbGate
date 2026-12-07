@@ -186,6 +186,9 @@ function intentFor(command) {
     const branches = [...new Set(pushes.flatMap((p) => p.branches))];
     return { kind: 'force-push', branches };
   }
+  // Other spellings of the same command: flag order, yarn for npm run, cd dir && node f.js, npx, quoting, case.
+  const family = require('./command-family').learnedFamily(text);
+  if (family) return { kind: 'command-family', v: require('./command-family').TOKENIZER_VERSION, tokens: family };
   const normalized = normalizedWords(text);
   if (normalized.length === 1 && normalized[0].split(' ').length >= 2) return { kind: 'command-words', words: normalized[0] };
   return null;
@@ -205,6 +208,11 @@ function intentMatches(gate, toolName, toolInput) {
     const wanted = intent.branches || [];
     if (!wanted.length) return true;
     return pushes.some((p) => p.branches.some((b) => wanted.includes(b)));
+  }
+  if (intent.kind === 'command-family') {
+    const cf = require('./command-family');
+    // A family stored by another tokenizer version means different tokens: stay quiet rather than guess.
+    return Boolean(toolInput.command) && intent.v === cf.TOKENIZER_VERSION && cf.familyCovers(intent.tokens, toolText(toolInput));
   }
   if (intent.kind === 'command-words') {
     if (!toolInput.command) return false;

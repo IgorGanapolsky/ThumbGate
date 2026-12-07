@@ -13,6 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-outbox-'));
 process.env.THUMBGATE_TELEMETRY_OUTBOX_DIR = dir;
 delete process.env.THUMBGATE_NO_TELEMETRY;
 delete process.env.DO_NOT_TRACK;
+process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
 const tel = require('../scripts/cli-telemetry');
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));

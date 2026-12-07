@@ -687,11 +687,12 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Thumbs-down a bad command once\. Claude Code hears your reason before it runs it again\.<\/h1>/i);
+  assert.match(hero, /<h1>Your agent shouldn't need the same correction twice\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /thumbs-down and ThumbGate warns your agent with your reason the next time it tries it/i);
+  assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate enforces them/i);
+  assert.match(hero, /the next match, even reworded, is checked before it runs/i);
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);

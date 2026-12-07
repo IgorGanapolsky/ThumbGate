@@ -59,9 +59,13 @@ test('anonymous feedback telemetry strips trailing origin slashes and uses a UUI
   const statuslineMeta = require('../scripts/statusline-meta');
   const savedOrigin = process.env.THUMBGATE_PUBLIC_APP_ORIGIN;
   process.env.THUMBGATE_PUBLIC_APP_ORIGIN = 'https://telemetry.example.test///';
+  const savedOptIn = process.env.THUMBGATE_TELEMETRY;
+  process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
   t.after(() => {
     if (savedOrigin === undefined) delete process.env.THUMBGATE_PUBLIC_APP_ORIGIN;
     else process.env.THUMBGATE_PUBLIC_APP_ORIGIN = savedOrigin;
+    if (savedOptIn === undefined) delete process.env.THUMBGATE_TELEMETRY;
+    else process.env.THUMBGATE_TELEMETRY = savedOptIn;
   });
 
   t.mock.method(cliTelemetry, 'getInstallId', () => null);
@@ -87,6 +91,12 @@ test('anonymous feedback telemetry strips trailing origin slashes and uses a UUI
 test('anonymous feedback telemetry falls back safely when metadata helpers fail', async (t) => {
   const cliTelemetry = require('../scripts/cli-telemetry');
   const statuslineMeta = require('../scripts/statusline-meta');
+  const savedOptIn = process.env.THUMBGATE_TELEMETRY;
+  process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
+  t.after(() => {
+    if (savedOptIn === undefined) delete process.env.THUMBGATE_TELEMETRY;
+    else process.env.THUMBGATE_TELEMETRY = savedOptIn;
+  });
   t.mock.method(cliTelemetry, 'getInstallId', () => {
     throw new Error('install id unavailable');
   });

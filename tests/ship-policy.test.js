@@ -256,3 +256,108 @@ test('trusted outside contributor fork PRs auto-merge under every other rule; ot
   assert.equal(stranger.verdict, 'human');
   assert.match(stranger.reasons.join(' '), /fork/);
 });
+
+
+// ---- evidence depth (docs/designs/2026-12-07-ship-gate-evidence-depth.md) ----
+const { evidenceFor, buildEvaluation, normalizeEvidencePolicy, fileList } = require('../scripts/ship-policy');
+
+const evPolicy = (mode = 'observe') => ({ ...loadPolicy(), fastTests: ['tests/base.test.js'], evidence: { mode, contractPaths: ['openapi/**', 'adapters/**/*.js'] } });
+const here = () => true;
+
+test('evidence depth is none, unit or integration from the chosen tests, by basename, not counting the baseline', () => {
+  const p = evPolicy();
+  assert.equal(evidenceFor(['a.js'], [], p, { exists: here }).depth, 'none');
+  assert.equal(evidenceFor(['a.js'], ['tests/base.test.js'], p, { exists: here }).depth, 'none');
+  assert.equal(evidenceFor(['a.js'], ['tests/a.test.js'], p, { exists: here }).depth, 'unit');
+  const e = evidenceFor(['a.js'], ['tests/a.test.js', 'tests/e2e-x.test.js', 'tests/base.test.js'], p, { exists: here });
+  assert.equal(e.depth, 'integration');
+  assert.deepEqual(e.baseline, ['tests/base.test.js']);
+  assert.equal(e.chosen.length, 2);
+  assert.equal(evidenceFor(['a.js'], ['tests/e2e/plain.test.js'], p, { exists: here }).depth, 'unit', 'a directory named e2e does not count');
+});
+
+test('a test file that does not exist on the base is not counted, so a PR cannot add an empty one to raise its depth', () => {
+  const e = evidenceFor(['openapi/o.yaml'], ['tests/a.test.js', 'tests/new-smoke.test.js'], evPolicy(), { exists: (t) => t === 'tests/a.test.js' });
+  assert.equal(e.depth, 'unit');
+});
+
+test('deleted and renamed contract files are seen, and wouldHold needs a contract file with less than integration', () => {
+  const p = evPolicy();
+  assert.deepEqual(evidenceFor(['openapi/old.yaml'], ['tests/a.test.js'], p, { exists: here }).contract, ['openapi/old.yaml']);
+  assert.equal(evidenceFor(['openapi/o.yaml'], ['tests/a.test.js'], p, { exists: here }).wouldHold, true);
+  assert.equal(evidenceFor(['openapi/o.yaml'], ['tests/e2e-x.test.js'], p, { exists: here }).wouldHold, false);
+  assert.equal(evidenceFor(['docs/a.md'], ['tests/a.test.js'], p, { exists: here }).wouldHold, false);
+  assert.equal(evidenceFor(['adapters/x/README.md'], [], p, { exists: here }).contract.length, 0, 'adapter docs are not contract surface');
+});
+
+test('a malformed evidence block behaves as observe and never throws; only the exact string enforce enforces', () => {
+  for (const bad of [null, undefined, 'x', { mode: 'Enforce', contractPaths: 'x' }, { mode: 'enforce', contractPaths: [1, null, 'a/**'] }]) {
+    const n = normalizeEvidencePolicy({ evidence: bad });
+    assert.ok(Array.isArray(n.contractPaths));
+  }
+  assert.equal(normalizeEvidencePolicy({ evidence: { mode: 'Enforce' } }).mode, 'observe');
+  assert.equal(normalizeEvidencePolicy({ evidence: { mode: 'enforce' } }).mode, 'enforce');
+  assert.equal(normalizeEvidencePolicy(null).mode, 'observe');
+  assert.doesNotThrow(() => evidenceFor(['a.js'], ['tests/a.test.js'], { evidence: null }, { exists: here }));
+});
+
+test('a failing computation is null in observe and fails closed in enforce', () => {
+  const boom = () => { throw new Error('boom'); };
+  assert.equal(evidenceFor(['a.js'], ['tests/a.test.js'], evPolicy('observe'), { exists: boom }), null);
+  const e = evidenceFor(['a.js'], ['tests/a.test.js'], evPolicy('enforce'), { exists: boom });
+  assert.equal(e.error, true);
+  assert.equal(e.wouldHold, true);
+  assert.equal(e.depth, 'unknown');
+});
+
+const prOk = { author: 'IgorGanapolsky', headRef: 'claude/x', base: 'main', labels: [], headSha: 'abc' };
+const apiFile = { filename: 'openapi/o.yaml', status: 'modified', additions: 1, deletions: 0, patch: '' };
+
+test('observe never changes a verdict; enforce sends a thin-evidence contract change to a person, but not an owner-approved one, a hold, or integration evidence', () => {
+  const policy = evPolicy('observe');
+  const unit = { depth: 'unit', contract: ['openapi/o.yaml'], chosen: ['tests/a.test.js'], baseline: [], unit: [], integration: [], wouldHold: true, mode: 'observe' };
+  assert.equal(evaluatePr(prOk, [apiFile], policy, { evidence: unit }).verdict, 'auto');
+  assert.equal(evaluatePr(prOk, [apiFile], policy).verdict, 'auto', 'three-argument callers are unchanged');
+  const enforce = { ...unit, mode: 'enforce' };
+  const held = evaluatePr(prOk, [apiFile], evPolicy('enforce'), { evidence: enforce });
+  assert.equal(held.verdict, 'human');
+  assert.match(held.reasons.join('\n'), /Contract surface touched with only unit evidence: `openapi\/o.yaml`\./);
+  assert.equal(evaluatePr({ ...prOk, ownerApprovedHead: true }, [apiFile], evPolicy('enforce'), { evidence: enforce }).verdict, 'auto');
+  assert.equal(evaluatePr({ ...prOk, isDraft: true }, [apiFile], evPolicy('enforce'), { evidence: enforce }).verdict, 'hold');
+  assert.equal(evaluatePr(prOk, [apiFile], evPolicy('enforce'), { evidence: { ...enforce, depth: 'integration', wouldHold: false } }).verdict, 'auto');
+  const err = evaluatePr(prOk, [apiFile], evPolicy('enforce'), { evidence: { error: true, wouldHold: true, mode: 'enforce', depth: 'unknown', contract: [] } });
+  assert.match(err.reasons.join('\n'), /Evidence depth could not be computed\./);
+});
+
+test('the review comment shows the evidence line, the observe would-hold marker, the error text, and nothing without evidence', () => {
+  const result = { verdict: 'auto', reasons: [], warnings: [], files: ['a'], changedLines: 1 };
+  const ev = { depth: 'unit', contract: ['openapi/o.yaml'], chosen: ['t1', 't2'], baseline: ['b'], wouldHold: true, mode: 'observe' };
+  const text = renderReview(result, ['tests/a.test.js'], ev);
+  assert.match(text, /Evidence depth: unit \(by test file name\): 2 chosen tests, 1 baseline\. Contract surface: `openapi\/o.yaml`\. Would be sent to a person in enforce mode\./);
+  assert.ok(text.indexOf('Tests run by the gate') < text.indexOf('Evidence depth') && text.indexOf('Evidence depth') < text.indexOf('_Policy:'));
+  assert.match(renderReview(result, [], { ...ev, wouldHold: false, contract: [] }), /Contract surface: none\.$/m);
+  assert.match(renderReview(result, [], { error: true }), /Evidence depth: could not be computed\./);
+  assert.doesNotMatch(renderReview(result, []), /Evidence depth/);
+});
+
+test('buildEvaluation uses the untruncated test list for depth, adds the truncation warning last, and writes empty outputs for null evidence', () => {
+  const policy = { ...evPolicy('observe'), maxSelectedTests: 60 };
+  const many = Array.from({ length: 70 }, (_, i) => (i === 65 ? 'tests/e2e-late.test.js' : `tests/t${i}.test.js`));
+  const out = buildEvaluation(prOk, [apiFile, { filename: 'old/path.js', previous_filename: 'openapi/gone.yaml', status: 'renamed', additions: 0, deletions: 0 }], policy, { selectTests: () => many, exists: here });
+  assert.equal(out.tests.length, 60);
+  assert.equal(out.evidence.depth, 'integration');
+  assert.deepEqual(out.evidence.contract, ['openapi/o.yaml', 'openapi/gone.yaml']);
+  assert.match(out.result.warnings[out.result.warnings.length - 1], /70 tests match this change; the gate ran the first 60/);
+  assert.equal(out.outputs.evidence_depth, 'integration');
+  assert.equal(out.outputs.evidence_would_hold, 'false');
+  const boom = buildEvaluation(prOk, [apiFile], policy, { selectTests: () => ['tests/a.test.js'], exists: () => { throw new Error('x'); } });
+  assert.equal(boom.evidence, null);
+  assert.equal(boom.outputs.evidence_depth, '');
+  assert.equal(boom.outputs.evidence_would_hold, '');
+});
+
+test('fileList backticks, joins with commas, caps at five and says none when empty', () => {
+  assert.equal(fileList([]), 'none');
+  assert.equal(fileList(['a', 'b']), '`a`, `b`');
+  assert.equal(fileList(['a', 'b', 'c', 'd', 'e', 'f', 'g']), '`a`, `b`, `c`, `d`, `e` and 2 more');
+});

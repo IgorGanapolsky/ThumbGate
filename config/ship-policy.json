@@ -22,7 +22,7 @@
       "jnrahme"
     ],
     "trustedForkAuthors": {
-      "$comment": "Outside contributors whose fork PRs may auto-merge under every other rule here (size, paths Igor reviews, secret scan, tests, open threads). contributor-pr-dispatch.yml re-runs ship-gate for them with a write token. Igor, 2026-12-01: auto-merge for Joey's PRs.",
+      "$comment": "Outside contributors whose fork PRs may auto-merge under every other rule here (size, paths Igor reviews, secret scan, tests, open threads). The hourly Stale PR Steward dispatches ship-gate for them with a write token. Igor, 2026-12-01: auto-merge for Joey's PRs.",
       "authors": ["jnrahme"]
     },
     "allowedBranchPrefixes": [
@@ -37,6 +37,23 @@
       "docs/",
       "test/",
       "dependabot/"
+    ]
+  },
+  "evidence": {
+    "$comment": "Evidence depth (scripts/ship-policy.js evidenceFor, docs/designs/2026-12-07-ship-gate-evidence-depth.md). observe: the gate comment shows how deep the evidence behind a change is and whether a contract surface moved. enforce: a contract-surface PR with less than integration evidence goes to a person. Only the exact string enforce enables a hold. Flip it in a reviewed policy PR after measuring (see docs/ops/ship-pipeline.md).",
+    "mode": "observe",
+    "contractPaths": [
+      "openapi/**",
+      "specs/**",
+      "conformance/**",
+      "server.json",
+      "config/gates/**",
+      "adapters/**/*.js",
+      "adapters/**/*.json",
+      "scripts/*receipt*.js",
+      "scripts/*ledger*.js",
+      "src/api/**",
+      "public/openapi*"
     ]
   },
   "humanReviewPaths": [

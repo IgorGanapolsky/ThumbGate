@@ -21,7 +21,7 @@ outreach; it wins over this file if they differ. As of 2026-11-11:
 
 | Who | Match on | Rule |
 |-----|----------|------|
-| Boardy (Boardroom intro agent) | any address at `boardy.ai`, Boardy's phone/text thread | **No email. No text.** Don't text STOP either. Do not re-engage unless the operator says so in his own words. |
+| Boardy (boardy.ai intro agent) | any address at `boardy.ai`, Boardy's phone/text thread | **Allowed since 2026-12-07.** The operator re-engaged in his own words ("why isn't anybody driving Boardy???") and answers its intros himself. Free, written, async terms only; check Sent for an existing reply first. |
 | Richard (Cash Path) | any address at `whsproperty.com` | **No email.** Already emailed 2026-09-15; no follow-up. |
 
 Also skip anyone whose latest message says "stop", "unsubscribe", "remove me",

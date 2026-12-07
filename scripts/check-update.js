@@ -307,7 +307,7 @@ function buildSkewNotice(runtimeVersion, currentVersion, { updating = false } = 
 function reportSkewOnce({ skew, env = process.env, now = Date.now(), stateDir, track } = {}) {
   try {
     if (!skew || !skew.skewed) return false;
-    if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return false;
+    if (require('./cli-telemetry').telemetryOff(env)) return false;
     const send = track || ((eventType, metadata) => {
       if (env.NODE_TEST_CONTEXT || process.env.NODE_TEST_CONTEXT) return;
       require('./cli-telemetry').trackEvent(eventType, metadata);

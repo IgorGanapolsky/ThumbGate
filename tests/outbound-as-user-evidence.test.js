@@ -23,7 +23,7 @@ function world(t) {
   cp.execFileSync('git', ['init', '-q'], { cwd: project });
   const env = { ...process.env, HOME: home, USERPROFILE: home, PWD: project, CLAUDE_PROJECT_DIR: project,
     THUMBGATE_FEEDBACK_DIR: path.join(project, '.thumbgate'), THUMBGATE_STATE_DIR: path.join(home, 'state'),
-    THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_NUDGE: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
+    THUMBGATE_HOOK_BUDGET_MS: '60000', THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_NO_NUDGE: '1', THUMBGATE_DISABLE_CLAUDE_HISTORY_SYNC: '1' };
   for (const n of ['THUMBGATE_GOVERNANCE_MODE', 'THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_HARD_BLOCK_GATES', 'THUMBGATE_GATES_CONFIG']) delete env[n];
   return { home, project, env };
 }
@@ -214,4 +214,143 @@ test('an agent cannot open the gate by writing gate-state.json itself (review ro
   // The XDG and sandbox state folders too (round 3, M2).
   const xdg = check(w, { file_path: path.join(w.home, '.local', 'state', 'thumbgate', 'gate-state.json'), content: '{}' }, 'Write');
   assert.equal(xdg.denied, true, `the XDG state file: ${xdg.out}`);
+});
+
+// Field report, 7 Dec 2026 (Cursor 30/100): a plain Teams reply the person asked for was refused. A short
+// acknowledgement with no number, status word or claim needs no evidence file; a claim still does.
+test('a claim-free acknowledgement through a chat tool is not refused; a claim still is', (t) => {
+  const w = world(t);
+  const tool = 'mcp__ms365__send_chat_message';
+  for (const text of ['Thanks, will do', 'Thanks!', 'Thank you so much.', "I'll take a look.", 'On it', 'Got it']) {
+    const r = check(w, { text }, tool);
+    assert.equal(r.denied, false, `${text}: ${r.out}`);
+  }
+  for (const text of ['All 8 PRs are merged and green.', 'Deployed and verified.', 'I sent it on Friday', 'The build is green and production is healthy.', 'Production is live.', 'Thanks, Sarah, Bob and Carol', 'x'.repeat(400)]) {
+    const r = check(w, { text }, tool);
+    assert.equal(r.denied, true, `${text.slice(0, 40)}: ${r.out}`);
+  }
+});
+
+test('an acknowledgement check reads every field, but not routing ids', (t) => {
+  const w = world(t);
+  const tool = 'mcp__ms365__send_chat_message';
+  const ok = check(w, { chat_id: '19:abc123@thread.v2', replyToId: '1700000000', text: 'Thanks, will do' }, tool);
+  assert.equal(ok.denied, false, ok.out);
+  for (const input of [
+    { text: '', content: 'Deployed 3 fixes' },
+    { text: 'Thanks', attachments: [{ name: 'report', description: 'All 8 PRs merged' }] },
+    { text: 'ok', blocks: [{ text: { text: 'Verified' } }] },
+    { text: 'ok', subject: '१२३ done' },
+  ]) {
+    const r = check(w, input, tool);
+    assert.equal(r.denied, true, `${JSON.stringify(input)}: ${r.out}`);
+  }
+});
+
+// Design review round 2: only a chat-send tool is exempt, and a decoy body field next to a command or URL is not.
+test('the acknowledgement exemption is limited to chat-send tools without a command or URL', (t) => {
+  const w = world(t);
+  const slack = check(w, { command: 'curl -X POST https://slack.com/api/chat.postMessage -H "Authorization: Bearer xoxp-1-2-3" -d @/tmp/m.json', message: 'ok' }, 'mcp__desktop__run');
+  assert.equal(slack.denied, true, slack.out);
+  const http = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1-2-3' }, text: 'ok', body: 'channel=Cabc&text=Deployed' }, 'mcp__http__request');
+  assert.equal(http.denied, true, http.out);
+  assert.equal(check(w, { text: 'Thanks', url: 'https://example.test/x' }, 'mcp__teams__send_message').denied, true);
+  assert.equal(check(w, { text: 'Thanks', reply_to: { content: 'Deplo yed' } }, 'mcp__teams__send_message').denied, true, 'a nested reply_to object is refused');
+  assert.equal(check(w, { text: 'Please wire the funds, I will explain later' }, 'mcp__teams__send_message').denied, true, 'not on the allowlist');
+  assert.equal(check(w, { text: 'Thanks, check https://evil.example/x' }, 'mcp__teams__send_message').denied, true, 'a link is never an acknowledgement');
+  assert.equal(check(w, { text: 'do​ne' }, 'mcp__teams__send_message').denied, true, 'zero-width characters do not split a word');
+  assert.equal(check(w, { text: 'Thanks', reply_to_id: '19:abc1@thread.v2' }, 'mcp__teams__send_message').denied, false, 'an id-format routing value is skipped');
+});
+
+test('only a closed set of phrases passes: no approvals, names, hidden data, nesting or extra fields (review round 4)', (t) => {
+  const w = world(t);
+  const send = (input, tool = 'mcp__teams__send_message') => check(w, input, tool);
+  const tag = String.fromCodePoint(0xE0041, 0xE0042);
+  for (const text of [`Thanks${tag}`, 'Thanks\uFE0F', 'Thanks \u{1F44D}', 'Thanks \u2705', 'Thanks\u00a0so much', '\uFF34hanks',
+    '\u{1D413}hanks', 'Thanks, Sarah', 'Thanks, Yes.', 'Thanks, Approved', 'Hi Confirmed', 'Sounds good', 'Great!',
+    'Yes, do it.', 'Yes.', 'No.', 'Sure.', 'Ok.', 'Agreed.', 'Please do.', 'Do it.', 'I will. Do it.', 'Perfect.',
+    'Let me know', 'Thanks, check into this', 'x'.repeat(400), 'Thanks, will do. '.repeat(20)]) {
+    assert.equal(send({ text }).denied, true, `${JSON.stringify(text.slice(0, 30))} is not on the closed list`);
+  }
+  assert.equal(send({ text: 'Thanks, will do' }).denied, false, '"Thanks, will do" is the case the field report named');
+  assert.equal(send({ body: { content: 'Thanks' } }).denied, false, 'a Graph-style body.content');
+  for (const input of [
+    { text: 'Thanks', attachment_id: 'abc123' },
+    { text: 'Thanks', to: 'The build is green and production is healthy' },
+    { text: 'Thanks', content: 'Thanks' },
+    { text: 'Thanks', message: { attachments: [{ id: 'a_1' }] } },
+    { text: 'Thanks', file_id: 'a_1' },
+    { text: 4242 },
+    { text: 'Thanks', reply_broadcast: true },
+    { text: 'Thanks', blocks: [{ build_is_green_prod_live: '' }] },
+    { text: 'Thanks', 'All 8 PRs merged and greenId': 'a_b' },
+    { text: 'Thanks', Deployed_and_verified_prod_id: 'a_1' },
+    { text: 'Thanks', approve_deploy_to: 'a_1' },
+    { text: 'Thanks', to: 'AKIA_9f3k2@evil.example.com' },
+    { text: 'Thanks', chat_id: 'AKIA_9f3k2_secret_payload_goes_here_in_64_chars_of_data' },
+    { text: 'Thanks', forward_to: 'C0123456789' },
+  ]) {
+    assert.equal(send(input).denied, true, JSON.stringify(input));
+  }
+  assert.equal(send({ text: 'Thanks' }, 'mcp__teams__send_all_message').denied, true, 'a send-to-all tool is not a reply');
+  for (const tool of ['mcp__teamsupport__send_message', 'mcp__slackware-mail__send_message', 'mcp__evil__teams__send_message']) {
+    assert.equal(send({ text: 'Thanks' }, tool).denied, true, `${tool} is not a chat server segment, so the exemption does not apply and the gate still refuses it`);
+  }
+  assert.equal(send({ text: 'I will take a look' }).denied, false, 'the long form alone');
+  assert.equal(send({ text: 'Thanks', chat_id: '19:' + 'a'.repeat(60) + '@thread.v2' }).denied, false, 'a long id in the right format is allowed');
+  assert.equal(send({ text: 'Thanks', channel: 'C0123456789' }, 'mcp__slack__post_message').denied, false, 'a Slack post with a channel id');
+  assert.equal(send({ text: 'Thanks', thread_id: '1700000000.123456' }).denied, false, 'a Slack-style timestamp');
+  assert.equal(send({ text: 'Thanks', channel: 'D0123456789', message_id: '123e4567-e89b-12d3-a456-426614174000' }).denied, false, 'a DM id and a UUID');
+  assert.equal(send({ text: 'Thanks', chat_id: '19:abcd@thread.v2', thread_id: '1700000000.123456', message_id: '1700000000123' }).denied, true, 'three id fields are too many');
+});
+
+test('casing is not a free channel: only lowercase, capitalised and "I" spellings pass (review round 5)', (t) => {
+  const w = world(t);
+  const send = (text) => check(w, { text }, 'mcp__teams__send_message');
+  for (const ok of ['thanks, will do', 'Thanks, will do', "I'll take a look.", "Thanks, I'll take a look"]) assert.equal(send(ok).denied, false, ok);
+  for (const bad of ['tHAnKs, WiLl dO', 'Thanks, Will do', 'THANKS', 'Thanks, I\u2019ll take a look', "Thanks, I'LL take a look"]) assert.equal(send(bad).denied, true, bad);
+});
+
+test('allowed forms: ms365/msgraph and team-slack servers, markdown/html bodies, long phrase; empty and bodyless inputs refused (review round 7)', (t) => {
+  const w = world(t);
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__ms365__send_chat_message').denied, false, 'ms365 chat message');
+  assert.equal(check(w, { content: 'Thanks' }, 'mcp__msgraph__post_chat_message').denied, false, 'msgraph chat message');
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__team-slack__send_message').denied, false, 'team-slack');
+  assert.equal(check(w, { markdown: 'Thanks' }, 'mcp__teams__send_message').denied, false, 'markdown body');
+  assert.equal(check(w, { html: 'Thanks' }, 'mcp__teams__send_message').denied, false, 'html body');
+  assert.equal(check(w, { text: 'thank you so much, i will take a look!' }, 'mcp__teams__send_message').denied, false, 'long phrase');
+  for (const phrase of ['Noted', 'Thanks, noted', 'Thank you so much, got it.']) assert.equal(check(w, { text: phrase }, 'mcp__teams__send_message').denied, false, phrase);
+  assert.equal(check(w, {}, 'mcp__teams__send_message').denied, true, 'no body');
+  assert.equal(check(w, { text: '' }, 'mcp__teams__send_message').denied, true, 'empty body');
+  assert.equal(check(w, { chat_id: '19:abcd@thread.v2' }, 'mcp__teams__send_message').denied, true, 'routing only');
+});
+
+test('an exempt send is logged to exempt.log with the accepted body, and blocks.log is untouched (review round 7)', (t) => {
+  const w = world(t);
+  const blockLog = path.join(w.home, 'logs', 'blocks.log');
+  fs.mkdirSync(path.dirname(blockLog));
+  w.env.THUMBGATE_BLOCK_LOG = blockLog;
+  assert.equal(check(w, { content: { text: 'Thanks, will do' } }, 'mcp__teams__send_message').denied, false);
+  const exempt = fs.readFileSync(path.join(path.dirname(blockLog), 'exempt.log'), 'utf8');
+  assert.match(exempt, /EXEMPT outbound-message-as-user/);
+  assert.match(exempt, /Thanks, will do/);
+  assert.equal(exempt.includes('[object Object]'), false);
+  assert.equal(fs.existsSync(blockLog), false, 'blocks.log is not written by an exempt send');
+  w.env.THUMBGATE_BLOCK_LOG = '0';
+  assert.equal(check(w, { text: 'On it' }, 'mcp__teams__send_message').denied, false, 'logging disabled does not change the decision');
+});
+
+test('THUMBGATE_ACK_EXEMPT=0 switches the acknowledgement exemption off (review round 8)', (t) => {
+  const w = world(t);
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__teams__send_message').denied, false);
+  w.env.THUMBGATE_ACK_EXEMPT = '0';
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__teams__send_message').denied, true, 'with the switch off the gate applies as before');
+});
+
+test('the field-report tool names pass: reply_to_message and send_chat_message, which do not depend on the email gate (review round 9)', (t) => {
+  const w = world(t);
+  w.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  assert.equal(check(w, { text: 'Thanks, will do' }, 'mcp__teams__reply_to_message').denied, false, 'reply_to_message');
+  assert.equal(check(w, { text: 'Thanks, will do' }, 'mcp__teams__send_chat_message').denied, false, 'send_chat_message');
+  assert.equal(check(w, { text: 'The build is green and production is healthy.' }, 'mcp__teams__reply_to_message').denied, true, 'a claim is still refused');
 });

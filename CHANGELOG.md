@@ -1,5 +1,71 @@
 # Changelog
 
+## 1.85.0
+
+### Minor Changes
+
+- 14237a3: A learned rule now also catches the same command written another way: flag order, `yarn x` for `npm run x`, `cd dir && node f.js`, `npx` and `sudo` wrappers, quoting and case, `-a` for `--app`, `del` for `delete`. A match needs every token of the learned command, so a different branch or environment never matches. On the repeat-mistake benchmark, rewordings noticed went from 2/20 to 14/20 with 0 false alarms; they still warn unless `THUMBGATE_THUMBS_DOWN_BLOCKS=1`.
+- e932c67: Anonymous usage pings are now off until you turn them on with `thumbgate telemetry on` (or `THUMBGATE_TELEMETRY=1`). `thumbgate telemetry status` shows the state, `thumbgate telemetry off` turns it back off, and `THUMBGATE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` still win over everything. Every sender (CLI ping, activation events, first-block events, update check, feedback ping) reads one shared answer.
+- 8b915ce: The dashboard footer now shows how helpful your lessons have been: the share of 👍 votes across lessons that were voted on, with the up and down counts. Also adds the Netlify route a Slack app can use for 👍/👎 on agent messages (`/hooks/slack-feedback`, off until its signing secret and an API key are set on the Netlify project): a click is recorded through the capture API, and a 👎 gets a one-tap reason picker.
+- 7546b7e: A thumbs-down can now carry a one-tap reason (`reason`: wrong-action, bad-output, ignored-instruction, unverified-claim, unsafe, other) on `capture_feedback`, `POST /v1/feedback/capture` and `thumbgate capture --reason=`. With no typed words the reason becomes the lesson's "what went wrong", sets decision vs execution, and is stored on the event as `reason:<code>`. Also adds Slack building blocks (`scripts/slack-feedback.js`): the 👍/👎 `feedback_buttons` block, Slack signature check, and click-to-feedback mapping. No Slack route is wired yet.
+
+### Patch Changes
+
+- c802d9f: The demo page now says what the shipped hooks do: a thumbs-down warns on the next try by default and refuses only with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Checked by replaying the real hooks (default install: warning, command still runs; with the setting: deny).
+- 1696390: Fix: the one-time Pro question no longer disappears now that usage pings are off by default. It is skipped only after an explicit no (`thumbgate telemetry off`, `THUMBGATE_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`); the answer is the person's own typed message, sent once.
+- d86174a: `thumbgate recap` now has an Oversight line: how many blocked calls were not retried and allowed within the one-hour outcome window, how many were allowed after a block, and a SHA-256 digest of the block rows that a reviewer can recompute from the audit log.
+- 9ced956: The sitemap now lists /pilot, the one team offer, so crawlers and answer engines can find it.
+- cd9aa79: The VS Code marketplace listing now links to thumbgate.ai and no longer shows maintainer publishing notes (moved to docs/IDE_MARKETPLACE_DISTRIBUTION.md).
+
+## 1.84.0
+
+### Minor Changes
+
+- 2283914: Sync your machine to the hosted dashboard, opt-in and signed-in only. `npx thumbgate sync login` prints a code you approve in the signed-in browser; it then backfills your feedback, lessons, blocks and warnings, and the session-start and prompt hooks keep them current (one push per 10 minutes at most). Only redacted summaries leave the machine: no tool inputs, commands, chat windows or file paths, and stores on the excluded list are never read. `sync status` shows what is linked, `sync logout` unlinks, `THUMBGATE_HOSTED_SYNC_UP=0` turns the hooks off. The empty hosted dashboard now says how to link a machine. Before this, the hosted dashboard showed 0 feedback for an account whose laptop held hundreds of events.
+
+### Patch Changes
+
+- eb73a87: Say one thing about the team pilot everywhere: a 14-day, request-only pilot with no dollar figure, matching /pricing and /pilot. The demo, install page, CLI help, outreach text and generated pages said a 30-day pilot or "$500".
+- 1b6e622: Add a repeat-mistake benchmark script (kept out of the npm package) that replays a thumbs-down through the real hooks and reports how many exact and reworded repeats a learned rule catches.
+- 800cfd4: Close the open code-scanning alerts (product-facts regex and escaping, test URL checks) and make two gate messages say what the gate does: the deploy force-push block also denies `--force-with-lease`, and freeze mode blocks every edit.
+
+## 1.83.7
+
+### Patch Changes
+
+- 4a85831: Pricing page keeps CLI attribution: a visitor sent from the CLI (utm_source=cli) now has that source on every pricing ping and on the Get Pro links, so pricing-page checkout clicks count in the CLI funnel's cliCheckoutClicks instead of showing as organic.
+- e10161b: README: new "A feedback loop, not a black box" section that says what stats, effect, recap, improve and the Pro DPO export do today, and states plainly that ThumbGate does not retrain your model or analyze text sentiment. Adds docs/positioning/2026-12-agent-feedback-loop.md.
+
+## 1.83.6
+
+### Patch Changes
+
+- c954889: `thumbgate lesson-consolidate --all-projects` checks every lesson in the store, including old lessons saved before project tracking (no `projectKey`), which the default project-scoped pass never sees. On one real store 781 of 793 lessons were unkeyed, so the pass reported 0 lessons checked.
+
+## 1.83.5
+
+### Patch Changes
+
+- e77e326: Every refusal now ends with one line naming the gate and the exact `npx thumbgate unblock` command, or says no override exists.
+- d22a56c: The background version check is quiet now. When the installed runtime is already on the latest release, one small conditional request to npm's public `latest` page answers "unchanged" and nothing else starts: no npm process, no install lookups. Only a changed release (or one still cooling down) runs the full check. The Claude app usage bar also reads the public version at most every 30 minutes instead of every 5.
+
+## 1.83.4
+
+### Patch Changes
+
+- ef1ee0b: `thumbgate lesson-consolidate` now reports the repeat-miss rate per rule (worst five in the text report, top ten in `--json` as `rules`) and plans never-shown rules for demotion: a thumbs-down lesson older than 30 days that was not injected once, while the injection log covers 30 days, is demoted as `dead:never-shown-<days>d`. Backups and `--apply` behave as before.
+- dbba8ec: The session-start risk pause counts only the thumbs-down given in the current project, so work in one repo no longer opens with a pause about another repo's mistakes.
+
+## 1.83.3
+
+### Patch Changes
+
+- 545745a: A chat reply sent as the person no longer needs an evidence file when it is one of a short closed list of acknowledgements ("Thanks", "Thanks, will do", "On it", "Got it", "I'll take a look"), sent through a Slack, Teams or Microsoft 365 chat tool with at most two routing ids in known id formats. Any other text, number, status word or extra field still needs the file.
+- e0876ea: The claim parser reads one sentence at a time, so a claim no longer drags in the sentence before it, and a claim with no verifier is reported as unverifiable and not blocking.
+- 3884d08: The Cursor plugin hooks no longer block work when ThumbGate is slow. They use the installed runtime first (npx only as a last resort, with --prefer-offline, so no npm registry check on every call), give each call a 4 second budget, and on no answer allow everything except catastrophic commands.
+- aea10ba: Fix the hook-lexical-lessons test: per-call lessons are off by default since 4 Dec 2026, so the test turns them on with THUMBGATE_HOOK_LESSONS=1.
+- 4410f6f: The pricing page now sends its offer and checkout clicks to Google Analytics 4, so click counts there match the first-party numbers.
+
 ## 1.83.2
 
 ### Patch Changes

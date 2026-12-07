@@ -39,7 +39,7 @@ messages, counts and times.
 
 ## Good uses
 
-- The close-out of a 30-day team pilot: start with one repo and one agent, run
+- The close-out of a 14-day team pilot: start with one repo and one agent, run
   the report at the end, then widen to the rest of the team.
 - A weekly check-in: run `--days=7` and work the top three "fix first" rules.
 - Evidence for a security review: attach the Markdown and the log digest.

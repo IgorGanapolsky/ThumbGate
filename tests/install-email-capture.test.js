@@ -209,7 +209,7 @@ describe('postinstall banner contains subscribe and managed-service affordances'
     assert.match(src, /npx thumbgate subscribe/);
     assert.match(src, /5-min setup guide \+ weekly tips/);
     // The $499 Setup Sprint is retired; the banner points teams at the pilot.
-    assert.match(src, /30-day pilot/);
+    assert.match(src, /14-day pilot/);
     assert.match(src, /thumbgate\.ai\/pilot/);
     assert.doesNotMatch(src, /\$499|thumbgate\.ai\/diagnostic/);
     assert.doesNotMatch(src, /Keep Pro|\$19/);

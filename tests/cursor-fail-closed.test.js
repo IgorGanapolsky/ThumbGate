@@ -48,30 +48,79 @@ test('cursor-shell-gate still allows a harmless command', () => {
   assert.equal(JSON.parse(r.stdout.trim()).permission, 'allow');
 });
 
-test('plugin gate-check.sh denies (exit 2) when the ThumbGate command fails', () => {
-  const fake = tempScript('echo boom >&2; exit 1');
+// Field report, 7 Dec 2026 (Cursor 30/100): a hook that cannot answer in time must not block work the person asked for.
+// No answer (failure, silence, garbage, a hang past the budget) allows, except a catastrophic command, which the bash
+// floor still denies. THUMBGATE_HOOK_FAIL_CLOSED=1 restores deny-on-no-answer.
+function runGateCheckEnv(cliPath, stdin, extraEnv = {}) {
+  return cp.spawnSync('bash', [GATE_CHECK], {
+    input: stdin, encoding: 'utf8', timeout: 20000,
+    env: { ...process.env, THUMBGATE_CLI: cliPath, ...extraEnv },
+  });
+}
+
+for (const [name, body] of [
+  ['fails', 'echo boom >&2; exit 1'],
+  ['prints nothing', 'cat >/dev/null; exit 0'],
+  ['prints something that is not a decision', 'cat >/dev/null; echo "<html>502</html>"'],
+]) {
+  test(`plugin gate-check.sh allows an ordinary command when the ThumbGate command ${name}`, () => {
+    const fake = tempScript(body);
+    try {
+      const r = runGateCheckEnv(fake.file, JSON.stringify({ command: 'git commit -m "stop stale processes"' }));
+      assert.equal(r.status, 0, `exit ${r.status}: ${r.stdout}`);
+      assert.equal(JSON.parse(r.stdout.trim()).permission, 'allow');
+    } finally { fake.done(); }
+  });
+  test(`plugin gate-check.sh still denies a catastrophic command when the ThumbGate command ${name}`, () => {
+    const fake = tempScript(body);
+    try {
+      for (const command of ['rm -rf ~', 'rm -rf /', 'git push --force origin main', 'git reset --hard HEAD~3', 'git clean -fdx', 'find / -delete', 'rm -rf "$HOME"', 'rm -rf "/"', "rm -rf '~'"]) {
+        const r = runGateCheckEnv(fake.file, JSON.stringify({ command }));
+        assert.equal(r.status, 2, `${command}: exit ${r.status}: ${r.stdout}`);
+        assert.equal(JSON.parse(r.stdout.trim()).permission, 'deny');
+      }
+    } finally { fake.done(); }
+  });
+}
+
+test('plugin gate-check.sh allows an ordinary command, fast, when the ThumbGate command hangs past the budget', () => {
+  const fake = tempScript('cat >/dev/null; sleep 30');
   try {
-    const r = runGateCheck(fake.file, JSON.stringify({ command: 'ls' }));
-    assert.equal(r.status, 2, `exit ${r.status}: ${r.stdout}`);
+    const t0 = Date.now();
+    const r = runGateCheckEnv(fake.file, JSON.stringify({ command: 'pkill -f node' }), { THUMBGATE_HOOK_BUDGET_SECONDS: '1' });
+    assert.equal(r.status, 0, `exit ${r.status}: ${r.stdout}`);
+    assert.equal(JSON.parse(r.stdout.trim()).permission, 'allow');
+    assert.ok(Date.now() - t0 < 4000, `took ${Date.now() - t0} ms`);
+  } finally { fake.done(); }
+});
+
+test('plugin gate-check.sh kills the whole runtime process tree when it times out', () => {
+  const fake = tempScript('cat >/dev/null; sleep 47.5 & wait');
+  try {
+    runGateCheckEnv(fake.file, JSON.stringify({ command: 'ls' }), { THUMBGATE_HOOK_BUDGET_SECONDS: '1' });
+    const left = cp.spawnSync('pgrep', ['-f', 'sleep 47.5'], { encoding: 'utf8' });
+    assert.equal(String(left.stdout).trim(), '', `still running: ${left.stdout}`);
+  } finally { fake.done(); }
+});
+
+test('plugin gate-check.sh denies on no answer when THUMBGATE_HOOK_FAIL_CLOSED=1', () => {
+  const fake = tempScript('exit 1');
+  try {
+    const r = runGateCheckEnv(fake.file, JSON.stringify({ command: 'ls' }), { THUMBGATE_HOOK_FAIL_CLOSED: '1' });
+    assert.equal(r.status, 2);
     assert.equal(JSON.parse(r.stdout.trim()).permission, 'deny');
   } finally { fake.done(); }
 });
 
-test('plugin gate-check.sh denies (exit 2) when the ThumbGate command prints nothing', () => {
-  const fake = tempScript('cat >/dev/null; exit 0');
-  try {
-    const r = runGateCheck(fake.file, JSON.stringify({ command: 'ls' }));
-    assert.equal(r.status, 2, `exit ${r.status}: ${r.stdout}`);
-    assert.equal(JSON.parse(r.stdout.trim()).permission, 'deny');
-  } finally { fake.done(); }
-});
-
-test('plugin gate-check.sh denies when the ThumbGate command prints something that is not a decision', () => {
-  const fake = tempScript('cat >/dev/null; echo "<html>502</html>"');
-  try {
-    const r = runGateCheck(fake.file, JSON.stringify({ command: 'ls' }));
-    assert.equal(r.status, 2, `exit ${r.status}: ${r.stdout}`);
-  } finally { fake.done(); }
+test('plugin hook scripts never ask the npm registry for latest on every call', () => {
+  for (const file of fs.readdirSync(path.join(PLUGIN, 'scripts'))) {
+    const text = fs.readFileSync(path.join(PLUGIN, 'scripts', file), 'utf8');
+    for (const line of text.split('\n')) {
+      if (/npx\b/.test(line) && /thumbgate@latest/.test(line) && !line.trim().startsWith('#')) {
+        assert.match(line, /--prefer-offline/, `${file}: ${line}`);
+      }
+    }
+  }
 });
 
 test('plugin gate-check.sh still allows when the ThumbGate command says allow', () => {

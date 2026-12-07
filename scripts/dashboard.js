@@ -620,6 +620,21 @@ function computeLessonStorageSummary(feedbackDir, memoryCount = 0) {
   };
 }
 
+// Thumbs on lessons (verified-lessons.js voteOnLesson keeps upVotes/downVotes on each memory record).
+function summarizeLessonVotes(memoryEntries) {
+  let up = 0;
+  let down = 0;
+  let voted = 0;
+  for (const entry of Array.isArray(memoryEntries) ? memoryEntries : []) {
+    const u = Number(entry && entry.upVotes) || 0;
+    const d = Number(entry && entry.downVotes) || 0;
+    if (u + d > 0) voted += 1;
+    up += u;
+    down += d;
+  }
+  return { up, down, votedLessons: voted, helpfulRate: up + down > 0 ? Math.round((up / (up + down)) * 100) : null };
+}
+
 const FINISH_SETUP_COMMAND = 'npx thumbgate quickstart';
 const FINISH_SETUP_HREF = '/install#quickstart';
 const FINISH_SETUP_DETAIL = 'Run npx thumbgate quickstart to fire your first PreToolUse block and unlock the built-in safety rule pack + 3 custom block rules on the Free tier (7-day local Pro trial included).';
@@ -935,7 +950,7 @@ function computeTodayOverview(feedbackDir, options = {}) {
     totalGateBlocks,
     upNext,
     gateStatusChips,
-    lessonStorage: computeLessonStorageSummary(feedbackDir, memoryEntries.length),
+    lessonStorage: { ...computeLessonStorageSummary(feedbackDir, memoryEntries.length), votes: summarizeLessonVotes(memoryEntries) },
   };
 }
 
@@ -2754,6 +2769,7 @@ function printDashboard(data) {
 }
 
 module.exports = {
+  summarizeLessonVotes,
   generateDashboard,
   buildReviewSnapshot,
   readDashboardReviewState,

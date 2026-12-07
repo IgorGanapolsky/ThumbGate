@@ -92,7 +92,7 @@ Bounded retrieval of relevant feedback history for the current task. The agent g
 | Dashboard | - | Yes | Yes |
 | DPO export | - | Yes | Yes |
 | Seats | 1 | 1 | Team |
-| Price | $0 | $19/mo or $149/yr | 30-day pilot, by request |
+| Price | $0 | $19/mo or $149/yr | 14-day pilot, by request |
 
 Start a 7-day free trial of Pro: <https://thumbgate.ai/pro?utm_source=skill&utm_medium=agent_context&utm_campaign=pro_page>
 

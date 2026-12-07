@@ -220,3 +220,25 @@ test('ending a project-thread turn without a reply is not a chat post', () => {
   assert.equal(classifyTool('mcp__hearthbot__post_message'), 'post');
   assert.equal(classifyTool('mcp__hearthbot__edit_message'), 'edit');
 });
+
+test('cloud-setup installs the repo git hooks in a ThumbGate checkout, and leaves other projects and dry runs alone', () => {
+  const { home, proj } = sandbox();
+  fs.writeFileSync(path.join(proj, 'package.json'), JSON.stringify({ name: 'thumbgate' }));
+  fs.mkdirSync(path.join(proj, 'bin'));
+  fs.writeFileSync(path.join(proj, 'bin', 'cli.js'), '');
+  fs.mkdirSync(path.join(proj, '.githooks'));
+  for (const h of ['pre-commit', 'pre-push']) fs.writeFileSync(path.join(proj, '.githooks', h), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const configured = () => execFileSync('git', ['config', '--local', '--list'], { cwd: proj, encoding: 'utf8' });
+
+  assert.equal(cloud.setupCloud({ home, projectDir: proj, rules: false, dryRun: true, env: cleanEnv() }).gitHooks, null);
+  assert.doesNotMatch(configured(), /\.githooks|pre-commit/);
+
+  const first = cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() });
+  assert.equal(first.gitHooks.changed, true);
+  assert.match(configured(), /core\.hookspath=\.githooks|pre-push/);
+  assert.equal(cloud.setupCloud({ home, projectDir: proj, rules: false, env: cleanEnv() }).gitHooks.changed, false, 'a second run changes nothing');
+  assert.match(cloud.formatReport(first), /Git hooks \(pre-commit, pre-push\): installed/);
+
+  const other = sandbox();
+  assert.equal(cloud.setupCloud({ home: other.home, projectDir: other.proj, rules: false, env: cleanEnv() }).gitHooks, null, 'not a ThumbGate checkout');
+});

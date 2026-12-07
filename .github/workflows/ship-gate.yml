@@ -35,7 +35,7 @@ concurrency:
   # A label change that is not one of Igor's control labels gets its own
   # group, so it cannot cancel a gate run that is testing or merging.
   # A fork's read-only run gets its own group too, so it cannot cancel the
-  # write-token run contributor-pr-dispatch.yml starts. Igor's control labels
+  # write-token run started by the Stale PR Steward. Igor's control labels
   # stay in the main group on forks as well, so do-not-merge or igor-review
   # still cancels a dispatched run before it merges.
   group: >-
@@ -82,7 +82,7 @@ jobs:
       - name: Post sticky review comment and labels
         # A fork's pull_request or pull_request_review run has a read-only token
         # (a CodeRabbit review on a fork PR used to fail here with HTTP 403). For a trusted
-        # contributor, contributor-pr-dispatch.yml re-runs this gate by
+        # contributor, the Stale PR Steward re-runs this gate by
         # workflow_dispatch with a write token, and that run labels and merges.
         if: ${{ !((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository) }}
         env:

@@ -23,6 +23,7 @@ test('a telemetry payload never carries the words of a learned gate id', () => {
   const saved = { a: process.env.THUMBGATE_NO_TELEMETRY, b: process.env.DO_NOT_TRACK };
   delete process.env.THUMBGATE_NO_TELEMETRY;
   delete process.env.DO_NOT_TRACK;
+  process.env.THUMBGATE_TELEMETRY = '1'; // pings are opt-in
   try {
     trackEventDetached('first_block_upsell_shown', { gateId: LEARNED }, {
       spawnFn: (_cmd, _args, options) => { payload = options.env.THUMBGATE_TELEMETRY_PAYLOAD; return null; },

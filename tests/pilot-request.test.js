@@ -1,6 +1,6 @@
 'use strict';
 
-// AGENT-3667, 24 Nov 2026: "Request a 30-day team pilot" form. Unit checks on the module, then the real server.
+// AGENT-3667, 24 Nov 2026: "Request a 14-day team pilot" form. Unit checks on the module, then the real server.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -50,10 +50,13 @@ test('store and read round-trip one line per request', () => {
 
 test('the home page and the pricing page link to /pilot, and the form posts to the intake route', () => {
   const root = path.resolve(__dirname, '..', 'public');
-  assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Team pilot: \$500 for 30 days</);
-  assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot"[^>]*>Request a 30-day team pilot</);
+  assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Team pilot: request only, 14 days</);
+  assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot"[^>]*>Request a 14-day team pilot</);
   const page = fs.readFileSync(path.join(root, 'pilot.html'), 'utf8');
   assert.match(page, /action="\/v1\/intake\/pilot-request"/);
+  assert.match(page, /Request-only\./, 'the pilot page is request-only');
+  assert.doesNotMatch(page, /\$\d/, 'the pilot page shows no dollar figure');
+  assert.doesNotMatch(page, /\$500|30-day/, 'the retired $500 / 30-day offer is not on the pilot page');
   for (const field of ['name="name"', 'name="email"', 'name="teamSize"', 'name="agent"']) assert.ok(page.includes(field), field);
 });
 
@@ -69,8 +72,10 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
     const page = await fetch(`${origin}/pilot`);
     assert.equal(page.status, 200);
     const pilotHtml = await page.text();
-    assert.match(pilotHtml, /Request a 30-day team pilot/);
-    assert.match(pilotHtml, /\$500 for 30 days/, 'the pilot has a fixed price');
+    assert.match(pilotHtml, /Request a 14-day team pilot/);
+    assert.match(pilotHtml, /Request-only\./, 'the pilot is request-only');
+    assert.doesNotMatch(pilotHtml, /\$\d/, 'the pilot shows no dollar figure');
+    assert.doesNotMatch(pilotHtml, /\$500|30-day/, 'the retired $500 / 30-day offer is not served');
     assert.match(pilotHtml, /href="https:\/\/calendly\.com\/igorganapolsky\/thumbgate-team-pilot-kickoff/, 'and a direct booking link');
 
     const bad = await fetch(`${origin}/v1/intake/pilot-request`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }) });

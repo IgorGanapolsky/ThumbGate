@@ -102,6 +102,23 @@ function parseArgs(argv) {
   return out;
 }
 
+function verificationReceipt(base, wrap = false) {
+  try {
+    const r = require('./pr-receipt');
+    const text = r.receiptForBranch(base);
+    return wrap ? r.wrapReceipt(text) : text;
+  } catch { return '## Verification\n\nSee commit messages.'; }
+}
+
+// A rerun on an open PR refreshes the marked receipt block only; a body the author wrote by hand is left alone.
+function refreshPrReceipt(number, base) {
+  try {
+    const body = JSON.parse(run('gh', ['pr', 'view', String(number), '--json', 'body']).out).body || '';
+    const next = require('./pr-receipt').refreshReceipt(body, verificationReceipt(base));
+    if (next && next !== body) run('gh', ['pr', 'edit', String(number), '--body', next]);
+  } catch { /* the receipt is a reviewer aid; never fail a ship over it */ }
+}
+
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -152,7 +169,7 @@ function ship(argv = process.argv.slice(2)) {
     const title = args.title || run('git', ['log', '-1', '--format=%s']).out;
     const body = args['body-file']
       ? fs.readFileSync(args['body-file'], 'utf8')
-      : `## What Changed\n\n${run('git', ['log', '--format=- %s', `${base}..HEAD`]).out}\n\n## Verification\n\nSee commit messages. Shipped with \`npm run ship\`; the ship gate runs the matching tests.\n`;
+      : `## What Changed\n\n${run('git', ['log', '--format=- %s', `${base}..HEAD`]).out}\n\n${verificationReceipt(base, true)}\n\nShipped with \`npm run ship\`; the ship gate runs the matching tests.\n`;
     const url = run('gh', ['pr', 'create', '--base', policy.base, '--head', branch, '--title', title, '--body', body]).out.split('\n').pop();
     pr = { url, number: Number(url.split('/').pop()), isDraft: false };
     log(`Opened ${url}`);
@@ -160,6 +177,7 @@ function ship(argv = process.argv.slice(2)) {
     if (pr.isDraft) run('gh', ['pr', 'ready', String(pr.number)]);
     // ship-gate clears needs-fix itself on synchronize. Removing it here would
     // fire an unlabeled event that cancels the gate run for the new commits.
+    refreshPrReceipt(pr.number, base);
     log(`Updated ${pr.url}`);
   }
 

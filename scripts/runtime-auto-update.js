@@ -24,6 +24,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
 
@@ -226,6 +227,59 @@ function defaultLookup(spec) {
   return parseLookup(out);
 }
 
+/**
+ * Quiet version read: one conditional GET of npm's public `latest` document (ETag kept in the state file), no npm
+ * child, no install lookups. Returns { unchanged: true } only when the registry answered 304 (or the same ETag),
+ * the runtime already is the version we last saw as latest, and no newer release is cooling down. Any other
+ * outcome (error, new ETag, pending release) returns { unchanged: false, etag } so the caller does the full check.
+ */
+function quietLatestProbe(file, current, { get = https.get, timeoutMs = 4000 } = {}) {
+  return new Promise((resolve) => {
+    const state = readState(file);
+    const pending = state.seen && Object.keys(state.seen).length > 0;
+    const headers = { 'user-agent': 'thumbgate-updater', accept: 'application/json' };
+    if (state.latestEtag) headers['if-none-match'] = state.latestEtag;
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const req = get('https://registry.npmjs.org/thumbgate/latest', { headers, timeout: timeoutMs }, (res) => {
+        const etag = res.headers && res.headers.etag ? String(res.headers.etag) : null;
+        if (res.statusCode === 304) {
+          finish({ unchanged: Boolean(!pending && state.latestEtag && current && current === state.latestVersion), etag: state.latestEtag });
+          if (res.resume) res.resume();
+          return;
+        }
+        // 200: read the public version so the caller can bind this ETag to it (a lagging npm mirror must not match).
+        let body = '';
+        if (res.setEncoding) res.setEncoding('utf8');
+        if (res.on) res.on('data', (c) => { if (body.length < 65536) body += c; });
+        const end = () => {
+          let version = null;
+          try { version = JSON.parse(body).version || null; } catch { /* unparsable: no binding */ }
+          finish({ unchanged: false, etag, version });
+        };
+        if (res.on) { res.on('end', end); res.on('error', () => finish({ unchanged: false })); } else end();
+      });
+      req.on('timeout', () => { try { req.destroy(); } catch { /* gone */ } finish({ unchanged: false }); });
+      req.on('error', () => finish({ unchanged: false }));
+    } catch { finish({ unchanged: false }); }
+  });
+}
+
+/**
+ * When npm published `version` (ms epoch), or 0 when npm can't say. The cooldown counts from here, so a machine that
+ * checks hours after a release installs it at once instead of waiting a fresh hour (field report, 7 Dec 2026).
+ */
+function defaultPublishedAt(version) {
+  try {
+    const out = npmArgsRunner(['view', 'thumbgate', `time[${version}]`, '--json', '--loglevel=error'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30 * 1000, windowsHide: true,
+    });
+    const at = Date.parse(JSON.parse(String(out).trim()));
+    return Number.isFinite(at) && at > 0 ? at : 0;
+  } catch { return 0; }
+}
+
 function parseLookup(out) {
   const text = String(out || '').trim();
   let data;
@@ -259,19 +313,32 @@ function newestFirst(a, b) {
  * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
-async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs } = {}) {
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt } = {}) {
   // The shim and older runtimes start this child directly, so the off switches are enforced here too.
   if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
     ? (spec) => (spec === 'latest' ? { version: latestVersion(), deprecated: false, provenance: true } : { version: spec, deprecated: false, provenance: true })
     : defaultLookup);
+  const file = path.join(path.dirname(dir), STATE_FILE);
+  // Quiet path: when the runtime is already on the version we last saw as latest and the registry says that document
+  // has not changed, stop here. No npm child process starts for a public version read (field report, 7 Dec 2026).
+  let etag = null;
+  let publicVersion = null;
+  if (probe || (!lookup && !latestVersion)) {
+    const quiet = await (probe || quietLatestProbe)(file, readRuntimeVersion(dir));
+    if (quiet && quiet.unchanged) {
+      writeState(file, { ...readState(file), latestSeenAt: now });
+      return { updated: false, reason: 'unchanged' };
+    }
+    etag = quiet && quiet.etag ? quiet.etag : null;
+    publicVersion = quiet && quiet.version ? quiet.version : null;
+  }
   let info;
   try { info = look('latest'); } catch { return { updated: false, reason: 'lookup-failed' }; }
   const latest = info && info.version;
   if (!VERSION_RE.test(String(latest || ''))) return { updated: false, reason: 'bad-version' };
-  const file = path.join(path.dirname(dir), STATE_FILE);
   // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
-  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now });
+  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, ...(etag && publicVersion === latest ? { latestEtag: etag } : { latestEtag: null }) });
   const current = readRuntimeVersion(dir);
   if (!current) return { updated: false, reason: 'current' };
 
@@ -293,7 +360,12 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
     for (const [v, at] of Object.entries(state.seen || {})) {
       if (VERSION_RE.test(v) && isOlder(current, v) && Number(at) > 0) seen[v] = Number(at);
     }
-    if (!seen[latest]) seen[latest] = now;
+    if (!seen[latest]) {
+      // Count the cooldown from npm's publish time when it is known and in the past (never later than now).
+      const lookupPublished = publishedAt || (lookup || latestVersion ? null : defaultPublishedAt);
+      const published = lookupPublished ? Number(lookupPublished(latest)) : 0;
+      seen[latest] = published > 0 && published < now ? published : now;
+    }
     const age = minAgeMs === undefined ? minReleaseAgeMs(env) : minAgeMs;
     const ready = Object.keys(seen).filter((v) => now - seen[v] >= age).sort(newestFirst);
     const kept = Object.keys(seen).sort(newestFirst).slice(0, 10);
@@ -538,6 +610,7 @@ async function runChild(argv) {
 module.exports = {
   autoUpdateDisabledReason,
   checkLatest,
+  quietLatestProbe,
   consumeUpdateNotice,
   defaultInstallArgs,
   defaultInstall,

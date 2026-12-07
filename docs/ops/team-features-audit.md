@@ -21,7 +21,7 @@ The only team-only name is `org-visibility`, and it is unchecked. Shared team ru
 
 ## What the README and site say
 
-- `README.md` pricing section: "There is no self-serve team checkout", team path is a 30-day pilot request, "Hosted team lesson sync" and "Hosted org dashboard" are marked "Not general availability".
+- `README.md` pricing section: "There is no self-serve team checkout", team path is a 14-day pilot request, "Hosted team lesson sync" and "Hosted org dashboard" are marked "Not general availability".
 - `public/index.html`: "Not shipped yet: team-shared rules, lessons synced across machines, audit history."
 - Neither names a $49 team plan.
 

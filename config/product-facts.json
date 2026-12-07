@@ -6,9 +6,9 @@
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Thumbs-down a bad command once. Claude Code hears your reason before it runs it again.",
+    "headline": "Your agent shouldn't need the same correction twice.",
     "title": "ThumbGate — Corrections become checks before the next command",
-    "lede": "Give a command a thumbs-down and ThumbGate warns your agent with your reason the next time it tries it. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode.",
+    "lede": "Claude's memory remembers your corrections. ThumbGate enforces them: thumbs-down a command and the next match, even reworded, is checked before it runs. Force-push, rm -rf ~ and DROP TABLE are denied. Other built-in checks warn by default and deny in strict mode.",
     "description": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
   },
@@ -143,8 +143,8 @@
     "Rules shared between teammates' machines",
     "Audit history for managers"
   ],
-  "teamOffer": "Teams can ask for a 30-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.",
-  "telemetry": "The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.",
+  "teamOffer": "Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.",
+  "telemetry": "Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.",
   "bannedClaims": [
     {"pattern": "propagate to (?:all|every) seats?", "why": "Cross-seat propagation is not shipped"},
     {"pattern": "cross-seat", "why": "Cross-seat propagation is not shipped"},
@@ -172,5 +172,5 @@
     ".well-known/llms.txt"
   ],
   "homeCapabilities": ["catastrophic-git-fs-db", "catastrophic-cloud", "secrets", "guard-off", "thumbed-down", "other-flagged", "deploy-claim", "reworded"],
-  "telemetryShort": "The CLI sends anonymous usage events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 turns them off."
+  "telemetryShort": "Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off."
 }

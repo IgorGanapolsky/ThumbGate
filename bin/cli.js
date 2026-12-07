@@ -118,7 +118,7 @@ function upgradeNudge() {
   const pricingUrl = pricingUrlFor('cli_upgrade_nudge', COMMAND || 'general');
   const pilotUrl = pilotUrlFor('cli_upgrade_nudge', COMMAND || 'general');
   process.stderr.write(
-    '\n  Teams: request a 30-day team pilot\n' +
+    '\n  Teams: request a 14-day team pilot\n' +
     `  ${pilotUrl}\n` +
     `\n  Solo side lane: Pro — ${PRO_PRICE_LABEL}\n` +
     '  Keeps every learned rule active, unlimited thumbs; adds recall, lesson search, and exports.\n' +
@@ -131,9 +131,9 @@ function upgradeNudge() {
 function diagnostic() {
   const pilotUrl = pilotUrlFor('cli_diagnostic', COMMAND || 'diagnostic');
   console.log('');
-  console.log('  ThumbGate 30-day team pilot');
+  console.log('  ThumbGate 14-day team pilot');
   console.log('  ------------------------------------------');
-  console.log('  Rolling ThumbGate out to a team? Request a 30-day pilot.');
+  console.log('  Rolling ThumbGate out to a team? Request a 14-day pilot.');
   console.log('  Tell us your team size and which coding agent it uses, and a person');
   console.log('  replies by email with how the pilot would run. No self-serve checkout.');
   console.log('');
@@ -183,7 +183,7 @@ function syncActiveProjectContext(options = {}) {
 }
 
 function telemetryPing(installId) {
-  if (process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1') return;
+  if (require('../scripts/cli-telemetry').telemetryOff()) return;
   const payloadObject = {
     installId,
     eventType: 'cli_init',
@@ -1512,6 +1512,7 @@ function capture() {
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
     whatWorked: args['what-worked'],
+    reason: args.reason,
     tags: args.tags,
     gateAction: gateAction || undefined,
     failedCommand,
@@ -1757,7 +1758,7 @@ function stats() {
     console.log(`  Repeated Failures detected: ${payload.negatives}`);
     console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
     console.log('  Action Required: Run "npx thumbgate rules" to generate guardrails.');
-    console.log('  Strategic Recommendation: if this is a shared team problem, request a 30-day team pilot.');
+    console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
     console.log('  Team pilot: https://thumbgate.ai/pilot');
     console.log('  Solo side lane: npx thumbgate pro');
   } else {
@@ -1943,7 +1944,7 @@ function pro() {
     console.log('  - Recall and lesson search: ask what the agent got wrong before');
     console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, npx thumbgate dashboard, is free)');
     console.log('\nSeparate from Pro:');
-    console.log('  - 30-day team pilot: request only, link below; hosted team sync and org dashboard are not GA');
+    console.log('  - 14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA');
     console.log('  - Commercial truth doc: source of truth for traction, pricing, and proof claims');
     console.log('\nLinks:');
     console.log(`  Buy Pro         : ${PRO_CHECKOUT_URL}`);
@@ -4051,6 +4052,8 @@ function hookAutoCapture() {
       });
     } catch { /* forwarding never blocks a prompt */ }
   }
+  // A linked machine keeps the hosted dashboard current: every prompt checks whether a push is due (cheap file reads).
+  try { maybeSpawnHostedPush(); } catch { /* sync never blocks a prompt */ }
   // Merge the new thumb into the lesson wiki and refresh an exported skill, where the person turned the wiki on.
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     try {
@@ -4070,6 +4073,22 @@ function maybeSpawnHostedSync() {
   if (!resolveOperatorConfig().apiKey) return false;
   const { spawn } = require('child_process');
   const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'sync-hosted'], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+    env: process.env,
+  });
+  child.unref();
+  return true;
+}
+
+// Push this machine's feedback, lessons, blocks and warnings to the signed-in hosted account, only after the
+// person ran `thumbgate sync login`. Detached, throttled to one run per 10 minutes, off with THUMBGATE_HOSTED_SYNC_UP=0.
+function maybeSpawnHostedPush() {
+  const { autoPushDue } = require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync'));
+  if (!autoPushDue()) return false;
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'sync', 'auto'], {
     cwd: process.cwd(),
     detached: true,
     stdio: 'ignore',
@@ -4147,7 +4166,7 @@ function sessionStart() {
 
   // Risk pause (SaferAI 2.2.4): mistake classes over the declared tolerance with no blocking check (scripts/risk-register.js).
   try {
-    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines();
+    const pause = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).sessionPauseLines({ cwd: CWD });
     if (pause.length > 0) {
       if (reminderLines.length > 0) reminderLines.push('');
       reminderLines.push(...pause);
@@ -4523,7 +4542,7 @@ function help() {
     console.log('  brain [--write]                                   Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
-    console.log('  diagnostic                                        Request a 30-day team pilot');
+    console.log('  diagnostic                                        Request a 14-day team pilot');
     console.log('  subscribe <email>                                 Get the 5-min setup guide + weekly tips by email');
     console.log('');
     console.log('More:');
@@ -4756,7 +4775,7 @@ const SUBCOMMAND_HELP = {
   stats:         'Usage: npx thumbgate stats\n\nShow gate enforcement statistics: blocked/warned counts, active gates, time saved.',
   trial:         'Usage: npx thumbgate trial\n\nShow Pro trial status, remaining days, and upgrade path.',
   pro:           'Usage: npx thumbgate pro [--activate <key>]\n\nLaunch the local Pro dashboard or activate a Pro license key.',
-  diagnostic:    'Usage: npx thumbgate diagnostic\n\nShow how to request a 30-day team pilot for a team rolling out a coding agent.',
+  diagnostic:    'Usage: npx thumbgate diagnostic\n\nShow how to request a 14-day team pilot for a team rolling out a coding agent.',
   subscribe:     'Usage: npx thumbgate subscribe <email>\n\nSubscribe to the 5-minute setup guide + trial reminders.',
   lessons:       'Usage: npx thumbgate lessons [--query="..."] [--limit=N]\n\nSearch the lesson database (Pro feature).',
   search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
@@ -5259,10 +5278,15 @@ switch (COMMAND) {
   case 'session-start':
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
+    try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
   case 'sync-hosted':
     require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync')).main(process.argv.slice(3))
+      .then((code) => { process.exitCode = code; });
+    break;
+  case 'sync':
+    require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync')).syncCommand(process.argv.slice(3))
       .then((code) => { process.exitCode = code; });
     break;
   case 'capture':
@@ -5346,7 +5370,7 @@ switch (COMMAND) {
   case 'lesson-consolidate': {
     const consolidateArgs = parseArgs(process.argv.slice(3));
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-consolidate')).run({
-      cwd: CWD, apply: Boolean(consolidateArgs.apply), json: Boolean(consolidateArgs.json),
+      cwd: CWD, apply: Boolean(consolidateArgs.apply), json: Boolean(consolidateArgs.json), allProjects: Boolean(consolidateArgs['all-projects']),
     }));
     break;
   }
@@ -6287,11 +6311,19 @@ switch (COMMAND) {
     break;
   case 'effect': {
     // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
-    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
+    const { buildEffectReport, formatEffectReport, formatCorrectionReceipts } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     let lessonEffect = null;
     let lessonLift = null;
-    try { ({ lessonEffect, lessonLift } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true })); } catch (_) { /* fall back to retrieval counts only */ }
+    let receipts = null;
+    const wantReceipts = process.argv.includes('--receipts');
+    try { ({ lessonEffect, lessonLift, receipts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true, withReceipts: wantReceipts })); } catch (_) { /* fall back to retrieval counts only */ }
+    if (wantReceipts) {
+      // Did each thumbs-down correction stick? One row per correction (scripts/lesson-effect.js buildCorrectionReceipts).
+      const receiptReport = receipts || { available: false, windowDays: 30, totals: null, receipts: [] };
+      console.log(process.argv.includes('--json') ? JSON.stringify(receiptReport, null, 2) : formatCorrectionReceipts(receiptReport));
+      break;
+    }
     const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect, lessonLift });
     console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : formatEffectReport(report));
     break;
@@ -6422,6 +6454,22 @@ switch (COMMAND) {
     } else {
       process.stdout.write(renderInventoryText(inventory));
     }
+    break;
+  }
+  case 'telemetry': {
+    // Anonymous usage pings are off until you turn them on. `status` reads, `on` and `off` save your choice.
+    const consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'));
+    const choice = String(process.argv[3] || 'status').toLowerCase();
+    if (choice === 'on' || choice === 'off') consent.setTelemetry(choice === 'on');
+    else if (choice !== 'status') {
+      console.error('Usage: thumbgate telemetry [on|off|status]');
+      process.exitCode = 1;
+      break;
+    }
+    const state = consent.telemetryState();
+    console.log(`Anonymous usage pings: ${state.enabled ? 'ON' : 'OFF'} (${state.reason}).`);
+    if (state.enabled) console.log('Sends: a random install id, versions, the event name and which built-in check fired. Never your code, commands, file paths or lesson text. Turn off: thumbgate telemetry off');
+    else console.log('Turn on to help improve ThumbGate: thumbgate telemetry on   (what is sent: thumbgate data-control)');
     break;
   }
   case 'control':

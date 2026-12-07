@@ -865,6 +865,7 @@ const CLI_COMMANDS = [
     group: 'discovery',
     flags: [
       { name: 'apply', type: 'boolean', description: 'Demote the duplicates and drifted lessons after saving a backup' },
+      { name: 'all-projects', type: 'boolean', description: 'Check every lesson in the store, including old ones saved before project tracking' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },
@@ -1142,7 +1143,7 @@ const CLI_COMMANDS = [
   {
     name: 'diagnostic',
     aliases: ['workflow-diagnostic', 'sprint-diagnostic'],
-    description: 'Request a 30-day team pilot for a team rolling out a coding agent',
+    description: 'Request a 14-day team pilot for a team rolling out a coding agent',
     group: 'ops',
     flags: [],
   },
