@@ -261,6 +261,42 @@ function learnedPatterns(options = {}) {
   return patterns;
 }
 
+/**
+ * What the newest persisted 👍 means for auto-approval, judged with the same key and counts approvalFor uses, from
+ * the real command in the feedback log (not a send-gate signature). Returns { kind, label, sentence } or null.
+ * Call it after the thumb is captured.
+ */
+function explainLatestThumbsUp(options = {}) {
+  const dir = feedbackDirFor(options);
+  const entries = readFeedbackTail(path.join(dir, 'feedback-log.jsonl'));
+  const entry = [...entries].reverse().find((e) => signalOf(e));
+  if (!entry || signalOf(entry) !== 'up') return null;
+  const action = entry.lastAction && typeof entry.lastAction === 'object' ? entry.lastAction : null;
+  if (!action || !(action.tool || (entry.metadata && entry.metadata.tool))) {
+    return { kind: 'lesson-only', label: '', sentence: 'No action was recorded with this 👍, so there is nothing to pre-approve. It is stored as a lesson only.' };
+  }
+  if (!isPersonsThumb(entry, notCountedIds(dir, options))) {
+    return { kind: 'lesson-only', label: '', sentence: 'This 👍 is not counted as a person\'s thumb (script, import or auto-capture), so it pre-approves nothing.' };
+  }
+  const key = keyForFeedback(entry);
+  const tool = action.tool || (entry.metadata && entry.metadata.tool);
+  if (!key) {
+    return { kind: 'lesson-only', label: String(tool), sentence: 'This kind of action is never pre-approved (shell chains, rm, force-push, publish, interpreters, writes), so the 👍 is stored as a lesson only. Nothing was loosened.' };
+  }
+  const label = key.replace(/^(?:Bash|tool):/, '');
+  const conf = settings(options);
+  const isCommand = key.startsWith('Bash:');
+  const need = isCommand ? conf.minCommand : conf.minTool;
+  const row = learnedPatterns(options).get(key) || { up: 0 };
+  if (!conf.enabled) {
+    return { kind: 'offer', label, sentence: `Faster approvals are off, so \`${label}\` will still ask next time. Run \`npx thumbgate auto-approve on\` and ${need === 1 ? 'this 👍' : `${need} 👍`} pre-approves it.` };
+  }
+  if (row.last === 'up' && row.up >= need) {
+    return { kind: 'pre-approved', label, sentence: `\`${label}\` is pre-approved next time (👍 ${row.up}x). Revoke with a 👎 or \`npx thumbgate auto-approve off\`.` };
+  }
+  return { kind: 'counting', label, sentence: `\`${label}\` needs ${Math.max(1, need - row.up)} more 👍 before it is pre-approved (${row.up} of ${need}).` };
+}
+
 function approvalFor(toolName, toolInput, options = {}) {
   const conf = settings(options);
   if (!conf.enabled) return null;
@@ -347,6 +383,11 @@ function runCli(args = [], options = {}) {
     }
     return 0;
   }
+  if (sub === 'effects') {
+    const effects = require('./thumbs-up-effects').readEffects({ feedbackDir: feedbackDirFor(options) });
+    log(args.includes('--json') ? JSON.stringify({ schema: 'thumbgate.thumbs-up-effects/1', effects }, null, 2) : require('./thumbs-up-effects').formatEffects(effects));
+    return 0;
+  }
   if (sub === 'status' || sub === 'list') {
     const conf = settings(options);
     log(`Auto-approve: ${conf.enabled ? 'ON' : 'OFF'} (commands need ${conf.minCommand} 👍, whole tools need ${conf.minTool} 👍)`);
@@ -360,7 +401,7 @@ function runCli(args = [], options = {}) {
     }
     return 0;
   }
-  log('Usage: npx thumbgate auto-approve [on|off|status] [--min N]');
+  log('Usage: npx thumbgate auto-approve [on|off|status|effects] [--min N] [--json]');
   return 1;
 }
 
@@ -368,6 +409,7 @@ module.exports = {
   applyAutoApprove,
   approvalFor,
   commandKey,
+  explainLatestThumbsUp,
   isArbitraryCodeRunner,
   isNeverAutoCommand,
   keyForCall,

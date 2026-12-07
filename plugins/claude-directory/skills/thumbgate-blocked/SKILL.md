@@ -13,7 +13,7 @@ Show what ThumbGate has learned and enforced, using only the hosted tools this p
 2. **Rules in force:** call `prevention_rules` for the active rules and why each exists.
 3. **Recent activity:** call `session_report` for recent sessions and outcomes.
 4. **Summarize:** totals, the trend, the most important rules, and anything that changed recently.
-5. **Block counts** (how many tool calls were actually stopped before running) are recorded by the local ThumbGate hook, not the hosted server. If the user wants them, say they come from `npx thumbgate gate-stats` in a project with the local install (https://thumbgate.ai/guide).
+5. **Block counts** (how many tool calls were actually stopped before running) are recorded by the local ThumbGate hook, not the hosted server. If the user wants them, say they come from the local `thumbgate gate-stats` command, available once the local CLI is installed from the guide (https://thumbgate.ai/guide).
 
 Field meanings are in [references/enforcement-fields.md](references/enforcement-fields.md).
 
