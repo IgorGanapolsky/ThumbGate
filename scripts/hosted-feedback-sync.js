@@ -484,6 +484,38 @@ function countIngested(dir) {
   return out;
 }
 
+/**
+ * Remove every row a device pushed (syncOrigin "device") from the hosted store, keeping everything else. This is the
+ * undo for a sync that took in rows it should not have; the machine's own local logs are never touched.
+ */
+function purgeIngested(dir) {
+  const out = {};
+  for (const [kind, filename] of Object.entries(SYNC_KINDS)) {
+    const file = path.join(dir, filename);
+    let removed = 0;
+    try {
+      const keep = [];
+      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (!line) continue;
+        if (line.includes('"syncOrigin":"device"')) {
+          let origin = null;
+          try { origin = JSON.parse(line).syncOrigin; } catch { /* keep a torn line */ }
+          if (origin === 'device') { removed += 1; continue; }
+        }
+        keep.push(line);
+      }
+      if (removed) {
+        const tmp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, keep.length ? `${keep.join('\n')}\n` : '', { mode: 0o600 });
+        fs.renameSync(tmp, file);
+        ingestedIdCache.delete(file);
+      }
+    } catch { /* no file yet */ }
+    out[kind] = removed;
+  }
+  return out;
+}
+
 // ---- Client half: link, collect, push -------------------------------------------------------------------------
 
 function resolveSyncDir(options = {}) {
@@ -689,6 +721,16 @@ async function syncCommand(argv = []) {
     say(json ? JSON.stringify(result) : formatPush(result));
     return result.ok || result.skipped ? 0 : 1;
   }
+  if (sub === 'purge') {
+    const link = readLink(options);
+    if (!link) { say('Not linked. Run: npx thumbgate sync login'); return 1; }
+    const baseUrl = String(link.baseUrl || resolveSyncBaseUrl(options)).replace(/\/+$/, '');
+    let res;
+    try { res = await postJson(`${baseUrl}/v1/sync/purge`, { confirm: 'purge-device-rows' }, { token: link.token, fetchImpl: options.fetchImpl }); } catch (err) { res = { ok: false, error: String((err && err.message) || err) }; }
+    if (res && res.ok) { try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* none */ } }
+    say(json ? JSON.stringify(res) : res && res.ok ? `Removed ${res.removed.feedback} feedback, ${res.removed.lesson} lessons, ${res.removed.gate} block/warn events from the hosted account. Your local logs are untouched; run sync push to send a clean copy.` : `Purge failed: ${res && res.error}`);
+    return res && res.ok ? 0 : 1;
+  }
   if (sub === 'logout') {
     try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* none */ }
     try { fs.unlinkSync(path.join(resolveSyncDir(options), LINK_FILE)); say('Unlinked. This machine no longer sends anything to the hosted dashboard.'); } catch { say('Not linked.'); }
@@ -702,7 +744,7 @@ async function syncCommand(argv = []) {
     say(json ? JSON.stringify(result) : link ? `Linked${link.email ? ` as ${link.email}` : ''} to ${link.baseUrl}. Last push: ${state.lastPushAt || 'never'} (${state.lastResult || 'n/a'}). Sent: ${sent.feedback} feedback, ${sent.lesson} lessons, ${sent.gate} block/warn events.` : 'Not linked. Run: npx thumbgate sync login');
     return 0;
   }
-  say('Usage: thumbgate sync <login|push|status|logout> [--json] [--no-open] [--dry-run]');
+  say('Usage: thumbgate sync <login|push|status|purge|logout> [--json] [--no-open] [--dry-run]');
   return 1;
 }
 
@@ -764,6 +806,7 @@ module.exports = {
   revokeDeviceToken,
   ingestRows,
   countIngested,
+  purgeIngested,
   loginDevice,
   pushLocalToHosted,
   collectLocalRows,

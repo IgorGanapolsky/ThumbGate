@@ -233,3 +233,16 @@ test('a hook-run auto push never reads the store of the folder it starts in', ()
   assert.equal(sync.collectLocalRows(root, 'feedback', { cwd: project }).some((r) => r.id === 'fb_work'), false);
   assert.equal(sync.collectLocalRows(root, 'feedback', { cwd: project, includeCwd: true }).some((r) => r.id === 'fb_work'), true);
 });
+
+test('purgeIngested removes only device-pushed rows and the id cache forgets them', () => {
+  const dir = tmp('tg-purge-');
+  const file = path.join(dir, 'feedback-log.jsonl');
+  writeJsonl(file, [{ id: 'own_1', signal: 'positive', timestamp: '2026-12-01T10:00:00.000Z' }]);
+  const row = { id: 'dev_1', signal: 'negative', timestamp: '2026-12-02T10:00:00.000Z', context: 'x' };
+  assert.equal(sync.ingestRows(dir, 'feedback', [row]).accepted, 1);
+  assert.deepEqual(sync.purgeIngested(dir), { feedback: 1, lesson: 0, gate: 0 });
+  const left = fs.readFileSync(file, 'utf8');
+  assert.match(left, /own_1/);
+  assert.doesNotMatch(left, /dev_1/);
+  assert.equal(sync.ingestRows(dir, 'feedback', [row]).accepted, 1);
+});

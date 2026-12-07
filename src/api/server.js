@@ -7360,12 +7360,18 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
     sendJson(res, approved.ok ? 200 : 400, approved, noStore);
     return true;
   }
-  if (pathname === '/v1/sync/ingest' || pathname === '/v1/sync/status') {
+  if (pathname === '/v1/sync/ingest' || pathname === '/v1/sync/status' || pathname === '/v1/sync/purge') {
     const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
     if (!device) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; }
     const dir = syncFeedbackDirFor(device.identity);
     if (req.method === 'GET' && pathname === '/v1/sync/status') {
       sendJson(res, 200, { ok: true, label: device.label, counts: sync.countIngested(dir) }, noStore);
+      return true;
+    }
+    if (req.method === 'POST' && pathname === '/v1/sync/purge') {
+      const body = await parseJsonBody(req, 4096).catch(() => null);
+      if (!body || body.confirm !== 'purge-device-rows') { sendJson(res, 400, { ok: false, error: 'confirm required' }, noStore); return true; }
+      sendJson(res, 200, { ok: true, removed: sync.purgeIngested(dir) }, noStore);
       return true;
     }
     if (req.method === 'POST' && pathname === '/v1/sync/ingest') {
