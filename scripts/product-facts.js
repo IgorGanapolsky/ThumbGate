@@ -263,7 +263,7 @@ function renderProCharge(c) {
 }
 
 function renderFactsMarkdown(facts, c) {
-  const cell = (text) => toMarkdown(text).replace(/\|/g, '\\|');
+  const cell = (text) => toMarkdown(text).replace(/[\\|]/g, '\\$&');
   const lines = [
     `## Product facts (verified ${facts.verifiedOn}, npm ${facts.publishedVersion})`,
     '',
@@ -350,7 +350,7 @@ function applyBlock(text, name, body) {
 // and a sentence that also says the item is available somewhere ("not on Free, but available on Pro") always fails.
 const AFFIRMED_AVAILABLE = /(?<!\b(?:not|no|never)\s+)(?<!n't\s+)\b(?:available|included|offered|shipped|ships|unlock(?:s|ed)?)\b/i;
 const NEGATED_RIGHT_BEFORE = /\b(?:no|not|never|without)\s+$/i;
-const NEGATED_LIST_LEAD = /\b(?:not|no|never)\b[^:|]*\b(?:shipped|available|included|offered|built)\b[^:|]*:[\s*_]*(?:[^,;:|]*[,;]\s*(?:and\s+|or\s+)?)*$/i;
+const NEGATED_LIST_LEAD = /\b(?:not|no|never)\b[^:|]*\b(?:shipped|available|included|offered|built)\b[^:|]*:[\s*_]*(?:[^:|]*[,;]\s*(?:and\s+|or\s+)?)?$/i;
 const NEGATED_RIGHT_AFTER = /^\s*(?:is|are)\s+(?:not|never)\b|^\s*(?:isn't|aren't)\b/i;
 const NEXT_CELL_NOT_SHIPPED = /^[^|]*\|[\s|]*not shipped\b/i;
 

@@ -820,7 +820,7 @@
           "freeze_mode": true
         }
       },
-      "message": "Freeze mode is active. Edits outside the frozen directory are blocked.",
+      "message": "Freeze mode is active. Every Edit, Write and MultiEdit is blocked until freeze mode is turned off.",
       "severity": "high"
     }
   ]
