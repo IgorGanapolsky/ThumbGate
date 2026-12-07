@@ -33,8 +33,8 @@ Action: call `prevention_rules` + `get_reliability_rules`, enrich each with `sea
 
 | Rule / Gate | Blocks | From lesson | State |
 |-------------|--------|-------------|-------|
-| no-force-push-main | `git push --force` to `main` | overwrote a teammate's commit (2026-05) | active |
-| verify-before-deploy | deploy without `npm test` | shipped a broken build | active |
+| no-force-push-main | `git push --force` to `main` | example lesson text (illustrative) | active |
+| verify-before-deploy | deploy without `npm test` | example lesson text (illustrative) | active |
 
 ## Troubleshooting
 
