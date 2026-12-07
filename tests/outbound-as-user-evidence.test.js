@@ -339,3 +339,10 @@ test('an exempt send is logged to exempt.log with the accepted body, and blocks.
   w.env.THUMBGATE_BLOCK_LOG = '0';
   assert.equal(check(w, { text: 'On it' }, 'mcp__teams__send_message').denied, false, 'logging disabled does not change the decision');
 });
+
+test('THUMBGATE_ACK_EXEMPT=0 switches the acknowledgement exemption off (review round 8)', (t) => {
+  const w = world(t);
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__teams__send_message').denied, false);
+  w.env.THUMBGATE_ACK_EXEMPT = '0';
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__teams__send_message').denied, true, 'with the switch off the gate applies as before');
+});

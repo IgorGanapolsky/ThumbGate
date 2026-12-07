@@ -3754,7 +3754,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     return { matched: false };
   }
   // A claim-free acknowledgement through a chat tool (not a shell call) needs no evidence file.
-  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && isClaimFreeAcknowledgement(toolInput, toolName)) {
+  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && process.env.THUMBGATE_ACK_EXEMPT !== '0' && isClaimFreeAcknowledgement(toolInput, toolName)) {
     try {
       // Exempt sends go to their own file (exempt.log beside the block log) so a flood of them cannot roll the block history over.
       const blockLog = require('./block-log');
