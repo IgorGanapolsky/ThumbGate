@@ -273,7 +273,7 @@
       "name": "What leaves my machine?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Off by default. Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo."
+        "text": "Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as \"learned\", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo."
       }
     },
     {
@@ -321,7 +321,7 @@
 <h3>What is free and what does Pro add?</h3>
 <p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $19/month or $149/year for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers.</p>
 <h3>What leaves my machine?</h3>
-<p>Off by default. Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
+<p>Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 <h3>Can my team share rules?</h3>
 <p>Not yet. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
 </section>

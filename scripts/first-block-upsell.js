@@ -218,8 +218,8 @@ function withFirstBlockUpsell(output, options = {}) {
  *   - on demand with `thumbgate pro-ask` (always asks, still one answer per run).
  *
  * Never asked: in CI, without a TTY on both stdin and stdout, with THUMBGATE_NO_PRO_ASK=1,
- * with telemetry off (THUMBGATE_NO_TELEMETRY=1 / DO_NOT_TRACK=1, since the answer travels as a
- * telemetry ping), to a Pro install, or once the one-time state file exists (or can't be written).
+ * after an explicit no (THUMBGATE_NO_TELEMETRY=1, DO_NOT_TRACK=1 or `thumbgate telemetry off`; the answer
+ * travels as a ping). Usage pings being off by default does NOT stop it: the answer is the person's own typed message, to a Pro install, or once the one-time state file exists (or can't be written).
  *
  * The answer is sent as a `pro_value_answer` ping with the anonymous install id and the text in
  * `reasonDetail` (the server keeps 160 characters). Nothing else about the machine or repo is added.
@@ -262,7 +262,8 @@ function defaultProTier() {
  */
 function proAskSkipReason({ env = process.env, stdin = process.stdin, stdout = process.stdout, stateDir, isPro = defaultProTier, force = false } = {}) {
   if (env.THUMBGATE_NO_PRO_ASK === '1') return 'opted_out';
-  if (require('./cli-telemetry').telemetryOff(env)) return 'telemetry_off';
+  // Only an explicit no stops the question: usage pings being off by default must not kill the Pro ask.
+  if (require('./cli-telemetry').telemetryRefused(env)) return 'telemetry_off';
   if ([...CI_VARS, 'BUILDKITE'].some((name) => env[name])) return 'ci';
   if (!stdin || !stdin.isTTY || !stdout || !stdout.isTTY) return 'not_tty';
   if (isPro()) return 'pro';
@@ -312,7 +313,7 @@ async function maybeAskProValue({
   // Record the ask before prompting, so a Ctrl-C or a failed send never asks twice.
   if (!markProAsked('asked', env, stateDir) && !force) return { asked: false, outcome: 'state_unwritable', sent: false };
 
-  stdout.write(`\n  One question from the person who built ThumbGate (Enter skips, never asked again):\n  ${PRO_ASK_QUESTION}\n  ${PRO_ASK_OFFER}\n`);
+  stdout.write(`\n  One question from the person who built ThumbGate (Enter skips, never asked again):\n  ${PRO_ASK_QUESTION}\n  ${PRO_ASK_OFFER}\n  (Your answer is sent once, anonymously, only because you typed it. Usage pings stay as you set them.)\n`);
   const answer = cleanProAnswer(await prompt({ stdin, stdout }));
   if (!answer) {
     markProAsked('skipped', env, stateDir);
@@ -320,7 +321,7 @@ async function maybeAskProValue({
     return { asked: true, outcome: 'skipped', sent: false };
   }
 
-  const deliver = send || ((metadata) => require('./cli-telemetry').trackEvent('pro_value_answer', metadata, { awaitDelivery: true }));
+  const deliver = send || ((metadata) => require('./cli-telemetry').trackEvent('pro_value_answer', metadata, { awaitDelivery: true, userInitiated: true }));
   let sent = false;
   try { sent = Boolean(await deliver({ reasonDetail: answer, source, utmMedium: 'cli', utmCampaign: 'pro_value_ask' })); } catch { sent = false; }
   markProAsked(sent ? 'answered' : 'answer_not_sent', env, stateDir);
