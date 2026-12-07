@@ -8,9 +8,9 @@
 2. Start a Claude Desktop session
 3. When the agent does something wrong, type: **thumbs down**
 4. ThumbGate captures the mistake, distills a lesson, and creates a prevention rule
-5. Next session: the agent physically cannot repeat that mistake
+5. Next session: a matching tool call is checked against that rule before it runs
 
-That's it. One thumbs-down, never again.
+That is it. One thumbs-down becomes a rule that checks the next matching command. Where a check only warns, the agent can still proceed.
 
 ## If a gate over-fires
 
@@ -41,7 +41,7 @@ After changing MCP or hook settings, restart Claude Desktop or Claude Code so it
 - **Budget enforcement** → action count + time limits prevent runaway sessions
 - **Self-protection** → agent cannot disable its own governance
 - **Compliance tags** → NIST, SOC2, OWASP, CWE on prevention rules for enterprise teams
-- **Shared team enforcement** → one engineer's thumbs-down protects the whole team
+- **Team use** → rules are per repo and per machine today. Shared team rules are not shipped; request a 14-day pilot at https://thumbgate.ai/pilot
 - **60-second follow-up** → feedback can link to a prior mistake with `relatedFeedbackId` so delayed corrections still become useful prevention rules
 
 ## Installation

@@ -601,9 +601,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 813 -> 814 (2026-12-07): scripts/freehand-hook-gate.js and adapters/freehand/README.md, the Freehand pre_bash hook (`thumbgate freehand-gate`, `init --agent freehand`); measured 814, one slot of headroom was already there (+2).
     // 814 -> 815 (2026-12-07): public/learn/approval-gates-agent-sdk-mastra.html, learn page for Agent SDK and Mastra builders.
     // 815 -> 816 (2026-12-07): scripts/hold-record.js, the machine-readable hold line and `thumbgate holds --json`.
-    // 816 -> 817 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
-    manifest.fileCount <= 817,
-    `npm package should stay <= 817 files, got ${manifest.fileCount}`
+    // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
+    // 817 -> 818 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
+    manifest.fileCount <= 818,
+    `npm package should stay <= 818 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing

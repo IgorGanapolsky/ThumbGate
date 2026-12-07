@@ -19,7 +19,7 @@ Escalate the agent's most recent mistake into a prevention rule, and tell the us
 
 ## Example
 
-Input: "the agent force-pushed to main and overwrote a teammate's commit, never again"
+Input: "the agent force-pushed to main and overwrote a teammate's commit"
 
 1. `capture_feedback` with `signal: down`, `context: "force-pushed to main, overwrote a teammate's commit"`, `whatWentWrong: "destructive force-push to a shared branch"`, `whatToChange: "never force-push to main"`, `tags: "git,force-push"`.
 2. `gate_check` on `git push --force origin main`: report the verdict.
