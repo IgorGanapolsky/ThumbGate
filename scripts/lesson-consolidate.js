@@ -150,7 +150,11 @@ function applyPlan(file, changes, { now = new Date(), match = () => true } = {})
 function readEffect(dir, projectKey) {
   try {
     const effect = require('./lesson-effect');
-    const injections = effect.readInjections([dir]);
+    // Lessons are read from the root store and every nested project store, so injections are too: a lesson shown only
+    // in a nested store must not look never-shown (Codex on #5759).
+    let dirs = [dir];
+    try { dirs = [dir, ...require('./project-catalog').signalPaths(dir, 'memory-log.jsonl').map((f) => path.dirname(f))]; } catch { /* root only */ }
+    const injections = effect.readInjections(dirs);
     if (!injections.length) return null;
     const rows = require('./project-catalog').readProjectRows(dir, 'feedback-log.jsonl', { projectKey });
     const downs = [];

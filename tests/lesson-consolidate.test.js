@@ -170,3 +170,24 @@ test('per-rule repeat rates are reported and a rule never shown in 30+ days is p
   const young = effect.ineffectiveLessons([{ at: now - 2 * day, lessonId: 'quiet', tags: [], terms: [], heldOut: false }], []);
   assert.deepEqual(effect.deadLessons(lessons, young, { now }), []);
 });
+
+test('cli: a lesson shown only in a nested store is not planned as dead', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nest-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-nest-fb-'));
+  const nested = path.join(feedbackDir, 'projects', 'app');
+  fs.mkdirSync(nested, { recursive: true });
+  const projectKey = require('../scripts/project-identity').resolveLocalProject(cwd).projectKey;
+  const day = 24 * 60 * 60 * 1000;
+  const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  const lesson = { id: 'nested-live', signal: 'negative', content: 'Run the migration dry-run first.', timestamp: new Date(Date.now() - 60 * day).toISOString(), projectKey };
+  fs.writeFileSync(path.join(nested, 'memory-log.jsonl'), jsonl([lesson]));
+  fs.writeFileSync(path.join(nested, 'lesson-injections.jsonl'), jsonl([{ injectedAt: new Date().toISOString(), lessonId: 'nested-live', tags: [] }]));
+  fs.writeFileSync(path.join(feedbackDir, 'lesson-injections.jsonl'), jsonl([{ injectedAt: new Date(Date.now() - 40 * day).toISOString(), lessonId: 'other', tags: [] }]));
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const report = spawnSync(process.execPath, [cli, 'lesson-consolidate', '--json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  assert.equal(report.status, 0, report.stderr);
+  const parsed = JSON.parse(report.stdout.slice(report.stdout.indexOf('{')));
+  assert.equal(parsed.checked, 1);
+  assert.equal(parsed.dead, 0);
+});
