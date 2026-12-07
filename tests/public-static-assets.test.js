@@ -178,7 +178,7 @@ test('landing page explains pre-action enforcement instead of passive logging', 
   assert.match(html, /Gate the next action/);
   assert.match(html, /allowed, warned, or denied/);
   assert.match(coverageRow(html, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
-  assert.match(html, /Other built-in checks warn by default and deny in strict mode/);
+  assert.match(html, /Other flagged actions only warn unless you turn on strict mode/);
 });
 
 test('homepage and pricing surfaces expose canonical and LLM context links', async () => {
