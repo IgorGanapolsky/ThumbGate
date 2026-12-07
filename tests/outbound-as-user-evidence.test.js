@@ -293,13 +293,20 @@ test('only a closed set of phrases passes: no approvals, names, hidden data, nes
     assert.equal(send(input).denied, true, JSON.stringify(input));
   }
   assert.equal(send({ text: 'Thanks' }, 'mcp__teams__send_all_message').denied, true, 'a send-to-all tool is not a reply');
+  for (const tool of ['mcp__teamsupport__send_message', 'mcp__slackware-mail__send_message', 'mcp__evil__teams__send_message']) {
+    assert.equal(send({ text: 'Thanks' }, tool).denied, true, `${tool} is not a chat server segment, so the exemption does not apply and the gate still refuses it`);
+  }
+  assert.equal(send({ text: 'I will take a look' }).denied, false, 'the long form alone');
+  assert.equal(send({ text: 'Thanks', chat_id: '19:' + 'a'.repeat(60) + '@thread.v2' }).denied, false, 'a long id in the right format is allowed');
   assert.equal(send({ text: 'Thanks', channel: 'C0123456789' }, 'mcp__slack__post_message').denied, false, 'a Slack post with a channel id');
   assert.equal(send({ text: 'Thanks', thread_id: '1700000000.123456' }).denied, false, 'a Slack-style timestamp');
+  assert.equal(send({ text: 'Thanks', channel: 'D0123456789', message_id: '123e4567-e89b-12d3-a456-426614174000' }).denied, false, 'a DM id and a UUID');
+  assert.equal(send({ text: 'Thanks', chat_id: '19:abcd@thread.v2', thread_id: '1700000000.123456', message_id: '1700000000123' }).denied, true, 'three id fields are too many');
 });
 
 test('casing is not a free channel: only lowercase, capitalised and "I" spellings pass (review round 5)', (t) => {
   const w = world(t);
   const send = (text) => check(w, { text }, 'mcp__teams__send_message');
   for (const ok of ['thanks, will do', 'Thanks, will do', "I'll take a look.", "Thanks, I'll take a look"]) assert.equal(send(ok).denied, false, ok);
-  for (const bad of ['tHAnKs, WiLl dO', 'Thanks, Will do', 'THANKS', 'Thanks, I\u2019ll check', "Thanks, I'LL check"]) assert.equal(send(bad).denied, true, bad);
+  for (const bad of ['tHAnKs, WiLl dO', 'Thanks, Will do', 'THANKS', 'Thanks, I\u2019ll take a look', "Thanks, I'LL take a look"]) assert.equal(send(bad).denied, true, bad);
 });

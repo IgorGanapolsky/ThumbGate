@@ -1,128 +1,94 @@
 # Claim-free chat replies need no evidence file (`outbound-message-as-user`)
 
-Status: draft 7 (closed phrase list, three spellings, exact routing keys and id formats, exact tool names). Author: Claude (the Elephant, meaning the author who has the full context; the reviewers are fresh "Goldfish" sessions that see only this document; earlier drafts and review reports are in `docs/designs/reviews/2026-12-07-claim-free-chat-replies/`), 2026-12-07. Terms: the "person" is the human whose Teams or Slack account the agent posts from; "Igor" is the project owner. Area: gate logic (`scripts/gates-engine.js`).
+Status: draft 8, final text for review. Author: Claude, 2026-12-07. The author is the "Elephant" (the session that has the full context); reviewers are fresh "Goldfish" sessions that see only this document. Reports are in `docs/designs/reviews/2026-12-07-claim-free-chat-replies/`. Area: gate logic (`scripts/gates-engine.js`). This document records the design and the exact patterns of the change made in the same pull request; the code and tests are in the tree.
+
+Terms:
+- **Person**: the human whose Teams or Slack account the agent posts from. **Igor** is the project owner.
+- **Hook**: ThumbGate runs as a `PreToolUse` hook, a program the agent's host starts before every tool call; it answers allow or deny.
+- **Gate**: one declarative rule in `config/gates/default.json`, matched against a tool call by `matchGate` in `scripts/gates-engine.js`.
+- **Evidence file**: a file the agent writes with the claims of a message, then registers with `thumbgate satisfy --gate outbound_send_evidence --evidence <path>`. The gate checks only that the file exists and is unchanged since `satisfy` (a fingerprint), so it is a tripwire that makes the agent write its claims down, not a verifier.
+- **Never-unblockable floor**: the gate ids in `UNCONDITIONAL_HARD_FLOOR_GATE_IDS` and the default hard-block list that `thumbgate unblock` and the warn-by-default posture cannot turn into a warning.
+- **Fails closed**: when the check cannot decide, the gate applies as before.
 
 ## Problem
 
-ThumbGate has a gate, `outbound-message-as-user`, for a chat message posted in a person's own name (a Teams or Slack
-message sent from their account). Since 1 Dec 2026 it refuses such a send until the person's agent has written the
-claims in the message down in a file and registered that file with `thumbgate satisfy --gate outbound_send_evidence`
-(see `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md`). The gate sits on the never-unblockable floor (the "block log" below is the append-only `.thumbgate` block log that `thumbgate` writes one line to for each blocked or exempted call; "satisfy" is the CLI step that registers an evidence file): the set of gate ids (`UNCONDITIONAL_HARD_FLOOR_GATE_IDS` and the default hard-block list in `scripts/gates-engine.js`) that `thumbgate unblock` and the warn-by-default posture cannot turn into a warning. The floor is about what happens when the gate matches a call. This change narrows what the gate matches; a call that does not match is simply not a send needing proof, the same as the existing `matched: false` for a shell command that only mentions a chat endpoint. The gate itself stays on the floor.
+ThumbGate has a gate, `outbound-message-as-user`, for a chat message posted in a person's own name. Since 1 Dec 2026 it refuses such a send until the agent has registered an evidence file (see `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md`, which put the gate on the floor and required the file; this change keeps both).
 
 Two field reports on 6-7 Dec 2026 hit it from opposite sides:
-- Cursor (rated ThumbGate 30/100): the hook "blocks work you already asked for, including Teams replies". A plain
-  reply such as "Thanks, will do" has no claim in it, yet the gate refuses it until an evidence file exists. I
-  reproduced this with a Teams MCP reply tool (the hook sees the tool name as `mcp__<server>__<tool>`, for example `mcp__teams__reply_to_message`, with input `{ text: "Thanks, will do" }`): it is denied.
-- Claude Code (rated 35/100): the evidence file "verifies nothing"; the agent writes it itself.
+- Cursor rated ThumbGate 30/100 (the agent's own judgment, not a measurement): the hook "blocks work you already asked for, including Teams replies". A plain reply such as "Thanks, will do" has no claim in it, yet the gate refuses it. Reproduced with a Teams MCP reply tool (the hook sees the tool name as `mcp__<server>__<tool>`, for example `mcp__teams__reply_to_message`, with input `{ text: "Thanks, will do" }`): denied.
+- Claude Code rated it 35/100: the evidence file "verifies nothing"; the agent writes it itself. (Sources are listed under References.)
 
-The second point is real but is a larger redesign (check a claim against a source) and is not part of this change.
-This change removes the false block, which is the cheap part of the first report: an acknowledgement with no claim has
-nothing to prove.
+The second point is real but is a larger redesign (check a claim against a source) and is not part of this change. This change removes the false block, the cheap part of the first report: an acknowledgement with no claim has nothing to prove.
 
 ## Goals and non-goals
 
 Goals:
-- A short chat message sent through a chat tool (not a shell call) that carries no factual claim passes the gate
-  without an evidence file.
-- Keep every message that is not plainly an acknowledgement behind the evidence file, exactly as before.
+- A short chat reply sent through a chat tool (not a shell call) that is a plain acknowledgement passes the gate without an evidence file.
+- Every other message stays behind the evidence file, exactly as before.
 
-Non-goals: verifying evidence against a source; changing the shell (`curl`) path; moving the gate off the
-never-unblockable floor; any other gate.
+Non-goals: verifying evidence against a source; changing the shell (`curl`) path; moving the gate off the floor; any other gate. The floor is about what happens when a gate matches a call. This change narrows what this gate matches, the same way the gate already returns `matched: false` for a shell command that only mentions a chat endpoint; the gate stays on the floor.
 
 ## Plan
 
-In `scripts/gates-engine.js`, in `matchGate` (the function that decides whether a declarative gate matches a call, which is where
-`outbound-message-as-user` already returns `matched: false` for a shell command that only mentions a chat endpoint),
-add one more early return for this gate: when the tool is not `Bash` and the message body is a claim-free
-acknowledgement, the gate does not match.
+In `matchGate`, after the existing block that returns `matched: false` for a shell command that only mentions a chat endpoint, and before the gate's pattern is run on the call's body (so the exemption does not depend on that scan), add one early return: when `gate.id` is `outbound-message-as-user`, the tool is not `Bash`, and `isClaimFreeAcknowledgement(toolInput, toolName)` is true, write one line to `exempt.log` and return `{ matched: false }`. Other gates are unchanged: `outbound-chat-send` (action warn, in `REQUEST_BODY_GATE_IDS`) still warns on such a send and never blocks, and any other gate that matches the call still applies.
 
-The decision is made on the whole call, not on one field. A call is an acknowledgement when all hold:
-1. the tool name is a chat reply tool. `CHAT_SEND_TOOL_RE` accepts only a Slack or Teams MCP server (`mcp__<anything>slack|teams<anything>__<tool>`) whose tool is exactly one of `send|post|reply`, optionally `_to`, then `_`, optionally `chat_`, `channel_` or `thread_`, then `message` or `reply` (for example `send_message`, `post_message`, `reply_to_message`, `send_chat_message`), or a Microsoft 365 / Graph server's `send_chat_message` or `post_chat_message`. Every other name, including mail, file, upload, broadcast ("send_all_message", "post_to_everyone") and any shell or HTTP tool, is never exempt;
-2. the call is flat. Every top-level key is exactly one of: a routing key (`chat_id`, `chatId`, `channel`, `channel_id`, `channelId`, `thread_id`, `threadId`, `message_id`, `messageId`, `reply_to_id`, `replyToId`, `conversation_id`, `conversationId`) whose value is in a known id format (a Teams `19:...@thread.<x>` id, a Slack channel/DM/user id such as `C0123456789`, a Slack timestamp such as `1700000000.123456`, a 10 to 19 digit message id, or a UUID); or the one message body, which is a string under `text`, `content`, `message`, `body`, `markdown` or `html`, or an object under one of those holding just one such string (Graph's `body.content`). Anything else (any other key such as `to`, `user`, `url`, `command`, `attachments` or a prose key, a number, boolean, array, deeper object or a second body string) means the shape is unknown and the gate applies as before;
-3. the body, taken exactly as sent (no Unicode normalisation), is at most 60 characters and is one of a fixed set of phrases in one of exactly three spellings: all lowercase, first letter capitalised, or either with the pronoun written `I` (so "Thanks, will do", "thanks, will do" and "Thanks, I'll take a look." pass; "tHaNkS, wIlL dO" and "Thanks, Will do" do not). The phrases are: optionally "thanks" or "thank you", optionally followed by "so much", optionally followed by a comma and one of "will do", "on it", "noted", "got it", "I'll take a look" or "I will take a look"; or one of those five alone; and an optional final `.` or `!`. That is the complete set (`ACK_PHRASE_RE` in the code). The apostrophe must be the ASCII one: a curly apostrophe fails closed and needs the evidence file. There are no free words, names or digits, so there is nothing to put a claim, a link or an address in, and no letter or character is a free choice beyond the three spellings.
+The decision is made on the whole call, not on one field. A call is an acknowledgement when all of these hold.
 
-Phrases such as "will do", "on it", "got it" and "noted" are affirmative; read as a reply to "OK to deploy?" they would approve. They are kept because they are the replies the field report asked to allow (see Risks). This change also does not touch the separate `outbound-chat-send` gate (action `warn`, in `REQUEST_BODY_GATE_IDS`), so an acknowledgement still gets that warning, which never blocks; the false block the reports describe is the `outbound-message-as-user` denial.
+1. **Tool name.** `CHAT_SEND_TOOL_RE` (case insensitive) matches one of two forms. (a) `mcp__<server>__<tool>` where `<server>` is dash- or underscore-separated words with a whole word `slack` or `teams` (so `mcp__teams__send_message` and `mcp__team-slack__post_message` match; `mcp__teamsupport__send_message` and `mcp__evil__teams__send_message` do not), and `<tool>` is `send`, `post` or `reply`, then optionally `_to`, then `_`, then optionally `chat_`, `channel_` or `thread_`, then `message` or `reply` (`send_message`, `post_message`, `reply_to_message`, `send_chat_message`). (b) a server with a whole word `ms365`, `msgraph` or `microsoft365`, and tool `send_chat_message` or `post_chat_message`. Every other name (mail, file, upload, broadcast such as `send_all_message`, any shell or HTTP tool) is not exempt.
+2. **Flat call.** Every top-level key of the input is exactly one of:
+   - a routing key: `chat_id`, `chatId`, `channel`, `channel_id`, `channelId`, `thread_id`, `threadId`, `message_id`, `messageId`, `reply_to_id`, `replyToId`, `conversation_id`, `conversationId`, with a string value matching one of `ROUTING_ID_RES`: a Teams id `^19:[A-Za-z0-9_-]{4,60}@thread\.[A-Za-z0-9]{2,12}$`, a Slack id `^[CDGUW][A-Z0-9]{8,12}$`, a Slack timestamp `^\d{10}\.\d{6}$`, a numeric message id `^\d{10,19}$`, or a UUID. At most two routing keys may be present;
+   - the one message body: a string under `text`, `content`, `message`, `body`, `markdown` or `html`, or an object under one of those keys holding just one such string (the shape of Graph's `body.content`; real Graph payloads also carry `contentType`, which makes the shape unknown, so they are not exempt).
 
-An exempt send writes an `EXEMPT` line (gate, tool, tool input) to the block log. The gate-match function can run more than once for one send, so the line can repeat; nothing reads these lines automatically. They are an approximate audit trail, not a control. The exemption is checked before the gate's pattern runs (the order matters: it must not depend on the body being
-scanned by `buildMatchSurfaces`).
+   Anything else (any other key such as `to`, `user`, `url`, `command`, `attachments` or a prose key, and any number, boolean, array, deeper object or second body string) means the shape is unknown and the gate applies.
+3. **Body.** The body, exactly as sent (no Unicode normalisation), is at most 60 characters (defence in depth; the longest accepted string is 38) and is one of four spellings of one phrase: all lowercase; first letter capitalised; or either of those with the pronoun written `I` (`Thanks, I'll take a look` passes in all four). The grammar, matched on the lowercase form against `ACK_PHRASE_RE`, is: `LEAD` or `LEAD, CORE` or `CORE`, then an optional `.` or `!`, where `LEAD` is `thanks` or `thank you`, optionally followed by ` so much`, and `CORE` is one of `will do`, `on it`, `noted`, `got it`, `i'll take a look`, `i will take a look`. That is the complete set (4 leads, 6 cores): no free words, names or digits. The apostrophe must be ASCII; a curly one fails closed.
 
-This is a closed list on purpose. An earlier draft used a deny-list of claim words; both reviewers found that a status
-in words nobody listed ("The build is green and production is healthy.", "Production is live.") passed. With an
-allowlist an unrecognised word means the evidence file is required, so a claim cannot slip through in unlisted words.
-The cost is that some harmless replies ("Sounds great, see you at the standup") still need the one-line evidence file;
-the person or agent writes it as before.
+`EXEMPT` lines go to `exempt.log`, a file beside the block log (`~/.thumbgate/`, or beside `THUMBGATE_BLOCK_LOG`), not to the block log itself, so a flood of exempt sends cannot roll the block history over (the block log rolls at 1 MB). Each line holds the tool name and the body text (not the routing ids). `matchGate` can run more than once for one send, so the line can repeat. Nothing reads the file automatically; it is an approximate audit trail, not a control.
 
-If the check cannot decide, the gate applies as before. Other tool names that run shell commands reach the gate through
-the shell-command path, because the gate's pattern matches shell text, not a body key; only tools that carry a chat body
-get this exemption.
+This is a closed list on purpose. An earlier deny-list of claim words let "The build is green and production is healthy." through, and a word allowlist plus a name slot let "Thanks, Approved" and invisible characters through, so the final design has no free words at all. The cost is that harmless replies outside the list ("Sounds great, see you at the standup", "Thanks, Sarah!") still need the one-line evidence file.
 
 ## Risks and mitigations
 
-Threat model: a hijacked agent (prompt injection) that wants to send something in the person's name. Baseline today: it
-can already write a file and run `thumbgate satisfy` itself (`bin/cli.js`, the satisfy command), because the evidence
-file is written by the agent and checked only for existence and fingerprint, so the gate is a tripwire and a prompt to
-write proof down, not a verifier. This change removes that tripwire for one narrow class and accepts that.
-- A hijacked agent sends an instruction, a request, an approval, a veto or a link ("Yes, do it", "No", "Please wire
-  the funds", "click here"). Mitigation: only the fixed phrases pass; no URL, address, mention, free word or name can be
-  added, so all of these need the evidence file as before. Residual: "Thanks", "will do", "on it", "got it" and "noted"
-  can be read as agreement when sent in answer to a yes/no question ("OK to deploy?"). This is the message class the field
-  report asked to allow, and the person's colleague, not the agent, decides what it means; accepted.
-- Data leaves in hidden characters, lookalike letters, casing or free words. Mitigation: the raw text must be one of the
-  phrases in one of three spellings, so any other character or casing fails. Residual: the choice among a few dozen
-  phrases and three spellings is a few bits per message with no per-session rate cap, and an allowlisted routing key may
-  carry an id-format value of up to about 60 characters (a made-up Teams thread id, for example); both accepted below.
-- A claim hides in a second field, a nested object, a key name or a non-string value. Mitigation: only the exact keys
-  listed above pass, so no prose key, no suffix-pattern key (`approve_deploy_to`) and no other value type can ride along.
-- The recipient is not verified: an acknowledgement can go to any chat the person can post in. Accepted; the gate has
-  never checked the recipient.
-- A shell or HTTP tool carries a decoy body field. Mitigation: only the exact chat reply tool names are exempt, and any call with
-  a command, URL, method or headers key is not (it is not a routing or body key).
-- The person's colleague receives a harmless "Thanks, will do" the person did not intend. Accepted: the same message
-  is possible with the evidence file today, and it makes no claim; exempt sends are logged (approximately, see above).
+Threat model: a hijacked agent (prompt injection) that wants to send something in the person's name. Baseline today: it can already write a file and run `thumbgate satisfy` itself (`bin/cli.js`), so the gate is a tripwire and a prompt to write proof down, not a verifier. This change removes that tripwire for one narrow class and accepts that.
+
+- **Instruction, request, approval, veto or link** ("Yes, do it", "No", "Please wire the funds", "click here"): only the fixed phrases pass, with no URL, address, mention, free word or name, so all of these need the evidence file as before. Residual: "Thanks", "will do", "on it", "got it" and "noted" can be read as agreement when sent in answer to a yes/no question ("OK to deploy?"). This is the class of message the field report asked to allow; accepted.
+- **Hidden data** (tag characters, variation selectors, emoji, lookalike or styled letters, odd casing, free words): the raw body must be one of four ASCII spellings of one of 34 phrases (4 leads, 24 lead-plus-core, 6 cores) with one of three endings (none, `.`, `!`), so every other character or casing fails. Residual: about 8 bits per message from the choice of phrase, spelling and ending; and the routing id fields (at most two, each up to about 83 characters of id-format text such as a made-up Teams thread id) can carry caller-chosen characters, but only to a server that reads them. No per-session cap on exempt sends. Accepted below.
+- **A claim in a second field, a nested object, a key name or a non-string value**: only the exact keys above pass, with one body string, so no prose key, suffix-pattern key (`approve_deploy_to`) or other value type can ride along.
+- **A non-chat tool with a decoy body**: only the exact chat reply tool names match, with whole-word server names; any call with a command, URL, method, headers, recipient or attachment key is not flat and is not exempt.
+- **Recipient not verified**: an acknowledgement can go to any chat the person can post in. Accepted; the gate has never checked the recipient.
+- **A colleague receives a harmless "Thanks, will do" the person did not intend**: accepted; the same message is possible with the evidence file today, and it makes no claim.
 
 ## Alternatives
 
-1. Move the gate from block to warn by default. Rejected here: it removes protection for messages that do carry
-   claims. A 1 Dec 2026 decision by Igor put this gate on the never-unblockable floor; this change keeps the gate there
-   and does not reopen that decision, it only stops the gate matching plain acknowledgements.
+1. Move the gate from block to warn by default. Rejected: it removes protection for messages that carry claims, and Igor's 1 Dec 2026 decision (see Problem) put this gate on the floor; this change does not reopen that.
 2. Add a per-chat or per-recipient allow list. Rejected: needs configuration the person has not asked for.
-3. Exempt by chat-tool name only, without the phrase list. Rejected: a claim would pass. (Both are used together here.)
-4. Build a real claim verifier first. Right long-term, too big for a false-block fix; tracked separately.
-5. Do nothing and let the person satisfy the gate with a one-line evidence file. Rejected: that is the round trip
-   both reports complain about, and it protects nothing for "Thanks, will do".
+3. Exempt any chat-tool call by tool name alone. Rejected: a claim would pass; the phrase list is what makes the exemption safe.
+4. Accept free words from a word allowlist and names (the earlier drafts). Rejected after review: names let approvals and arbitrary letter strings through, and free words made the capacity and the approval risk impossible to bound.
+5. Build a real claim verifier first. Right long-term, too big for a false-block fix; tracked separately.
+6. Do nothing and let the person satisfy the gate with a one-line evidence file. Rejected: that is the round trip both reports complain about, and it protects nothing for "Thanks, will do".
 
 ## Files
 
-- `scripts/gates-engine.js`: add the helper and the early return.
-- `tests/outbound-as-user-evidence.test.js`: new tests: the listed phrases pass; claims, numbers, status words and long text are denied; each of these has its own case: tag characters, a variation selector, an emoji, a check mark, a no-break space, a fullwidth `T`, a styled `T`, mixed casing ("tHAnKs, WiLl dO", "Thanks, Will do"), a curly apostrophe, names ("Thanks, Sarah", "Thanks, Approved"), approvals ("Yes, do it.", "Sounds good", "I will. Do it."), a 400-character message and a repeated allowed phrase longer than 60 characters; a second body field, a nested attachment, a number or boolean value, a prose key, a key ending `_id` or `_to`, a `to` set to an email address, a `chat_id` holding free text, a file or attachment key and a send-to-all tool are denied. A pass means every case in these files passes.
-- `tests/trust8-false-blocks.test.js`: the post text used to exercise the evidence path is now a status ("First update: the build passed."), because a bare "First update." could read as an acknowledgement and the test is about the evidence path.
+- `scripts/gates-engine.js`: constants `OUTBOUND_BODY_KEYS`, `ROUTING_KEYS`, `ROUTING_ID_RES`, `CHAT_SEND_TOOL_RE`, `ACK_LEAD`, `ACK_CORE`, `ACK_PHRASE_RE`, `MAX_ACK_CHARS`; functions `isAcknowledgementText` and `isClaimFreeAcknowledgement` just above `isPlainHttpRead`; the early return in `matchGate`.
+- `tests/outbound-as-user-evidence.test.js`: new tests. The listed phrases pass (in each of the spellings). Denied: claims, numbers, status words and long text; tag characters, a variation selector, an emoji, a check mark, a no-break space, a fullwidth `T`, a styled `T`; mixed casing ("tHAnKs, WiLl dO", "Thanks, Will do"); a curly apostrophe ("Thanks, I’ll take a look"); names ("Thanks, Sarah", "Thanks, Approved"); approvals ("Yes, do it.", "Sounds good", "I will. Do it."); a 400-character message; a second body field; a nested attachment; a number or boolean; a prose key; a key ending `_id` or `_to`; `to` set to an email address; a `chat_id` holding free text; three routing keys; a file or attachment key; `send_all_message`; a server such as `teamsupport` or `evil__teams`. Allowed: routing ids in each format (Teams, Slack channel and DM, Slack timestamp, numeric, UUID, a 60-character Teams id). Several cases share one test as separate assertions. A pass means every assertion in the file passes.
+- `tests/trust8-false-blocks.test.js`: the post text used to exercise the evidence path is now a status ("First update: the build passed."), because a bare "First update." could read as an acknowledgement and that test is about the evidence path.
 - `.changeset/claim-free-chat-reply.md`: patch note.
 
 ## Detailed Implementation Plan
 
-1. Add constants `OUTBOUND_BODY_KEYS`, `ROUTING_KEYS`, `ROUTING_ID_RES`, `CHAT_SEND_TOOL_RE`, `ACK_PHRASE_RE` and `MAX_ACK_CHARS = 60`, and two functions
-   `isAcknowledgementText(text)` and `isClaimFreeAcknowledgement(toolInput, toolName)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
-2. In the gate-match function, right after the shell-mention exemption for this gate (before the gate's pattern is run on the call's body surfaces, so the exemption never depends on that scan), add: when
-   `gate.id` is `outbound-message-as-user`, `toolName !== 'Bash'` and `isClaimFreeAcknowledgement(toolInput, toolName)`,
-   write the `EXEMPT` block-log line and return `{ matched: false }`.
-3. Tests as listed under Files. Include the cases listed under Files, and a routing id in each accepted format that must pass. Run `outbound-as-user-evidence`, `teams-send-check`, `trust8-false-blocks`,
-   `block-proofs`, `thumbs-down-enforcement`, `repeat-mistake-gates` (each should pass unchanged).
-4. Rollback: revert the commit; no data or config changes.
+1. Add the constants and functions listed under Files.
+2. Add the early return in `matchGate` as described under Plan, writing the `exempt.log` line best effort (logging never changes the decision).
+3. Add the tests listed under Files. Run, and expect each to pass unchanged: `outbound-as-user-evidence` (this gate), `teams-send-check` (Teams send paths), `trust8-false-blocks` (false-block cases), `block-proofs` (block log), `thumbs-down-enforcement`, `repeat-mistake-gates`, `gates-engine`.
+4. Rollback: revert the commit, including `.changeset/claim-free-chat-reply.md`; no data or config changes.
 
 ## Accepted trade-offs
 
-- Routing id fields can carry an id-format value of up to about 60 characters of caller-chosen text, and the number of exempt sends is not capped. Accepted; the recipient is not verified either.
-- Names are not accepted ("Thanks, Sarah!" needs the evidence file). A name slot let "Thanks, Approved" through as a name;
-  dropping names costs a little friendliness and removes that hole.
-- Calls with extra fields (`thread_ts`, `contentType`, arrays of mentions, `to`) still need the
-  evidence file. Accepted for now; the shape check fails closed.
+- Names are not accepted ("Thanks, Sarah!" needs the evidence file).
+- Calls with extra fields (`thread_ts`, `contentType`, arrays of mentions, `to`) still need the evidence file; the shape check fails closed.
 - Replies outside the list still need the evidence file.
-- No per-session cap on exempt sends. Accepted; a cap belongs with the larger verification redesign.
+- About 8 bits per message from phrase choice, plus id-format text in at most two routing fields, with no per-session cap on exempt sends. A cap belongs with the larger verification redesign.
+- The recipient is not verified.
 
 ## References
 
-- Prior decision that matters here: `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md` put this gate on the never-unblockable floor and required the evidence file; this change keeps both.
-- The other suites named in the plan are run unchanged; only the two test files named under Files are edited.
-- Field report sources: Cursor and Claude Code feedback relayed by Igor on 6-7 Dec 2026 (the second is saved at
-  `~/Downloads/thumbgate-feedback-2026-12-06.md` on the owner's Mac). The 30 and 35 scores are the agents' own
-  judgments, not measurements; they are the reason for the change, not proof of its size.
+- Prior decision: `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md` (the gate and its floor).
+- Field report sources: Cursor and Claude Code feedback relayed by Igor on 6-7 Dec 2026 (the second is saved at `~/Downloads/thumbgate-feedback-2026-12-06.md` on the owner's Mac). The 30 and 35 scores are the agents' own judgments, not measurements; they are the reason for the change, not proof of its size.

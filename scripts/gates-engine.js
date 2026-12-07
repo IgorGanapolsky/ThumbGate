@@ -3637,7 +3637,7 @@ const ROUTING_ID_RES = [
 // Only a chat-send tool is exempt: a Slack or Teams MCP server with a plain "send/post/reply ... message" tool (or a
 // Microsoft 365 / Graph server's "send_chat_message"). Mail, file, upload, broadcast and any other tool name is not.
 const CHAT_TOOL_TAIL = '(?:send|post|reply)(?:_to)?_(?:(?:chat|channel|thread)_)?(?:message|reply)';
-const CHAT_SEND_TOOL_RE = new RegExp(`^mcp__[a-z0-9_-]*?(?:slack|teams)[a-z0-9_-]*?__${CHAT_TOOL_TAIL}$|^mcp__[a-z0-9_-]*?(?:ms365|msgraph|microsoft[-_]?365)[a-z0-9_-]*?__(?:send|post)_chat_message$`, 'i');
+const CHAT_SEND_TOOL_RE = new RegExp(`^mcp__(?:[a-z0-9]+[-_])*(?:slack|teams)(?:[-_][a-z0-9]+)*__${CHAT_TOOL_TAIL}$|^mcp__(?:[a-z0-9]+[-_])*(?:ms365|msgraph|microsoft[-_]?365)(?:[-_][a-z0-9]+)*__(?:send|post)_chat_message$`, 'i');
 
 // The call must be flat: top-level keys only, each either an allowlisted routing key with an id-format value or the one
 // message body (a string, or an object holding just one body string, as Graph does with body.content). Any other key,
@@ -3647,9 +3647,11 @@ function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
   if (!CHAT_SEND_TOOL_RE.test(String(toolName || ''))) return false;
   if (!toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) return false;
   const bodies = [];
+  let routing = 0;
   for (const [key, value] of Object.entries(toolInput)) {
     if (typeof value === 'string' && ROUTING_KEYS.has(key)) {
-      if (!ROUTING_ID_RES.some((re) => re.test(value))) return false;
+      // At most two id fields (a chat or channel plus a thread or message), so ids cannot carry bulk data.
+      if ((routing += 1) > 2 || !ROUTING_ID_RES.some((re) => re.test(value))) return false;
     } else if (typeof value === 'string' && OUTBOUND_BODY_KEYS.includes(key)) {
       bodies.push(value);
     } else if (value && typeof value === 'object' && !Array.isArray(value) && OUTBOUND_BODY_KEYS.includes(key)) {
@@ -3753,7 +3755,13 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   }
   // A claim-free acknowledgement through a chat tool (not a shell call) needs no evidence file.
   if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && isClaimFreeAcknowledgement(toolInput, toolName)) {
-    try { require('./block-log').appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, toolInput, reason: 'acknowledgement only; no evidence file needed' }); } catch { /* logging never changes the decision */ }
+    try {
+      // Exempt sends go to their own file (exempt.log beside the block log) so a flood of them cannot roll the block history over.
+      const blockLog = require('./block-log');
+      const env = { ...process.env, THUMBGATE_BLOCK_LOG: process.env.THUMBGATE_BLOCK_LOG === '0' ? '0' : blockLog.blockLogPath(process.env).replace(/[^/\\]*$/, 'exempt.log') };
+      const body = typeof toolInput.body === 'object' && toolInput.body ? toolInput.body : toolInput;
+      blockLog.appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, what: String(body.text || body.content || body.message || body.body || ''), reason: 'acknowledgement only; no evidence file needed' }, { env });
+    } catch { /* logging never changes the decision */ }
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
