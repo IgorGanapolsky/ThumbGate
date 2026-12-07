@@ -40,7 +40,7 @@ test('pricing preserves private first-party page views and Pro checkout clicks',
   assert.match(pricingHtml, /sendFirstPartyTelemetry\('pricing_page_view'/);
   assert.match(pricingHtml, /sendFirstPartyTelemetry\('cta_click', props\)/);
   assert.match(pricingHtml, /sendFirstPartyTelemetry\('checkout_start', props\)/);
-  assert.match(pricingHtml, /link.getAttribute\('href'\) === '\/checkout\/pro'/);
+  assert.match(pricingHtml, /\^\\\/checkout\\\/pro\(\\\?\|\$\)\/\.test\(link\.getAttribute\('href'\)/);
   assert.match(pricingHtml, /link.dataset.value \|\| '0'/);
   assert.match(pricingHtml, /navigator.globalPrivacyControl === true/);
   assert.match(pricingHtml, /navigator.doNotTrack === '1'/);
@@ -59,4 +59,18 @@ test('pricing stage picker routes each stage to one next step and records the pi
   assert.match(pricingHtml, /data-stage-answer="team_rollout"[\s\S]*?href="\/pilot"/);
   assert.match(pricingHtml, /sendFirstPartyTelemetry\('stage_picked'/);
   assert.match(pricingHtml, /if \(!record \|\| privacySignalOptOut\(\)\) return;/);
+});
+
+test('pricing keeps CLI attribution on pings and checkout links so the funnel counts the click', () => {
+  assert.match(pricingHtml, /function visitAttribution\(\)/);
+  assert.match(pricingHtml, /source: attr\.utmSource \|\| 'pricing'/);
+  assert.match(pricingHtml, /function withAttribution\(href\)/);
+  const { sanitizeTelemetryPayload } = require('../scripts/telemetry-analytics');
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const body = { event: 'checkout_start', page: '/pricing', source: 'cli', utmSource: 'cli', utmMedium: 'cli', utmCampaign: 'pro_education', props: { ctaId: 'pricing_pro_checkout' } };
+  const entry = sanitizeTelemetryPayload(body, {});
+  assert.equal(entry.utmSource, 'cli');
+  assert.equal(summarizeActivationFunnel([entry]).cliCheckoutClicks, 1);
+  const organic = sanitizeTelemetryPayload({ event: 'checkout_start', page: '/pricing', source: 'pricing', props: {} }, {});
+  assert.equal(summarizeActivationFunnel([organic]).cliCheckoutClicks, 0);
 });
