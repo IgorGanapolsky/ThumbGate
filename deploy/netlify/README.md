@@ -57,3 +57,17 @@ OpenRouter key), `NEMOTRON_RELAY_TOKEN` (random bearer for agents and MCP),
   that points to `npx thumbgate linear open`. It never edits the issue or runs code.
 - Env vars (Netlify project, never in this repo): `LINEAR_WEBHOOK_SECRET`, `LINEAR_CLIENT_ID`,
   `LINEAR_CLIENT_SECRET`.
+
+## Slack thumbs -> ThumbGate feedback
+
+- `functions/slack-feedback.mjs` (`/hooks/slack-feedback`): the Interactivity
+  Request URL for a Slack app that posts the `feedback_buttons` block from
+  `scripts/slack-feedback.js` under agent messages. Verifies Slack's signature,
+  records the click through `POST /v1/feedback/capture`, and on a thumbs-down
+  replies with an ephemeral one-tap reason picker (the reason is stored on the
+  same feedback event). It stores nothing itself.
+
+Env vars (Netlify project, never in this repo): `SLACK_SIGNING_SECRET` and
+`THUMBGATE_CAPTURE_KEY` (capture-only key that opens just POST /v1/feedback/capture, set the same value on the API server; never the admin key); optional
+`THUMBGATE_API_URL` (default `https://thumbgate.ai`). Without both, it answers
+"not configured" and records nothing.

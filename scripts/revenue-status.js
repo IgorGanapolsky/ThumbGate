@@ -9,8 +9,9 @@ const {
 
 const DEFAULT_REPO = 'IgorGanapolsky/ThumbGate';
 const DEFAULT_RAILWAY_SERVICE = 'thumbgate';
-const DEFAULT_FETCH_TIMEOUT_MS = 15000;
-const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
+// The lifetime hosted summary takes about 32s (30d about 13s), so 15s fell back to local data and blamed the key.
+const DEFAULT_FETCH_TIMEOUT_MS = 45000;
+const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const HOSTED_WINDOWS = ['today', '30d', 'lifetime'];
 const RUNTIME_KEYS = [
   'THUMBGATE_FEEDBACK_DIR',

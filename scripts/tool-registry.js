@@ -231,6 +231,7 @@ const TOOLS = [
             },
           },
         },
+        reason: { type: 'string', enum: ['wrong-action', 'bad-output', 'ignored-instruction', 'unverified-claim', 'unsafe', 'other'], description: 'Optional one-tap reason for a "down": stored with the event and used as whatWentWrong when none is given.' },
         tags: { type: 'array', items: { type: 'string' } },
         skill: { type: 'string' },
         lastAction: {

@@ -103,8 +103,7 @@ function emitAnonymousFeedbackPing(signal) {
     if (
       env.THUMBGATE_DISABLE_TELEMETRY === '1' ||
       env.THUMBGATE_DISABLE_TELEMETRY === 'true' ||
-      env.THUMBGATE_NO_TELEMETRY === '1' ||
-      env.DO_NOT_TRACK === '1'
+      require('./cli-telemetry').telemetryOff(env)
     ) {
       return;
     }
@@ -1584,9 +1583,12 @@ function captureFeedback(params, options = {}) {
   // instruction: stop blocking yourself").
   const bareRatedThumb = signal === 'negative' && ratedContext
     && (!params.whatWentWrong || isGenericFeedbackText(params.whatWentWrong, signal));
+  // One-tap reason (feedback-reasons.js): a thumbs-down picked from the closed list says why without typed words.
+  const reasonEntry = require('./feedback-reasons').normalizeReason(params.reason);
+  const reasonNote = reasonEntry && signal === 'negative' ? reasonEntry.whatWentWrong : null;
   const whatWentWrong = bareRatedThumb
     ? `The reply to "${ratedTurn.request.slice(0, 160)}" was thumbed down: ${ratedTurn.reply.slice(0, 240)}`
-    : params.whatWentWrong || distillation.inferredFields.whatWentWrong || null;
+    : params.whatWentWrong || reasonNote || distillation.inferredFields.whatWentWrong || null;
   let whatToChange = params.whatToChange || (bareRatedThumb ? null : distillation.inferredFields.whatToChange) || null;
   const whatWorked = params.whatWorked || distillation.inferredFields.whatWorked || null;
   extractAndSetConstraints(context);
@@ -1599,7 +1601,7 @@ function captureFeedback(params, options = {}) {
         .filter(Boolean);
 
   const semanticTags = inferSemanticTags(context);
-  const tags = Array.from(new Set([...providedTags, ...semanticTags]));
+  const tags = Array.from(new Set([...providedTags, ...semanticTags, ...(reasonEntry ? [`reason:${reasonEntry.code}`] : [])]));
 
   // Infer lesson from conversation window if provided
   let inferredContext = context;
@@ -1715,7 +1717,8 @@ function captureFeedback(params, options = {}) {
   if (!normalizedScope.sessionId) normalizedScope.sessionId = `session_${Date.now()}`;
 
   const feedbackToolName = params.lastAction?.tool || params.tool || params.toolName || 'unknown';
-  const feedbackFailureClass = params.failureType || params.errorType || (signal === 'negative' ? 'execution' : 'success');
+  const feedbackFailureClass = params.failureType || params.errorType
+    || (signal === 'negative' ? (reasonEntry && reasonEntry.failureType) || 'execution' : 'success');
   const metadata = {
     ...(params.metadata || {}),
     project: normalizedScope.projectId,
@@ -1737,6 +1740,7 @@ function captureFeedback(params, options = {}) {
     whatWentWrong,
     whatToChange,
     whatWorked,
+    reason: reasonEntry ? reasonEntry.code : null,
     reasoning: params.reasoning || null,
     visualEvidence: params.visualEvidence || null,
     conversationWindow: Array.isArray(distillation.conversationWindow) && distillation.conversationWindow.length > 0 ? distillation.conversationWindow : null,
@@ -3088,6 +3092,7 @@ function runCli() {
       whatWentWrong: args['what-went-wrong'],
       whatToChange: args['what-to-change'],
       whatWorked: args['what-worked'],
+      reason: args.reason,
       rubricScores: args['rubric-scores'],
       guardrails: args.guardrails,
       tags: args.tags,

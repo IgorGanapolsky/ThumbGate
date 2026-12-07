@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.84.0">
+  <meta name="thumbgate-version" content="1.85.0">
   __GOOGLE_SITE_VERIFICATION_META__
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
@@ -756,8 +756,8 @@
             <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
-          <h1>Thumbs-down a bad command once. Claude Code hears your reason before it runs it again.</h1>
-          <p class="hero-lede">Give a command a thumbs-down and ThumbGate warns your agent with your reason the next time it tries it. Force-push, rm -rf ~, DROP TABLE and secret leaks are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <h1>Your agent shouldn't need the same correction twice.</h1>
+          <p class="hero-lede">Claude's memory remembers your corrections. ThumbGate enforces them: thumbs-down a command and the next match, even reworded, is checked before it runs. Force-push, rm -rf ~ and DROP TABLE are denied. Other built-in checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
             <a class="button-pro" href="#try" data-cta-id="hero_try_preview" data-run-sample>Watch it block rm -rf</a>
@@ -827,7 +827,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->
-<p class="hero-note">The CLI sends anonymous usage events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 turns them off. <a href="/guide#telemetry">What is sent</a>.</p>
+<p class="hero-note">Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off. <a href="/guide#telemetry">What is sent</a>.</p>
 <!-- product-facts:telemetry-short:end -->
         </div>
         <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. Optional Claude Code plugin for slash commands: <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> then <code>/plugin install thumbgate@thumbgate-marketplace</code>.</p>
@@ -937,7 +937,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.84.0</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.85.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>

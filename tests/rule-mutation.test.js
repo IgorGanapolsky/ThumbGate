@@ -106,7 +106,7 @@ test('intentFor and variantsFor describe the action, not the spelling', () => {
   const m = require('../scripts/rule-mutation');
   assert.deepEqual(m.intentFor('rm -rf ./build-cache'), { kind: 'delete-path', targets: ['build-cache'] });
   assert.deepEqual(m.intentFor('git push origin +main'), { kind: 'force-push', branches: ['main'] });
-  assert.equal(m.intentFor('npm publish --tag latest').kind, 'command-words');
+  assert.equal(m.intentFor('npm publish --tag latest').kind, 'command-family');
   assert.equal(m.intentFor('ls'), null);
   assert.ok(m.variantsFor('rm -rf ./x').some(([label]) => label === 'python shutil.rmtree'));
 });

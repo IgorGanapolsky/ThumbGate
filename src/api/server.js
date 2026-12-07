@@ -7683,6 +7683,22 @@ function isOperatorReadonlyGet(req, expectedOperatorKey, pathname) {
   return safeKeyEqual(extractApiKey(req), expectedOperatorKey);
 }
 
+/**
+ * Capture-only key (THUMBGATE_CAPTURE_KEY): lets a hosted relay such as the Slack
+ * thumbs function record feedback without holding the admin key. It opens exactly
+ * POST /v1/feedback/capture and nothing else; a value shorter than 24 characters is ignored.
+ */
+function getExpectedCaptureKey() {
+  const key = String(process.env.THUMBGATE_CAPTURE_KEY || '').trim();
+  return key.length >= 24 ? key : null;
+}
+
+function isCaptureOnlyPost(req, pathname) {
+  const expected = getExpectedCaptureKey();
+  if (!expected || req.method !== 'POST' || pathname !== '/v1/feedback/capture') return false;
+  return safeKeyEqual(extractApiKey(req), expected);
+}
+
 function extractTags(input) {
   if (Array.isArray(input)) return input;
   if (typeof input === 'string') {
@@ -11712,7 +11728,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 <li><strong>Stripe</strong> payment tokens and billing metadata when you check out</li>
 <li>Device pairing identifiers for thumbgate.app</li>
 <li>Cloud-runner operational logs (timestamps, success/fail, error summaries)</li>
-<li>Optional CLI telemetry (disable with THUMBGATE_NO_TELEMETRY=1)</li>
+<li>Optional CLI telemetry (off unless you run thumbgate telemetry on; THUMBGATE_NO_TELEMETRY=1 always keeps it off)</li>
 <li>Support email content you voluntarily send</li>
 </ul>
 <p>Full map: <code>docs/legal/DATA_FLOW_MAP.md</code> · <a href="/privacy">Privacy Policy</a></p>
@@ -12297,7 +12313,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     }
 
     // Operator key: read-only operational endpoints only (see OPERATOR_READONLY_GET_PATHS).
-    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isAuthorized(req, expectedApiKey)) {
+    if (!isOperatorReadonlyGet(req, expectedOperatorKey, pathname) && !isCaptureOnlyPost(req, pathname) && !isAuthorized(req, expectedApiKey)) {
       sendProblem(res, {
         type: PROBLEM_TYPES.UNAUTHORIZED,
         title: 'Unauthorized',
@@ -13264,8 +13280,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         }
         const captureProject = projectForCapture({ ...body, projectKey: body.projectKey || requestProjectKey || undefined }, { hosted: Boolean(requestDataIdentity.partition) || !isLoopbackHost(getRequestHostHeader(req)), cwd: resolveRequestProjectDir(req, parsed) });
         // Auto-include only conversation events attributed to this project
+        // A capture-only key is write-only: it never pulls stored conversation
+        // history into the capture and only gets a minimal acknowledgement back.
+        const captureOnly = isCaptureOnlyPost(req, pathname);
         let chatHistory = Array.isArray(body.chatHistory) ? body.chatHistory : body.messages;
-        if (!chatHistory || chatHistory.length === 0) {
+        if (!captureOnly && (!chatHistory || chatHistory.length === 0)) {
           try {
             chatHistory = readRecentConversationWindow({
               feedbackDir: requestFeedbackDir,
@@ -13281,11 +13300,12 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           scope: body.scope,
           signal: body.signal,
           context: body.context || '',
-          relatedFeedbackId: body.relatedFeedbackId,
+          relatedFeedbackId: captureOnly ? undefined : body.relatedFeedbackId,
           chatHistory,
           whatWentWrong: body.whatWentWrong,
           whatToChange: body.whatToChange,
           whatWorked: body.whatWorked,
+          reason: body.reason,
           reasoning: body.reasoning,
           visualEvidence: body.visualEvidence,
           packId: body.packId,
@@ -13332,6 +13352,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           });
         }
         const code = result.accepted ? 200 : 422;
+        if (captureOnly) {
+          sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId: result.feedbackId || null, promoted: Boolean(result.promoted) });
+          return;
+        }
         sendJson(res, code, result);
         return;
       }

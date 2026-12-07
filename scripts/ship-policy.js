@@ -100,7 +100,47 @@ function scanFiles(files = [], policy) {
   return findings;
 }
 
-function evaluatePr(pr = {}, files = [], policy = loadPolicy()) {
+const INTEGRATION_NAME = /(e2e|integration|journey|smoke|conformance|proof)/i;
+
+/** The policy's evidence block, made safe: only the exact string `enforce` enables a hold; never throws. */
+function normalizeEvidencePolicy(policy) {
+  const ev = policy && typeof policy === 'object' && policy.evidence && typeof policy.evidence === 'object' ? policy.evidence : {};
+  const paths = Array.isArray(ev.contractPaths) ? ev.contractPaths.filter((p) => typeof p === 'string') : [];
+  return { mode: ev.mode === 'enforce' ? 'enforce' : 'observe', contractPaths: paths };
+}
+
+/** Backticked, comma-joined, at most 5 then " and N more"; "none" when empty. */
+function fileList(files = []) {
+  if (!files.length) return 'none';
+  const shown = files.slice(0, 5).map((f) => `\`${f}\``).join(', ');
+  return files.length > 5 ? `${shown} and ${files.length - 5} more` : shown;
+}
+
+/**
+ * How deep the evidence behind a change goes, from the names of the tests chosen for it (not the always-run baseline),
+ * and whether a contract surface moved. Observe mode only reports; enforce lets evaluatePr send a thin-evidence
+ * contract change to a person. A failure is null in observe and a fail-closed value in enforce.
+ */
+function evidenceFor(allFiles = [], selected = [], policy = loadPolicy(), options = {}) {
+  const { mode, contractPaths } = normalizeEvidencePolicy(policy);
+  try {
+    const exists = options.exists || ((p) => fs.existsSync(path.join(ROOT, p)));
+    const fast = new Set((policy && policy.fastTests) || []);
+    const baseline = selected.filter((t) => fast.has(t));
+    // A test counts only if it already exists on the checked-out base, so a PR cannot add an empty test to raise its own depth.
+    const chosen = selected.filter((t) => !fast.has(t) && exists(t));
+    const integration = chosen.filter((t) => INTEGRATION_NAME.test(path.basename(t)));
+    const unit = chosen.filter((t) => !integration.includes(t));
+    const contract = allFiles.filter((f) => matchesAny(f, contractPaths));
+    const depth = integration.length ? 'integration' : (unit.length ? 'unit' : 'none');
+    return { depth, contract, chosen, baseline, unit, integration, wouldHold: contract.length > 0 && depth !== 'integration', mode };
+  } catch {
+    if (mode !== 'enforce') return null;
+    return { error: true, wouldHold: true, mode, depth: 'unknown', contract: [], chosen: [], baseline: [], unit: [], integration: [] };
+  }
+}
+
+function evaluatePr(pr = {}, files = [], policy = loadPolicy(), extras = {}) {
   const reasons = [];
   const warnings = [];
   const labels = new Set((pr.labels || []).map((l) => (typeof l === 'string' ? l : l.name)));
@@ -151,6 +191,14 @@ function evaluatePr(pr = {}, files = [], policy = loadPolicy()) {
     }
     if (changedLines > maxLines) reasons.push(`${changedLines} changed lines (${limitKind} limit ${maxLines}).`);
     if (names.length > maxFiles) reasons.push(`${names.length} files (${limitKind} limit ${maxFiles}).`);
+  }
+
+  // Evidence depth (enforce only). A normal reason, pushed before the verdict, so an owner approval of the head overrides it.
+  const evidence = extras.evidence;
+  if (evidence && evidence.mode === 'enforce' && evidence.wouldHold) {
+    reasons.push(evidence.error
+      ? 'Evidence depth could not be computed.'
+      : `Contract surface touched with only ${evidence.depth} evidence: ${fileList(evidence.contract)}.`);
   }
 
   const deletedTests = files.filter((f) => f.status === 'removed' && matchesAny(f.filename, policy.testPaths || []));
@@ -292,7 +340,7 @@ function summarizeChecks(checks = [], policy = loadPolicy()) {
   return { state, failing, pending };
 }
 
-function renderReview(result, tests = []) {
+function renderReview(result, tests = [], evidence = null) {
   const head = {
     auto: '**Ship gate: routine.** This PR will merge on its own once every check is green and no review thread is open.',
     human: '**Ship gate: needs Igor.** This PR will not merge on its own.',
@@ -307,6 +355,12 @@ function renderReview(result, tests = []) {
   }
   lines.push(`${result.files.length} files, ${result.changedLines} changed lines.`);
   if (tests.length) lines.push(`Tests run by the gate: ${tests.map((t) => `\`${t}\``).join(', ')}.`);
+  if (evidence && evidence.error) {
+    lines.push('Evidence depth: could not be computed.');
+  } else if (evidence) {
+    const hold = evidence.mode === 'observe' && evidence.wouldHold ? ' Would be sent to a person in enforce mode.' : '';
+    lines.push(`Evidence depth: ${evidence.depth} (by test file name): ${evidence.chosen.length} chosen tests, ${evidence.baseline.length} baseline. Contract surface: ${fileList(evidence.contract)}.${hold}`);
+  }
   lines.push('', '_Policy: `config/ship-policy.json` (read from main). Add `do-not-merge` to stop a merge or `igor-review` to require you. Approving the head commit, resolving a thread or pushing re-runs the gate._');
   return lines.join('\n');
 }
@@ -359,6 +413,28 @@ function writeGithubOutput(values) {
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `${body}\n`);
 }
 
+/** Everything `evaluate` decides, with no network and no files written, so it can be tested. */
+function buildEvaluation(pr, files, policy, options = {}) {
+  const pick = options.selectTests || selectTests;
+  const present = files.filter((f) => f.status !== 'removed').map((f) => f.filename);
+  const all = pick(present, { ...policy, maxSelectedTests: Infinity });
+  const tests = all.slice(0, policy.maxSelectedTests || all.length);
+  const allNames = files.flatMap((f) => [f.filename, f.previous_filename]).filter(Boolean);
+  const evidence = evidenceFor(allNames, all, policy, { exists: options.exists });
+  const result = evaluatePr(pr, files, policy, { evidence });
+  if (all.length > tests.length) {
+    result.warnings.push(`${all.length} tests match this change; the gate ran the first ${tests.length}. The full suite runs on the next release tag.`);
+  }
+  const outputs = {
+    verdict: result.verdict,
+    tests: tests.join(' '),
+    head_sha: pr.headSha,
+    evidence_depth: evidence ? evidence.depth : '',
+    evidence_would_hold: evidence ? String(evidence.wouldHold) : '',
+  };
+  return { result, tests, evidence, outputs };
+}
+
 function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   const policy = loadPolicy(args.policy || DEFAULT_POLICY_PATH);
@@ -367,16 +443,10 @@ function main(argv = process.argv.slice(2)) {
 
   if (cmd === 'evaluate') {
     const { pr, files } = fetchPr(args.pr, repo, policy);
-    const result = evaluatePr(pr, files, policy);
-    const present = files.filter((f) => f.status !== 'removed').map((f) => f.filename);
-    const all = selectTests(present, { ...policy, maxSelectedTests: Infinity });
-    const tests = all.slice(0, policy.maxSelectedTests || all.length);
-    if (all.length > tests.length) {
-      result.warnings.push(`${all.length} tests match this change; the gate ran the first ${tests.length}. The full suite runs on the next release tag.`);
-    }
-    if (args['review-out']) fs.writeFileSync(args['review-out'], renderReview(result, tests));
-    writeGithubOutput({ verdict: result.verdict, tests: tests.join(' '), head_sha: pr.headSha });
-    console.log(args.json ? JSON.stringify({ ...result, tests }, null, 2) : `verdict=${result.verdict}`);
+    const { result, tests, evidence, outputs } = buildEvaluation(pr, files, policy);
+    if (args['review-out']) fs.writeFileSync(args['review-out'], renderReview(result, tests, evidence));
+    writeGithubOutput(outputs);
+    console.log(args.json ? JSON.stringify({ ...result, tests, evidence }, null, 2) : `verdict=${result.verdict}`);
     return 0;
   }
   if (cmd === 'select-tests') {
@@ -406,8 +476,13 @@ if (require.main === module) {
 
 module.exports = {
   REVIEW_MARKER,
+  INTEGRATION_NAME,
   addedLines,
+  buildEvaluation,
   evaluatePr,
+  evidenceFor,
+  fileList,
+  normalizeEvidencePolicy,
   globToRegExp,
   loadPolicy,
   matchesAny,

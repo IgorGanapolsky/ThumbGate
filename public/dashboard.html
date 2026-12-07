@@ -1309,7 +1309,8 @@ function showLessonStorageFooter() {
 function renderLessonStorageFooter(s) {
   showLessonStorageFooter();
   var el = document.getElementById('lessonStorageSummary');
-  if (el) el.textContent = ((s && s.label) || '100% On-Device Private Memory') + ' · ' + ((s && s.location) || '~/.thumbgate/feedback/memory-log.jsonl') + ' · ' + ((s && s.lessonDbSizeDisplay) || '0 B');
+  if (el) el.textContent = ((s && s.label) || '100% On-Device Private Memory') + ' · ' + ((s && s.location) || '~/.thumbgate/feedback/memory-log.jsonl') + ' · ' + ((s && s.lessonDbSizeDisplay) || '0 B')
+      + (s && s.votes && s.votes.helpfulRate !== null && s.votes.helpfulRate !== undefined ? ' · ' + s.votes.helpfulRate + '% of lesson votes helpful (' + s.votes.up + ' up, ' + s.votes.down + ' down across ' + s.votes.votedLessons + ' lessons)' : '');
 }
 function markDashboardRefreshed() {
   var refreshed = document.getElementById('dashboardRefreshedAt');

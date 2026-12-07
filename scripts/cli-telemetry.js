@@ -175,8 +175,50 @@ function postPayload(payload, { awaitDelivery = false } = {}) {
   });
 }
 
-function telemetryOff() {
-  return process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1';
+// Anonymous usage pings are OFF until the person turns them on (Igor, 2026-12-07: opt-in, not opt-out).
+// On means `thumbgate telemetry on` (saved in ~/.thumbgate/telemetry.json) or THUMBGATE_TELEMETRY=1.
+// THUMBGATE_NO_TELEMETRY=1 and DO_NOT_TRACK=1 always win over both. Every sender asks this one place.
+function consentFile(env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  return path.join(home, '.thumbgate', 'telemetry.json');
+}
+
+function savedChoice(env = process.env) {
+  try {
+    const data = JSON.parse(fs.readFileSync(consentFile(env), 'utf8'));
+    return data && typeof data.enabled === 'boolean' ? data.enabled : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Why pings are on or off, for `thumbgate telemetry status` and the data-control report. */
+function telemetryState(env = process.env) {
+  if (env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1') return { enabled: false, reason: 'opted out by environment variable' };
+  if (env.THUMBGATE_TELEMETRY === '1') return { enabled: true, reason: 'THUMBGATE_TELEMETRY=1' };
+  const saved = savedChoice(env);
+  if (saved === true) return { enabled: true, reason: 'you ran `thumbgate telemetry on`' };
+  if (saved === false) return { enabled: false, reason: 'you ran `thumbgate telemetry off`' };
+  return { enabled: false, reason: 'not turned on (the default)' };
+}
+
+function telemetryOffFor(env = process.env) {
+  return !telemetryState(env).enabled;
+}
+
+function setTelemetry(enabled, env = process.env) {
+  const file = consentFile(env);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ enabled: Boolean(enabled), changedAt: new Date().toISOString() }, null, 2)}\n`);
+  return telemetryState(env);
+}
+
+
+function telemetryOff(env = process.env) { return telemetryOffFor(env); }
+
+/** True only when the person said no (env switch or an explicit "off"), not merely when they never said yes. */
+function telemetryRefused(env = process.env) {
+  return env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1' || savedChoice(env) === false;
 }
 
 /**
@@ -186,7 +228,9 @@ function telemetryOff() {
  * it returns a promise that settles within about 3s.
  */
 function trackEvent(eventType, metadata = {}, options = {}) {
-  if (telemetryOff()) return options.awaitDelivery ? Promise.resolve(false) : undefined;
+  // `userInitiated`: the person typed this message themselves (the Pro question), so it may go out while usage
+  // pings are merely off by default. An explicit "no" still wins.
+  if (options.userInitiated ? telemetryRefused() : telemetryOff()) return options.awaitDelivery ? Promise.resolve(false) : undefined;
   let payload;
   try { payload = buildPayload(eventType, metadata); } catch (_) { return options.awaitDelivery ? Promise.resolve(false) : undefined; }
   const sent = postPayload(payload, options);
@@ -295,7 +339,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT };
+module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

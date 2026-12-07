@@ -593,8 +593,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 803 -> 804 (2026-12-05): scripts/recap.js, the `thumbgate recap` command (PR #5728).
     // 804 -> 805 (2026-12-05): scripts/brief.js, `thumbgate brief` pre-task packet and pinned rules.
     // 805 -> 806 (2026-12-06): scripts/nemotron-infer.js, `thumbgate nemotron` free Nemotron inference.
-    manifest.fileCount <= 806,
-    `npm package should stay <= 806 files, got ${manifest.fileCount}`
+    // 806 -> 808 (2026-12-07): scripts/command-family.js (command-family matching) and one script from #5784 that landed without a bump.
+    // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
+    manifest.fileCount <= 810,
+    `npm package should stay <= 810 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1059,11 +1061,13 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.24 -> 12.25 MB (2026-12-05): scripts/brief.js and its changelog entry (~10 KB, measured 12,248,945).
   // 12.255 -> 12.27 MB (2026-12-06): scripts/nemotron-infer.js and its CLI wiring (measured 12,258,399).
   // 12.29 -> 12.33 MB (2026-12-07): opt-in hosted dashboard sync (device link, ingest, push) in hosted-feedback-sync.js, measured 12,311,859 bytes.
+  // 12.33 -> 12.35 MB (2026-12-07): scripts/command-family.js and its matching in rule-mutation/gates-engine, measured 12,332,159 bytes.
+  // 12.35 -> 12.36 MB (2026-12-07): `thumbgate effect --receipts` and quick overrides in block-report/recap (~7 KB, no new files). Measured 12,350,072.
   // 12.28 -> 12.29 MB (2026-12-07): quiet version probe in runtime-auto-update.js on top of per-rule repeat misses in lesson-effect.js (combined, combined with the lesson-effect change).
   // 12.27 -> 12.28 MB (2026-12-07): per-rule repeat misses and dead-rule demotion in lesson-effect.js and lesson-consolidate.js (measured 12,272,088).
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
-  manifest.unpackedSize <= 12_330_000,
-  `npm package should stay <= 12.33 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_360_000,
+  `npm package should stay <= 12.36 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

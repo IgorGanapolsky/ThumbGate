@@ -266,6 +266,20 @@ function quietLatestProbe(file, current, { get = https.get, timeoutMs = 4000 } =
   });
 }
 
+/**
+ * When npm published `version` (ms epoch), or 0 when npm can't say. The cooldown counts from here, so a machine that
+ * checks hours after a release installs it at once instead of waiting a fresh hour (field report, 7 Dec 2026).
+ */
+function defaultPublishedAt(version) {
+  try {
+    const out = npmArgsRunner(['view', 'thumbgate', `time[${version}]`, '--json', '--loglevel=error'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30 * 1000, windowsHide: true,
+    });
+    const at = Date.parse(JSON.parse(String(out).trim()));
+    return Number.isFinite(at) && at > 0 ? at : 0;
+  } catch { return 0; }
+}
+
 function parseLookup(out) {
   const text = String(out || '').trim();
   let data;
@@ -299,7 +313,7 @@ function newestFirst(a, b) {
  * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
-async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe } = {}) {
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt } = {}) {
   // The shim and older runtimes start this child directly, so the off switches are enforced here too.
   if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
@@ -346,7 +360,12 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
     for (const [v, at] of Object.entries(state.seen || {})) {
       if (VERSION_RE.test(v) && isOlder(current, v) && Number(at) > 0) seen[v] = Number(at);
     }
-    if (!seen[latest]) seen[latest] = now;
+    if (!seen[latest]) {
+      // Count the cooldown from npm's publish time when it is known and in the past (never later than now).
+      const lookupPublished = publishedAt || (lookup || latestVersion ? null : defaultPublishedAt);
+      const published = lookupPublished ? Number(lookupPublished(latest)) : 0;
+      seen[latest] = published > 0 && published < now ? published : now;
+    }
     const age = minAgeMs === undefined ? minReleaseAgeMs(env) : minAgeMs;
     const ready = Object.keys(seen).filter((v) => now - seen[v] >= age).sort(newestFirst);
     const kept = Object.keys(seen).sort(newestFirst).slice(0, 10);

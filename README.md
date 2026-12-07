@@ -37,7 +37,7 @@ Works with **Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode**, and
 The more work you hand to agents, the less of it you can read. What a person can still do is say "no, not that", and ThumbGate keeps that signal instead of losing it when the session ends.
 
 - **Corrections stick.** A 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
-- **You can see whether it is working.** `npx thumbgate stats` shows your approval rate and recent trend. `npx thumbgate effect` shows how often the same mistake came back after a lesson, and which blocks you later overrode. `npx thumbgate recap` writes a shareable summary.
+- **You can see whether it is working.** `npx thumbgate stats` shows your approval rate and recent trend. `npx thumbgate effect` shows how often the same mistake came back after a lesson, and which blocks you later overrode. `npx thumbgate effect --receipts` lists each thumbs-down correction from the last 30 days and whether the same mistake was thumbed down again. `npx thumbgate blocks` flags blocks that were overridden within 10 seconds. `npx thumbgate recap` writes a shareable summary.
 - **The checks can tune themselves, under your control.** `npx thumbgate improve` proposes loosening a check you keep overriding or tightening one that keeps firing. Nothing changes until you run it with `--apply`.
 - **Your feedback is data you own.** Pro exports your 👍 and 👎 as DPO preference pairs (`npx thumbgate export-dpo`) for your own fine-tuning or evaluation.
 
@@ -401,7 +401,7 @@ main().then((res) => console.log(res.content.filter((b) => b.type === 'text').ma
 
 **Controls:** `THUMBGATE_MEMORY_TOOL=read` gives Claude read-only memory (view works, every write is refused; `createMemoryTool({ readOnly: true })` in code). `npx thumbgate memory-export` writes everything ThumbGate remembers for the project to a folder of Markdown files you can read, diff or zip: one file per lesson, `rules.md` and the memory-tool notes, secrets redacted, nothing changed.
 
-Details and limits: [adapters/claude-agent-sdk/README.md](adapters/claude-agent-sdk/README.md#memory-tool-handler-opt-in) · walkthrough: [thumbgate.ai/learn/claude-memory-tool-backend](https://thumbgate.ai/learn/claude-memory-tool-backend). Each memory command sends one anonymous ping per process (command name and `sdk` or `mcp`, never a path or text); `THUMBGATE_NO_TELEMETRY=1` turns it off.
+Details and limits: [adapters/claude-agent-sdk/README.md](adapters/claude-agent-sdk/README.md#memory-tool-handler-opt-in) · walkthrough: [thumbgate.ai/learn/claude-memory-tool-backend](https://thumbgate.ai/learn/claude-memory-tool-backend). Each memory command sends one anonymous ping per process (command name and `sdk` or `mcp`, never a path or text); only after you run `thumbgate telemetry on`; `THUMBGATE_NO_TELEMETRY=1` always keeps it off.
 
 ---
 
@@ -495,7 +495,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 **Teams:** Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
 
-**What leaves your machine:** The CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 turns it off. Lessons and rules stay in .thumbgate/ in your repo.
+**What leaves your machine:** Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
 <!-- product-facts:facts-md:end -->
 
 ## Pricing & buyer paths

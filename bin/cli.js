@@ -183,7 +183,7 @@ function syncActiveProjectContext(options = {}) {
 }
 
 function telemetryPing(installId) {
-  if (process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1') return;
+  if (require('../scripts/cli-telemetry').telemetryOff()) return;
   const payloadObject = {
     installId,
     eventType: 'cli_init',
@@ -1495,6 +1495,7 @@ function capture() {
     whatWentWrong: whatWentWrong,
     whatToChange: whatToChange,
     whatWorked: args['what-worked'],
+    reason: args.reason,
     tags: args.tags,
     gateAction: gateAction || undefined,
     reviewOrigin: 'human',
@@ -6292,11 +6293,19 @@ switch (COMMAND) {
     break;
   case 'effect': {
     // Is it helping? Lessons retrieved vs. repeat mistakes, and blocks later overridden (likely false positives).
-    const { buildEffectReport, formatEffectReport } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
+    const { buildEffectReport, formatEffectReport, formatCorrectionReceipts } = require(path.join(PKG_ROOT, 'scripts', 'lesson-effect'));
     const { getFeedbackPaths } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     let lessonEffect = null;
     let lessonLift = null;
-    try { ({ lessonEffect, lessonLift } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true })); } catch (_) { /* fall back to retrieval counts only */ }
+    let receipts = null;
+    const wantReceipts = process.argv.includes('--receipts');
+    try { ({ lessonEffect, lessonLift, receipts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts')).computeHumanCounts({ withLift: true, withReceipts: wantReceipts })); } catch (_) { /* fall back to retrieval counts only */ }
+    if (wantReceipts) {
+      // Did each thumbs-down correction stick? One row per correction (scripts/lesson-effect.js buildCorrectionReceipts).
+      const receiptReport = receipts || { available: false, windowDays: 30, totals: null, receipts: [] };
+      console.log(process.argv.includes('--json') ? JSON.stringify(receiptReport, null, 2) : formatCorrectionReceipts(receiptReport));
+      break;
+    }
     const report = buildEffectReport({ feedbackDir: getFeedbackPaths().FEEDBACK_DIR, lessonEffect, lessonLift });
     console.log(process.argv.includes('--json') ? JSON.stringify(report, null, 2) : formatEffectReport(report));
     break;
@@ -6427,6 +6436,22 @@ switch (COMMAND) {
     } else {
       process.stdout.write(renderInventoryText(inventory));
     }
+    break;
+  }
+  case 'telemetry': {
+    // Anonymous usage pings are off until you turn them on. `status` reads, `on` and `off` save your choice.
+    const consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'));
+    const choice = String(process.argv[3] || 'status').toLowerCase();
+    if (choice === 'on' || choice === 'off') consent.setTelemetry(choice === 'on');
+    else if (choice !== 'status') {
+      console.error('Usage: thumbgate telemetry [on|off|status]');
+      process.exitCode = 1;
+      break;
+    }
+    const state = consent.telemetryState();
+    console.log(`Anonymous usage pings: ${state.enabled ? 'ON' : 'OFF'} (${state.reason}).`);
+    if (state.enabled) console.log('Sends: a random install id, versions, the event name and which built-in check fired. Never your code, commands, file paths or lesson text. Turn off: thumbgate telemetry off');
+    else console.log('Turn on to help improve ThumbGate: thumbgate telemetry on   (what is sent: thumbgate data-control)');
     break;
   }
   case 'control':

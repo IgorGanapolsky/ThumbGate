@@ -69,3 +69,13 @@ Every IDE listing should use the same conversion ladder:
 3. Setup Sprint when a team names one risky workflow.
 
 Use UTM sources: `vscode`, `open_vsx`, `antigravity`, `jetbrains`.
+
+## VS Code extension distribution status (maintainer notes)
+
+Moved out of the public marketplace listing README on 2026-12-07; the listing now links to thumbgate.ai instead.
+
+- **Open VSX / Antigravity-compatible installs:** publish with `ovsx publish` from this extension package.
+- **VS Code Marketplace:** publish separately with `vsce publish`; do not claim VS Code Marketplace availability until the listing exists.
+- **Direct VSIX:** attach the generated `.vsix` to GitHub Releases for users in VS Code-compatible IDEs without marketplace access.
+
+Do not claim Marketplace installs, Open VSX freshness, Antigravity first-party listing status, Pro upgrades, or revenue until the corresponding marketplace dashboard or billing data proves it.
