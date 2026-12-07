@@ -973,7 +973,7 @@
     "memory:compact": "node scripts/compact-memory-store.js",
     "test:lesson-db": "node --test tests/lesson-db.test.js",
     "test:lesson-rotation": "node --test tests/lesson-rotation.test.js",
-    "test:feedback-quality": "node --test tests/feedback-quality.test.js tests/feedback-event-idempotency.test.js tests/typed-thumbs-counter.test.js tests/feedback-capture-e2e.test.js tests/verified-lessons.test.js tests/recent-thumbs-cloud.test.js tests/feedback-reasons-slack.test.js",
+    "test:feedback-quality": "node --test tests/feedback-quality.test.js tests/feedback-event-idempotency.test.js tests/typed-thumbs-counter.test.js tests/count-parity.test.js tests/feedback-capture-e2e.test.js tests/verified-lessons.test.js tests/recent-thumbs-cloud.test.js tests/feedback-reasons-slack.test.js",
     "test:dpo-capture-incident": "node --test tests/dpo-capture-incident.test.js",
     "test:sync-version": "node --test tests/sync-version.test.js",
     "check:version-truth": "node scripts/check-version-truth.js",
