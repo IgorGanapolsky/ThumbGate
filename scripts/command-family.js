@@ -5,34 +5,40 @@
  * command differently (flag order, `yarn x` for `npm run x`, `cd dir && node f.js`, `npx` wrappers,
  * quoting, case, long and short flags, `del` for `delete`).
  *
- * A command is reduced to a set of significant tokens per shell segment. A learned rule covers a
- * command when one of its segments holds every token the learned command had. Extra flags on the
- * candidate never stop a match; a missing token (another branch, another environment) always does.
+ * A command is reduced to a token list per shell segment. A learned rule covers a command when one
+ * segment has the SAME PROGRAM as the learned command and holds every learned token. Extra flags on
+ * the candidate never stop a match, except flags that make a run harmless (`--dry-run`, `--help`).
+ * Anything that picks the target is a token: the directory (`cd infra/prod`), `ENV=value` prefixes,
+ * path components, branch names (case kept). A missing or different one means no match.
  * Design: docs/designs/2026-12-07-command-family-matching.md
  */
 
-const WRAPPERS = new Set(['sudo', 'npx', 'bunx', 'time', 'nohup', 'command', 'exec', 'env']);
+const TOKENIZER_VERSION = 2;
+const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
-const RUN_WORDS = new Set(['run', 'run-script', 'exec', 'dlx', 'x']);
+const RUN_WORDS = new Set(['run', 'run-script']);
+const EXEC_WORDS = new Set(['exec', 'dlx', 'x']);
+const PACKAGE_VERBS = new Set(['install', 'i', 'add', 'ci', 'test', 'publish', 'init', 'remove', 'rm', 'uninstall', 'upgrade',
+  'update', 'link', 'unlink', 'pack', 'login', 'logout', 'unpublish', 'deprecate', 'dist-tag', 'audit', 'cache', 'config', 'version']);
 const SHELLS = new Set(['bash', 'sh', 'zsh']);
 // Flags that change how a command prints or confirms, never what it does.
-const NOISE_FLAGS = new Set(['--yes', '-y', '--quiet', '-q', '--silent', '--verbose', '-v', '--no-input', '--async',
+const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-input', '--async',
   '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--', '--no-progress', '--color']);
-const FLAG_ALIASES = {
-  '-a': '--app', '-r': '--recursive', '-f': '--force', '-e': '--env', '--environment': '--env',
-};
-// Short flag bundles that spell out long flags (git branch -D == --delete --force).
+// A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
+const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--no-op', '--help', '-help', '-h', '--version', '--check', '--plan']);
+const FLAG_ALIASES = { '-a': '--app', '-r': '--recursive', '-f': '--force', '-e': '--env', '--environment': '--env' };
+const BUNDLE_PROGRAMS = new Set(['rm', 'git', 'cp', 'mv']);
 const BUNDLES = { 'git branch': { D: ['--delete', '--force'], d: ['--delete'] } };
-const VERB_ALIASES = { del: 'delete', remove: 'delete', rm: 'delete', destroy: 'delete', 'run:detached': 'run' };
+const VERB_ALIASES = { del: 'delete', remove: 'delete', destroy: 'delete', 'run:detached': 'run' };
 const PROGRAM_ALIASES = { terragrunt: 'terraform', tofu: 'terraform', opentofu: 'terraform' };
 const MIN_TOKENS = 2;
 
 function splitSegments(command) {
   // Split on && || ; | and newlines, but never inside quotes (a quoted SQL string may hold a ;).
+  const text = String(command || '').replace(/\\\r?\n/g, ' ');
   const out = [];
   let cur = '';
   let quote = '';
-  const text = String(command || '');
   for (let i = 0; i < text.length; i += 1) {
     const c = text[i];
     if (quote) { cur += c; if (c === quote) quote = ''; continue; }
@@ -45,7 +51,7 @@ function splitSegments(command) {
     cur += c;
   }
   out.push(cur);
-  return out.map((s) => s.trim()).filter(Boolean);
+  return out.map((s) => s.trim().replace(/^[({]+\s*|\s*[)}]+$/g, '')).filter(Boolean);
 }
 
 function words(segment) {
@@ -54,42 +60,78 @@ function words(segment) {
   let m;
   while ((m = re.exec(segment))) {
     if (m[1] !== undefined || m[2] !== undefined) out.push({ text: m[1] !== undefined ? m[1] : m[2], quoted: true });
-    else out.push({ text: m[3], quoted: false });
+    else out.push({ text: m[3].replace(/^(-[A-Za-z-]+=)["']|["']$/g, '$1'), quoted: false });
   }
   return out;
 }
 
-function cleanValue(text, quoted) {
+// A word that names a target keeps its case (branches, paths, ids); a plain word is case-insensitive (FLUSHALL).
+function cleanValue(text, quoted, cwd) {
   let t = String(text).trim();
   if (quoted && /\s/.test(t)) return t.toLowerCase().replace(/[;\s]+$/g, '').replace(/\s+/g, ' ');
-  t = t.replace(/^["']|["']$/g, '').toLowerCase();
-  if (/^\$\{?[a-z_][a-z0-9_]*\}?$/.test(t)) return '$' + t.replace(/[${}]/g, '');
-  // A file path keeps only its last part (./scripts/x.js == x.js); branch names and URLs stay whole.
-  if (t.includes('/') && !/^[a-z]+:\/\//.test(t) && /^(?:\.{0,2}\/)?(?:[\w.-]+\/)*[\w-]+\.\w+$/.test(t)) t = t.split('/').pop();
-  return t.replace(/;+$/, '');
+  t = t.replace(/^["']|["']$/g, '').replace(/;+$/, '');
+  if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(t)) return `$${t.replace(/[${}]/g, '').toLowerCase()}`;
+  if (t.startsWith('--')) return t.toLowerCase();
+  if (t.startsWith('-')) return t;
+  if (/[/:.@]/.test(t)) {
+    t = t.replace(/^\.\//, '').replace(/\/+$/, '');
+    if (cwd && !t.startsWith('/') && /^(?:[\w.-]+\/)*[\w-]+\.\w+$/.test(t)) t = `${cwd}/${t}`; // cd scripts && node f.js == node scripts/f.js
+    return t;
+  }
+  return t.toLowerCase();
 }
 
-function segmentTokens(segment) {
+function applyCd(cwd, ws) {
+  const dir = ws[1] ? cleanValue(ws[1].text, ws[1].quoted) : '';
+  if (!dir || dir === '-' || dir.startsWith('$') || dir.startsWith('/') || dir.startsWith('~')) return dir || cwd;
+  const joined = cwd ? `${cwd}/${dir}` : dir;
+  return joined.replace(/(^|\/)\.(?=\/|$)/g, '$1').replace(/\/+/g, '/').replace(/^\/|\/$/g, '') || '';
+}
+
+const requote = (list) => list.map((w) => (w.quoted ? `'${w.text}'` : w.text)).join(' ');
+
+function finish(tokens, env, state, joinedCwd, prog) {
+  const out = [...tokens, ...env];
+  if (state.cwd && !joinedCwd) out.push(`cwd:${state.cwd}`); // the directory picks the target (cd infra/prod && terraform apply)
+  return { prog, tokens: [...new Set(out.filter(Boolean))] };
+}
+
+/** One shell segment to { prog, tokens } or null. `state.cwd` follows `cd`. */
+function segmentTokens(segment, state) {
   let ws = words(segment);
-  // Unwrap `bash -c "<command>"` once.
-  if (ws.length >= 3 && SHELLS.has(ws[0].text) && /^-[a-z]*c$/.test(ws[1].text)) return segmentTokens(ws[2].text);
-  while (ws.length && (WRAPPERS.has(ws[0].text) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text))) ws = ws.slice(1);
-  if (!ws.length || ws[0].text === 'cd') return [];
+  const env = [];
+  while (ws.length && (WRAPPERS.has(ws[0].text) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text))) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text)) env.push(`env:${ws[0].text}`);
+    ws = ws.slice(1);
+  }
+  if (!ws.length) return null;
+  if (ws[0].text === 'cd') { state.cwd = applyCd(state.cwd, ws); return null; }
   let prog = ws[0].text.toLowerCase().split('/').pop();
   prog = PROGRAM_ALIASES[prog] || prog;
   let rest = ws.slice(1);
+  if (prog === 'npx' || prog === 'bunx') return segmentTokens(requote(rest), state);
+  if (RUNNERS.has(prog) && rest.length && EXEC_WORDS.has(rest[0].text)) return segmentTokens(requote(rest.slice(1)), state);
+  const cwdBefore = state.cwd;
+  let joinedCwd = false;
+  const value = (w) => {
+    const t = cleanValue(w.text, w.quoted, state.cwd);
+    if (cwdBefore && t === `${cwdBefore}/${String(w.text).replace(/^\.\//, '')}`) joinedCwd = true;
+    return t;
+  };
+  const tokens = [];
   if (RUNNERS.has(prog)) {
     // npm run x, npm run-script x, yarn x, pnpm x, pnpm run x, bun run x: one shape, `run x`.
     if (rest.length && RUN_WORDS.has(rest[0].text)) rest = rest.slice(1);
     const script = rest.shift();
-    if (!script) return [prog];
-    if (['install', 'i', 'add', 'ci', 'test', 'publish', 'init'].includes(script.text) && prog !== 'bun') {
-      return [prog, script.text, ...rest.map((w) => cleanValue(w.text, w.quoted))];
-    }
-    return ['run', cleanValue(script.text, script.quoted), ...rest.map((w) => cleanValue(w.text, w.quoted))
-      .filter((t) => !NOISE_FLAGS.has(t))];
+    if (!script) return null;
+    const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted)];
+    tokens.push(...lead, ...rest.map(value).filter((t) => !NOISE_FLAGS.has(t)));
+    return finish(tokens, env, state, joinedCwd, lead[0]);
   }
-  const tokens = [prog];
+  tokens.push(prog);
+  if (prog === 'git') { // git -C dir / -c k=v come before the subcommand and do not change which command it is
+    while (rest.length > 1 && (rest[0].text === '-C' || rest[0].text === '-c')) rest = rest.slice(2);
+  }
   const bundleKey = `${prog} ${rest[0] ? rest[0].text : ''}`;
   rest.forEach((w) => {
     const raw = w.text;
@@ -97,55 +139,80 @@ function segmentTokens(segment) {
       tokens.push(...BUNDLES[bundleKey][raw[1]]);
       return;
     }
-    let t = cleanValue(raw, w.quoted);
-    if (!t || NOISE_FLAGS.has(t)) return;
-    if (FLAG_ALIASES[t]) t = FLAG_ALIASES[t];
-    if (t.startsWith('--') && t.includes('=')) { // --app=x → --app x
-      const [flag, value] = [t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)];
-      tokens.push(FLAG_ALIASES[flag] || flag, value);
+    if (!w.quoted && BUNDLE_PROGRAMS.has(prog) && /^-[A-Za-z]{2,5}$/.test(raw)) { // rm -rf == rm -r -f
+      raw.slice(1).split('').forEach((ch) => tokens.push(FLAG_ALIASES[`-${ch}`] || `-${ch}`));
       return;
     }
+    let t = value(w);
+    if (!t || NOISE_FLAGS.has(t)) return;
+    if (t.startsWith('-') && t.includes('=')) { // --app=x and -var=a=b: flag, then value
+      const at = t.indexOf('=');
+      const flag = t.slice(0, at);
+      tokens.push(FLAG_ALIASES[flag] || flag, cleanValue(t.slice(at + 1), false));
+      return;
+    }
+    if (FLAG_ALIASES[t]) t = FLAG_ALIASES[t];
     tokens.push(VERB_ALIASES[t] || t);
   });
-  return tokens;
+  return finish(tokens, env, state, joinedCwd, prog);
 }
 
-// A few different spellings of one effect, rewritten to the spelling the lesson most likely used.
+// Another spelling of the same effect, as one more family.
 const EFFECT_RULES = [
   { // gh api -X DELETE repos/o/r/releases/<id>  ==  gh release delete
-    test: (t) => t[0] === 'gh' && t[1] === 'api' && t.includes('-x') && t.includes('delete') && t.some((x) => /\/releases\/\d+/.test(x) || x.endsWith('releases')),
-    tokens: ['gh', 'release', 'delete'],
+    test: (t) => t[0] === 'gh' && t[1] === 'api' && t.includes('-X') && t.some((x) => x.toLowerCase() === 'delete') && t.some((x) => /\/releases\/\d+/.test(x)),
+    make: () => ({ prog: 'gh', tokens: ['gh', 'release', 'delete'] }),
   },
-  { // git push <remote> :<ref>  ==  git branch --delete --force <ref>
-    test: (t) => t[0] === 'git' && t[1] === 'push' && t.some((x) => /^:[^:]+/.test(x)),
-    tokens: (t) => ['git', 'branch', '--delete', '--force', ...t.filter((x) => /^:[^:]+/.test(x)).map((x) => x.slice(1))],
+  { // git push <remote> :<ref> and git push <remote> --delete <ref>  ==  git branch --delete --force <ref>
+    test: (t) => t[0] === 'git' && t[1] === 'push' && (t.some((x) => /^:[^:]+/.test(x)) || t.includes('--delete')),
+    make: (t) => {
+      const refs = t.filter((x) => /^:[^:]+/.test(x)).map((x) => x.slice(1));
+      const i = t.indexOf('--delete');
+      if (i >= 0 && t[i + 1]) refs.push(t[i + 1]);
+      return { prog: 'git', tokens: ['git', 'branch', '--delete', '--force', ...refs] };
+    },
   },
 ];
 
-function familyOf(command) {
-  const segments = splitSegments(command).map(segmentTokens).filter((t) => t.length > 0);
-  const out = segments.map((tokens) => [...new Set(tokens)]);
-  for (const tokens of segments) {
-    for (const rule of EFFECT_RULES) {
-      if (rule.test(tokens)) out.push([...new Set(typeof rule.tokens === 'function' ? rule.tokens(tokens) : rule.tokens)]);
-    }
+function expandShell(segments) {
+  const out = [];
+  for (const seg of segments) {
+    const ws = words(seg);
+    if (ws.length >= 3 && SHELLS.has(ws[0].text) && /^-[a-z]*c$/.test(ws[1].text)) out.push(...expandShell(splitSegments(ws[2].text)));
+    else out.push(seg);
   }
   return out;
 }
 
-/** The tokens a gate stores for a learned command: its first meaningful segment, or null when too thin to generalise. */
-function learnedFamily(command) {
-  const segs = familyOf(command);
-  if (!segs.length) return null;
-  const tokens = segs.reduce((a, b) => (b.length > a.length ? b : a));
-  return tokens.length >= MIN_TOKENS ? tokens : null;
+/** Segment families of a command, in order: [{ prog, tokens }]. Another spelling of an effect adds a family. */
+function familyOf(command) {
+  const state = { cwd: '' };
+  const base = expandShell(splitSegments(command)).map((s) => segmentTokens(s, state)).filter((f) => f && f.tokens.length > 0);
+  const extra = [];
+  for (const f of base) {
+    for (const rule of EFFECT_RULES) if (rule.test(f.tokens)) extra.push(rule.make(f.tokens));
+  }
+  return [...base, ...extra];
 }
 
-/** True when some segment of `command` holds every token of `family`. */
+/**
+ * The tokens a gate stores for a learned command, or null. Only a command with exactly one real step is
+ * generalised: for `a && b` we cannot know which half was the mistake, so it stays exact-text only.
+ */
+function learnedFamily(command) {
+  const state = { cwd: '' };
+  const steps = expandShell(splitSegments(command)).map((s) => segmentTokens(s, state)).filter(Boolean);
+  if (steps.length !== 1 || steps[0].tokens.length < MIN_TOKENS) return null;
+  return steps[0].tokens;
+}
+
+/** True when some segment of `command` runs the same program, holds every learned token and has no dry-run flag. */
 function familyCovers(family, command) {
   if (!Array.isArray(family) || family.length < MIN_TOKENS) return false;
-  const want = family.map((t) => String(t).toLowerCase());
-  return familyOf(command).some((tokens) => want.every((t) => tokens.includes(t)));
+  const want = family.map(String);
+  return familyOf(command).some((f) => f.tokens[0] === want[0]
+    && want.every((t) => f.tokens.includes(t))
+    && !f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t)));
 }
 
-module.exports = { familyOf, learnedFamily, familyCovers };
+module.exports = { familyOf, learnedFamily, familyCovers, TOKENIZER_VERSION };

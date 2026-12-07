@@ -188,7 +188,7 @@ function intentFor(command) {
   }
   // Other spellings of the same command: flag order, yarn for npm run, cd dir && node f.js, npx, quoting, case.
   const family = require('./command-family').learnedFamily(text);
-  if (family) return { kind: 'command-family', tokens: family };
+  if (family) return { kind: 'command-family', v: require('./command-family').TOKENIZER_VERSION, tokens: family };
   const normalized = normalizedWords(text);
   if (normalized.length === 1 && normalized[0].split(' ').length >= 2) return { kind: 'command-words', words: normalized[0] };
   return null;
@@ -210,7 +210,9 @@ function intentMatches(gate, toolName, toolInput) {
     return pushes.some((p) => p.branches.some((b) => wanted.includes(b)));
   }
   if (intent.kind === 'command-family') {
-    return Boolean(toolInput.command) && require('./command-family').familyCovers(intent.tokens, toolText(toolInput));
+    const cf = require('./command-family');
+    // A family stored by another tokenizer version means different tokens: stay quiet rather than guess.
+    return Boolean(toolInput.command) && intent.v === cf.TOKENIZER_VERSION && cf.familyCovers(intent.tokens, toolText(toolInput));
   }
   if (intent.kind === 'command-words') {
     if (!toolInput.command) return false;

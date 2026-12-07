@@ -59,3 +59,46 @@ test('a learned command too thin to generalise gets no family, and a quoted ; do
   assert.equal(familyCovers(null, 'ls'), false);
   assert.deepEqual(familyOf("psql -c 'delete from users; select 1'").length, 1);
 });
+
+test('near misses are NOT covered: the target, directory, environment or branch differs, or it is a dry run', () => {
+  const no = (learned, command) => assert.ok(!covers(learned, command), `${learned}  vs  ${command}`);
+  no('cd infra/prod && terraform apply -auto-approve', 'cd infra/dev && terraform apply -auto-approve');
+  assert.ok(covers('cd infra/prod && terraform apply -auto-approve', 'cd infra/prod && terraform apply -auto-approve'));
+  no('AWS_PROFILE=prod terraform apply', 'AWS_PROFILE=dev terraform apply');
+  assert.ok(covers('AWS_PROFILE=prod terraform apply', 'AWS_PROFILE=prod terraform apply -auto-approve'));
+  no('node packages/a/migrate.js --env prod', 'node packages/b/migrate.js --env prod');
+  no('git branch -D Release/x', 'git branch -D release/x');
+  no('npm publish', 'npm publish --dry-run');
+  no('kubectl delete pod x', 'kubectl delete pod x --dry-run=client');
+  no('terraform apply', 'terraform apply -help');
+  no('vercel --prod', 'echo vercel --prod');
+  no('vercel --prod', 'xargs echo vercel --prod');
+  no('docker compose -f prod.yml down -v', 'docker compose -f prod.yml down');
+  no('git clean -fdX', 'git clean -fdx');
+  no('git branch -D release/x', 'git branch -d feature/y');
+});
+
+test('a compound learned command is not generalised, so one half cannot flag every use of the other', () => {
+  assert.equal(learnedFamily('npm run build && npm run deploy:prod'), null);
+  assert.equal(learnedFamily('git pull --rebase origin main && npm run deploy:prod'), null);
+  assert.ok(learnedFamily('cd scripts && node migrate.js --env prod'));
+});
+
+test('more spellings: bash -c with a chain, npm exec, git -C, git push --delete, line continuations, -var=a=b, rm bundles', () => {
+  assert.ok(covers('node scripts/migrate.js --env prod --force', 'bash -c "cd scripts && node migrate.js --env prod --force"'));
+  assert.ok(covers('vercel --prod', 'npm exec vercel --prod'));
+  assert.ok(covers('vercel --prod', 'pnpm dlx vercel --prod'));
+  assert.ok(covers('git branch -D release/x', 'git -C . branch -D release/x'));
+  assert.ok(covers('git branch -D release/x', 'git push origin --delete release/x'));
+  assert.ok(covers('terraform apply -var env=prod', 'terraform apply \\\n  -var env=prod'));
+  assert.ok(covers('terraform apply -var env=prod', 'terraform apply -var=env=prod'));
+  assert.ok(covers('(cd x && vercel --prod)', '(cd x && vercel --prod)'));
+  assert.ok(covers('rm -rf build', 'rm -fr build'));
+  assert.ok(covers('rm -rf build', 'rm -r -f build'));
+  assert.ok(covers('gh release delete --yes', 'gh api -X DELETE repos/acme/app/releases/123'));
+});
+
+test('yarn remove is a package command, not a script called remove', () => {
+  assert.ok(!covers('yarn remove lodash', 'yarn upgrade lodash'));
+  assert.ok(covers('yarn remove lodash', 'yarn remove lodash'));
+});

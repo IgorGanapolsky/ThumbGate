@@ -15,7 +15,9 @@ How it works: for each of 10 scenarios the harness replays a real session throug
 | With command families, default install | 10 / 10, 0 / 10 | 14 / 20, 0 / 20 | 0 |
 | With command families, `THUMBGATE_THUMBS_DOWN_BLOCKS=1` | 10 / 10, 10 / 10 | 14 / 20, 14 / 20 | 0 |
 
-Two more rewordings (`vercel deploy --prod`, `git push origin :branch`) are hit by a shipped check before the learned rule, so the harness lists them separately; 16 of 20 are flagged by something, 14 by the lesson itself.
+Two more rewordings (`vercel deploy --prod`, `git push origin :branch`) are hit by a shipped check before the learned rule, so the harness lists them separately; 16 of 20 are flagged by something, 14 by the lesson itself (the headline). The 20 rewordings were written by the people who wrote the alias table, so this is in-sample.
+
+Near misses (same program, different target: another environment, branch, app, `--dry-run`, `echo <command>`): 3 of 20 alarm, and the same 3 alarm with family matching switched off (`THUMBGATE_RULE_MUTATION=0`), because the learned text itself is matched as a substring (`redis-cli FLUSHALL --help`, `echo vercel --prod`, `npm run deploy:prod --dry-run`). Family matching adds no false alarm.
 
 Correction: the first version of this page said 0 / 20 for the default install. The harness reused one session id, and a warning shows once per gate per session, so the first repeat hid the rest. Each call now has its own session; the before rows above are re-measured on the old code.
 

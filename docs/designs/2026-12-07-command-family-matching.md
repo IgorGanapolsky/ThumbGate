@@ -2,62 +2,81 @@
 
 ## Problem
 
-A rule ThumbGate learns from a thumbs-down is the literal text of the command the person rejected. The same action written another way slips past it. On the repeat-mistake benchmark (`node scripts/repeat-mistake-benchmark.js`, 10 scenarios, 2 hand-written rewordings each) the learned rule notices the exact repeat 10 times out of 10 and the rewordings only 2 times out of 20, on both the default install and `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Typical misses: `--force --env prod` instead of `--env prod --force`, `yarn deploy:prod` for `npm run deploy:prod`, `cd scripts && node migrate.js ...` for `node scripts/migrate.js ...`, `-a` for `--app`, `pm2 del` for `pm2 delete`, `npx vercel --prod --yes` for `vercel --prod`.
+ThumbGate is a pre-action check for AI coding agents: before a tool call such as a shell command runs, a PreToolUse hook compares it with learned and built-in "gates". When a person types a thumbs-down on a command, ThumbGate learns a gate whose pattern is the literal text of that command. The same action written another way slips past it.
 
-This is the gap between "remembers your correction" and "enforces it". Outside reviews of thumbgate.ai (Dec 2026) named it as the proof the product lacks. Target: at least 16 of 20 rewordings flagged with 0 false alarms on the 3 control commands per scenario, with the before and after numbers published.
+Measured with the repeat-mistake benchmark (`node scripts/repeat-mistake-benchmark.js`: 10 scenarios, each learned from one thumbs-down, then the exact command, 2 hand-written rewordings and 2 near-miss commands are replayed through the real hooks): the learned rule noticed the exact repeat 10 of 10 times and the rewordings **2 of 20** times, on the default install and with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. (An earlier published figure of 0 of 20 was wrong: a warning shows once per gate per session and the harness reused one session, so the first repeat hid the rest. The 2 of 20 is the old code re-measured with one session per call.) Typical misses: `--force --env prod` for `--env prod --force`, `yarn deploy:prod` for `npm run deploy:prod`, `cd scripts && node migrate.js` for `node scripts/migrate.js`, `-a` for `--app`, `pm2 del` for `pm2 delete`.
 
-Out of scope: rewordings where the effect moves out of the command text (`psql -f wipe.sql`), and any change to which gates block by default.
+This is the gap between "remembers your correction" and "enforces it", and outside reviews of thumbgate.ai in Dec 2026 named it as the missing proof.
+
+Goals: at least 16 of the 20 rewordings flagged, where the headline number counts only the learned rule noticing (see Measurement), with no new false alarms on 3 control commands and 2 near-miss commands per scenario. Publish before and after.
+
+Non-goals: effects that leave the command text (`psql -f wipe.sql`); changing which gates block by default; anchoring the existing literal-text pattern.
+
+Terms: a *gate* is a rule with a pattern and an action (warn or block). An *intent* is an extra description stored on a learned gate of what its command does, so other spellings can match (`scripts/rule-mutation.js`). *Law 12* is the project rule "new gates ship warn-only": a match that comes only through the intent warns unless `THUMBGATE_INTENT_GATES=enforce`. `hardDeny` is set on a gate learned from a person's own typed thumbs-down (not from an agent's feedback); with `THUMBGATE_THUMBS_DOWN_BLOCKS=1` such a gate refuses the exact command.
 
 ## Technical Plan
 
 ### What a family is
 
-New module `scripts/command-family.js`. `familyOf(command)` splits a command into shell segments (on `&&`, `||`, `;`, `|`, newline, never inside quotes) and reduces each to a set of tokens:
+New module `scripts/command-family.js`. A command is split into shell segments (on `&&`, `||`, `;`, `|`, newline, never inside quotes; backslash-newline joins lines; `bash -c "..."` is expanded into its own segments; surrounding `( )` removed). Each segment becomes `{ prog, tokens }`:
 
-- Look through wrappers: leading `VAR=value`, `sudo`, `npx`, `bunx`, `env`, `time`, `nohup`, `command`, `exec`, `bash|sh|zsh -c "<command>"`. A segment that is only `cd <dir>` is dropped.
-- Package runners: `npm run x`, `npm run-script x`, `yarn x`, `pnpm x`, `pnpm run x`, `bun run x` all become `run x`. `install`, `add`, `ci`, `test`, `publish`, `init` keep their runner name.
-- Lowercase everything; strip quotes; a quoted value with spaces keeps its words (lowercased, trailing `;` removed); `$VAR`, `"$VAR"`, `${VAR}` all become `$var`; a token that is a file path keeps its last part (`./scripts/x.js` is `x.js`); branch names and URLs stay whole.
-- Aliases: `-a`/`--app`, `-e`/`--environment`/`--env`, `-f`/`--force`, `-r`/`--recursive`; `del`, `remove`, `rm`, `destroy`, `run:detached` fold into `delete` or `run`; `terragrunt`, `tofu` fold into `terraform`; `--flag=value` becomes `--flag value`; `git branch -D` is `--delete --force`.
-- Noise flags that change printing or confirmation but not the action are dropped: `--yes`, `-y`, `--quiet`, `-q`, `--silent`, `--verbose`, `--no-input`, `--async`, `--no-color`, `--`, `--non-interactive`, `--terragrunt-non-interactive`.
-- Two effect rules add a second family for a segment that spells the same effect another way: `gh api -X DELETE .../releases/<id>` adds `gh release delete`; `git push <remote> :<branch>` adds `git branch --delete --force <branch>`.
+- Wrappers dropped: `sudo`, `nohup`, `time`, `command`, `exec`, `env`; `npx`/`bunx` and `npm exec`/`pnpm dlx`/`yarn dlx` run the command that follows. `git -C dir` and `git -c k=v` are skipped.
+- Things that pick the target are kept as tokens, never dropped: `VAR=value` prefixes (`env:AWS_PROFILE=prod`); the working directory from `cd` (a relative file argument absorbs it, so `cd scripts && node migrate.js` and `node scripts/migrate.js` are both `scripts/migrate.js`; for a command with no file argument it becomes a `cwd:infra/prod` token); full paths and branch names with their case (`Release/x` is not `release/x`).
+- Plain words are lowercased (`FLUSHALL` is `flushall`); long flags are lowercased; short flags keep their case (`-D` is not `-d`, `-X` is not `-x`).
+- Package runners: `npm run x`, `npm run-script x`, `yarn x`, `pnpm x`, `pnpm run x`, `bun run x` become `run x`; install, add, remove, upgrade, publish and the other package verbs keep their runner name.
+- Aliases per exact spelling: `-a`/`--app`, `-e`/`--environment`/`--env`, `-f`/`--force`, `-r`/`--recursive`; `del`, `remove`, `destroy`, `run:detached` map to `delete` or `run`; `terragrunt`, `tofu` map to `terraform`; `--flag=value` and `-var=a=b` split into flag and value; `git branch -D` is `--delete --force`; `rm -rf`, `-fr` and `-r -f` give the same tokens (bundle expansion only for `rm`, `git`, `cp`, `mv`).
+- Noise flags that change printing or confirmation only are dropped: `--yes`, `--quiet`, `--silent`, `--verbose`, `--no-input`, `--async`, `--no-color`, `--`, `--non-interactive`, `--terragrunt-non-interactive`. `-v`, `-q`, `-y` are kept (`docker compose down -v` deletes volumes).
+- Two effect rules add one more family for a segment that spells the same effect another way: `gh api -X DELETE .../releases/<id>` adds `gh release delete`; `git push <remote> :<ref>` and `git push <remote> --delete <ref>` add `git branch --delete --force <ref>`.
 
-`learnedFamily(command)` is the largest family of the command's segments; it is `null` when it has fewer than 2 tokens. `familyCovers(tokens, command)` is true when at least one segment family of `command` contains every learned token. Extra flags on the candidate never stop a match; any missing token (another branch, environment, app, script) always does. That one rule is what keeps false alarms at zero.
+`learnedFamily(command)` returns the tokens of a learned command only when it has exactly one real step (not counting `cd`) and at least 2 tokens. For `a && b` it returns nothing: we cannot know which half was the mistake, and guessing would flag every use of the other half. Such a gate keeps its exact-text behaviour.
+
+`familyCovers(tokens, command)` is true when at least one segment family of `command` (1) has the same program as the learned command (`echo vercel --prod` and `xargs echo ...` do not match `vercel --prod`), (2) holds every learned token, in any order, and (3) carries none of `--dry-run`, `--dryrun`, `--noop`, `--help`, `-help`, `-h`, `--version`, `--check`, `--plan` unless the learned command had it. Extra flags on the candidate otherwise never stop a match; any missing or different token (another environment, directory, branch, app, script) always does.
 
 ### Where it plugs in
 
-`scripts/rule-mutation.js` already records an `intent` on a learned gate when reworded variants get past the literal pattern, and `matchGate` already consults `intentMatches` when the pattern fails (`scripts/gates-engine.js`, intentOnly path). Add a third kind, `{ kind: 'command-family', tokens }`, returned by `intentFor` before the old `command-words` fallback, and handled in `intentMatches`. No new field on the gate and no new matching path. Existing delete-path and force-push intents are untouched. The existing `command-words` test expectation moves to `command-family`.
+`rule-mutation.js` already records an `intent` when reworded variants get past the literal pattern, and `matchGate` in `scripts/gates-engine.js` already consults `intentMatches` when the pattern fails. Add one intent kind, `{ kind: 'command-family', v, tokens }`, returned by `intentFor` after the delete-path and force-push kinds and before the old `command-words` fallback, and handled in `intentMatches`. `v` is the tokenizer version: a stored family from another version never matches, so changing aliases later cannot make old gates misfire; they keep their exact-text behaviour until re-learned. Gates stored without an intent are not back-filled.
 
 ### What a family match does
 
-Law 12 stays: a match that comes only through the intent warns (`gateForIntentMatch`), unless `THUMBGATE_INTENT_GATES=enforce`. One change in `scripts/gates-engine.js`: when the person has set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` and the gate is one of their own thumbs-down blocks (`hardDeny === true`) with a `command-family` intent, the family match refuses like the exact one. Everything else about default enforcement is unchanged, so the default install still only warns.
+Law 12 stays: an intent-only match warns (`gateForIntentMatch`). One change in `scripts/gates-engine.js`: when the person has set `THUMBGATE_THUMBS_DOWN_BLOCKS=1`, the gate is `hardDeny` and its intent is `command-family`, `gateForIntentMatch` returns the gate unchanged, so the family match refuses like the exact one. It is the same code path that already returns the gate when `THUMBGATE_INTENT_GATES=enforce`; nothing else about default enforcement changes, and the default install still only warns. A refusal can be released the usual way (`thumbgate unblock <gate id>`).
 
 ### Measurement
 
-The benchmark gets a fix found while building this: a warning shows once per gate per session, so reusing one session id let the first repeat hide the rest and under-counted rewordings. Each call now has its own session id (the baseline call keeps `bench`). The old code is re-measured with that fix: 2 of 20 noticed on the default install. `docs/benchmarks/repeat-mistake.md` carries before and after rows and a note on the earlier 0 of 20.
+Each benchmark call has its own session id (baseline keeps `bench`, which the capture needs). The headline number is rewordings **noticed by the learned rule** (a gate id starting `auto-` in the hook output). Rewordings where a shipped check answers first are reported separately and are not added to the headline. Near-miss commands (same program, different target: another environment, branch, app, `--dry-run`, `echo <command>`, a sibling script) are replayed per scenario and counted as false alarms if a learned rule warns or refuses. The rewordings were written by the maintainers who wrote the alias table, so the result is in-sample.
 
-Expected after: 14 of 20 noticed by the lesson, 14 of 20 refused with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`, 2 more already flagged by a shipped check, 0 false alarms. The 4 remaining misses are listed in the page with the reason; none is a bug in matching.
+Expected after, from a run on this branch: 14 of 20 noticed (14 of 20 refused with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`), 2 more answered by a shipped check, 0 false alarms on controls. Near misses: 3 of 20 alarm, all three also alarm with family matching off (`THUMBGATE_RULE_MUTATION=0`) because the existing literal pattern is an unanchored substring (`redis-cli FLUSHALL --help`, `echo vercel --prod`, `npm run deploy:prod --dry-run` contain the learned text); family matching adds none. So 14 of 20 is the learned-only headline and falls short of the 16 goal by the 2 that a shipped check pre-empts; 16 of 20 are flagged by something. The 4 true misses: `psql -f file.sql` (SQL in a file), `gh api -X DELETE .../releases/123` after learning `gh release delete v1.2.0` (a different release id: the effect rule only covers a learned command without a tag), `pm2 kill` (bigger effect), `terragrunt apply` without the learned `-var env=prod`.
+
+### Risks and mitigations
+
+- False refusal under `THUMBGATE_THUMBS_DOWN_BLOCKS=1`: mitigated by the same-program and all-tokens rule, target-bearing tokens kept, dry-run disqualifier, compound commands excluded, near-miss negatives in tests and benchmark; a person can run `thumbgate unblock <id>`.
+- Latency: `familyOf` runs a few string passes per gate per PreToolUse call, only for gates that carry a family intent and only after the literal pattern already failed.
+- Stale data: `v` guards tokenizer changes. No back-fill, so existing gates gain nothing until re-learned.
+- Over-trust: the benchmark says 14 of 20 on maintainer-written rewordings; no claim about held-out rewordings is made.
 
 ### Tests
 
-`tests/command-family.test.js`: positive pairs per rule above; negative pairs (different branch, environment, app, script, `--prebuilt`, `staging` for `prod`); the control commands; thin commands get no family; a quoted `;` does not split. `tests/rule-mutation.test.js` expectation updated. The benchmark test keeps passing.
+`tests/command-family.test.js`: positive pairs per rule; near-miss negatives (different directory, `AWS_PROFILE`, monorepo sibling, branch case, `--dry-run`, `-help`, `echo`/`xargs` prefix, `docker down -v`, `git clean -X`); compound learned commands get no family; bash -c chains, `npm exec`, `git -C`, `git push --delete`, line continuations, `-var=a=b`, rm bundles; gh api effect rule with a tag-less learned command; `yarn remove` is not a script. `tests/rule-mutation.test.js` (the `intentFor and variantsFor` test) now expects `command-family` for `npm publish --tag latest`. The benchmark test keeps passing.
 
 ## Alternatives
 
-1. Match on an embedding of the command. Rejected: not deterministic, a hot path cost in a PreToolUse hook, and false alarms cannot be bounded.
-2. Loosen the regex built from the learned text (case-insensitive, any flag order). Rejected: it cannot see `yarn` for `npm run`, wrappers, or aliases, and it matches on prefixes, which raises false alarms.
-3. Ask a model to judge each command against each rule. Rejected: latency and cost per tool call, and the person could not predict what is blocked.
-4. Block family matches by default. Rejected: Law 12. New matching ships as a warning first; the person who set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` has already asked for refusals.
+1. Embedding or model judge per command. Rejected: not deterministic, hot-path cost, unbounded false alarms.
+2. Loosen the regex built from learned text. Rejected: cannot see `yarn` for `npm run`, wrappers or aliases; prefix matching raises false alarms.
+3. Per-program parsers (one for git, one for terraform). Better precision, much more code; the head-anchored token rule plus per-spelling aliases is the cheap middle, and per-program parsers can replace it later behind the same `command-family` kind.
+4. An ordered match of the learned tokens. Rejected: flag order is the rewording we want to catch.
+5. Refuse family matches by default. Rejected: Law 12; only the person who set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` has asked for refusals.
 
 ## Accepted trade-offs
 
-- A learned command with a very specific argument (`gh release delete v1.2.0`) does not cover the same delete through the API with another id. A different id is a different target.
-- A learned `terraform apply -var env=prod` does not cover `terragrunt apply` that omits `-var env=prod`; it may point elsewhere.
-- Hand-written rewordings in the benchmark were picked by the maintainers; held-out families are not measured.
+- A learned command with a specific target (`gh release delete v1.2.0`) does not cover the same delete through the API with a different id.
+- `terragrunt apply` without the learned `-var env=prod` is not covered; it may point elsewhere.
+- Rewordings are hand-picked and in-sample; held-out families are not measured.
+- Three near-miss alarms come from the existing substring pattern, not from this change; anchoring it is a separate gate-logic change.
+- `-n` is not treated as a dry-run flag (`redis-cli -n 0` is a database number).
 
 ## Files
 
-- `scripts/command-family.js` (new): tokenizer, aliases, effect rules, `familyOf`, `learnedFamily`, `familyCovers`.
-- `scripts/rule-mutation.js`: new `command-family` intent in `intentFor` and `intentMatches`.
+- `scripts/command-family.js` (new): tokenizer, aliases, effect rules, `familyOf`, `learnedFamily`, `familyCovers`, `TOKENIZER_VERSION`.
+- `scripts/rule-mutation.js`: `command-family` intent in `intentFor` and `intentMatches`.
 - `scripts/gates-engine.js`: `gateForIntentMatch` keeps a `command-family` match as a refusal for a `hardDeny` gate when `THUMBGATE_THUMBS_DOWN_BLOCKS=1`.
-- `scripts/repeat-mistake-benchmark.js`: one session per call, counts shipped-check hits separately, exports `world` and `hook`.
+- `scripts/repeat-mistake-benchmark.js`: one session per call, near-miss commands, shipped-check count, exports `world` and `hook`.
 - `tests/command-family.test.js` (new), `tests/rule-mutation.test.js`, `package.json` (file list and test list), `docs/benchmarks/repeat-mistake.md`, `.changeset/command-family-matching.md`.
