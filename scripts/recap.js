@@ -126,6 +126,7 @@ function formatRecapMarkdown(r) {
   const lines = [`# ThumbGate recap, last ${days} day${days === 1 ? '' : 's'}`, ''];
   lines.push(`- Blocks: **${t.blocks}** (held ${t.held}, overridden ${t.overridden}, re-run and allowed ${t.rerunAllowed})`);
   lines.push(`- False blocks: ${t.falseBlocks} of ${t.blocks}${t.falseBlockPct == null ? '' : ` (${t.falseBlockPct}%)`}`);
+  if (t.overridden > 0 && t.quickOverrides != null) lines.push(`- Quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${blockReport.QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s); likely not read first, but the log does not say who overrode`);
   lines.push(`- Warnings (not blocked): ${r.warnings}`);
   lines.push(`- Thumbs captured: ${r.lessons.down} down, ${r.lessons.up} up`);
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
