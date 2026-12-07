@@ -102,3 +102,16 @@ test('yarn remove is a package command, not a script called remove', () => {
   assert.ok(!covers('yarn remove lodash', 'yarn upgrade lodash'));
   assert.ok(covers('yarn remove lodash', 'yarn remove lodash'));
 });
+
+test('review round 2: -h is a host, --dry-run=false runs, git -C picks the repo, order matters, redirections ignored', () => {
+  assert.ok(covers('redis-cli FLUSHALL', 'redis-cli -h prod.redis.internal FLUSHALL'));
+  assert.ok(covers('vercel --prod', 'vercel --prod --dry-run=false'));
+  assert.ok(!covers('vercel --prod', 'vercel --prod --dry-run=true'));
+  assert.ok(!covers('git -C repo1 reset --hard', 'git -C repo2 reset --hard'));
+  assert.ok(covers('git -C repo1 reset --hard', 'git -C repo1 reset --hard'));
+  assert.equal(learnedFamily('cp prod.env .env'), null);
+  assert.ok(!covers('./scripts/deploy.sh prod', './other/deploy.sh prod'));
+  assert.ok(covers('./scripts/deploy.sh prod', 'scripts/deploy.sh prod'));
+  assert.ok(covers('npm run deploy:prod 2>&1', 'npm run deploy:prod'));
+  assert.ok(!covers('docker logs -f web', 'docker logs --force web'));
+});

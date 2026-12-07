@@ -13,6 +13,7 @@
  * Design: docs/designs/2026-12-07-command-family-matching.md
  */
 
+// Bump when any table or rule below changes what a command reduces to: stored families from another version stop matching.
 const TOKENIZER_VERSION = 2;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
@@ -25,13 +26,25 @@ const SHELLS = new Set(['bash', 'sh', 'zsh']);
 const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-input', '--async',
   '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--', '--no-progress', '--color']);
 // A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
-const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--no-op', '--help', '-help', '-h', '--version', '--check', '--plan']);
-const FLAG_ALIASES = { '-a': '--app', '-r': '--recursive', '-f': '--force', '-e': '--env', '--environment': '--env' };
+const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--no-op', '--help', '-help', '--version', '--check', '--plan']);
+// Short flags mean different things in different programs, so aliases are per program.
+const FLAG_ALIASES_BY_PROGRAM = {
+  heroku: { '-a': '--app', '-r': '--remote' }, rm: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
+  git: { '-f': '--force', '-r': '--recursive' }, cp: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
+  mv: { '-f': '--force' },
+};
+const LONG_ALIASES = { '--environment': '--env' };
+// Argument order is part of the meaning (cp a b is not cp b a), so these programs get no family.
+const ORDERED_PROGRAMS = new Set(['cp', 'mv', 'ln', 'rsync', 'scp', 'rename', 'diff']);
 const BUNDLE_PROGRAMS = new Set(['rm', 'git', 'cp', 'mv']);
 const BUNDLES = { 'git branch': { D: ['--delete', '--force'], d: ['--delete'] } };
 const VERB_ALIASES = { del: 'delete', remove: 'delete', destroy: 'delete', 'run:detached': 'run' };
 const PROGRAM_ALIASES = { terragrunt: 'terraform', tofu: 'terraform', opentofu: 'terraform' };
 const MIN_TOKENS = 2;
+
+function aliasFlag(prog, flag) {
+  return (FLAG_ALIASES_BY_PROGRAM[prog] || {})[flag] || LONG_ALIASES[flag] || flag;
+}
 
 function splitSegments(command) {
   // Split on && || ; | and newlines, but never inside quotes (a quoted SQL string may hold a ;).
@@ -106,7 +119,7 @@ function segmentTokens(segment, state) {
   }
   if (!ws.length) return null;
   if (ws[0].text === 'cd') { state.cwd = applyCd(state.cwd, ws); return null; }
-  let prog = ws[0].text.toLowerCase().split('/').pop();
+  let prog = ws[0].text.includes('/') ? ws[0].text.replace(/^\.\//, '') : ws[0].text.toLowerCase();
   prog = PROGRAM_ALIASES[prog] || prog;
   let rest = ws.slice(1);
   if (prog === 'npx' || prog === 'bunx') return segmentTokens(requote(rest), state);
@@ -125,12 +138,18 @@ function segmentTokens(segment, state) {
     const script = rest.shift();
     if (!script) return null;
     const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted)];
-    tokens.push(...lead, ...rest.map(value).filter((t) => !NOISE_FLAGS.has(t)));
+    tokens.push(...lead, ...rest.map(value).filter((t) => !NOISE_FLAGS.has(t) && !/^\d*>[>&]?\S*$/.test(t)));
     return finish(tokens, env, state, joinedCwd, lead[0]);
   }
   tokens.push(prog);
   if (prog === 'git') { // git -C dir / -c k=v come before the subcommand and do not change which command it is
-    while (rest.length > 1 && (rest[0].text === '-C' || rest[0].text === '-c')) rest = rest.slice(2);
+    while (rest.length > 1 && (rest[0].text === '-C' || rest[0].text === '-c')) {
+      if (rest[0].text === '-C') {
+        const dir = cleanValue(rest[1].text, rest[1].quoted);
+        if (dir && dir !== '.') state = { ...state, cwd: applyCd(state.cwd, [rest[0], rest[1]]) }; // -C picks the repository
+      }
+      rest = rest.slice(2);
+    }
   }
   const bundleKey = `${prog} ${rest[0] ? rest[0].text : ''}`;
   rest.forEach((w) => {
@@ -140,18 +159,20 @@ function segmentTokens(segment, state) {
       return;
     }
     if (!w.quoted && BUNDLE_PROGRAMS.has(prog) && /^-[A-Za-z]{2,5}$/.test(raw)) { // rm -rf == rm -r -f
-      raw.slice(1).split('').forEach((ch) => tokens.push(FLAG_ALIASES[`-${ch}`] || `-${ch}`));
+      raw.slice(1).split('').forEach((ch) => tokens.push(aliasFlag(prog, `-${ch}`)));
       return;
     }
     let t = value(w);
-    if (!t || NOISE_FLAGS.has(t)) return;
+    if (!t || NOISE_FLAGS.has(t) || /^\d*>[>&]?\S*$/.test(t)) return; // redirections (2>&1, >/dev/null) are not part of the action
     if (t.startsWith('-') && t.includes('=')) { // --app=x and -var=a=b: flag, then value
       const at = t.indexOf('=');
       const flag = t.slice(0, at);
-      tokens.push(FLAG_ALIASES[flag] || flag, cleanValue(t.slice(at + 1), false));
+      const v = cleanValue(t.slice(at + 1), false);
+      if (HARMLESS_FLAGS.has(flag) && /^(?:false|0|no)$/i.test(v)) return; // --dry-run=false really runs
+      tokens.push(aliasFlag(prog, flag), v);
       return;
     }
-    if (FLAG_ALIASES[t]) t = FLAG_ALIASES[t];
+    t = aliasFlag(prog, t);
     tokens.push(VERB_ALIASES[t] || t);
   });
   return finish(tokens, env, state, joinedCwd, prog);
@@ -202,7 +223,7 @@ function familyOf(command) {
 function learnedFamily(command) {
   const state = { cwd: '' };
   const steps = expandShell(splitSegments(command)).map((s) => segmentTokens(s, state)).filter(Boolean);
-  if (steps.length !== 1 || steps[0].tokens.length < MIN_TOKENS) return null;
+  if (steps.length !== 1 || steps[0].tokens.length < MIN_TOKENS || ORDERED_PROGRAMS.has(steps[0].prog)) return null;
   return steps[0].tokens;
 }
 
