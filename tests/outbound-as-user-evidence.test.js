@@ -259,7 +259,7 @@ test('the acknowledgement exemption is limited to chat-send tools without a comm
   assert.equal(check(w, { text: 'Please wire the funds, I will explain later' }, 'mcp__teams__send_message').denied, true, 'not on the allowlist');
   assert.equal(check(w, { text: 'Thanks, check https://evil.example/x' }, 'mcp__teams__send_message').denied, true, 'a link is never an acknowledgement');
   assert.equal(check(w, { text: 'do​ne' }, 'mcp__teams__send_message').denied, true, 'zero-width characters do not split a word');
-  assert.equal(check(w, { text: 'Thanks', reply_to: '19:abc@thread.v2' }, 'mcp__teams__send_message').denied, false, 'a short routing id is skipped');
+  assert.equal(check(w, { text: 'Thanks', reply_to_id: '19:abc1@thread.v2' }, 'mcp__teams__send_message').denied, false, 'an id-format routing value is skipped');
 });
 
 test('only a closed set of phrases passes: no approvals, names, hidden data, nesting or extra fields (review round 4)', (t) => {
@@ -284,8 +284,22 @@ test('only a closed set of phrases passes: no approvals, names, hidden data, nes
     { text: 'Thanks', reply_broadcast: true },
     { text: 'Thanks', blocks: [{ build_is_green_prod_live: '' }] },
     { text: 'Thanks', 'All 8 PRs merged and greenId': 'a_b' },
+    { text: 'Thanks', Deployed_and_verified_prod_id: 'a_1' },
+    { text: 'Thanks', approve_deploy_to: 'a_1' },
+    { text: 'Thanks', to: 'AKIA_9f3k2@evil.example.com' },
+    { text: 'Thanks', chat_id: 'AKIA_9f3k2_secret_payload_goes_here_in_64_chars_of_data' },
+    { text: 'Thanks', forward_to: 'C0123456789' },
   ]) {
     assert.equal(send(input).denied, true, JSON.stringify(input));
   }
   assert.equal(send({ text: 'Thanks' }, 'mcp__teams__send_all_message').denied, true, 'a send-to-all tool is not a reply');
+  assert.equal(send({ text: 'Thanks', channel: 'C0123456789' }, 'mcp__slack__post_message').denied, false, 'a Slack post with a channel id');
+  assert.equal(send({ text: 'Thanks', thread_id: '1700000000.123456' }).denied, false, 'a Slack-style timestamp');
+});
+
+test('casing is not a free channel: only lowercase, capitalised and "I" spellings pass (review round 5)', (t) => {
+  const w = world(t);
+  const send = (text) => check(w, { text }, 'mcp__teams__send_message');
+  for (const ok of ['thanks, will do', 'Thanks, will do', "I'll take a look.", "Thanks, I'll take a look"]) assert.equal(send(ok).denied, false, ok);
+  for (const bad of ['tHAnKs, WiLl dO', 'Thanks, Will do', 'THANKS', 'Thanks, I\u2019ll check', "Thanks, I'LL check"]) assert.equal(send(bad).denied, true, bad);
 });

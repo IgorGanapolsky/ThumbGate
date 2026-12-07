@@ -3604,41 +3604,53 @@ const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'h
 // letter, a hidden character or any other lookalike simply fails to match). No free words, no names, no digits: a short
 // closed set cannot carry a claim, an approval ("yes", "sounds good") or hidden data. "will do" is the one commitment kept.
 const ACK_LEAD = '(?:thanks|thank you)(?: so much)?';
-const ACK_CORE = "(?:will do|on it|noted|got it|i(?:'ll| will) (?:take a look|check|follow up|get back to you))";
-const ACK_PHRASE_RE = new RegExp(`^(?:${ACK_LEAD}(?:, ${ACK_CORE})?|${ACK_CORE})[.!]?$`, 'i');
+const ACK_CORE = "(?:will do|on it|noted|got it|i(?:'ll| will) take a look)";
+const ACK_PHRASE_RE = new RegExp(`^(?:${ACK_LEAD}(?:, ${ACK_CORE})?|${ACK_CORE})[.!]?$`);
 const MAX_ACK_CHARS = 60;
 
+// Exactly three spellings of a phrase pass: all lowercase, first letter capitalised, and either of those with the
+// pronoun written "I". Any other casing would be a free bit per letter, so it fails.
 function isAcknowledgementText(text) {
   const raw = String(text || '');
-  return raw.length > 0 && raw.length <= MAX_ACK_CHARS && ACK_PHRASE_RE.test(raw);
+  if (!raw || raw.length > MAX_ACK_CHARS) return false;
+  const lower = raw.toLowerCase();
+  const capitalised = lower[0].toUpperCase() + lower.slice(1);
+  const withI = (value) => value.replace(/(^|\s)i(?=['\s])/g, '$1I');
+  const spellings = new Set([lower, capitalised, withI(lower), withI(capitalised)]);
+  return spellings.has(raw) && ACK_PHRASE_RE.test(lower);
 }
 
-// Routing fields (chat, channel and message ids, recipients) are not message text and carry digits legitimately. A
-// routing value is skipped only when it is shaped like an id: one token of at most 64 id characters with a digit,
-// colon, @ or underscore.
-const ROUTING_KEY_RE = /(?:^|[_-])(?:id|ids|uuid|chat|channel|thread|recipient|recipients|to|user|users|team|workspace)$|[a-z]Id$/;
-const ROUTING_ID_RE = /^[A-Za-z0-9_:.@=-]{1,64}$/;
-const KEY_SHAPE_RE = /^[A-Za-z][A-Za-z0-9_]{0,30}$/;
+// Routing fields are not message text. Only these exact key names are accepted, each with a value in a known id format
+// (a Teams chat or thread id, a Slack channel or message timestamp, a Graph message id, a UUID). No `to`, `user`, `team`
+// or suffix patterns: those can address an email recipient or smuggle a label. The values are still caller-chosen ids,
+// so an id field can carry a few dozen characters; that is accepted below.
+const ROUTING_KEYS = new Set(['chat_id', 'chatId', 'channel', 'channel_id', 'channelId', 'thread_id', 'threadId',
+  'message_id', 'messageId', 'reply_to_id', 'replyToId', 'conversation_id', 'conversationId']);
+const ROUTING_ID_RES = [
+  /^19:[A-Za-z0-9_-]{4,60}@thread\.[A-Za-z0-9]{2,12}$/, // Teams chat or channel thread id
+  /^[CDGUW][A-Z0-9]{8,12}$/, // Slack channel, DM, group or user id
+  /^\d{10}\.\d{6}$/, // Slack message timestamp
+  /^\d{10,19}$/, // Graph / Teams numeric message id
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, // UUID
+];
 
-// Only a chat-send tool is exempt, and never a call that also carries a command, URL, method, headers or a file.
-const CHAT_SEND_TOOL_RE = /^mcp__[^\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\s]*?__[\w-]*?(?:send|post|reply)[\w-]*$/i;
-const SHELL_OR_HTTP_KEY_RE = /^(?:command|cmd|script|code|args|argv|url|uri|endpoint|method|headers|header|path)$|file|attach|upload|image|media|document/i;
-// Mail, file and forward tools are not chat replies even on a chat server.
-const NOT_CHAT_REPLY_TOOL_RE = /mail|file|upload|attach|document|image|forward|all(?:$|[_A-Z-])/i;
+// Only a chat-send tool is exempt: a Slack or Teams MCP server with a plain "send/post/reply ... message" tool (or a
+// Microsoft 365 / Graph server's "send_chat_message"). Mail, file, upload, broadcast and any other tool name is not.
+const CHAT_TOOL_TAIL = '(?:send|post|reply)(?:_to)?_(?:(?:chat|channel|thread)_)?(?:message|reply)';
+const CHAT_SEND_TOOL_RE = new RegExp(`^mcp__[a-z0-9_-]*?(?:slack|teams)[a-z0-9_-]*?__${CHAT_TOOL_TAIL}$|^mcp__[a-z0-9_-]*?(?:ms365|msgraph|microsoft[-_]?365)[a-z0-9_-]*?__(?:send|post)_chat_message$`, 'i');
 
-// The call must be flat: top-level keys only, each either an id-shaped routing value or the one message body (a string,
-// or an object holding just one body string, as Graph does with body.content). Any other key, string, number, boolean,
-// array or deeper object means the shape is unknown and the gate applies. Exactly one body string may exist.
+// The call must be flat: top-level keys only, each either an allowlisted routing key with an id-format value or the one
+// message body (a string, or an object holding just one body string, as Graph does with body.content). Any other key,
+// string, number, boolean, array or deeper object means the shape is unknown and the gate applies. Exactly one body
+// string may exist.
 function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
-  const name = String(toolName || '');
-  if (!CHAT_SEND_TOOL_RE.test(name) || NOT_CHAT_REPLY_TOOL_RE.test(name)) return false;
+  if (!CHAT_SEND_TOOL_RE.test(String(toolName || ''))) return false;
   if (!toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) return false;
   const bodies = [];
   for (const [key, value] of Object.entries(toolInput)) {
-    if (!KEY_SHAPE_RE.test(key) || SHELL_OR_HTTP_KEY_RE.test(key)) return false;
-    if (typeof value === 'string') {
-      if (ROUTING_KEY_RE.test(key) && ROUTING_ID_RE.test(value) && /[\d:@_]/.test(value)) continue;
-      if (!OUTBOUND_BODY_KEYS.includes(key)) return false;
+    if (typeof value === 'string' && ROUTING_KEYS.has(key)) {
+      if (!ROUTING_ID_RES.some((re) => re.test(value))) return false;
+    } else if (typeof value === 'string' && OUTBOUND_BODY_KEYS.includes(key)) {
       bodies.push(value);
     } else if (value && typeof value === 'object' && !Array.isArray(value) && OUTBOUND_BODY_KEYS.includes(key)) {
       const inner = Object.entries(value);
