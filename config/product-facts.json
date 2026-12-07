@@ -8,7 +8,7 @@
   "positioning": {
     "headline": "Your agent shouldn't need the same correction twice.",
     "title": "ThumbGate — Corrections become checks before the next command",
-    "lede": "Claude's memory remembers your corrections. ThumbGate enforces them: thumbs-down a command and the next match, even reworded, is checked before it runs. Force-push, rm -rf ~ and DROP TABLE are denied. Other built-in checks warn by default and deny in strict mode.",
+    "lede": "Claude's memory remembers your corrections. ThumbGate checks them: thumbs-down a command and the next match, and most rewordings, get flagged before it runs. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode.",
     "description": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
   },
