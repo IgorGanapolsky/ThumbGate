@@ -46,7 +46,7 @@ function commitAfter(commits, atMs) {
 }
 
 /**
- * Oversight view of the same blocks: how many calls stayed stopped before they ran, how many a person let through,
+ * Oversight view of the same blocks: how many blocked calls were not retried and allowed within the one-hour outcome window, how many were allowed after a block,
  * and a SHA-256 over the (time, gate, outcome) rows so a reviewer can recompute it from the same audit log.
  * A digest is not a signature: it shows the summary matches those rows, not that the log itself is untampered.
  */
@@ -98,7 +98,7 @@ function formatRecapMarkdown(r) {
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
   if (r.oversight) {
     const o = r.oversight;
-    lines.push(`- Oversight: **${o.stoppedBeforeRun}** of ${t.blocks} blocked calls stayed stopped before they ran; ${o.letThrough} were let through after a block (override or re-run). Digest \`${o.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable from the audit log)`);
+    lines.push(`- Oversight: **${o.stoppedBeforeRun}** of ${t.blocks} blocked calls were not retried and allowed within an hour (a one-hour observation window, not proof they never ran later); ${o.letThrough} were allowed after a block (override or same-call re-run). Digest \`${o.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable from the audit log)`);
   }
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');

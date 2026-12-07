@@ -102,5 +102,5 @@ test('oversight counts calls that stayed stopped and gives a digest that changes
   const flipped = { ...report, blocks: [{ ...report.blocks[0], outcome: 'overridden' }, report.blocks[1]] };
   const r2 = recap.buildRecap({ report: flipped, commits: [], sinceMs: 7 * 24 * H, now: T0 + 60 * H });
   assert.notEqual(r2.oversight.digest, r.oversight.digest);
-  assert.match(recap.formatRecapMarkdown(r), /Oversight: \*\*1\*\* of 2 blocked calls stayed stopped/);
+  assert.match(recap.formatRecapMarkdown(r), /Oversight: \*\*1\*\* of 2 blocked calls were not retried and allowed within an hour/);
 });
