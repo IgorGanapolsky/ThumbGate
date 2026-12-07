@@ -60,3 +60,14 @@ test('off without a webhook, and throttled per gate and project', () => {
   assert.match(calls[0].opts.env.THUMBGATE_SLACK_ALERT_PAYLOAD, /gate `g`/);
   assert.strictEqual(calls[0].opts.detached, true);
 });
+
+test('feedback buttons are opt-in and add a thumbs block under the alert', () => {
+  const event = { gateId: 'env-file-write', action: 'block', toolName: 'Bash', projectKey: 'acme-api', message: 'Blocked a write' };
+  assert.strictEqual(buildPayload(event, {}).blocks, undefined);
+  const on = buildPayload(event, { THUMBGATE_SLACK_FEEDBACK_BUTTONS: '1' });
+  assert.match(on.text, /gate `env-file-write`/);
+  assert.doesNotMatch(on.text, /in your session/);
+  assert.strictEqual(on.blocks[0].type, 'section');
+  assert.strictEqual(on.blocks[1].type, 'context_actions');
+  assert.strictEqual(on.blocks[1].elements[0].type, 'feedback_buttons');
+});

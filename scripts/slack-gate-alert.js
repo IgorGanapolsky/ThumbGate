@@ -48,13 +48,25 @@ function clip(text) {
   return value.length <= TEXT_LIMIT ? value : `${value.slice(0, TEXT_LIMIT - 1)}…`;
 }
 
-function buildPayload({ gateId, action, toolName, projectKey, message }) {
+function buildPayload({ gateId, action, toolName, projectKey, message }, env = process.env) {
   const verb = action === 'block' ? '🛑 blocked' : action === 'approve' ? '✋ is holding for approval' : '⚠️ flagged';
   const tool = toolName ? ` \`${clip(toolName)}\`` : ' an action';
   const project = projectKey && projectKey !== 'unassigned' ? ` in *${clip(projectKey)}*` : '';
   const lines = [`ThumbGate ${verb}${tool}${project} (gate \`${clip(gateId)}\`).`];
   const why = clip(redact(message));
   if (why) lines.push(`> ${why}`);
+  // THUMBGATE_SLACK_FEEDBACK_BUTTONS=1 adds Slack's 👍/👎 buttons. Only turn it on when the Slack app that owns this
+  // webhook has its Interactivity URL pointed at a deployed deploy/netlify/functions/slack-feedback.mjs; otherwise the buttons do nothing.
+  if (env.THUMBGATE_SLACK_FEEDBACK_BUTTONS === '1') {
+    const text = lines.join('\n');
+    return {
+      text,
+      blocks: [
+        { type: 'section', text: { type: 'mrkdwn', text } },
+        require('./slack-feedback').buildFeedbackBlock(),
+      ],
+    };
+  }
   lines.push('Give the agent 👍 or 👎 in your session so ThumbGate learns from it.');
   return { text: lines.join('\n') };
 }
@@ -87,7 +99,7 @@ function notifyGateEvent(event = {}, { env = process.env, spawnFn, now = Date.no
     if (!url || !event.gateId || !shouldAlert(event.action, env)) return false;
     if (!spawnFn && env.NODE_TEST_CONTEXT) return false;
     if (throttled(`${event.projectKey || 'unassigned'}:${event.gateId}:${event.action}`, now, env)) return false;
-    const payload = JSON.stringify(buildPayload(event));
+    const payload = JSON.stringify(buildPayload(event, env));
     const child = (spawnFn || require('child_process').spawn)(process.execPath, [__filename, '--deliver'], {
       detached: true,
       stdio: 'ignore',
