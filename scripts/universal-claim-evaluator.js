@@ -192,7 +192,8 @@ function numericClaim(match, { kind, subjectIndex, valueIndex, subject }) {
   if (expected == null) return null;
   // A claim is one sentence. Subject words may contain a dot ("ok."), so a match can start in the sentence before
   // ("logged ok. The only two senders in that count are 4117"): keep only the part after the last sentence break.
-  const lastSentence = (text) => String(text || '').replace(/^[\s\S]*[.!?]\s+/, '');
+  // A period after a single letter is an abbreviation ("U.S.", "e.g."), not a sentence break.
+  const lastSentence = (text) => String(text || '').replace(/^[\s\S]*(?<!\b\p{L})[.!?]\s+/u, '');
   return {
     kind,
     subject: subject || normalizeSubject(lastSentence(match[subjectIndex])),

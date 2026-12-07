@@ -497,6 +497,13 @@ describe('claims are parsed one sentence at a time', () => {
     assert.ok(!/logged ok/.test(claims[0].subject), claims[0].subject);
   });
 
+  it('keeps an abbreviated qualifier ("U.S.") in the subject', () => {
+    const claims = parseFactualClaims('Loaded. The U.S. row count is 20');
+    assert.equal(claims.length, 1);
+    assert.match(claims[0].subject, /u s row count/);
+    assert.equal(claims[0].raw, 'The U.S. row count is 20');
+  });
+
   it('still reads a dotted subject inside one sentence', () => {
     const claims = parseFactualClaims('The v1.2 file count is 12');
     assert.equal(claims.length, 1);
