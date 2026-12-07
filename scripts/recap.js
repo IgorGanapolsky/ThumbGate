@@ -85,6 +85,7 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
       latestDown: down.slice(-5).reverse().map((t) => clean(t.context || t.reason || t.whatWentWrong || '', 140)),
     },
     oversight: oversightOf(blocks),
+    stability: stabilityOf(blocks),
     commits: commits.length,
     reverts: commits.filter((c) => isRevert(c.subject)).length,
     linkedBlocks: blocks.filter((b) => b.commit).length,
@@ -120,6 +121,49 @@ function immuneBalance(r) {
   return { antigens: down, responses: t.held || 0, falseBlocks: t.falseBlocks || 0, falseBlockPct: falsePct, state, note };
 }
 
+// Rule stability: for each gate, its blocks over the last STABILITY_RUNS sessions it fired in. A "session" is a sessionId
+// on the audit row (blocks with none are grouped by UTC day). A gate is a session-level miss when any of its blocks in that
+// session was overridden or re-run and allowed. Reporting only: nothing here changes what a gate does.
+const STABILITY_RUNS = 5;
+const STABILITY_MIN_SESSIONS = 3;
+const NOISY_MISSES = 2;
+
+function stabilityOf(blocks) {
+  const byGate = new Map();
+  for (const b of blocks) {
+    if (!b.gateId) continue;
+    const key = b.sessionId || `day:${String(b.at).slice(0, 10)}`;
+    const g = byGate.get(b.gateId) || new Map();
+    const s = g.get(key) || { key, lastAt: b.at, blocks: 0, misses: 0 };
+    s.blocks += 1;
+    if (b.outcome && b.outcome !== 'held') s.misses += 1;
+    if (b.at > s.lastAt) s.lastAt = b.at;
+    g.set(key, s);
+    byGate.set(b.gateId, g);
+  }
+  const rows = [];
+  for (const [gateId, sessions] of byGate) {
+    const last = [...sessions.values()].sort((a, c) => (a.lastAt < c.lastAt ? -1 : 1)).slice(-STABILITY_RUNS);
+    const missed = last.filter((s) => s.misses > 0).length;
+    const runs = last.map((s) => (s.misses > 0 ? 'overridden' : 'held'));
+    let verdict = 'stable';
+    let why = `held in all ${last.length} of its last sessions`;
+    if (missed >= NOISY_MISSES) {
+      verdict = 'noisy';
+      why = `overridden or re-run and allowed in ${missed} of its last ${last.length} sessions: fix or loosen it before relying on it`;
+    } else if (last.length < STABILITY_MIN_SESSIONS) {
+      verdict = 'too-early';
+      why = `fired in only ${last.length} session${last.length === 1 ? '' : 's'}; needs ${STABILITY_MIN_SESSIONS} to judge`;
+    } else if (missed === 1) {
+      verdict = 'mostly-stable';
+      why = `held in ${last.length - 1} of its last ${last.length} sessions, overridden in 1`;
+    }
+    rows.push({ gateId, sessions: last.length, runs, missed, verdict, why });
+  }
+  const order = { noisy: 0, 'mostly-stable': 1, 'too-early': 2, stable: 3 };
+  return rows.sort((a, c) => order[a.verdict] - order[c.verdict] || c.sessions - a.sessions || (a.gateId < c.gateId ? -1 : 1));
+}
+
 function formatRecapMarkdown(r) {
   const days = Math.max(1, Math.round((Date.parse(r.until) - Date.parse(r.since)) / DAY));
   const t = r.totals;
@@ -142,6 +186,14 @@ function formatRecapMarkdown(r) {
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');
     for (const g of r.byGate.slice(0, 8)) lines.push(`- \`${g.gateId}\`: ${g.blocks} blocks, ${g.falseBlocks} false, ${g.held} held`);
+  }
+  if (r.stability && r.stability.length) {
+    lines.push('', '## Rule stability (last 5 sessions each gate fired in)', '');
+    for (const g of r.stability.slice(0, 8)) {
+      const dots = g.runs.map((x) => (x === 'held' ? '●' : '○')).join(' ');
+      lines.push(`- \`${g.gateId}\` **${g.verdict}** ${dots}: ${g.why}`);
+    }
+    lines.push('', '● held, ○ overridden or re-run and allowed in that session. Read this before promoting a warn to a hold.');
   }
   const linked = r.blocks.filter((b) => b.commit);
   if (linked.length) {
@@ -188,4 +240,4 @@ function recapCmd(argv = []) {
   return recap;
 }
 
-module.exports = { immuneBalance, isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
+module.exports = { stabilityOf, STABILITY_RUNS, immuneBalance, isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };

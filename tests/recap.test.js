@@ -135,3 +135,30 @@ test('recap markdown prints the immune balance with the analogy label', () => {
   assert.match(md, /## Immune balance \(an analogy over the counts above\)/);
   assert.match(md, /false blocks \(autoimmune-like\): 1 \(50%\)/);
 });
+
+test('rule stability looks at the last 5 sessions per gate and flags noisy, mostly-stable, stable and too-early', () => {
+  const mk = (gateId, n, outcomes) => outcomes.slice(0, n).map((outcome, i) => ({ at: iso(T0 + i * H), gateId, sessionId: `${gateId}-s${i}`, outcome }));
+  const blocks = [
+    ...mk('g-noisy', 5, ['held', 'overridden', 'held', 'rerun-allowed', 'held']),
+    ...mk('g-stable', 6, ['overridden', 'held', 'held', 'held', 'held', 'held']),
+    ...mk('g-mostly', 4, ['held', 'held', 'overridden', 'held']),
+    ...mk('g-new', 2, ['held', 'held']),
+    { at: iso(T0), gateId: 'g-day', outcome: 'held' }, { at: iso(T0 + H), gateId: 'g-day', outcome: 'held' },
+  ];
+  const rows = recap.stabilityOf(blocks);
+  const by = Object.fromEntries(rows.map((x) => [x.gateId, x]));
+  assert.equal(by['g-noisy'].verdict, 'noisy');
+  assert.equal(by['g-stable'].verdict, 'stable', 'the old override fell out of the last 5');
+  assert.equal(by['g-stable'].sessions, 5);
+  assert.equal(by['g-mostly'].verdict, 'mostly-stable');
+  assert.equal(by['g-new'].verdict, 'too-early');
+  assert.equal(by['g-day'].sessions, 1, 'rows with no session id group by day');
+  assert.equal(rows[0].gateId, 'g-noisy', 'noisiest first');
+  const md = recap.formatRecapMarkdown(recap.buildRecap({ report: { ...report, blocks }, sinceMs: 7 * 24 * H, now: T0 + 60 * H }));
+  assert.match(md, /## Rule stability/);
+  assert.match(md, /`g-noisy` \*\*noisy\*\* ● ○ ● ○ ●/);
+});
+
+test('empty window has no stability section', () => {
+  assert.deepEqual(recap.stabilityOf([]), []);
+});
