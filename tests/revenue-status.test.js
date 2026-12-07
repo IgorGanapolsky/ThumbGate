@@ -946,3 +946,8 @@ test('formatReport names checkout sessions and email signups instead of one sign
   assert.match(formatted, /Today: .*checkoutSessions 10, emailSignups 0/);
   assert.doesNotMatch(formatted, /signups 178/);
 });
+
+test('default hosted fetch timeout covers the ~32s lifetime summary', () => {
+  assert.ok(DEFAULT_FETCH_TIMEOUT_MS >= 40000);
+  assert.ok(DEFAULT_COMMAND_TIMEOUT_MS > DEFAULT_FETCH_TIMEOUT_MS);
+});

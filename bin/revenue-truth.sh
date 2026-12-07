@@ -69,6 +69,7 @@ ${color_warn}not the hosted Railway billing summary. The numbers above are the l
 ${color_warn}lesson DB, not Stripe-reconciled hosted truth.${color_reset}
 
 Likely causes:
+  - The hosted summary timed out (it can take 30s+; raise THUMBGATE_REVENUE_STATUS_FETCH_TIMEOUT_MS) - check this first.
   - The operator key in $OPERATOR_FILE (or \$THUMBGATE_OPERATOR_KEY) is stale.
   - Railway rotated THUMBGATE_OPERATOR_KEY and this machine still has the old value.
 
