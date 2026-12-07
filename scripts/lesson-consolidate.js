@@ -89,7 +89,7 @@ function findDuplicateGroups(lessons, { threshold = SIMILARITY } = {}) {
 }
 
 /** What --apply would change: [{ id, reason }]. */
-function buildPlan(lessons, { cwd = process.cwd(), effect = null } = {}) {
+function buildPlan(lessons, { cwd = process.cwd(), effect = null, now = Date.now() } = {}) {
   const plan = new Map();
   const groups = findDuplicateGroups(lessons);
   for (const g of groups) for (const d of g.duplicates) plan.set(String(d.id), `duplicate_of:${g.keep.id}`);
@@ -100,7 +100,11 @@ function buildPlan(lessons, { cwd = process.cwd(), effect = null } = {}) {
   const active = new Set(lessons.filter(isActive).map((l) => String(l.id)));
   const ineffective = ((effect && effect.ineffective) || []).filter((s) => active.has(String(s.lessonId)));
   for (const s of ineffective) if (!plan.has(String(s.lessonId))) plan.set(String(s.lessonId), `ineffective:${s.repeats}/${s.shown}`);
-  return { groups, drifted, ineffective, changes: [...plan].map(([id, reason]) => ({ id, reason })) };
+  // Never shown in 30+ days while the injection log covers that long: the rule matches nothing the agent does.
+  let dead = [];
+  try { dead = require('./lesson-effect').deadLessons(lessons.filter(isActive), effect, { now }); } catch { /* no effect data */ }
+  for (const d of dead) if (!plan.has(d.id)) plan.set(d.id, `dead:never-shown-${d.ageDays}d`);
+  return { groups, drifted, ineffective, dead, changes: [...plan].map(([id, reason]) => ({ id, reason })) };
 }
 
 /** Mark the planned lessons demoted in one memory-log.jsonl, after a backup. Returns { file, backup, demoted }. */
@@ -146,7 +150,11 @@ function applyPlan(file, changes, { now = new Date(), match = () => true } = {})
 function readEffect(dir, projectKey) {
   try {
     const effect = require('./lesson-effect');
-    const injections = effect.readInjections([dir]);
+    // Lessons are read from the root store and every nested project store, so injections are too: a lesson shown only
+    // in a nested store must not look never-shown (Codex on #5759).
+    let dirs = [dir];
+    try { dirs = [dir, ...require('./project-catalog').signalPaths(dir, 'memory-log.jsonl').map((f) => path.dirname(f))]; } catch { /* root only */ }
+    const injections = effect.readInjections(dirs);
     if (!injections.length) return null;
     const rows = require('./project-catalog').readProjectRows(dir, 'feedback-log.jsonl', { projectKey });
     const downs = [];
@@ -192,13 +200,19 @@ function run({ cwd = process.cwd(), apply = false, json = false, env = process.e
     duplicates: plan.groups.reduce((n, g) => n + g.duplicates.length, 0),
     drifted: plan.drifted.length,
     ineffective: plan.ineffective.length,
+    dead: plan.dead.length,
+    // Per-rule repeat misses, worst first (top 10); `repeatMissesPer100` below is the same count over all rules.
+    rules: effect ? effect.rules.slice(0, 10).map((r) => ({ lessonId: r.lessonId, shown: r.shown, repeats: r.repeats, per100: r.per100 })) : [],
     repeatMissesPer100: effect ? effect.before.per100 : null,
     repeatMissesPer100WithoutIneffective: effect ? effect.withoutIneffective.per100 : null,
     changes: plan.changes,
     applied,
   };
   if (json) return JSON.stringify(report, null, 2);
-  const lines = [`Lesson consolidation: ${report.checked} active lessons, ${report.duplicates} duplicates in ${report.duplicateGroups} groups, ${report.drifted} about files that are gone, ${report.ineffective} shown 3+ times with the same mistake back after at least half.`];
+  const lines = [`Lesson consolidation: ${report.checked} active lessons, ${report.duplicates} duplicates in ${report.duplicateGroups} groups, ${report.drifted} about files that are gone, ${report.ineffective} shown 3+ times with the same mistake back after at least half, ${report.dead} never shown in 30+ days.`];
+  for (const r of report.rules.filter((x) => x.repeats > 0).slice(0, 5)) {
+    lines.push(`  rule ${String(r.lessonId).slice(0, 12)}: repeated ${r.repeats} of ${r.shown} showings (${r.per100} per 100)`);
+  }
   if (effect && effect.before.per100 != null && report.ineffective) {
     lines.push(`  Repeat mistakes per 100 lessons shown: ${effect.before.per100} now, ${effect.withoutIneffective.per100} over the rest (a projection; measure again after a week).`);
   }

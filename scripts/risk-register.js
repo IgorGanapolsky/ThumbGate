@@ -446,10 +446,23 @@ function pauseNotice(reg, { max = 5 } = {}) {
   return lines;
 }
 
-function sessionPauseLines({ env = process.env, now = Date.now(), stores } = {}) {
+// With `cwd`, only thumbs-down given in that project count (the status line's per-project rule,
+// statusline-human-counts.collectHumanRows). A session on Teams work no longer opens with a pause about another repo's
+// mistakes (field report, 7 Dec 2026: "the Dayglass risk pause on Teams work"). Without `cwd` every store counts.
+function projectDowns(downs, { cwd, env }) {
+  if (!cwd) return downs;
+  try {
+    const mine = new Set(require('./statusline-human-counts').collectHumanRows({ cwd, env }).rows.map((r) => r && r.id).filter(Boolean).map(String));
+    return downs.filter((d) => mine.has(String(d.id)));
+  } catch {
+    return []; // cannot tell which project a thumb belongs to: say nothing rather than pause on another project's mistakes
+  }
+}
+
+function sessionPauseLines({ env = process.env, now = Date.now(), stores, cwd } = {}) {
   if (env.THUMBGATE_RISK_PAUSE === '0') return [];
   const dirs = stores || sc.listStores({ env });
-  const downs = sc.loadThumbs(dirs, { env }).filter((t) => t.sig === 'down');
+  const downs = projectDowns(sc.loadThumbs(dirs, { env }).filter((t) => t.sig === 'down'), { cwd, env });
   if (downs.length === 0) return [];
   const { checks, tested } = loadControls(dirs);
   const policy = loadTolerance({ env });

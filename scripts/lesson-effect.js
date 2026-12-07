@@ -546,8 +546,10 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5, mi
   const byLesson = new Map();
   let shown = 0;
   let repeats = 0;
+  let firstAt = null;
   injections.forEach((injection, i) => {
     if (injection.heldOut) return;
+    if (firstAt === null || injection.at < firstAt) firstAt = injection.at;
     shown += 1;
     if (repeated.has(i)) repeats += 1;
     if (!injection.lessonId) return;
@@ -562,12 +564,36 @@ function ineffectiveLessons(injections, downs, { minShown = 3, minRate = 0.5, mi
   const per100 = (n, d) => (d === 0 ? null : Math.round((n / d) * 1000) / 10);
   const cutShown = ineffective.reduce((n, s) => n + s.shown, 0);
   const cutRepeats = ineffective.reduce((n, s) => n + s.repeats, 0);
+  // Every shown lesson with its own repeat rate, worst first (field report, 7 Dec 2026: "repeat-miss rate per rule").
+  const rules = [...byLesson.values()]
+    .map((s) => ({ ...s, per100: per100(s.repeats, s.shown) }))
+    .sort((a, b) => b.repeats / b.shown - a.repeats / a.shown || b.shown - a.shown);
   return {
     lessons: byLesson.size,
+    rules,
+    shownIds: new Set(byLesson.keys()),
+    firstInjectionAt: firstAt,
     ineffective,
     before: { shown, repeats, per100: per100(repeats, shown) },
     withoutIneffective: { shown: shown - cutShown, repeats: repeats - cutRepeats, per100: per100(repeats - cutRepeats, shown - cutShown) },
   };
+}
+
+// Lessons that never fire: negative-signal lessons older than `days` that were not shown once while the injection
+// log itself covers at least `days` (a log younger than that cannot say a lesson is dead). `lessons` are memory-log
+// rows; `effect` is the result of ineffectiveLessons. Returns [{ id, ageDays }], oldest first.
+function deadLessons(lessons, effect, { now = Date.now(), days = 30, isNegative = (l) => /^(negative|down|thumbs?[_-]?down)$/i.test(String(l.signal || l.feedback || '')) } = {}) {
+  if (!effect || effect.firstInjectionAt == null) return [];
+  const cutoff = now - days * 86400000;
+  if (effect.firstInjectionAt > cutoff) return [];
+  const out = [];
+  for (const lesson of lessons || []) {
+    if (!lesson || !lesson.id || !isNegative(lesson)) continue;
+    const at = Date.parse(lesson.timestamp || lesson.createdAt || '');
+    if (!Number.isFinite(at) || at > cutoff || effect.shownIds.has(String(lesson.id))) continue;
+    out.push({ id: String(lesson.id), ageDays: Math.floor((now - at) / 86400000) });
+  }
+  return out.sort((a, b) => b.ageDays - a.ageDays);
 }
 
 // Field report, 2 Dec 2026: an agent counted 500 "blocks" for one gate by counting the gate's name in injected lesson
@@ -631,7 +657,7 @@ function formatDecisions(d) {
 }
 
 module.exports = {
-  ineffectiveLessons, decisionCounts, readDecisions, formatDecisions,
+  ineffectiveLessons, deadLessons, decisionCounts, readDecisions, formatDecisions,
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,
