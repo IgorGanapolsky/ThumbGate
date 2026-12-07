@@ -3608,7 +3608,7 @@ const ACK_CORE = "(?:will do|on it|noted|got it|i(?:'ll| will) take a look)";
 const ACK_PHRASE_RE = new RegExp(`^(?:${ACK_LEAD}(?:, ${ACK_CORE})?|${ACK_CORE})[.!]?$`);
 const MAX_ACK_CHARS = 60;
 
-// Exactly three spellings of a phrase pass: all lowercase, first letter capitalised, and either of those with the
+// Up to four spellings of a phrase pass: all lowercase, first letter capitalised, and either of those with the
 // pronoun written "I". Any other casing would be a free bit per letter, so it fails.
 function isAcknowledgementText(text) {
   const raw = String(text || '');
