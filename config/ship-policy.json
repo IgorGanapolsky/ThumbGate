@@ -22,7 +22,7 @@
       "jnrahme"
     ],
     "trustedForkAuthors": {
-      "$comment": "Outside contributors whose fork PRs may auto-merge under every other rule here (size, paths Igor reviews, secret scan, tests, open threads). contributor-pr-dispatch.yml re-runs ship-gate for them with a write token. Igor, 2026-12-01: auto-merge for Joey's PRs.",
+      "$comment": "Outside contributors whose fork PRs may auto-merge under every other rule here (size, paths Igor reviews, secret scan, tests, open threads). The hourly Stale PR Steward dispatches ship-gate for them with a write token. Igor, 2026-12-01: auto-merge for Joey's PRs.",
       "authors": ["jnrahme"]
     },
     "allowedBranchPrefixes": [

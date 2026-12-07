@@ -4033,6 +4033,8 @@ function hookAutoCapture() {
       });
     } catch { /* forwarding never blocks a prompt */ }
   }
+  // A linked machine keeps the hosted dashboard current: every prompt checks whether a push is due (cheap file reads).
+  try { maybeSpawnHostedPush(); } catch { /* sync never blocks a prompt */ }
   // Merge the new thumb into the lesson wiki and refresh an exported skill, where the person turned the wiki on.
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     try {
@@ -4052,6 +4054,22 @@ function maybeSpawnHostedSync() {
   if (!resolveOperatorConfig().apiKey) return false;
   const { spawn } = require('child_process');
   const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'sync-hosted'], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+    env: process.env,
+  });
+  child.unref();
+  return true;
+}
+
+// Push this machine's feedback, lessons, blocks and warnings to the signed-in hosted account, only after the
+// person ran `thumbgate sync login`. Detached, throttled to one run per 10 minutes, off with THUMBGATE_HOSTED_SYNC_UP=0.
+function maybeSpawnHostedPush() {
+  const { autoPushDue } = require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync'));
+  if (!autoPushDue()) return false;
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'sync', 'auto'], {
     cwd: process.cwd(),
     detached: true,
     stdio: 'ignore',
@@ -5241,10 +5259,15 @@ switch (COMMAND) {
   case 'session-start':
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
+    try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
   case 'sync-hosted':
     require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync')).main(process.argv.slice(3))
+      .then((code) => { process.exitCode = code; });
+    break;
+  case 'sync':
+    require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync')).syncCommand(process.argv.slice(3))
       .then((code) => { process.exitCode = code; });
     break;
   case 'capture':

@@ -41,10 +41,8 @@ If your editor does not load the extension MCP provider, run `ThumbGate: Init Wo
 
 Then run `MCP: List Servers` and start ThumbGate.
 
-## Distribution Status
+## Learn More
 
-- **Open VSX / Antigravity-compatible installs:** publish with `ovsx publish` from this extension package.
-- **VS Code Marketplace:** publish separately with `vsce publish`; do not claim VS Code Marketplace availability until the listing exists.
-- **Direct VSIX:** attach the generated `.vsix` to GitHub Releases for users in VS Code-compatible IDEs without marketplace access.
-
-Do not claim Marketplace installs, Open VSX freshness, Antigravity first-party listing status, Pro upgrades, or revenue until the corresponding marketplace dashboard or billing data proves it.
+- Product site, pricing and setup guide: [thumbgate.ai](https://thumbgate.ai/?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension)
+- Install in one command: `npx thumbgate init`
+- Source and issues: [github.com/IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)
