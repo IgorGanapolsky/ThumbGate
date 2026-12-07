@@ -50,11 +50,15 @@ test('a receipt whose evidence cannot be computed says so instead of throwing', 
 });
 
 test('gate activity: blocks, overrides and the advisory host list reach the receipt, with the log digest', () => {
-  const recap = { totals: { blocks: 3, held: 2, overridden: 1, rerunAllowed: 0 }, warnings: 4, lessons: { down: 2 }, oversight: { digest: 'abcdef0123456789ffff' } };
+  const recap = { totals: { blocks: 3, held: 2, overridden: 1, rerunAllowed: 0 }, warnings: 4, lessons: { down: 2 }, oversight: { digest: 'abcdef0123456789ffff' }, since: '2026-12-06T10:00:00.000Z', until: '2026-12-07T18:00:00.000Z' };
   const out = buildReceipt({ changed: ['a.js'], tests: ['tests/a.test.js'], gate: recap });
   assert.match(out, /### ThumbGate activity on this branch/);
   assert.match(out, /Blocks: \*\*3\*\* \(held 2, overridden 1, re-run and allowed 0\); warnings that did not block: 4; thumbs-down lessons captured: 2/);
   assert.match(out, /abcdef0123456789/);
+  assert.match(out, /Window: 2026-12-06 10:00 to 2026-12-07 18:00 UTC/);
+  assert.match(out, /Work done before that first commit can predate it/);
+  assert.doesNotMatch(out, /recomputable/);
+  assert.ok(require('../scripts/pr-receipt').branchWindowMs('origin/main') >= 24 * 60 * 60 * 1000, 'the window is never under a day');
   assert.match(out, /Advisory only \(warns, cannot deny\): .*Cline/);
 });
 

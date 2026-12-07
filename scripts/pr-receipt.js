@@ -48,8 +48,9 @@ function gateActivityLines(recap, hosts = advisoryHosts()) {
     lines.push('- No ThumbGate records on the machine that built this receipt for the branch window. Cloud sessions and other machines keep their own audit log, so this does not show that nothing was blocked.');
   } else {
     lines.push(`- Blocks: **${t.blocks}** (held ${t.held}, overridden ${t.overridden}, re-run and allowed ${t.rerunAllowed}); warnings that did not block: ${recap.warnings || 0}; thumbs-down lessons captured: ${thumbsDown}.`);
-    if (recap.oversight && t.blocks) lines.push(`- Row digest \`${recap.oversight.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable with \`npx thumbgate recap --json\`). A digest shows the summary matches the log, not that the log is untampered.`);
+    if (recap.oversight && t.blocks) lines.push(`- Row digest \`${recap.oversight.digest.slice(0, 16)}\` (SHA-256 of the block rows in this window). It is a summary check for this receipt, not proof the log is untampered, and it changes if the window moves, so a later rerun will not match it.`);
   }
+  if (recap && recap.since && recap.until) lines.push(`- Window: ${recap.since.slice(0, 16).replace('T', ' ')} to ${recap.until.slice(0, 16).replace('T', ' ')} UTC, counted back from the branch's first commit and never less than a day. Work done before that first commit can predate it, and a deny never makes a commit, so earlier blocks may be missing.`);
   if (hosts.length) lines.push(`- Enforcement depends on the host. Advisory only (warns, cannot deny): ${hosts.join('; ')}. A session on one of these has no pre-execution block to count here.`);
   return lines;
 }
@@ -95,12 +96,12 @@ function changedFiles(base = 'origin/main') {
   return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
 }
 
-/** Milliseconds since the branch's first commit past base, clamped to 1h..14d; one day when git cannot say. */
+/** Milliseconds since the branch's first commit past base, clamped to 1d..14d; one day when git cannot say. */
 function branchWindowMs(base = 'origin/main', now = Date.now()) {
   const r = spawnSync('git', ['log', '--format=%aI', `${base}..HEAD`], { encoding: 'utf8' });
   const first = r.status === 0 ? Date.parse(r.stdout.trim().split('\n').filter(Boolean).pop() || '') : NaN;
   if (!Number.isFinite(first)) return DAY_MS;
-  return Math.min(14 * DAY_MS, Math.max(60 * 60 * 1000, now - first));
+  return Math.min(14 * DAY_MS, Math.max(DAY_MS, now - first));
 }
 
 function gateActivityForBranch(base = 'origin/main') {
