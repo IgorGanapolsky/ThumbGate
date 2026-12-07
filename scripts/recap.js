@@ -71,7 +71,7 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
     const commit = sameProject ? commitAfter(commits, Date.parse(b.at)) : null;
     return { ...b, target: b.target ? clean(b.target) : null, commit: commit ? { sha: commit.sha, subject: commit.subject } : null };
   });
-  return {
+  const recap = {
     since: new Date(since).toISOString(),
     until: new Date(now).toISOString(),
     totals: report.totals,
@@ -89,6 +89,35 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
     reverts: commits.filter((c) => isRevert(c.subject)).length,
     linkedBlocks: blocks.filter((b) => b.commit).length,
   };
+  recap.immune = immuneBalance(recap);
+  return recap;
+}
+
+// Immune balance: an analogy for the same counts the recap already holds, nothing new is measured. A thumbs-down is the
+// antigen, a block that held is the response, a false block (overridden or re-run and allowed) is the autoimmune-like
+// miss. Thresholds are deliberately plain so a reader can recompute the verdict from the printed numbers.
+const OVERBLOCK_MIN_BLOCKS = 5;
+const OVERBLOCK_FALSE_PCT = 25;
+const WEAK_RESPONSE_MIN_DOWN = 3;
+
+function immuneBalance(r) {
+  const t = r.totals || {};
+  const blocks = t.blocks || 0;
+  const down = (r.lessons && r.lessons.down) || 0;
+  const falsePct = t.falseBlockPct == null ? null : t.falseBlockPct;
+  let state = 'balanced';
+  let note = 'Blocks and thumbs-downs line up, and few blocks were overridden.';
+  if (blocks >= OVERBLOCK_MIN_BLOCKS && falsePct != null && falsePct >= OVERBLOCK_FALSE_PCT) {
+    state = 'over-blocking';
+    note = `${falsePct}% of blocks were overridden or re-run and allowed: loosen or retire the noisy gate (npx thumbgate effect).`;
+  } else if (blocks === 0 && down >= WEAK_RESPONSE_MIN_DOWN) {
+    state = 'weak-response';
+    note = `${down} thumbs-down captured but nothing was blocked in this window: check that the rules are active (npx thumbgate doctor).`;
+  } else if (blocks === 0 && down === 0) {
+    state = 'no-signal';
+    note = 'No blocks and no thumbs-down in this window, so there is nothing to judge yet.';
+  }
+  return { antigens: down, responses: t.held || 0, falseBlocks: t.falseBlocks || 0, falseBlockPct: falsePct, state, note };
 }
 
 function formatRecapMarkdown(r) {
@@ -105,6 +134,10 @@ function formatRecapMarkdown(r) {
     lines.push(`- Oversight: **${o.stoppedBeforeRun}** of ${t.blocks} blocked calls were not retried and allowed within an hour (a one-hour observation window, not proof they never ran later); ${o.letThrough} were allowed after a block (override or same-call re-run). Digest \`${o.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable from the audit log)`);
   }
   if (r.commits) lines.push(`- Reverts: ${r.reverts || 0} of ${r.commits} commits${r.commits ? ` (${Math.round(((r.reverts || 0) / r.commits) * 100)}%)` : ''}, counted from commit subjects that start with "Revert"`);
+  const im = immuneBalance(r);
+  lines.push('', '## Immune balance (an analogy over the counts above)', '');
+  lines.push(`- Thumbs-down seen (antigens): ${im.antigens}; blocks that held (responses): ${im.responses}; false blocks (autoimmune-like): ${im.falseBlocks}${im.falseBlockPct == null ? '' : ` (${im.falseBlockPct}%)`}`);
+  lines.push(`- Read: **${im.state}**. ${im.note}`);
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');
     for (const g of r.byGate.slice(0, 8)) lines.push(`- \`${g.gateId}\`: ${g.blocks} blocks, ${g.falseBlocks} false, ${g.held} held`);
@@ -154,4 +187,4 @@ function recapCmd(argv = []) {
   return recap;
 }
 
-module.exports = { isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
+module.exports = { immuneBalance, isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
