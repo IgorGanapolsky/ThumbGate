@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Where a pre-action check fits in a 13-step plan for building an agent - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Anthropic's forward deployed engineers published a five-phase, 13-step process for taking an agent to production. Three of its steps (acceptance criteria, shadow mode, regression evals) map to ThumbGate commands you can run today. The rest ThumbGate does not touch.">
+<meta name="keywords" content="agent acceptance criteria, agent shadow mode, agent regression evals, golden dataset, hillclimbing, pre-action checks, ThumbGate">
+<meta property="og:title" content="Where a pre-action check fits in a 13-step plan for building an agent">
+<meta property="og:description" content="Acceptance criteria, shadow mode and regression evals, mapped to commands you can run. Plus what ThumbGate does not cover.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/anthropic-agent-playbook-where-gates-fit">
+<link rel="canonical" href="https://thumbgate.ai/learn/anthropic-agent-playbook-where-gates-fit">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Where a pre-action check fits in a 13-step plan for building an agent",
+  "description": "Anthropic's forward deployed engineers published a five-phase, 13-step process for taking an agent to production. Three of its steps (acceptance criteria, shadow mode, regression evals) map to ThumbGate commands you can run today. The rest ThumbGate does not touch.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-07",
+  "dateModified": "2026-12-07",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/anthropic-agent-playbook-where-gates-fit"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Does ThumbGate cover the whole agent-building process?", "acceptedAnswer": {"@type": "Answer", "text": "No. It covers a slice: a short list of actions that must never run, a warn-only mode that counts would-be blocks before anything is refused, and a record of which corrections came back. Prioritizing the use case, discovery with experts, building the agent and scoring its output are outside it."}},
+    {"@type": "Question", "name": "Is this endorsed by Anthropic?", "acceptedAnswer": {"@type": "Answer", "text": "No. ThumbGate is an independent project. This page is one developer's read of a public article."}}
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent-building plan</div>
+  <h1>Where a pre-action check fits in a 13-step plan for building an agent</h1>
+  <p style="color:var(--muted);">5 min read &middot; For teams moving a coding or ops agent from demo to production</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> On December 7, 2026 Anthropic published <a href="https://claude.com/resources/articles/how-anthropics-engineers-turn-ideas-into-ai-agents" target="_blank" rel="noopener">how its forward deployed engineers turn ideas into agents</a>: five phases and 13 steps, from picking the use case to maintaining the agent. This is our read of it. Three steps (5, 10 and 13) line up with things ThumbGate does and you can run today. Most of the plan, including choosing the use case, working with experts and scoring the agent's answers, is not ThumbGate's job.</div>
+
+  <h2>Step 5: write the critical errors down before the build</h2>
+  <p>The article asks for acceptance criteria agreed in writing first: accuracy targets, a list of critical errors tiered by risk, human checkpoints for high-risk or irreversible actions, and who may read, write or only approve. ThumbGate's version of the critical-error list is the set of actions it refuses outright. By default that set is small on purpose: <code>rm -rf</code> on home or root, force push, <code>git reset --hard</code>, <code>git clean -fdx</code>, dropping a production table, cloud wipes, secret exfiltration, and attempts to switch the guard off. Every other rule warns. Run <code>npx thumbgate blocks</code> to see what fired and which blocks you overrode.</p>
+
+  <h2>Step 10: shadow mode</h2>
+  <p>The article runs the agent on live cases without acting on its output, so experts can grade it first. ThumbGate has a cheaper cousin for rules, not for answers: a learned rule starts as a warning, and the gate counts how often it fired. You find out whether a rule is noisy before it is allowed to stop anything. <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> turns every warning into a refusal once you trust it. <code>npx thumbgate unblock &lt;gate&gt; --reason "..." --ttl 1h</code> lifts one non-catastrophic gate for a set time and logs it. This does not grade the agent's work. It only tells you whether your rules were right.</p>
+
+  <h2>Step 13: regression evals on every change</h2>
+  <p>The article says changes to prompts, tools or the model should be tested against the eval suite, and that each missed case should join the golden dataset. ThumbGate keeps each thumbs-down as a stored correction, and <code>npx thumbgate eval --from-feedback --min-score 80</code> builds a suite from them and exits non-zero under the bar. Be clear about what that suite checks: it runs each correction back through ThumbGate's own lesson capture and checks that the lesson comes out well formed. It never runs your agent, prompt or model, so a green result does not show the agent stopped repeating a mistake. For that you need a separate runner that replays the cases against your agent. <code>npx thumbgate effect --receipts</code> is the closer measure: it shows which corrections later came back as another thumbs-down, and names the one that came back most often first. That follows the article's advice to fix the most common failure before the most recent one.</p>
+
+  <h2>What ThumbGate does not do</h2>
+  <ul>
+    <li><strong>Choosing the use case.</strong> The article spends a whole phase on whether a job should be an agent at all, and says plain code is right where the rules are deterministic. ThumbGate has no opinion on that.</li>
+    <li><strong>Working with experts.</strong> Discovery sessions, the requirements document and expert review of outputs are people work.</li>
+    <li><strong>Grading answers or replaying your agent.</strong> The feedback-derived suite checks lesson capture, not agent behavior. It is not a golden dataset of production cases, it has no held-out expert-labeled set, and it will not tell you the agent got the answer right.</li>
+    <li><strong>Rollout and sign-off.</strong> Go-live decisions, rollback triggers and training are yours.</li>
+    <li><strong>A rule only sees what it names.</strong> A call that matches no rule goes through.</li>
+  </ul>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://claude.com/resources/articles/how-anthropics-engineers-turn-ideas-into-ai-agents" target="_blank" rel="noopener">How Anthropic's engineers turn ideas into AI agents</a> (December 7, 2026)</li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">ThumbGate on GitHub</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not made by, endorsed by or affiliated with Anthropic.</p>
+
+  <div class="cta-box">
+    <h2>Turn corrections into a check that runs every time</h2>
+    <p>Free to try. Your own thumbs-down becomes the rule.</p>
+    <div class="cta-install">npm install thumbgate</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=agent_playbook&amp;utm_medium=learn&amp;utm_campaign=agent_building_plan">Setup guide</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/approval-gates-agent-sdk-mastra">A gate before any tool call in Agent SDK and Mastra</a>
+    <a href="/learn/deterministic-agent-workflows">Deterministic agent workflows</a>
+    <a href="/learn/proof-scorecard-method">Proof scorecard method</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>Corrections that become checks</span>
+  <code>npm install thumbgate</code>
+  <a href="/guide?utm_source=agent_playbook&amp;utm_medium=learn&amp;utm_campaign=agent_building_plan">Setup guide</a>
+</div>
+
+</body>
+</html>
