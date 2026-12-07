@@ -94,7 +94,7 @@ Source of truth: https://thumbgate.ai/pricing and the limits in `scripts/rate-li
 | Recall, lesson search, exports | No | Yes |
 | Price | $0 | $19/mo or $149/yr (individual) |
 
-Teams: a 30-day pilot, request only, at <https://thumbgate.ai/pilot>. There is no self-serve Team checkout.
+Teams: a 14-day pilot, request only, at <https://thumbgate.ai/pilot>. There is no self-serve Team checkout.
 
 Pro details and checkout: <https://thumbgate.ai/pricing?utm_source=skill>
 

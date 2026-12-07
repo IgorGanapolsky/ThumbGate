@@ -38,7 +38,7 @@ test('blog posts exist with honest process and boundary claims', () => {
 
   assert.match(boundaryPost, /inside your boundary/i);
   assert.match(boundaryPost, /Local-first checks/i);
-  assert.match(boundaryPost, /30-day team pilot/i);
+  assert.match(boundaryPost, /14-day team pilot/i);
   assert.doesNotMatch(boundaryPost, /\$499|Setup Sprint/);
   assert.match(boundaryPost, /do not claim a full air-gapped/i);
 

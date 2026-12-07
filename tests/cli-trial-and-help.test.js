@@ -164,12 +164,12 @@ test('thumbgate stats -h short flag also triggers the interceptor', () => {
   }
 });
 
-test('thumbgate diagnostic points teams at the 30-day pilot request', () => {
+test('thumbgate diagnostic points teams at the 14-day pilot request', () => {
   const home = freshHome();
   try {
     const result = runCli(['diagnostic'], unlicensedEnv(home));
     assert.equal(result.status, 0, `diagnostic subcommand should exit 0; stderr=${result.stderr}`);
-    assert.match(result.stdout, /30-day team pilot/);
+    assert.match(result.stdout, /14-day team pilot/);
     assert.match(result.stdout, /https:\/\/thumbgate\.ai\/pilot\?utm_source=cli_diagnostic/);
     assert.match(result.stdout, /utm_campaign=team_pilot/);
     // The $499 Setup Sprint and its /diagnostic routes are retired (410).

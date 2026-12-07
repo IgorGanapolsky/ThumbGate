@@ -1143,7 +1143,7 @@ const CLI_COMMANDS = [
   {
     name: 'diagnostic',
     aliases: ['workflow-diagnostic', 'sprint-diagnostic'],
-    description: 'Request a 30-day team pilot for a team rolling out a coding agent',
+    description: 'Request a 14-day team pilot for a team rolling out a coding agent',
     group: 'ops',
     flags: [],
   },

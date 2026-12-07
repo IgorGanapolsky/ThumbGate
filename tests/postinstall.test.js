@@ -48,7 +48,7 @@ describe('postinstall banner', () => {
     assert.match(stderr, /Lesson search/i, 'should mention lesson search');
     assert.match(stderr, /DPO export/i, 'should mention DPO export');
     assert.match(stderr, /thumbgate\.ai\/pilot/i, 'should include the team pilot URL');
-    assert.match(stderr, /30-day pilot/i, 'should name the team pilot');
+    assert.match(stderr, /14-day pilot/i, 'should name the team pilot');
     assert.doesNotMatch(stderr, /\$499|thumbgate\.ai\/diagnostic/i, 'the $499 Setup Sprint is retired');
     assert.doesNotMatch(stderr, /\$19|Keep Pro/i);
     assert.doesNotMatch(stderr, /optional hosted API key/i);

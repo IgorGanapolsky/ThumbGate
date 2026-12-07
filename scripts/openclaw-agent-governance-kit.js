@@ -146,7 +146,7 @@ function buildOpenClawGovernancePack(options = {}) {
       'Use OpenClaw-compatible or OpenClaw-style unless the exact upstream runtime has been tested for that kit.',
       'Promise prevention of known repeated failure modes, not absolute safety or unsupervised autonomy.',
       'These retired kit prices are catalog history, not current public offers.',
-      'Route qualified teams to the request-only 30-day team pilot at https://thumbgate.ai/pilot (the $499 diagnostic and $1,500 sprint were retired on 2026-11-25).',
+      'Route qualified teams to the request-only 14-day team pilot at https://thumbgate.ai/pilot (the $499 diagnostic and $1,500 sprint were retired on 2026-11-25).',
     ],
   };
 }

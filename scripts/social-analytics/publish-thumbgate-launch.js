@@ -417,7 +417,7 @@ function buildOperatorLabPost(platform) {
 
 // The $499 diagnostic, the $1500 sprint and the $499 voice-agent diagnostic
 // were retired on 2026-11-25 (their routes answer 410). The 'paid-sprint' and
-// 'voice-agent-diagnostic' offers now post the request-only 30-day team pilot
+// 'voice-agent-diagnostic' offers now post the request-only 14-day team pilot
 // so an old schedule or command can never advertise a retired price again.
 function buildTeamPilotUrl(platform, content, campaign = PAID_SPRINT_CAMPAIGN, medium = 'organic_social') {
   return buildUTMLink('https://thumbgate.ai/pilot', {
@@ -437,7 +437,7 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
     return [
       'Running Claude Code, Codex, Cursor or MCP agents across a team?',
       '',
-      'ThumbGate has a 30-day team pilot: one repo, one repeated agent failure, and the accepted result agreed before we start. It is request only. There is no price on the page and no checkout. A person reads every request and replies by email.',
+      'ThumbGate has a 14-day team pilot: one repo, one repeated agent failure, and the accepted result agreed before we start. It is request only. There is no price on the page and no checkout. A person reads every request and replies by email.',
       '',
       `Request a team pilot: ${url}`,
     ].join('\n');
@@ -447,7 +447,7 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
     return [
       'Stop repeated AI-agent mistakes across your team.',
       '',
-      '30-day team pilot: one repo, one repeated failure, result agreed first.',
+      '14-day team pilot: one repo, one repeated failure, result agreed first.',
       'Request only. No checkout.',
       '',
       `Request: ${url}`,
@@ -455,7 +455,7 @@ function buildTeamPilotPost(platform, { campaign, medium, contentPrefix }) {
   }
 
   return [
-    'ThumbGate 30-day team pilot: one repo, one repeated AI-agent failure, result agreed first. Request only, no checkout.',
+    'ThumbGate 14-day team pilot: one repo, one repeated AI-agent failure, result agreed first. Request only, no checkout.',
     url,
   ].join(' ');
 }

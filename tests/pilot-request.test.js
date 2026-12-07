@@ -1,6 +1,6 @@
 'use strict';
 
-// AGENT-3667, 24 Nov 2026: "Request a 30-day team pilot" form. Unit checks on the module, then the real server.
+// AGENT-3667, 24 Nov 2026: "Request a 14-day team pilot" form. Unit checks on the module, then the real server.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

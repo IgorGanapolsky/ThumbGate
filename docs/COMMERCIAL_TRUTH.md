@@ -9,7 +9,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 
 - The open-source `thumbgate` package is free and MIT licensed.
 - The local CLI is the adoption wedge; it is not the primary monetization story.
-- The only promoted team offer is the **request-only 30-day team pilot** at `/pilot`. A team submits its name, work email, team size and coding agent through `POST /v1/intake/pilot-request`; the request is stored and the owner is emailed. A person replies by email with how the pilot would run. There is no public price and no self-serve team checkout. A pilot request is not revenue.
+- The only promoted team offer is the **request-only 14-day team pilot** at `/pilot`. A team submits its name, work email, team size and coding agent through `POST /v1/intake/pilot-request`; the request is stored and the owner is emailed. A person replies by email with how the pilot would run. There is no public price and no self-serve team checkout. A pilot request is not revenue.
 - **Pro at $19/mo or $149/yr** is the only self-serve paid software, for one person. Enterprise remains proposal-only after qualification.
 - The `$499` Setup Sprint (also sold as the Sprint Diagnostic, managed workflow gate or Diagnostic Gate) and the `$1,500` Setup Sprint are retired (Igor, 2026-11-25). Their routes (`/diagnostic`, `/go/diagnostic*`, `/go/sprint`, `/go/operator-diagnostic`, `/checkout/sprint`, `/checkout/diagnostic`) answer 410, and `/founders`, `/operators` and `/agent-operators` redirect to `/pilot`. Do not advertise either as a current offer. Legacy Stripe Payment Links must remain deactivated or undistributed.
 - Stripe revenue attribution never relies on a product name. `scripts/stripe-revenue-catalog.js` binds each reviewed offer to its exact price ID, product ID, integer amount, currency, cadence, and interval. The retired `$499` catalog entry (Stripe product name `Setup Sprint`) stays in the catalog only so historical payments still reconcile. `npm run stripe:catalog-audit` verifies the live prices, product/price active states, mode, and Payment Links without mutating Stripe. Catalog configuration is not payment evidence.
@@ -58,7 +58,7 @@ This document is the source of truth for product, pricing, traction, and proof c
 
 ## Service Offer Ladder
 
-### 30-day team pilot (request only)
+### 14-day team pilot (request only)
 
 - Buyer: a team rolling a coding agent (Claude Code, Cursor, Codex, Gemini or another) out to a handful to a few hundred people
 - Buyer inputs: name, work email, team size and agent, through the form at `/pilot`

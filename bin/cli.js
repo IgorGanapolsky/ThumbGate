@@ -118,7 +118,7 @@ function upgradeNudge() {
   const pricingUrl = pricingUrlFor('cli_upgrade_nudge', COMMAND || 'general');
   const pilotUrl = pilotUrlFor('cli_upgrade_nudge', COMMAND || 'general');
   process.stderr.write(
-    '\n  Teams: request a 30-day team pilot\n' +
+    '\n  Teams: request a 14-day team pilot\n' +
     `  ${pilotUrl}\n` +
     `\n  Solo side lane: Pro — ${PRO_PRICE_LABEL}\n` +
     '  Keeps every learned rule active, unlimited thumbs; adds recall, lesson search, and exports.\n' +
@@ -131,9 +131,9 @@ function upgradeNudge() {
 function diagnostic() {
   const pilotUrl = pilotUrlFor('cli_diagnostic', COMMAND || 'diagnostic');
   console.log('');
-  console.log('  ThumbGate 30-day team pilot');
+  console.log('  ThumbGate 14-day team pilot');
   console.log('  ------------------------------------------');
-  console.log('  Rolling ThumbGate out to a team? Request a 30-day pilot.');
+  console.log('  Rolling ThumbGate out to a team? Request a 14-day pilot.');
   console.log('  Tell us your team size and which coding agent it uses, and a person');
   console.log('  replies by email with how the pilot would run. No self-serve checkout.');
   console.log('');
@@ -1739,7 +1739,7 @@ function stats() {
     console.log(`  Repeated Failures detected: ${payload.negatives}`);
     console.log(`  Estimated Operational Loss: $${payload.revenueAtRisk}`);
     console.log('  Action Required: Run "npx thumbgate rules" to generate guardrails.');
-    console.log('  Strategic Recommendation: if this is a shared team problem, request a 30-day team pilot.');
+    console.log('  Strategic Recommendation: if this is a shared team problem, request a 14-day team pilot.');
     console.log('  Team pilot: https://thumbgate.ai/pilot');
     console.log('  Solo side lane: npx thumbgate pro');
   } else {
@@ -1925,7 +1925,7 @@ function pro() {
     console.log('  - Recall and lesson search: ask what the agent got wrong before');
     console.log('  - Local Pro dashboard with search and DPO export (the project dashboard, npx thumbgate dashboard, is free)');
     console.log('\nSeparate from Pro:');
-    console.log('  - 30-day team pilot: request only, link below; hosted team sync and org dashboard are not GA');
+    console.log('  - 14-day team pilot: request only, link below; hosted team sync and org dashboard are not GA');
     console.log('  - Commercial truth doc: source of truth for traction, pricing, and proof claims');
     console.log('\nLinks:');
     console.log(`  Buy Pro         : ${PRO_CHECKOUT_URL}`);
@@ -4505,7 +4505,7 @@ function help() {
     console.log('  brain [--write]                                   Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
-    console.log('  diagnostic                                        Request a 30-day team pilot');
+    console.log('  diagnostic                                        Request a 14-day team pilot');
     console.log('  subscribe <email>                                 Get the 5-min setup guide + weekly tips by email');
     console.log('');
     console.log('More:');
@@ -4738,7 +4738,7 @@ const SUBCOMMAND_HELP = {
   stats:         'Usage: npx thumbgate stats\n\nShow gate enforcement statistics: blocked/warned counts, active gates, time saved.',
   trial:         'Usage: npx thumbgate trial\n\nShow Pro trial status, remaining days, and upgrade path.',
   pro:           'Usage: npx thumbgate pro [--activate <key>]\n\nLaunch the local Pro dashboard or activate a Pro license key.',
-  diagnostic:    'Usage: npx thumbgate diagnostic\n\nShow how to request a 30-day team pilot for a team rolling out a coding agent.',
+  diagnostic:    'Usage: npx thumbgate diagnostic\n\nShow how to request a 14-day team pilot for a team rolling out a coding agent.',
   subscribe:     'Usage: npx thumbgate subscribe <email>\n\nSubscribe to the 5-minute setup guide + trial reminders.',
   lessons:       'Usage: npx thumbgate lessons [--query="..."] [--limit=N]\n\nSearch the lesson database (Pro feature).',
   search:        'Usage: npx thumbgate search <query>\n\nSearch ThumbGate knowledge base (Pro feature).',
