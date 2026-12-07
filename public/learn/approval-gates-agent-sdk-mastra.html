@@ -93,6 +93,9 @@ const agent = new Agent({
   <h2>Next to human approval</h2>
   <p>Both frameworks have their own way to pause for a person: Mastra's <a href="https://mastra.ai/docs/agents/human-in-the-loop" target="_blank" rel="noopener">human-in-the-loop</a> suspend and resume, and the SDK's permission modes. Use those for actions that are fine sometimes. Use a rule for the ones that should never run, such as a force push or a drop of a production table, because a person who approves forty prompts a day stops reading them. The rule fires the same way on the forty-first.</p>
 
+  <h2>Next to review after the push</h2>
+  <p>Tools like <a href="https://entire.com" target="_blank" rel="noopener">Entire</a> review what an agent pushed, with scores on each push. That is a different moment. A gate here decides whether a tool call runs; a review decides whether the result is good. They can sit side by side, and neither replaces the other. ThumbGate is not made by or affiliated with Entire.</p>
+
   <h2>Sources</h2>
   <ul>
     <li><a href="https://code.claude.com/docs/en/agent-sdk/overview" target="_blank" rel="noopener">Claude Agent SDK overview</a></li>
