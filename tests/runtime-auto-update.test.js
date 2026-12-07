@@ -313,3 +313,25 @@ test('an ETag is cached only when the public version matches what the (possibly 
   await au.checkLatest(dir, { probe: async () => ({ unchanged: false, etag: 'W/"p"', version: '1.51.0' }), lookup: () => ({ version: '1.50.0' }), refresh, minAgeMs: 0 });
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).latestEtag || null, null);
 });
+
+test('the install cooldown counts from npm publish time, so a late check installs a stale release at once', async () => {
+  const dir = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir, '1.42.0');
+  const refreshed = [];
+  const refresh = async (argv) => { refreshed.push(argv); };
+  const now = Date.parse('2026-12-07T17:41:00Z');
+  const hour = 60 * 60 * 1000;
+  // Published 2h before this machine first saw it: past the 1h cooldown, installs on first sight.
+  const late = await au.checkLatest(dir, { latestVersion: () => '1.43.0', refresh, now, publishedAt: () => now - 2 * hour });
+  assert.deepEqual(late, { updated: true, from: '1.42.0', to: '1.43.0' });
+  // Published 10 minutes ago: still cools down, anchored to publish time (not to now).
+  const dir2 = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir2, '1.42.0');
+  const fresh = await au.checkLatest(dir2, { latestVersion: () => '1.44.0', refresh, now, publishedAt: () => now - 10 * 60 * 1000 });
+  assert.equal(fresh.reason, 'cooling-down');
+  // A publish time in the future (clock skew) never shortens the cooldown.
+  const dir3 = path.join(tmpHome(), '.thumbgate', 'runtime');
+  writeRuntime(dir3, '1.42.0');
+  const skew = await au.checkLatest(dir3, { latestVersion: () => '1.44.0', refresh, now: now + 1000, publishedAt: () => now + hour });
+  assert.equal(skew.reason, 'cooling-down');
+});
