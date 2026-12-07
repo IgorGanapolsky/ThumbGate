@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.87.0
+
+### Minor Changes
+
+- b7604c4: Learn from commands that keep failing, with no thumbs needed. `scripts/failure-signature.js` gives a shell command a stable signature (wrappers unwrapped, chains split, directories, numbers and hashes dropped, inline code fingerprinted, generic and diagnostic commands flagged) and `invokesProgram()` matches the program a command runs, so `cat ./deploy.sh` no longer looks like `bash ./deploy.sh`. `scripts/observed-failure-learner.js` counts failures across sessions and, after 3 failures in 2 sessions, adds a reminder beside the error the next time the same command fails (advice only, never a block by default). A gate heals after 3 successes, retires once taught, demotes when it keeps failing after the gate, and expires after 60 days. `THUMBGATE_OBSERVED_FAILURES=off` turns it off. The pre-tool step (`evaluate()`, a firmer note on a same-session retry, the `# thumbgate:proceed` override and the opt-in deny) is built and tested but not connected to the PreToolUse hook yet.
+
+### Patch Changes
+
+- 0178b51: Add an honest /compare/dejavu-gates page: what dejavu-gates does (read from its own npm package), where it is ahead on learning from failures, and where ThumbGate's thumbs-down signal differs.
+- f37e15a: Add `thumbgate freehand-gate` and `thumbgate init --agent freehand`: ThumbGate's denials (catastrophic commands, secrets, held actions) as a `pre_bash` hook for the Freehand agent harness. Warnings are not shown in Freehand, and ThumbGate is not affiliated with Microsoft.
+- 4797128: The host enforcement matrix now reports what the fail-mode probes see today: Claude Code's gate-check denies a call it cannot read, and Cursor's plugin hook allows a harmless command when ThumbGate does not answer in its time budget while still denying catastrophic ones. The page, README block and docs/host-compatibility.md were regenerated, and the notes under each row follow the probe result instead of fixed text.
+- ab476f4: Add a learn page for people building on the Claude Agent SDK or Mastra: how the two adapters put a rule check in front of every tool call, what they do not do, and how they sit next to human approval.
+- aaea8f5: `thumbgate recap` now shows rule stability: for each gate, whether it held or was overridden across the last 5 sessions it fired in, labelled stable, mostly-stable, noisy or too-early, so you can see a rule is steady before promoting a warn to a hold. Reporting only; no gate behavior changes.
+- 028c0fe: Ship scripts/git-hook-installer.js, which the plugin hooks load through cloud-setup, and keep the package-size ceilings and landing-page test in step with main.
+- 6139e6b: Site audit P0 fixes: the hero no longer promises that reworded commands are caught, the homepage and the in-browser tester show one install command, the tester runs the sample when the box is empty and its summary counts "warned" once, the coverage caption no longer pins a stale npm version, the final Get Pro button matches the nav buy button, the footer drops the doubled "Listed on" and the garbled dashboard link, "launch list" becomes "release notes", and the /demo lede stops promising a mistake never repeats.
+- 0e2b063: Site audit P0 round two: the coverage table now says a command you thumbed down gets a Warning by default and is Denied in strict mode (matching the pricing and demo pages and the gate code), the homepage describes the uninstall command that shipped (with a plain list of what init changes), the install page drops marketplace-submission notes, the Team pilot link and the tester placeholder meet 4.5:1 contrast, and the hero's "Watch it block rm -rf" waits for the tester to load before running the sample.
+- eb332e8: Homepage: add a "Auto mode guesses. ThumbGate remembers." block next to the tester (learned from your corrections, same answer every time, plain files you own, and what it does not replace), and turn the Stop-hook heading into a plain line so the page keeps eight sections.
+
 ## 1.86.0
 
 ### Minor Changes
