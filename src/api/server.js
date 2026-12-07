@@ -13280,6 +13280,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           whatWentWrong: body.whatWentWrong,
           whatToChange: body.whatToChange,
           whatWorked: body.whatWorked,
+          reason: body.reason,
           reasoning: body.reasoning,
           visualEvidence: body.visualEvidence,
           packId: body.packId,
