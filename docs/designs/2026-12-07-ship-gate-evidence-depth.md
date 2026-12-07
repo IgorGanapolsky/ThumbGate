@@ -87,3 +87,17 @@ Exact shapes and text, so nothing is left to the implementer. Four phases; each 
 ## Rollout and rollback
 
 Ship in `observe`. Measure from the sticky comments and the `evidence` field of `evaluate --json` over the first 30 PRs or 14 days, whichever comes later. Flip to `enforce` in a separate reviewed policy PR only if `wouldHold` is at most 15% of PRs and a hand check of the five latest `wouldHold` PRs finds none that already had real consumer-facing tests. Rollback is `mode: observe` or reverting the PR.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b1c798a94cb7cc783ea5d4b661beda3cf50c9eec02b838c8928023d8cc3c7c8c
+author_run: session_01XTbxEZA6pzLvd2jmM3ozWA
+stamped_at: 2026-12-07T16:55:35Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-07-ship-gate-evidence-depth/comprehension.md
+report_sha256 comprehension: 3668a22ff3943f93611cf95b853184a4fb7ae3abfc04243a40e22c1c29bb5209
+review adversarial: docs/designs/reviews/2026-12-07-ship-gate-evidence-depth/adversarial.md
+report_sha256 adversarial: f2386d8eadc437707140568d3f635deff4f3118cf49376e955ccf54091d2ba63
+review readiness: docs/designs/reviews/2026-12-07-ship-gate-evidence-depth/readiness.md
+report_sha256 readiness: f8e0bdf3a2859af41b30859ec8592359eae135bee50ba63e58d8e80e8a954cd4
+-->
