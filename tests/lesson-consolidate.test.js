@@ -191,3 +191,26 @@ test('cli: a lesson shown only in a nested store is not planned as dead', () => 
   assert.equal(parsed.checked, 1);
   assert.equal(parsed.dead, 0);
 });
+
+test('cli: --all-projects checks old lessons saved without a projectKey, and a project-scoped pass does not', () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-all-'));
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-consolidate-all-fb-'));
+  const jsonl = (rows) => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  const file = path.join(feedbackDir, 'memory-log.jsonl');
+  fs.writeFileSync(file, jsonl([
+    { id: 'old-a', signal: 'negative', content: SAME, timestamp: '2026-10-01T00:00:00Z' },
+    { id: 'old-b', signal: 'negative', content: SAME, timestamp: '2026-10-02T00:00:00Z' },
+  ]));
+  const env = { ...process.env, HOME: cwd, THUMBGATE_FEEDBACK_DIR: feedbackDir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_TELEMETRY: '0' };
+  const cli = path.join(__dirname, '..', 'bin', 'cli.js');
+  const run = (...args) => spawnSync(process.execPath, [cli, 'lesson-consolidate', ...args], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  const parse = (r) => { assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))); };
+  assert.equal(parse(run('--json')).checked, 0);
+  const all = parse(run('--json', '--all-projects'));
+  assert.equal(all.checked, 2);
+  assert.equal(all.duplicates, 1);
+  const applied = run('--apply', '--all-projects');
+  assert.equal(applied.status, 0, applied.stderr);
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(rows.filter((r) => r.demoted).length, 1);
+});

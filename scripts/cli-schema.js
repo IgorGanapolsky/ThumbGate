@@ -865,6 +865,7 @@ const CLI_COMMANDS = [
     group: 'discovery',
     flags: [
       { name: 'apply', type: 'boolean', description: 'Demote the duplicates and drifted lessons after saving a backup' },
+      { name: 'all-projects', type: 'boolean', description: 'Check every lesson in the store, including old ones saved before project tracking' },
       { name: 'json', type: 'boolean', description: 'Output as JSON' },
     ],
   },

@@ -5328,7 +5328,7 @@ switch (COMMAND) {
   case 'lesson-consolidate': {
     const consolidateArgs = parseArgs(process.argv.slice(3));
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-consolidate')).run({
-      cwd: CWD, apply: Boolean(consolidateArgs.apply), json: Boolean(consolidateArgs.json),
+      cwd: CWD, apply: Boolean(consolidateArgs.apply), json: Boolean(consolidateArgs.json), allProjects: Boolean(consolidateArgs['all-projects']),
     }));
     break;
   }
