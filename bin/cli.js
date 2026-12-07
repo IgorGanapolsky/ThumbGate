@@ -3936,10 +3936,6 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
       }
       if (approval) {
         parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
-        try {
-          const effect = effects.explainApproval(approval, { cwd: promptEnvelope.projectDir || CWD, feedbackDir });
-          if (effect) { parts.push(effect.sentence); effects.recordEffect({ feedbackDir, ...effect }); }
-        } catch (_) { /* describing a thumbs-up never breaks capture */ }
       }
       return parts.length ? `ThumbGate: ${parts.join(' ')}` : null;
     }
@@ -4124,6 +4120,17 @@ function hookAutoCapture() {
     try {
       require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).refreshExisting({ cwd: promptEnvelope.projectDir || CWD });
     } catch { /* the wiki never blocks a prompt */ }
+  }
+  // After capture, so the effect is judged on the persisted feedback with the same key and counts auto-approve uses.
+  if (signal === 'up' && result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    try {
+      const effect = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-auto-approve')).explainLatestThumbsUp({ cwd: promptEnvelope.projectDir || CWD });
+      if (effect) {
+        process.stdout.write(`ThumbGate: ${effect.sentence}\n`);
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects')).recordEffect({ feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), ...effect });
+      }
+    } catch { /* describing a thumbs-up never breaks capture */ }
   }
   process.stdout.write(formatCliOutput(result) + '\n');
 }

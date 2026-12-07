@@ -34,36 +34,6 @@ function readEffects({ feedbackDir, sinceMs = 0 }) {
   }).filter((row) => row && Date.parse(row.at) >= sinceMs);
 }
 
-// The effect of a 👍 on `approval` (send-gate.recordApproval's row), as { kind, label, sentence }.
-function explainApproval(approval, { cwd, env = process.env, feedbackDir } = {}) {
-  if (!approval) return null;
-  const auto = require('./thumbs-up-auto-approve');
-  const command = approval.signature ? String(approval.signature).split('\n')[0] : '';
-  const call = auto.keyForCall(approval.toolName, command ? { command } : {});
-  if (!call) {
-    return {
-      kind: 'lesson-only',
-      label: String(approval.toolName || 'action'),
-      sentence: 'This kind of action is never pre-approved (shell chains, rm, force-push, publish, writes), so the 👍 is stored as a lesson only. Nothing was loosened.',
-    };
-  }
-  const conf = auto.settings({ cwd, env, feedbackDir });
-  const need = call.kind === 'command' ? conf.minCommand : conf.minTool;
-  if (!conf.enabled) {
-    return {
-      kind: 'offer',
-      label: call.label,
-      sentence: `Faster approvals are off, so \`${call.label}\` will still ask next time. Run \`npx thumbgate auto-approve on\` and ${need === 1 ? 'this 👍' : `${need} 👍`} pre-approves it.`,
-    };
-  }
-  const have = (auto.learnedPatterns({ cwd, env, feedbackDir }).get(call.key) || {}).up || 0;
-  const count = Math.max(have, approval.count || 1);
-  if (count >= need) {
-    return { kind: 'pre-approved', label: call.label, sentence: `\`${call.label}\` is pre-approved next time (👍 ${count}x). Revoke with a 👎 or \`npx thumbgate auto-approve off\`.` };
-  }
-  return { kind: 'counting', label: call.label, sentence: `\`${call.label}\` needs ${need - count} more 👍 before it is pre-approved (${count} of ${need}).` };
-}
-
 function summarize(effects) {
   const counts = {};
   for (const e of effects) counts[e.kind] = (counts[e.kind] || 0) + 1;
@@ -78,4 +48,4 @@ function formatEffects(effects) {
   return lines.join('\n');
 }
 
-module.exports = { FILE, effectsPath, recordEffect, readEffects, explainApproval, summarize, formatEffects };
+module.exports = { FILE, effectsPath, recordEffect, readEffects, summarize, formatEffects };

@@ -25,37 +25,57 @@ function withDir(fn) {
   }
 }
 
-const approval = (signature, count = 1) => ({ toolName: 'Bash', signature, count });
+function log(dir, entries) {
+  fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), entries.map((e) => JSON.stringify(e)).join('\n') + '\n');
+}
+const up = (command, tool = 'Bash') => ({ signal: 'positive', reviewOrigin: 'human', lastAction: { tool, ...(command ? { command } : {}) } });
+const explain = (dir) => auto.explainLatestThumbsUp({ feedbackDir: dir, cwd: dir });
 
 test('with faster approvals off, the 👍 says what to run to make it pre-approve', () => withDir((dir) => {
-  const e = effects.explainApproval(approval('git status'), { feedbackDir: dir, cwd: dir });
+  log(dir, [up('git status')]);
+  const e = explain(dir);
   assert.equal(e.kind, 'offer');
   assert.equal(e.label, 'git status');
   assert.match(e.sentence, /still ask next time/);
   assert.match(e.sentence, /npx thumbgate auto-approve on/);
 }));
 
-test('with faster approvals on, a 👍 on a safe command pre-approves it next time', () => withDir((dir) => {
-  assert.equal(auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} }), 0);
-  const e = effects.explainApproval(approval('git status'), { feedbackDir: dir, cwd: dir });
-  assert.equal(e.kind, 'pre-approved');
-  assert.match(e.sentence, /pre-approved next time/);
-}));
-
-test('a command that needs more 👍 says how many', () => withDir((dir) => {
-  auto.runCli(['on', '--min', '3'], { feedbackDir: dir, log: () => {} });
-  const e = effects.explainApproval(approval('git status', 1), { feedbackDir: dir, cwd: dir });
-  assert.equal(e.kind, 'counting');
-  assert.match(e.sentence, /needs 2 more/);
-}));
-
-test('a never-auto action is lesson-only and nothing is loosened, even with the feature on', () => withDir((dir) => {
+test('with faster approvals on, a 👍 on a safe command pre-approves it next time (same predicate as approvalFor)', () => withDir((dir) => {
   auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} });
-  for (const signature of ['rm -rf build', 'git push --force', 'npm publish']) {
-    const e = effects.explainApproval(approval(signature), { feedbackDir: dir, cwd: dir });
-    assert.equal(e.kind, 'lesson-only', signature);
+  log(dir, [up('git status')]);
+  assert.equal(explain(dir).kind, 'pre-approved');
+  assert.ok(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), 'the live gate agrees');
+}));
+
+test('a command that needs more 👍 says how many, counting a sibling command with the same pattern', () => withDir((dir) => {
+  auto.runCli(['on', '--min', '2'], { feedbackDir: dir, log: () => {} });
+  log(dir, [up('npm test a')]);
+  assert.match(explain(dir).sentence, /needs 1 more/);
+  log(dir, [up('npm test a'), up('npm test b')]);
+  const e = explain(dir);
+  assert.equal(e.kind, 'pre-approved');
+  assert.ok(auto.approvalFor('Bash', { command: 'npm test c' }, { feedbackDir: dir, cwd: dir }));
+}));
+
+test('a never-auto action is lesson-only even with the feature on, judged on the real command', () => withDir((dir) => {
+  auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} });
+  for (const command of ['rm -rf build', 'git push origin main --force', 'npm publish', 'git status && rm x']) {
+    log(dir, [up(command)]);
+    const e = explain(dir);
+    assert.equal(e.kind, 'lesson-only', command);
     assert.match(e.sentence, /never pre-approved/);
+    assert.equal(auto.approvalFor('Bash', { command }, { feedbackDir: dir, cwd: dir }), null, `${command}: the gate agrees`);
   }
+}));
+
+test('a 👍 with no recorded action, or not from a person, pre-approves nothing', () => withDir((dir) => {
+  auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} });
+  log(dir, [{ signal: 'positive', reviewOrigin: 'human' }]);
+  assert.match(explain(dir).sentence, /No action was recorded/);
+  log(dir, [{ signal: 'positive', reviewOrigin: 'auto', lastAction: { tool: 'Bash', command: 'git status' } }]);
+  assert.match(explain(dir).sentence, /not counted as a person/);
+  log(dir, [{ signal: 'negative', lastAction: { tool: 'Bash', command: 'git status' } }]);
+  assert.equal(explain(dir), null);
 }));
 
 test('effects are logged, summarized and printed by `auto-approve effects`', () => withDir((dir) => {
