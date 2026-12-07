@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.90.1
+
+### Patch Changes
+
+- 10b92c4: Local dashboard: project cards show a tidy stat grid with long names truncated, hide empty projects, skip zero-valued tiles, and the marketing banner is gone.
+
 ## 1.90.0
 
 ### Minor Changes
