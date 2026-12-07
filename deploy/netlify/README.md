@@ -31,3 +31,20 @@ Eden). Uses Blueticks webhooks/API and Netlify functions; no paid plan.
 Env vars (Netlify project, never in this repo): `WA_AGENTS` (JSON name ->
 number), `BLUETICKS_WEBHOOK_SECRET`, `BLUETICKS_API_KEY`,
 `SLACK_TEAM_WEBHOOK_URL`, `SLACK_SIGNING_SECRET`, `WA_RELAY_TOKEN`.
+
+## Nemotron for Slack agents (free NVIDIA models only)
+
+- `functions/nemotron.mjs` (`/hooks/nemotron`): the `/nemotron <question>` slash
+  command (verified with `SLACK_SIGNING_SECRET`; acks at once, then replaces the
+  "thinking" line through Slack's `response_url`), or a Slack-side agent POSTing
+  `{prompt, model?}` with `Authorization: Bearer $NEMOTRON_RELAY_TOKEN` to get `{reply}`.
+- `functions/nemotron-mcp.mjs` (`/hooks/nemotron-mcp`): a remote MCP server
+  (streamable HTTP) with one tool, `ask_nemotron`, for agents that accept a custom
+  MCP URL. Same bearer token.
+- Only `nvidia/<name>:free` slugs are accepted; anything else is refused before it
+  reaches OpenRouter. Prompts are secret-redacted, capped at 4000 characters, and
+  limited to 20 requests a minute per function instance.
+
+Env vars (Netlify project, never in this repo): `OPENROUTER_API_KEY` (a free
+OpenRouter key), `NEMOTRON_RELAY_TOKEN` (random bearer for agents and MCP),
+`SLACK_SIGNING_SECRET` (already set for `/wa`).

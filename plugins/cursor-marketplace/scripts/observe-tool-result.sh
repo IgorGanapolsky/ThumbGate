@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 # After swarm-claim.py runs, record exit 3 so the next edit, commit, or push is denied.
-# Called by hooks/hooks.json afterShellExecution.
+# Called by hooks/hooks.json afterShellExecution. Time-boxed like the other hooks (THUMBGATE_HOOK_BUDGET_SECONDS).
 
-set -euo pipefail
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=tg-run.sh
+. "$HERE/tg-run.sh"
 
 INPUT=$(cat)
-RESULT=$(echo "$INPUT" | npx --yes --package thumbgate@latest thumbgate observe-tool-result 2>/dev/null) || true
-
-if [ -z "$RESULT" ]; then
-  exit 0
-fi
-
-echo "$RESULT"
-
-if echo "$RESULT" | grep -Eq '"continue":[[:space:]]*false|"permissionDecision":[[:space:]]*"deny"'; then
+tg_run observe-tool-result || exit 0
+echo "$TG_RESULT"
+if echo "$TG_RESULT" | grep -Eq '"continue":[[:space:]]*false|"permissionDecision":[[:space:]]*"deny"'; then
   exit 2
 fi
-
 exit 0
