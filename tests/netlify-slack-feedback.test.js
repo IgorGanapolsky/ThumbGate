@@ -43,6 +43,18 @@ test('a reason button becomes a down capture with reason and relatedFeedbackId',
   assert.equal(captureForAction({ ...payload, actions: [{ action_id: 'thumbgate_reason', value: 'nope|fb_1' }] }), null);
 });
 
+test('every button the reason picker emits is accepted', async () => {
+  const { captureForAction, reasonPickerBlocks } = await import(modUrl);
+  const buttons = reasonPickerBlocks('fb_2').find((b) => b.type === 'actions').elements;
+  assert.equal(buttons.length, 6);
+  for (const b of buttons) {
+    const out = captureForAction({ ...click(''), actions: [{ action_id: b.action_id, value: b.value }] });
+    assert.ok(out, `${b.action_id} should be accepted`);
+    assert.equal(out.relatedFeedbackId, 'fb_2');
+    assert.equal(out.signal, 'down');
+  }
+});
+
 test('handler rejects a bad signature and an unconfigured deploy; records a click and offers reasons', async () => {
   const mod = await import(modUrl);
   const handler = mod.default;

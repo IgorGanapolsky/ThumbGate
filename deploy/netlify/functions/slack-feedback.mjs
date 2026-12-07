@@ -29,6 +29,11 @@ export function verifySlackSignature({ secret, timestamp, body, signature, now =
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+// Each picker button has its own id (thumbgate_reason_<code>) so Slack keeps them distinct.
+function isReasonAction(id) {
+  return typeof id === 'string' && (id === REASON_ACTION_ID || id.startsWith(`${REASON_ACTION_ID}_`));
+}
+
 function messageText(payload) {
   return String((payload.message && payload.message.text) || '').replace(/\s+/g, ' ').trim().slice(0, 400);
 }
@@ -45,9 +50,9 @@ function baseMetadata(payload) {
 // Returns the capture request body for a click, or null when the click is not ours.
 export function captureForAction(payload) {
   if (!payload || payload.type !== 'block_actions' || !Array.isArray(payload.actions)) return null;
-  const action = payload.actions.find((a) => a && (a.action_id === ACTION_ID || a.action_id === REASON_ACTION_ID));
+  const action = payload.actions.find((a) => a && (a.action_id === ACTION_ID || isReasonAction(a.action_id)));
   if (!action) return null;
-  if (action.action_id === REASON_ACTION_ID) {
+  if (isReasonAction(action.action_id)) {
     const [code, relatedFeedbackId] = String(action.value || '').split('|');
     if (!REASONS.some(([c]) => c === code)) return null;
     return {
