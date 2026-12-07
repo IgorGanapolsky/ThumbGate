@@ -141,3 +141,32 @@ test('cli: a lesson shown 3+ times with the same mistake back each time is demot
   const after = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(after.filter((r) => r.demoted).map((r) => [r.id, r.demoteReason]), [['useless', 'ineffective:4/4']]);
 });
+
+test('per-rule repeat rates are reported and a rule never shown in 30+ days is planned as dead', () => {
+  const effect = require('../scripts/lesson-effect');
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.UTC(2026, 11, 7);
+  const injections = [];
+  const downs = [];
+  for (let i = 0; i < 4; i += 1) {
+    const at = now - (40 - i) * day;
+    injections.push({ at, lessonId: 'repeater', tags: ['force-push'], terms: [], heldOut: false });
+    injections.push({ at, lessonId: 'quiet', tags: ['dry-run'], terms: [], heldOut: false });
+    downs.push({ at: at + 60000, tags: ['force-push'] });
+  }
+  const result = effect.ineffectiveLessons(injections, downs);
+  assert.deepEqual(result.rules.map((r) => [r.lessonId, r.shown, r.repeats, r.per100]), [['repeater', 4, 4, 100], ['quiet', 4, 0, 0]]);
+  const lessons = [
+    { id: 'repeater', signal: 'negative', timestamp: '2026-10-01T00:00:00Z' },
+    { id: 'quiet', signal: 'negative', timestamp: '2026-10-01T00:00:00Z' },
+    { id: 'ghost', signal: 'negative', timestamp: '2026-10-01T00:00:00Z' },
+    { id: 'fresh', signal: 'negative', timestamp: '2026-12-01T00:00:00Z' },
+    { id: 'praise', signal: 'positive', timestamp: '2026-10-01T00:00:00Z' },
+  ];
+  assert.deepEqual(effect.deadLessons(lessons, result, { now }).map((d) => d.id), ['ghost']);
+  const plan = buildPlan(lessons, { effect: result, now });
+  assert.deepEqual(plan.changes.map((c) => c.id).sort(), ['ghost', 'repeater']);
+  // A young injection log cannot call anything dead.
+  const young = effect.ineffectiveLessons([{ at: now - 2 * day, lessonId: 'quiet', tags: [], terms: [], heldOut: false }], []);
+  assert.deepEqual(effect.deadLessons(lessons, young, { now }), []);
+});
