@@ -346,3 +346,11 @@ test('THUMBGATE_ACK_EXEMPT=0 switches the acknowledgement exemption off (review 
   w.env.THUMBGATE_ACK_EXEMPT = '0';
   assert.equal(check(w, { text: 'Thanks' }, 'mcp__teams__send_message').denied, true, 'with the switch off the gate applies as before');
 });
+
+test('the field-report tool names pass: reply_to_message and send_chat_message, which do not depend on the email gate (review round 9)', (t) => {
+  const w = world(t);
+  w.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  assert.equal(check(w, { text: 'Thanks, will do' }, 'mcp__teams__reply_to_message').denied, false, 'reply_to_message');
+  assert.equal(check(w, { text: 'Thanks, will do' }, 'mcp__teams__send_chat_message').denied, false, 'send_chat_message');
+  assert.equal(check(w, { text: 'The build is green and production is healthy.' }, 'mcp__teams__reply_to_message').denied, true, 'a claim is still refused');
+});
