@@ -51,7 +51,13 @@ function secretKinds(response) {
       return;
     }
     if (Array.isArray(value)) { value.forEach((v) => visit(v, depth + 1)); return; }
-    if (typeof value === 'object') Object.values(value).forEach((v) => visit(v, depth + 1));
+    if (typeof value === 'object') {
+      for (const [key, v] of Object.entries(value)) {
+        // Keep the field name: a bare value under `api_key` only reads as a credential as `api_key=value`.
+        visit(typeof v === 'string' ? `${key}=${v}` : v, depth + 1);
+        if (typeof v === 'string') visit(v, depth + 1);
+      }
+    }
   };
   try { visit(response, 0); } catch { /* the scan never breaks a tool call */ }
   return [...kinds];

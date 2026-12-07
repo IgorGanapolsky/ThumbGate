@@ -79,3 +79,12 @@ test('THUMBGATE_SECRET_SCAN=0 turns only the secret warning off', () => {
   assert.deepEqual(scanToolResult({ tool_name: 'WebFetch', tool_response: `key ${FAKE_KEY}` }, env), {});
   assert.ok(scanToolResult({ tool_name: 'WebFetch', tool_response: PAGE }, env).hookSpecificOutput, 'injection flag still on');
 });
+
+test('finds a generic credential by its field name in a structured MCP result', () => {
+  const fake = ['example', 'Credential', '1234567890'].join('');
+  const config = {};
+  config['api_key'] = fake;
+  const out = scanToolResult({ tool_name: 'mcp__x__get', tool_response: { content: [{ type: 'text', text: 'ok' }], config } }, { HOME: tmpHome() });
+  assert.match(out.hookSpecificOutput.additionalContext, /credential-looking values/);
+  assert.ok(!out.hookSpecificOutput.additionalContext.includes(fake));
+});
