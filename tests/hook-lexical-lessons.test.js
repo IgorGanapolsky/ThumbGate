@@ -39,7 +39,7 @@ function isolatedEnv(extra = {}) {
 const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls -la' }, session_id: 'hook-lexical-test' };
 
 test('gate-check ranks lessons lexically by default, so the hook never loads the embedding model', async () => {
-  const { home, env } = isolatedEnv();
+  const { home, env } = isolatedEnv({ THUMBGATE_HOOK_LESSONS: '1' });
   delete env.THUMBGATE_HOOK_DENSE_LESSONS;
   try {
     await withFakeRetrieval(async (calls) => {
@@ -54,7 +54,7 @@ test('gate-check ranks lessons lexically by default, so the hook never loads the
 });
 
 test('THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense retrieval in the hook', async () => {
-  const { home, env } = isolatedEnv({ THUMBGATE_HOOK_DENSE_LESSONS: '1' });
+  const { home, env } = isolatedEnv({ THUMBGATE_HOOK_DENSE_LESSONS: '1', THUMBGATE_HOOK_LESSONS: '1' });
   try {
     await withFakeRetrieval(async (calls) => {
       const { evaluateGateCheck } = require('../scripts/gate-check-core');
