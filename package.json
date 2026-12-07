@@ -1715,7 +1715,7 @@
     "undici": "8.14.0",
     "test-exclude": {
       "glob": "14.0.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     }
   },
   "mcpName": "io.github.IgorGanapolsky/thumbgate",
@@ -1728,4 +1728,4 @@
     "undici": "8.14.0"
   },
   "hotfix": "gate-check-bypass-2026-06-03"
-}
+  }
