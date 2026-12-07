@@ -1526,7 +1526,7 @@
     "solver:parity": "node scripts/solver-parity.js",
     "test:guide-progressive": "node --test tests/guide-progressive.test.js",
     "test:override-audit": "node --test tests/override-audit.test.js",
-    "test:admin-override": "node --test tests/admin-override.test.js tests/unblock.test.js tests/unblock-dashboard.test.js tests/protected-approve.test.js tests/rm-rf-scope.test.js tests/outbound-chat-send.test.js tests/cursor-aplus-fixtures.test.js tests/claude-critique-fixes.test.js",
+    "test:admin-override": "node --test tests/admin-override.test.js tests/unblock.test.js tests/unblock-dashboard.test.js tests/protected-approve.test.js tests/person-approval-hook-e2e.test.js tests/rm-rf-scope.test.js tests/outbound-chat-send.test.js tests/cursor-aplus-fixtures.test.js tests/claude-critique-fixes.test.js",
     "test:progressive-wiring": "node --test tests/progressive-wiring.test.js",
     "test:security-questionnaire": "node --test tests/security-questionnaire.test.js",
     "test:pipeline-compass": "node --test tests/pipeline-compass.test.js",

@@ -11,6 +11,18 @@ const PATHLIKE_RE = /^(?:~\/|\.{0,2}\/)?[\w.*?\-[\]{}@+]+(?:\/[\w.*?\-[\]{}@+]+)
 const MAX_GLOBS = 8;
 const PERSON_APPROVAL_TTL_MS = 60 * 60 * 1000;
 
+// Project thread sessions deliver the person's message wrapped as <wake ...><project><thread><message from="human"
+// trust="principal" ...>TEXT</message>...</wake>. Only that exact shape, opening the prompt, counts as the person: a
+// relay, a system note or any other source never opens with a wake, and a body holding markup is not taken.
+const WAKE_HUMAN_RE = /^\s*<wake\b[^>]*>\s*<project\b[^>]*>\s*<thread\b[^>]*>\s*<message\b([^>]*)>([^<]*)<\/message>/i;
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&apos;': "'" };
+
+function unwrapHumanPrompt(prompt) {
+  const m = WAKE_HUMAN_RE.exec(String(prompt || ''));
+  if (!m || !/\bfrom="human"/.test(m[1]) || !/\btrust="principal"/.test(m[1])) return prompt;
+  return m[2].replace(/&(?:amp|lt|gt|quot|apos|#39);/g, (e) => ENTITIES[e]).trim();
+}
+
 /** True when every target is a bounded, path-shaped glob and none is a blanket grant. */
 function validTargets(globs) {
   if (!Array.isArray(globs) || !globs.length || globs.length > MAX_GLOBS) return false;
@@ -42,7 +54,8 @@ function parseLooseApproval(prompt, lastDenial) {
   return validTargets(files) ? { pathGlobs: files, note: 'after a refusal' } : null;
 }
 
-function grantFromPrompt(prompt, { approveProtectedAction, lastDenial, consumeDenial, now = Date.now() } = {}) {
+function grantFromPrompt(rawPrompt, { approveProtectedAction, lastDenial, consumeDenial, now = Date.now() } = {}) {
+  const prompt = unwrapHumanPrompt(rawPrompt);
   const parsed = parseApproval(prompt) || parseLooseApproval(prompt, typeof lastDenial === 'function' ? lastDenial() : lastDenial);
   if (!parsed || typeof approveProtectedAction !== 'function') return null;
   if (typeof consumeDenial === 'function') consumeDenial();
@@ -59,4 +72,4 @@ function grantFromPrompt(prompt, { approveProtectedAction, lastDenial, consumeDe
   };
 }
 
-module.exports = { parseApproval, parseLooseApproval, validTargets, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
+module.exports = { unwrapHumanPrompt, parseApproval, parseLooseApproval, validTargets, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
