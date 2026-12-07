@@ -3,42 +3,50 @@
     "beforeShellExecution": [
       {
         "command": "./scripts/gate-check.sh",
-        "failClosed": true
+        "failClosed": true,
+        "timeout": 10
       }
     ],
     "beforeMCPExecution": [
       {
-        "command": "./scripts/cursor-hook.sh mcp-gate"
+        "command": "./scripts/cursor-hook.sh mcp-gate",
+        "timeout": 10
       }
     ],
     "beforeSubmitPrompt": [
       {
-        "command": "./scripts/prompt-capture.sh"
+        "command": "./scripts/prompt-capture.sh",
+        "timeout": 10
       }
     ],
     "afterShellExecution": [
       {
         "command": "./scripts/observe-tool-result.sh",
-        "matcher": "swarm-claim\\.py"
+        "matcher": "swarm-claim\\.py",
+        "timeout": 10
       },
       {
-        "command": "./scripts/cursor-hook.sh record"
+        "command": "./scripts/cursor-hook.sh record",
+        "timeout": 10
       }
     ],
     "afterMCPExecution": [
       {
-        "command": "./scripts/cursor-hook.sh record"
+        "command": "./scripts/cursor-hook.sh record",
+        "timeout": 10
       }
     ],
     "afterAgentResponse": [
       {
-        "command": "./scripts/cursor-hook.sh record"
+        "command": "./scripts/cursor-hook.sh record",
+        "timeout": 10
       }
     ],
     "stop": [
       {
         "command": "\"${CURSOR_PLUGIN_ROOT:-.}\"/scripts/cursor-hook.sh stop",
-        "loop_limit": 1
+        "loop_limit": 1,
+        "timeout": 10
       }
     ]
   }
