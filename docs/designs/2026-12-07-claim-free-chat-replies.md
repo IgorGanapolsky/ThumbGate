@@ -1,6 +1,6 @@
 # Claim-free chat replies need no evidence file (`outbound-message-as-user`)
 
-Status: draft 2. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-07. Terms: the "person" is the human whose Teams or Slack account the agent posts from; "Igor" is the project owner. Area: gate logic (`scripts/gates-engine.js`).
+Status: draft 3 (allowlist). Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-07. Terms: the "person" is the human whose Teams or Slack account the agent posts from; "Igor" is the project owner. Area: gate logic (`scripts/gates-engine.js`).
 
 ## Problem
 
@@ -24,7 +24,7 @@ nothing to prove.
 Goals:
 - A short chat message sent through a chat tool (not a shell call) that carries no factual claim passes the gate
   without an evidence file.
-- Keep every message that carries a claim signal (below) behind the evidence file, exactly as before. The test is a deny-list of signals, not a claim detector; see Accepted trade-offs.
+- Keep every message that is not plainly an acknowledgement behind the evidence file, exactly as before.
 
 Non-goals: verifying evidence against a source; changing the shell (`curl`) path; moving the gate off the
 never-unblockable floor; any other gate.
@@ -36,22 +36,26 @@ In `scripts/gates-engine.js`, in the function that decides whether a declarative
 add one more early return for this gate: when the tool is not `Bash` and the message body is a claim-free
 acknowledgement, the gate does not match.
 
-A call is a claim-free acknowledgement when all hold:
+A call is an acknowledgement when all hold:
 1. the tool is not `Bash`, and at least one of the keys `text`, `content`, `message`, `body`, `markdown`, `html` is
    present as a string or object (otherwise the tool shape is unknown and the gate applies as before);
 2. every string anywhere in the call (nested objects and arrays up to depth 4 and 40 strings: attachments, blocks,
    subject, a second body key) is joined; fields whose key is a routing field (`id`, `ids`, `chat`, `channel`,
    `thread`, `recipient`, `to`, `user`, `team`, `workspace`, or a camelCase `...Id`) are skipped because chat and
    message ids carry digits; going past the depth or count cap means "not an acknowledgement";
-3. the joined text, trimmed, is not empty and is at most 280 characters (a limit chosen as a short chat reply, one
-   tweet-length line);
-4. it contains no digit (any script, `\p{Nd}`), no `%`, and none of these whole words, case insensitive, with no
-   inflection matching: verified, confirmed, checked, tested, deployed, shipped, merged, fixed, resolved, complete,
-   completed, done, passed, failed, sent, logged, approved, signed, paid, total, count, only, all, every, none, never,
-   always, because, since, per, report, log, ticket, invoice, contract. These are the words an agent uses to state a
-   result or a scope, which is what the evidence file exists for. Common words such as "all" and "only" are on the list
-   on purpose: a reply that says "all set" is stating a status, and the person then writes a one-line evidence file as
-   before.
+3. the joined text, trimmed, is not empty, is at most 140 characters, and has no digit (any script), `%`, `@`, `#`,
+   `/`, `\`, `:` or `http`;
+4. every word is on a fixed allowlist of acknowledgement words (thanks, thank, you, ok, okay, sure, yes, noted, got,
+   it, sounds, good, great, will, do, on, I, let, me, know, take, a, look, check, into, get, back, to, follow, up,
+   later, today, tomorrow, soon, please, hi, hello, no, problem, much, so, again, team, everyone, sorry, welcome, ...;
+   the full list is `ACK_WORDS` in the code), apostrophes ignored, case insensitive; the only other token allowed is
+   one capitalised name directly after a greeting or thanks ("Thanks, Sarah!").
+
+This is an allowlist on purpose. An earlier draft used a deny-list of claim words; both reviewers found that a status
+in words nobody listed ("The build is green and production is healthy.", "Production is live.") passed. With an
+allowlist an unrecognised word means the evidence file is required, so a claim cannot slip through in unlisted words.
+The cost is that some harmless replies ("Sounds great, see you at the standup") still need the one-line evidence file;
+the person or agent writes it as before.
 
 If the check cannot decide, the gate applies as before. Other tool names that run shell commands reach the gate through
 the shell-command path, because the gate's pattern matches shell text, not a body key; only tools that carry a chat body
@@ -87,8 +91,9 @@ get this exemption.
 
 ## Accepted trade-offs
 
-- A claim written without a digit or a listed word ("the migration ran fine yesterday") passes. The evidence file never
-  verified the claim's truth in the first place; the gate was a prompt to write proof down.
+- A one-word status after a greeting ("Thanks, Verified") passes as a name. Accepted: it needs a hijacked agent to
+  shape a sentence around a single capitalised word, and the gate never verified the claim's truth anyway.
+- Replies outside the allowlist still need the evidence file.
 - The test files other than the two named under Files are run to confirm they are unchanged; they are not edited.
 - Monitoring: the exemption is not logged. A pass here leaves no trace in the block log, as for the existing
   `matched: false` returns. If false passes are reported, add a log line then.

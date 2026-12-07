@@ -221,11 +221,11 @@ test('an agent cannot open the gate by writing gate-state.json itself (review ro
 test('a claim-free acknowledgement through a chat tool is not refused; a claim still is', (t) => {
   const w = world(t);
   const tool = 'mcp__ms365__send_chat_message';
-  for (const text of ['Thanks, will do', 'On it, I will take a look this afternoon.', 'Sounds good']) {
+  for (const text of ['Thanks, will do', 'On it, I will take a look this afternoon.', 'Sounds good', 'Thanks, Sarah!']) {
     const r = check(w, { text }, tool);
     assert.equal(r.denied, false, `${text}: ${r.out}`);
   }
-  for (const text of ['All 8 PRs are merged and green.', 'Deployed and verified.', 'I sent it on Friday', 'x'.repeat(400)]) {
+  for (const text of ['All 8 PRs are merged and green.', 'Deployed and verified.', 'I sent it on Friday', 'The build is green and production is healthy.', 'Production is live.', 'Thanks, Sarah, Bob and Carol', 'x'.repeat(400)]) {
     const r = check(w, { text }, tool);
     assert.equal(r.denied, true, `${text.slice(0, 40)}: ${r.out}`);
   }

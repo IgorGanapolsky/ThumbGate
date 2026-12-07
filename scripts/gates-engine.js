@@ -3598,10 +3598,33 @@ const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 
 // A short acknowledgement sent as the person ("Thanks, will do", "On it") makes no claim that needs proof, so it does
 // not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Anything with a number, a status
-// word or real length still does. Only a shorter-than-this text that carries none of those passes.
+// word or real length still does.
 const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
-const FACTUAL_CLAIM_RE = /[\d\p{Nd}%]|\b(?:verified|confirmed|checked|tested|deployed|shipped|merged|fixed|resolved|completed?|done|passed|failed|sent|logged|approved|signed|paid|total|count|only|all|every|none|never|always|because|since|per|report|log|ticket|invoice|contract)\b/iu;
-const MAX_ACK_CHARS = 280;
+// An acknowledgement is built only from these words (plus a capitalised name right after a greeting or thanks, "Thanks, Sarah!"). Anything
+// else, a status ("the build is green"), a number, a verb of result, needs the evidence file. An allowlist, so a claim
+// in words nobody thought of is refused, not passed.
+const ACK_WORDS = new Set(('thanks thank thx ty you ok okay sure yes yep yeah no noted got it ack roger agreed understood '
+  + 'sounds good great perfect cool nice awesome appreciate appreciated that this will do on i ill ive let me know '
+  + 'take a look check into get back to follow up later today tomorrow soon shortly asap please hi hello hey '
+  + 'problem worries np much so very again team everyone sorry my bad welcome afternoon morning evening').split(/\s+/));
+const NAME_LEADS = new Set(['thanks', 'thank', 'you', 'hi', 'hello', 'hey', 'thx', 'ty']);
+const MAX_ACK_CHARS = 140;
+const MAX_ACK_NAMES = 2;
+
+function isAcknowledgementText(text) {
+  const raw = String(text || '').trim();
+  if (!raw || raw.length > MAX_ACK_CHARS || /[\d\p{Nd}%@#/\\:]|https?/u.test(raw)) return false;
+  let names = 0;
+  let previous = '';
+  for (const token of raw.replace(/['\u2019]/g, '').split(/[^\p{L}]+/u).filter(Boolean)) {
+    const word = token.toLowerCase();
+    if (ACK_WORDS.has(word)) { previous = word; continue; }
+    // One capitalised name, only right after a greeting or thanks ("Thanks, Sarah!"), never after another word.
+    if (/^\p{Lu}\p{Ll}+$/u.test(token) && NAME_LEADS.has(previous) && (names += 1) <= MAX_ACK_NAMES) { previous = ''; continue; }
+    return false;
+  }
+  return true;
+}
 
 // Every string anywhere in the call (attachments, blocks, subject, nested bodies), so a claim cannot ride in a
 // second field while the first one looks harmless. Depth and count are capped; past the cap the call is not an ack.
@@ -3626,7 +3649,7 @@ function isClaimFreeAcknowledgement(toolInput = {}) {
   collectCallStrings(toolInput, out);
   if (out.overflow) return false;
   const text = out.items.join(' ').trim();
-  return text.length > 0 && text.length <= MAX_ACK_CHARS && !FACTUAL_CLAIM_RE.test(text);
+  return isAcknowledgementText(text);
 }
 
 // curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in
