@@ -1,6 +1,6 @@
 'use strict';
 
-// "Request a 30-day team pilot": validate a visitor's request, store it on the feedback volume, and tell the owner.
+// "Request a 14-day team pilot": validate a visitor's request, store it on the feedback volume, and tell the owner.
 // Stored as one JSON line per request in pilot-requests.jsonl. The owner address comes from THUMBGATE_OWNER_EMAILS
 // (the same variable the analytics filter uses); with none set the request is still stored and the result says so.
 const fs = require('node:fs');
@@ -60,7 +60,7 @@ async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   if (!to) return { sent: false, reason: 'no_owner_address' };
   if (typeof sendEmail !== 'function') return { sent: false, reason: 'no_mailer' };
   const text = [
-    'A visitor asked for a 30-day team pilot on thumbgate.ai.',
+    'A visitor asked for a 14-day team pilot on thumbgate.ai.',
     '',
     `Name: ${request.name}`,
     `Email: ${request.email}`,

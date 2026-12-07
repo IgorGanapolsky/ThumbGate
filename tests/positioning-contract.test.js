@@ -68,7 +68,7 @@ test('README routes teams to the pilot while preserving the Pro side lane', () =
   assert.match(readme, /what repeated AI mistake would be worth catching before the tool executes/i);
   assert.match(readme, /Native ChatGPT rating buttons are not the ThumbGate capture path/i);
   assert.match(readme, /install the CLI and use `init` plus the documented setup/i);
-  assert.match(readme, /30-day team pilot/i);
+  assert.match(readme, /14-day team pilot/i);
   assert.doesNotMatch(readme, /\$499|Setup Sprint/i);
   assert.match(readme, /Paid path for individual operators/i);
   assert.match(readme, /self-serve side lane/i);
@@ -130,9 +130,9 @@ test('README keeps lesson search on Pro instead of the Free tier', () => {
 test('LLM context keeps the promoted offer and CLI positioning aligned with commercial truth', () => {
   const context = readText(path.join('public', 'llm-context.md'));
 
-  // The $499 Setup Sprint is retired; teams request the 30-day pilot.
+  // The $499 Setup Sprint is retired; teams request the 14-day pilot.
   assert.doesNotMatch(context, /\$499|Setup Sprint/i);
-  assert.match(context, /30-day team pilot/i);
+  assert.match(context, /14-day team pilot/i);
   assert.match(context, /https:\/\/thumbgate\.ai\/pilot/);
   assert.match(context, /Autoresearch Safety Pack/i);
   assert.match(context, /native-messaging-audit/i);

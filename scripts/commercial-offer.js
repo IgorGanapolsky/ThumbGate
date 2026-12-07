@@ -22,10 +22,10 @@ const TEAM_ANNUAL_PRICE_DOLLARS = 588;
 const TEAM_MIN_SEATS = 3;
 
 const PRO_PRICE_LABEL = '$19/mo or $149/yr (individual)';
-// Teams request the 30-day pilot; the $499 Setup Sprint is retired. The
+// Teams request the 14-day pilot; the $499 Setup Sprint is retired. The
 // dormant TEAM_* Stripe constants below remain only as inert billing plumbing
 // pending a dedicated cleanup; they are no longer a customer-facing tier.
-const ENTERPRISE_PRICE_LABEL = '30-day team pilot, request only';
+const ENTERPRISE_PRICE_LABEL = '14-day team pilot, request only';
 const ENTERPRISE_ENTRY_URL = 'https://thumbgate.ai/pilot';
 
 function normalizePlanId(value) {

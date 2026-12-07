@@ -85,7 +85,7 @@ status: qualified_proposal_only; no public checkout
 buyer: a team with two or three consequential workflows, an accountable owner, budget authority, and a 30-day decision window
 outcome: up to three local workflows receive explicit approval boundaries, rollback paths, and reviewable proof
 deliverables: cross-workflow risk/owner map; local gate implementation and regression proof for the signed scope; approval/rollback/evidence runbooks; final review and expansion recommendation
-price: $15,000 one-time for a 30-day pilot
+price: $15,000 one-time for a 14-day pilot
 proof: signed pilot scope plus provider-confirmed payment; delivery and customer outcome remain separate proof states
 boundaries: maximum three local workflows; no hosted team sync, hosted org dashboard, SSO, SIEM, data-residency, certification, or unlimited changes
 next_step: /#workflow-sprint-intake

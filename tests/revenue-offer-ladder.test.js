@@ -20,7 +20,7 @@ const commercialTruth = read('docs/COMMERCIAL_TRUTH.md');
 const ladder = read('docs/business/REVENUE_OFFER_LADDER.md');
 
 test('commercial truth names the team pilot and retires the Setup Sprint', () => {
-  assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 30-day team pilot\*\* at `\/pilot`/i);
+  assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 14-day team pilot\*\* at `\/pilot`/i);
   assert.match(commercialTruth, /no public price and no self-serve team checkout/i);
   assert.match(commercialTruth, /`\$499` Setup Sprint.*and the `\$1,500` Setup Sprint are retired/i);
   assert.doesNotMatch(commercialTruth, /only (?:currently )?promoted public (?:one-time service )?offer.*\$499/i);
@@ -42,7 +42,7 @@ test('offer ladder prices match the runtime catalog defaults', () => {
   assert.equal(OFFER_CATALOG.enterprise_governance_pilot.priceCents, 1500000);
   assert.equal(OFFER_CATALOG.enterprise_reliability_operations.priceCents, 1000000);
   assert.match(ladder, /price: \$3,000\/month/);
-  assert.match(ladder, /price: \$15,000 one-time for a 30-day pilot/);
+  assert.match(ladder, /price: \$15,000 one-time for a 14-day pilot/);
   assert.match(ladder, /price: \$10,000\/month/);
   assert.match(commercialTruth, /Workflow Reliability Operations at \$3,000\/month/i);
   assert.match(commercialTruth, /\$15,000 30-day Enterprise Governance Pilot/i);

@@ -229,7 +229,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
       <div>
         <div class="time">Chapter 5 of 5</div>
         <h2>Each engineer's thumbs-down protects the repos they work in.</h2>
-        <p>One developer's agent is a small risk. Twenty developers' agents repeating mistakes is a pattern. Rules are kept per machine today; sharing them across a team is not shipped. A $500, 30-day team pilot is how you see what ThumbGate catches in your repos.</p>
+        <p>One developer's agent is a small risk. Twenty developers' agents repeating mistakes is a pattern. Rules are kept per machine today; sharing them across a team is not shipped. A 14-day team pilot (request only) is how you see what ThumbGate catches in your repos.</p>
       </div>
       <div class="card">
         <h3>What does one repeated mistake cost you?</h3>
@@ -244,7 +244,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
       </div>
     </div>
     <form class="card pilot" id="pilot-form" action="/v1/intake/pilot-request" method="POST">
-      <h3>Request a 30-day team pilot</h3>
+      <h3>Request a 14-day team pilot</h3>
       <p>Tell us your team size and agent. A person reads every request and replies by email.</p>
       <input type="hidden" name="page" value="/demo">
       <input type="hidden" name="source" value="demo">
@@ -258,7 +258,7 @@ ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the
         <div><label for="pilot-agent">Agent your team uses</label>
           <select id="pilot-agent" name="agent" required><option value="" disabled selected>Choose one</option><option>Claude Code</option><option>Cursor</option><option>Codex</option><option>Gemini</option><option>Other</option></select></div>
       </div>
-      <button class="btn primary" type="submit" id="pilot-submit">Request a 30-day team pilot</button>
+      <button class="btn primary" type="submit" id="pilot-submit">Request a 14-day team pilot</button>
       <p class="status" id="pilot-status" role="status" aria-live="polite"></p>
       <p class="fine">We use your details only to reply about the pilot. Just you? <a href="/install" data-cta="demo_install_solo">Install free</a> instead.</p>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn" type="button" data-restart>Watch again</button></div>

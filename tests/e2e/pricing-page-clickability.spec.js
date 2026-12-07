@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 // The $499 Setup Sprint (managed gate) was retired on 2026-11-25. /pricing sells Pro self-serve
-// and sends teams to the request-only 30-day pilot.
+// and sends teams to the request-only 14-day pilot.
 test.describe('/pricing Pro and team pilot paths', () => {
   test('shows Pro self-serve and no retired managed-gate offer', async ({ page }) => {
     await page.goto('/pricing');

@@ -34,7 +34,7 @@ process.stderr.write(`
   │  Updates:    npx thumbgate subscribe you@company.com│
   │                                                     │
   │  Free after trial: 3 rules, 2 captures/day.        │
-  │  Teams: request a 30-day pilot at thumbgate.ai/pilot│
+  │  Teams: request a 14-day pilot at thumbgate.ai/pilot│
   ╰─────────────────────────────────────────────────────╯
 
   Trial unlocks: unlimited rules and thumbs, recall, lesson search

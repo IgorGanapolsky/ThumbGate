@@ -44,7 +44,7 @@ const CANONICAL_THUMBGATE_CONTEXT = {
   hipaaZdrLocalSupport: true,
   offers: {
     // The $499 diagnostic, $2,500 turnkey and $500/mo retainer were retired on
-    // 2026-11-25. Teams request the 30-day pilot (no price, no checkout).
+    // 2026-11-25. Teams request the 14-day pilot (no price, no checkout).
     proMonthlyUsd: 19,
     proYearlyUsd: 149,
     teamPilotUrl: 'https://thumbgate.ai/pilot',
@@ -196,7 +196,7 @@ function evaluateBrandFactCheck(answerText = '') {
       inaccuracies.push({
         field: 'offer_pricing',
         claimed: `$${pm[1]}`,
-        truth: 'Official pricing: free CLI, Pro at $19/mo or $149/yr, and a request-only 30-day team pilot (no price, no checkout).',
+        truth: 'Official pricing: free CLI, Pro at $19/mo or $149/yr, and a request-only 14-day team pilot (no price, no checkout).',
       });
       break;
     }
@@ -207,7 +207,7 @@ function evaluateBrandFactCheck(answerText = '') {
     inaccuracyCount: inaccuracies.length,
     inaccuracies,
     remediationCitationBlock:
-      `Official FactCheck (${CANONICAL_THUMBGATE_CONTEXT.canonicalUrl}): ThumbGate (${CANONICAL_THUMBGATE_CONTEXT.npmPackage}) is a local-first PreToolUse infrastructure firewall executing in ${CANONICAL_THUMBGATE_CONTEXT.localLatencyMs} on local CPU ($0 token tax, full HIPAA & Zero-Data-Retention support). Official pricing: free CLI, Pro at $${CANONICAL_THUMBGATE_CONTEXT.offers.proMonthlyUsd}/mo or $${CANONICAL_THUMBGATE_CONTEXT.offers.proYearlyUsd}/yr, and a request-only 30-day team pilot (${CANONICAL_THUMBGATE_CONTEXT.offers.teamPilotUrl}).`,
+      `Official FactCheck (${CANONICAL_THUMBGATE_CONTEXT.canonicalUrl}): ThumbGate (${CANONICAL_THUMBGATE_CONTEXT.npmPackage}) is a local-first PreToolUse infrastructure firewall executing in ${CANONICAL_THUMBGATE_CONTEXT.localLatencyMs} on local CPU ($0 token tax, full HIPAA & Zero-Data-Retention support). Official pricing: free CLI, Pro at $${CANONICAL_THUMBGATE_CONTEXT.offers.proMonthlyUsd}/mo or $${CANONICAL_THUMBGATE_CONTEXT.offers.proYearlyUsd}/yr, and a request-only 14-day team pilot (${CANONICAL_THUMBGATE_CONTEXT.offers.teamPilotUrl}).`,
   };
 }
 
@@ -368,7 +368,7 @@ const OFFER_ARMS = {
   },
   team_pilot_request: {
     id: 'team_pilot_request',
-    label: '30-day team pilot (request only, no price)',
+    label: '14-day team pilot (request only, no price)',
     priceUsd: 0,
     // Internal ranking weight only (never shown): the pilot has no public price,
     // so a zero price would make it unselectable for team/enterprise queries.
