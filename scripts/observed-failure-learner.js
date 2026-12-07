@@ -23,6 +23,10 @@
  *              re-promotes by itself; a person can set status back to "gate" in the file.
  *   expired    60 days with no failure or reminder remove it.
  *
+ * WIRING: only noteForFailure() is called by a hook (bin/cli.js observe-tool-result). evaluate(), the
+ * `# thumbgate:proceed` override and the opt-in deny are built and tested but NOT yet called from the
+ * PreToolUse hook (scripts/hook-pre-tool-use.js is self-protected against agent edits).
+ *
  * Default is advice only, in line with the Dec 1 2026 cut (only catastrophic commands block).
  * THUMBGATE_OBSERVED_FAILURE_BLOCK=1 makes the same-session retry a deny. Generic signatures and
  * diagnostic commands (tests, lint, grep) are never gated. A call that carries the comment
@@ -139,6 +143,14 @@ function retire(p, reason) {
   p.successStreak = 0;
 }
 
+/**
+ * What one call attempted. A chain (a && b) fails at an unknown segment, so it is counted as the
+ * whole chain, never as its last command, which the shell may not have reached.
+ */
+function attemptKey(sig) {
+  return sig.keys.length > 1 ? sig.keys.join(' && ') : sig.primary;
+}
+
 function newPattern(key, now) {
   return {
     key, status: 'watching', failures: 0, sessions: [], firstSeenAt: now, lastSeenAt: now,
@@ -159,7 +171,8 @@ function record(payload, options = {}) {
   const file = storePath(env);
   const store = readStore(file);
   sweep(store, now, cfg);
-  const existing = findPattern(store, sig.primary);
+  const key = attemptKey(sig);
+  const existing = findPattern(store, key);
 
   if (!outcome) {
     if (!existing) return null;
@@ -170,7 +183,7 @@ function record(payload, options = {}) {
     return existing;
   }
 
-  const p = existing || newPattern(sig.primary, now);
+  const p = existing || newPattern(key, now);
   const sid = sessionOf(payload);
   p.failures += 1;
   p.lastSeenAt = now;
@@ -198,7 +211,7 @@ function reminderText(p, repeat) {
     : '[ThumbGate] REMINDER: this command has failed before.';
   const err = p.lastError ? ` Last error: ${p.lastError}` : '';
   return `${head} "${p.key.slice(0, 100)}" failed ${p.failures} times across ${sessions} session${sessions === 1 ? '' : 's'}.${err}`
-    + ' Change the approach, or add "# thumbgate:proceed" to run it anyway (logged).';
+    + ' Change the approach before running it again.';
 }
 
 /** Decide what to say before a Bash call. { action: 'none' | 'remind' | 'repeat' | 'proceed', message, deny } */
@@ -214,7 +227,8 @@ function evaluate(payload, options = {}) {
     const now = options.now || Date.now();
     const file = storePath(env);
     const store = readStore(file);
-    const p = sig.keys.map((k) => findPattern(store, k)).find((hit) => hit && hit.status === 'gate');
+    const hit = findPattern(store, attemptKey(sig));
+    const p = hit && hit.status === 'gate' ? hit : null;
     if (!p) return none;
     const sid = sessionOf(payload);
     p.lastSeenAt = now;

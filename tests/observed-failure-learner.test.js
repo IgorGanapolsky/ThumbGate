@@ -120,3 +120,10 @@ test('THUMBGATE_OBSERVED_FAILURES=off records nothing, and junk input never thro
     assert.doesNotThrow(() => learner.noteForFailure(junk || {}, { env: env() }));
   }
 });
+
+test('a chain is counted as a whole, never as its last command', () => {
+  const e = env();
+  for (const sid of ['s1', 's1', 's2']) learner.record(fail('node -e "process.exit(1)" && npm run build', sid), { env: e });
+  assert.equal(learner.evaluate(pre('npm run build', 's9'), { env: e }).action, 'none', 'the build never ran, so it is not blamed');
+  assert.equal(learner.evaluate(pre('node -e "process.exit(1)" && npm run build', 's9'), { env: e }).action, 'remind');
+});
