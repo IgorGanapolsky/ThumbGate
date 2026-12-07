@@ -115,10 +115,10 @@ write proof down, not a verifier. This change removes that tripwire for one narr
 ## Detailed Implementation Plan
 
 1. Add constants `OUTBOUND_BODY_KEYS`, `ACK_WORDS`, `NAME_LEADS`, `ROUTING_KEY_RE`, `CHAT_SEND_TOOL_RE`, `SHELL_OR_HTTP_KEY_RE` and `MAX_ACK_CHARS = 140`, and three functions
-   `isAcknowledgementText(text)`, `collectCallStrings(value, out)` and `isClaimFreeAcknowledgement(toolInput)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
-2. In the gate-match function, right after the shell-mention exemption for this gate (the order does not matter for correctness; it keeps the two exemptions for this one gate side by side), add: when `gate.id` is
-   `outbound-message-as-user`, `toolName !== 'Bash'` and `isClaimFreeAcknowledgement(toolInput)`, return
-   `{ matched: false }`.
+   `isAcknowledgementText(text)`, `collectCallStrings(value, out)` and `isClaimFreeAcknowledgement(toolInput, toolName)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
+2. In the gate-match function, right after the shell-mention exemption for this gate (before the gate's pattern is run on the call's body surfaces, so the exemption never depends on that scan), add: when
+   `gate.id` is `outbound-message-as-user`, `toolName !== 'Bash'` and `isClaimFreeAcknowledgement(toolInput, toolName)`,
+   write the `EXEMPT` block-log line and return `{ matched: false }`.
 3. Tests as listed under Files. Include cases for a second body key holding a claim, a claim in an attachment or block, a non-ASCII digit, and a routing id with digits that must not count. Run `outbound-as-user-evidence`, `teams-send-check`, `trust8-false-blocks`,
    `block-proofs`, `thumbs-down-enforcement`, `repeat-mistake-gates`.
 4. Rollback: revert the commit; no data or config changes.
