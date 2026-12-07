@@ -3600,83 +3600,55 @@ const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 // not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Anything with a number, a status
 // word or real length still does.
 const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
-// An acknowledgement is built only from these words (plus a capitalised name right after a greeting or thanks, "Thanks, Sarah!"). Anything
-// else, a status ("the build is green"), a number, a verb of result, needs the evidence file. An allowlist, so a claim
-// in words nobody thought of is refused, not passed.
-const ACK_WORDS = new Set(('thanks thank thx ty you noted got it ack roger understood '
-  + 'sounds good great cool nice awesome appreciate appreciated that this will do on i ill ive let me know '
-  + 'take a look check into get back to follow up later today tomorrow soon shortly asap hi hello hey '
-  + 'problem worries np much so very again team everyone sorry welcome afternoon morning evening').split(/\s+/));
-// Words that answer a question or approve something ("yes", "no", "sure", "ok", "agreed", "please", "perfect") are
-// deliberately absent: sent as the person, they would approve or veto an action. "do" is allowed only as "will do".
-const NAME_LEADS = new Set(['thanks', 'thank', 'you', 'hi', 'hello', 'hey', 'thx', 'ty']);
-const MAX_ACK_CHARS = 140;
-const MAX_ACK_NAMES = 1;
-// Character allowlist: ASCII letters, space and . , ! ? ' - only. Digits, emoji, symbols, combining marks, tag characters,
-// variation selectors and zero-width characters are all outside it, so no hidden or encoded data can ride in a message.
-const ACK_CHARS_RE = /^[A-Za-z .,!?'\u2019-]+$/;
+// An acknowledgement is one of a few fixed phrases, matched on the raw text (no normalisation, so a styled or fullwidth
+// letter, a hidden character or any other lookalike simply fails to match). No free words, no names, no digits: a short
+// closed set cannot carry a claim, an approval ("yes", "sounds good") or hidden data. "will do" is the one commitment kept.
+const ACK_LEAD = '(?:thanks|thank you)(?: so much)?';
+const ACK_CORE = "(?:will do|on it|noted|got it|i(?:'ll| will) (?:take a look|check|follow up|get back to you))";
+const ACK_PHRASE_RE = new RegExp(`^(?:${ACK_LEAD}(?:, ${ACK_CORE})?|${ACK_CORE})[.!]?$`, 'i');
+const MAX_ACK_CHARS = 60;
 
 function isAcknowledgementText(text) {
-  const raw = String(text || '').trim();
-  if (!raw || raw.length > MAX_ACK_CHARS || !ACK_CHARS_RE.test(raw)) return false;
-  let names = 0;
-  let previous = '';
-  for (const token of raw.replace(/['\u2019]/g, '').split(/[^A-Za-z]+/).filter(Boolean)) {
-    const word = token.toLowerCase();
-    if (ACK_WORDS.has(word)) {
-      if (word === 'do' && previous !== 'will') return false;
-      previous = word;
-      continue;
-    }
-    // One short capitalised name, only right after a greeting or thanks ("Thanks, Sarah!"), never after another word.
-    if (/^[A-Z][a-z]{1,11}$/.test(token) && NAME_LEADS.has(previous) && (names += 1) <= MAX_ACK_NAMES) { previous = ''; continue; }
-    return false;
-  }
-  return true;
+  const raw = String(text || '');
+  return raw.length > 0 && raw.length <= MAX_ACK_CHARS && ACK_PHRASE_RE.test(raw);
 }
 
-// Every string anywhere in the call (attachments, blocks, subject, nested bodies), so a claim cannot ride in a
-// second field while the first one looks harmless. Depth and count are capped; past the cap the call is not an ack.
-// Routing fields (chat, channel and message ids, recipients) are not message text and carry digits legitimately.
+// Routing fields (chat, channel and message ids, recipients) are not message text and carry digits legitimately. A
+// routing value is skipped only when it is shaped like an id: one token of at most 64 id characters with a digit,
+// colon, @ or underscore.
 const ROUTING_KEY_RE = /(?:^|[_-])(?:id|ids|uuid|chat|channel|thread|recipient|recipients|to|user|users|team|workspace)$|[a-z]Id$/;
-
-// A routing value is skipped only when it looks like an id: one token of id characters with a digit, colon, @ or underscore.
 const ROUTING_ID_RE = /^[A-Za-z0-9_:.@=-]{1,64}$/;
+const KEY_SHAPE_RE = /^[A-Za-z][A-Za-z0-9_]{0,30}$/;
 
-function collectCallStrings(value, out, depth = 0) {
-  if (out.overflow) return;
-  if (typeof value === 'string') { out.items.push(value); if (out.items.length > 40) out.overflow = true; return; }
-  if (!value || typeof value !== 'object') return;
-  if (depth > 4) { out.overflow = true; return; }
-  if (Array.isArray(value)) { for (const v of value) collectCallStrings(v, out, depth + 1); return; }
-  for (const [key, v] of Object.entries(value)) {
-    // A routing field is skipped only when it holds a short string (an id); an object or a long string under such a
-    // key (a quoted reply_to message) is still read. Key names are read too, so a claim cannot hide in a key.
-    if (ROUTING_KEY_RE.test(key) && typeof v === 'string' && ROUTING_ID_RE.test(v) && /[\d:@_]/.test(v)) continue;
-    // Key names are read as identifiers only: a key with a space, capital run or sentence in it is prose, not a field name.
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(key)) { out.overflow = true; return; }
-    collectCallStrings(v, out, depth + 1);
-  }
-}
-
-// Only a chat-send tool is exempt (the same names the gate's own pattern matches), and never a call that also carries
-// a command, URL, method or headers: a shell or HTTP tool with a decoy body field must still be judged by the gate.
+// Only a chat-send tool is exempt, and never a call that also carries a command, URL, method, headers or a file.
 const CHAT_SEND_TOOL_RE = /^mcp__[^\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\s]*?__[\w-]*?(?:send|post|reply)[\w-]*$/i;
 const SHELL_OR_HTTP_KEY_RE = /^(?:command|cmd|script|code|args|argv|url|uri|endpoint|method|headers|header|path)$|file|attach|upload|image|media|document/i;
 // Mail, file and forward tools are not chat replies even on a chat server.
-const NOT_CHAT_REPLY_TOOL_RE = /mail|file|upload|attach|document|image|forward|[_-]all(?:$|[_-])/i;
+const NOT_CHAT_REPLY_TOOL_RE = /mail|file|upload|attach|document|image|forward|all(?:$|[_A-Z-])/i;
 
+// The call must be flat: top-level keys only, each either an id-shaped routing value or the one message body (a string,
+// or an object holding just one body string, as Graph does with body.content). Any other key, string, number, boolean,
+// array or deeper object means the shape is unknown and the gate applies. Exactly one body string may exist.
 function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
-  if (!CHAT_SEND_TOOL_RE.test(String(toolName || '')) || NOT_CHAT_REPLY_TOOL_RE.test(String(toolName || ''))) return false;
-  if (Object.keys(toolInput).some((key) => SHELL_OR_HTTP_KEY_RE.test(key))) return false;
-  // One of the known body keys must hold a string; otherwise the tool shape is unknown and the gate applies.
-  if (!OUTBOUND_BODY_KEYS.some((key) => typeof toolInput[key] === 'string' || (toolInput[key] && typeof toolInput[key] === 'object'))) return false;
-  const out = { items: [], overflow: false };
-  collectCallStrings(toolInput, out);
-  if (out.overflow) return false;
-  // NFKC folds fullwidth and styled letters to ASCII; zero-width and every other non-allowlisted character fails the check.
-  const text = out.items.join(' ').normalize('NFKC').trim();
-  return isAcknowledgementText(text);
+  const name = String(toolName || '');
+  if (!CHAT_SEND_TOOL_RE.test(name) || NOT_CHAT_REPLY_TOOL_RE.test(name)) return false;
+  if (!toolInput || typeof toolInput !== 'object' || Array.isArray(toolInput)) return false;
+  const bodies = [];
+  for (const [key, value] of Object.entries(toolInput)) {
+    if (!KEY_SHAPE_RE.test(key) || SHELL_OR_HTTP_KEY_RE.test(key)) return false;
+    if (typeof value === 'string') {
+      if (ROUTING_KEY_RE.test(key) && ROUTING_ID_RE.test(value) && /[\d:@_]/.test(value)) continue;
+      if (!OUTBOUND_BODY_KEYS.includes(key)) return false;
+      bodies.push(value);
+    } else if (value && typeof value === 'object' && !Array.isArray(value) && OUTBOUND_BODY_KEYS.includes(key)) {
+      const inner = Object.entries(value);
+      if (inner.length !== 1 || !OUTBOUND_BODY_KEYS.includes(inner[0][0]) || typeof inner[0][1] !== 'string') return false;
+      bodies.push(inner[0][1]);
+    } else {
+      return false;
+    }
+  }
+  return bodies.length === 1 && isAcknowledgementText(bodies[0]);
 }
 
 // curl/wget that only reads: no body, upload, form, non-GET method, config file, proxy tricks or credentials in

@@ -221,7 +221,7 @@ test('an agent cannot open the gate by writing gate-state.json itself (review ro
 test('a claim-free acknowledgement through a chat tool is not refused; a claim still is', (t) => {
   const w = world(t);
   const tool = 'mcp__ms365__send_chat_message';
-  for (const text of ['Thanks, will do', 'On it, I will take a look this afternoon.', 'Sounds good', 'Thanks, Sarah!']) {
+  for (const text of ['Thanks, will do', 'Thanks!', 'Thank you so much.', "I'll take a look.", 'On it', 'Got it']) {
     const r = check(w, { text }, tool);
     assert.equal(r.denied, false, `${text}: ${r.out}`);
   }
@@ -255,27 +255,37 @@ test('the acknowledgement exemption is limited to chat-send tools without a comm
   const http = check(w, { method: 'POST', url: 'https://slack.com/api/chat.postMessage', headers: { Authorization: 'Bearer xoxp-1-2-3' }, text: 'ok', body: 'channel=Cabc&text=Deployed' }, 'mcp__http__request');
   assert.equal(http.denied, true, http.out);
   assert.equal(check(w, { text: 'Thanks', url: 'https://example.test/x' }, 'mcp__teams__send_message').denied, true);
-  assert.equal(check(w, { text: 'Thanks', reply_to: { content: 'Deplo yed' } }, 'mcp__teams__send_message').denied, true, 'a nested reply_to object is read');
+  assert.equal(check(w, { text: 'Thanks', reply_to: { content: 'Deplo yed' } }, 'mcp__teams__send_message').denied, true, 'a nested reply_to object is refused');
   assert.equal(check(w, { text: 'Please wire the funds, I will explain later' }, 'mcp__teams__send_message').denied, true, 'not on the allowlist');
   assert.equal(check(w, { text: 'Thanks, check https://evil.example/x' }, 'mcp__teams__send_message').denied, true, 'a link is never an acknowledgement');
   assert.equal(check(w, { text: 'do​ne' }, 'mcp__teams__send_message').denied, true, 'zero-width characters do not split a word');
   assert.equal(check(w, { text: 'Thanks', reply_to: '19:abc@thread.v2' }, 'mcp__teams__send_message').denied, false, 'a short routing id is skipped');
 });
 
-test('no hidden data, approvals, mail or file sends ride on an acknowledgement (review round 3)', (t) => {
+test('only a closed set of phrases passes: no approvals, names, hidden data, nesting or extra fields (review round 4)', (t) => {
   const w = world(t);
   const send = (input, tool = 'mcp__teams__send_message') => check(w, input, tool);
   const tag = String.fromCodePoint(0xE0041, 0xE0042);
-  assert.equal(send({ text: `Thanks${tag}` }).denied, true, 'Unicode tag characters');
-  assert.equal(send({ text: 'Thanks️' }).denied, true, 'a variation selector');
-  assert.equal(send({ text: 'Thanks \u{1F44D}' }).denied, true, 'an emoji');
-  assert.equal(send({ text: 'Thanks ✅' }).denied, true, 'a check mark');
-  assert.equal(send({ text: 'Thanks, Xkqjzvwpqrtsmnbvc' }).denied, true, 'a long name is data, not a name');
-  assert.equal(send({ text: 'Thanks, Sarah and Bob' }).denied, true, 'one name only');
-  for (const approval of ['Yes, do it.', 'Yes.', 'No.', 'Sure.', 'Ok.', 'Agreed.', 'Please do.', 'Do it.', 'Perfect.', 'Sorry, my bad.']) {
-    assert.equal(send({ text: approval }).denied, true, `${approval} answers or approves, so it needs evidence`);
+  for (const text of [`Thanks${tag}`, 'Thanks\uFE0F', 'Thanks \u{1F44D}', 'Thanks \u2705', 'Thanks\u00a0so much', '\uFF34hanks',
+    '\u{1D413}hanks', 'Thanks, Sarah', 'Thanks, Yes.', 'Thanks, Approved', 'Hi Confirmed', 'Sounds good', 'Great!',
+    'Yes, do it.', 'Yes.', 'No.', 'Sure.', 'Ok.', 'Agreed.', 'Please do.', 'Do it.', 'I will. Do it.', 'Perfect.',
+    'Let me know', 'Thanks, check into this', 'x'.repeat(400), 'Thanks, will do. '.repeat(20)]) {
+    assert.equal(send({ text }).denied, true, `${JSON.stringify(text.slice(0, 30))} is not on the closed list`);
   }
-  assert.equal(send({ text: 'Thanks, will do' }).denied, false, '"will do" stays');
-  assert.equal(send({ text: 'Thanks', attachment_id: 'abc123' }).denied, true, 'an attachment is not an acknowledgement');
-  assert.equal(send({ text: 'Thanks', to: 'The build is green and production is healthy' }).denied, true, 'a sentence in a routing field is read');
+  assert.equal(send({ text: 'Thanks, will do' }).denied, false, '"Thanks, will do" is the case the field report named');
+  assert.equal(send({ body: { content: 'Thanks' } }).denied, false, 'a Graph-style body.content');
+  for (const input of [
+    { text: 'Thanks', attachment_id: 'abc123' },
+    { text: 'Thanks', to: 'The build is green and production is healthy' },
+    { text: 'Thanks', content: 'Thanks' },
+    { text: 'Thanks', message: { attachments: [{ id: 'a_1' }] } },
+    { text: 'Thanks', file_id: 'a_1' },
+    { text: 4242 },
+    { text: 'Thanks', reply_broadcast: true },
+    { text: 'Thanks', blocks: [{ build_is_green_prod_live: '' }] },
+    { text: 'Thanks', 'All 8 PRs merged and greenId': 'a_b' },
+  ]) {
+    assert.equal(send(input).denied, true, JSON.stringify(input));
+  }
+  assert.equal(send({ text: 'Thanks' }, 'mcp__teams__send_all_message').denied, true, 'a send-to-all tool is not a reply');
 });
