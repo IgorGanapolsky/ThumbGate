@@ -757,7 +757,7 @@
             <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
           </div>
           <h1>Your agent shouldn't need the same correction twice.</h1>
-          <p class="hero-lede">Claude's memory remembers your corrections. ThumbGate checks them: thumbs-down a command and the next match, and most rewordings, get flagged before it runs. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Claude's memory remembers your corrections. ThumbGate checks them: thumbs-down a command and the next matching one is flagged before it runs. Rewordings are not caught. Force-push, rm -rf ~ and DROP TABLE are denied. Others warn by default, deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
             <a class="button-pro" href="#try" data-cta-id="hero_try_preview" data-run-sample>Watch it block rm -rf</a>
@@ -816,7 +816,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">One command, one restart, one check.</h2>
         <ol class="install-steps">
           <li><strong>Install.</strong> In your project folder:
-            <pre class="cc-cmd"><code>npx thumbgate init --agent claude --ref home</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
             <p class="hero-note">Adds ThumbGate's hooks and status line to <code>~/.claude/settings.json</code> and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
           <li><strong>Restart Claude Code.</strong> The status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
           <li><strong>Check it works.</strong>
@@ -842,7 +842,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <span id="proof" aria-hidden="true"></span>
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
-<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01; published npm version 1.64.0.</caption>
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01. The page footer shows the current release.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
@@ -911,23 +911,23 @@ $ ... "terraform destroy" | thumbgate gate-check
         <h2 class="section-title">Stop your agent before it repeats last week's mistake.</h2>
         <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px">
           <a class="nav-buy" href="#install" data-cta-id="final_install_free">Install free</a>
-          <a class="nav-enterprise" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
+          <a class="nav-buy" href="/checkout/pro" data-offer-link data-cta-id="final_pro_checkout">Get Pro</a>
         </div>
         <form id="launch-list" class="launch-list" action="/api/launch-list" method="POST" data-cta-id="launch_list_submit" style="max-width:520px;margin:32px auto 0;display:grid;gap:10px;text-align:left">
-          <p style="margin:0;font-weight:600">Not installing today? Join the launch list.</p>
+          <p style="margin:0;font-weight:600">Not installing today? Get the release notes.</p>
           <p style="margin:0;opacity:.8;font-size:.95em">You get a short welcome series, then release notes. Unsubscribe any time.</p>
           <label for="launch-list-email" style="position:absolute;left:-9999px">Email</label>
           <input id="launch-list-email" type="email" name="email" placeholder="Your email" required autocomplete="email" style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit">
           <label for="launch-list-pain" style="font-size:.9em;opacity:.85">Optional: what's the last thing your coding agent did that you had to undo?</label>
           <textarea id="launch-list-pain" name="pain" rows="2" maxlength="500" style="padding:10px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit"></textarea>
-          <button type="submit" class="nav-buy" style="justify-self:start;cursor:pointer">Join the launch list</button>
+          <button type="submit" class="nav-buy" style="justify-self:start;cursor:pointer">Get release notes</button>
           <p id="launch-list-status" aria-live="polite" style="margin:0;font-size:.95em"></p>
         </form>
         <script>
           (function () {
             if (/[?&]subscribed=1\b/.test(window.location.search)) {
               var status = document.getElementById('launch-list-status');
-              if (status) status.textContent = "You're on the launch list. Thanks, we read every answer.";
+              if (status) status.textContent = "You're on the release notes list. Thanks, we read every answer.";
             }
           })();
         </script>
@@ -942,7 +942,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
         <a href="/dashboard">Subscriber dashboard (sign in)</a>
-        <a href="#thumbgate-dashboard-command"><code>thumbgate-dashboard</code> command</a>
+        <a href="#thumbgate-dashboard-command">Local dashboard command</a>
         <a href="/terms">Terms</a>
         <a href="/privacy">Privacy</a>
         <!-- CCPA/CPRA Civil Code 1798.135(a): the opt-out link must be reachable
@@ -966,7 +966,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     <div class="shell" data-listed-on style="margin-top:12px;font-size:14px;">
       <strong>Listed on</strong>
       <ul style="list-style:none;margin:6px 0 0;padding:0;">
-        <li><a href="https://toolindex.net/?ref=listed" target="_blank" rel="nofollow noopener">Listed on Tool Index</a></li>
+        <li><a href="https://toolindex.net/?ref=listed" target="_blank" rel="nofollow noopener">Tool Index</a></li>
       </ul>
     </div>
   </footer>
@@ -1132,9 +1132,7 @@ $ ... "terraform destroy" | thumbgate gate-check
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
     if (REF.length < 2) REF = 'home';
     var CMD = BASE + ' --ref ' + REF;
-    document.querySelectorAll('pre.cc-cmd code').forEach(function (code) {
-      code.textContent = code.textContent.replace(/npx thumbgate init --agent claude(?: --ref [a-z0-9_-]+)?/, CMD);
-    });
+    // The page shows one command (BASE). Only the copied text carries --ref, so the display never drifts from the install step.
     function legacyCopy() {
       var ta = document.createElement('textarea');
       ta.value = CMD;
