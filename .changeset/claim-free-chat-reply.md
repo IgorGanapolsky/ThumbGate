@@ -2,4 +2,4 @@
 'thumbgate': patch
 ---
 
-A short chat reply sent as the person ("Thanks, will do", "On it") no longer needs an evidence file. A message with a number, a status word (verified, deployed, done) or real length still does.
+A chat reply sent as the person no longer needs an evidence file when it is one of a short closed list of acknowledgements ("Thanks", "Thanks, will do", "On it", "Got it", "I'll take a look"), sent through a Slack or Teams chat tool with at most two routing ids. Any other text, number, status word or extra field still needs the file.

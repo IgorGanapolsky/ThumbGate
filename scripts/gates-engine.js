@@ -3759,8 +3759,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
       // Exempt sends go to their own file (exempt.log beside the block log) so a flood of them cannot roll the block history over.
       const blockLog = require('./block-log');
       const env = { ...process.env, THUMBGATE_BLOCK_LOG: process.env.THUMBGATE_BLOCK_LOG === '0' ? '0' : blockLog.blockLogPath(process.env).replace(/[^/\\]*$/, 'exempt.log') };
-      const body = typeof toolInput.body === 'object' && toolInput.body ? toolInput.body : toolInput;
-      blockLog.appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, what: String(body.text || body.content || body.message || body.body || ''), reason: 'acknowledgement only; no evidence file needed' }, { env });
+      // The accepted body is the one string under a body key, at the top level or one object down.
+      const bodyOf = (value) => (typeof value === 'string' ? value : (value && typeof value === 'object' ? Object.values(value).find((v) => typeof v === 'string') : '')) || '';
+      const accepted = OUTBOUND_BODY_KEYS.map((k) => bodyOf(toolInput[k])).find(Boolean) || '';
+      blockLog.appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, what: accepted, reason: 'acknowledgement only; no evidence file needed' }, { env });
     } catch { /* logging never changes the decision */ }
     return { matched: false };
   }

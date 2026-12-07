@@ -310,3 +310,32 @@ test('casing is not a free channel: only lowercase, capitalised and "I" spelling
   for (const ok of ['thanks, will do', 'Thanks, will do', "I'll take a look.", "Thanks, I'll take a look"]) assert.equal(send(ok).denied, false, ok);
   for (const bad of ['tHAnKs, WiLl dO', 'Thanks, Will do', 'THANKS', 'Thanks, I\u2019ll take a look', "Thanks, I'LL take a look"]) assert.equal(send(bad).denied, true, bad);
 });
+
+test('allowed forms: ms365/msgraph and team-slack servers, markdown/html bodies, long phrase; empty and bodyless inputs refused (review round 7)', (t) => {
+  const w = world(t);
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__ms365__send_chat_message').denied, false, 'ms365 chat message');
+  assert.equal(check(w, { content: 'Thanks' }, 'mcp__msgraph__post_chat_message').denied, false, 'msgraph chat message');
+  assert.equal(check(w, { text: 'Thanks' }, 'mcp__team-slack__send_message').denied, false, 'team-slack');
+  assert.equal(check(w, { markdown: 'Thanks' }, 'mcp__teams__send_message').denied, false, 'markdown body');
+  assert.equal(check(w, { html: 'Thanks' }, 'mcp__teams__send_message').denied, false, 'html body');
+  assert.equal(check(w, { text: 'thank you so much, i will take a look!' }, 'mcp__teams__send_message').denied, false, 'long phrase');
+  for (const phrase of ['Noted', 'Thanks, noted', 'Thank you so much, got it.']) assert.equal(check(w, { text: phrase }, 'mcp__teams__send_message').denied, false, phrase);
+  assert.equal(check(w, {}, 'mcp__teams__send_message').denied, true, 'no body');
+  assert.equal(check(w, { text: '' }, 'mcp__teams__send_message').denied, true, 'empty body');
+  assert.equal(check(w, { chat_id: '19:abcd@thread.v2' }, 'mcp__teams__send_message').denied, true, 'routing only');
+});
+
+test('an exempt send is logged to exempt.log with the accepted body, and blocks.log is untouched (review round 7)', (t) => {
+  const w = world(t);
+  const blockLog = path.join(w.home, 'logs', 'blocks.log');
+  fs.mkdirSync(path.dirname(blockLog));
+  w.env.THUMBGATE_BLOCK_LOG = blockLog;
+  assert.equal(check(w, { content: { text: 'Thanks, will do' } }, 'mcp__teams__send_message').denied, false);
+  const exempt = fs.readFileSync(path.join(path.dirname(blockLog), 'exempt.log'), 'utf8');
+  assert.match(exempt, /EXEMPT outbound-message-as-user/);
+  assert.match(exempt, /Thanks, will do/);
+  assert.equal(exempt.includes('[object Object]'), false);
+  assert.equal(fs.existsSync(blockLog), false, 'blocks.log is not written by an exempt send');
+  w.env.THUMBGATE_BLOCK_LOG = '0';
+  assert.equal(check(w, { text: 'On it' }, 'mcp__teams__send_message').denied, false, 'logging disabled does not change the decision');
+});
