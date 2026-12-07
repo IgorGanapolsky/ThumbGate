@@ -450,6 +450,7 @@
     "scripts/claim-gate-rules.js",
     "scripts/cloud-rules-export.js",
     "scripts/cloud-setup.js",
+    "scripts/git-hook-installer.js",
     "scripts/pii-scanner.js",
     "scripts/send-gate.js",
     "scripts/social-post-check.js",
