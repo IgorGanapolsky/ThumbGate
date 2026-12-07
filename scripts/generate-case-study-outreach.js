@@ -122,7 +122,7 @@ function buildPack(caseDef, options = {}) {
     `Full write-up (no fabricated logos): ${links.caseStudy}`,
     `Live bench scorecard: ${links.scorecard}`,
     '',
-    `If one repeated AI-agent failure is already costing your team, request a 30-day team pilot: ${links.pilot}`,
+    `If one repeated AI-agent failure is already costing your team, request a 14-day team pilot: ${links.pilot}`,
   ].join('\n');
 
   const email = [
@@ -140,7 +140,7 @@ function buildPack(caseDef, options = {}) {
     `Scorecard: ${links.scorecard}`,
     `White paper: ${links.whitepaper}`,
     '',
-    `Rolling it out to a team? Request a 30-day team pilot: ${links.pilot}`,
+    `Rolling it out to a team? Request a 14-day team pilot: ${links.pilot}`,
     `Self-serve Pro: ${links.pro}`,
     '',
     `— Igor`,

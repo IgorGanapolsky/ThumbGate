@@ -34,7 +34,7 @@ test('buildCaptureReceipt turns a saved thumbs signal into a paid-intent next st
   assert.match(receipt, /npx thumbgate cost/);
   assert.match(receipt, /utm_source=cli_capture_receipt/);
   assert.match(receipt, /utm_campaign=pro_conversion/);
-  assert.match(receipt, /30-day team pilot, request only/);
+  assert.match(receipt, /14-day team pilot, request only/);
   assert.match(receipt, /https:\/\/thumbgate\.ai\/pilot/);
   assert.doesNotMatch(receipt, /\$499|Setup Sprint/);
   assert.doesNotMatch(receipt, /\$15k|\$10k\/mo|workflow-sprint-intake/i);

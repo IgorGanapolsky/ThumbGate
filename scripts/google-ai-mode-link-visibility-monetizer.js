@@ -15,7 +15,7 @@
  *      two sentences of a section so Google AI Mode lifts the inline citation to the top.
  *   2. Dedicated "Official Web Page" Task Block (`officialTaskBlock`): Pairs a direct task
  *      heading with an explicit command (`npx thumbgate@latest init`), transparent pricing
- *      (free CLI / `$19/mo` Pro / request-only 30-day team pilot), and official action URL
+ *      (free CLI / `$19/mo` Pro / request-only 14-day team pilot), and official action URL
  *      (`https://thumbgate.ai/operator-framework`) to win the new top-of-response Official
  *      Site card (which captures the 13.1% "official" and +47% price/review query fan-outs).
  *   3. Section-Level Self-Containment (`selfContainedNoDanglingPointers`): Eliminates pointer
@@ -32,7 +32,7 @@ const OFFICIAL_MONETIZATION_TARGETS = {
   operatorFrameworkUrl: 'https://thumbgate.ai/operator-framework',
   pricingUrl: 'https://thumbgate.ai/pricing',
   // The $499 diagnostic, $2,500 turnkey and $500/mo retainer were retired on
-  // 2026-11-25. Teams request the 30-day pilot; there is no service checkout.
+  // 2026-11-25. Teams request the 14-day pilot; there is no service checkout.
   pilotUrl: 'https://thumbgate.ai/pilot',
   proStripeUrl: 'https://buy.stripe.com/8x2dR91M84r4cSd9uj3sI3f',
 };

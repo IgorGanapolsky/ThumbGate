@@ -9358,7 +9358,7 @@ async function addContext(){
     }
 
     // The founders page sold the retired $499 Setup Sprint. Its routes now send visitors to the
-    // request-only 30-day team pilot and keep the query string for attribution.
+    // request-only 14-day team pilot and keep the query string for attribution.
     if (isGetLikeRequest && /^\/(?:founders|operators|agent-operators)(?:\.html)?\/?$/.test(pathname)) {
       res.writeHead(301, { Location: `/pilot${parsed.search || ''}`, 'Cache-Control': 'no-store' });
       res.end();
@@ -11195,7 +11195,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       return;
     }
 
-    // POST /v1/intake/pilot-request: the "Request a 30-day team pilot" form. Stores the request and emails the owner.
+    // POST /v1/intake/pilot-request: the "Request a 14-day team pilot" form. Stores the request and emails the owner.
     if (req.method === 'POST' && pathname === '/v1/intake/pilot-request') {
       const { FEEDBACK_DIR } = getFeedbackPaths();
       const traceId = createTraceId('pilot_request');

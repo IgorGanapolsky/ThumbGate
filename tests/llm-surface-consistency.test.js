@@ -465,7 +465,7 @@ test('every AI-discovery surface describes the team pilot and Pro, and no retire
   const pilotUrl = `${CANONICAL.appOrigin}/pilot`;
   for (const file of ['public/llm-context.md', '.well-known/llms.txt']) {
     const text = readText(file);
-    assert.match(text, /30-day team pilot/, `${file} never names the team pilot`);
+    assert.match(text, /14-day team pilot/, `${file} never names the team pilot`);
     assert.ok(text.includes(pilotUrl), `${file} names the team pilot but does not link ${pilotUrl}`);
     assert.doesNotMatch(text, /Setup Sprint|\$499/, `${file} still advertises the retired $499 Setup Sprint`);
   }

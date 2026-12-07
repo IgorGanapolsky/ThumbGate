@@ -1137,7 +1137,7 @@ const PROMPT_TRICKS_TO_WORKFLOW_RULES_SPEC = Object.freeze({
   takeaways: [
     'Politeness, threats, flattery, and clever prompt rituals are unreliable leverage; clear task shape, examples, and verification are the durable parts.',
     'The paid layer is enforcement: convert repeated mistakes into durable rules that run before an agent acts.',
-    'Start with one messy AI workflow and turn it into clear instructions, examples, and pre-action checks with Pro ($19/mo) or a 30-day team pilot.',
+    'Start with one messy AI workflow and turn it into clear instructions, examples, and pre-action checks with Pro ($19/mo) or a 14-day team pilot.',
   ],
   sections: [
     ['paragraphs', 'Why this became a buyer question', [
@@ -1236,7 +1236,7 @@ const AI_AGENT_GOVERNANCE_SPRINT_GUIDE_SPEC = Object.freeze({
     query: 'ai agent governance sprint',
     title: 'AI Agent Governance Sprint | Request a 30-Day Team Pilot',
     heroTitle: 'AI Agent Governance Sprint for One Risky Workflow',
-    heroSummary: 'ThumbGate turns one repeated AI-agent failure into approval boundaries, pre-action checks, rollback safety, and rollout proof in a request-only 30-day team pilot.',
+    heroSummary: 'ThumbGate turns one repeated AI-agent failure into approval boundaries, pre-action checks, rollback safety, and rollout proof in a request-only 14-day team pilot.',
   },
   takeaways: [
     'The fastest paid wedge is not a broad platform migration; it is one repo, one workflow owner, and one repeated failure that already has budget pressure.',
@@ -1263,7 +1263,7 @@ const AI_AGENT_GOVERNANCE_SPRINT_GUIDE_SPEC = Object.freeze({
   faq: [
     [
       'What is included in the AI Agent Governance Sprint?',
-      'A request-only 30-day team pilot around one workflow: intake, governance mapping, pre-action checks, background-agent risk routing, rollback notes, and a proof pack for the buyer review. A person replies by email to scope it.',
+      'A request-only 14-day team pilot around one workflow: intake, governance mapping, pre-action checks, background-agent risk routing, rollback notes, and a proof pack for the buyer review. A person replies by email to scope it.',
     ],
     [
       'How is this different from the team pilot?',
@@ -1304,7 +1304,7 @@ const AI_DEPLOYMENT_READINESS_GUIDE_SPEC = Object.freeze({
   takeaways: [
     'AI deployment readiness is about workflow controls, not just prompts, demos, or model selection.',
     'The high-ROI starting point is one priority workflow with mapped tools, data, owners, risky actions, and proof-backed gates.',
-    'ThumbGate turns deployment demand into a free local install, self-serve Pro, and a request-only 30-day team pilot.',
+    'ThumbGate turns deployment demand into a free local install, self-serve Pro, and a request-only 14-day team pilot.',
   ],
   sections: [
     ['paragraphs', 'Why deployment is now the buying category', [
@@ -1319,7 +1319,7 @@ const AI_DEPLOYMENT_READINESS_GUIDE_SPEC = Object.freeze({
       'A proof pack with blocked-repeat examples, run evidence, verification notes, and rollout decisions the buyer can share internally.',
     ]],
     ['paragraphs', 'How this makes money', [
-      'The page should convert deployment curiosity into a concrete next step: the free local CLI for one engineer, Pro for one person who wants every learned rule kept, or a request-only 30-day team pilot when a team is rolling agents out.',
+      'The page should convert deployment curiosity into a concrete next step: the free local CLI for one engineer, Pro for one person who wants every learned rule kept, or a request-only 14-day team pilot when a team is rolling agents out.',
       'This keeps the offer honest. ThumbGate does not claim to be the deployment company or a generic AI consultancy. It is the enforcement, governance, and proof layer that lets deployment work survive contact with production.',
     ]],
   ],
@@ -1334,7 +1334,7 @@ const AI_DEPLOYMENT_READINESS_GUIDE_SPEC = Object.freeze({
     ],
     [
       'Can this start before procurement?',
-      'Yes. Request a 30-day team pilot. The point is to prove one workflow before asking a buyer to fund a broad platform rollout.',
+      'Yes. Request a 14-day team pilot. The point is to prove one workflow before asking a buyer to fund a broad platform rollout.',
     ],
   ],
   relatedPaths: ['/guides/ai-agent-governance-sprint', '/guides/background-agent-governance', '/guides/pre-action-checks'],
@@ -3381,7 +3381,7 @@ function buildContextGovernance() {
     brandPersona: 'Technical, direct, proof-backed, and buyer-useful. ThumbGate is the enforcement layer, not generic AI content.',
     negativeConstraints: [
       'Do not claim partnerships, approval, revenue, or compliance unless the proof artifact exists.',
-      'Do not publish stale pricing; use $19/mo Pro, $149/yr Pro, and the 30-day team pilot (no checkout) only when the commercial truth source agrees.',
+      'Do not publish stale pricing; use $19/mo Pro, $149/yr Pro, and the 14-day team pilot (no checkout) only when the commercial truth source agrees.',
       'Do not create find-and-replace pages that only swap one keyword or platform name.',
     ],
     requiredContext: [
@@ -3672,7 +3672,7 @@ function renderPaidSprintCheckoutCard(page) {
 
   return `<div class="sidebar-card paid-sprint-card">
           <h2>Rolling this out to a team?</h2>
-          <p>Request a 30-day team pilot. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. There is no self-serve checkout for teams.</p>
+          <p>Request a 14-day team pilot. Tell us your team size and coding agent, and a person replies by email with how the pilot would run. There is no self-serve checkout for teams.</p>
           <a class="secondary-cta" href="/pilot?utm_source=website&amp;utm_medium=seo_page&amp;utm_campaign=${escapeHtml(page.path.replace(/^\/+/, '').replace(/[^a-z0-9]+/gi, '_'))}">Request a team pilot</a>
         </div>`;
 }
@@ -4034,7 +4034,7 @@ ${renderWebPageJsonLd(page, { appOrigin })}
           <h2>Try it on your commands</h2>
           <p>Paste a few commands into the free tester to see which ThumbGate denies by default.</p>
           <a class="cta-button" href="/#try">Test your commands</a>
-          <p><strong>Free:</strong> every default Denied check, 3 active learned rules, 2 thumbs a day. <strong>Pro:</strong> $19/month or $149/year. Teams can ask for a <a href="/pilot">30-day pilot</a>.</p>
+          <p><strong>Free:</strong> every default Denied check, 3 active learned rules, 2 thumbs a day. <strong>Pro:</strong> $19/month or $149/year. Teams can ask for a <a href="/pilot">14-day pilot</a>.</p>
           <div class="proof-links">${proofLinks}</div>
           <a class="secondary-cta" href="${escapeHtml(page.cta.href)}" rel="noopener">${escapeHtml(page.cta.label)}</a>
         </div>
