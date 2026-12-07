@@ -314,7 +314,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 
   <div class="panel" id="hostedFeedbackEmpty" role="status" style="display:none;margin-bottom:20px;">
     <strong>No human feedback recorded on this hosted account yet.</strong>
-    <p style="margin:8px 0 0;color:var(--text-muted);line-height:1.6;">Local feedback history is not automatically synced here. On the machine where you use ThumbGate, run <code>npx thumbgate dashboard --open</code> to view your local feedback. Configured gates are available rules; lessons are independent records, not human feedback.</p>
+    <p style="margin:8px 0 0;color:var(--text-muted);line-height:1.6;">Local feedback history is not automatically synced here until you link a machine. On the machine where you use ThumbGate, run <code>npx thumbgate sync login</code> once and approve the code in this signed-in browser: your feedback, lessons, blocks and warnings then flow here on their own, backfill included (opt-in, undo with <code>npx thumbgate sync logout</code>). To view local data without linking, run <code>npx thumbgate dashboard --open</code>. Configured gates are available rules; lessons are independent records, not human feedback.</p>
   </div>
 
   <div class="panel" id="chatPanel" style="margin-bottom:20px;">
