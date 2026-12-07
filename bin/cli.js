@@ -3974,17 +3974,19 @@ function hookAutoCapture() {
     const { grantFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
     const protectedApprove = require(path.join(PKG_ROOT, 'scripts', 'protected-approve'));
     const granted = grantFromPrompt(prompt, {
-      // A bare "approve" right after a refusal means the file that refusal named (10 minutes, once).
-      lastDenial: () => protectedApprove.readLastDenial(),
-      consumeDenial: () => protectedApprove.consumeLastDenial(),
-      // Loaded only when the prompt is an approval: the gates engine is heavy for every prompt.
-      approveProtectedAction: (input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).approveProtectedAction(input),
+      // A bare "approve" right after a refusal means the file that refusal named in THIS session (10 minutes, once).
+      lastDenial: () => protectedApprove.readLastDenial({ sessionId: promptEnvelope.sessionId }),
+      consumeDenial: () => protectedApprove.consumeLastDenial({ sessionId: promptEnvelope.sessionId }),
+      // Loaded only when the prompt is an approval: the gates engine is heavy for every prompt. The grant is written
+      // to this process's governance file and to every session refused on the same file, since the hook's own
+      // environment may not carry the refused agent's session id.
+      approveProtectedAction: (input) => protectedApprove.grantAcrossSessions(input),
     });
     if (granted) process.stdout.write(`${granted.message}\n`);
   } catch { /* an approval never blocks a prompt */ }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {
-    const once = require(path.join(PKG_ROOT, 'scripts', 'secret-approve-once')).grantFromPrompt(prompt);
+    const once = require(path.join(PKG_ROOT, 'scripts', 'secret-approve-once')).grantFromPrompt(require(path.join(PKG_ROOT, 'scripts', 'person-approval')).unwrapHumanPrompt(prompt));
     if (once) process.stdout.write(`${once.message}\n`);
   } catch { /* an approval never blocks a prompt */ }
 

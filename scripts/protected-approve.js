@@ -14,6 +14,7 @@
  * write the same grant for any caller that can reach them. Retiring or person-gating them is a separate product decision.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
@@ -51,8 +52,7 @@ function approvePaths({ paths, reason, via, by, feedbackDir, ttlMs = PERSON_APPR
   const why = String(reason || '').trim();
   if (why.length < MIN_REASON) return { ok: false, error: `Write why in one sentence (${MIN_REASON}+ characters).` };
 
-  const engine = require('./gates-engine');
-  const entry = engine.approveProtectedAction({
+  const entry = grantAcrossSessions({
     pathGlobs: globs,
     reason: `Approved by the person via ${via}: ${why}`.slice(0, 400),
     evidence: `person-${via}: ${globs.join(', ')}`.slice(0, 400),
@@ -120,31 +120,65 @@ async function runCli(argv = [], { io = {}, log = console.log, error = console.e
   return 0;
 }
 
-// The last file a self-protect refusal named, so a bare "approve" typed by the person right after it means that file.
-// The file name starts with governance-state, so the self-protect floor keeps agents from writing it.
+// The files a self-protect refusal named, so a bare "approve" typed by the person right after it means those files.
+// One record per agent session (the hook's session id), so another session's refusal is never approved by mistake.
+// The file names start with governance-state, so the self-protect floor keeps agents from writing them.
 const DENIAL_WINDOW_MS = 10 * 60 * 1000;
-function denialPath() {
-  return path.join(path.dirname(require('./gates-engine').GOVERNANCE_STATE_PATH), 'governance-state.last-denial.json');
+const DENIAL_PREFIX = 'governance-state.last-denial.';
+const envSession = () => process.env.THUMBGATE_SESSION_AGENT || process.env.THUMBGATE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
+
+function stateDir() {
+  return path.dirname(require('./gates-engine').GOVERNANCE_STATE_PATH);
 }
 
-function recordDenial(gate, files, now = Date.now()) {
+function denialPath(sessionId) {
+  const key = String(sessionId || envSession() || '').trim() || 'default';
+  return path.join(stateDir(), `${DENIAL_PREFIX}${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}.json`);
+}
+
+function recordDenial(gate, files, { sessionId, now = Date.now() } = {}) {
   try {
     const list = (files || []).map(String).filter((f) => f && !/[*?[\]{}\s]/.test(f) && validTargets([f])).slice(0, 8);
     if (!isPathApprovable(gate) || !list.length) return;
-    fs.mkdirSync(path.dirname(denialPath()), { recursive: true });
-    fs.writeFileSync(denialPath(), JSON.stringify({ gate, files: list, at: now }));
+    fs.mkdirSync(stateDir(), { recursive: true });
+    // approvalSession: the session whose governance file the gate reads, so a grant made elsewhere lands there.
+    fs.writeFileSync(denialPath(sessionId), JSON.stringify({ gate, files: list, at: now, approvalSession: envSession() }));
   } catch { /* a missing hint never blocks a refusal */ }
 }
 
-function readLastDenial(now = Date.now()) {
+function readLastDenial({ sessionId, now = Date.now() } = {}) {
   try {
-    const d = JSON.parse(fs.readFileSync(denialPath(), 'utf8'));
+    const d = JSON.parse(fs.readFileSync(denialPath(sessionId), 'utf8'));
     return d && Number(d.at) > now - DENIAL_WINDOW_MS ? d : null;
   } catch { return null; }
 }
 
-function consumeLastDenial() {
-  try { fs.unlinkSync(denialPath()); } catch { /* already gone */ }
+function consumeLastDenial({ sessionId } = {}) {
+  try { fs.unlinkSync(denialPath(sessionId)); } catch { /* already gone */ }
+}
+
+function listRecentDenials(now = Date.now()) {
+  try {
+    return fs.readdirSync(stateDir()).filter((f) => f.startsWith(DENIAL_PREFIX))
+      .map((f) => { try { return JSON.parse(fs.readFileSync(path.join(stateDir(), f), 'utf8')); } catch { return null; } })
+      .filter((d) => d && Number(d.at) > now - DENIAL_WINDOW_MS && Array.isArray(d.files));
+  } catch { return []; }
+}
+
+/**
+ * Write the grant where the refused agents will read it: this process's governance file, plus the file of every
+ * session refused on one of these paths in the last 10 minutes (a terminal or the dashboard runs without the agent's
+ * session environment, so a plain write would never reach it).
+ */
+function grantAcrossSessions(input) {
+  const engine = require('./gates-engine');
+  const sessions = new Set([input.sessionId || null]);
+  for (const d of listRecentDenials()) {
+    if (d.files.some((f) => (input.pathGlobs || []).includes(f))) sessions.add(d.approvalSession || null);
+  }
+  let entry = null;
+  for (const sid of sessions) entry = engine.approveProtectedAction({ ...input, sessionId: sid || undefined });
+  return entry;
 }
 
 /** Active protected-path approvals, for the dashboard list. */
@@ -158,5 +192,5 @@ function listActive(now = Date.now()) {
 }
 
 module.exports = {
-  CONFIRM_WORD, PATH_APPROVABLE_GATES, isPathApprovable, approvalLine, approvePaths, runCli, listActive, recordDenial, readLastDenial, consumeLastDenial,
+  CONFIRM_WORD, PATH_APPROVABLE_GATES, isPathApprovable, approvalLine, approvePaths, grantAcrossSessions, runCli, listActive, recordDenial, readLastDenial, consumeLastDenial,
 };

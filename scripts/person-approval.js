@@ -51,7 +51,7 @@ function parseLooseApproval(prompt, lastDenial) {
   const text = String(prompt || '');
   if (text.length > 80 || !LOOSE_APPROVE_RE.test(text)) return null;
   const files = lastDenial && Array.isArray(lastDenial.files) ? lastDenial.files : [];
-  return validTargets(files) ? { pathGlobs: files, note: 'after a refusal' } : null;
+  return validTargets(files) ? { pathGlobs: files, note: 'after a refusal', approvalSession: lastDenial.approvalSession || undefined } : null;
 }
 
 function grantFromPrompt(rawPrompt, { approveProtectedAction, lastDenial, consumeDenial, now = Date.now() } = {}) {
@@ -64,6 +64,7 @@ function grantFromPrompt(rawPrompt, { approveProtectedAction, lastDenial, consum
     reason: `Approved by the person in chat${parsed.note ? `: ${parsed.note}` : ''}`,
     evidence: `person-prompt: ${String(prompt).trim().slice(0, 200)}`,
     ttlMs: PERSON_APPROVAL_TTL_MS,
+    sessionId: parsed.approvalSession,
   });
   const until = new Date((entry && entry.expiresAt) || now + PERSON_APPROVAL_TTL_MS);
   return {

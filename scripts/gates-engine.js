@@ -1152,9 +1152,9 @@ function approveProtectedAction(input = {}) {
     expiresAt: now + ttlMs,
   };
 
-  const state = loadGovernanceState();
+  const state = loadGovernanceState(input.sessionId);
   state.protectedApprovals.push(entry);
-  saveGovernanceState(state);
+  saveGovernanceState(state, input.sessionId);
   return entry;
 }
 
@@ -4569,7 +4569,7 @@ function evaluateSelfProtectHardFloor(input = {}) {
     approveFile: (matchDetails.affectedFiles || [])[0],
     reasoning: buildReasoning(gate, toolName, toolInput, matchDetails),
   };
-  require('./protected-approve').recordDenial(gate.id, matchDetails.affectedFiles);
+  require('./protected-approve').recordDenial(gate.id, matchDetails.affectedFiles, { sessionId: input.session_id || input.sessionId });
   return recordStructuralGateBlock(toolName, toolInput, result);
 }
 

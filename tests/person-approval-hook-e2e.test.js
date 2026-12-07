@@ -32,7 +32,7 @@ function submitPrompt(home, prompt, extraEnv = {}) {
 function gateDecision(home, file, extraEnv = {}) {
   const script = `
     const engine = require(${JSON.stringify(path.join(ROOT, 'scripts', 'gates-engine'))});
-    const r = engine.evaluateSelfProtectHardFloor({ tool_name: 'Edit', tool_input: { file_path: ${JSON.stringify(file)}, old_string: 'a', new_string: 'b' } });
+    const r = engine.evaluateSelfProtectHardFloor({ session_id: 'sess-1', tool_name: 'Edit', tool_input: { file_path: ${JSON.stringify(file)}, old_string: 'a', new_string: 'b' } });
     process.stdout.write(JSON.stringify({ decision: r ? r.decision : null }));`;
   const out = spawnSync(process.execPath, ['-e', script], { cwd: ROOT, env: env(home, extraEnv), encoding: 'utf8', timeout: 60000 });
   return JSON.parse(out.stdout).decision;

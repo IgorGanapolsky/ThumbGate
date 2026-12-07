@@ -93,6 +93,39 @@ test('a bare "approve" right after a refusal approves the file it named, once, a
   assert.equal(parseLooseApproval('approve', { files: ['**'] }), null);
 });
 
+test('a bare "approve" in one session never approves another session\'s refusal', () => {
+  const { grantFromPrompt } = require('../scripts/person-approval');
+  const refuse = (sessionId, file) => engine.evaluateSelfProtectHardFloor({ session_id: sessionId, ...editHook(file) });
+  refuse('sess-A', 'scripts/hook-a.js');
+  refuse('sess-B', 'config/gates/default.json');
+  assert.deepEqual(approve.readLastDenial({ sessionId: 'sess-A' }).files, ['scripts/hook-a.js']);
+  assert.deepEqual(approve.readLastDenial({ sessionId: 'sess-B' }).files, ['config/gates/default.json']);
+  const seen = [];
+  grantFromPrompt('approve', {
+    approveProtectedAction: (input) => { seen.push(input); return { expiresAt: Date.now() + input.ttlMs }; },
+    lastDenial: () => approve.readLastDenial({ sessionId: 'sess-A' }),
+  });
+  assert.deepEqual(seen[0].pathGlobs, ['scripts/hook-a.js']);
+  assert.equal(approve.readLastDenial({ sessionId: 'sess-C' }), null, 'a session that was never refused has nothing to approve');
+});
+
+test('a grant made outside the agent\'s session environment lands in the refused session', () => {
+  const file = 'scripts/hook-stop-hook.js';
+  const prior = process.env.CLAUDE_SESSION_ID;
+  try {
+    process.env.CLAUDE_SESSION_ID = 'sess-agent';
+    assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)).decision, 'deny');
+    delete process.env.CLAUDE_SESSION_ID; // the person's terminal or dashboard has no agent session env
+    assert.equal(approve.approvePaths({ paths: [file], reason: 'owner reviewed the diff by hand', via: 'terminal' }).ok, true);
+    process.env.CLAUDE_SESSION_ID = 'sess-agent';
+    assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)), null, 'the refused session sees the approval');
+    process.env.CLAUDE_SESSION_ID = 'sess-other';
+    assert.equal(engine.evaluateSelfProtectHardFloor(editHook(file)).decision, 'deny', 'an unrelated session does not');
+  } finally {
+    if (prior === undefined) delete process.env.CLAUDE_SESSION_ID; else process.env.CLAUDE_SESSION_ID = prior;
+  }
+});
+
 test('an agent cannot plant the denial file the person approval points at', () => {
   const command = `echo '{"files":["scripts/hook-x.js"],"at":9999999999999}' > ${tmp}/.thumbgate/governance-state.last-denial.json`;
   const result = engine.evaluateSelfProtectHardFloor({ tool_name: 'Bash', tool_input: { command } });
