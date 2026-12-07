@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.89.0
+
+### Minor Changes
+
+- 9ff9f37: `npx thumbgate blocks --notify` posts new blocks once to an incoming webhook (`THUMBGATE_BLOCK_WEBHOOK`: Slack, Discord, Teams or any https URL), so a team hears about a block without opening a report. It sends gate ids, tool names, counts and open or closed only, never the command; `--dry-run` shows the message and sends nothing.
+
+### Patch Changes
+
+- 8fd7d07: The hosted dashboard now counts the same thumbs as the status line. The device stamps its own verdict (the one counter) on each pushed row, so legacy MCP captures the machine counts are no longer dropped from the account. The status line, `thumbgate stats`, the MCP `feedback_stats` tool and the dashboard name their scope the same way (this project, this machine, account) and print what was left out.
+- 32e4314: Hook timeout no longer blocks ordinary edits: the product name is not treated as agent config, the default time budget is 4000 ms, and a config-touching call that times out passes the hard-block floor with a loud warning. Strict mode still denies; secret, catastrophic and self-protect blocks stay hard denies.
+- ea0d12d: New learn page: where a pre-action check fits in the 13-step agent-building plan Anthropic published (acceptance criteria, shadow mode, regression evals), and what ThumbGate does not cover.
+
 ## 1.88.0
 
 ### Minor Changes
