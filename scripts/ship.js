@@ -102,6 +102,10 @@ function parseArgs(argv) {
   return out;
 }
 
+function verificationReceipt(base) {
+  try { return require('./pr-receipt').receiptForBranch(base); } catch { return '## Verification\n\nSee commit messages.'; }
+}
+
 function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
@@ -152,7 +156,7 @@ function ship(argv = process.argv.slice(2)) {
     const title = args.title || run('git', ['log', '-1', '--format=%s']).out;
     const body = args['body-file']
       ? fs.readFileSync(args['body-file'], 'utf8')
-      : `## What Changed\n\n${run('git', ['log', '--format=- %s', `${base}..HEAD`]).out}\n\n## Verification\n\nSee commit messages. Shipped with \`npm run ship\`; the ship gate runs the matching tests.\n`;
+      : `## What Changed\n\n${run('git', ['log', '--format=- %s', `${base}..HEAD`]).out}\n\n${verificationReceipt(base)}\n\nShipped with \`npm run ship\`; the ship gate runs the matching tests.\n`;
     const url = run('gh', ['pr', 'create', '--base', policy.base, '--head', branch, '--title', title, '--body', body]).out.split('\n').pop();
     pr = { url, number: Number(url.split('/').pop()), isDraft: false };
     log(`Opened ${url}`);

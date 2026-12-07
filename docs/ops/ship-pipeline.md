@@ -29,3 +29,7 @@ Every PR gets a free Netlify deploy preview of `public/` (project `thumbgate`, f
 ## Linear keys on PRs (2026-12-05)
 
 Linear's GitHub integration links a PR to an issue, and moves the issue on merge, only when the issue key (for example `AGENT-3702`) is in the PR title, the branch name or the body (`Closes AGENT-3702`). Linear's free plan has no automations, so this is the only free way to keep issues current without an agent re-checking them. When a task came from a Linear issue, put its key in the PR title or body and use Linear's suggested branch name (`agent-3702`) when you can. Never create an issue only to have a key to cite; the free plan caps the workspace at 250 issues.
+
+## Verification receipt in the PR body
+
+`npm run ship` puts a "Verification receipt" in the PR body when you pass no `--body-file` (`scripts/pr-receipt.js`, also `node scripts/pr-receipt.js --base origin/main`). It reports the evidence depth (none, unit, integration) from the tests the gate will pick, flags a touched contract surface (OpenAPI, specs, conformance, adapters, receipt and ledger code, gate configs), and says plainly what it does not verify. The idea comes from The New Stack on Claude Ship: review is the cheapest signal, not proof, and approval scope should widen only as verification gets deeper. It is a reviewer aid only and does not change any merge rule.
