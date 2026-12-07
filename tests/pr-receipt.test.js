@@ -48,3 +48,25 @@ test('a receipt whose evidence cannot be computed says so instead of throwing', 
   const out = buildReceipt({ changed: ['a.js'], tests: ['tests/a.test.js'], exists: () => { throw new Error('boom'); } });
   assert.match(out, /Evidence depth could not be computed here/);
 });
+
+test('gate activity: blocks, overrides and the advisory host list reach the receipt, with the log digest', () => {
+  const recap = { totals: { blocks: 3, held: 2, overridden: 1, rerunAllowed: 0 }, warnings: 4, lessons: { down: 2 }, oversight: { digest: 'abcdef0123456789ffff' } };
+  const out = buildReceipt({ changed: ['a.js'], tests: ['tests/a.test.js'], gate: recap });
+  assert.match(out, /### ThumbGate activity on this branch/);
+  assert.match(out, /Blocks: \*\*3\*\* \(held 2, overridden 1, re-run and allowed 0\); warnings that did not block: 4; thumbs-down lessons captured: 2/);
+  assert.match(out, /abcdef0123456789/);
+  assert.match(out, /Advisory only \(warns, cannot deny\): .*Cline/);
+});
+
+test('gate activity: no records says so and never claims nothing was blocked', () => {
+  const out = buildReceipt({ changed: ['a.js'], tests: [], gate: { totals: { blocks: 0 }, warnings: 0, lessons: { down: 0 } } });
+  assert.match(out, /No ThumbGate records on the machine that built this receipt/);
+  assert.match(out, /does not show that nothing was blocked/);
+  assert.doesNotMatch(buildReceipt({ changed: ['a.js'], tests: [] }), /ThumbGate activity/);
+});
+
+test('advisory hosts come from the product facts and leave out hosts that deny', () => {
+  const { advisoryHosts } = require('../scripts/pr-receipt');
+  const hosts = advisoryHosts({ runtimes: [{ name: 'A', level: 'Denied and Warning' }, { name: 'B', level: 'Advisory' }, { name: 'C', level: 'Shell commands: Denied. Other tools: Advisory' }] });
+  assert.deepEqual(hosts, ['B']);
+});
