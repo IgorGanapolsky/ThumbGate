@@ -5345,6 +5345,10 @@ switch (COMMAND) {
     console.log(require(path.join(PKG_ROOT, 'scripts', 'lesson-drift')).run({ cwd: CWD, json: Boolean(driftArgs.json) }));
     break;
   }
+  case 'forget':
+    // Say "forget that": delete a lesson and everything built on it (scripts/lesson-forget.js). Interactive terminal only.
+    require(path.join(PKG_ROOT, 'scripts', 'lesson-forget')).run(process.argv.slice(3), { cwd: CWD }).then((code) => { process.exitCode = code; });
+    break;
   case 'wiki':
   case 'lesson-wiki':
     // WikiSkill layers: raw thumbs -> consolidated lesson wiki -> exported Claude Code skill (scripts/lesson-wiki.js).

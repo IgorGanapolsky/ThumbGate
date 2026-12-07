@@ -185,6 +185,11 @@ function projectKeyOf(dir) {
  * Recovered failures the same way in 2+ sessions (scripts/recovery-pairs.js summarize). A shared feedback store can
  * hold other projects' pairs, so with `cwd` only pairs recorded in this project count, both as the fix and its proof.
  */
+/** Wiki source id of a recovery group (rejected and chosen command keys); `thumbgate forget` uses it to find the source. */
+function recoverySourceId(rejected, chosen) {
+  return `recovery:${hash(`${rejected}\u0000${chosen}`)}`;
+}
+
 function rawFromRecoveries(feedbackDir, { cwd } = {}) {
   const rp = safe(() => require('./recovery-pairs'), null);
   if (!rp) return [];
@@ -200,7 +205,7 @@ function rawFromRecoveries(feedbackDir, { cwd } = {}) {
   }
   const summary = safe(() => rp.summarize(pairs, { minSessions: 2, top: 20 }), null);
   return ((summary && summary.candidates) || []).map((c) => ({
-    id: `recovery:${hash(`${c.rejected}\u0000${c.chosen}`)}`,
+    id: recoverySourceId(c.rejected, c.chosen),
     at: c.lastAt || '',
     signal: 'recovery',
     origin: 'recovery',
@@ -613,7 +618,7 @@ function run(argv = process.argv.slice(2), { cwd = process.cwd(), env = process.
 
 module.exports = {
   SKILL_NAME, SKILL_TARGETS, MARKER,
-  rawFromLessons, rawFromRecoveries, mergeWiki, renderPage, renderIndex, renderSkill, buildWiki, exportSkills, refreshExisting, summarize, loadWiki, wikiPaths, run,
+  rawFromLessons, rawFromRecoveries, recoverySourceId, mergeWiki, renderPage, renderIndex, renderSkill, buildWiki, exportSkills, refreshExisting, summarize, loadWiki, wikiPaths, run,
 };
 
 if (require.main === module) process.exitCode = run(process.argv.slice(2));
