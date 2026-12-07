@@ -1488,6 +1488,23 @@ function capture() {
     whatToChange = `avoid: ${context}`;
   }
 
+  // A thumbs-down is about the command the agent just ran. Without it the entry names no action, the promoter falls
+  // back to the typed words, and the gate never matches a tool call (found 7 Dec 2026: a corrected `./deploy.sh`
+  // ran again in a new session). Same source as the typed 👎 hook: --command, else the last command the hook recorded.
+  let failedCommand;
+  if (normalized === 'down') {
+    failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
+    if (!failedCommand) {
+      try {
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
+          feedbackDir: resolveFeedbackDir({ cwd: CWD }),
+          sessionId: process.env.CLAUDE_CODE_SESSION_ID || '',
+        }) || undefined;
+      } catch { /* no recent command is fine */ }
+    }
+  }
+
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
@@ -1497,6 +1514,7 @@ function capture() {
     whatWorked: args['what-worked'],
     tags: args.tags,
     gateAction: gateAction || undefined,
+    failedCommand,
     reviewOrigin: 'human',
     // Run from inside Claude Code, this names the session whose last command or reply is being judged.
     transcriptSessionId: process.env.CLAUDE_CODE_SESSION_ID || undefined,
