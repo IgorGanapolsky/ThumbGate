@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.83.6
+
+### Patch Changes
+
+- c954889: `thumbgate lesson-consolidate --all-projects` checks every lesson in the store, including old lessons saved before project tracking (no `projectKey`), which the default project-scoped pass never sees. On one real store 781 of 793 lessons were unkeyed, so the pass reported 0 lessons checked.
+
 ## 1.83.5
 
 ### Patch Changes
