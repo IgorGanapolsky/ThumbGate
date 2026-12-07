@@ -601,8 +601,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 813 -> 814 (2026-12-07): scripts/freehand-hook-gate.js and adapters/freehand/README.md, the Freehand pre_bash hook (`thumbgate freehand-gate`, `init --agent freehand`); measured 814, one slot of headroom was already there (+2).
     // 814 -> 815 (2026-12-07): public/learn/approval-gates-agent-sdk-mastra.html, learn page for Agent SDK and Mastra builders.
     // 815 -> 816 (2026-12-07): scripts/hold-record.js, the machine-readable hold line and `thumbgate holds --json`.
-    manifest.fileCount <= 816,
-    `npm package should stay <= 816 files, got ${manifest.fileCount}`
+    // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
+    manifest.fileCount <= 817,
+    `npm package should stay <= 817 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1079,8 +1080,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
   // 12.40 -> 12.44 MB (2026-12-07): failure-signature.js and observed-failure-learner.js (~25 KB).
   // 12.44 -> 12.46 MB (2026-12-07): the Freehand pre_bash hook (scripts/freehand-hook-gate.js, bin/cli.js, adapters/freehand/README.md, ~16 KB).
-  manifest.unpackedSize <= 12_500_000, // 12.46 -> 12.50 MB (2026-12-07): measured 12,463,913 on main plus count-parity changes.
-  `npm package should stay <= 12.50 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_460_000,
+  `npm package should stay <= 12.46 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
