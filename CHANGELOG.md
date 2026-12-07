@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.85.0
+
+### Minor Changes
+
+- 14237a3: A learned rule now also catches the same command written another way: flag order, `yarn x` for `npm run x`, `cd dir && node f.js`, `npx` and `sudo` wrappers, quoting and case, `-a` for `--app`, `del` for `delete`. A match needs every token of the learned command, so a different branch or environment never matches. On the repeat-mistake benchmark, rewordings noticed went from 2/20 to 14/20 with 0 false alarms; they still warn unless `THUMBGATE_THUMBS_DOWN_BLOCKS=1`.
+- e932c67: Anonymous usage pings are now off until you turn them on with `thumbgate telemetry on` (or `THUMBGATE_TELEMETRY=1`). `thumbgate telemetry status` shows the state, `thumbgate telemetry off` turns it back off, and `THUMBGATE_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` still win over everything. Every sender (CLI ping, activation events, first-block events, update check, feedback ping) reads one shared answer.
+- 8b915ce: The dashboard footer now shows how helpful your lessons have been: the share of 👍 votes across lessons that were voted on, with the up and down counts. Also adds the Netlify route a Slack app can use for 👍/👎 on agent messages (`/hooks/slack-feedback`, off until its signing secret and an API key are set on the Netlify project): a click is recorded through the capture API, and a 👎 gets a one-tap reason picker.
+- 7546b7e: A thumbs-down can now carry a one-tap reason (`reason`: wrong-action, bad-output, ignored-instruction, unverified-claim, unsafe, other) on `capture_feedback`, `POST /v1/feedback/capture` and `thumbgate capture --reason=`. With no typed words the reason becomes the lesson's "what went wrong", sets decision vs execution, and is stored on the event as `reason:<code>`. Also adds Slack building blocks (`scripts/slack-feedback.js`): the 👍/👎 `feedback_buttons` block, Slack signature check, and click-to-feedback mapping. No Slack route is wired yet.
+
+### Patch Changes
+
+- c802d9f: The demo page now says what the shipped hooks do: a thumbs-down warns on the next try by default and refuses only with `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Checked by replaying the real hooks (default install: warning, command still runs; with the setting: deny).
+- 1696390: Fix: the one-time Pro question no longer disappears now that usage pings are off by default. It is skipped only after an explicit no (`thumbgate telemetry off`, `THUMBGATE_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`); the answer is the person's own typed message, sent once.
+- d86174a: `thumbgate recap` now has an Oversight line: how many blocked calls were not retried and allowed within the one-hour outcome window, how many were allowed after a block, and a SHA-256 digest of the block rows that a reviewer can recompute from the audit log.
+- 9ced956: The sitemap now lists /pilot, the one team offer, so crawlers and answer engines can find it.
+- cd9aa79: The VS Code marketplace listing now links to thumbgate.ai and no longer shows maintainer publishing notes (moved to docs/IDE_MARKETPLACE_DISTRIBUTION.md).
+
 ## 1.84.0
 
 ### Minor Changes
