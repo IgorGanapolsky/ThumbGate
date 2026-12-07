@@ -55,6 +55,10 @@ components:
           type: string
         whatWorked:
           type: string
+        reason:
+          type: string
+          enum: [wrong-action, bad-output, ignored-instruction, unverified-claim, unsafe, other]
+          description: Optional one-tap reason for a down signal; used as whatWentWrong when none is given
         rubricScores:
           type: array
           items:

@@ -119,3 +119,19 @@ test('reverts are counted from commit subjects and reported as a share of commit
   assert.equal(r.reverts, 1);
   assert.match(recap.formatRecapMarkdown(r), /Reverts: 1 of 4 commits \(25%\)/);
 });
+
+test('immune balance reads the recap counts: over-blocking, weak response, no signal, balanced', () => {
+  const mk = (totals, down) => ({ totals, lessons: { down } });
+  assert.equal(recap.immuneBalance(mk({ blocks: 8, held: 5, falseBlocks: 3, falseBlockPct: 38 }, 4)).state, 'over-blocking');
+  assert.equal(recap.immuneBalance(mk({ blocks: 4, held: 1, falseBlocks: 3, falseBlockPct: 75 }, 4)).state, 'balanced', 'too few blocks to call it');
+  assert.equal(recap.immuneBalance(mk({ blocks: 0, held: 0, falseBlocks: 0, falseBlockPct: null }, 3)).state, 'weak-response');
+  assert.equal(recap.immuneBalance(mk({ blocks: 0, held: 0, falseBlocks: 0, falseBlockPct: null }, 0)).state, 'no-signal');
+  assert.equal(recap.immuneBalance(mk({ blocks: 10, held: 9, falseBlocks: 1, falseBlockPct: 10 }, 6)).state, 'balanced');
+});
+
+test('recap markdown prints the immune balance with the analogy label', () => {
+  const r = recap.buildRecap({ report, commits: [], sinceMs: 7 * 24 * H, now: T0 + 60 * H });
+  const md = recap.formatRecapMarkdown(r);
+  assert.match(md, /## Immune balance \(an analogy over the counts above\)/);
+  assert.match(md, /false blocks \(autoimmune-like\): 1 \(50%\)/);
+});
