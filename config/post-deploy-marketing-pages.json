@@ -24,7 +24,7 @@
     },
     {
       "route": "/pilot",
-      "sentinel": "Try ThumbGate with your team for 30 days.",
+      "sentinel": "Try ThumbGate with your team for 14 days.",
       "description": "Request-only team pilot page (replaces the retired /diagnostic checkout, which now returns 410)"
     },
     {
