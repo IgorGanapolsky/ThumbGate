@@ -2,26 +2,23 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-07-ship-gate-evidence-depth.md
-doc_sha256: 97360aaca733c7db22e00e8a2cf1c4bdeebd7d1b20967794276d9c4c9d69e928
-reviewer_run: aab82c47f7d3cff91
-verdict: NO-GO
-blockers: 1
+doc_sha256: 222aa66c3bdfbbeef13165a17186dd789dffe54153795c7bc916a71fed1d9abc
+reviewer_run: add73073ff9cba025
+verdict: GO
+blockers: 0
 ---
 
-Verdict: NO-GO on this revision, resolved in the next revision (a new reviewer must re-check).
+History: a first adversarial review (reviewer run aab82c47f7d3cff91, revision 97360aac…) returned NO-GO with one Blocker (enforce undoing an owner approval) and five Majors. The revision resolved them; this is the fresh re-review of revision 222aa66c… by a new reviewer run.
 
-## Blocker
+Verdict: GO, no Blocker. All six earlier findings verified resolved against the code (evidence reason lands in `reasons` before the owner-approval override and `hold` returns come earlier; `previous_filename` covered; no import cycle).
 
-1. Enforce mode can undo an owner approval: applyEvidence runs after evaluatePr's ownerApprovedHead override and would flip auto back to human. **Resolved:** the evidence hold becomes a normal reason inside evaluatePr, before the owner-approval override, so an owner approval of the head overrides it like every other reason. Test added.
+## Major (all resolved in the final text)
 
-## Major
+1. The receipt called `selectTests(changed, policy, { maxSelectedTests: Infinity })`, but the cap is read from `policy`, so the receipt would still truncate at 60. **Resolved:** `{ ...policy, maxSelectedTests: Infinity }`.
+2. "pr-receipt tests keep passing" and "output unchanged" were false: `classify` deleted, fixtures use tests that do not exist on disk, adapter docs and `tests/e2e/` behavior change, counts need lists. **Resolved:** thin delegating `classify`, `buildReceipt` takes optional `exists` defaulting to always-true, `evidenceFor` returns arrays plus `unit`/`integration`, the two text changes are stated as intended.
+3. Enforce failed open when the computation threw. **Resolved:** in enforce an error fails closed with reason `Evidence depth could not be computed.`; observe stays null; test added.
+4. Existence-on-base only blocks new empty tests; an existing integration test can be touched with a comment; local receipt differs from the gate. **Resolved:** stated plainly under Accepted trade-offs (enforce is advisory against an adversarial author; flip threshold measures false holds), receipt line says "on this branch", verify step notes local runs are indicative.
 
-2. Deleted and renamed contract files are invisible because evidenceFor used only non-removed files. **Resolved:** contract uses every filename plus previous_filename; selectTests keeps using present files. Test added.
-3. Depth used the truncated list, and a PR can add an empty integration-named test to raise its own depth. **Resolved:** depth uses the untruncated list, and a test counts only if the file exists on the checked-out base (the gate runs from main). Residual limit (editing an existing integration test) is recorded under Accepted trade-offs.
-4. A malformed evidence block could crash the gate even in observe mode. **Resolved:** only the exact string enforce enables a hold, contractPaths is coerced to strings, and the whole computation is wrapped so a failure skips the line with a warning. Tests added.
-5. No way to measure the observe week and no flip threshold. **Resolved:** the line carries a "would hold in enforce" marker, evidence fields go to the JSON output and GITHUB_OUTPUT, and a flip threshold is defined.
-6. The classifier is not actually shared. **Resolved:** one evidenceFor and INTEGRATION_NAME in ship-policy.js; pr-receipt calls it; the constant copy is deleted.
+## Nit (resolved)
 
-## Nit
-
-7 baseline test also targeted by the change is excluded (under-counts): recorded as accepted. 8 match the basename, not the path: fixed. 9 adapters/** includes docs: narrowed to adapters/**/*.js and adapters/**/*.json. 10 baseline printed: done. 11 housekeeping and test list: done.
+5 null evidence and GITHUB_OUTPUT: empty strings. 6 counts and the baseline overlap: stated. 7 wording "before const hardBlock": fixed. 8 `extras = {}` and a test for three-argument callers: added. 9 local verify is indicative: noted. 10 `head_sha` output: added.
