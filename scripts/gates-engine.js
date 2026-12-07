@@ -3638,17 +3638,30 @@ function collectCallStrings(value, out, depth = 0) {
   if (depth > 4) { out.overflow = true; return; }
   if (Array.isArray(value)) { for (const v of value) collectCallStrings(v, out, depth + 1); return; }
   for (const [key, v] of Object.entries(value)) {
-    if (!ROUTING_KEY_RE.test(key)) collectCallStrings(v, out, depth + 1);
+    // A routing field is skipped only when it holds a short string (an id); an object or a long string under such a
+    // key (a quoted reply_to message) is still read. Key names are read too, so a claim cannot hide in a key.
+    if (ROUTING_KEY_RE.test(key) && typeof v === 'string' && v.length <= 64) continue;
+    // Key names are read as identifiers only: a key with a space, capital run or sentence in it is prose, not a field name.
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(key)) { out.overflow = true; return; }
+    collectCallStrings(v, out, depth + 1);
   }
 }
 
-function isClaimFreeAcknowledgement(toolInput = {}) {
+// Only a chat-send tool is exempt (the same names the gate's own pattern matches), and never a call that also carries
+// a command, URL, method or headers: a shell or HTTP tool with a decoy body field must still be judged by the gate.
+const CHAT_SEND_TOOL_RE = /^mcp__[^\s]*?(?:slack|teams|ms365|msgraph|microsoft[-_]?365)[^\s]*?__[\w-]*?(?:send|post|reply)[\w-]*$/i;
+const SHELL_OR_HTTP_KEY_RE = /^(?:command|cmd|script|code|args|argv|url|uri|endpoint|method|headers|header|path)$/i;
+
+function isClaimFreeAcknowledgement(toolInput = {}, toolName = '') {
+  if (!CHAT_SEND_TOOL_RE.test(String(toolName || ''))) return false;
+  if (Object.keys(toolInput).some((key) => SHELL_OR_HTTP_KEY_RE.test(key))) return false;
   // One of the known body keys must hold a string; otherwise the tool shape is unknown and the gate applies.
   if (!OUTBOUND_BODY_KEYS.some((key) => typeof toolInput[key] === 'string' || (toolInput[key] && typeof toolInput[key] === 'object'))) return false;
   const out = { items: [], overflow: false };
   collectCallStrings(toolInput, out);
   if (out.overflow) return false;
-  const text = out.items.join(' ').trim();
+  // NFKC folds fullwidth and styled letters; zero-width and soft-hyphen characters are dropped so they cannot split a word.
+  const text = out.items.join(' ').normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/g, '').trim();
   return isAcknowledgementText(text);
 }
 
@@ -3741,7 +3754,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
     return { matched: false };
   }
   // A claim-free acknowledgement through a chat tool (not a shell call) needs no evidence file.
-  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && isClaimFreeAcknowledgement(toolInput)) {
+  if (gate.id === 'outbound-message-as-user' && toolName !== 'Bash' && isClaimFreeAcknowledgement(toolInput, toolName)) {
+    try { require('./block-log').appendBlockLine({ decision: 'exempt', gate: gate.id, tool: toolName, toolInput, reason: 'acknowledgement only; no evidence file needed' }); } catch { /* logging never changes the decision */ }
     return { matched: false };
   }
   // A plain curl/wget GET (a status or health check) sends nothing, so it is not egress (2026-11-30: 299 warnings).
