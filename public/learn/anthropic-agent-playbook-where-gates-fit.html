@@ -30,7 +30,7 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    {"@type": "Question", "name": "Does ThumbGate cover the whole agent-building process?", "acceptedAnswer": {"@type": "Answer", "text": "No. It covers a slice: a short list of actions that must never run, a warn-only mode that counts would-be blocks before anything is refused, and a repeatable check built from your own thumbs-down corrections. Prioritizing the use case, discovery with experts, building the agent and scoring its output are outside it."}},
+    {"@type": "Question", "name": "Does ThumbGate cover the whole agent-building process?", "acceptedAnswer": {"@type": "Answer", "text": "No. It covers a slice: a short list of actions that must never run, a warn-only mode that counts would-be blocks before anything is refused, and a record of which corrections came back. Prioritizing the use case, discovery with experts, building the agent and scoring its output are outside it."}},
     {"@type": "Question", "name": "Is this endorsed by Anthropic?", "acceptedAnswer": {"@type": "Answer", "text": "No. ThumbGate is an independent project. This page is one developer's read of a public article."}}
   ]
 }
@@ -60,13 +60,13 @@
   <p>The article runs the agent on live cases without acting on its output, so experts can grade it first. ThumbGate has a cheaper cousin for rules, not for answers: a learned rule starts as a warning, and the gate counts how often it fired. You find out whether a rule is noisy before it is allowed to stop anything. <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> turns every warning into a refusal once you trust it. <code>npx thumbgate unblock &lt;gate&gt; --reason "..." --ttl 1h</code> lifts one non-catastrophic gate for a set time and logs it. This does not grade the agent's work. It only tells you whether your rules were right.</p>
 
   <h2>Step 13: regression evals on every change</h2>
-  <p>The article says changes to prompts, tools or the model should be tested against the eval suite, and that each missed case should join the golden dataset. In ThumbGate each thumbs-down is already a stored correction, and <code>npx thumbgate eval --from-feedback --min-score 80</code> turns those into a suite and exits non-zero when the score falls under the bar, so it can run in CI after a prompt or model change. Add <code>--write-suite evals/corrections.json</code> to keep the cases in your repo. <code>npx thumbgate effect --receipts</code> then shows which corrections came back, and names the one that came back most often first. That follows the article's advice to fix the most common failure before the most recent one.</p>
+  <p>The article says changes to prompts, tools or the model should be tested against the eval suite, and that each missed case should join the golden dataset. ThumbGate keeps each thumbs-down as a stored correction, and <code>npx thumbgate eval --from-feedback --min-score 80</code> builds a suite from them and exits non-zero under the bar. Be clear about what that suite checks: it runs each correction back through ThumbGate's own lesson capture and checks that the lesson comes out well formed. It never runs your agent, prompt or model, so a green result does not show the agent stopped repeating a mistake. For that you need a separate runner that replays the cases against your agent. <code>npx thumbgate effect --receipts</code> is the closer measure: it shows which corrections later came back as another thumbs-down, and names the one that came back most often first. That follows the article's advice to fix the most common failure before the most recent one.</p>
 
   <h2>What ThumbGate does not do</h2>
   <ul>
     <li><strong>Choosing the use case.</strong> The article spends a whole phase on whether a job should be an agent at all, and says plain code is right where the rules are deterministic. ThumbGate has no opinion on that.</li>
     <li><strong>Working with experts.</strong> Discovery sessions, the requirements document and expert review of outputs are people work.</li>
-    <li><strong>Grading answers.</strong> A feedback-derived suite checks that your corrections are still honored. It is not a golden dataset of production cases, it has no held-out expert-labeled set, and it will not tell you the agent got the answer right.</li>
+    <li><strong>Grading answers or replaying your agent.</strong> The feedback-derived suite checks lesson capture, not agent behavior. It is not a golden dataset of production cases, it has no held-out expert-labeled set, and it will not tell you the agent got the answer right.</li>
     <li><strong>Rollout and sign-off.</strong> Go-live decisions, rollback triggers and training are yours.</li>
     <li><strong>A rule only sees what it names.</strong> A call that matches no rule goes through.</li>
   </ul>
