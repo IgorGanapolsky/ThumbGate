@@ -597,8 +597,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 811 -> 813 (2026-12-07): scripts/freehand-hook-gate.js and adapters/freehand/README.md, the Freehand pre_bash hook (`thumbgate freehand-gate`, `init --agent freehand`) (+2).
     // 810 -> 811 (2026-12-07): scripts/git-hook-installer.js, shipped because the plugin hooks load it via cloud-setup.
     // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
-    manifest.fileCount <= 813,
-    `npm package should stay <= 813 files, got ${manifest.fileCount}`
+    // 811 -> 813 (2026-12-07): scripts/failure-signature.js and scripts/observed-failure-learner.js.
+    // 813 -> 814 (2026-12-07): scripts/freehand-hook-gate.js and adapters/freehand/README.md, the Freehand pre_bash hook (`thumbgate freehand-gate`, `init --agent freehand`); measured 814, one slot of headroom was already there (+2).
+    manifest.fileCount <= 814,
+    `npm package should stay <= 814 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1064,6 +1066,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.255 -> 12.27 MB (2026-12-06): scripts/nemotron-infer.js and its CLI wiring (measured 12,258,399).
   // 12.29 -> 12.33 MB (2026-12-07): opt-in hosted dashboard sync (device link, ingest, push) in hosted-feedback-sync.js, measured 12,311,859 bytes.
   // 12.33 -> 12.35 MB (2026-12-07): scripts/command-family.js and its matching in rule-mutation/gates-engine, measured 12,332,159 bytes.
+  // 12.38 -> 12.40 MB (2026-12-07): 1.86.0 release surfaces (Slack thumbs, hook-latency receipt, forget); measured 12,380,522 on main.
   // 12.37 -> 12.38 MB (2026-12-07): scripts/lesson-forget.js, `thumbgate forget` (~12 KB) on top of why-blocked.
   // 12.36 -> 12.37 MB (2026-12-07): `thumbgate why-blocked` trace and receipt check in scripts/block-proofs.js (~6 KB, no new files). Measured 12,360,898.
   // 12.35 -> 12.36 MB (2026-12-07): `thumbgate effect --receipts` and quick overrides in block-report/recap (~7 KB, no new files). Measured 12,350,072.
@@ -1072,8 +1075,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.40 -> 12.42 MB (2026-12-07): scripts/freehand-hook-gate.js, the `freehand-gate` and `init --agent freehand` code in bin/cli.js, and adapters/freehand/README.md. Measured 12,403,814.
   // 12.38 -> 12.40 MB (2026-12-07): sync purge and scripts/git-hook-installer.js now shipped. Measured 12,388,421.
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
-  manifest.unpackedSize <= 12_420_000,
-  `npm package should stay <= 12.42 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.40 -> 12.44 MB (2026-12-07): failure-signature.js and observed-failure-learner.js (~25 KB).
+  // 12.44 -> 12.46 MB (2026-12-07): the Freehand pre_bash hook (scripts/freehand-hook-gate.js, bin/cli.js, adapters/freehand/README.md, ~16 KB).
+  manifest.unpackedSize <= 12_460_000,
+  `npm package should stay <= 12.46 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

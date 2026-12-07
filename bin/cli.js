@@ -3869,11 +3869,16 @@ function observeToolResult() {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
     } catch (_) { /* recording is best-effort */ }
+    // The same command failing in another session, counted with a path-and-number-proof signature. Advice only.
+    let failureNote = '';
+    try { failureNote = require(path.join(PKG_ROOT, 'scripts', 'observed-failure-learner')).noteForFailure(input); } catch (_) { /* best-effort */ }
     const gatesEngine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     gatesEngine.observeTeamsSendResult(input);
     const result = gatesEngine.observeSwarmClaimResult(input);
     if (!result) {
-      process.stdout.write('{}\n');
+      process.stdout.write(failureNote
+        ? `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: failureNote } })}\n`
+        : '{}\n');
       return;
     }
     process.stdout.write(`${gatesEngine.formatObserveStop(result)}\n`);

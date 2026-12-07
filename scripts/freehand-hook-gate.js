@@ -139,7 +139,10 @@ function nestedShellCommands(text) {
 function protectedByAnySegment(text, patterns, depth) {
   let cdHome = false;
   // Split at `;`, `&&`, `||`, `|`, a single `&` and newlines. Redirect spellings that contain `&` or `|` are rewritten first.
-  const flat = text.replace(/[0-9]*>&[0-9-]*/g, ' ').replace(/&>>?/g, '>').replace(/>\|/g, '>');
+  // A quoted string with a space in it is an argument's text (`rg -F 'echo {} > ~/.freehand/config.json' README.md`), not
+  // a path or an operator, so it is blanked before the split. Quoted shells are judged separately below, from the raw text.
+  const unquoted = text.replace(/(['"])((?:(?!\1)[^\\]|\\.)*?)\1/g, (whole, _quote, body) => (/\s/.test(body) ? ' ' : whole));
+  const flat = unquoted.replace(/[0-9]*>&[0-9-]*/g, ' ').replace(/&>>?/g, '>').replace(/>\|/g, '>');
   for (const segment of flat.split(/&&|\|\||[;&|\n]/)) {
     const [verb, target] = verbAndArgs(segment);
     if (verb === 'cd' || verb === 'pushd') cdHome = Boolean(target && patterns.dir.test(target));

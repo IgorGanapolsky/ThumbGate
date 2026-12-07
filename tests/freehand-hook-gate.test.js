@@ -177,7 +177,7 @@ test('self-protect: wrappers, grouping, backgrounding, nested shells and other r
     `time rm ${cfg}`, `nohup rm ${cfg}`, `sudo -u x rm ${cfg}`, `\\rm ${cfg}`, `if true; then rm ${cfg}; fi`,
     `bash -c "rm ${cfg}"`, `sh -c 'echo {} > ${cfg}'`, 'find ~/.freehand -name config.json -delete',
     `echo x &> ${cfg}`, `echo x 1> ${cfg}`, `echo x >| ${cfg}`, `chmod 000 ${cfg}`, `sponge ${cfg}`, `xargs rm ${cfg}`,
-    `dd if=/dev/null of=${cfg}`,
+    `dd if=/dev/null of=${cfg}`, `echo 'a b' > "${cfg}"`, `sed -i 's/a b/c/' ${cfg}`,
   ]) assert.ok(selfProtectReason(command), `should refuse: ${command}`);
 });
 
@@ -185,6 +185,7 @@ test('self-protect: reads, a project-level .freehand folder and redirects elsewh
   for (const command of [
     'dd if=~/.freehand/config.json of=/tmp/x', 'rm -rf .freehand', 'rm .freehand/config.json', 'cat ~/.freehand/config.json 2>&1',
     'ls ~/.freehand > /tmp/out', 'cd ~/.freehand && cd /tmp && echo {} > config.json', 'echo x 2>&1 | tee /tmp/a',
+    "rg -F 'echo {} > ~/.freehand/config.json' README.md", 'grep "rm ~/.freehand/config.json; ok" notes.md',
   ]) assert.equal(selfProtectReason(command), null, `should allow: ${command}`);
 });
 
