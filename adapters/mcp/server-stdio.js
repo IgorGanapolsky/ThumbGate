@@ -349,7 +349,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.83.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.83.2' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1962,6 +1962,10 @@ async function callToolInner(name, args) {
       }));
     case 'ask_nemotron': {
       const { askNemotron } = require('../../scripts/nemotron-infer');
+      // The server's own key pays for this call, so only verified zero-cost Nemotron models may be requested.
+      if (args.model && !/^nvidia\/[A-Za-z0-9._-]+:free$/.test(String(args.model))) {
+        throw new Error('ask_nemotron only accepts free Nemotron models (nvidia/<name>:free). Omit model to use the default.');
+      }
       return toTextResult(await askNemotron({
         prompt: args.prompt,
         send: args.send === true,

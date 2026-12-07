@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.83.2
+
+### Patch Changes
+
+- 94cc05c: ask_nemotron only accepts free Nemotron model ids, so the server key cannot be used for paid inference.
+
 ## 1.83.1
 
 ### Patch Changes
