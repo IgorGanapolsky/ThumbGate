@@ -692,7 +692,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
-  assert.match(hero, /the next match, and most rewordings, get flagged before it runs/i);
+  assert.match(hero, /the next matching one is flagged before it runs\. A reworded one is not caught/i);
+  assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
   assert.match(hero, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
@@ -1067,7 +1068,7 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude --ref home<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /npx thumbgate gate-check<\/code>/);

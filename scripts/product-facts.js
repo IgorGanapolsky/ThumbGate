@@ -95,7 +95,7 @@ function renderCapabilityTable(facts, only = null) {
   });
   return [
     '<table class="compare">',
-    `<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on ${escapeHtml(facts.verifiedOn)}; published npm version ${escapeHtml(facts.publishedVersion)}.</caption>`,
+    `<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on ${escapeHtml(facts.verifiedOn)}. The page footer shows the current release.</caption>`,
     '<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>',
     '<tbody>',
     ...rows,
