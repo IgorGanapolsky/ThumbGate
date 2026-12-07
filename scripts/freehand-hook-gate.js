@@ -253,6 +253,7 @@ module.exports = {
   verdictToFreehand,
   runFreehandGate,
   OBSERVATIONAL_EVENTS,
+  budgetMs,
 };
 
 if (require.main === module) {

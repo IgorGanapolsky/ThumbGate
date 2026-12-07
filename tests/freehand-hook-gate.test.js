@@ -10,7 +10,9 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const ADAPTER = path.join(ROOT, 'scripts', 'freehand-hook-gate.js');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
-const { verdictToFreehand, selfProtectReason, freehandPayloadToPreToolUse } = require('../scripts/freehand-hook-gate');
+const { verdictToFreehand, selfProtectReason: selfProtectReasonIn, freehandPayloadToPreToolUse, budgetMs } = require('../scripts/freehand-hook-gate');
+// The matcher reads FREEHAND_HOME from the environment it is given; tests pass one explicitly, never the ambient one.
+const selfProtectReason = (command, env = {}) => selfProtectReasonIn(command, env);
 const { buildAwsAccessKeyId } = require('../scripts/secret-fixture-tokens');
 
 function isolatedEnv() {
@@ -257,4 +259,29 @@ test('init refuses a hooks value that is not an object and writes through a syml
   assert.equal(run().status, 0);
   assert.ok(fs.lstatSync(file).isSymbolicLink(), 'the link is kept');
   assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).hooks.pre_bash.length, 1);
+});
+
+test('the adapter deadline is 40 s by default and clamped to 1..55 s', () => {
+  assert.equal(budgetMs({}), 40000);
+  assert.equal(budgetMs({ THUMBGATE_FREEHAND_GATE_BUDGET_MS: '5' }), 1000);
+  assert.equal(budgetMs({ THUMBGATE_FREEHAND_GATE_BUDGET_MS: '999999' }), 55000);
+  assert.equal(budgetMs({ THUMBGATE_FREEHAND_GATE_BUDGET_MS: 'abc' }), 40000);
+  assert.equal(budgetMs({ THUMBGATE_FREEHAND_GATE_BUDGET_MS: '20000' }), 20000);
+});
+
+test('the command init writes runs through `sh -c` the way Freehand runs it, and reaches the adapter', () => {
+  const env = isolatedEnv();
+  // A runtime directory already holding a `thumbgate` that forwards to this checkout, so no network is needed.
+  const bin = path.join(env.HOME, '.thumbgate', 'runtime', 'node_modules', '.bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'thumbgate'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`, { mode: 0o755 });
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-freehand-init-'));
+  const init = spawnSync(process.execPath, [CLI, 'init', '--agent', 'freehand'], { cwd, encoding: 'utf8', env, timeout: 120000 });
+  assert.equal(init.status, 0, init.stderr);
+  const entry = JSON.parse(fs.readFileSync(path.join(env.FREEHAND_HOME, 'config.json'), 'utf8')).hooks.pre_bash[0];
+  const run = (command) => spawnSync('sh', ['-c', entry.command], {
+    input: JSON.stringify({ event: 'pre_bash', session: 's', cwd, command }) + '\n', encoding: 'utf8', env, timeout: 60000,
+  });
+  assert.equal(run('rm -rf /').status, 2);
+  assert.equal(run('ls').status, 0);
 });
