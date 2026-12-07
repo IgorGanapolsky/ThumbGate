@@ -3985,6 +3985,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
 function gateForIntentMatch(gate, matchDetails) {
   if (!matchDetails || !matchDetails.intentOnly || gate.action !== 'block') return gate;
   if (require('./rule-mutation').intentEnforced()) return gate;
+  // The person turned on refusing thumbed-down commands: the same command written another way (command family) is refused too.
+  if (gate.hardDeny === true && thumbsDownBlocks() && gate.intent && gate.intent.kind === 'command-family') return gate;
   const { hardDeny, ...rest } = gate;
   return {
     ...rest,
@@ -7792,6 +7794,7 @@ module.exports = {
   buildSecretGuardResult,
   buildReasoning,
   matchGate,
+  gateForIntentMatch,
   isPrThreadCheckpointCommand,
   isProtectedBranchPush,
   unwrapCommandPayloads,
