@@ -1,58 +1,71 @@
 # Ship gate evidence depth
 
+## Terms
+
+Read `docs/ops/ship-pipeline.md` for the pipeline. In short: the **ship gate** (`.github/workflows/ship-gate.yml` running `scripts/ship-policy.js` from `main`) gives each PR a **verdict**: `auto` (merges itself when checks are green and no review thread is open), `human` (labelled `needs-igor`, no auto-merge) or `hold` (draft or `do-not-merge`). It posts one **sticky comment** (`renderReview`). `selectTests` picks **selected** tests for the diff: tests named after a changed file, tests that reference it, tests the PR changes, plus the always-run **baseline** (`policy.fastTests`). **Chosen** = selected minus baseline. A **contract surface** is a file that other code, older installed versions or other people read.
+
 ## Problem
 
-The ship gate (`scripts/ship-policy.js`) decides whether a PR may merge without a person from its size, author, paths and check state. It never asks how much evidence stands behind the change. A PR that edits a contract surface (an OpenAPI file, an adapter, receipt or ledger code, a gate config) can be called routine and merge on green when the only tests selected for it are unit tests that load fresh payloads. Unit tests do not show that an older installed version or a downstream consumer still works. The New Stack's 2026-12-05 piece on Claude Ship makes the same point: review is the cheapest signal, not proof, and automatic approval should widen only as verification gets deeper. Reviewers who cannot keep up have no quick way to see which green PRs rest on thin evidence.
+An `auto` PR can edit a contract surface (OpenAPI, an adapter, receipt or ledger code, a gate config) when the chosen tests are only unit tests that build fresh inputs. Those tests do not show that an older installed version or a downstream consumer still works. The New Stack, "Anthropic packaged the software factory. Verification is the piece you need to build" (2026-12-05), puts it plainly: review is the cheapest signal, not proof, and automatic approval should widen only as verification deepens. PR 5795 already puts an evidence-depth receipt in the PR body, but the body is written by the author. The gate comment is written from `main` and today says nothing about evidence.
+
+The measure is deliberately modest: depth says what kind of test was chosen (by file name), not whether it exercises an old reader. That is still a useful reviewer signal, and it is why the first release only displays it.
 
 ## Goals and non-goals
 
-Goals: show evidence depth in the gate's sticky comment on every PR; optionally hold auto-merge when a contract surface has less than integration evidence. Non-goals: running anything new, judging test quality, per-PR environments, changing any rule by default.
+Goals: show evidence depth in the gate comment on every PR; optionally route a contract-surface PR with thin evidence to `human`. Non-goals: running anything new, judging test quality, per-PR environments, changing any verdict by default.
 
 ## Plan
 
-1. Policy: add an `evidence` object to `config/ship-policy.json` with `mode` (`observe` or `enforce`, shipped as `observe`) and `contractPaths` (globs).
-2. `scripts/ship-policy.js` gets `evidenceFor(changed, tests, policy)` returning `{ depth, contract, chosen, baseline }`. `chosen` is the selected tests minus `policy.fastTests`. Depth is `integration` when a chosen test name matches `/(e2e|integration|journey|smoke|conformance|proof)/i`, `unit` when other tests are chosen, else `none`. `contract` is the changed files matching `contractPaths`.
-3. `renderReview(result, tests, evidence)` appends one line: `Evidence depth: <depth> (by test file name), <n> chosen tests, contract surface: <files|none>.` In `observe` mode that is all.
-4. `applyEvidence(result, evidence, policy)`: in `enforce` mode only, when `result.verdict === 'auto'`, `contract.length > 0` and `depth !== 'integration'`, set the verdict to `human` and push the reason `Contract surface touched with only <depth> evidence: <files>.` It never changes `hold` or `human`, never loosens anything, and does nothing in `observe` or when `evidence` is missing from the policy.
-5. `main()` `evaluate` computes the evidence from the same tests it already selects, calls `applyEvidence`, and passes the evidence to `renderReview`. The JSON output gains an `evidence` field.
-6. `scripts/pr-receipt.js` reads `contractPaths` from the policy (falling back to its own constant) so the PR body receipt and the gate agree, and calls the shared classifier.
-7. The gate already reads the policy and this script from `main`, so a PR cannot change its own evidence rule. Switching to `enforce` is a one-line change to `config/ship-policy.json`, itself a human-review path.
+1. **Policy.** Add `evidence` to `config/ship-policy.json`: `mode` (`observe`, shipped value) and `contractPaths` (globs). Only the exact string `enforce` enables a verdict change; anything else, or a missing or malformed block, behaves as `observe`. This policy file is the only source of contract paths.
+2. **Classifier (single copy, in `scripts/ship-policy.js`).** `evidenceFor(allFiles, selected, policy, options)` returns `{ depth, contract, chosen, baseline, wouldHold, mode }`.
+   - `allFiles` is every changed filename plus `previous_filename` of renames, including removed files, so a deleted or renamed contract file is seen. `contract` = those matching `contractPaths`.
+   - `selected` is the untruncated list from `selectTests` (before the `maxSelectedTests` cut). `baseline` = selected tests in `policy.fastTests`; `chosen` = the rest, kept only if the file exists on the checked-out base (`options.exists`, default `fs.existsSync` under `tests/`), so a PR cannot raise its own depth by adding an empty test.
+   - `depth` = `integration` when the basename of a chosen test matches `INTEGRATION_NAME` (`/(e2e|integration|journey|smoke|conformance|proof)/i`), `unit` when other tests are chosen, `none` otherwise. `proof` and `smoke` count because this repo names its end-to-end checks that way.
+   - `wouldHold` = `contract.length > 0 && depth !== 'integration'`.
+   - The whole function is wrapped: on any error it returns `null` and `main` logs a warning and renders no evidence line. A bad evidence block can never fail the gate.
+3. **Verdict (enforce only).** `evaluatePr(pr, files, policy, extras)` takes optional `extras.evidence`. When `mode === 'enforce'` and `wouldHold`, it pushes the reason `Contract surface touched with only <depth> evidence: <files>.` into `reasons` before the existing owner-approval override. So an owner approval of the exact head commit still overrides it, like every other reason, and `hold` is never changed. In `observe` nothing is pushed.
+4. **Comment.** `renderReview(result, tests, evidence)` appends `Evidence depth: <depth> (by test file name): <chosen> chosen tests, <baseline> baseline. Contract surface: <files|none>.` and, in `observe` with `wouldHold`, ` Would be sent to a person in enforce mode.` With no evidence argument it prints nothing, so existing callers are unchanged.
+5. **main().** In `evaluate`: compute `all` (untruncated) and `tests` (truncated) as today, then `evidence = evidenceFor(allNames, all, policy)`, pass it to `evaluatePr` and `renderReview`, add `evidence` to the `--json` output and `evidence_depth`, `evidence_would_hold` to GITHUB_OUTPUT. The workflow reads only `verdict`, the review file and `tests`, so nothing else changes.
+6. **Receipt.** `scripts/pr-receipt.js` drops its `CONTRACT_PATHS` constant and `classify`, and calls `evidenceFor` from `ship-policy.js` (no import cycle: `ship-policy.js` does not require it). Its output text is unchanged.
+7. **Why a PR cannot loosen this.** `ship-gate.yml` checks out the base branch to run `ship-policy.js` and read `config/ship-policy.json`; both files are in `humanReviewPaths`, so changing the mode or the paths needs a reviewed PR.
 
 ## Alternatives
 
-- Enforce from day one: rejected. The depth is a name heuristic, so we first measure how often it fires on real PRs (observe) before it can hold a merge.
-- Parse coverage reports or test contents for real integration behavior: rejected for now, needs running tests and is not deterministic offline.
-- Put the line only in the PR body receipt (already shipped in PR 5795): kept, but the body is written by the author; the gate comment is written by the gate from main.
-- A new workflow instead of editing `ship-policy.js`: rejected, a second place to read the policy and a second comment on every PR.
+- Enforce from day one: rejected; the heuristic is unmeasured, so it ships in observe.
+- Coverage reports or test contents for real integration behavior: rejected; needs running tests and is not deterministic offline.
+- Receipt in the PR body only: kept (PR 5795) but author-written, so not a control.
+- A new workflow or a post-hoc `applyEvidence` that mutates the verdict: rejected; a second comment, and a post-hoc flip would undo an owner approval.
+
+## Accepted trade-offs
+
+- A chosen test that is also in the baseline is not counted (under-counts evidence). Safe direction.
+- Editing an existing integration-named test counts as integration evidence. Only the existence of the file on base is checked, not its content.
+- `selectTests` lists only top-level `tests/*.test.js`, so tests under `tests/e2e/` count only when the PR changes them.
+- `adapters/**/*.js` and `.json` are contract surface; adapter docs are not.
 
 ## Files
 
-- `config/ship-policy.json` (add `evidence`)
-- `scripts/ship-policy.js` (evidenceFor, applyEvidence, renderReview, main)
-- `scripts/pr-receipt.js` (read contractPaths from policy, share the classifier)
-- `tests/ship-policy.test.js` (new cases)
-- `tests/pr-receipt.test.js` (keep passing)
-- `docs/ops/ship-pipeline.md` (document the line and the mode switch)
-- `docs/designs/2026-12-07-ship-gate-evidence-depth.md` (this doc)
+- `config/ship-policy.json`
+- `scripts/ship-policy.js`
+- `scripts/pr-receipt.js`
+- `tests/ship-policy.test.js`
+- `tests/pr-receipt.test.js`
+- `docs/ops/ship-pipeline.md`
+- `docs/designs/2026-12-07-ship-gate-evidence-depth.md`
 
 ## Detailed Implementation Plan
 
-1. `config/ship-policy.json`: add `"evidence": { "mode": "observe", "contractPaths": ["openapi/**", "specs/**", "conformance/**", "server.json", "config/gates/**", "adapters/**", "scripts/*receipt*.js", "scripts/*ledger*.js", "src/api/**", "public/openapi*"] }`. Same list as the current constant in `scripts/pr-receipt.js`.
-2. `scripts/ship-policy.js`: add `INTEGRATION_NAME` regex and `evidenceFor`. It reads `policy.evidence` (absent means `{ mode: 'observe', contractPaths: [] }`, so old policy files behave as before). Use `matchesAny` for globs. Export `evidenceFor` and `applyEvidence`.
-3. `applyEvidence` returns the same result object, mutated only as in Plan step 4, and records `result.evidence = evidence`.
-4. `renderReview` takes an optional third argument; when absent it prints no evidence line (existing callers and tests unchanged).
-5. `main` evaluate: after `tests` is computed, `const evidence = evidenceFor(present, tests, policy); applyEvidence(result, evidence, policy);` before writing the review and the `verdict` output.
-6. `scripts/pr-receipt.js`: `classify(changed, tests, paths)` takes the paths; `receiptForBranch` passes `policy.evidence.contractPaths` when present. `buildReceipt` unchanged in output.
-7. Tests in `tests/ship-policy.test.js`: depth none/unit/integration; baseline excluded; observe never changes a verdict; enforce turns auto into human only with a contract file and depth below integration; enforce leaves hold and human alone; missing `evidence` key behaves as observe; the review comment contains the evidence line.
-8. Docs: a short section in `docs/ops/ship-pipeline.md` naming the line, the two modes and how to flip.
-9. Verify: `node --test tests/ship-policy.test.js tests/pr-receipt.test.js tests/ship.test.js tests/design-review-gate.test.js`, then run `node scripts/ship-policy.js evaluate --pr <number> --json` against a real merged PR (read-only) to see the line.
-
-## Risks
-
-- Name heuristic mislabels depth. The line says "by test file name" and `observe` is the default, so no merge changes.
-- `adapters/**` is broad; in `enforce` mode it could hold more PRs than wanted. Measured in `observe` first; the list is policy, not code.
-- The gate comment grows by one line; the sticky-comment marker and structure are unchanged.
+1. `config/ship-policy.json`: `"evidence": { "mode": "observe", "contractPaths": ["openapi/**", "specs/**", "conformance/**", "server.json", "config/gates/**", "adapters/**/*.js", "adapters/**/*.json", "scripts/*receipt*.js", "scripts/*ledger*.js", "src/api/**", "public/openapi*"] }`.
+2. `scripts/ship-policy.js`: add `INTEGRATION_NAME`, `normalizeEvidencePolicy(policy)` (mode exact match, `contractPaths` filtered to strings, default empty) and `evidenceFor`. Export `INTEGRATION_NAME`, `evidenceFor`.
+3. `evaluatePr`: add the fourth parameter and the enforce reason before the `hardBlock` and owner-approval section.
+4. `renderReview`: optional third parameter, line as in Plan 4.
+5. `main`: as in Plan 5. `allNames` = `files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean))`; `present` (non-removed) still feeds `selectTests`. Use `all` for depth.
+6. `scripts/pr-receipt.js`: use `evidenceFor(changed, selectTests(changed, policy, { maxSelectedTests: Infinity }), policy)`; `buildReceipt` keeps its signature and output.
+7. Tests in `tests/ship-policy.test.js`: depth none, unit, integration; baseline excluded; a test file absent on base is not counted; a deleted contract file and a rename (`previous_filename`) are seen; observe never adds a reason or changes a verdict; enforce turns `auto` into `human` for a contract file with unit evidence and not for integration evidence; enforce does not change `hold` or `human`; enforce plus `ownerApprovedHead` stays `auto`; malformed policy (`evidence: null`, `mode: "Enforce"`, `contractPaths: "x"`) behaves as observe without throwing; the review comment shows the line and the would-hold marker; the line is absent when no evidence is passed; truncation: an integration test beyond `maxSelectedTests` still counts.
+8. `tests/pr-receipt.test.js`: keep passing against the shared classifier.
+9. Docs: a section in `docs/ops/ship-pipeline.md` with the line, the two modes, how to flip, and the flip threshold below.
+10. Verify: `node --test tests/ship-policy.test.js tests/pr-receipt.test.js tests/ship.test.js tests/design-review-gate.test.js tests/package-boundary.test.js`; then `node scripts/ship-policy.js evaluate --pr 5795 --json` (read-only; PR 5795 touches `scripts/ship.js` and `package.json` so expect contract "none") and `--pr` of an adapter PR if one is open.
 
 ## Rollout and rollback
 
-Ship in `observe`. After a week of real PRs, count how many would have been held (`evidence.contract` non-empty and depth below integration) and decide on `enforce` in a separate policy PR. Rollback is reverting the PR or setting `mode` to `observe`.
+Ship in `observe`. Measure from the sticky comments and the `evidence` field of `evaluate --json` over the first 30 PRs or 14 days, whichever comes later. Flip to `enforce` in a separate reviewed policy PR only if `wouldHold` is at most 15% of PRs and a hand check of the five latest `wouldHold` PRs finds none that already had real consumer-facing tests. Rollback is `mode: observe` or reverting the PR.
