@@ -58,6 +58,9 @@ function oversightOf(blocks) {
   return { stoppedBeforeRun: stopped, letThrough: blocks.length - stopped, digest };
 }
 
+/** A commit whose subject says it reverts another: `Revert "..."` (git's default) or `revert: ...`. */
+function isRevert(subject = '') { return /^revert\b/i.test(String(subject).trim()); }
+
 function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinceMs, now = Date.now() }) {
   const since = now - sinceMs;
   const windowThumbs = thumbs.filter((t) => t.at >= since && t.at <= now);
@@ -83,6 +86,7 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
     },
     oversight: oversightOf(blocks),
     commits: commits.length,
+    reverts: commits.filter((c) => isRevert(c.subject)).length,
     linkedBlocks: blocks.filter((b) => b.commit).length,
   };
 }
@@ -100,6 +104,7 @@ function formatRecapMarkdown(r) {
     const o = r.oversight;
     lines.push(`- Oversight: **${o.stoppedBeforeRun}** of ${t.blocks} blocked calls were not retried and allowed within an hour (a one-hour observation window, not proof they never ran later); ${o.letThrough} were allowed after a block (override or same-call re-run). Digest \`${o.digest.slice(0, 16)}\` (SHA-256 of the block rows, recomputable from the audit log)`);
   }
+  if (r.commits) lines.push(`- Reverts: ${r.reverts || 0} of ${r.commits} commits${r.commits ? ` (${Math.round(((r.reverts || 0) / r.commits) * 100)}%)` : ''}, counted from commit subjects that start with "Revert"`);
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');
     for (const g of r.byGate.slice(0, 8)) lines.push(`- \`${g.gateId}\`: ${g.blocks} blocks, ${g.falseBlocks} false, ${g.held} held`);
@@ -149,4 +154,4 @@ function recapCmd(argv = []) {
   return recap;
 }
 
-module.exports = { LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
+module.exports = { isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
