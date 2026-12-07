@@ -230,3 +230,19 @@ test('a claim-free acknowledgement through a chat tool is not refused; a claim s
     assert.equal(r.denied, true, `${text.slice(0, 40)}: ${r.out}`);
   }
 });
+
+test('an acknowledgement check reads every field, but not routing ids', (t) => {
+  const w = world(t);
+  const tool = 'mcp__ms365__send_chat_message';
+  const ok = check(w, { chat_id: '19:abc123@thread.v2', replyToId: '1700000000', text: 'Thanks, will do' }, tool);
+  assert.equal(ok.denied, false, ok.out);
+  for (const input of [
+    { text: '', content: 'Deployed 3 fixes' },
+    { text: 'Thanks', attachments: [{ name: 'report', description: 'All 8 PRs merged' }] },
+    { text: 'ok', blocks: [{ text: { text: 'Verified' } }] },
+    { text: 'ok', subject: '१२३ done' },
+  ]) {
+    const r = check(w, input, tool);
+    assert.equal(r.denied, true, `${JSON.stringify(input)}: ${r.out}`);
+  }
+});

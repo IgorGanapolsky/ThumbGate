@@ -1,13 +1,13 @@
 # Claim-free chat replies need no evidence file (`outbound-message-as-user`)
 
-Status: draft 1. Author: Claude (the Elephant), 2026-12-07. Area: gate logic (`scripts/gates-engine.js`).
+Status: draft 2. Author: Claude (the Elephant: the author with full context; reviewers are fresh "Goldfish" sessions), 2026-12-07. Terms: the "person" is the human whose Teams or Slack account the agent posts from; "Igor" is the project owner. Area: gate logic (`scripts/gates-engine.js`).
 
 ## Problem
 
 ThumbGate has a gate, `outbound-message-as-user`, for a chat message posted in a person's own name (a Teams or Slack
 message sent from their account). Since 1 Dec 2026 it refuses such a send until the person's agent has written the
 claims in the message down in a file and registered that file with `thumbgate satisfy --gate outbound_send_evidence`
-(see `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md`). The gate sits on the never-unblockable floor.
+(see `docs/designs/2026-12-01-as-user-sends-and-honest-repeats.md`). The gate sits on the never-unblockable floor: the set of gate ids (`UNCONDITIONAL_HARD_FLOOR_GATE_IDS` and the default hard-block list in `scripts/gates-engine.js`) that `thumbgate unblock` and the warn-by-default posture cannot turn into a warning. The floor is about what happens when the gate matches a call. This change narrows what the gate matches; a call that does not match is simply not a send needing proof, the same as the existing `matched: false` for a shell command that only mentions a chat endpoint. The gate itself stays on the floor.
 
 Two field reports on 6-7 Dec 2026 hit it from opposite sides:
 - Cursor (rated ThumbGate 30/100): the hook "blocks work you already asked for, including Teams replies". A plain
@@ -24,7 +24,7 @@ nothing to prove.
 Goals:
 - A short chat message sent through a chat tool (not a shell call) that carries no factual claim passes the gate
   without an evidence file.
-- Keep every message that carries a claim behind the evidence file, exactly as before.
+- Keep every message that carries a claim signal (below) behind the evidence file, exactly as before. The test is a deny-list of signals, not a claim detector; see Accepted trade-offs.
 
 Non-goals: verifying evidence against a source; changing the shell (`curl`) path; moving the gate off the
 never-unblockable floor; any other gate.
@@ -36,19 +36,26 @@ In `scripts/gates-engine.js`, in the function that decides whether a declarative
 add one more early return for this gate: when the tool is not `Bash` and the message body is a claim-free
 acknowledgement, the gate does not match.
 
-A body is a claim-free acknowledgement when all hold:
-1. a string body is found in one of the keys `text`, `content`, `message`, `body`, `markdown`, `html` (first key
-   present wins; an object value uses its `.content`);
-2. after trimming it is not empty and is at most 280 characters;
-3. it contains no digit, no `%`, and none of a fixed list of status or evidence words: verified, confirmed, checked,
-   tested, deployed, shipped, merged, fixed, resolved, complete(d), done, passed, failed, sent, logged, approved,
-   signed, paid, total, count, only, all, every, none, never, always, because, since, per, report, log, ticket,
-   invoice, contract.
+A call is a claim-free acknowledgement when all hold:
+1. the tool is not `Bash`, and at least one of the keys `text`, `content`, `message`, `body`, `markdown`, `html` is
+   present as a string or object (otherwise the tool shape is unknown and the gate applies as before);
+2. every string anywhere in the call (nested objects and arrays up to depth 4 and 40 strings: attachments, blocks,
+   subject, a second body key) is joined; fields whose key is a routing field (`id`, `ids`, `chat`, `channel`,
+   `thread`, `recipient`, `to`, `user`, `team`, `workspace`, or a camelCase `...Id`) are skipped because chat and
+   message ids carry digits; going past the depth or count cap means "not an acknowledgement";
+3. the joined text, trimmed, is not empty and is at most 280 characters (a limit chosen as a short chat reply, one
+   tweet-length line);
+4. it contains no digit (any script, `\p{Nd}`), no `%`, and none of these whole words, case insensitive, with no
+   inflection matching: verified, confirmed, checked, tested, deployed, shipped, merged, fixed, resolved, complete,
+   completed, done, passed, failed, sent, logged, approved, signed, paid, total, count, only, all, every, none, never,
+   always, because, since, per, report, log, ticket, invoice, contract. These are the words an agent uses to state a
+   result or a scope, which is what the evidence file exists for. Common words such as "all" and "only" are on the list
+   on purpose: a reply that says "all set" is stating a status, and the person then writes a one-line evidence file as
+   before.
 
-If no body is found (the tool puts the text somewhere else) the gate behaves as before, so an unknown tool shape is
-still refused. The check is a deny-list of claim signals, not a claim detector: it can pass a claim in words not on
-the list. That is accepted for this change: the message is short, and the gate was already unable to check the
-truth of a claim (the second report).
+If the check cannot decide, the gate applies as before. Other tool names that run shell commands reach the gate through
+the shell-command path, because the gate's pattern matches shell text, not a body key; only tools that carry a chat body
+get this exemption.
 
 ## Alternatives
 
@@ -69,13 +76,12 @@ truth of a claim (the second report).
 
 ## Detailed Implementation Plan
 
-1. Add constants `OUTBOUND_BODY_KEYS`, `FACTUAL_CLAIM_RE` (digit, `%`, or a whole-word match on the list above, case
-   insensitive) and `MAX_ACK_CHARS = 280`, and two functions `outboundMessageBody(toolInput)` and
-   `isClaimFreeAcknowledgement(toolInput)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
-2. In the gate-match function, before the `deny-network-egress` branch, add: when `gate.id` is
+1. Add constants `OUTBOUND_BODY_KEYS`, `FACTUAL_CLAIM_RE`, `ROUTING_KEY_RE` and `MAX_ACK_CHARS = 280`, and two functions
+   `collectCallStrings(value, out)` and `isClaimFreeAcknowledgement(toolInput)` just above `isPlainHttpRead` in `scripts/gates-engine.js`.
+2. In the gate-match function, right after the shell-mention exemption for this gate (the order does not matter for correctness; it keeps the two exemptions for this one gate side by side), add: when `gate.id` is
    `outbound-message-as-user`, `toolName !== 'Bash'` and `isClaimFreeAcknowledgement(toolInput)`, return
    `{ matched: false }`.
-3. Tests as listed under Files. Run `outbound-as-user-evidence`, `teams-send-check`, `trust8-false-blocks`,
+3. Tests as listed under Files. Include cases for a second body key holding a claim, a claim in an attachment or block, a non-ASCII digit, and a routing id with digits that must not count. Run `outbound-as-user-evidence`, `teams-send-check`, `trust8-false-blocks`,
    `block-proofs`, `thumbs-down-enforcement`, `repeat-mistake-gates`.
 4. Rollback: revert the commit; no data or config changes.
 
@@ -83,3 +89,9 @@ truth of a claim (the second report).
 
 - A claim written without a digit or a listed word ("the migration ran fine yesterday") passes. The evidence file never
   verified the claim's truth in the first place; the gate was a prompt to write proof down.
+- The test files other than the two named under Files are run to confirm they are unchanged; they are not edited.
+- Monitoring: the exemption is not logged. A pass here leaves no trace in the block log, as for the existing
+  `matched: false` returns. If false passes are reported, add a log line then.
+- Field report sources: Cursor and Claude Code feedback relayed by Igor on 6-7 Dec 2026 (the second is saved at
+  `~/Downloads/thumbgate-feedback-2026-12-06.md` on the owner's Mac). The 30 and 35 scores are the agents' own
+  judgments, not measurements; they are the reason for the change, not proof of its size.

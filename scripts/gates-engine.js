@@ -3600,22 +3600,32 @@ const NON_EMAIL_SEND_TOOLS = new Set(['mcp__claude-code-remote__send_message']);
 // not need an evidence file (field report, 7 Dec 2026: Teams replies were refused). Anything with a number, a status
 // word or real length still does. Only a shorter-than-this text that carries none of those passes.
 const OUTBOUND_BODY_KEYS = ['text', 'content', 'message', 'body', 'markdown', 'html'];
-const FACTUAL_CLAIM_RE = /\d|%|\b(?:verified|confirmed|checked|tested|deployed|shipped|merged|fixed|resolved|completed?|done|passed|failed|sent|logged|approved|signed|paid|total|count|only|all|every|none|never|always|because|since|per|report|log|ticket|invoice|contract)\b/i;
+const FACTUAL_CLAIM_RE = /[\d\p{Nd}%]|\b(?:verified|confirmed|checked|tested|deployed|shipped|merged|fixed|resolved|completed?|done|passed|failed|sent|logged|approved|signed|paid|total|count|only|all|every|none|never|always|because|since|per|report|log|ticket|invoice|contract)\b/iu;
 const MAX_ACK_CHARS = 280;
 
-function outboundMessageBody(toolInput = {}) {
-  for (const key of OUTBOUND_BODY_KEYS) {
-    const v = toolInput[key];
-    if (typeof v === 'string') return v;
-    if (v && typeof v === 'object' && typeof v.content === 'string') return v.content;
+// Every string anywhere in the call (attachments, blocks, subject, nested bodies), so a claim cannot ride in a
+// second field while the first one looks harmless. Depth and count are capped; past the cap the call is not an ack.
+// Routing fields (chat, channel and message ids, recipients) are not message text and carry digits legitimately.
+const ROUTING_KEY_RE = /(?:^|[_-])(?:id|ids|uuid|chat|channel|thread|recipient|recipients|to|user|users|team|workspace)$|[a-z]Id$/;
+
+function collectCallStrings(value, out, depth = 0) {
+  if (out.overflow) return;
+  if (typeof value === 'string') { out.items.push(value); if (out.items.length > 40) out.overflow = true; return; }
+  if (!value || typeof value !== 'object') return;
+  if (depth > 4) { out.overflow = true; return; }
+  if (Array.isArray(value)) { for (const v of value) collectCallStrings(v, out, depth + 1); return; }
+  for (const [key, v] of Object.entries(value)) {
+    if (!ROUTING_KEY_RE.test(key)) collectCallStrings(v, out, depth + 1);
   }
-  return null;
 }
 
-function isClaimFreeAcknowledgement(toolInput) {
-  const body = outboundMessageBody(toolInput);
-  if (body === null) return false;
-  const text = body.trim();
+function isClaimFreeAcknowledgement(toolInput = {}) {
+  // One of the known body keys must hold a string; otherwise the tool shape is unknown and the gate applies.
+  if (!OUTBOUND_BODY_KEYS.some((key) => typeof toolInput[key] === 'string' || (toolInput[key] && typeof toolInput[key] === 'object'))) return false;
+  const out = { items: [], overflow: false };
+  collectCallStrings(toolInput, out);
+  if (out.overflow) return false;
+  const text = out.items.join(' ').trim();
   return text.length > 0 && text.length <= MAX_ACK_CHARS && !FACTUAL_CLAIM_RE.test(text);
 }
 
