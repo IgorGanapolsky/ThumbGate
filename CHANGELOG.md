@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.83.3
+
+### Patch Changes
+
+- 545745a: A chat reply sent as the person no longer needs an evidence file when it is one of a short closed list of acknowledgements ("Thanks", "Thanks, will do", "On it", "Got it", "I'll take a look"), sent through a Slack, Teams or Microsoft 365 chat tool with at most two routing ids in known id formats. Any other text, number, status word or extra field still needs the file.
+- e0876ea: The claim parser reads one sentence at a time, so a claim no longer drags in the sentence before it, and a claim with no verifier is reported as unverifiable and not blocking.
+- 3884d08: The Cursor plugin hooks no longer block work when ThumbGate is slow. They use the installed runtime first (npx only as a last resort, with --prefer-offline, so no npm registry check on every call), give each call a 4 second budget, and on no answer allow everything except catastrophic commands.
+- aea10ba: Fix the hook-lexical-lessons test: per-call lessons are off by default since 4 Dec 2026, so the test turns them on with THUMBGATE_HOOK_LESSONS=1.
+- 4410f6f: The pricing page now sends its offer and checkout clicks to Google Analytics 4, so click counts there match the first-party numbers.
+
 ## 1.83.2
 
 ### Patch Changes
