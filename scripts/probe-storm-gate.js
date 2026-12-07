@@ -37,9 +37,9 @@ const IGNORED_GATES = new Set([
 
 // ThumbGate's own lesson and hold advisories are reminders about the person's feedback, not guard trips by an
 // actor probing a target (field report 2026-12-07: "15 different calls tripped guards" were these, on read-only commands).
-const OWN_ADVISORY_PREFIXES = ['auto-', 'learned-', 'lesson', 'thumbs-down', 'repeat-after-deny', 'send-'];
+const OWN_ADVISORY_PREFIXES = ['auto-', 'learned-', 'lesson-', 'thumbs-down-', 'repeat-after-deny', 'send-'];
 function isOwnAdvisory(gate) {
-  return OWN_ADVISORY_PREFIXES.some((p) => gate === p || gate.startsWith(p));
+  return OWN_ADVISORY_PREFIXES.some((p) => gate.startsWith(p)) || gate === 'thumbs-down';
 }
 
 function statePath(env = process.env) {
@@ -94,19 +94,6 @@ function fireGates(output) {
   return [...gates].filter((g) => !IGNORED_GATES.has(g) && !isOwnAdvisory(g));
 }
 
-/** True when the output refuses (deny, ask or block): the only case where a read-only call still counts as a probe. */
-function isRefusal(output) {
-  try {
-    const parsed = JSON.parse(output);
-    const hso = (parsed && parsed.hookSpecificOutput) || {};
-    return parsed.decision === 'block' || hso.permissionDecision === 'deny' || hso.permissionDecision === 'ask';
-  } catch { return false; }
-}
-
-function isReadOnly(toolName, toolInput) {
-  try { return require('./send-gate').isReadOnlyCall(toolName, toolInput || {}); } catch { return false; }
-}
-
 function callHash(toolName, toolInput) {
   let body;
   try { body = JSON.stringify(toolInput || {}); } catch { body = String(toolInput); }
@@ -122,8 +109,6 @@ function observe(output, { sessionId, toolName, toolInput, env = process.env, no
   try {
     const cfg = config(env);
     if (!cfg || !sessionId) return null;
-    // A read-only call that was only warned about changes nothing, so it is not a probe.
-    if (toolName && isReadOnly(toolName, toolInput) && !isRefusal(output)) return null;
     const fired = fireGates(output);
     // A call that trips no guard is not recorded and never denied, even while a storm is active.
     if (!fired.length) return null;

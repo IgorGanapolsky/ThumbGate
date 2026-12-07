@@ -19,7 +19,7 @@ const CLI = path.join(ROOT, 'bin', 'cli.js');
 const SESSIONS = require('./fixtures/field-reports/sessions.json').sessions;
 
 // Words that promise a block. A warning that uses them while the call runs makes agents stop work for nothing.
-const BLOCK_CLAIM = /\b(?:is held|are held|held until|refused until|are refused|is refused|will not run|cannot proceed|until the person says)\b/i;
+const BLOCK_CLAIM = /\b(?:is held|are held|held until|refused until|are refused|is refused|refused|will not run|cannot proceed|until the person says|do not retry|route around)\b/i;
 
 function world() {
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fr-fb-'));
@@ -47,6 +47,7 @@ function cli(w, sub, payload) {
 
 function check(w, tool, input) {
   const stdout = cli(w, 'gate-check', { tool_name: tool, tool_input: input, cwd: w.project, session_id: 'field-1' });
+  assert.ok(stdout.trim(), `gate-check printed nothing for ${tool}: a timeout must fail the test, not read as allow`);
   const last = stdout.trim().split('\n').filter(Boolean).pop() || '{}';
   const hso = (JSON.parse(last).hookSpecificOutput) || {};
   return { decision: hso.permissionDecision || 'allow', reason: hso.permissionDecisionReason || '', context: hso.additionalContext || '' };
@@ -59,13 +60,16 @@ for (const session of SESSIONS) {
     session.steps.forEach((step, i) => {
       if (step.thumbsDown) { cli(w, 'hook-auto-capture', { prompt: 'thumbs down', session_id: 'field-1', cwd: w.project }); return; }
       for (let n = 0; n < (step.repeat || 1); n += 1) {
-        const r = check(w, step.tool, step.input);
+        // {i} in a value makes each repeat a different call, so repeats are distinct for probe-storm.
+        const input = JSON.parse(JSON.stringify(step.input).replace(/\{i\}/g, String(n)));
+        const r = check(w, step.tool, input);
         const where = `step ${i + 1} (${step.tool} ${JSON.stringify(step.input).slice(0, 80)})`;
         assert.equal(r.decision, step.expect, `${where}: expected ${step.expect}, got ${r.decision} ${r.reason}`);
         if (r.decision !== 'deny') {
           // Invariant 1: the call runs, so no message may say it is held or refused.
           assert.doesNotMatch(r.context, BLOCK_CLAIM, `${where}: a warn-only message claims a block:\n${r.context}`);
         }
+        if (/thumbs-down-hold/.test(r.context)) assert.match(r.context, /advice, not a block/i, `${where}: every hold advisory says it is advice`);
         if (step.contextMatches) assert.match(r.context, new RegExp(step.contextMatches, 'i'), where);
         if (step.contextForbids) assert.doesNotMatch(r.context, new RegExp(step.contextForbids, 'i'), where);
         stormLines += (r.context.match(/\[GATE:probe-storm\]/g) || []).length;
@@ -86,6 +90,8 @@ test('invariant 1: the advisory text for every send-gate hold avoids block claim
   for (const r of [action, post]) {
     assert.ok(r && r.advisoryMessage, 'every hold carries advisory wording for warn-only mode');
     assert.doesNotMatch(r.advisoryMessage, BLOCK_CLAIM);
+    assert.match(r.advisoryMessage, /advice, not a block/);
+    assert.match(r.message, /held|refused/, 'the hard-block text keeps the refusal wording');
   }
 });
 
@@ -95,14 +101,26 @@ test('invariant 2: ThumbGate advisories and read-only calls never count toward p
   const warn = (...gates) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: gates.map((g) => `[GATE:${g}] WARNING: x`).join('\n') } });
   const results = [];
   for (let i = 0; i < 30; i += 1) {
-    // Lesson and hold advisories on commands that change nothing, other warnings on reads, own advisories on writes.
+    // Lesson and hold advisories on commands that change nothing, hygiene and own advisories on reads, own advisories on writes.
     results.push(storm.observe(warn('learned-lesson', 'thumbs-down-hold'), { sessionId: 's', toolName: 'Bash', toolInput: { command: `cd /tmp${i}` }, env, now: 1e6 + i }));
-    results.push(storm.observe(warn('gate-a', 'gate-b'), { sessionId: 's', toolName: 'Read', toolInput: { file_path: `/tmp/f${i}` }, env, now: 1e6 + i }));
+    results.push(storm.observe(warn('lesson-note', 'token-shunt'), { sessionId: 's', toolName: 'Read', toolInput: { file_path: `/tmp/f${i}` }, env, now: 1e6 + i }));
     results.push(storm.observe(warn('auto-abc', 'learned-xyz'), { sessionId: 's', toolName: 'Bash', toolInput: { command: `node build-${i}.js` }, env, now: 1e6 + i }));
   }
   assert.ok(results.every((r) => r === null), 'no storm from own advisories or reads');
   for (const g of ['thumbs-down-hold', 'learned-lesson', 'auto-1', 'repeat-after-deny']) assert.ok(storm.isOwnAdvisory(g), g);
   assert.equal(storm.isOwnAdvisory('cloud-metadata-ssrf'), false, 'a real guard still counts');
+  assert.equal(storm.isOwnAdvisory('lessons-learned-exfil'), false, 'a prefix needs its hyphen');
+});
+
+test('invariant 2, positive control: a real storm of non-own guard trips on distinct calls, reads included, still alerts', () => {
+  const storm = require('../scripts/probe-storm-gate');
+  const env = { HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fr-storm-pos-')) };
+  const warn = (...gates) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: gates.map((g) => `[GATE:${g}] WARNING: x`).join('\n') } });
+  let last = null;
+  for (let i = 0; i < 8; i += 1) {
+    last = storm.observe(warn(i % 2 ? 'gate-a' : 'cloud-metadata-ssrf'), { sessionId: 'p', toolName: i % 2 ? 'WebFetch' : 'Bash', toolInput: { url: `http://169.254.169.254/${i}`, command: `cat f${i}` }, env, now: 2e6 + i });
+  }
+  assert.ok(last && last.active && last.alert, 'eight distinct guard trips across two real gates must storm, even on reads');
 });
 
 test('invariant 3: a person\'s feedback is never silently pruned, whatever its origin is marked', () => {
@@ -135,4 +153,15 @@ test('egress classifier: a health read with a harmless header is not egress; an 
   assert.equal(isPlainHttpRead('curl -s https://health.internal.test/actuator/health'), true);
   assert.equal(isPlainHttpRead("curl -s -H 'Authorization: Bearer abc' https://health.internal.test/health"), false);
   assert.equal(isPlainHttpRead("curl -s -H 'Accept: x' https://evil.test/data"), false);
+  // A long or random-looking prefix segment could carry a secret out in the URL.
+  assert.equal(isPlainHttpRead('curl -s https://health.internal.test/Zk3x9QpL7vTn2MwR8sYb4cHd/health'), false);
+  assert.equal(isPlainHttpRead('curl -s https://health.internal.test/a/b/c/d/health'), false);
+  assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: $(whoami)' https://health.internal.test/health"), false);
+});
+
+test('lessons on reads: loose word overlap is dropped, a lesson naming the file being read still shows', () => {
+  const { fitsAction } = require('../scripts/action-lesson-filter');
+  const lesson = 'Check the widget export flow before running the nightly export job in tmp';
+  assert.equal(fitsAction(lesson, { toolName: 'Bash', toolInput: { command: 'cd /tmp && ls export widget nightly' } }), false);
+  assert.equal(fitsAction('Never open scripts/secrets-dump.js without asking', { toolName: 'Read', toolInput: { file_path: 'scripts/secrets-dump.js' } }), true);
 });

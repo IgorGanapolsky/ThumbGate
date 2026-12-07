@@ -21,18 +21,20 @@ function actionContextOf(toolName, toolInput) {
   return parts.filter(Boolean).join(' ');
 }
 
+function isReadCall(toolName, toolInput) {
+  try { return require('./send-gate').isReadOnlyCall(toolName, toolInput || {}); } catch { return false; }
+}
+
 /** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
-  // A read changes nothing, so a lesson about a mistake is never about it: a thumbs-down was being tied to
-  // `cd /tmp` and `gh api` reads by loose word overlap (field report 2026-12-07).
-  try {
-    if (require('./send-gate').isReadOnlyCall(toolName, toolInput || {})) return false;
-  } catch { /* classifier trouble falls back to the word match */ }
   const { lessonSharesAction } = require('./lesson-hook-relevance');
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
     toolName,
     actionContext: actionContextOf(toolName, toolInput),
+    // A read needs a shared file or command term: loose word overlap tied a thumbs-down to `cd /tmp` and `gh api`
+    // reads (field report 2026-12-07), while a lesson that names the file being read still shows.
+    termsOnly: isReadCall(toolName, toolInput),
   });
 }
 

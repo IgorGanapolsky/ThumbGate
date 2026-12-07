@@ -3675,6 +3675,19 @@ const CURL_SAFE_SHORT_RE = /^-[sSfLIikv]+$/;
 const CURL_SAFE_LONG = new Set(['--silent', '--show-error', '--fail', '--location', '--head', '--include', '--insecure', '--verbose', '--compressed', '--spider', '-q', '-O-', '-qO-', '--quiet']);
 const CURL_SAFE_WITH_VALUE = new Set(['-m', '--max-time', '--connect-timeout', '--retry', '-w', '--write-out', '-o', '--output', '-O', '--timeout', '--tries']);
 
+function isServicePrefixedHealthUrl(u) {
+  const m = /^https?:\/\/[^/]+((?:\/[\w.-]+){1,4})\/?$/.exec(u);
+  if (!m) return false;
+  const segs = m[1].split('/').filter(Boolean).map((x) => x.replace(/\.json$/, ''));
+  const last = segs[segs.length - 1];
+  const prev = segs[segs.length - 2];
+  const tail = /^(?:ready|live|liveness|readiness)$/.test(last) && /^(?:health|healthz|healthcheck|_health)$/.test(prev);
+  const healthLast = /^(?:health|healthz|healthcheck|_health|readyz|livez)$/.test(last);
+  if (!tail && !healthLast) return false;
+  const prefix = segs.slice(0, tail ? -2 : -1);
+  return prefix.length <= 3 && prefix.every((x) => /^(?:[a-z][a-z-]{1,19}|v\d{1,2})$/.test(x));
+}
+
 function isPlainHttpRead(command) {
   const text = String(command || '').trim();
   if (!text || /\$|`|<|\n|;|&|\|\|/.test(text)) return false; // `&` also runs a second command in the background // a variable could carry a secret into the URL
@@ -3690,7 +3703,7 @@ function isPlainHttpRead(command) {
     // A header that only names a format or a client carries no data out (Authorization, Cookie and the rest stay flagged).
     if (/^(?:-H|--header)$/.test(tok)) {
       const value = (tokens[i + 1] || '').replace(/^(["'])(.*)\1$/, '$2');
-      if (!/^(?:Accept|User-Agent):\s*[\w./;=*+ ()-]{1,80}$/i.test(value)) return false;
+      if (!/^(?:Accept:\s*[\w./+*;=-]{1,60}|User-Agent:\s*[\w./ -]{1,40})$/i.test(value)) return false;
       i += 1;
       continue;
     }
@@ -3710,7 +3723,8 @@ function isPlainHttpRead(command) {
   if (headFlag || /%\{(?:http_code|response_code)\}/.test(first)) return true;
   return urls.every((u) => /^https?:\/\/[^/]+(?:\/(?:api\/)?(?:v\d+\/)?(?:health|healthz|healthcheck|status|version|ready|readyz|livez|ping|_health)(?:\.json)?)?\/?$/.test(u)
     // A health endpoint under a service prefix (`/actuator/health`, `/internal/api/health`, `/health/ready`) is the same read.
-    || /^https?:\/\/[^/]+(?:\/[\w.-]+){0,3}\/(?:health|healthz|healthcheck|_health|readyz|livez)(?:\/(?:ready|live|liveness|readiness))?(?:\.json)?\/?$/.test(u));
+    // Each prefix segment must be a short plain word (or `v1`): a long or random segment could carry a secret out in the URL.
+    || isServicePrefixedHealthUrl(u));
 }
 
 const PROTECTED_BRANCH_NAMES = new Set(['main', 'master', 'develop']);

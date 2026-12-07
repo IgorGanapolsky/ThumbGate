@@ -73,9 +73,10 @@ function significantWords(text) {
 }
 
 /** Is the lesson about this call: a shared file or command term, or at least two shared words that mean something. */
-function lessonSharesAction(lesson, { toolName, actionContext } = {}) {
+function lessonSharesAction(lesson, { toolName, actionContext, termsOnly = false } = {}) {
   const blob = `${lesson.title || ''} ${lessonDisplayText(lesson)} ${(Array.isArray(lesson.tags) ? lesson.tags : []).join(' ')}`.toLowerCase();
   if (actionMatchTerms(toolName, actionContext).some((term) => blob.includes(term))) return true;
+  if (termsOnly) return false; // loose word overlap is not enough
   const action = String(actionContext || '').split(String(toolName || '\u0000')).join(' ');
   const words = significantWords(action);
   words.delete(os.userInfo().username.toLowerCase());
