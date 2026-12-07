@@ -176,3 +176,52 @@ test('loginDevice links after approval and writes the link file owner-only', asy
   assert.equal(sync.readLink({ syncDir: root }).baseUrl, 'https://example.test');
   assert.equal(fs.statSync(path.join(root, 'hosted-sync.json')).mode & 0o077, 0);
 });
+
+test('rows of an excluded project, in a shared store, are never collected', () => {
+  const root = tmp('tg-excl-');
+  writeJsonl(path.join(root, 'feedback-log.jsonl'), [
+    { id: 'fb_ok', signal: 'negative', timestamp: '2026-12-01T10:00:00.000Z', context: 'mine', projectKey: 'local_mine' },
+    { id: 'fb_work', signal: 'negative', timestamp: '2026-12-01T10:00:01.000Z', context: 'employer', projectKey: 'local_work' },
+  ]);
+  const registry = require('../scripts/feedback-store-registry');
+  const original = registry.projectKeyFilter;
+  registry.projectKeyFilter = () => (key) => key === 'local_work';
+  try {
+    assert.deepEqual(sync.collectLocalRows(root, 'feedback', { cwd: root }).map((r) => r.id), ['fb_ok']);
+  } finally { registry.projectKeyFilter = original; }
+});
+
+test('the current project store is included, and a new link starts a fresh backfill', async () => {
+  const root = tmp('tg-cur-');
+  const project = tmp('tg-proj-');
+  writeJsonl(path.join(project, '.thumbgate', 'feedback-log.jsonl'), [{ id: 'fb_proj', signal: 'positive', timestamp: '2026-12-02T10:00:00.000Z', context: 'in project' }]);
+  assert.ok(sync.collectLocalRows(root, 'feedback', { cwd: project }).some((r) => r.id === 'fb_proj'));
+  writeJsonl(path.join(root, 'feedback-log.jsonl'), [{ id: 'fb_a', signal: 'positive', timestamp: '2026-12-02T10:00:00.000Z', context: 'a' }]);
+  fs.writeFileSync(path.join(root, 'hosted-sync.json'), JSON.stringify({ token: 'tgsync_one', baseUrl: 'https://one.test' }));
+  const ok = async () => ({ ok: true, status: 200, json: async () => ({ accepted: 1, duplicates: 0, rejected: 0 }) });
+  await sync.pushLocalToHosted({ syncDir: root, fetchImpl: ok, cwd: root });
+  const server = tmp('tg-new-');
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    return { ok: true, status: 200, json: async () => (url.startsWith('https://two.test/v1/sync/ingest') ? sync.ingestRows(server, body.kind, body.rows) : {}) };
+  };
+  let approved = false;
+  const login = await sync.loginDevice({
+    syncDir: root, baseUrl: 'https://two.test', open: false, log: () => {},
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body || '{}');
+      const out = url.endsWith('/v1/sync/device/code') ? sync.createDeviceCode(server) : sync.exchangeDeviceCode(server, body.deviceCode);
+      return { ok: true, status: 200, json: async () => out };
+    },
+    sleep: async () => {
+      if (approved) return;
+      const store = JSON.parse(fs.readFileSync(path.join(server, 'sync-devices.json'), 'utf8'));
+      sync.approveDeviceCode(server, Object.values(store.codes)[0].userCode, { subjectType: 'admin' });
+      approved = true;
+    },
+  });
+  assert.equal(login.ok, true);
+  const pushed = await sync.pushLocalToHosted({ syncDir: root, fetchImpl, cwd: root });
+  assert.equal(pushed.backfill, true);
+  assert.equal(pushed.perKind.feedback.accepted, 1, 'the second account receives the full history');
+});

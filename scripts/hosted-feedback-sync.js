@@ -508,15 +508,17 @@ function writePushState(state, options = {}) {
  * Store directories that belong to this account: the root, root/projects/*, and the nested root/.thumbgate that a
  * hook run from the home folder writes to. Folders on the excluded-stores list (employer work) are never read.
  */
-function localStoreDirs(root) {
+function localStoreDirs(root, options = {}) {
   const dirs = [root, path.join(root, '.thumbgate')];
+  // The store the current project's hooks write to (<project>/.thumbgate), when the push runs inside one.
+  try { dirs.push(require('./feedback-paths').resolveFeedbackDir({ cwd: options.cwd || process.cwd() })); } catch { /* no project store */ }
   const projects = path.join(root, 'projects');
   try {
     for (const item of fs.readdirSync(projects, { withFileTypes: true })) if (item.isDirectory()) dirs.push(path.join(projects, item.name));
   } catch { /* no projects folder */ }
   let excluded = () => false;
   try { excluded = require('./feedback-store-registry').isExcludedStore; } catch { /* registry optional */ }
-  return dirs.filter((dir) => {
+  return [...new Set(dirs.map((d) => path.resolve(d)))].filter((dir) => {
     try {
       const st = fs.lstatSync(dir);
       return st.isDirectory() && !st.isSymbolicLink() && !excluded(dir);
@@ -541,10 +543,14 @@ function* jsonlRows(file) {
 }
 
 /** Sanitized rows of one kind across the account's stores, oldest first, deduped by id. */
-function collectLocalRows(root, kind) {
+function collectLocalRows(root, kind, options = {}) {
   const seen = new Map();
-  for (const dir of localStoreDirs(root)) {
+  let skipKey = () => false;
+  try { skipKey = require('./feedback-store-registry').projectKeyFilter(); } catch { /* registry optional */ }
+  for (const dir of localStoreDirs(root, options)) {
     for (const row of jsonlRows(path.join(dir, SYNC_KINDS[kind]))) {
+      // Rows a shared store keeps for an excluded (employer) project never leave the machine.
+      if (row.projectKey && skipKey(row.projectKey)) continue;
       const clean = sanitizeSyncRow(kind, row);
       if (clean && !seen.has(clean.id)) seen.set(clean.id, clean);
     }
@@ -594,6 +600,8 @@ async function loginDevice(options = {}) {
     await sleep((interval || 3) * 1000);
     const polled = await postJson(`${baseUrl}/v1/sync/device/token`, { deviceCode }, options);
     if (polled.body.status === 'approved' && polled.body.token) {
+      // A new link is a new destination: its backfill starts from nothing, whatever an earlier account received.
+      try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* no earlier state */ }
       writeJsonFile(path.join(resolveSyncDir(options), LINK_FILE), {
         token: polled.body.token, baseUrl, email: (polled.body.identity && polled.body.identity.email) || null,
         subjectType: polled.body.identity && polled.body.identity.subjectType, linkedAt: new Date().toISOString(),
@@ -617,7 +625,7 @@ async function pushLocalToHosted(options = {}) {
   state.lastAttemptAt = Date.now();
   for (const kind of Object.keys(SYNC_KINDS)) {
     const sent = new Set(state.ids[kind] || []);
-    const pending = collectLocalRows(root, kind).filter((row) => !sent.has(row.id));
+    const pending = collectLocalRows(root, kind, { cwd: options.cwd }).filter((row) => !sent.has(row.id));
     perKind[kind] = { pending: pending.length, accepted: 0, duplicates: 0, rejected: 0 };
     if (options.dryRun) continue;
     for (let i = 0; i < pending.length; i += PUSH_BATCH_ROWS) {
@@ -681,6 +689,7 @@ async function syncCommand(argv = []) {
     return result.ok || result.skipped ? 0 : 1;
   }
   if (sub === 'logout') {
+    try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* none */ }
     try { fs.unlinkSync(path.join(resolveSyncDir(options), LINK_FILE)); say('Unlinked. This machine no longer sends anything to the hosted dashboard.'); } catch { say('Not linked.'); }
     return 0;
   }
