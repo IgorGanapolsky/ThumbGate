@@ -48,3 +48,12 @@ number), `BLUETICKS_WEBHOOK_SECRET`, `BLUETICKS_API_KEY`,
 Env vars (Netlify project, never in this repo): `OPENROUTER_API_KEY` (a free
 OpenRouter key), `NEMOTRON_RELAY_TOKEN` (random bearer for agents and MCP),
 `SLACK_SIGNING_SECRET` (already set for `/wa`).
+
+## ThumbGate as a Linear agent
+
+- `functions/linear-agent.mjs` (`/hooks/linear-agent`): webhook for a Linear OAuth app
+  installed with `actor=app` (`app:assignable`, `app:mentionable`). On an `AgentSessionEvent`
+  (mention or delegation) it verifies `Linear-Signature`, then replies with an agent activity
+  that points to `npx thumbgate linear open`. It never edits the issue or runs code.
+- Env vars (Netlify project, never in this repo): `LINEAR_WEBHOOK_SECRET`, `LINEAR_CLIENT_ID`,
+  `LINEAR_CLIENT_SECRET`.
