@@ -294,9 +294,12 @@ test('cli-telemetry.trackEvent payload includes sessionId + clientType + visitor
     const savedDnt = process.env.DO_NOT_TRACK;
     delete process.env.THUMBGATE_NO_TELEMETRY;
     delete process.env.DO_NOT_TRACK;
+    const savedOn = process.env.THUMBGATE_TELEMETRY;
+    process.env.THUMBGATE_TELEMETRY = '1';
     try {
       tel.trackEvent('test_event_x', { foo: 'bar' });
     } finally {
+      if (savedOn == null) delete process.env.THUMBGATE_TELEMETRY; else process.env.THUMBGATE_TELEMETRY = savedOn;
       if (savedOpt != null) process.env.THUMBGATE_NO_TELEMETRY = savedOpt;
       if (savedDnt != null) process.env.DO_NOT_TRACK = savedDnt;
     }

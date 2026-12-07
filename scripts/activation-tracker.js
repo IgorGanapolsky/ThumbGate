@@ -105,7 +105,7 @@ function writeFirstBlockMarker(data) {
 function recordFirstRulePromotion(metadata = {}) {
   if (readMarker()) return false; // already fired
 
-  if (process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1') {
+  if (require('./cli-telemetry').telemetryOff()) {
     // Still write the marker so a later run with telemetry re-enabled does not
     // fire stale activation data weeks after the actual first promotion.
     writeMarker({
@@ -278,7 +278,7 @@ function reportFirstBlockActivation(metadata = {}) {
     event: 'first_block',
     ...(gateId ? { gateId } : {}),
   };
-  const optedOut = env.THUMBGATE_NO_TELEMETRY === '1' || env.DO_NOT_TRACK === '1';
+  const optedOut = require('./cli-telemetry').telemetryOff(env);
   const inIsolatedTest = Boolean(env.NODE_TEST_CONTEXT || env.NODE_ENV === 'test')
     && !metadata.apiBaseUrl
     && !env.THUMBGATE_API_URL;
@@ -365,7 +365,7 @@ function recordFirstBlockedToolCall(metadata = {}) {
   const installId = getInstallId();
   const minutesSinceInstall = computeMinutesSinceInstall();
   const visitorType = classifyInstall();
-  const optedOut = process.env.THUMBGATE_NO_TELEMETRY === '1' || process.env.DO_NOT_TRACK === '1';
+  const optedOut = require('./cli-telemetry').telemetryOff();
   writeFirstBlockMarker({
     installId,
     blockedAt: new Date().toISOString(),

@@ -103,8 +103,7 @@ function emitAnonymousFeedbackPing(signal) {
     if (
       env.THUMBGATE_DISABLE_TELEMETRY === '1' ||
       env.THUMBGATE_DISABLE_TELEMETRY === 'true' ||
-      env.THUMBGATE_NO_TELEMETRY === '1' ||
-      env.DO_NOT_TRACK === '1'
+      require('./cli-telemetry').telemetryOff(env)
     ) {
       return;
     }

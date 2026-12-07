@@ -41,7 +41,7 @@ test('report lists the store, the ping state and the off switch, and writes noth
   fs.writeFileSync(path.join(dataDir, 'prevention-rules.md'), '## rule\n');
   const { buildControlReport, renderControlReportText } = require('../scripts/data-control-report');
 
-  const on = buildControlReport({ env: { HOME: home }, dataDir });
+  const on = buildControlReport({ env: { HOME: home, THUMBGATE_TELEMETRY: '1' }, dataDir });
   assert.equal(on.usagePing.enabled, true);
   assert.equal(on.stores[0].path, dataDir);
   assert.equal(on.stores[0].fileCount, 2);
@@ -49,7 +49,7 @@ test('report lists the store, the ping state and the off switch, and writes noth
   const text = renderControlReportText(on);
   assert.match(text, /feedback-log\.jsonl/);
   assert.match(text, /Usage ping: ON/);
-  assert.match(text, /^    Turn it off:  export THUMBGATE_NO_TELEMETRY=1$/m);
+  assert.match(text, /^    Turn it off:  thumbgate telemetry off$/m);
 
   const off = buildControlReport({ env: { HOME: home, DO_NOT_TRACK: '1', THUMBGATE_API_KEY: 'tg_x' }, dataDir });
   assert.equal(off.usagePing.enabled, false);

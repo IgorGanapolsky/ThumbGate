@@ -11705,7 +11705,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 <li><strong>Stripe</strong> payment tokens and billing metadata when you check out</li>
 <li>Device pairing identifiers for thumbgate.app</li>
 <li>Cloud-runner operational logs (timestamps, success/fail, error summaries)</li>
-<li>Optional CLI telemetry (disable with THUMBGATE_NO_TELEMETRY=1)</li>
+<li>Optional CLI telemetry (off unless you run thumbgate telemetry on; THUMBGATE_NO_TELEMETRY=1 always keeps it off)</li>
 <li>Support email content you voluntarily send</li>
 </ul>
 <p>Full map: <code>docs/legal/DATA_FLOW_MAP.md</code> · <a href="/privacy">Privacy Policy</a></p>
