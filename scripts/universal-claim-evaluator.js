@@ -190,11 +190,14 @@ function collectPatternClaims(source, pattern, buildClaim, push) {
 function numericClaim(match, { kind, subjectIndex, valueIndex, subject }) {
   const expected = parseNumberToken(match[valueIndex]);
   if (expected == null) return null;
+  // A claim is one sentence. Subject words may contain a dot ("ok."), so a match can start in the sentence before
+  // ("logged ok. The only two senders in that count are 4117"): keep only the part after the last sentence break.
+  const lastSentence = (text) => String(text || '').replace(/^[\s\S]*[.!?]\s+/, '');
   return {
     kind,
-    subject: subject || normalizeSubject(match[subjectIndex]),
+    subject: subject || normalizeSubject(lastSentence(match[subjectIndex])),
     expected,
-    raw: match[0],
+    raw: lastSentence(match[0]),
   };
 }
 
@@ -572,7 +575,7 @@ function claimCheckBase(claim) {
 }
 
 function unconfiguredClaimCheck(claim, failUnconfigured) {
-  let message = `Parsed factual claim "${claim.raw}" with no verifier (advisory).`;
+  let message = `Claim "${claim.raw}" is unverifiable here (no verifier is configured), so it is not blocking.`;
   if (failUnconfigured) {
     message = `Parsed factual claim "${claim.raw}" but no matching verifier is configured. Add one under .thumbgate/claim-verifiers.json (or config/gates/claim-verifiers.json).`;
   }

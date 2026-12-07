@@ -485,3 +485,21 @@ describe('loadVerifierConfig package-root defaults', () => {
     }
   });
 });
+
+// Field report, 6 Dec 2026 (corporate Claude, 35/100): the claim gate flagged "logged ok. The only two senders in
+// that count are 4117" as one claim. A claim is one sentence.
+describe('claims are parsed one sentence at a time', () => {
+  it('does not carry the previous sentence into the claim', () => {
+    const claims = parseFactualClaims('logged ok. The only two senders in that count are 4117');
+    assert.equal(claims.length, 1);
+    assert.equal(claims[0].expected, 4117);
+    assert.equal(claims[0].raw, 'The only two senders in that count are 4117');
+    assert.ok(!/logged ok/.test(claims[0].subject), claims[0].subject);
+  });
+
+  it('still reads a dotted subject inside one sentence', () => {
+    const claims = parseFactualClaims('The v1.2 file count is 12');
+    assert.equal(claims.length, 1);
+    assert.equal(claims[0].expected, 12);
+  });
+});
