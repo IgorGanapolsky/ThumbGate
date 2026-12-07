@@ -84,3 +84,13 @@ test('interactionToCapture maps clicks and ignores other actions', () => {
   assert.equal(slack.interactionToCapture({ type: 'view_submission' }), null);
   assert.equal(slack.interactionToCapture({ ...payload, actions: [{ action_id: slack.ACTION_ID, value: 'weird' }] }), null);
 });
+
+test('summarizeLessonVotes totals thumbs on lessons and gives null when none voted', () => {
+  const { summarizeLessonVotes } = require('../scripts/dashboard');
+  assert.deepEqual(summarizeLessonVotes([]), { up: 0, down: 0, votedLessons: 0, helpfulRate: null });
+  assert.deepEqual(
+    summarizeLessonVotes([{ upVotes: 3, downVotes: 1 }, { upVotes: 0, downVotes: 0 }, { upVotes: 1 }]),
+    { up: 4, down: 1, votedLessons: 2, helpfulRate: 80 },
+  );
+  assert.deepEqual(summarizeLessonVotes(null), { up: 0, down: 0, votedLessons: 0, helpfulRate: null });
+});

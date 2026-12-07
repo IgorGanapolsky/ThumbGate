@@ -56,3 +56,15 @@ test('thumbgate telemetry status/on/off reads and saves the choice', () => {
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /Usage: thumbgate telemetry/);
 });
+
+test('telemetryRefused is true only after an explicit no, never for the default', () => {
+  const { telemetryRefused, setTelemetry } = require('../scripts/cli-telemetry');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-refused-'));
+  assert.equal(telemetryRefused({ HOME: home }), false, 'default is off but not refused');
+  assert.equal(telemetryRefused({ HOME: home, DO_NOT_TRACK: '1' }), true);
+  assert.equal(telemetryRefused({ HOME: home, THUMBGATE_NO_TELEMETRY: '1' }), true);
+  setTelemetry(false, { HOME: home });
+  assert.equal(telemetryRefused({ HOME: home }), true, 'an explicit off is a refusal');
+  setTelemetry(true, { HOME: home });
+  assert.equal(telemetryRefused({ HOME: home }), false);
+});
