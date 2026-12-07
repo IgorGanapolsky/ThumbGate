@@ -968,7 +968,7 @@
     "test:version-truth": "node --test tests/version-truth.test.js",
     "test:release-window": "node --test tests/release-window.test.js",
     "test:team-sync": "node --test tests/team-sync.test.js",
-    "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js",
+    "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js tests/hosted-sync-push.test.js",
     "test:check-congruence": "node --test tests/check-congruence.test.js",
     "test:skill-pricing-claims": "node --test tests/skill-pricing-claims.test.js",
     "test:tool-registry": "node --test tests/tool-registry.test.js",
