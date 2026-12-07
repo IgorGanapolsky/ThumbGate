@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Zero Trust for AI agents: what ThumbGate covers and what it does not - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Anthropic's Zero Trust for AI Agents guide names principles for running agents safely. This page maps each one we read to what ThumbGate does today: covered, partial, or not covered, with the source file for every claim.">
+<meta name="keywords" content="zero trust AI agents, least agency, blast radius, assume breach, agent guardrails, PreToolUse hook, ThumbGate">
+<meta property="og:title" content="Zero Trust for AI agents: what ThumbGate covers and what it does not">
+<meta property="og:description" content="An honest map from Anthropic's Zero Trust guide to a pre-action gate: covered, partial, not covered.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/zero-trust-for-ai-agents-what-thumbgate-covers">
+<link rel="canonical" href="https://thumbgate.ai/learn/zero-trust-for-ai-agents-what-thumbgate-covers">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Zero Trust for AI agents: what ThumbGate covers and what it does not",
+  "description": "A map from the principles in Anthropic's Zero Trust for AI Agents guide to what ThumbGate does today: covered, partial, not covered.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-07",
+  "dateModified": "2026-12-07",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/zero-trust-for-ai-agents-what-thumbgate-covers"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Does ThumbGate make an agent zero trust?", "acceptedAnswer": {"@type": "Answer", "text": "No. ThumbGate is one control: a check that runs before each tool call and denies known-bad calls. It does not provide agent identity, network segmentation, short-lived credentials or a sandbox."}},
+    {"@type": "Question", "name": "Is this page endorsed by Anthropic?", "acceptedAnswer": {"@type": "Answer", "text": "No. ThumbGate is an independent project. This page responds to a public guide and implies no endorsement or affiliation."}}
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Zero Trust for AI agents</div>
+  <h1>Zero Trust for AI agents: what ThumbGate covers and what it does not</h1>
+  <p style="color:var(--muted);">5 min read &middot; For security and platform engineers deciding where a pre-action gate fits</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> ThumbGate is one layer: a check that runs before each tool call and denies known-bad calls. Against the principles in Anthropic's <a href="https://claude.com/resources/guides/zero-trust-for-ai-agents" target="_blank" rel="noopener">Zero Trust for AI Agents</a> guide, it covers a few well, covers some in part, and does not cover the rest. The table says which, and names the file in this repo behind each claim.</div>
+
+  <h2>What was read, and what was not</h2>
+  <p>This map uses only the parts of the guide we read: the introduction and chapters 01 to 03 (the principles, the five ways agentic systems differ, blast radius and least agency). We did not read chapter 04 (current threats) or the implementation chapters, including its eight-phase workflow, so nothing here maps to those. If you hold the full guide, treat this as a first pass and check it against the chapters we skipped.</p>
+
+  <h2>The map</h2>
+  <table>
+    <thead><tr><th>Principle in the guide</th><th>Status</th><th>What ThumbGate does, and where</th></tr></thead>
+    <tbody>
+      <tr><td>Never trust, always verify</td><td>Partial</td><td>Every tool call passes a check before it runs (<code>scripts/gate-check-core.js</code>). It verifies the call against rules, not who or what is calling. There is no authentication of the agent itself.</td></tr>
+      <tr><td>Assume breach</td><td>Partial</td><td>Catastrophic commands, secret exposure and edits to ThumbGate's own hooks are hard denies that an override cannot lift (<code>scripts/self-protection.js</code>, <code>scripts/unblock.js</code>). The audit log is a hash chain, and <code>thumbgate audit-verify</code> exits 1 if a line was edited, deleted or reordered (<code>scripts/audit-trail.js</code>). Truncating the end of the log, or rewriting the whole file with a fresh valid chain, is not detected. Nothing segments systems from one another.</td></tr>
+      <tr><td>Least privilege</td><td>Not covered</td><td>ThumbGate does not issue, scope or expire credentials, and does not shrink what the agent process can reach. It denies some calls; it does not remove the access behind them.</td></tr>
+      <tr><td>Least agency (what a tool may do, how often, where)</td><td>Partial</td><td>Rules deny specific actions per tool, and a task scope can limit which paths an agent may touch (the <code>set_task_scope</code> tool in <code>scripts/tool-registry.js</code>). A call that matches no rule goes through, so this is a deny list, not an allow list.</td></tr>
+      <tr><td>Blast radius</td><td>Partial</td><td>Default hard blocks cover force pushes, recursive deletes and similar (the blocking floor in <code>scripts/gates-engine.js</code>). That limits a few worst cases. It does not bound damage from calls no rule names.</td></tr>
+      <tr><td>Agents act without per-step approval</td><td>Covered, for known-bad calls</td><td>The check runs on every call without a person in the loop. It does not pause a run to ask for a yes; it denies or warns.</td></tr>
+      <tr><td>Tool access, including MCP</td><td>Partial</td><td>MCP tool calls pass the same check. Results from web fetch, web search and MCP tools are scanned and warn on instruction-like text and credential-looking values; they are never rewritten or blocked (<code>scripts/tool-result-defender.js</code>). Results from shell and file tools are not scanned by that hook.</td></tr>
+      <tr><td>Ambiguous goals and decisions</td><td>Not covered</td><td>ThumbGate does not judge whether an action matches what the user meant.</td></tr>
+      <tr><td>Context persistence (memory across sessions)</td><td>Partial</td><td>Lessons from your thumbs-down persist and turn into rules. Nothing checks the memory store for poisoning beyond redacting secrets before they are written (<code>scripts/secret-redaction.js</code>).</td></tr>
+      <tr><td>Multi-agent coordination</td><td>Not covered</td><td>Agents can carry an identity string that lands in the audit log (<code>THUMBGATE_AGENT_ID</code>), but there is no cross-agent authentication or trust model.</td></tr>
+      <tr><td>Monitoring</td><td>Partial</td><td>Every decision is logged locally with the rule that fired (<code>scripts/block-log.js</code>, <code>scripts/audit-trail.js</code>). There is no alerting, and the log lives on the machine the agent runs on.</td></tr>
+      <tr><td>Hardware-bound credentials, expiring tokens, cryptographic identity, network paths that do not exist</td><td>Not covered</td><td>The guide uses these as examples of controls that make an attack impossible rather than tedious. ThumbGate is a tedious-to-bypass layer, not an impossible-to-bypass one.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Where a pre-action gate fits</h2>
+  <p>The guide's design test asks whether a control makes an attack impossible or only tedious. A rule that denies a command is closer to tedious: an agent with shell access and the right credentials can often find another route. The honest use is as one layer on top of controls that remove access, such as scoped credentials, a sandbox and network policy, which ThumbGate does not provide.</p>
+  <p>Two failure modes are worth knowing. If the full check does not answer within its time budget (4000 ms by default), the call is allowed after the hard-block floor passes, with a warning in the log; strict mode denies instead. And the tamper-evidence above protects the log from quiet edits, not from an attacker who can write the whole file.</p>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://claude.com/resources/guides/zero-trust-for-ai-agents" target="_blank" rel="noopener">Zero Trust for AI Agents (Anthropic)</a>, introduction and chapters 01 to 03</li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/scripts" target="_blank" rel="noopener">ThumbGate scripts</a>, the files named in the table</li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not made by, endorsed by or affiliated with Anthropic.</p>
+
+  <div class="cta-box">
+    <h2>One honest layer</h2>
+    <p>Pre-action gates built from your own thumbs-down.</p>
+    <div class="cta-install">npm install thumbgate</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=zero_trust_map&amp;utm_medium=learn&amp;utm_campaign=zero_trust">Setup guide</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/approval-gates-agent-sdk-mastra">A gate before any tool call in Agent SDK and Mastra agents</a>
+    <a href="/learn/deterministic-agent-workflows">Deterministic agent workflows</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>A gate before every tool call</span>
+  <code>npm install thumbgate</code>
+  <a href="/guide?utm_source=zero_trust_map&amp;utm_medium=learn&amp;utm_campaign=zero_trust">Setup guide</a>
+</div>
+
+</body>
+</html>
