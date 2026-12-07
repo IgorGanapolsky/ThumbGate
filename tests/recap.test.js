@@ -104,3 +104,18 @@ test('oversight counts calls that stayed stopped and gives a digest that changes
   assert.notEqual(r2.oversight.digest, r.oversight.digest);
   assert.match(recap.formatRecapMarkdown(r), /Oversight: \*\*1\*\* of 2 blocked calls were not retried and allowed within an hour/);
 });
+
+test('reverts are counted from commit subjects and reported as a share of commits', () => {
+  assert.equal(recap.isRevert('Revert "feat: x"'), true);
+  assert.equal(recap.isRevert('revert: bad change'), true);
+  assert.equal(recap.isRevert('feat: reverts the old path'), false);
+  const commits = [
+    { sha: 'a'.repeat(40), at: T0, subject: 'feat: one' },
+    { sha: 'b'.repeat(40), at: T0 + H, subject: 'Revert "feat: one"' },
+    { sha: 'c'.repeat(40), at: T0 + 2 * H, subject: 'fix: two' },
+    { sha: 'd'.repeat(40), at: T0 + 3 * H, subject: 'feat: three' },
+  ];
+  const r = recap.buildRecap({ report, commits, sinceMs: 7 * 24 * H, now: T0 + 4 * H });
+  assert.equal(r.reverts, 1);
+  assert.match(recap.formatRecapMarkdown(r), /Reverts: 1 of 4 commits \(25%\)/);
+});
