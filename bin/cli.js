@@ -1791,7 +1791,10 @@ function stats() {
   trackEvent('cli_stats', { command: 'stats' });
   const args = parseArgs(process.argv.slice(3));
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
-  const data = analyzeFeedback(undefined, { humanOnly: true });
+  // The thumb totals are the status line's own count (applyHumanCounts), never a second tally of the same file.
+  const { applyHumanCounts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts'));
+  const { withScope } = require(path.join(PKG_ROOT, 'scripts', 'human-feedback'));
+  const data = withScope(applyHumanCounts(analyzeFeedback(undefined, { humanOnly: true })), 'project');
 
   // Gate enforcement stats — runtime intercepts + configured gates
   let gateData = { blocked: 0, warned: 0, passed: 0, byGate: {} };
@@ -1805,6 +1808,8 @@ function stats() {
     total: data.total,
     positives: data.totalPositive,
     negatives: data.totalNegative,
+    scope: data.scopeLabel,
+    filter: data.filterLine,
     approvalRate: Math.round(data.approvalRate * 100),
     recentTrend: Math.round(data.recentRate * 100),
     revenueAtRisk: Number((data.totalNegative * avgCostOfMistake).toFixed(2)),
@@ -1826,6 +1831,7 @@ function stats() {
 
   console.log('\n📊 ThumbGate Performance Metrics');
   console.log('─'.repeat(50));
+  console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
   console.log(`  Approval Rate   : ${payload.approvalRate}%`);
   console.log(`  Recent Trend    : ${payload.recentTrend}%`);
@@ -4935,7 +4941,7 @@ const SUBCOMMAND_HELP = {
   'verify-claims': 'Usage: npx thumbgate verify-claims --claim="the row count is 1,284" [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nRecheck supported factual claims against operator-configured SQLite, filesystem, and JSON sources. Exits non-zero on mismatch, missing verifier, or verifier error.',
   'decisive-step': 'Usage: npx thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
-  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] | --log [--limit=50]\n\n--log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
+  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
@@ -4962,6 +4968,7 @@ const SUBCOMMAND_HELP = {
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
+  'audit-verify': 'Usage: npx thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
   'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
   'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
@@ -5529,6 +5536,10 @@ switch (COMMAND) {
   case 'block-proofs':
     // Re-derive every recorded block from its rule with a small checker separate from the gate engine. Report only.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'block-proofs')).main(process.argv.slice(3));
+    break;
+  case 'audit-verify':
+    // Walk the audit-trail hash chain; exit 1 when a line was edited, deleted or reordered.
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'audit-trail')).auditVerifyMain(process.argv.slice(3));
     break;
   case 'why-blocked':
   case 'why':

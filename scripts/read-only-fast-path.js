@@ -206,21 +206,22 @@ function learnedBlockMatches(input, env) {
   }
 }
 
-// A change to the agent's own config or hooks (settings.json, hooks.json, .claude/, .cursor/ and the like). When the
-// full check runs out of time, such a call is denied rather than allowed by the floor: the full check may have asked
-// for the owner's approval, and the floor alone cannot.
-const AGENT_CONFIG_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)(?:[\/\\]|\b)|settings(?:\.local)?\.json|hooks\.json|thumbgate/i;
+// A change to the agent's own config or hooks (settings.json, hooks.json, .claude/, .cursor/ and the like). The product
+// name is not matched: a repo path that merely contains it is not a config change. When the full check runs out of
+// time such a call is allowed by the hard-block floor with a loud log (self-protect, secret and catastrophic blocks
+// still deny); only strict mode denies.
+const AGENT_CONFIG_TEXT = /\.(?:claude|cursor|codex|gemini|githooks)(?:[\/\\]|\b)|settings(?:\.local)?\.json|hooks\.json/i;
 function strictMode(env = process.env) {
   return env.THUMBGATE_STRICT_ENFORCEMENT === '1' || String(env.THUMBGATE_GOVERNANCE_MODE || '').trim().toLowerCase() === 'live';
 }
 
 /**
  * When the full check runs out of time: true means deny instead of letting the blocking floor allow. Strict mode
- * turns approval gates (deploys, migrations, privileged containers) into refusals that only the full check applies,
- * and an agent-config change may need the owner's approval, which the floor cannot ask for.
+ * turns approval gates (deploys, migrations, privileged containers) into refusals that only the full check applies.
+ * An agent-config change no longer denies on timeout (Igor, 2026-12-07): the floor's self-protect gates still do.
  */
 function timeoutMustDeny(input = {}, env = process.env) {
-  return strictMode(env) || touchesAgentConfig(input);
+  return strictMode(env);
 }
 
 function touchesAgentConfig(input = {}) {
