@@ -113,6 +113,46 @@ test('bearer relay returns the reply, wrong token is refused', async () => {
   }
 });
 
+test('prompts with secrets are redacted in Slack messages, and every attempt logs one KPI line', async () => {
+  const mod = await import(fn('nemotron.mjs'));
+  process.env.SLACK_SIGNING_SECRET = 'k';
+  process.env.OPENROUTER_API_KEY = 'or-key';
+  const fake = ['sk', 'or', 'v1', 'ABCDEFGHIJKLMNOPQRSTUV'].join('-');
+  const posted = [];
+  const lines = [];
+  const realFetch = globalThis.fetch;
+  const realLog = console.log;
+  console.log = (line) => lines.push(String(line));
+  globalThis.fetch = async (url, init) => {
+    posted.push({ url: String(url), body: String(init.body) });
+    if (String(url).includes('openrouter')) return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: `echo ${fake}` } }] }) };
+    return { ok: true, status: 200, text: async () => 'ok' };
+  };
+  try {
+    const body = `text=${encodeURIComponent(`use ${fake}`)}&response_url=https%3A%2F%2Fhooks.slack.com%2Fcommands%2Fx`;
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = `v0=${createHmac('sha256', 'k').update(`v0:${ts}:${body}`).digest('hex')}`;
+    const jobs = [];
+    const res = await mod.default(new Request('https://x', { method: 'POST', body, headers: { 'x-slack-signature': sig, 'x-slack-request-timestamp': ts } }), { waitUntil: (p) => jobs.push(p) });
+    await Promise.all(jobs);
+    assert.doesNotMatch(await res.text(), /ABCDEFGHIJKLMNOPQRSTUV/);
+    assert.doesNotMatch(posted.find((p) => p.url.startsWith('https://hooks.slack.com')).body, /ABCDEFGHIJKLMNOPQRSTUV/);
+    await mod.default(new Request('https://x', { method: 'POST', body: 'text=hi', headers: { 'x-slack-signature': 'v0=bad', 'x-slack-request-timestamp': ts } }), {});
+  } finally {
+    globalThis.fetch = realFetch;
+    console.log = realLog;
+  }
+  const kpis = lines.map((l) => JSON.parse(l)).filter((l) => l.kpi === 'tool_attempt');
+  assert.deepEqual(kpis.map((k) => k.outcome), ['ok', 'denied']);
+  assert.ok(kpis.every((k) => k.surface === 'slack-command' && !JSON.stringify(k).includes('ABCDEFGHIJKLMNOPQRSTUV')));
+});
+
+test('a thrown fetch becomes a clean failure instead of a crash', async () => {
+  const { askFree } = await import(fn('lib/nemotron.mjs'));
+  const out = await askFree({ prompt: 'hi', key: 'k', fetchImpl: async () => { throw new Error('boom'); } });
+  assert.deepEqual({ ok: out.ok, status: out.status }, { ok: false, status: 502 });
+});
+
 test('MCP endpoint lists and calls ask_nemotron, and needs the bearer token', async () => {
   const mod = await import(fn('nemotron-mcp.mjs'));
   process.env.NEMOTRON_RELAY_TOKEN = 'relay-token';

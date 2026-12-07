@@ -1,7 +1,7 @@
 // Remote MCP server (streamable HTTP, JSON-RPC) exposing one tool, ask_nemotron, for agents that
 // accept a custom MCP URL. Auth: Authorization: Bearer NEMOTRON_RELAY_TOKEN. Free models only.
 import { safeEqual } from './lib/wa.mjs';
-import { askFree, makeLimiter } from './lib/nemotron.mjs';
+import { askFree, logAttempt, makeLimiter } from './lib/nemotron.mjs';
 
 const allow = makeLimiter(20, 60_000);
 const PROTOCOL = '2025-03-26';
@@ -32,9 +32,16 @@ export async function handleRpc(msg, env = process.env) {
   if (method === 'ping') return rpc(id, {});
   if (method === 'tools/list') return rpc(id, { tools: [TOOL] });
   if (method === 'tools/call') {
-    if (params?.name !== TOOL.name) return rpcError(id, -32602, 'unknown tool');
-    if (!allow()) return rpc(id, { isError: true, content: [{ type: 'text', text: 'rate limited, try again in a minute' }] });
+    if (params?.name !== TOOL.name) {
+      logAttempt('mcp', 'denied', { reason: 'unknown tool' });
+      return rpcError(id, -32602, 'unknown tool');
+    }
+    if (!allow()) {
+      logAttempt('mcp', 'rate_limited');
+      return rpc(id, { isError: true, content: [{ type: 'text', text: 'rate limited, try again in a minute' }] });
+    }
     const out = await askFree({ prompt: params.arguments?.prompt, model: params.arguments?.model, key: env.OPENROUTER_API_KEY });
+    logAttempt('mcp', out.ok ? 'ok' : 'failed', { status: out.status || 200 });
     return rpc(id, out.ok
       ? { content: [{ type: 'text', text: out.reply || '(empty reply)' }] }
       : { isError: true, content: [{ type: 'text', text: out.error }] });
@@ -46,7 +53,10 @@ export default async (req) => {
   if (req.method !== 'POST') return new Response('POST only', { status: 405 });
   const bearer = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const token = process.env.NEMOTRON_RELAY_TOKEN;
-  if (!bearer || !token || !safeEqual(bearer, token)) return new Response('unauthorized', { status: 401 });
+  if (!bearer || !token || !safeEqual(bearer, token)) {
+    logAttempt('mcp', 'denied', { reason: 'bad token' });
+    return new Response('unauthorized', { status: 401 });
+  }
   let msg;
   try {
     msg = JSON.parse(await req.text());

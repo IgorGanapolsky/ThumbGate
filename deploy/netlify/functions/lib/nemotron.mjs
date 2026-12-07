@@ -14,6 +14,12 @@ export function redact(text) {
     .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}/g, 'Bearer [REDACTED]');
 }
 
+// One JSON line per attempt (ok, denied, rate limited, failed) in the Netlify function log, so
+// every call to the Nemotron front doors is countable. The prompt itself is never logged.
+export function logAttempt(surface, outcome, extra = {}) {
+  console.log(JSON.stringify({ kpi: 'tool_attempt', tool: 'ask_nemotron', surface, outcome, at: new Date().toISOString(), ...extra }));
+}
+
 // Best-effort sliding window per function instance; OpenRouter's own free limits are the hard stop.
 export function makeLimiter(max = 20, windowMs = 60_000) {
   const hits = [];
@@ -32,12 +38,18 @@ export async function askFree({ prompt, model, key, fetchImpl = fetch }) {
   const chosen = model || DEFAULT_MODEL;
   if (!FREE_MODEL.test(chosen)) return { ok: false, status: 400, error: 'only free NVIDIA models (nvidia/<name>:free) are allowed' };
   if (!key) return { ok: false, status: 503, error: 'OPENROUTER_API_KEY is not set' };
-  const res = await fetchImpl(OPENROUTER_URL, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ model: chosen, messages: [{ role: 'user', content: redact(text) }], max_tokens: MAX_TOKENS }),
-  });
-  const raw = await res.text();
+  let res;
+  let raw;
+  try {
+    res = await fetchImpl(OPENROUTER_URL, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: chosen, messages: [{ role: 'user', content: redact(text) }], max_tokens: MAX_TOKENS }),
+    });
+    raw = await res.text();
+  } catch {
+    return { ok: false, status: 502, error: 'could not reach openrouter' };
+  }
   if (!res.ok) return { ok: false, status: 502, error: `openrouter ${res.status}: ${redact(raw).slice(0, 200)}` };
   let reply = '';
   try {
