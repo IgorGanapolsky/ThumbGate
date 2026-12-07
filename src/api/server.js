@@ -5244,6 +5244,7 @@ function renderSitemapXml(runtimeConfig) {
   const entries = [
     { path: '/', changefreq: 'weekly', priority: '1.0' },
     { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
+    { path: '/pilot', changefreq: 'monthly', priority: '0.8' },
     { path: '/demo', changefreq: 'monthly', priority: '0.8' },
     { path: '/operator-framework', changefreq: 'weekly', priority: '0.9' },
     { path: '/peter', changefreq: 'weekly', priority: '0.9' },

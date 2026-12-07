@@ -123,7 +123,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </div>
     <ul class="outcomes">
       <li><span><strong>Blocks the worst commands out of the box:</strong> force-push, <code>rm -rf</code> on home or root, <code>DROP TABLE</code>, secret leaks.</span></li>
-      <li><span><strong>Learns from you:</strong> your thumbs-down on a command refuses its next run. Everything else you do runs as before.</span></li>
+      <li><span><strong>Learns from you:</strong> your thumbs-down on a command warns the agent on its next try, and refuses it once you turn on <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>. Everything else you do runs as before.</span></li>
       <li><span><strong>Runs before the action:</strong> in Claude Code, Codex and Gemini CLI it checks each tool call in the agent's pre-tool hook, on your machine, before anything executes.</span></li>
     </ul>
   </section>
@@ -196,28 +196,28 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <div class="bar"><i></i><i></i><i></i><span>Claude Code session · your-project</span></div>
 <pre><span class="dim"># you type in the session, right after the seed ran:</span>
 &gt; thumbs down: that seeded test rows into production
-ThumbGate hold: thumbs-down received. `npm run db:seed …` is refused until the person says "go ahead". Ask what to change.
+ThumbGate hold: thumbs-down received. `npm run db:seed …` gets a warning with your reason until the person says "go ahead". Ask what to change.
 
 <span class="dim"># the agent tries again; the warning reaches it before the command runs:</span>
 <span class="warn">[thumbs-down-hold]</span> The person gave a thumbs-down right after `npm run db:seed …`. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change.
 
 <span class="dim"># later runs warn first:</span>
-<span class="warn">[GATE:auto-npm-run-db-seed-prod-…] WARNING:</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (1 occurrences in 30 days)</pre>
+<span class="warn">[GATE:auto-npm-run-db-seed-prod-…] WARNING:</span> Auto-promoted repeated executable action: "npm run db:seed -- --prod" (1 occurrences in 30 days) (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)</pre>
     </div>
   </section>
 
   <section class="chapter" id="chapter-gate" role="tabpanel" aria-labelledby="tab-gate" hidden>
     <div>
       <div class="time">Chapter 4 of 5</div>
-      <h2>It tries again. Your thumbs-down already made it a rule.</h2>
-      <p>Your thumbs-down on a command makes it a learned rule that <strong>refuses</strong> the next run of that command, with your reason. Rules learned any other way only warn. If a learned rule is wrong, <code>thumbgate unblock &lt;gate&gt;</code> turns it back into a warning for a set time, and the override is logged.</p>
+      <h2>It tries again. Your thumbs-down already made it a rule that warns, or refuses if you ask.</h2>
+      <p>Your thumbs-down on a command makes it a learned rule. By default the rule <strong>warns</strong> on the next run and the command still goes ahead. Set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> and the same rule <strong>refuses</strong> the run, with your reason. Rules learned any other way only warn. If a learned rule is wrong, <code>thumbgate unblock &lt;gate&gt;</code> turns it back into a warning for a set time, and the override is logged.</p>
       <p>The rule is scoped to this project, so a thumbs-down in one repo doesn't block anything in another.</p>
       <p class="why">Free enforces your first 3 learned rules. <a href="/pricing" data-cta="demo_pricing">Pro</a> enforces all of them and adds lesson search and exports.</p>
       <div class="nav-row"><button class="btn" type="button" data-prev>← Back</button><button class="btn primary" type="button" data-next>Next: roll it out to a team →</button></div>
     </div>
     <div class="terminal" aria-label="Terminal: learned rule denies">
-      <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · after one thumbs-down</span></div>
-<pre><span class="dim"># agent proposes: npm run db:seed -- --prod</span>
+      <div class="bar"><i></i><i></i><i></i><span>PreToolUse hook · after one thumbs-down, THUMBGATE_THUMBS_DOWN_BLOCKS=1</span></div>
+<pre><span class="dim"># agent proposes: npm run db:seed -- --prod (default install: the warning from the last chapter, command runs)</span>
 <span class="warn">"permissionDecision":"deny"</span>
 "permissionDecisionReason":"[GATE:auto-npm-run-db-seed-prod-…] Auto-promoted repeated executable action ..."
 <span class="dim"># lift it for an hour: npx thumbgate unblock auto-npm-run-db-seed-prod-… --reason "…" --ttl 1h</span></pre>
