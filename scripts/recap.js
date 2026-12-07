@@ -173,6 +173,7 @@ function formatRecapMarkdown(r) {
   if (t.overridden > 0 && t.quickOverrides != null) lines.push(`- Quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${blockReport.QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s); likely not read first, but the log does not say who overrode`);
   lines.push(`- Warnings (not blocked): ${r.warnings}`);
   lines.push(`- Thumbs captured: ${r.lessons.down} down, ${r.lessons.up} up`);
+  if (r.thumbsUpEffects && r.thumbsUpEffects.total) lines.push(`- What the 👍 changed: ${Object.entries(r.thumbsUpEffects.counts).map(([k, n]) => `${k} ${n}`).join(', ')} (\`npx thumbgate auto-approve effects\`)`);
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
   if (r.oversight) {
     const o = r.oversight;
@@ -216,7 +217,12 @@ function buildRecapReport({ sinceMs = 7 * DAY, all = false, repo = process.cwd()
   try { thumbs = sc.loadThumbs(report.stores, { env }); } catch { /* thumbs are optional */ }
   let projectKey = null;
   try { projectKey = require('./project-identity').resolveLocalProject(repo).projectKey || null; } catch { /* link by time only */ }
-  return buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), projectKey, sinceMs, now });
+  const recap = buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), projectKey, sinceMs, now });
+  try {
+    const effects = require('./thumbs-up-effects');
+    recap.thumbsUpEffects = effects.summarize(effects.readEffects({ feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: repo }), sinceMs: now - sinceMs }));
+  } catch { /* the 👍 effects line is optional */ }
+  return recap;
 }
 
 function recapCmd(argv = []) {

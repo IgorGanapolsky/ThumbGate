@@ -1556,6 +1556,45 @@ function capture() {
     whatToChange = `avoid: ${context}`;
   }
 
+  // A thumbs-down is about the command the agent just ran. Without it the entry names no action, the promoter falls
+  // back to the typed words, and the gate never matches a tool call (found 7 Dec 2026: a corrected `./deploy.sh`
+  // ran again in a new session). Same source as the typed 👎 hook: --command, else the last command the hook recorded.
+  let failedCommand;
+  if (normalized === 'down') {
+    failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
+    // A thumbs-down on what the agent SAID (an unchecked status claim) is not about the last command; the claim rule
+    // handles it. Same exclusion as the typed hook, so the check itself never becomes a gate.
+    const aboutAClaim = (() => {
+      try {
+        return require(path.join(PKG_ROOT, 'scripts', 'claim-gate-rules'))
+          .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
+      } catch { return false; }
+    })();
+    if (aboutAClaim) failedCommand = undefined;
+    if (!failedCommand && !aboutAClaim) {
+      try {
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        const sessionId = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+        // Only an actual capture/feedback invocation at the start of a shell step is skipped: a command that merely
+        // mentions one (`grep 'thumbgate capture' README.md`) is a real command. Quoted `node "./bin/cli.js"` counts.
+        const selfInvocation = /^\s*(?:(?:[A-Za-z_]\w*=\S*|sudo|env)\s+)*(?:(?:npx|bunx)\s+(?:(?:-y|--yes)\s+)?|pnpm\s+dlx\s+)?(?:node\s+)?["']?(?:\S*\/)?(?:thumbgate(?:@[^\s"']+)?|cli\.js)["']?\s+(?:capture|feedback)\b/;
+        failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
+          feedbackDir: resolveFeedbackDir({ cwd: CWD }),
+          sessionId,
+          skip: (c) => String(c).split(/&&|\|\||[;|\n]/).some((step) => selfInvocation.test(step)),
+        }) || undefined;
+        // Only a command from the rated turn: a thumbs-down on a reply is not about a command from an older turn.
+        // No readable transcript (another agent) keeps the command, as before.
+        if (failedCommand) {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const transcriptPath = process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId, projectDir: CWD });
+          const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
+          if (rated && !tp.commandInTurn(rated, failedCommand)) failedCommand = undefined;
+        }
+      } catch { /* no recent command is fine */ }
+    }
+  }
+
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
@@ -1566,6 +1605,7 @@ function capture() {
     reason: args.reason,
     tags: args.tags,
     gateAction: gateAction || undefined,
+    failedCommand,
     reviewOrigin: 'human',
     // Run from inside Claude Code, this names the session whose last command or reply is being judged.
     transcriptSessionId: process.env.CLAUDE_CODE_SESSION_ID || undefined,
@@ -3929,8 +3969,14 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' })
         : null;
       const parts = [];
-      if (released) parts.push(`${released} hold(s) released by the person.`);
-      if (approval) parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+      const effects = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects'));
+      if (released) {
+        parts.push(`${released} hold(s) released by the person.`);
+        effects.recordEffect({ feedbackDir, kind: 'released-hold', label: `${released} hold(s)`, sentence: `Released ${released} held step(s); the agent may continue.` });
+      }
+      if (approval) {
+        parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+      }
       return parts.length ? `ThumbGate: ${parts.join(' ')}` : null;
     }
   } catch { /* a hold never breaks prompt capture */ }
@@ -4114,6 +4160,17 @@ function hookAutoCapture() {
     try {
       require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).refreshExisting({ cwd: promptEnvelope.projectDir || CWD });
     } catch { /* the wiki never blocks a prompt */ }
+  }
+  // After capture, so the effect is judged on the persisted feedback with the same key and counts auto-approve uses.
+  if (signal === 'up' && result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    try {
+      const effect = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-auto-approve')).explainLatestThumbsUp({ cwd: promptEnvelope.projectDir || CWD });
+      if (effect) {
+        process.stdout.write(`ThumbGate: ${effect.sentence}\n`);
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects')).recordEffect({ feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), ...effect });
+      }
+    } catch { /* describing a thumbs-up never breaks capture */ }
   }
   process.stdout.write(formatCliOutput(result) + '\n');
 }

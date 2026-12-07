@@ -39,10 +39,12 @@ function recordCommand({ feedbackDir, sessionId = '', command, now = Date.now() 
 }
 
 // Same session wins. A row with no session id (Cursor's hook has none) matches any caller, so a lone user still works.
-function lastCommand({ feedbackDir, sessionId = '', withinMs = DEFAULT_WINDOW_MS, now = Date.now() }) {
+// `skip(command)` lets a caller pass over its own invocation (the hook records `thumbgate capture` before it runs).
+function lastCommand({ feedbackDir, sessionId = '', withinMs = DEFAULT_WINDOW_MS, now = Date.now(), skip = null }) {
   const rows = readRows(feedbackDir).filter((row) => now - row.at <= withinMs && row.at <= now + 5000);
   for (let i = rows.length - 1; i >= 0; i -= 1) {
     const row = rows[i];
+    if (typeof skip === 'function' && skip(row.command)) continue;
     if (!row.sessionId || !sessionId || row.sessionId === sessionId) return row.command;
   }
   return null;

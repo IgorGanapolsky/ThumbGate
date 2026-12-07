@@ -66,7 +66,9 @@
     .card,.pro-card { border:1px solid var(--line); border-radius:18px; background:linear-gradient(180deg,rgba(17,23,34,.96),rgba(11,16,24,.96)); box-shadow:0 24px 60px rgba(0,0,0,.35); padding:30px; }
     .pro-card { border-color:rgba(86,227,159,.45); }
     .pro-card h2 { font-size:1.4rem; letter-spacing:-.01em; }
-    .pro-card p { color:var(--muted); }
+    .pro-card p, #free-card p { color:var(--muted); }
+    #free-card h2 { font-size:1.4rem; letter-spacing:-.01em; }
+    #free-card .price { font-size:2.2rem; }
     .pro-card .price { color:var(--green); }
     .pro-charge { margin:14px 0 18px; padding:14px 16px 14px 34px; border:1px solid var(--line); border-radius:12px; background:rgba(8,11,16,.6); color:var(--text); font-size:.95rem; }
     .pro-charge li + li { margin-top:6px; }
@@ -194,6 +196,12 @@
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"></div>
 
       <div class="offer-grid" id="buy">
+        <aside id="free-card" class="card" aria-labelledby="free-card-title">
+            <h2 id="free-card-title">ThumbGate Free</h2>
+            <div class="price">Free</div>
+            <p>MIT, runs on your machine, no account. Every default Denied check, learned rules from your thumbs-downs (the first 3 stay active; a fourth is saved but inactive at the plan limit) and the local dashboard.</p>
+            <a class="button" href="/install" data-cta-id="pricing_free_install" data-cta-placement="offers">Install free</a>
+          </aside>
         <aside id="enterprise-gate" class="card pro-card" data-primary-checkout>
             <h2>ThumbGate Pro</h2>
             <div class="price">$__PRO_PRICE_DOLLARS__<span>/month</span></div>
