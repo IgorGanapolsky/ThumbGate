@@ -794,7 +794,7 @@ test('homepage keeps the thumbs branding and one Pro checkout card', () => {
   assert.match(landingPage, /id="hero-thumb-down"/);
   assert.match(landingPage, /only warn unless you turn on strict mode/);
   assert.match(landingPage, /data-cta-placement="offers"/);
-  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<aside id="why-pro"/);
+  assert.match(landingPage, /<section id="offers">\s*<div class="shell">\s*<h2 class="section-title">Free or Pro: what you get\.<\/h2>\s*<div class="plan-grid">\s*<article id="free-plan"[\s\S]*?<aside id="why-pro"/);
   assert.match(landingPage, /data-plan-id="pro"/);
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
