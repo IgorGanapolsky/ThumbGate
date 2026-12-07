@@ -117,7 +117,7 @@ export default async (req) => {
   const base = (process.env.THUMBGATE_API_URL || 'https://thumbgate.ai').replace(/\/$/, '');
   const result = await postJson(`${base}/v1/feedback/capture`, capture, { authorization: `Bearer ${key}` });
   if (!result.ok) return new Response(`capture ${result.status}`, { status: 502 });
-  const feedbackId = result.json && (result.json.feedbackEvent?.id || result.json.id || null);
+  const feedbackId = result.json && (result.json.feedbackId || result.json.feedbackEvent?.id || result.json.id || null);
   if (capture.signal === 'down' && !capture.reason && payload.response_url) {
     await postJson(payload.response_url, { response_type: 'ephemeral', replace_original: false, blocks: reasonPickerBlocks(feedbackId) });
   }

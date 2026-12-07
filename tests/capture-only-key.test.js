@@ -31,6 +31,12 @@ test('capture-only key opens POST /v1/feedback/capture and nothing else', async 
     const ok = await post(CAPTURE, { signal: 'down', reason: 'wrong-action', context: 'slack thumbs click' });
     assert.notEqual(ok.status, 401, 'capture-only key must be accepted on the capture route');
     assert.notEqual(ok.status, 403);
+    const okBody = await ok.json();
+    assert.deepEqual(
+      Object.keys(okBody).sort(),
+      ['accepted', 'feedbackId', 'promoted'],
+      'capture-only responses are a minimal acknowledgement: no conversation window, no stored content',
+    );
 
     const bad = await post('not-the-key', { signal: 'down', context: 'x' });
     assert.equal(bad.status, 401);

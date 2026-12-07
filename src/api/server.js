@@ -13274,8 +13274,11 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
         }
         const captureProject = projectForCapture({ ...body, projectKey: body.projectKey || requestProjectKey || undefined }, { hosted: Boolean(requestDataIdentity.partition) || !isLoopbackHost(getRequestHostHeader(req)), cwd: resolveRequestProjectDir(req, parsed) });
         // Auto-include only conversation events attributed to this project
+        // A capture-only key is write-only: it never pulls stored conversation
+        // history into the capture and only gets a minimal acknowledgement back.
+        const captureOnly = isCaptureOnlyPost(req, pathname);
         let chatHistory = Array.isArray(body.chatHistory) ? body.chatHistory : body.messages;
-        if (!chatHistory || chatHistory.length === 0) {
+        if (!captureOnly && (!chatHistory || chatHistory.length === 0)) {
           try {
             chatHistory = readRecentConversationWindow({
               feedbackDir: requestFeedbackDir,
@@ -13291,7 +13294,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           scope: body.scope,
           signal: body.signal,
           context: body.context || '',
-          relatedFeedbackId: body.relatedFeedbackId,
+          relatedFeedbackId: captureOnly ? undefined : body.relatedFeedbackId,
           chatHistory,
           whatWentWrong: body.whatWentWrong,
           whatToChange: body.whatToChange,
@@ -13343,6 +13346,10 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
           });
         }
         const code = result.accepted ? 200 : 422;
+        if (captureOnly) {
+          sendJson(res, code, { accepted: Boolean(result.accepted), feedbackId: result.feedbackId || null, promoted: Boolean(result.promoted) });
+          return;
+        }
         sendJson(res, code, result);
         return;
       }
