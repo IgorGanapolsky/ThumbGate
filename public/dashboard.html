@@ -188,8 +188,9 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
 .enterprise-answer.blocked{border-color:rgba(248,113,113,0.45);background:rgba(248,113,113,0.07)}
 .enterprise-source-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .enterprise-source{font-size:11px;border:1px solid var(--border);border-radius:999px;padding:4px 9px;color:var(--text-muted);background:var(--bg-card)}
-.quick-nav-link{cursor:pointer;transition:opacity .15s,color .15s}
-.quick-nav-link:hover{color:var(--cyan);opacity:.95}.quick-nav-link:hover strong{color:var(--cyan)!important;text-decoration:underline}
+.dash-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.dash-head h1{font-size:22px;font-weight:700;letter-spacing:-0.02em;margin:0}
+.dash-head p{font-size:12px;color:var(--text-muted);margin:0}
 @media(max-width:700px){.stats-grid{grid-template-columns:repeat(2,1fr)}.search-filters{flex-wrap:wrap}.team-grid,.template-grid,.team-columns,.settings-grid,.generated-grid,.inventory-grid,.enterprise-chat-layout{grid-template-columns:1fr}}
   .ob-card { margin-bottom:20px; background:radial-gradient(ellipse at top left,rgba(34,211,238,0.12),transparent 70%),var(--bg-card); border:1px solid rgba(34,211,238,0.3); border-radius:12px; padding:18px; }
   .ob-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:10px; margin:12px 0; }
@@ -197,7 +198,7 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   .ob-btn.safe { border-color:rgba(74,222,128,0.35); background:rgba(74,222,128,0.04); }
   .ob-btn code { font-family:var(--mono); font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>
-<script src="/project-switcher.js?v=20261127"></script>
+<script src="/project-switcher.js?v=20261207"></script>
 </head>
 <body data-revenue-assist="off">
 
@@ -275,16 +276,9 @@ h2{font-size:20px;font-weight:700;margin-bottom:16px;letter-spacing:-.02em}
   </div>
 </div>
 <div class="container" id="dashboardContent" style="display:none;">
-  <div style="margin:0 0 24px;padding:24px;background:linear-gradient(135deg,rgba(34,211,238,0.08),rgba(74,222,128,0.05));border:1px solid rgba(34,211,238,0.2);border-radius:12px;">
-    <h1 style="font-size:22px;font-weight:700;margin-bottom:8px;letter-spacing:-0.02em;">🔍 Operations Dashboard</h1>
-    <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Data refreshed: <time id="dashboardRefreshedAt">Waiting for data</time> · by <a href="https://github.com/IgorGanapolsky" style="color:inherit;">Igor Ganapolsky</a></p>
-    <p style="font-size:14px;color:var(--text-muted);line-height:1.6;max-width:700px;">What's happening right now? Search memories, inspect active checks, manage your team, and export training data. <span style="color:var(--cyan);font-weight:600;">This is your control plane for AI agent behavior.</span></p>
-    <div style="display:flex;gap:16px;margin-top:12px;font-size:12px;color:var(--text-muted);">
-      <span class="quick-nav-link" onclick="switchTab('search')">🔍 <strong style="color:var(--text);">Search</strong> — find any memory</span>
-      <span class="quick-nav-link" onclick="switchTab('gates')">🛡️ <strong style="color:var(--text);">Gates</strong> — what's blocking</span>
-      <span class="quick-nav-link" onclick="switchTab('team')">👥 <strong style="color:var(--text);">Team</strong> — org metrics</span>
-      <span class="quick-nav-link" onclick="switchTab('export')">📤 <strong style="color:var(--text);">Export</strong> — DPO training data</span>
-    </div>
+  <div class="dash-head">
+    <h1>Dashboard</h1>
+    <p>Data refreshed: <time id="dashboardRefreshedAt">Waiting for data</time></p>
   </div>
   <div class="demo-banner" id="demoBanner" style="display:none;">
     <span>📊 <strong>Demo Mode</strong> — sample data. Pro unlocks your personal dashboard with search, DPO export, and gate analytics.</span>
@@ -1326,16 +1320,17 @@ function renderFeedbackScope(data) {
   if (!note || isDemo) return;
   var agg = data.aggregate || {};
   var stores = Array.isArray(agg.stores) ? agg.stores.length : null;
-  var parts = [];
+  var scope;
   // Same scope words as the status line and CLI: this project, this machine, account (scripts/human-feedback.js).
-  if (agg.enabled && stores != null) parts.push('Scope: this machine. Counts thumbs a person gave, merged from ' + stores + ' data folder' + (stores === 1 ? '' : 's'));
-  else if (window.ThumbGateProjects && window.ThumbGateProjects.selected) parts.push('Scope: this project. Counts thumbs a person gave');
-  else if (data.scopeLabel) parts.push('Scope: ' + data.scopeLabel + '. Counts thumbs a person gave');
-  else parts.push('Scope: account. Counts thumbs a person gave on the machines linked to this account');
+  if (agg.enabled && stores != null) scope = 'this machine, merged from ' + stores + ' data folder' + (stores === 1 ? '' : 's');
+  else if (window.ThumbGateProjects && window.ThumbGateProjects.selected) scope = 'this project';
+  else if (data.scopeLabel) scope = data.scopeLabel;
+  else scope = 'your account, across linked machines';
+  var text = 'Thumbs a person gave, for ' + scope + '.';
   var excluded = Number(data.excludedTotal || 0);
   var recorded = Number(data.rawTotal || 0);
-  if (excluded > 0) parts.push((recorded ? recorded + ' recorded, ' : '') + excluded + ' not counted (automated, guessed or unreviewed)');
-  note.textContent = parts.join('; ') + '. Pick a project above for its own numbers.';
+  if (excluded > 0) text += ' ' + (recorded ? recorded + ' recorded, ' : '') + excluded + ' not counted (automated, guessed or unreviewed).';
+  note.textContent = text;
 }
 
 function renderStats(data) {
