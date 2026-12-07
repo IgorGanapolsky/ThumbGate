@@ -54,20 +54,30 @@ function incidentKey(row) {
 }
 
 // What happened after this deny, up to the next deny of the same call (that one decides for itself).
-function outcomeOf(rows, i) {
+// afterMs is how long the block stood before the override or re-run (null when it held).
+function outcomeDetail(rows, i) {
   const deny = rows[i];
   const target = targetOf(deny);
   const key = incidentKey(deny);
   for (let j = i + 1; j < rows.length && rows[j].at - deny.at <= WINDOW_MS; j += 1) {
     const later = rows[j];
     if (!sameContext(deny, later)) continue;
-    if (later.decision === 'deny' && later.gateId && incidentKey(later) === key) return 'held';
+    if (later.decision === 'deny' && later.gateId && incidentKey(later) === key) return { outcome: 'held', afterMs: null };
     const laterGate = later.override && later.override.gateId ? later.override.gateId : later.gateId;
-    if (later.decision === 'override' && laterGate === deny.gateId) return 'overridden';
-    if (target && ['allow', 'warn'].includes(later.decision) && targetOf(later) === target) return 'rerun-allowed';
+    if (later.decision === 'override' && laterGate === deny.gateId) return { outcome: 'overridden', afterMs: later.at - deny.at };
+    if (target && ['allow', 'warn'].includes(later.decision) && targetOf(later) === target) return { outcome: 'rerun-allowed', afterMs: later.at - deny.at };
   }
-  return 'held';
+  return { outcome: 'held', afterMs: null };
 }
+
+function outcomeOf(rows, i) {
+  return outcomeDetail(rows, i).outcome;
+}
+
+// An override recorded within this long of the block is a "quick override" (7 Dec 2026, from Anthropic's finding that
+// people accept AI output with minimal pushback): the block was waved through before anyone could have read it. It is a
+// signal to look at, not proof of a rubber stamp, and the audit log does not say whether a person or an agent overrode.
+const QUICK_OVERRIDE_MS = 10 * 1000;
 
 /**
  * @param {object} opts
@@ -84,7 +94,7 @@ function summarizeBlocks({ rows, hardBlockIds = new Set(), sinceMs, now = Date.n
     if (row.decision !== 'deny' || !row.gateId) continue;
     const target = targetOf(row);
     const key = incidentKey(row);
-    const outcome = outcomeOf(rows, i);
+    const { outcome, afterMs } = outcomeDetail(rows, i);
     const open = lastIncident.get(key);
     // A run of denies on the same call is one incident; its outcome is what finally happened. An incident
     // that already ended (overridden or re-run and allowed) stays closed: a later deny starts a new one.
@@ -92,11 +102,15 @@ function summarizeBlocks({ rows, hardBlockIds = new Set(), sinceMs, now = Date.n
       open.repeats += 1;
       open.lastAt = row.at;
       open.outcome = outcome;
+      // Measured from the first deny of the incident, so a person who retried and then overrode is not "quick".
+      open.resolvedAfterMs = afterMs == null ? null : row.at + afterMs - open.firstAt;
       continue;
     }
     const incident = {
       at: new Date(row.at).toISOString(),
       lastAt: row.at,
+      firstAt: row.at,
+      resolvedAfterMs: afterMs,
       gateId: row.gateId,
       toolName: row.toolName || null,
       target: target ? String(target).slice(0, 160) : null,
@@ -132,7 +146,12 @@ function summarizeBlocks({ rows, hardBlockIds = new Set(), sinceMs, now = Date.n
   const pct = (n, d) => (d ? Math.round((n / d) * 1000) / 10 : null);
   totals.falseBlockPct = pct(totals.falseBlocks, totals.blocks);
   routine.falseBlockPct = pct(routine.falseBlocks, routine.blocks);
-  for (const inc of incidents) delete inc.lastAt;
+  const overrideDelays = incidents.filter((inc) => inc.outcome === 'overridden' && inc.resolvedAfterMs != null).map((inc) => inc.resolvedAfterMs).sort((a, b) => a - b);
+  totals.quickOverrides = overrideDelays.filter((ms) => ms <= QUICK_OVERRIDE_MS).length;
+  const mid = Math.floor(overrideDelays.length / 2);
+  const median = overrideDelays.length === 0 ? null : (overrideDelays.length % 2 ? overrideDelays[mid] : (overrideDelays[mid - 1] + overrideDelays[mid]) / 2);
+  totals.medianOverrideSeconds = median == null ? null : Math.round(median / 100) / 10;
+  for (const inc of incidents) { delete inc.lastAt; delete inc.firstAt; }
   return {
     since: new Date(now - sinceMs).toISOString(),
     until: new Date(now).toISOString(),
@@ -174,6 +193,10 @@ function formatBlockReport(report, { limit = 20 } = {}) {
   }
   lines.push(`  blocks: ${t.blocks}  held: ${t.held}  overridden: ${t.overridden}  re-run and allowed: ${t.rerunAllowed}`);
   lines.push(`  false blocks: ${t.falseBlocks} of ${t.blocks} (${t.falseBlockPct}%)`);
+  if (t.overridden > 0) {
+    lines.push(`  quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s)`);
+    if (t.quickOverrides > 0) lines.push('    Overrides this fast were probably not read first. The log does not say whether a person or the agent overrode; look at those gates.');
+  }
   lines.push(`  routine work (catastrophic gates left out): ${r.falseBlocks} false of ${r.blocks} blocks${r.blocks ? ` (${r.falseBlockPct}%)` : ''}`);
   lines.push(`  warnings (not blocked): ${report.warnings}`);
   lines.push('  by gate:');
@@ -216,4 +239,4 @@ function blocksCmd(argv = []) {
   return report;
 }
 
-module.exports = { WINDOW_MS, parseSince, targetOf, outcomeOf, summarizeBlocks, buildBlockReport, formatBlockReport, blocksCmd };
+module.exports = { WINDOW_MS, QUICK_OVERRIDE_MS, parseSince, targetOf, outcomeOf, outcomeDetail, summarizeBlocks, buildBlockReport, formatBlockReport, blocksCmd };

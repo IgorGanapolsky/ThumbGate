@@ -37,7 +37,7 @@ Works with **Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode**, and
 The more work you hand to agents, the less of it you can read. What a person can still do is say "no, not that", and ThumbGate keeps that signal instead of losing it when the session ends.
 
 - **Corrections stick.** A 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
-- **You can see whether it is working.** `npx thumbgate stats` shows your approval rate and recent trend. `npx thumbgate effect` shows how often the same mistake came back after a lesson, and which blocks you later overrode. `npx thumbgate recap` writes a shareable summary.
+- **You can see whether it is working.** `npx thumbgate stats` shows your approval rate and recent trend. `npx thumbgate effect` shows how often the same mistake came back after a lesson, and which blocks you later overrode. `npx thumbgate effect --receipts` lists each thumbs-down correction from the last 30 days and whether the same mistake was thumbed down again. `npx thumbgate blocks` flags blocks that were overridden within 10 seconds. `npx thumbgate recap` writes a shareable summary.
 - **The checks can tune themselves, under your control.** `npx thumbgate improve` proposes loosening a check you keep overriding or tightening one that keeps firing. Nothing changes until you run it with `--apply`.
 - **Your feedback is data you own.** Pro exports your 👍 and 👎 as DPO preference pairs (`npx thumbgate export-dpo`) for your own fine-tuning or evaluation.
 
