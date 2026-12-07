@@ -595,8 +595,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 805 -> 806 (2026-12-06): scripts/nemotron-infer.js, `thumbgate nemotron` free Nemotron inference.
     // 806 -> 808 (2026-12-07): scripts/command-family.js (command-family matching) and one script from #5784 that landed without a bump.
     // 808 -> 810 (2026-12-07): scripts/feedback-reasons.js (one-tap thumbs-down reason, required by feedback-loop) and scripts/slack-feedback.js (Slack 👍/👎 block helpers).
-    manifest.fileCount <= 810,
-    `npm package should stay <= 810 files, got ${manifest.fileCount}`
+    // 810 -> 813 (2026-12-07): scripts/failure-signature.js, scripts/observed-failure-learner.js and public/compare/dejavu-gates.html.
+    manifest.fileCount <= 813,
+    `npm package should stay <= 813 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1068,8 +1069,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.28 -> 12.29 MB (2026-12-07): quiet version probe in runtime-auto-update.js on top of per-rule repeat misses in lesson-effect.js (combined, combined with the lesson-effect change).
   // 12.27 -> 12.28 MB (2026-12-07): per-rule repeat misses and dead-rule demotion in lesson-effect.js and lesson-consolidate.js (measured 12,272,088).
   // 12.25 -> 12.255 MB (2026-12-05): scope filter, root lookup and pins-file checks in scripts/brief.js (measured 12,250,742).
-  manifest.unpackedSize <= 12_380_000,
-  `npm package should stay <= 12.38 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.38 -> 12.41 MB (2026-12-07): failure-signature.js, observed-failure-learner.js and public/compare/dejavu-gates.html. Measured 12,406,925.
+  manifest.unpackedSize <= 12_410_000,
+  `npm package should stay <= 12.41 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
