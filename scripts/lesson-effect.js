@@ -712,7 +712,10 @@ function buildCorrectionReceipts({ downs, injections = [], now = Date.now(), win
     notShownYet: count('not-shown-yet'),
     untracked: count('untracked'),
   };
-  return { available: true, windowDays: Math.round(windowMs / 86400000), totals, receipts: receipts.reverse().slice(0, limit) };
+  // Fix the most common mode first, not the most recent case: rank by repeats, ties go to the newest.
+  const top = receipts.filter((r) => r.status === 'came-back').sort((a, b) => b.repeatsSince - a.repeatsSince || b.at.localeCompare(a.at))[0];
+  const fixFirst = top ? { text: top.text, tags: top.tags, repeatsSince: top.repeatsSince, lastRepeatAt: top.lastRepeatAt } : null;
+  return { available: true, windowDays: Math.round(windowMs / 86400000), totals, fixFirst, receipts: receipts.reverse().slice(0, limit) };
 }
 
 function formatCorrectionReceipts(report) {
@@ -727,6 +730,7 @@ function formatCorrectionReceipts(report) {
     return lines.join('\n');
   }
   lines.push(`  ${t.corrections} corrections: ${t.cameBack} came back, ${t.noRepeatYet} no repeat yet, ${t.notShownYet} not shown again yet, ${t.untracked} could not be matched`);
+  if (report.fixFirst) lines.push(`  Fix first: ${report.fixFirst.text ? `"${report.fixFirst.text}"` : report.fixFirst.tags.join(', ')} came back x${report.fixFirst.repeatsSince} (most repeats, not most recent)`);
   const label = { 'came-back': 'came back', 'no-repeat-yet': 'no repeat yet', 'not-shown-yet': 'not shown again yet', untracked: 'cannot be matched' };
   for (const r of report.receipts) {
     const detail = r.status === 'came-back' ? ` x${r.repeatsSince}, last ${r.lastRepeatAt.slice(0, 10)}` : r.lessonShownSince ? `, lesson shown ${r.lessonShownSince}x since` : '';
