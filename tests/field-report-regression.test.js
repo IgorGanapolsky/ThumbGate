@@ -4,7 +4,7 @@
 // (bin/cli.js gate-check and hook-auto-capture), in the default warn-only mode a customer gets. Three invariants
 // hold for every step of every session:
 //   1. A warn-only message never claims to hold, refuse or block a call that runs.
-//   2. ThumbGate's own advisories and read-only calls never count toward probe-storm.
+//   2. ThumbGate's own advisories never count toward probe-storm (reads that trip real guards still do).
 //   3. A person's feedback is never silently pruned.
 // Wired into `npm run test:field-reports`, which is a required check before any npm release.
 const test = require('node:test');
@@ -95,7 +95,7 @@ test('invariant 1: the advisory text for every send-gate hold avoids block claim
   }
 });
 
-test('invariant 2: ThumbGate advisories and read-only calls never count toward probe-storm', () => {
+test('invariant 2: own advisories and hygiene gates never count toward probe-storm', () => {
   const storm = require('../scripts/probe-storm-gate');
   const env = { HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fr-storm-')) };
   const warn = (...gates) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: gates.map((g) => `[GATE:${g}] WARNING: x`).join('\n') } });
@@ -160,6 +160,7 @@ test('egress classifier: a health read with a harmless header is not egress; an 
   assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: $(whoami)' https://health.internal.test/health"), false);
   // Header values are a fixed allowlist, so free text cannot carry data to an arbitrary host.
   assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: my-secret-token-value' https://health.internal.test/health"), false);
+  assert.equal(isPlainHttpRead("curl -s -H 'User-Agent: sk-live-abc123XYZ/1' https://health.internal.test/health"), false);
   assert.equal(isPlainHttpRead("curl -s -H 'Accept: application/json' -H 'User-Agent: curl/8.4.0' https://health.internal.test/health"), true);
 });
 
