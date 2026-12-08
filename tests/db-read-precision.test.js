@@ -33,6 +33,10 @@ function gateCheck(toolName, toolInput, env = {}) {
       cwd: REPO,
       env: {
         ...clean,
+        // The warn budget keys on a per-folder session under HOME (scripts/session-key.js, warn-budget.js), so a shared
+        // HOME would show a gate's warning only once across these calls. Each call gets its own HOME.
+        HOME: dir,
+        USERPROFILE: dir,
         THUMBGATE_STATE_DIR: dir,
         THUMBGATE_FEEDBACK_DIR: dir,
         THUMBGATE_NO_TELEMETRY: '1',
