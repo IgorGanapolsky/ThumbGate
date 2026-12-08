@@ -3333,7 +3333,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
-<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
+<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>
 <script>
@@ -7393,7 +7393,7 @@ function renderTeamPage(summary, audit) {
   const t = summary.team;
   const rows = (audit.entries || []).map((e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td>${esc(e.ruleId || '')}${e.from ? ` ${esc(e.from)} to ${esc(e.to)}` : ''}${e.reason ? ` (${esc(e.reason)})` : ''}</td></tr>`).join('');
   const members = (summary.members || []).map((m) => `<li>${esc(m.label)} (${esc(m.role)})</li>`).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Team - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:24px}main{max-width:900px;margin:0 auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #243049;padding:6px 8px;text-align:left;font-size:14px}h1,h2{margin:.6em 0 .3em}</style></head><body><main><h1>${esc(t.name)}</h1><p>${t.members} members, ${t.rules} shared rules, revision ${t.rev}. Plan ${t.entitled ? 'active' : 'not active'}, ${t.seats} seats.</p><h2>Members</h2><ul>${members}</ul><h2>Audit history</h2><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Rule</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No entries yet.</td></tr>'}</tbody></table></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Team - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:24px}main{max-width:900px;margin:0 auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #243049;padding:6px 8px;text-align:left;font-size:14px}h1,h2{margin:.6em 0 .3em}</style></head><body><main><h1>${esc(t.name)}</h1><p>${t.members} members, ${t.rules} shared rules, revision ${t.rev}. Plan ${t.entitled ? 'active' : 'not active'}, ${t.seats} seats.</p><h2>Members</h2><ul>${members}</ul><h2>Audit history</h2><p>${audit.chain && audit.chain.ok ? `Hash chain verified: ${audit.chain.checked} entries. Head <code>${esc(audit.chain.head || 'none')}</code> (keep a copy to catch a rewritten tail).` : '<strong>Hash chain broken: this history was edited.</strong>'} Alerts: Slack ${t.alerts && t.alerts.slack ? 'on' : 'off'}, webhook ${t.alerts && t.alerts.webhook ? 'on' : 'off'} (set with <code>npx thumbgate team alerts</code>).</p><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Rule</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No entries yet.</td></tr>'}</tbody></table></main></body></html>`;
 }
 
 async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
@@ -7437,6 +7437,8 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'POST' && pathname === '/v1/team/join') return reply(team.joinTeam(storeDir, identity, body.code, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/leave') return reply(team.leaveTeam(storeDir, identity, { removeKey: body.removeKey ? String(body.removeKey) : undefined }));
   if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body));
+  if (req.method === 'POST' && pathname === '/v1/team/alerts') return reply(team.setAlerts(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/secret-block') return reply(team.recordSecretBlock(storeDir, identity, body));
   if (req.method === 'POST' && pathname === '/v1/team/rules') return reply(team.pushRules(storeDir, identity, body, hooks));
   if (req.method === 'GET' && pathname === '/v1/team/rules') return reply(team.pullRules(storeDir, identity, parsed.searchParams.get('since'), hooks));
   if (req.method === 'GET' && pathname === '/v1/team/status') return reply(team.teamStatus(storeDir, identity, hooks));

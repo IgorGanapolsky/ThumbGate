@@ -501,7 +501,7 @@ describe('billing.js — funnel ledger', () => {
     assert.equal(team.line_items[0].price_data.recurring.interval, 'month');
     assert.equal(team.line_items[0].quantity, 2);
     assert.equal(team.payment_method_collection, 'always');
-    assert.equal(Object.prototype.hasOwnProperty.call(team, 'subscription_data'), false);
+    assert.equal(team.subscription_data.trial_period_days, 14);
     assert.equal(team.metadata.planId, 'team');
     assert.equal(team.metadata.seatCount, '2');
 
@@ -2189,4 +2189,29 @@ describe('billing.js — listStripeReconciledRevenueEvents edge cases', () => {
       process.env.STRIPE_PRICE_ID = '';
     }
   });
+});
+
+test('Team checkout takes the card up front and trials 14 days; the seat price is found or created by lookup key', async () => {
+  const billing = require('../scripts/billing');
+  const team = billing._buildCheckoutSessionPayload({
+    successUrl: 'https://example.com/success',
+    cancelUrl: 'https://example.com/cancel',
+    checkoutMetadata: { traceId: 't_team_trial', planId: 'team', seatCount: 5 },
+  });
+  assert.equal(team.payment_method_collection, 'always');
+  assert.equal(team.subscription_data.trial_period_days, 14);
+  assert.equal(team.line_items[0].quantity, 5);
+  const created = [];
+  const stripe = {
+    prices: {
+      list: async () => ({ data: [] }),
+      create: async (args) => { created.push(args); return { id: 'price_team_new' }; },
+    },
+    products: { list: async () => ({ data: [{ name: 'ThumbGate Team' }].map((p) => ({ ...p, id: 'prod_team' })) }) },
+  };
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
+  assert.equal(created[0].unit_amount, 2400);
+  assert.equal(created[0].lookup_key, 'thumbgate_team_seat_24_monthly');
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
+  assert.equal(created.length, 1);
 });

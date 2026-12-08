@@ -274,3 +274,58 @@ test('team rules are not cut by the free-tier cap of personal learned rules', as
     for (const [k, v] of [['THUMBGATE_NO_TRIAL', saved.trial], ['THUMBGATE_API_KEY', saved.key], ['CI', saved.ci]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+test('audit log is hash-chained, alerts go to Slack and webhook, and tampering is detected', async () => {
+  const dir = tmp('tg-team-chain-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_chain_owner', email: 'owner@example.com', subjectType: 'customer' };
+  const mate = { customerId: 'cus_chain_mate', email: 'mate@example.com', subjectType: 'customer' };
+  assert.equal(team.createTeam(dir, owner, { name: 'Chain team' }, hooks).ok, true);
+  const invite = team.createInvite(dir, owner, hooks);
+  assert.equal(team.joinTeam(dir, mate, invite.code, hooks).ok, true);
+  const added = team.pushRules(dir, owner, { rules: [{ pattern: 'terraform destroy', mode: 'deny', message: 'no' }] }, hooks);
+  assert.equal(added.ok, true);
+  const id = ruleId('terraform destroy');
+
+  // Alert destinations: Slack must be hooks.slack.com, a generic webhook must be a public https name.
+  assert.equal(team.setAlerts(dir, mate, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x' }, hooks).error, 'owner_only');
+  assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://evil.example.com/services/x' }, hooks).error, 'invalid_slack_webhook');
+  for (const bad of ['http://hooks.example.com/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://svc.internal/x', 'https://u:p@hooks.example.com/x']) {
+    assert.equal(team.setAlerts(dir, owner, { webhookUrl: bad }, hooks).error, 'invalid_webhook_url', bad);
+  }
+  const sent = [];
+  team._setAlertSender(async (url, body) => { sent.push({ url, body }); return true; });
+  try {
+    assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x', webhookUrl: 'https://alerts.example.com/hook' }, hooks).ok, true);
+    assert.equal(team.recordOverride(dir, mate, { ruleId: id, reason: 'staging teardown', machine: 'mate-laptop' }).ok, true);
+    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }).ok, true);
+    await new Promise((r) => setImmediate(r));
+  } finally { team._setAlertSender(null); }
+  assert.equal(sent.length, 4, 'two events times two destinations');
+  assert.match(sent[0].body.text, /overrode team rule/);
+  assert.match(JSON.stringify(sent), /secret leak/);
+  assert.doesNotMatch(JSON.stringify(sent), /terraform destroy/, 'alerts carry ids, never rule text');
+
+  const audit = team.readAudit(dir, owner);
+  assert.equal(audit.chain.ok, true);
+  assert.ok(audit.chain.head && audit.chain.checked >= 6);
+  assert.equal(team.teamStatus(dir, owner, hooks).team.alerts.slack, true);
+  assert.equal(JSON.stringify(team.teamStatus(dir, owner, hooks)).includes('hooks.slack.com'), false, 'webhook urls are never read back');
+
+  // Edit one past entry on disk: the chain breaks at that entry.
+  const file = path.join(dir, team.STORE_FILE);
+  const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const t = Object.values(store.teams)[0];
+  const victim = t.audit.find((e) => e.action === 'rule_overridden');
+  victim.reason = 'nothing happened';
+  fs.writeFileSync(file, JSON.stringify(store));
+  const broken = team.readAudit(dir, owner).chain;
+  assert.equal(broken.ok, false);
+  assert.equal(broken.brokenAtSeq, victim.seq);
+
+  // Deleting an entry breaks the chain too.
+  victim.reason = 'staging teardown';
+  t.audit.splice(t.audit.indexOf(victim) - 1, 1);
+  fs.writeFileSync(file, JSON.stringify(store));
+  assert.equal(team.readAudit(dir, owner).chain.ok, false);
+});

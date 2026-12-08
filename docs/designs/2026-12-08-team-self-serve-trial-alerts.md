@@ -1,0 +1,60 @@
+# Team self-serve checkout, 14-day trial, hosted alerts and a hash-chained audit log
+
+Status: ready for review. Author: the team-sync thread. Date: 2026-12-08.
+
+## Problem
+
+Team rule sync shipped in 1.92.0 (`scripts/team-rules.js`), but a team can only be created by an owner whose billing record says Team or whose account an operator granted a pilot. `thumbgate.ai/pricing` still says "request a pilot, there is no team checkout", so nobody can pay for what we built. Three gaps follow:
+
+1. No self-serve purchase. Engineering managers have to email us. Price is also wrong for the market (the dormant constants say $49 per seat with a three-seat minimum).
+2. No hosted signal. The point of a paid team plan is that a lead learns when a teammate overrides a shared rule ("break-glass") or when ThumbGate blocks a secret leak. Today those only land in an audit list the owner must open.
+3. The audit list is a JSON array in a file. An operator or a leaked store file could edit or delete an entry and nobody could tell. A team owner buying an audit trail needs edits to be detectable.
+
+Constraint: the local CLI stays MIT, local and not rate-limited (another thread owns that). Only hosted features are paid. We never take a card number ourselves; Stripe Checkout collects it.
+
+## Plan
+
+Four changes, one PR, because they ship as one customer-facing offer.
+
+1. **Price and seats.** Team becomes $24 per seat per month, two seats minimum (`scripts/commercial-offer.js`: `TEAM_MONTHLY_PRICE_DOLLARS` 24, `TEAM_ANNUAL_PRICE_DOLLARS` 288, `TEAM_MIN_SEATS` 2). The buyer picks a seat count on `/pricing`, which links to the existing `/checkout/pro?plan_id=team&seat_count=N` path. The pricing page, product facts and generated surfaces say so; the request-only pilot stays as an Enterprise option.
+2. **Card-required 14-day trial.** In `scripts/billing.js`, `buildCheckoutSessionPayload` sets `subscription_data.trial_period_days = 14` for the Team plan (explicit `trial=0` opts out). `payment_method_collection` is already `always`, so Stripe takes the card at checkout and charges on day 14; the buyer can cancel before then in the Stripe portal. The page says "cancel anytime before day 14".
+3. **One persistent Stripe price, found or created by lookup key.** Checkout refuses inline `price_data` (it created ad hoc prices). The configured Team price id in code is the old $49 price, so Team checkout would fail. `ensureTeamSeatPrice(stripe)` in `scripts/billing.js` looks up the active price with lookup key `thumbgate_team_seat_24_monthly` ($24, monthly); if missing it finds or creates the `ThumbGate Team` product and creates that one price, then caches the id for the process. It runs only when the configured Team price fails validation (`STRIPE_PRICE_MISCONFIGURED`). Pro keeps its strict refusal. `scripts/stripe-bootstrap-saas-catalog.js` gets the same lookup key and amount so the manual bootstrap workflow produces the identical price. The repo's `STRIPE_SECRET_KEY` secret is not a valid Stripe key (the dry run said so), so the server's own live key is the only route; nobody enters a card to create a price.
+4. **Hash-chained audit log and alerts** (`scripts/team-rules.js`).
+   - Every audit entry gets `seq`, `prev` and `hash = sha256(prev + canonical(entry))`. `verifyChain` recomputes; editing, deleting or reordering an entry breaks the chain at that entry. When the 5000-entry cap drops old entries the last dropped hash becomes `auditAnchor`. Entries written before 1.93 have no hash and are counted as legacy. `readAudit` returns `chain` with `head`; `thumbgate team audit --verify` and the `/team` page show it. The owner can store `head` elsewhere to also catch a rewritten tail. This is tamper-evident, not tamper-proof: whoever controls the server store could rebuild the whole chain, which is why the owner keeps `head`.
+   - Alerts: the owner sets a Slack incoming webhook (host must be `hooks.slack.com`) and/or a generic https webhook (public DNS name only: no IP literals, `localhost`, `.internal`, `.local`, userinfo or custom port) with `thumbgate team alerts --slack=URL --webhook=URL`, stored on the team and never returned. Two events send: `rule_overridden` (existing) and new `secret_leak_blocked`. A message carries team name, actor label, machine and rule id or reason, never rule text. Sending is fire and forget with a 4 second timeout; failure never blocks the audited action.
+   - New client report path: when the secret gate denies a call, `scripts/gates-engine.js` `buildSecretGuardResult` calls `reportSecretBlockDetached()` (a detached `thumbgate team secret-block`) only if the machine is linked to a team. It sends no content, only that a block happened. `THUMBGATE_TEAM_SYNC=0` disables it. This never changes the block decision.
+   - New routes: `POST /v1/team/alerts` (owner, Team entitlement), `POST /v1/team/secret-block` (any member).
+
+## Alternatives
+
+- **Create the price with the bootstrap workflow only.** Rejected: the repo secret is not a usable key, so the price would stay missing and checkout would fail until someone fixes the secret. The lookup-key fallback is idempotent and also covers the workflow.
+- **Inline `price_data` for Team.** Rejected: it is the exact behaviour the guard exists to stop (ad hoc prices and products piling up).
+- **Trial without a card.** Rejected: card-required trials convert far better (25-35% against 4-6% in the benchmark the owner supplied) and the product has few buyers to waste; the card is entered in Stripe, not by us.
+- **Full external append-only log (a hosted ledger) for the audit trail.** Rejected for now: the hash chain detects edits and the owner-held head catches a rewritten tail; an external anchor is a later step.
+- **Alert through our own email or a ThumbGate Slack app.** Rejected: an owner-supplied webhook needs no OAuth app review and no new stored credentials beyond one URL.
+- **Fixing SSRF by resolving DNS before posting.** Not done: the allowlist rejects IP literals and internal suffixes, but a public name that resolves to a private address is not caught. Accepted trade-off below.
+
+## Files
+
+Protected files this change edits, by exact path:
+
+- `scripts/billing.js` (trial, `ensureTeamSeatPrice`, checkout fallback)
+- `scripts/stripe-bootstrap-saas-catalog.js` (the $24 price and lookup key)
+- `scripts/gates-engine.js` (one call in `buildSecretGuardResult` that reports a secret block to the team)
+
+Other files: `scripts/commercial-offer.js`, `scripts/team-rules.js`, `src/api/server.js` (routes, `/team` page, checkout interstitial copy), `bin/cli.js` (unchanged dispatch to `teamCommand`), `config/product-facts.json` and the generated README, `public/pricing.html`, guides and `llms.txt`, `docs/COMMERCIAL_TRUTH.md`, tests (`tests/team-rules.test.js`, `tests/billing.test.js`, `tests/checkout-active-price-id.test.js`, `tests/stripe-bootstrap-saas-catalog.test.js`, pricing and claims tests), and `.changeset/team-self-serve-checkout.md`.
+
+## Detailed Implementation Plan
+
+1. `commercial-offer.js`: set the three constants. `product-facts.json`: `teamOffer` text and `notShipped` becomes SAML single sign-on; run `node scripts/product-facts.js --write`.
+2. `billing.js`: add `TEAM_SEAT_LOOKUP_KEY`, `ensureTeamSeatPrice`; in the checkout creation function wrap `resolveActiveStripePriceId`: on `STRIPE_PRICE_MISCONFIGURED` for plan `team`, use `ensureTeamSeatPrice`. In `buildCheckoutSessionPayload` compute `teamTrial` and default trial days to 14 for Team.
+3. `team-rules.js`: `canonicalEntry`, `chainHash`, `audit()` appends chain fields and trims with an anchor, `verifyChain`, `validateAlertUrl`, `sendAlerts`, `setAlerts`, `recordSecretBlock`, `reportSecretBlockDetached`, `team alerts`, `team secret-block`, `team audit --verify`; export `_setAlertSender` for tests.
+4. `server.js`: two routes, chain and alert status on `/team` and in `teamStatus` for owners, interstitial copy.
+5. `gates-engine.js`: the guarded call.
+6. Tests: chain tamper (edit and delete), alert destinations (valid and each rejected shape), alert payload carries no rule text, webhook URLs are never read back, billing trial 14 days and lookup-key creation once, e2e and claims updates. Verify: `node --test` on the touched test files.
+
+## Accepted trade-offs
+
+- A public hostname that resolves to a private address would pass the webhook allowlist (DNS rebinding). Only the team owner can set it, the body is a fixed JSON we build, responses are discarded and the request has a 4 second timeout. Resolving and pinning the address is a follow-up.
+- The chain is tamper-evident to anyone who holds a copy of `head`; the server operator could rewrite everything if no one kept a head.
+- `ensureTeamSeatPrice` writes to Stripe from the checkout path once per process when the price is missing. It is idempotent by lookup key, but two server instances starting together could race and create two prices; Stripe rejects a duplicate lookup key and the loser re-lists and uses the winner's price.

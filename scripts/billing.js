@@ -3870,7 +3870,16 @@ async function createCheckoutSession({ successUrl, cancelUrl, customerEmail, ins
     await verifyActiveProductForPlan(stripe, checkoutSelection.planId);
   }
 
-  const activePriceId = packId ? null : await resolveActiveStripePriceId(stripe, checkoutSelection);
+  let activePriceId = null;
+  if (!packId) {
+    try {
+      activePriceId = await resolveActiveStripePriceId(stripe, checkoutSelection);
+    } catch (err) {
+      // Team has one persistent seat price found (or created once) by lookup key; Pro still refuses a bad id.
+      if (checkoutSelection.planId !== 'team' || err.code !== 'STRIPE_PRICE_MISCONFIGURED') throw err;
+      activePriceId = await ensureTeamSeatPrice(stripe);
+    }
+  }
   // A live seasonal offer is applied to Pro (not Team, not packs); any failure falls back to full price.
   const offer = !packId && checkoutSelection.planId === 'pro' ? activeOffer(nowMs) : null;
   const discountCouponId = offer ? await ensureOfferCoupon(stripe, offer) : null;
@@ -3955,6 +3964,48 @@ async function resolveActiveStripePriceId(stripe, checkoutSelection) {
   }
 }
 
+const TEAM_SEAT_LOOKUP_KEY = 'thumbgate_team_seat_24_monthly';
+let cachedTeamSeatPriceId = null;
+
+// The persistent Team price: $24 per seat per month, found by lookup key and created once when absent
+// (never inline price_data, so no ad hoc prices pile up). Needs no card entry.
+async function ensureTeamSeatPrice(stripe) {
+  if (cachedTeamSeatPriceId) return cachedTeamSeatPriceId;
+  const amount = TEAM_MONTHLY_PRICE_DOLLARS * 100;
+  const found = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
+  const existing = found && found.data && found.data[0];
+  if (existing && existing.unit_amount === amount && existing.recurring && existing.recurring.interval === 'month') {
+    cachedTeamSeatPriceId = existing.id;
+    return existing.id;
+  }
+  const products = await stripe.products.list({ active: true, limit: 100 });
+  let product = ((products && products.data) || []).find((p) => p && p.name === 'ThumbGate Team');
+  if (!product) {
+    product = await stripe.products.create({
+      name: 'ThumbGate Team',
+      description: 'Shared Pre-Action Checks, team governance, and workflow hardening for AI coding agents.',
+    });
+  }
+  let created;
+  try {
+    created = await stripe.prices.create({
+      product: product.id,
+      currency: 'usd',
+      unit_amount: amount,
+      recurring: { interval: 'month' },
+      lookup_key: TEAM_SEAT_LOOKUP_KEY,
+      nickname: 'Team — $24/seat/mo',
+    });
+  } catch (err) {
+    // Another instance created it first (Stripe refuses a duplicate lookup key): use theirs.
+    const again = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
+    created = again && again.data && again.data[0];
+    if (!created) throw err;
+  }
+  cachedTeamSeatPriceId = created.id;
+  return created.id;
+}
+
 function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, checkoutMetadata, packId = null, appOrigin, activePriceId = null, discountCouponId = null } = {}) {
   const pack = packId ? CONFIG.CREDIT_PACKS[packId] : null;
   const checkoutSelection = pack ? null : resolveSubscriptionCheckoutSelection(checkoutMetadata);
@@ -3988,15 +4039,18 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
+  // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
+  const teamTrial = !pack && checkoutSelection.planId === 'team' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const shouldStartTrial = !pack && (
-    explicitTrialDays > 0
+    teamTrial
+    || explicitTrialDays > 0
     || trialFlag === '1'
     || trialFlag === 'true'
     || trialFlag === 'yes'
   );
   const trialPeriodDays = explicitTrialDays > 0
     ? Math.min(explicitTrialDays, 30)
-    : 7;
+    : (teamTrial ? 14 : 7);
 
   const sessionPayload = {
     success_url: successUrl,
@@ -5540,6 +5594,7 @@ module.exports = {
   _ensureOfferCoupon: ensureOfferCoupon,
   _resetSeasonalOfferForTests: resetSeasonalOfferForTests,
   _resolveActiveStripePriceId: resolveActiveStripePriceId,
+  _ensureTeamSeatPrice: ensureTeamSeatPrice,
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,
