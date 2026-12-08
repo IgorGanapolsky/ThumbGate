@@ -231,10 +231,45 @@ function toCount(value, fallback) {
   return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : fallback;
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * "This week: X blocked, Y rules created from your thumbs-downs." Built from files already on disk:
+ * BLOCK lines in ~/.thumbgate/blocks.log and the promotion log of the learned rules. Returns null when
+ * both counts are 0, so a quiet week prints nothing. Never throws.
+ */
+function weeklyLoopLine({ now = Date.now(), blockLogPath, autoGatesPath } = {}) {
+  try {
+    const since = now - WEEK_MS;
+    let blocked = 0;
+    try {
+      const logPath = blockLogPath || require('./block-log').blockLogPath();
+      for (const line of fs.readFileSync(logPath, 'utf8').split('\n')) {
+        const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) BLOCK /.exec(line);
+        if (m && Date.parse(m[1]) >= since) blocked += 1;
+      }
+    } catch { /* no log yet */ }
+    let created = 0;
+    try {
+      const data = JSON.parse(fs.readFileSync(autoGatesPath || getAutoGatesPath(), 'utf8'));
+      for (const p of Array.isArray(data.promotionLog) ? data.promotionLog : []) {
+        if (p && typeof p.type === 'string' && p.type.startsWith('new') && Date.parse(p.timestamp) >= since) created += 1;
+      }
+    } catch { /* no learned rules yet */ }
+    if (!blocked && !created) return null;
+    const rules = `${created} rule${created === 1 ? '' : 's'} created from your thumbs-downs`;
+    return `This week: ${blocked} blocked, ${rules}.`;
+  } catch {
+    return null;
+  }
+}
+
 function formatStats(stats) {
   const lines = [];
   lines.push('Gate Statistics');
   lines.push('─'.repeat(38));
+  const weekly = weeklyLoopLine();
+  if (weekly) lines.push(`  ${weekly}`);
   lines.push(`  Active gates: ${stats.totalGates} (${stats.manualGates} manual, ${stats.autoPromotedGates} auto-promoted)`);
   lines.push(`  Actions blocked: ${stats.totalBlocked}`);
   if (stats.recurringBlocks !== undefined && stats.recurringBlocks > 0) {
@@ -287,6 +322,7 @@ if (require.main === module) {
 module.exports = {
   calculateStats,
   formatStats,
+  weeklyLoopLine,
   formatLastPromotion,
   formatBayesErrorRate,
   formatFirstTimeFixRate,
