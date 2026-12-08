@@ -127,7 +127,7 @@
       "name": "What is free and what does Pro add?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: self-serve team checkout."
+        "text": "Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: saml single sign-on."
       }
     },
     {
@@ -143,7 +143,7 @@
       "name": "Can my team share rules?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes, for teams on a Team plan or pilot. Team rules are live for a team owner on a Team plan or a 14-day pilot (request one at https://thumbgate.ai/pilot): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Team checkout is request only for now. Not shipped in any plan: self-serve team checkout."
+        "text": "Yes, for teams on a Team plan or pilot. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot. Not shipped in any plan: saml single sign-on."
       }
     }
   ]
@@ -457,11 +457,11 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h3>Which agents does ThumbGate enforce in?</h3>
 <p>Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory only.</p>
 <h3>What is free and what does Pro add?</h3>
-<p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: self-serve team checkout.</p>
+<p>Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Pro adds unlimited active learned rules (free keeps 3), unlimited thumbs-up and thumbs-down captures, recall and lesson search across everything you have taught it, DPO and training-data exports. Not shipped in any plan: saml single sign-on.</p>
 <h3>What leaves my machine?</h3>
 <p>Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as &quot;learned&quot;, never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.</p>
 <h3>Can my team share rules?</h3>
-<p>Yes, for teams on a Team plan or pilot. Team rules are live for a team owner on a Team plan or a 14-day pilot (request one at https://thumbgate.ai/pilot): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Team checkout is request only for now. Not shipped in any plan: self-serve team checkout.</p>
+<p>Yes, for teams on a Team plan or pilot. Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot. Not shipped in any plan: saml single sign-on.</p>
 </section>
 <!-- product-facts:faq:end -->
 

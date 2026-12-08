@@ -19,9 +19,9 @@ const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), 'u
 const commercialTruth = read('docs/COMMERCIAL_TRUTH.md');
 const ladder = read('docs/business/REVENUE_OFFER_LADDER.md');
 
-test('commercial truth names the team pilot and retires the Setup Sprint', () => {
-  assert.match(commercialTruth, /only promoted team offer is the \*\*request-only 14-day team pilot\*\* at `\/pilot`/i);
-  assert.match(commercialTruth, /no public price and no self-serve team checkout/i);
+test('commercial truth names self-serve Team, the enterprise pilot and retires the Setup Sprint', () => {
+  assert.match(commercialTruth, /Team is self-serve at \*\*\$24 per user per month\*\*/i);
+  assert.match(commercialTruth, /request-only 14-day team pilot at `\/pilot` stays for enterprise buyers/i);
   assert.match(commercialTruth, /`\$499` Setup Sprint.*and the `\$1,500` Setup Sprint are retired/i);
   assert.doesNotMatch(commercialTruth, /only (?:currently )?promoted public (?:one-time service )?offer.*\$499/i);
 });

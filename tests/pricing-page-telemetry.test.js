@@ -56,7 +56,7 @@ test('pricing stage picker routes each stage to one next step and records the pi
     assert.match(pricingHtml, new RegExp(`data-stage-answer="${stage}"`));
   }
   assert.match(pricingHtml, /data-stage-answer="repeats_mistakes"[\s\S]*?href="\/checkout\/pro"[^>]*data-cta-id="pricing_stage_repeats_pro"/);
-  assert.match(pricingHtml, /data-stage-answer="team_rollout"[\s\S]*?href="\/pilot"/);
+  assert.match(pricingHtml, /data-stage-answer="team_rollout"[\s\S]*?href="\/checkout\/pro\?plan_id=team/);
   assert.match(pricingHtml, /sendFirstPartyTelemetry\('stage_picked'/);
   assert.match(pricingHtml, /if \(!record \|\| privacySignalOptOut\(\)\) return;/);
 });

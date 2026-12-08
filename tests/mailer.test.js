@@ -423,3 +423,14 @@ test('welcome emails close with a concrete hands-on offer instead of a generic q
     assert.ok(!/Questions\? (?:Just )?[Rr]eply/.test(text), 'generic questions line should be gone');
   }
 });
+
+
+test('Team trial welcome email says Team, 14 days and the day-14 charge; Pro keeps 7 days', () => {
+  const { renderTrialWelcomeBodies } = require('../scripts/mailer/resend-mailer');
+  const team = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 14 * 86400000, planId: 'team' });
+  assert.match(team.text, /Your ThumbGate Team trial is live/);
+  assert.match(team.text, /14 days of Team access/);
+  assert.match(team.text, /card is charged/);
+  const pro = renderTrialWelcomeBodies({ licenseKey: 'k', trialEndAt: Date.now() + 7 * 86400000, planId: 'pro' });
+  assert.match(pro.text, /7 days of Pro access/);
+});

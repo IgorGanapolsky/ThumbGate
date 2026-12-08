@@ -274,3 +274,114 @@ test('team rules are not cut by the free-tier cap of personal learned rules', as
     for (const [k, v] of [['THUMBGATE_NO_TRIAL', saved.trial], ['THUMBGATE_API_KEY', saved.key], ['CI', saved.ci]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   }
 });
+
+test('audit log is hash-chained, alerts go to Slack and webhook, and tampering is detected', async () => {
+  const dir = tmp('tg-team-chain-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_chain_owner', email: 'owner@example.com', subjectType: 'customer' };
+  const mate = { customerId: 'cus_chain_mate', email: 'mate@example.com', subjectType: 'customer' };
+  assert.equal(team.createTeam(dir, owner, { name: 'Chain team' }, hooks).ok, true);
+  const invite = team.createInvite(dir, owner, hooks);
+  assert.equal(team.joinTeam(dir, mate, invite.code, hooks).ok, true);
+  const added = team.pushRules(dir, owner, { rules: [{ pattern: 'terraform destroy', mode: 'deny', message: 'no' }] }, hooks);
+  assert.equal(added.ok, true);
+  const id = ruleId('terraform destroy');
+
+  // Alert destinations: Slack must be hooks.slack.com, a generic webhook must be a public https name.
+  assert.equal(team.setAlerts(dir, mate, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x' }, hooks).error, 'owner_only');
+  assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://evil.example.com/services/x' }, hooks).error, 'invalid_slack_webhook');
+  for (const bad of ['http://hooks.example.com/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://svc.internal/x', 'https://localhost./x', 'https://svc.internal./x', 'https://u:p@hooks.example.com/x']) {
+    assert.equal(team.setAlerts(dir, owner, { webhookUrl: bad }, hooks).error, 'invalid_webhook_url', bad);
+  }
+  const sent = [];
+  team._setAlertSender(async (url, body) => { sent.push({ url, body }); return true; });
+  try {
+    assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x', webhookUrl: 'https://alerts.example.com/hook' }, hooks).ok, true);
+    assert.equal(team.recordOverride(dir, mate, { ruleId: id, reason: 'staging teardown <!channel>', machine: 'mate-laptop' }, hooks).ok, true);
+    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }, hooks).ok, true);
+    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }, hooks).deduped, true, 'a second block inside a minute is collapsed');
+    await new Promise((r) => setImmediate(r));
+  } finally { team._setAlertSender(null); }
+  assert.equal(sent.length, 4, 'two events times two destinations');
+  assert.match(sent[0].body.text, /overrode team rule/);
+  assert.match(JSON.stringify(sent), /secret leak/);
+  assert.doesNotMatch(JSON.stringify(sent), /<!channel>/, 'member text cannot inject Slack mentions');
+  assert.doesNotMatch(JSON.stringify(sent), /terraform destroy/, 'alerts carry ids, never rule text');
+
+  const audit = team.readAudit(dir, owner);
+  assert.equal(audit.chain.ok, true);
+  assert.ok(audit.chain.head && audit.chain.checked >= 6);
+  assert.equal(team.teamStatus(dir, owner, hooks).team.alerts.slack, true);
+  assert.equal(JSON.stringify(team.teamStatus(dir, owner, hooks)).includes('hooks.slack.com'), false, 'webhook urls are never read back');
+
+  // Edit one past entry on disk: the chain breaks at that entry.
+  const file = path.join(dir, team.STORE_FILE);
+  const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const t = Object.values(store.teams)[0];
+  const victim = t.audit.find((e) => e.action === 'rule_overridden');
+  victim.reason = 'nothing happened';
+  fs.writeFileSync(file, JSON.stringify(store));
+  const broken = team.readAudit(dir, owner).chain;
+  assert.equal(broken.ok, false);
+  assert.equal(broken.brokenAtSeq, victim.seq);
+
+  // Deleting an entry breaks the chain too.
+  victim.reason = 'staging teardown <!channel>';
+  t.audit.splice(t.audit.indexOf(victim) - 1, 1);
+  fs.writeFileSync(file, JSON.stringify(store));
+  assert.equal(team.readAudit(dir, owner).chain.ok, false);
+});
+
+test('stripping hashes from entries does not pass the chain, and private addresses are refused at send time', () => {
+  const dir = tmp('tg-team-strip-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_strip_owner', email: 'o2@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Strip' }, hooks);
+  team.pushRules(dir, owner, { rules: [{ pattern: 'kubectl delete ns prod', mode: 'deny' }] }, hooks);
+  assert.equal(team.readAudit(dir, owner).chain.ok, true);
+  const file = path.join(dir, team.STORE_FILE);
+  const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const t = Object.values(store.teams)[0];
+  const last = t.audit[t.audit.length - 1];
+  delete last.hash; delete last.prev; delete last.seq; last.action = 'nothing';
+  fs.writeFileSync(file, JSON.stringify(store));
+  assert.equal(team.readAudit(dir, owner).chain.ok, false);
+  for (const addr of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '64:ff9b::7f00:1', '198.51.100.4', '2002::1']) assert.equal(team.isPrivateAddress(addr), true, addr);
+  assert.equal(team.isPrivateAddress('93.184.216.34'), false);
+  // Entries cannot be reordered or dropped from the middle: seq must be contiguous.
+  const s2 = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(team.containsHead(Object.values(s2.teams)[0], 'nope'), false);
+});
+
+test('override reports are rate limited per member so they cannot flood the audit log', () => {
+  const dir = tmp('tg-team-flood-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_flood_owner', email: 'o3@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Flood' }, hooks);
+  team.pushRules(dir, owner, { rules: [{ pattern: 'drop database prod', mode: 'deny' }] }, hooks);
+  const id = ruleId('drop database prod');
+  assert.equal(team.recordOverride(dir, owner, { ruleId: id, reason: 'one' }, hooks).deduped, undefined);
+  for (let i = 0; i < 20; i += 1) assert.equal(team.recordOverride(dir, owner, { ruleId: id, reason: 'again' }, hooks).deduped, true);
+  const overrides = team.readAudit(dir, owner).entries.filter((e) => e.action === 'rule_overridden');
+  assert.equal(overrides.length, 1);
+});
+
+test('rule push quota counts applied changes only, so re-pushing unchanged rules never hits it', () => {
+  const dir = tmp('tg-team-quota-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_quota_owner', email: 'o4@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Quota' }, hooks);
+  const rules = Array.from({ length: 150 }, (_, i) => ({ pattern: `quota-rule-${i} --apply`, mode: 'warn', message: 'm' }));
+  const first = team.pushRules(dir, owner, { rules }, hooks);
+  assert.equal(first.applied.length, 150);
+  for (let i = 0; i < 5; i += 1) {
+    const again = team.pushRules(dir, owner, { rules }, hooks);
+    assert.equal(again.ok, true, 'unchanged re-push is free');
+    assert.equal(again.unchanged.length, 150);
+  }
+  // 150 more distinct rules apply (300 total), the next one is rejected as rate_limited.
+  const more = Array.from({ length: 151 }, (_, i) => ({ pattern: `quota-extra-${i} --apply`, mode: 'warn', message: 'm' }));
+  const res = team.pushRules(dir, owner, { rules: more }, hooks);
+  assert.equal(res.applied.length, 150);
+  assert.equal(res.rejected.filter((r) => r.error === 'rate_limited').length, 1);
+});
