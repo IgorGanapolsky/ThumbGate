@@ -126,11 +126,13 @@
       // A real project with no thumbs of its own shows zeros while other projects hold data; say so and link to them.
       var statusEl = document.getElementById('projectStatus');
       var prevHint = document.getElementById('projectEmptyHint'); if (prevHint) prevHint.remove();
-      if (current && current.counts && !current.counts.feedback) {
-        var elsewhere = projects.reduce(function (sum, project) { return sum + (project.projectKey === selected ? 0 : ((project.counts && project.counts.feedback) || 0)); }, 0);
+      // Count thumbs (not automated rows), and only the projects the All view offers (real projects, not unassigned or local).
+      function thumbCount(project) { var c = project && project.counts; return !c ? 0 : (typeof c.thumbs === 'number' ? c.thumbs : (c.feedback || 0)); }
+      if (current && current.counts && !thumbCount(current)) {
+        var elsewhere = projects.reduce(function (sum, project) { return sum + (project.projectKey === selected || !isRealProject(project) ? 0 : thumbCount(project)); }, 0);
         if (elsewhere > 0) {
           var hint = document.createElement('span'); hint.id = 'projectEmptyHint'; hint.style.display = 'block'; hint.style.marginTop = '6px';
-          var allLink = document.createElement('a'); allLink.href = '?project=all'; allLink.textContent = 'Show all projects'; allLink.style.color = '#5eead4';
+          var allLink = document.createElement('a'); allLink.href = '?project=all' + (pageDir ? '&projectDir=' + encodeURIComponent(pageDir) : ''); allLink.textContent = 'Show all projects'; allLink.style.color = '#5eead4';
           hint.append('No thumbs recorded for this project yet, so its feedback numbers are 0. Your other projects hold ' + elsewhere + ' thumbs. ', allLink, '.');
           statusEl.appendChild(hint);
         }

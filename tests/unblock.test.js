@@ -220,3 +220,12 @@ test('secret-path allows stay in their own repository and match files added from
   const both = scanStagedForCommit('Bash', { command: `git -C ${a} commit -m t; git -C ${b} commit -m t` }, a);
   assert.ok(both && both.findings.length === 1, 'B\'s identical line is still caught');
 });
+
+test('a bare --ttl or an empty --ttl= is refused instead of silently using the default', () => {
+  const { unblock } = fresh();
+  for (const ttl of [true, '']) {
+    const r = unblock.unblockGate({ gateId: 'push-without-thread-check', reason: 'x', ttl });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Cannot read --ttl/);
+  }
+});

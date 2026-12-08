@@ -222,7 +222,7 @@ function buildProjectCatalog(root, options = {}) {
   const attribution = options.attribution || accountAttribution(root, options);
   const ensure = (row) => {
     const descriptor = projectForRecord(row, attribution);
-    if (!projects.has(descriptor.projectKey)) projects.set(descriptor.projectKey, { ...descriptor, counts: { feedback: 0, lessons: 0, gates: 0, blocks: 0, warns: 0, toolCalls: 0, agents: 0 }, lastActivity: null });
+    if (!projects.has(descriptor.projectKey)) projects.set(descriptor.projectKey, { ...descriptor, counts: { feedback: 0, thumbs: 0, lessons: 0, gates: 0, blocks: 0, warns: 0, toolCalls: 0, agents: 0 }, lastActivity: null });
     return projects.get(descriptor.projectKey);
   };
   for (const filename of SIGNAL_FILES) {
@@ -231,7 +231,11 @@ function buildProjectCatalog(root, options = {}) {
       const project = ensure(row);
       const stamp = row.timestamp || row.lastSeenAt || row.registeredAt;
       if (stamp && Number.isFinite(Date.parse(stamp)) && (!project.lastActivity || Date.parse(stamp) > Date.parse(project.lastActivity))) project.lastActivity = stamp;
-      if (filename === 'feedback-log.jsonl') project.counts.feedback++;
+      if (filename === 'feedback-log.jsonl') {
+        project.counts.feedback++;
+        // A thumb is a person's up or down; automated rows are feedback entries but not thumbs.
+        if (/^(positive|up|thumbs_up|negative|down|thumbs_down)$/i.test(String(row.signal || row.feedback || ''))) project.counts.thumbs++;
+      }
       if (filename === 'memory-log.jsonl') project.counts.lessons++;
       if (filename === 'audit-trail.jsonl') {
         if (['deny', 'block'].includes(row.decision || row.action)) project.counts.blocks++;

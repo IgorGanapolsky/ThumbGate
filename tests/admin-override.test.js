@@ -203,7 +203,8 @@ test('an expired grant is swept and the re-lock is written to the audit log', ()
   fs.writeFileSync(storePath, JSON.stringify(store));
   assert.equal(mod.isOverrideActive('push-without-thread-check'), false);
   assert.equal(JSON.parse(fs.readFileSync(storePath, 'utf8'))['push-without-thread-check'], undefined);
-  const audit = require('../scripts/override-audit').readOverrides();
-  const rows = Array.isArray(audit) ? audit : (audit.overrides || audit.entries || []);
-  assert.ok(rows.some((r) => /locked again/.test(JSON.stringify(r))), 'the re-lock is in the audit log');
+  const logText = fs.readFileSync(require('../scripts/audit-trail').getAuditLogPath(), 'utf8');
+  const row = logText.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((r) => /locked again/.test(r.message || ''));
+  assert.ok(row, 'the re-lock is in the audit log');
+  assert.equal(row.decision, 'override-expired', 'expiry is a lifecycle row, not a counted override');
 });

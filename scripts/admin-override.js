@@ -27,6 +27,7 @@ const path = require('node:path');
 const os = require('node:os');
 
 const { recordOverride } = require('./override-audit');
+const { recordAuditEvent } = require('./audit-trail');
 
 /** Grants live beside the other runtime state, not in tracked config. */
 function grantStorePath() {
@@ -69,7 +70,10 @@ function readStore() {
 function writeStore(store) {
   const p = grantStorePath();
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, `${JSON.stringify(store, null, 2)}\n`);
+  // Write-then-rename so a reader never sees a half-written store.
+  const tmp = `${p}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(store, null, 2)}\n`);
+  fs.renameSync(tmp, p);
 }
 
 /**
@@ -166,27 +170,38 @@ function listActiveOverrides() {
 
 /** Remove expired grants from disk. Returns how many were reaped. */
 function expireOverrides() {
-  const store = readStore();
   const now = Date.now();
-  let reaped = 0;
-  const expired = [];
-  for (const [gateId, grant] of Object.entries(store)) {
+  const isExpired = (grant) => {
     const expiry = Date.parse(grant && grant.expiresAt);
-    if (!Number.isFinite(expiry) || expiry <= now) {
+    return !Number.isFinite(expiry) || expiry <= now;
+  };
+  const stale = Object.entries(readStore()).filter(([, grant]) => isExpired(grant));
+  if (!stale.length) return 0;
+  // Re-read right before writing and drop only the grants that are still expired, so a grant or revoke made by
+  // another process since the first read is never overwritten by this sweep's older snapshot.
+  const store = readStore();
+  const expired = [];
+  for (const [gateId] of stale) {
+    if (store[gateId] && isExpired(store[gateId])) {
+      expired.push({ gateId, grantedBy: store[gateId].grantedBy });
       delete store[gateId];
-      expired.push({ gateId, grantedBy: grant && grant.grantedBy });
-      reaped += 1;
     }
   }
-  if (reaped > 0) {
-    writeStore(store);
-    for (const e of expired) {
-      try {
-        recordOverride({ gateId: e.gateId, source: 'break-glass', actor: 'system', reason: `override expired, ${e.gateId} is locked again (granted by ${e.grantedBy || 'unknown'})` });
-      } catch { /* the audit write is best effort */ }
-    }
+  if (!expired.length) return 0;
+  writeStore(store);
+  for (const e of expired) {
+    try {
+      // A lifecycle row, not an override: override counters (self-improve, assurance report) only count decision "override".
+      recordAuditEvent({
+        toolName: 'gate-override-expiry',
+        decision: 'override-expired',
+        gateId: e.gateId,
+        source: 'break-glass',
+        message: `override expired, ${e.gateId} is locked again (granted by ${e.grantedBy || 'unknown'})`,
+      });
+    } catch { /* the audit write is best effort */ }
   }
-  return reaped;
+  return expired.length;
 }
 
 /** Revoke a grant early. Recorded, because revocation is also an audit event. */

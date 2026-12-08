@@ -85,7 +85,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
 function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
   const id = String(gateId || '').trim();
   if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
-  if (ttl !== undefined && ttl !== null && ttl !== true && ttl !== '' && parseTtl(ttl) === undefined) {
+  if (ttl !== undefined && ttl !== null && parseTtl(ttl) === undefined) {
     return { ok: false, error: `Cannot read --ttl "${ttl}". Use a number with m, h or d, for example 30m or 2h (default 1h, 24h at most).` };
   }
   // A secret-scan false positive: pin the flagged lines of one file as safe (never a whole gate, never a private key).
@@ -149,7 +149,7 @@ function runCli(argv = [], opts = {}) {
     return 0;
   }
   // A thumbs-down hold is the person's own objection: only the person releases it (their terminal, the dashboard, or a go-ahead in chat).
-  if (HOLD_ALIASES.has(String(gateId).toLowerCase()) && !opts.asPerson
+  if (HOLD_ALIASES.has(String(gateId).trim().toLowerCase()) && !opts.asPerson
     && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
     error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `npx thumbgate holds release` in their own terminal.');
     return 2;
