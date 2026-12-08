@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.91.2
+
+### Patch Changes
+
+- 737ea75: Quickstart no longer says the agent "cannot repeat this mistake" or that rules sync across machines or a team (neither is shipped); it prints the rule's saved mode and the product-facts warn/deny wording. The walkthrough is tagged as a demo (`demo_done`) and no longer counts as a first block. The activation funnel now splits demo done, hook verified, real warn, real deny and returned on a later day. The Pro line shows only once learned rules pass the Free cap ("You have N useful checks; Free keeps 3 active"), not after a free built-in block. A drift test fails when CLI claims differ from product-facts.
+- 9256999: The PreToolUse hook now checks MCP tool-call arguments against the tool's inputSchema before the safety and learned-rule layers. It covers ThumbGate's own tools and any server listed in the optional THUMBGATE_MCP_SCHEMA_CACHE file, and skips silently otherwise. Mismatches warn with [GATE:schema]; with THUMBGATE_STRICT_ENFORCEMENT=1 they deny.
+
 ## 1.91.1
 
 ### Patch Changes
