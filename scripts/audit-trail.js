@@ -285,7 +285,8 @@ function recordAuditEvent(params = {}) {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
       // Strict mode can deny on the learned score, so it keeps the standard (8 MiB) window rather than the small
       // hook-path one that old negatives fall out of within minutes.
-      const strict = process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || process.env.THUMBGATE_GOVERNANCE_MODE === 'live';
+      let strict = false;
+      try { strict = require('./gates-engine').isStrictEnforcement(); } catch { /* keep the small window */ }
       trainAndPersistInterventionPolicy(path.dirname(logPath), strict ? {} : { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
     } catch {
       // Keep audit recording resilient even if the learned policy refresh fails.
@@ -294,7 +295,7 @@ function recordAuditEvent(params = {}) {
   return stored;
 }
 
-// Retraining reads up to 64 MiB of history. It ran on every audited tool call, inside the
+// Retraining used to read up to 64 MiB of history (now 8 MiB, or 2 MiB inline outside strict mode). It ran on every audited tool call, inside the
 // PreToolUse hook, so a long history slowed every tool call. One new row barely moves the model,
 // so it is refreshed at most once per window (default 5 minutes) and right away when missing.
 const DEFAULT_POLICY_RETRAIN_MS = 5 * 60 * 1000;
