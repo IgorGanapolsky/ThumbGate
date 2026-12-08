@@ -235,6 +235,8 @@ function formatStats(stats) {
   const lines = [];
   lines.push('Gate Statistics');
   lines.push('─'.repeat(38));
+  const weekly = require('./weekly-loop-line').weeklyLoopLine();
+  if (weekly) lines.push(`  ${weekly}`);
   lines.push(`  Active gates: ${stats.totalGates} (${stats.manualGates} manual, ${stats.autoPromotedGates} auto-promoted)`);
   lines.push(`  Actions blocked: ${stats.totalBlocked}`);
   if (stats.recurringBlocks !== undefined && stats.recurringBlocks > 0) {
