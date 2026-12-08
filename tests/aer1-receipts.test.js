@@ -16,9 +16,9 @@ const FIXTURE_LEDGER = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-ledger-
 const FIXTURE_PUBKEY = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-public.pem');
 const FIXTURE_EXPORT = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-receipts.json');
 
-function readDir(dir) {
-  const full = path.join(KIT, dir);
-  return fs.readdirSync(full).filter((f) => f.endsWith('.json')).sort().map((f) => ({ name: f, text: fs.readFileSync(path.join(full, f), 'utf8') }));
+const CORPUS = JSON.parse(fs.readFileSync(path.join(KIT, 'corpus.json'), 'utf8'));
+function readDir(group) {
+  return Object.entries(CORPUS[group]).map(([name, text]) => ({ name, text }));
 }
 
 // ---------------------------------------------------------------------------
@@ -57,7 +57,7 @@ test('corpus: every invalid receipt is rejected, 36 of 36', () => {
 });
 
 test('corpus: metadata probes - controls pass, every mutated covered member fails on metadata_hash', () => {
-  for (const { name, text } of readDir('metadata-probes')) {
+  for (const { name, text } of readDir('probes')) {
     if (name === 'README.md') continue;
     const result = aer1.verifyAer1Text(text);
     if (name === 'laurent-receipt.json') assert.equal(result.ok, true, name);
@@ -69,7 +69,7 @@ test('corpus: metadata probes - controls pass, every mutated covered member fail
 });
 
 test('corpus: the legacy production shape is accepted and reported as legacy, not as a plain pass', () => {
-  const result = aer1.verifyAer1Text(fs.readFileSync(path.join(KIT, 'valid', 'legacy-real-2.json'), 'utf8'));
+  const result = aer1.verifyAer1Text(CORPUS.valid['legacy-real-2.json']);
   assert.equal(result.ok, true);
   assert.equal(result.legacy, true);
 });
@@ -176,6 +176,15 @@ test('pairing: each receipt carries the ledger entry hash and the Ed25519 signat
 test('docs fixture: aer1-fixture-receipts.json is exactly what the exporter makes from the fixture ledger', () => {
   const { receipts } = aer1.exportAer1({ entries: fixtureEntries() });
   assert.equal(`${JSON.stringify(receipts, null, 2)}\n`, fs.readFileSync(FIXTURE_EXPORT, 'utf8'));
+});
+
+test('cli: --verify rejects a file whose array hides a duplicate member name', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-'));
+  const file = path.join(dir, 'dup.json');
+  fs.writeFileSync(file, `[${CORPUS.invalid['duplicate-member-name.json']}]`);
+  const bad = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'receipts', 'aer1', '--verify', file], { encoding: 'utf8' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /rejected: duplicate member name "output_hash"/);
 });
 
 test('cli: receipts aer1 exports a file and --verify passes it, and fails a tampered one with a printed reason', () => {

@@ -372,6 +372,14 @@ function runAer1Cli(rest = []) {
     let text;
     try { text = fs.readFileSync(file, 'utf8'); } catch (error) { console.error(`Cannot read ${file}: ${error.message}`); return 1; }
     let items;
+    // Section 6: duplicate member names must be caught in the text as received, before any re-serialization.
+    let duplicate = null;
+    try { duplicate = findDuplicateMemberName(text); } catch { duplicate = null; }
+    if (duplicate !== null) {
+      console.log(`FAIL\n  rejected: duplicate member name ${JSON.stringify(duplicate)} (Section 6)`);
+      console.log('0 receipt(s) pass the core-tier check.');
+      return 1;
+    }
     try {
       const parsed = JSON.parse(text);
       items = Array.isArray(parsed) ? parsed.map((r) => JSON.stringify(r)) : [text];

@@ -1010,7 +1010,7 @@
     "test:rule-mutation": "node --test tests/rule-mutation.test.js",
     "test:claude-agent-sdk": "node --test tests/claude-agent-sdk-adapter.test.js tests/mastra-adapter.test.js tests/claude-memory-tool.test.js tests/mcp-claude-memory.test.js tests/memory-tool-telemetry.test.js tests/init-memory-tool.test.js tests/readme-memory-tool-example.test.js tests/memory-controls.test.js",
     "test:verify-stop-ralph": "node --test tests/verify-stop-ralph.test.js",
-    "test:receipt-chain": "node --test tests/receipt-chain.test.js tests/receipt-pq.test.js",
+    "test:receipt-chain": "node --test tests/receipt-chain.test.js tests/receipt-pq.test.js tests/aer1-receipts.test.js",
     "test:noop-detect": "node --test tests/noop-detect.test.js",
     "test:action-receipts": "node --test tests/action-receipts.test.js tests/receipt-audit-fixes.test.js",
     "test:broker-execution-receipts": "node --test tests/broker-execution-receipts.test.js",

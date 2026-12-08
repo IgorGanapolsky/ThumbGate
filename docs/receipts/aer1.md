@@ -84,7 +84,7 @@ Two independent checks, each under its own rules, and they meet at `entry_hash`:
 ## What is tested, and what is not claimed
 
 `tests/aer1-receipts.test.js` runs the exporter's core-tier verifier over a copy of the published AER-1 conformance
-corpus (kit v1.5.7, MIT, in `tests/fixtures/aer1-kit/` with its license): the 36 invalid receipts are all rejected, the
+corpus (kit v1.5.7, MIT, in `tests/fixtures/aer1-kit/` with its license, bundled as `corpus.json`): the 36 invalid receipts are all rejected, the
 metadata-binding probes behave as the kit describes, the legacy production shape is accepted and reported as legacy,
 and 11 of the 21 valid receipts pass. The other 10 are schema "0.4" receipts with no `metadata_hash`. The kit's runner
 accepts them, but draft -26 Section 6 step 4 says a "0.4" receipt without `metadata_hash` MUST fail, so this verifier
