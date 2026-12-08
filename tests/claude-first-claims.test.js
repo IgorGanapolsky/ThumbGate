@@ -41,7 +41,7 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   assert.notEqual(retried.permissionDecision, 'deny', 'one thumbs-down warns by default');
   assert.match(String(retried.additionalContext || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] WARNING: Auto-promoted repeated executable action/);
 
-  const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="try">'));
+  const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="offers">'));
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
   assert.match(hero, /# 2 · Claude retries\. It gets a warning with your reason:\n\$ [^\n]*\n"additionalContext":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] WARNING: Auto-promoted repeated executable action/);
   assert.match(hero, /THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny/);
