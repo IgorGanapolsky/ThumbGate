@@ -79,3 +79,47 @@ test('tailLines returns whole lines from the end and never reads past maxBytes',
   const exact = tailLines(file, { maxBytes: lineLen * 3 });
   assert.equal(exact.length, 3, 'three whole lines of equal size');
 });
+
+// matchGate: the `when` clause is checked before the executable is hashed, with the same verdict as before.
+test('matchGate hashes the executable only when the gate would apply, and still matches when it does', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const crypto = require('node:crypto');
+  const engine = require('../scripts/gates-engine');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-exe-'));
+  const exe = path.join(dir, 'fake-tool');
+  fs.writeFileSync(exe, '#!/bin/sh\necho hi\n', { mode: 0o755 });
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
+  const gate = { id: 'exe-test', pattern: 'fake-tool', executable_hash: hash, action: 'block', when: { constraints: { THUMBGATE_DELEGATION_MODE: true } } };
+  const input = { command: `${exe} --go` };
+  const reads = [];
+  const original = fs.readFileSync;
+  fs.readFileSync = function patched(file, ...rest) { if (String(file) === exe) reads.push(file); return original.call(this, file, ...rest); };
+  try {
+    const off = engine.matchGate(gate, 'Bash', input, { constraints: {} });
+    assert.equal(off.matched, false);
+    assert.equal(reads.length, 0, 'binary must not be read when the when-clause is false');
+    const on = engine.matchGate(gate, 'Bash', input, { constraints: { THUMBGATE_DELEGATION_MODE: { value: true } } });
+    assert.equal(on.matched, true, 'a matching hash with the when-clause true still matches');
+    assert.equal(reads.length, 1);
+    const noConstraints = engine.matchGate(gate, 'Bash', input, {});
+    assert.equal(noConstraints.matched, true, 'callers that pass no constraints keep the old behaviour');
+  } finally {
+    fs.readFileSync = original;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('tailLines: a last line longer than the window yields nothing rather than a cut line', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { tailLines } = require('../scripts/tail-lines');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-tail-'));
+  const file = path.join(dir, 'log.jsonl');
+  fs.writeFileSync(file, `{"a":1}\n${'x'.repeat(5000)}\n`);
+  assert.deepEqual(tailLines(file, { maxBytes: 1000 }), []);
+  assert.equal(tailLines(file, { maxBytes: 10000 }).length, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

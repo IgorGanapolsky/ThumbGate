@@ -34,6 +34,7 @@ const MODEL_FILENAME = 'intervention-policy.json';
 // 1,310 checks time out. The window is now 8 MiB and 50,000 entries per log; THUMBGATE_POLICY_TRAIN_MB widens it for
 // someone who retrains by hand.
 const TRAINING_TAIL_MB = Number(process.env.THUMBGATE_POLICY_TRAIN_MB) > 0 ? Number(process.env.THUMBGATE_POLICY_TRAIN_MB) : 8;
+const TRAINING_TAIL_EXPLICIT = Number(process.env.THUMBGATE_POLICY_TRAIN_MB) > 0;
 const TRAINING_TAIL_BYTES = Math.round(TRAINING_TAIL_MB * 1024 * 1024);
 const TRAINING_TAIL_ENTRIES = 50_000;
 // A refresh that runs inside a hook call (audit event, first recommendation) reads far less: it only has to keep the model fresh.
@@ -671,7 +672,9 @@ function trainAndPersistInterventionPolicy(feedbackDir, options = {}) {
   // dashboard's 4 MiB tail. Read the far larger (still bounded) training window
   // and persist what was actually observed.
   const { examples, sourceCounts, readWindow } = buildExamplesFromFeedbackDir(resolvedDir, {
-    maxBytes: Number(options.maxBytes) > 0 ? Number(options.maxBytes) : TRAINING_TAIL_BYTES,
+    // An explicit THUMBGATE_POLICY_TRAIN_MB wins over the small windows the hook path asks for, so a person who widened
+    // the window keeps it (the audit-trail refresh would otherwise overwrite their model on the next call).
+    maxBytes: TRAINING_TAIL_EXPLICIT || !(Number(options.maxBytes) > 0) ? TRAINING_TAIL_BYTES : Number(options.maxBytes),
     maxEntries: Number(options.maxEntries) > 0 ? Number(options.maxEntries) : TRAINING_TAIL_ENTRIES,
   });
   const model = trainInterventionPolicy(examples, options);
