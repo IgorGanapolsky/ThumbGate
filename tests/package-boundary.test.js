@@ -1085,9 +1085,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.49 -> 12.50 MB (2026-12-08): dashboard project cards without a git checkout, launcher reads the account store (~1 KB).
   // 12.48 -> 12.49 MB (2026-12-07): audit hash chain and `thumbgate audit-verify` in scripts/audit-trail.js, bin/cli.js (~8 KB).
   // 12.52 -> 12.53 MB (2026-12-08): status-line honest numbers, break-even verdicts and the interpreter_exfil precision fix (measured 12,520,059 plus the recent-blocks label).
+  // 12.55 -> 12.57 MB (2026-12-08): paidPath and install-version summaries in activation-tracker.js and server.js (measured 12,552,932).
   // 12.53 -> 12.55 MB (2026-12-08): scripts/crypto-inventory.js and the CLI wiring for the report-only crypto-inventory scan (measured 12,536,856).
-  manifest.unpackedSize <= 12_550_000,
-  `npm package should stay <= 12.55 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_570_000,
+  `npm package should stay <= 12.57 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
