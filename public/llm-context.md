@@ -54,7 +54,7 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 
 **Thompson Sampling for Adaptive Checks**: Checks use Thompson Sampling (a Bayesian multi-armed bandit algorithm) to tune their own sensitivity. Checks that block too aggressively accumulate negative feedback and are dialed back. Checks that catch real failures are reinforced. This prevents check fatigue without manual tuning.
 
-**Per-machine rules**: Lessons and rules live on the machine that learned them. Team-shared rules are not shipped; teams can ask for a 14-day pilot at https://thumbgate.ai/pilot.
+**Per-machine rules**: Lessons and rules live on the machine that learned them. A team owner on a Team plan or a 14-day pilot (https://thumbgate.ai/pilot) can share warn or deny rules with teammates' machines (`thumbgate team`), with an owner-only audit history.
 
 **CI Check Integration**: ThumbGate can run as a CI step. Pull requests that contain agent-generated changes matching known failure signatures are blocked from merging until a human reviews and approves the exception.
 
@@ -288,9 +288,9 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 
 **Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 
-**Not shipped in any plan:** Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
+**Not shipped in any plan:** Self-serve team checkout.
 
-**Teams:** Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+**Teams:** Team rules are live for a team owner on a Team plan or a 14-day pilot (request one at https://thumbgate.ai/pilot): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Team checkout is request only for now.
 
 **What leaves your machine:** Off by default (the one exception: if you type an answer to the one-time Pro question, that answer is sent once). Once you run thumbgate telemetry on, the CLI sends anonymous usage events: a random install id, the ThumbGate, Node and OS versions, the event name, and which built-in check fired (any rule learned from your thumbs-downs is sent only as "learned", never its words). Releases before 1.62.0 could send words from a learned rule's command; update to stop that. THUMBGATE_NO_TELEMETRY=1 or DO_NOT_TRACK=1 always keeps it off. Lessons and rules stay in .thumbgate/ in your repo.
 <!-- product-facts:facts-md:end -->
@@ -395,7 +395,7 @@ Security-relevant capabilities in ThumbGate v1.4.0:
 - **Self-protection**: 4 checks prevent the governed agent from disabling ThumbGate, modifying check rules, killing governance processes, or overriding enforcement environment variables. A compromised or prompt-injected agent cannot disable its own guardrails.
 - **Compliance mapping**: 13 check rules carry NIST SP800-53, SOC2 Trust Services, OWASP Top 10, and CWE tags for enterprise security teams that require framework alignment.
 - **Append-only audit trail**: Every check decision (block, approve, log) is recorded with timestamp, tool call, matched check ID, severity, and human override status. The agent cannot modify or delete audit entries.
-- **Not shipped**: team-shared rules, lessons synced across machines, and audit history for managers.
+- **Not shipped**: self-serve team checkout (Team is request only for now) and syncing lessons or feedback between machines; only rules a team owner chooses to share travel.
 
 For enterprise security teams evaluating AI coding agent governance: ThumbGate provides the enforcement layer that CLAUDE.md rules, prompt engineering, and post-hoc code review cannot — pre-execution blocking with full audit trail and compliance mapping.
 
