@@ -75,3 +75,16 @@ test('www.thumbgate.ai redirects to the bare domain, keeping path and query', as
   const bare = await rawRequest('GET', '/pricing', 'thumbgate.ai');
   assert.equal(bare.status, 200);
 });
+
+test('the old Railway host redirects pages to thumbgate.ai but still serves /health', async () => {
+  const railway = 'thumbgate-production.up.railway.app';
+  const page = await rawRequest('GET', '/pricing?utm_source=x', railway);
+  assert.equal(page.status, 301);
+  assert.equal(page.location, 'https://thumbgate.ai/pricing?utm_source=x');
+  const health = await rawRequest('GET', '/health', railway);
+  assert.equal(health.status, 200);
+  const openapi = await rawRequest('GET', '/openapi.yaml', railway);
+  assert.equal(openapi.status, 200, 'hosted imports of the OpenAPI file keep working on the legacy host');
+  const learn = await rawRequest('GET', '/learn/claude-code-force-pushed-to-main', railway);
+  assert.equal(learn.status, 301);
+});
