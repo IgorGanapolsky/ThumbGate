@@ -1,19 +1,17 @@
-# ThumbGate — Self-Improving Firewall for Your AI Agents
+# ThumbGate — Your agent shouldn't need the same correction twice.
 # https://thumbgate.ai
 # https://github.com/IgorGanapolsky/ThumbGate
 # https://www.npmjs.com/package/thumbgate
 
-> ThumbGate is the self-improving firewall that prevents expensive AI mistakes
-> before they happen. It checks risky commands, file edits, deploys, payments,
-> API calls, and other agent actions before execution. Explicit feedback becomes
-> reviewable local lessons; relevant lessons are re-ranked for each proposed
-> action; repeated negative patterns can promote from warning to blocking gates;
-> stale auto-promoted gates expire; and stale lessons archive. ThumbGate improves
-> the external control layer without changing model weights.
+> ThumbGate checks AI coding actions before they run. It turns your thumbs-downs
+> on an AI coding agent's commands into checks that run before the next matching
+> command. Catastrophic commands and secret leaks are denied by default; other
+> flagged actions warn unless strict mode is on. Free local PreToolUse checks; Pro adds recall and every learned rule.
+> ThumbGate changes the control layer around the agent, not model weights.
 
-## Store story
+## In one line
 
-ThumbGate: the self-improving firewall for AI agents. Every approval teaches it what to allow, block, or escalate next time. Self-improving under your control—not silent policy rewrite. Hermes Mobile is the control surface; ThumbGate is the learning safety layer inside it.
+ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.
 
 ## What ThumbGate solves
 
