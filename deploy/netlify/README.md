@@ -11,7 +11,12 @@ PR. Production stays on Railway at https://thumbgate.ai.
 - `ignore.sh` keeps production builds rare: each costs 15 of the 300 free
   monthly credits, while previews are free.
 - `functions/deploy-to-slack.mjs` receives Netlify's signed deploy webhook and
-  posts one line per finished deploy to ThumbGate Slack `#netlify`.
+  posts to ThumbGate Slack `#netlify` only when a build fails (with the reason and
+  the impact). Ready previews and skipped builds are routine and stay silent.
+- `functions/visual-check.mjs` posts one card per PR, only when the PR visibly
+  changes the site (page diff of 0.5% or more, new or removed pages).
+- `functions/daily-digest.mjs` posts the 8 AM Eastern digest (live version, shipped
+  in 24 hours, waiting PRs) from `.github/workflows/slack-daily-digest.yml`.
 
 Netlify environment variables (set on the project, never in this repo):
 `SLACK_WEBHOOK_URL` (Slack incoming webhook for `#netlify`) and

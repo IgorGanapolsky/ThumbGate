@@ -44,45 +44,32 @@ test('preview build fills marketing placeholders and drops analytics', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('formatDeploy writes one compact line for previews, production and failures', async () => {
+test('formatDeploy stays quiet for routine events and explains real failures', async () => {
   const { formatDeploy } = await import(modUrl);
-  const preview = formatDeploy({
-    state: 'ready',
-    context: 'deploy-preview',
-    review_id: 42,
-    title: 'fix(site): hero\nmore',
-    links: { permalink: 'https://abc--thumbgate.netlify.app' },
-    review_url: 'https://github.com/x/y/pull/42',
-  });
+  // Routine: previews ready, production deployed, skipped builds, in-progress states.
+  assert.equal(formatDeploy({ state: 'ready', context: 'deploy-preview', review_id: 42, title: 'fix: hero' }), null);
+  assert.equal(formatDeploy({ state: 'ready', context: 'production', title: 'feat: x' }), null);
   assert.equal(
-    preview,
-    ':white_check_mark: PR #42 preview ready · fix(site): hero · <https://abc--thumbgate.netlify.app|open> <https://github.com/x/y/pull/42|PR>',
+    formatDeploy({ state: 'error', context: 'production', error_message: "Canceled build due to no content change" }),
+    null,
   );
+  assert.equal(formatDeploy({ state: 'building', context: 'production' }), null);
+  assert.equal(formatDeploy(null), null);
   const failed = formatDeploy({
     state: 'error',
     context: 'production',
     id: 'd1',
+    title: 'fix(site): hero\nmore',
     admin_url: 'https://app.netlify.com/projects/thumbgate',
     error_message: 'Build script returned non-zero exit code: 2',
   });
-  assert.equal(
-    failed,
-    ':x: production deploy failed · Build script returned non-zero exit code: 2 · <https://app.netlify.com/projects/thumbgate/deploys/d1|log>',
-  );
-  assert.equal(
-    formatDeploy({
-      state: 'error',
-      context: 'production',
-      title: 'feat(mailer): welcome (#5717)',
-      error_message: "Failed during stage 'checking build content for changes': Canceled build due to no content change",
-    }),
-    ':fast_forward: production build skipped (no site change) · feat(mailer): welcome (#5717)',
-  );
-  assert.match(
-    formatDeploy({ state: 'ready', context: 'deploy-preview', review_id: 7, commit_ref: 'a65a1e4b4c0ffee' }),
-    /^:white_check_mark: PR #7 preview ready \(a65a1e4\)/,
-  );
-  assert.equal(formatDeploy({ state: 'building', context: 'production' }), null);
-  assert.equal(formatDeploy(null), null);
-  assert.ok(!formatDeploy({ state: 'ready', context: 'production', title: '<!channel> hi' }).includes('<!channel>'));
+  assert.match(failed, /Netlify build failed: Production/);
+  assert.match(failed, /Change: fix\(site\): hero\n/);
+  assert.match(failed, /Why: Build script returned non-zero exit code: 2/);
+  assert.match(failed, /thumbgate\.ai \(Railway\) is not affected/);
+  assert.match(failed, /<https:\/\/app\.netlify\.com\/projects\/thumbgate\/deploys\/d1\|Open the build log>/);
+  const preview = formatDeploy({ state: 'error', context: 'deploy-preview', review_id: 7, review_url: 'https://github.com/x/y/pull/7', error_message: 'boom' });
+  assert.match(preview, /PR #7/);
+  assert.match(preview, /preview is unavailable/);
+  assert.ok(!formatDeploy({ state: 'error', context: 'production', title: '<!channel> hi' }).includes('<!channel>'));
 });

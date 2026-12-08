@@ -30,25 +30,50 @@ test('summarize keeps the larger desktop or mobile change per page', () => {
   ]);
 });
 
-test('formatVisual writes one safe line', async () => {
+test('formatVisual posts one plain-English card only for visible site changes', async () => {
   const { formatVisual } = await import(modUrl);
-  assert.equal(
-    formatVisual({
-      pr: 42,
-      sha: 'abcdef1234567',
-      artifactUrl: 'https://github.com/IgorGanapolsky/ThumbGate/actions/runs/1/artifacts/2',
-      pages: [
-        { page: 'pricing.html', status: 'changed', changedPct: 2.1 },
-        { page: 'index.html', status: 'same', changedPct: 0 },
-      ],
-    }),
-    ':frame_with_picture: PR #42 visual check (abcdef1) · pricing.html 2.1% changed, index.html no visual change · <https://github.com/IgorGanapolsky/ThumbGate/actions/runs/1/artifacts/2|screenshots> <https://deploy-preview-42--thumbgate.netlify.app|preview>',
-  );
-  const quiet = formatVisual({ pr: 7, pages: [{ page: 'index.html', status: 'same' }], artifactUrl: 'https://evil.example/x' });
-  assert.equal(quiet, ':white_circle: PR #7 visual check · index.html no visual change <https://deploy-preview-7--thumbgate.netlify.app|preview>');
-  assert.ok(!formatVisual({ pr: 7, pages: [{ page: '<!channel>', status: 'new' }] }).includes('<!channel>'));
+  const card = formatVisual({
+    pr: 42,
+    title: 'fix(site): tighten hero copy (#42)',
+    artifactUrl: 'https://github.com/IgorGanapolsky/ThumbGate/actions/runs/1/artifacts/2',
+    pages: [
+      { page: 'pricing.html', status: 'changed', changedPct: 2.1 },
+      { page: 'index.html', status: 'same', changedPct: 0 },
+    ],
+  });
+  assert.equal(card.text, 'Site change in PR #42: Fix (site): Tighten hero copy');
+  const flat = JSON.stringify(card);
+  assert.match(flat, /Site change · PR #42/);
+  assert.match(flat, /pricing\.html \(2\.1% of the page\)/);
+  assert.match(flat, /1 other checked page unchanged/);
+  assert.match(flat, /deploy-preview-42--thumbgate\.netlify\.app\/pricing\.html\|Live preview/);
+  assert.match(flat, /actions\/runs\/1\/artifacts\/2\|Before\/after screenshots/);
+  assert.match(flat, /pull\/42\|Pull request #42/);
+  // Noise: version-string diffs and unchanged pages post nothing.
+  assert.equal(formatVisual({ pr: 7, pages: [{ page: 'install.html', status: 'changed', changedPct: 0.01 }, { page: 'index.html', status: 'same' }] }), null);
+  assert.equal(formatVisual({ pr: 7, pages: [{ page: 'index.html', status: 'same' }] }), null);
+  assert.ok(formatVisual({ pr: 7, pages: [{ page: 'guide.html', status: 'new' }] }));
+  assert.ok(!JSON.stringify(formatVisual({ pr: 7, title: '<!channel> hi', pages: [{ page: '<!channel>', status: 'new' }] })).includes('<!channel>'));
+  assert.ok(!JSON.stringify(formatVisual({ pr: 7, artifactUrl: 'https://evil.example/x', pages: [{ page: 'a.html', status: 'new' }] })).includes('evil.example'));
   assert.equal(formatVisual({ pr: 'x', pages: [] }), null);
   assert.equal(formatVisual({ pr: 3, pages: [] }), null);
+});
+
+test('formatDigest summarises live version, shipped PRs and the waiting queue', async () => {
+  const { formatDigest } = await import(pathToFileURL(path.join(__dirname, '..', 'deploy', 'netlify', 'functions', 'daily-digest.mjs')).href);
+  const d = formatDigest({
+    date: 'Tue, Dec 8', liveVersion: '1.90.8', npmVersion: '1.90.8', openCount: 3,
+    merged: [{ number: 5890, title: 'chore(release): 1.90.8' }],
+    waiting: [{ number: 5891, title: 'feat: spend checkpoints', note: 'draft' }],
+  });
+  const flat = JSON.stringify(d);
+  assert.equal(d.text, 'Daily digest: 1 shipped, 3 waiting. Live 1.90.8.');
+  assert.match(flat, /v1\.90\.8\*, npm has \*v1\.90\.8\* \(in sync\)/);
+  assert.match(flat, /#5890.*Maintenance \(release\): 1\.90\.8/);
+  assert.match(flat, /Waiting \(3 open\)/);
+  assert.match(formatDigest({ merged: [], waiting: [], liveVersion: 'x' }).blocks[3].text.text, /Nothing waiting/);
+  assert.equal(formatDigest({ merged: Array.from({ length: 30 }, (_, i) => ({ number: i + 1, title: 'fix: x' })), mergedCount: 42, liveVersion: '1.0.0' }).text, 'Daily digest: 42 shipped, 0 waiting. Live 1.0.0.');
+  assert.equal(formatDigest(null), null);
 });
 
 test('verifyOidc accepts only this repo visual-check workflow tokens', async () => {
