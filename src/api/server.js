@@ -14787,12 +14787,14 @@ function startServer({ port, host } = {}) {
         : listenPort;
       // "localhost" resolves to ::1 or 127.0.0.1 depending on the machine, and a listener on one family refuses the
       // other (a bookmarked http://127.0.0.1:3456/dashboard stopped loading when a runtime server bound only ::1).
-      // Answer on both loopback addresses; the mirror is best effort and dies with the main server.
+      // A second, plain TCP listener on the other loopback address hands its sockets to this same HTTP server, so both
+      // addresses share one request handler, one event bus and one graceful shutdown. Best effort.
       if (listenHost.toLowerCase() === 'localhost' && address && typeof address === 'object') {
-        const mirror = createApiServer();
+        const mirror = require('node:net').createServer((socket) => server.emit('connection', socket));
         mirror.on('error', () => {});
         mirror.listen(actualPort, address.family === 'IPv6' ? '127.0.0.1' : '::1');
-        server.on('close', () => { try { mirror.close(); } catch { /* already closed */ } });
+        const closeServer = server.close.bind(server);
+        server.close = (callback) => { try { mirror.close(); } catch { /* already closed */ } return closeServer(callback); };
       }
       resolve({
         server,
