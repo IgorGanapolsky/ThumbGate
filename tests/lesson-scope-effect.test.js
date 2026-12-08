@@ -123,9 +123,10 @@ test('a gate bypassed 3+ times, half or more of the time, is queued for review',
 });
 
 test('the status line says "recent" when it read only the tail of a large block log', () => {
-  const json = JSON.stringify({ up: 1, down: 1, label: 'this project', blockEffect: { blocks: 73, overridden: 3, overriddenPct: 4.1, recentOnly: true } });
+  const json = JSON.stringify({ up: 1, down: 1, label: 'this project', blockEffect: { blocks: 73, overridden: 3, overriddenPct: 4.1, recentOnly: true, reviewQueue: ['noisy-gate'] } });
   const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
     input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
   });
   assert.match(out, /4\.1% of recent 73 blocks were bypassed/);
+  assert.match(out, /needs review lately: noisy-gate/);
 });
