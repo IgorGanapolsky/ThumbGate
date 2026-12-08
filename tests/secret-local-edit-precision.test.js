@@ -79,3 +79,38 @@ test('a value that is a code identifier is not a secret, a random-looking one st
     assert.equal(scanner.heuristicScanText(`${NAME}: ${value}`).detected, true, value);
   }
 });
+
+// Second false positive from the same session: a read-only `sed -n 1,60p` on a chat-send script that names secrets
+// (an invented equivalent, not any real file). Reading a script that mentions credentials by name is not exfiltration.
+test('a read-only sed, cat, head or grep of a send script that names secrets is not denied', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-teams-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  const script = [
+    "'use strict';",
+    '// Posts a message to a chat channel. The webhook credential comes from the environment, never from this file.',
+    'const webhookSecret = process.env.CHAT_WEBHOOK_SECRET;',
+    'const accessToken = await getAccessTokenFromVault("chat-send");',
+    `const ${['client', 'Secret'].join('')} = loadConfig().${['client', 'Secret'].join('')}; // see docs on rotating the ${NAME}`,
+    `const sample = { ${NAME}: '${['your', 'password', 'here'].join('-')}', token: '${['example', 'token', 'value', 'only'].join('-')}' };`,
+    `const headers = { Authorization: \`Bearer \${accessToken}\`, 'x-secret-name': 'chat-send-webhook-secret-name' };`,
+    'export async function send(channel, text) { return post(channel, text, headers); }',
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(dir, 'scripts', 'send-chat-message.js'), script);
+  const env = { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', HOME: dir };
+  delete env.THUMBGATE_STRICT_ENFORCEMENT;
+  const calls = [
+    ['Bash', { command: 'sed -n 1,60p scripts/send-chat-message.js' }],
+    ['Bash', { command: "sed -n '1,60p' scripts/send-chat-message.js" }],
+    ['Bash', { command: 'cat scripts/send-chat-message.js' }],
+    ['Bash', { command: 'head -60 scripts/send-chat-message.js' }],
+    ['Bash', { command: 'grep -n "secret" scripts/send-chat-message.js' }],
+    ['Read', { file_path: path.join(dir, 'scripts', 'send-chat-message.js'), offset: 1, limit: 60 }],
+  ];
+  for (const [tool, input] of calls) {
+    const r = spawnSync(process.execPath, [CLI, 'gate-check'], { env, cwd: dir, input: JSON.stringify({ tool_name: tool, tool_input: input, cwd: dir, session_id: 'teams' }), encoding: 'utf8', timeout: 60000 });
+    const last = String(r.stdout).trim().split('\n').filter(Boolean).pop() || '{}';
+    const hso = JSON.parse(last).hookSpecificOutput || {};
+    assert.notEqual(hso.permissionDecision, 'deny', `${tool} ${JSON.stringify(input)}\n${hso.permissionDecisionReason}`);
+  }
+});
