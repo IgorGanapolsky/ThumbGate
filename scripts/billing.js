@@ -2326,6 +2326,29 @@ function countStripeVerifiedPaidOrders({ now = Date.now(), env = process.env, en
   return { allTime: count(ledger), last30Days: count(within(30)), last7Days: count(within(7)) };
 }
 
+// Ledger rows written by the Stripe webhook carry no buyer identity, so owner and test
+// orders can only be told apart after Stripe reconciliation supplies it.
+// Cached for 10 minutes; a failed or partial reconciliation falls back to ledger-only counts and says so.
+const PUBLIC_PAID_ORDERS_CACHE_MS = 10 * 60 * 1000;
+let publicPaidOrdersCache = null;
+
+async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeReconciledRevenueEvents } = {}) {
+  if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
+  let basis = 'stripe_reconciled';
+  let reconciled = [];
+  try {
+    reconciled = await reconcile({ deadline: Date.now() + 5000 });
+    const status = reconciled.reconciliation && reconciled.reconciliation.status;
+    if (status && status !== 'ok') basis = 'ledger_only';
+  } catch {
+    basis = 'ledger_only';
+  }
+  const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
+  const value = { ...countStripeVerifiedPaidOrders({ now, entries }), basis };
+  publicPaidOrdersCache = { value, expiresAt: now + (basis === 'ledger_only' ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS) };
+  return value;
+}
+
 function buildStripeReconciledRevenueEvent(charge, match = {}) {
   const timestampMs = Number(charge.created) * 1000;
   const timestamp = Number.isFinite(timestampMs)
@@ -5415,7 +5438,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,

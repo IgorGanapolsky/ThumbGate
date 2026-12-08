@@ -197,8 +197,19 @@ test('GET /v1/metrics/real exposes paid order counts only (no PII)', async (t) =
   delete global._metricsRealCache;
   const res = await fetch(`${apiOrigin}/v1/metrics/real`);
   const body = await res.json();
-  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'last30Days', 'last7Days']);
-  for (const value of Object.values(body.paidOrders)) assert.ok(Number.isInteger(value));
+  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'basis', 'last30Days', 'last7Days']);
+  for (const key of ['allTime', 'last30Days', 'last7Days']) {
+    assert.ok(body.paidOrders[key] === null || Number.isInteger(body.paidOrders[key]));
+  }
+  assert.equal(typeof body.paidOrders.basis, 'string');
+});
+
+test('countStripeVerifiedPaidOrdersLive falls back to ledger-only counts when reconciliation fails', async () => {
+  const billing = require('../scripts/billing');
+  const failing = async () => { throw new Error('stripe unreachable'); };
+  const result = await billing.countStripeVerifiedPaidOrdersLive({ now: Date.now() + 1e10, reconcile: failing });
+  assert.equal(result.basis, 'ledger_only');
+  assert.equal(typeof result.allTime, 'number');
 });
 
 test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', () => {

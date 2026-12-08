@@ -258,15 +258,15 @@ const {
   getBillingSummaryLive,
   getBillingSummariesLive,
   verifyPaidCheckoutSession,
-  countStripeVerifiedPaidOrders,
+  countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 
-// Count only (no amounts, emails or ids): Stripe-verified paid orders from the owner ledger.
-function readPublicPaidOrderCounts() {
+// Count only (no amounts, emails or ids): Stripe-verified paid orders, owner and test excluded.
+async function readPublicPaidOrderCounts() {
   try {
-    return countStripeVerifiedPaidOrders();
+    return await countStripeVerifiedPaidOrdersLive();
   } catch {
-    return { allTime: null, last30Days: null, last7Days: null };
+    return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable' };
   }
 }
 const {
@@ -11038,7 +11038,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           activationFunnel: summarizeActivationFunnel(recent),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
-        paidOrders: readPublicPaidOrderCounts(),
+        paidOrders: await readPublicPaidOrderCounts(),
         byEventType,
         byVisitorType,
       });
