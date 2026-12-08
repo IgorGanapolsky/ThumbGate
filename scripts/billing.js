@@ -3973,11 +3973,23 @@ async function resolveActiveStripePriceId(stripe, checkoutSelection) {
 
 const TEAM_SEAT_LOOKUP_KEY = 'thumbgate_team_seat_24_monthly';
 let cachedTeamSeatPriceId = null;
+let cachedTeamSeatPriceAt = 0;
+// Re-resolve the lookup key every 5 minutes so replicas that created prices at the same moment converge on the key holder.
+const TEAM_SEAT_PRICE_TTL_MS = 5 * 60 * 1000;
 
 // The persistent Team price: $24 per seat per month, found by lookup key and created once when absent
 // (never inline price_data, so no ad hoc prices pile up). Needs no card entry.
-async function ensureTeamSeatPrice(stripe) {
-  if (cachedTeamSeatPriceId) return cachedTeamSeatPriceId;
+let teamSeatPriceInFlight = null;
+function ensureTeamSeatPrice(stripe) {
+  if (cachedTeamSeatPriceId && Date.now() - cachedTeamSeatPriceAt < TEAM_SEAT_PRICE_TTL_MS) return Promise.resolve(cachedTeamSeatPriceId);
+  // One creation at a time per process: overlapping warmup and checkout calls share the same promise.
+  if (!teamSeatPriceInFlight) {
+    teamSeatPriceInFlight = ensureTeamSeatPriceOnce(stripe).finally(() => { teamSeatPriceInFlight = null; });
+  }
+  return teamSeatPriceInFlight;
+}
+
+async function ensureTeamSeatPriceOnce(stripe) {
   const amount = TEAM_MONTHLY_PRICE_DOLLARS * 100;
   const isRightPrice = (p) => p && p.active !== false && p.unit_amount === amount
     && String(p.currency || 'usd').toLowerCase() === 'usd'
@@ -3986,6 +3998,7 @@ async function ensureTeamSeatPrice(stripe) {
   const existing = found && found.data && found.data[0];
   if (isRightPrice(existing)) {
     cachedTeamSeatPriceId = existing.id;
+    cachedTeamSeatPriceAt = Date.now();
     return existing.id;
   }
   console.warn(`[billing] Team seat price ${TEAM_SEAT_LOOKUP_KEY} missing or wrong; creating it. Set STRIPE_PRICE_ID_TEAM_MONTHLY to the active price id.`);
@@ -4026,8 +4039,22 @@ async function ensureTeamSeatPrice(stripe) {
       throw bad;
     }
   }
+  // transfer_lookup_key moves the key to the newest price, so a replica that created at the same moment
+  // converges here: use whichever price holds the lookup key now.
+  try {
+    const settled = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
+    const holder = settled && settled.data && settled.data[0];
+    if (holder && isRightPrice(holder)) created = holder;
+  } catch (_) { /* keep the price we created */ }
   cachedTeamSeatPriceId = created.id;
+  cachedTeamSeatPriceAt = Date.now();
   return created.id;
+}
+
+/** Called once when the hosted server starts, so the $24 price exists before the first buyer clicks. */
+async function warmTeamSeatPrice() {
+  if (!process.env.STRIPE_SECRET_KEY) return null;
+  return ensureTeamSeatPrice(getStripeClient());
 }
 
 function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, checkoutMetadata, packId = null, appOrigin, activePriceId = null, discountCouponId = null } = {}) {
@@ -5622,6 +5649,8 @@ module.exports = {
   _resetSeasonalOfferForTests: resetSeasonalOfferForTests,
   _resolveActiveStripePriceId: resolveActiveStripePriceId,
   _ensureTeamSeatPrice: ensureTeamSeatPrice,
+  _resetTeamSeatPriceCache: () => { cachedTeamSeatPriceId = null; cachedTeamSeatPriceAt = 0; teamSeatPriceInFlight = null; },
+  warmTeamSeatPrice,
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,

@@ -2215,3 +2215,41 @@ test('Team checkout takes the card up front and trials 14 days; the seat price i
   assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
   assert.equal(created.length, 1);
 });
+
+test('overlapping Team seat price lookups create the price once per process', async () => {
+  const billing = require('../scripts/billing');
+  billing._resetTeamSeatPriceCache();
+  let creates = 0;
+  const stripe = {
+    prices: {
+      list: async () => { await new Promise((r) => setImmediate(r)); return { data: [] }; },
+      create: async () => { creates += 1; await new Promise((r) => setImmediate(r)); return { id: 'price_team_once' }; },
+    },
+    products: { list: async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team' }] }) },
+  };
+  const ids = await Promise.all([billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe)]);
+  assert.deepEqual(ids, ['price_team_once', 'price_team_once', 'price_team_once']);
+  assert.equal(creates, 1);
+  billing._resetTeamSeatPriceCache();
+});
+
+test('Team seat price creation converges on the key holder and falls back to the created price', async () => {
+  const billing = require('../scripts/billing');
+  billing._resetTeamSeatPriceCache();
+  const right = (id) => ({ id, active: true, unit_amount: 2400, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } });
+  let listCalls = 0;
+  const products = { list: async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team' }] }) };
+  const stripe = {
+    prices: {
+      list: async () => { listCalls += 1; return { data: listCalls === 1 ? [] : [right('price_winner')] }; },
+      create: async () => ({ id: 'price_loser' }),
+    },
+    products,
+  };
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_winner');
+  billing._resetTeamSeatPriceCache();
+  let n = 0;
+  const failing = { prices: { list: async () => { n += 1; if (n === 1) return { data: [] }; throw new Error('read failed'); }, create: async () => ({ id: 'price_kept' }) }, products };
+  assert.equal(await billing._ensureTeamSeatPrice(failing), 'price_kept');
+  billing._resetTeamSeatPriceCache();
+});

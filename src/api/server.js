@@ -3233,17 +3233,21 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
     const offer = getCommercialOfferModule();
     const seats = offer.normalizeSeatCount(parsed.searchParams.get('seat_count'));
     const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
+    const trialOn = process.env.THUMBGATE_TEAM_TRIAL !== '0';
     return {
-      title: 'Start ThumbGate Team, 14-day free trial',
+      title: trialOn ? 'Start ThumbGate Team, 14-day free trial' : 'Start ThumbGate Team',
+      blurb: trialOn
+        ? 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged on day 14; cancel anytime before then.'
+        : 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged at checkout.',
       price: `$${monthly}`,
-      unit: `/mo for ${seats} seats, after the trial`,
+      unit: trialOn ? `/mo for ${seats} seats, after the trial` : `/mo for ${seats} seats`,
       directAction: '/go/pro-direct',
       directFields: withLandingUtm({
         utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'team_trial', utm_content: 'skip_form',
         cta_id: 'team_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
         plan_id: 'team', seat_count: String(seats),
       }, parsed, includeAttribution),
-      ctaLabel: `Start 14-day free trial, then $${monthly}/mo →`,
+      ctaLabel: trialOn ? `Start 14-day free trial, then $${monthly}/mo →` : `Pay $${monthly}/mo with Stripe →`,
     };
   }
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
@@ -3339,7 +3343,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
 <div class="price">${planView.price}<small>${planView.unit}</small></div>
-<p>Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -15024,6 +15028,10 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
+      if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
+        require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
+      }
       const address = server.address();
       const actualPort = (address && typeof address === 'object' && address.port)
         ? address.port
