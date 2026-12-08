@@ -192,6 +192,87 @@ test('GET /v1/metrics/real allTime counts all active installs across full histor
     `expected >=3 all-time active installs, got ${body.allTime.activeInstalls}`);
 });
 
+test('GET /v1/metrics/real exposes paid order counts only (no PII)', async (t) => {
+  if (skipIfNoServer(t)) return;
+  delete global._metricsRealCache;
+  const res = await fetch(`${apiOrigin}/v1/metrics/real`);
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'asOf', 'basis', 'complete', 'last30Days', 'last7Days']);
+  for (const key of ['allTime', 'last30Days', 'last7Days']) {
+    assert.ok(body.paidOrders[key] === null || Number.isInteger(body.paidOrders[key]));
+  }
+  assert.notEqual(body.paidOrders.basis, 'unavailable', 'the live counter must be bound and computing');
+  assert.equal(typeof body.paidOrders.allTime, 'number');
+});
+
+test('countStripeVerifiedPaidOrdersLive: reconciliation counts, fallback, single flight, stale kept', async () => {
+  const billing = require('../scripts/billing');
+  const day = 86400000;
+  const charge = (id, daysAgo, extra = {}) => ({
+    provider: 'stripe', event: 'stripe_charge_reconciled', status: 'paid', orderId: id, evidence: id,
+    customerId: `cus_${id}`, timestamp: new Date(Date.now() - daysAgo * day).toISOString(),
+    amountCents: 1900, amountKnown: true, currency: 'usd', customerEmail: `${id}@buyer.dev`, ...extra,
+  });
+  const withStatus = (events, status) => Object.defineProperty(events, 'reconciliation', { value: { status } });
+  const ok = async () => withStatus([charge('ch_1', 1), charge('ch_2', 40)], 'ok');
+
+  billing.resetPublicPaidOrdersCache();
+  let calls = 0;
+  const counting = async () => { calls += 1; return ok(); };
+  const [a, b] = await Promise.all([
+    billing.countStripeVerifiedPaidOrdersLive({ reconcile: counting }),
+    billing.countStripeVerifiedPaidOrdersLive({ reconcile: counting }),
+  ]);
+  assert.equal(calls, 1, 'concurrent requests share one reconciliation');
+  assert.deepEqual([a.allTime, a.last30Days, a.last7Days, a.basis, a.complete], [2, 1, 1, 'stripe_reconciled', true]);
+  assert.equal(b, a);
+
+  const failing = async () => { throw new Error('stripe unreachable'); };
+  const stale = await billing.countStripeVerifiedPaidOrdersLive({ now: Date.now() + 11 * 60 * 1000, reconcile: failing });
+  assert.deepEqual(stale, a, 'a failed refresh keeps the last good counts, basis and asOf');
+
+  billing.resetPublicPaidOrdersCache();
+  const fallback = await billing.countStripeVerifiedPaidOrdersLive({ reconcile: failing });
+  assert.deepEqual([fallback.basis, fallback.complete, typeof fallback.allTime], ['ledger_only', false, 'number']);
+
+  billing.resetPublicPaidOrdersCache();
+  const partial = await billing.countStripeVerifiedPaidOrdersLive({ reconcile: async () => withStatus([charge('ch_3', 1)], 'partial') });
+  assert.deepEqual([partial.basis, partial.complete, partial.allTime], ['stripe_partial', false, 1]);
+  billing.resetPublicPaidOrdersCache();
+});
+
+test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', () => {
+  const { countStripeVerifiedPaidOrders } = require('../scripts/billing');
+  const day = 86400000;
+  const at = (daysAgo) => new Date(Date.now() - daysAgo * day).toISOString();
+  const paid = (orderId, daysAgo, extra = {}) => ({
+    provider: 'stripe', status: 'paid', orderId, timestamp: at(daysAgo),
+    amountCents: 1900, amountKnown: true, currency: 'usd', customerEmail: `${orderId}@buyer.dev`, ...extra,
+  });
+  const counts = countStripeVerifiedPaidOrders({
+    env: { THUMBGATE_OWNER_EMAILS: 'owner@example.org' },
+    entries: [
+      paid('cs_live_a1', 1),
+      paid('cs_live_a1', 1),
+      paid('cs_live_b2', 20),
+      paid('cs_live_c3', 90),
+      paid('cs_live_d4', 1, { customerEmail: 'owner@example.org' }),
+      paid('cs_live_e5', 1, { amountRefundedCents: 1900 }),
+      { ...paid('gh_1', 1), provider: 'github_marketplace' },
+    ],
+  });
+  assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 1, unclassified: 0 });
+});
+
+test('a paid Stripe order with no buyer identity makes the count a lower bound', async () => {
+  const billing = require('../scripts/billing');
+  const orphan = { provider: 'stripe', status: 'paid', orderId: 'cs_live_pack1', timestamp: new Date().toISOString(),
+    amountCents: 4900, amountKnown: true, currency: 'usd', customerId: 'cus_pack1', event: 'stripe_checkout_completed' };
+  const counts = billing.countStripeVerifiedPaidOrders({ entries: [orphan] });
+  assert.equal(counts.unclassified, 1);
+  assert.equal(counts.allTime, 0);
+});
+
 test('GET /v1/metrics/real exposes byEventType + byVisitorType buckets', async (t) => {
   if (skipIfNoServer(t)) return;
   delete global._metricsRealCache;

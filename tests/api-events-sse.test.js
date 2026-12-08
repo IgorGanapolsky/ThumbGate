@@ -181,7 +181,7 @@ test('POST /v1/feedback/rules fans out a rules-updated event to subscribers', as
     const handshake = await stream.next();
     assert.equal(handshake.event, 'connected');
 
-    const outputPath = path.join(tmpFeedbackDir, 'prevention-rules.md');
+    const outputPath = path.join(tmpFeedbackDir, 'rules-export.md');
     const post = await fetch(`${apiOrigin}/v1/feedback/rules`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...authHeader },

@@ -2312,6 +2312,80 @@ function summarizeExternalRevenue(entries = [], env = process.env) {
   return totals;
 }
 
+// Count-only paid-order totals for the public metrics endpoint. Reads the owner
+// revenue ledger (Stripe webhook-verified or Stripe-reconciled records only) and
+// drops owner, test, refunded and duplicate payments. No amounts, emails or ids.
+function countStripeVerifiedPaidOrders({ now = Date.now(), env = process.env, entries = null } = {}) {
+  const ledger = (Array.isArray(entries) ? entries : loadResolvedRevenueEvents())
+    .filter((entry) => entry && entry.provider === 'stripe' && entry.status === 'paid');
+  const within = (days) => ledger.filter((entry) => {
+    const ts = Date.parse(entry.timestamp || '');
+    return Number.isFinite(ts) && ts > now - days * 86400000;
+  });
+  const count = (list) => summarizeExternalRevenue(list, env).paidOrders;
+  // Paid Stripe orders with no buyer identity (e.g. a one-time pack checkout the reconciler could
+  // not match) cannot be classified, so they are left out of the counts and make them a lower bound.
+  const unclassified = summarizeExternalRevenue(ledger, env).excluded.unknown;
+  return { allTime: count(ledger), last30Days: count(within(30)), last7Days: count(within(7)), unclassified };
+}
+
+// Ledger rows written by the Stripe webhook carry no buyer identity, so owner and test
+// orders can only be told apart after Stripe reconciliation supplies it.
+// Cached for 10 minutes; a failed or partial reconciliation falls back to ledger-only counts and says so.
+const PUBLIC_PAID_ORDERS_CACHE_MS = 10 * 60 * 1000;
+let publicPaidOrdersCache = null;
+
+// basis: stripe_reconciled = complete and authoritative; stripe_partial = Stripe history was
+// capped (counts are a lower bound); ledger_only = reconciliation failed (lower bound, usually 0).
+// Only `complete: true` may be reported as an exact figure.
+let publicPaidOrdersInFlight = null;
+
+function resetPublicPaidOrdersCache() {
+  publicPaidOrdersCache = null;
+  publicPaidOrdersInFlight = null;
+}
+
+async function computePublicPaidOrders({ now, reconcile }) {
+  let basis = 'stripe_reconciled';
+  let reconciled = [];
+  try {
+    reconciled = await reconcile({ deadline: Date.now() + 5000 });
+    const status = reconciled.reconciliation && reconciled.reconciliation.status;
+    if (status === 'partial') basis = 'stripe_partial';
+    else if (status && status !== 'ok') basis = 'ledger_only';
+  } catch {
+    basis = 'ledger_only';
+  }
+  const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
+  const { unclassified, ...counts } = countStripeVerifiedPaidOrders({ now, entries });
+  if (unclassified > 0 && basis === 'stripe_reconciled') basis = 'stripe_partial';
+  return {
+    ...counts,
+    basis,
+    complete: basis === 'stripe_reconciled',
+    asOf: new Date(now).toISOString(),
+  };
+}
+
+// One in-flight refresh at a time (a public endpoint must not stack Stripe reads), and a failed
+// refresh never replaces a better cached value.
+async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeReconciledRevenueEvents } = {}) {
+  if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
+  if (!publicPaidOrdersInFlight) {
+    publicPaidOrdersInFlight = computePublicPaidOrders({ now, reconcile }).then((value) => {
+      const previous = publicPaidOrdersCache && publicPaidOrdersCache.value;
+      const degraded = value.basis === 'ledger_only';
+      const keepPrevious = degraded && previous && previous.basis !== 'ledger_only';
+      publicPaidOrdersCache = {
+        value: keepPrevious ? previous : value,
+        expiresAt: now + (degraded ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS),
+      };
+      return publicPaidOrdersCache.value;
+    }).finally(() => { publicPaidOrdersInFlight = null; });
+  }
+  return publicPaidOrdersInFlight;
+}
+
 function buildStripeReconciledRevenueEvent(charge, match = {}) {
   const timestampMs = Number(charge.created) * 1000;
   const timestamp = Number.isFinite(timestampMs)
@@ -5401,7 +5475,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, resetPublicPaidOrdersCache, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
