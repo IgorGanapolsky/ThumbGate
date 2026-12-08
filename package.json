@@ -145,6 +145,7 @@
     "scripts/uninstall.js",
     "scripts/access-anomaly-detector.js",
     "scripts/action-receipts.js",
+    "scripts/aer1-receipts.js",
     "scripts/activesaddler-curriculum-doctor.js",
     "scripts/activation-quickstart.js",
     "scripts/activation-tracker.js",
