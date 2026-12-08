@@ -704,9 +704,10 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
     const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
+    // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
     const limitedAutoGates = isProTier()
       ? ordered
-      : ordered.slice(0, FREE_TIER_MAX_GATES);
+      : [...ordered.filter((g) => g && g.origin === 'team'), ...ordered.filter((g) => !(g && g.origin === 'team')).slice(0, FREE_TIER_MAX_GATES)];
     // A typed thumbs-down from the person on one command (hardDeny) earns a real block by default, like a proven lesson
     // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
     // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).

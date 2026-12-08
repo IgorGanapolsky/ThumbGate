@@ -123,7 +123,7 @@ test('two machines: share, receive, change, conflict, remove, audit, leave', asy
   assert.equal(c.gates().find((g) => g.pattern === 'drop table' && g.origin === 'team').action, 'block');
 
   // Conflict: C pushes a stale view of the same rule; the server keeps the newer one and says so.
-  fs.writeFileSync(path.join(c.syncDir, 'team-pull-state.json'), JSON.stringify({ rev: 0, versions: {}, teamId: null }));
+  fs.readdirSync(c.syncDir).filter((f) => f.startsWith('team-pull-state-')).forEach((f) => fs.writeFileSync(path.join(c.syncDir, f), JSON.stringify({ rev: 0, versions: {}, teamId: null })));
   c.setGates([gate('c-drop', 'drop table', 'warn')]);
   const stale = await team.pushToTeam({ ...c.opts, gateIds: ['c-drop'] });
   assert.equal(stale.conflicts.length, 1);
@@ -237,4 +237,40 @@ test('the owner page sends a signed-out visitor to sign-in', async () => {
   const res = await fetch(`${origin}/team`, { redirect: 'manual' });
   assert.equal(res.status, 302);
   assert.match(res.headers.get('location'), /^\/signin\?next=/);
+});
+
+test('a second project on the same machine gets the team rules too', async () => {
+  const a = machine('cur-a');
+  const p1 = machine('cur-p1');
+  await link(a, { subjectType: 'admin', email: 'cur-owner@example.test' });
+  await link(p1, { subjectType: 'sso_free', email: 'cur-mate@example.test' });
+  await call(a, 'POST', '/v1/team/create', { name: 'Cursor' });
+  const code = (await call(a, 'POST', '/v1/team/invite', {})).body.code;
+  await call(p1, 'POST', '/v1/team/join', { code });
+  a.setGates([gate('x1', 'terraform destroy', 'block'), gate('x2', 'kubectl delete ns', 'block')]);
+  await team.pushToTeam({ ...a.opts, all: true });
+  assert.equal((await team.pullFromTeam(p1.opts)).added, 2);
+  const secondStore = tmp('tg-team-cur-p2-fb-');
+  const second = await team.pullFromTeam({ ...p1.opts, feedbackDir: secondStore });
+  assert.equal(second.added, 2, 'each rule store has its own cursor');
+});
+
+test('team rules are not cut by the free-tier cap of personal learned rules', async () => {
+  const feedbackDir = tmp('tg-team-cap-fb-');
+  const gates = Array.from({ length: 5 }, (_, i) => ({ ...team.teamGateFrom({ id: `tr_cap${i}`, pattern: `cap-test-${i}`, mode: 'deny', version: 1, message: 'm' }, 'team_x') }))
+    .concat(Array.from({ length: 5 }, (_, i) => gate(`p${i}`, `personal-${i}`, 'warn')));
+  fs.writeFileSync(path.join(feedbackDir, 'auto-promoted-gates.json'), JSON.stringify({ version: 1, gates, promotionLog: [] }));
+  const saved = { trial: process.env.THUMBGATE_NO_TRIAL, key: process.env.THUMBGATE_API_KEY, ci: process.env.CI };
+  process.env.THUMBGATE_NO_TRIAL = '1';
+  delete process.env.THUMBGATE_API_KEY;
+  process.env.CI = '1';
+  try {
+    const { loadGatesConfig } = require('../scripts/gates-engine');
+    const loaded = loadGatesConfig(undefined, undefined, { feedbackDir }).gates;
+    const teamIds = loaded.filter((g) => g.origin === 'team').map((g) => g.id);
+    assert.equal(teamIds.length, 5, 'all five team rules stay enforced');
+    assert.ok(loaded.filter((g) => /^p\d$/.test(g.id)).length <= 3, 'personal rules still obey the free cap');
+  } finally {
+    for (const [k, v] of [['THUMBGATE_NO_TRIAL', saved.trial], ['THUMBGATE_API_KEY', saved.key], ['CI', saved.ci]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
 });

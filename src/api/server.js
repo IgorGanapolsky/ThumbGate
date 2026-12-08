@@ -7369,8 +7369,16 @@ function teamPlanAllows(owner) {
   if (!owner) return false;
   if (['admin', 'operator', 'dev_enterprise'].includes(owner.subjectType)) return true;
   if (!owner.customerId) return false;
-  const store = require('../../scripts/billing').loadKeyStore();
-  return Object.values(store.keys || {}).some((meta) => meta && meta.active && meta.customerId === owner.customerId && (String(meta.plan || '').toLowerCase() === 'team' || String(meta.tier || '').toLowerCase() === 'team'));
+  const billing = require('../../scripts/billing');
+  const store = billing.loadKeyStore();
+  const onKey = Object.values(store.keys || {}).some((meta) => meta && meta.active && meta.customerId === owner.customerId && (String(meta.plan || '').toLowerCase() === 'team' || String(meta.tier || '').toLowerCase() === 'team'));
+  if (onKey) return true;
+  // Key records do not always carry the purchased plan; the revenue ledger does (checkout metadata planId), and a cancelled subscription is on the key store.
+  const cancelled = store.canceledSubscriptions || {};
+  try {
+    return billing.loadRevenueLedger().some((e) => e && e.customerId === owner.customerId && String(e.planId || '').toLowerCase() === 'team'
+      && !(e.subscriptionId && cancelled[e.subscriptionId]));
+  } catch { return false; }
 }
 
 function teamSeatsFor(owner) {

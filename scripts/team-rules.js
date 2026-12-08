@@ -26,7 +26,6 @@ const crypto = require('node:crypto');
 
 const STORE_FILE = 'team-store.json';
 const LINK_FILE = 'team-link.json';
-const PULL_STATE_FILE = 'team-pull-state.json';
 const MODES = new Set(['warn', 'deny']);
 const MAX_RULES = 500;
 const MAX_PATTERN = 300;
@@ -312,11 +311,15 @@ function readLink(options = {}) {
   const link = readJson(path.join(resolveDir(options), LINK_FILE), null);
   return link && typeof link.token === 'string' && link.token ? link : null;
 }
+// One cursor per destination rule store: a second project on the same machine starts from zero instead of inheriting the first project's.
+function pullStateFile(options = {}) {
+  return `team-pull-state-${sha256(path.resolve(gatesPath(options))).slice(0, 12)}.json`;
+}
 function readPullState(options = {}) {
-  const raw = readJson(path.join(resolveDir(options), PULL_STATE_FILE), {});
+  const raw = readJson(path.join(resolveDir(options), pullStateFile(options)), {});
   return { rev: Number(raw.rev) || 0, versions: raw.versions || {}, lastAttemptAt: raw.lastAttemptAt || 0, lastResult: raw.lastResult || null, teamId: raw.teamId || null };
 }
-function writePullState(state, options = {}) { writeJson(path.join(resolveDir(options), PULL_STATE_FILE), state); }
+function writePullState(state, options = {}) { writeJson(path.join(resolveDir(options), pullStateFile(options)), state); }
 
 async function api(link, method, route, body, options = {}) {
   const base = String(link.baseUrl || options.baseUrl || 'https://thumbgate.ai').replace(/\/+$/, '');
