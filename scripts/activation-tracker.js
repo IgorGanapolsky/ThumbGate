@@ -506,6 +506,7 @@ function summarizeActivationFunnel(entries = []) {
   const lastSeenAt = new Map();
   const proViewed = new Set();
   const agentOf = new Map();
+  const fireAgent = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
@@ -516,7 +517,16 @@ function summarizeActivationFunnel(entries = []) {
         if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
       }
       if (type === 'cli_pro_view') proViewed.add(e.installId);
-      if (typeof e.agent === 'string' && e.agent) agentOf.set(e.installId, e.agent);
+      // Stable attribution: the agent on the install's first gate fire wins, then any named agent;
+      // a later plain-terminal command ('other') never overwrites an agent we already saw.
+      if (typeof e.agent === 'string' && e.agent) {
+        const had = agentOf.get(e.installId);
+        const isFire = FIRST_BLOCK_EVENT_NAMES.has(type);
+        if (!had || (had === 'other' && e.agent !== 'other') || (isFire && e.agent !== 'other' && !fireAgent.has(e.installId))) {
+          agentOf.set(e.installId, e.agent);
+        }
+        if (isFire && e.agent !== 'other') fireAgent.add(e.installId);
+      }
     }
     if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
     // Only hook-side versions count: the MCP server pings with its own (newer) version from the

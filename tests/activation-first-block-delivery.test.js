@@ -269,3 +269,13 @@ test('agent segmentation ignores hostile agent names such as __proto__', () => {
   assert.deepEqual(out.byAgent, { unknown: { installs: 1, activated: 1 } });
   assert.equal({}.installs, undefined, 'Object.prototype must stay clean');
 });
+
+test('agent attribution stays with the agent that fired the gate', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const out = summarizeActivationFunnel([
+    { installId: 'a', clientType: 'cli', agent: 'other', eventType: 'cli_init' },
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'first_block' },
+    { installId: 'a', clientType: 'cli', agent: 'other', eventType: 'cli_stats' },
+  ]);
+  assert.deepEqual(out.byAgent, { 'claude-code': { installs: 1, activated: 1 } });
+});
