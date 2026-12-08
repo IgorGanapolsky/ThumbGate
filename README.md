@@ -86,7 +86,7 @@ $ echo '{"tool_name":"Bash","tool_input":{"command":"npm run deploy:staging"},"s
 {}
 ```
 
-**3. Create the gate.** In Claude Code you just type `thumbs down: that deployed to the wrong environment`. From a terminal:
+**3. Create the gate.** In Claude Code you just type `thumbs down: that deployed to the wrong environment`. From your own terminal (an agent's shell tool cannot run this command):
 
 ```console
 $ echo '{"prompt":"thumbs down: that deployed to the wrong environment","session_id":"demo"}' | npx thumbgate hook-auto-capture
@@ -320,7 +320,7 @@ npx thumbgate capture up|down "<text>"
 npx thumbgate lessons
 npx thumbgate brain --write
 npx thumbgate dashboard --open
-npx thumbgate break-glass --reason="ThumbGate over-fired"   # 5-min recovery
+npx thumbgate break-glass --reason="ThumbGate over-fired"   # 5-min recovery, yours to open: run it in your own terminal or type "break glass: <reason>" in Claude Code chat
 ```
 
 </details>

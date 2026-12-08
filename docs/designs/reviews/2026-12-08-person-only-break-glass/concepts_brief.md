@@ -1,0 +1,5 @@
+# Concepts brief: person-only break glass
+
+Idea: PR 5870 stopped the MCP tool and REST route from granting floor access, but `thumbgate break-glass` is still a plain shell command. An agent with a Bash tool runs it and gets 5 minutes of hook-settings edits (the design for 5870 names this the largest remaining gap). Assumptions (answered from the repo and the 5870 design, no one to ask): an agent that runs arbitrary code as the same OS user cannot be stopped by this repository (stated non-goal of 5870); PR 5839 was rejected because a TTY or loopback route is agent-reachable, so no new "human terminal" claim may be made; the person must still have a recovery route when the prompt hook itself is broken.
+
+Decision: make the person's chat message the primary break-glass route (`break glass: <reason>`, read from the hook's stdin payload like `approve <file>`), refuse the CLI unless it looks like a person's terminal (stdin and stdout are TTYs, no known agent environment marker), and add a floor rule that denies a Bash tool call which runs `thumbgate break-glass` or calls `breakGlassEmergency`. The claim is limited to the supported routes, same as 5870.

@@ -4462,6 +4462,160 @@ function bashSettingsEditKeepsGuard(command) {
   return files.length >= 2 && new Set(files).size === 1;
 }
 
+// Break glass is the person's to open. These are the Bash tool forms of the CLI routes an agent could use to open it or to
+// impersonate the person's prompt (the CLI dispatches on its first argument), plus the one-line engine calls. A short list
+// of common shell forms, not a shell interpreter: scripts, variables and unsplit syntax are a stated non-goal of the design
+// (docs/designs/2026-12-08-person-only-break-glass.md).
+const GUARDED_THUMBGATE_SUBCOMMANDS = new Set(['break-glass', 'breakglass', 'hook-auto-capture', 'cursor-prompt']);
+const AGENT_CLI_EXECUTABLES = new Set(['claude', 'codex', 'gemini', 'cursor-agent']);
+const SCAN_EXTRA_INTERPRETERS = new Set(['bun', 'deno', 'tsx', 'ts-node']);
+const GUARDED_INTERPRETER_CALL_PATTERN = /\b(?:breakGlassEmergency|grantBreakGlassFromPrompt|grantFromPrompt)\s*\(/;
+const CHILD_SESSION_BREAK_GLASS_PATTERN = /break[\s-]?glass\s*[:—–-]/i;
+const PACKAGE_RUNNERS = new Set(['npx', 'bunx']);
+const WRAPPER_VALUE_FLAGS = {
+  sudo: new Set(['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-T', '-U']),
+  doas: new Set(['-u', '-C']),
+  env: new Set(['-u', '-C', '-S']),
+};
+
+function isScanInterpreter(base) {
+  return HEREDOC_INTERPRETER_BINARIES.has(base) || SCAN_EXTRA_INTERPRETERS.has(base) || /^python[\d.]*$/.test(base);
+}
+
+// The executable and arguments of a shell segment after leading VAR=value words and wrappers (sudo, env, nohup ...).
+function resolveSegmentCommand(segment) {
+  const tokens = tokenizeShellWords(segment);
+  let idx = 0;
+  while (idx < tokens.length) {
+    const tok = tokens[idx];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) { idx += 1; continue; }
+    const base = tok.split('/').at(-1)?.toLowerCase() || '';
+    if (COMMAND_WRAPPERS.has(base)) {
+      idx += 1;
+      while (idx < tokens.length && tokens[idx].startsWith('-')) {
+        const flag = tokens[idx];
+        idx += 1;
+        // `env -S 'cmd args'` runs the string as a command line: splice its words in place of the flag and value.
+        if (base === 'env' && (flag === '-S' || flag === '--split-string' || /^-S./.test(flag))) {
+          const attached = /^-S./.test(flag);
+          const text = attached ? flag.slice(2) : String(tokens[idx] || '');
+          if (!attached) idx += 1;
+          tokens.splice(idx, 0, ...tokenizeShellWords(text));
+          continue;
+        }
+        if (WRAPPER_VALUE_FLAGS[base] && WRAPPER_VALUE_FLAGS[base].has(flag)) idx += 1;
+      }
+      continue;
+    }
+    break;
+  }
+  if (idx >= tokens.length) return null;
+  return { exe: tokens[idx].split('/').at(-1)?.toLowerCase() || '', args: tokens.slice(idx + 1) };
+}
+
+// Candidate argument lists after a thumbgate invocation (empty when the segment does not run the thumbgate CLI). A package
+// runner can name thumbgate twice (`npx --package thumbgate thumbgate break-glass`), so every thumbgate token is a candidate.
+function thumbgateArgsAfter(exe, args) {
+  const isThumbgate = (tok) => /^thumbgate(?:@.*)?$/i.test(String(tok).split('/').at(-1) || '');
+  if (isThumbgate(exe)) return [args];
+  let search = null;
+  if (PACKAGE_RUNNERS.has(exe)) search = args;
+  else if (['pnpm', 'npm', 'yarn'].includes(exe) && ['dlx', 'exec'].includes(String(args[0] || '').toLowerCase())) search = args.slice(1);
+  if (search) {
+    return search.map((tok, at) => (isThumbgate(tok) ? search.slice(at + 1) : null)).filter(Boolean);
+  }
+  if (exe === 'node') {
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i];
+      if (/^(?:-r|--require|--import|--loader|--experimental-loader)$/.test(arg)) { i += 1; continue; }
+      if (arg.startsWith('-')) continue;
+      return /(?:^|\/)cli(?:\.js)?$/.test(arg) ? [args.slice(i + 1)] : [];
+    }
+  }
+  return [];
+}
+
+// The quote still open at the end of the text (' or "), or null; backslash escapes the next character outside single quotes.
+function openQuoteAfter(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === '\\') i += 1;
+    else if (ch === '\'' || ch === '"') quote = ch;
+  }
+  return quote;
+}
+
+// Each unit is a command line with the body of a heredoc that feeds an interpreter attached; a heredoc that feeds
+// anything else (cat, gh, git) is dropped, so documentation that quotes the command is never judged.
+function interpreterScanUnits(command) {
+  const lines = String(command || '').split(/\r?\n/);
+  const units = [];
+  let active = null;
+  // The heredoc belongs to the segment that holds its `<<`, not to any interpreter elsewhere on the line.
+  const headerFeedsInterpreter = (line) => {
+    const owner = splitSelfProtectShellSegments(line).find((segment) => segment.includes('<<'));
+    const resolved = owner ? resolveSegmentCommand(owner) : null;
+    return Boolean(resolved && isScanInterpreter(resolved.exe));
+  };
+  let carry = '';
+  for (const rawLine of lines) {
+    if (active) {
+      if (rawLine.trim() === active.delim) {
+        if (active.interp) units.push({ head: active.header, body: active.body.join('\n') });
+        active = null;
+      } else if (active.interp) {
+        active.body.push(rawLine);
+      }
+      continue;
+    }
+    // A quoted argument can span lines (a commit message): keep the lines together until the quote closes.
+    const line = carry ? `${carry}\n${rawLine}` : rawLine;
+    if (openQuoteAfter(line)) {
+      carry = line;
+      continue;
+    }
+    carry = '';
+    const parsed = parseHeredocHeaderLine(line);
+    if (parsed) {
+      const interp = headerFeedsInterpreter(line);
+      if (!interp) units.push({ head: line, body: '' });
+      active = { delim: parsed.delim, header: line, body: [], interp };
+    } else {
+      units.push({ head: line, body: '' });
+    }
+  }
+  if (carry) units.push({ head: carry, body: '' });
+  if (active && active.interp) units.push({ head: active.header, body: active.body.join('\n') });
+  return units;
+}
+
+function bashRunsGuardedThumbgateCommand(command, depth = 0) {
+  if (depth > 4) return false;
+  for (const unit of interpreterScanUnits(command)) {
+    for (const segment of splitSelfProtectShellSegments(unit.head)) {
+      const resolved = resolveSegmentCommand(segment);
+      if (!resolved) continue;
+      const ownsBody = unit.body !== '' && segment.includes('<<');
+      const { exe, args } = resolved;
+      const candidates = thumbgateArgsAfter(exe, args);
+      if (candidates.some((after) => GUARDED_THUMBGATE_SUBCOMMANDS.has(String(after[0] || '').toLowerCase()))) return true;
+      if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return true;
+      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) return true;
+      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe) && bashRunsGuardedThumbgateCommand(unit.body, depth + 1)) return true;
+      if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
+        for (let i = 0; i < args.length - 1; i += 1) {
+          if (/^-[A-Za-z]*c$/.test(args[i]) && bashRunsGuardedThumbgateCommand(args[i + 1], depth + 1)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 // The person's approve-once grants: no protected-action approval (which the agent can request itself) opens them.
 const SECRET_APPROVALS_NAME_RE = /secret-approvals\.(?:json|used)/i;
 
@@ -4474,6 +4628,11 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
 
   const command = String(toolInput.command || '');
   let matchText = command;
+
+  // Break glass is the person's to open: no grant makes an agent running it, or impersonating the person's prompt, acceptable.
+  if (gate.id === 'self-protect-config' && toolName === 'Bash' && bashRunsGuardedThumbgateCommand(command)) {
+    return { matched: true, matchText: command, affectedFiles };
+  }
 
   if (gate.id === 'self-protect-config' || gate.id === 'self-protect-hooks-disable') {
     const targetPattern = gate.id === 'self-protect-config'
@@ -7845,6 +8004,7 @@ module.exports = {
   approveProtectedActionFromAgent,
   isSelfProtectConfigPath,
   matchSelfProtectHardFloor,
+  bashRunsGuardedThumbgateCommand,
   isQuietSentinelWarn,
   breakGlassEmergency,
   getScopeState,
