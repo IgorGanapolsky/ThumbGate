@@ -264,6 +264,41 @@ test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', ()
   assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 1, unclassified: 0 });
 });
 
+test('completed Checkout sessions give an exact count with owner, test and unpaid sessions excluded', async () => {
+  const billing = require('../scripts/billing');
+  const day = 86400000;
+  const session = (id, daysAgo, extra = {}) => ({
+    id, created: Math.floor((Date.now() - daysAgo * day) / 1000), status: 'complete', payment_status: 'paid',
+    mode: 'subscription', livemode: true, amount_total: 1900, currency: 'usd', customer: `cus_${id}`,
+    customer_details: { email: `${id}@buyer.dev` }, metadata: {}, ...extra,
+  });
+  const pages = [
+    { has_more: true, data: [session('cs_live_ext1', 1), session('cs_live_ext2', 40), session('cs_test_x1', 1, { livemode: false })] },
+    { has_more: false, data: [session('cs_live_unpaid', 1, { payment_status: 'unpaid' }), session('cs_live_pack1', 3, { mode: 'payment' })] },
+  ];
+  let calls = 0;
+  const fakeStripe = { checkout: { sessions: { list: async () => pages[calls++] } } };
+  const events = await billing.listStripeCompletedCheckoutOrders({ stripeClient: fakeStripe });
+  assert.equal(events.reconciliation.status, 'ok');
+  assert.equal(events.length, 4, 'unpaid session is not an order');
+  const counts = billing.countStripeVerifiedPaidOrders({ entries: events });
+  assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 2, unclassified: 0 }, 'test-mode session excluded, one-time pack included');
+
+  billing.resetPublicPaidOrdersCache();
+  calls = 0;
+  const live = await billing.countStripeVerifiedPaidOrdersLive({
+    reconcile: () => billing.listStripeCompletedCheckoutOrders({ stripeClient: fakeStripe }),
+  });
+  assert.deepEqual([live.basis, live.complete, live.allTime], ['stripe_reconciled', true, 3]);
+  billing.resetPublicPaidOrdersCache();
+
+  const capped = await billing.listStripeCompletedCheckoutOrders({
+    stripeClient: { checkout: { sessions: { list: async () => ({ has_more: true, data: [session('cs_live_p1', 1)] }) } } },
+    maxPages: 2,
+  });
+  assert.equal(capped.reconciliation.status, 'partial');
+});
+
 test('a paid Stripe order with no buyer identity makes the count a lower bound', async () => {
   const billing = require('../scripts/billing');
   const orphan = { provider: 'stripe', status: 'paid', orderId: 'cs_live_pack1', timestamp: new Date().toISOString(),

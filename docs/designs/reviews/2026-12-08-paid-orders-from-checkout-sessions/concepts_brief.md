@@ -1,0 +1,3 @@
+# Concepts brief: paid orders from completed Checkout sessions
+
+Agreed idea: the public `paidOrders` count (PR #5873) is stuck at `ledger_only` in production because the Stripe reconciler times out. Replace its data source with one `checkout.sessions.list({status:'complete'})` read, which carries buyer address and livemode, and keep every other behaviour of the earlier design (basis table, single flight, stale keep). Assumptions (no one to ask, decided from the repository and the live admin console): the account has a few hundred sessions at most, so five pages cover history; subscription renewals are not new orders; refund state still comes from the ledger.
