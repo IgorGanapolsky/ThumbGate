@@ -36,6 +36,9 @@ function packedFiles(root) {
 function scanPackage(root = ROOT, files = packedFiles(root)) {
   const problems = [];
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  // npm's dual-use declaration must persist: a publish that drops contentPolicy or DISCLOSURE is rejected.
+  if (!pkg.contentPolicy || pkg.contentPolicy.class !== 'dual-use') problems.push('package.json lost contentPolicy.class "dual-use"');
+  if (!files.includes('DISCLOSURE')) problems.push('DISCLOSURE is missing from the tarball');
   for (const name of LIFECYCLE) {
     const cmd = pkg.scripts && pkg.scripts[name];
     if (cmd && !(ALLOWED_LIFECYCLE[name] && ALLOWED_LIFECYCLE[name].test(cmd))) problems.push(`lifecycle script "${name}": ${cmd}`);

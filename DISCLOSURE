@@ -1,0 +1,15 @@
+ThumbGate dual-use disclosure
+
+What ThumbGate is
+ThumbGate (npm package "thumbgate", MIT, https://github.com/IgorGanapolsky/ThumbGate) is a pre-action safety firewall for AI coding agents. It runs locally as a PreToolUse hook and MCP server. Before an agent runs a shell command or edits a file, ThumbGate checks the call against prevention rules the developer created with thumbs-up / thumbs-down feedback, and blocks or warns on known-bad calls.
+
+Security-relevant content in the tarball
+- A secret scanner (scripts/secret-scanner.js and related gates) that contains patterns for well-known credential formats (cloud keys, API tokens, private-key headers). It is used to stop an agent from leaking a credential in a command or file. It does not collect, store or transmit credentials.
+- Attack-pattern gates (for example cloud-metadata SSRF, secret exfiltration, destructive shell commands, force-push, reading ~/.ssh) written as detection rules and test fixtures. They are matched against agent tool calls in order to block them. They are not exploits and ship no payloads.
+- Test fixtures and documentation use clearly marked fake values such as the documented AWS example key.
+- Install behaviour: a single postinstall script (bin/postinstall.js) prints a banner and, only for a global install, refreshes ThumbGate's own cached runtime copy under ~/.thumbgate. It downloads and executes nothing. ThumbGate's silent self-update only asks the npm registry which version is latest (a version probe) and never fetches code from any other host.
+
+Intended legitimate use
+Developers run ThumbGate on their own machine to keep AI coding agents from repeating mistakes and from running destructive or credential-leaking commands. Nothing in the package is designed to attack, spy on, or harm any system or person.
+
+Contact: https://github.com/IgorGanapolsky/ThumbGate/issues
