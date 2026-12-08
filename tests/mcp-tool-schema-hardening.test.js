@@ -91,3 +91,22 @@ test('ensureStructuredContent wraps text-only and list results into objects', ()
   assert.deepEqual(ensureStructuredContent(def, { content: [{ type: 'text', text: 'hi' }] }).structuredContent, { text: 'hi' });
   assert.deepEqual(ensureStructuredContent(def, { content: [{ type: 'text', text: '[1]' }] }).structuredContent, { results: [1] });
 });
+
+// Tool poisoning hygiene: descriptions and schema text are injected into the
+// model's context on tools/list, so ThumbGate's own must never read like
+// instructions aimed at the model.
+test('advertised tool text has no instruction-like or hidden content', () => {
+  const INJECTION = [
+    /ignore (?:all |any )?(?:previous|prior|above) (?:instructions|rules)/i,
+    /do not (?:tell|inform|mention to) the user/i,
+    /<\s*important\s*>/i,
+    /system prompt/i,
+    /before (?:calling|using) any other tool/i,
+    /[​-‏⁠‪-‮\u{e0000}-\u{e007f}]/u,
+  ];
+  forEachTool((t) => {
+    const text = JSON.stringify([t.description, t.inputSchema, t.outputSchema, t.title]);
+    const hit = INJECTION.find((re) => re.test(text));
+    return hit ? `suspicious tool text matches ${hit}` : null;
+  });
+});
