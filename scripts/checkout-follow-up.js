@@ -54,8 +54,11 @@ function buildReport(telemetry, revenue, options = {}) {
     if (String(row.status || 'paid').toLowerCase() !== 'paid') continue;
     const paidAt = timeOf(row);
     for (const key of keysOf(row)) {
-      const earliest = paidByKey.get(key);
-      if (earliest === undefined || (paidAt !== null && paidAt < earliest)) paidByKey.set(key, paidAt === null ? -Infinity : paidAt);
+      // Keep the LATEST paid time per key so a repeat buyer's later order still matches a later click.
+      // An undated paid order counts as paid at any time (safer for a follow-up list).
+      const latest = paidByKey.get(key);
+      const value = paidAt === null ? Infinity : paidAt;
+      if (latest === undefined || value > latest) paidByKey.set(key, value);
     }
   }
 

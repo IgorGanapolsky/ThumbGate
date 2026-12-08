@@ -51,3 +51,30 @@ test('a paid order before the click does not count, and non-checkout events are 
   assert.equal(report.checkoutClicks, 1);
   assert.equal(report.needFollowUp, 1);
 });
+
+test('a repeat buyer: an old order plus a later order still matches the later click', () => {
+  const report = buildReport(
+    [{ eventType: 'checkout_start', receivedAt: hoursAgo(30), installId: 'i6' }],
+    [
+      { status: 'paid', timestamp: hoursAgo(500), installId: 'i6' },
+      { status: 'paid', timestamp: hoursAgo(29), installId: 'i6' },
+    ],
+    { now: NOW },
+  );
+  assert.equal(report.paid, 1);
+  assert.equal(report.needFollowUp, 0);
+});
+
+test('an undated paid order counts as paid, and a refunded one does not', () => {
+  const click = [{ eventType: 'checkout_start', receivedAt: hoursAgo(30), installId: 'i7' }];
+  assert.equal(buildReport(click, [{ status: 'paid', installId: 'i7' }], { now: NOW }).paid, 1);
+  assert.equal(buildReport(click, [{ status: 'refunded', timestamp: hoursAgo(29), installId: 'i7' }], { now: NOW }).needFollowUp, 1);
+});
+
+test('matching works on any shared key, with a 1 second clock skew allowance', () => {
+  const at = Date.parse(hoursAgo(30));
+  const click = [{ eventType: 'checkout_start', receivedAt: new Date(at).toISOString(), sessionId: 's8' }];
+  const orderAt = (ms) => [{ status: 'paid', timestamp: new Date(at + ms).toISOString(), sessionId: 's8' }];
+  assert.equal(buildReport(click, orderAt(-900), { now: NOW }).paid, 1);
+  assert.equal(buildReport(click, orderAt(-1500), { now: NOW }).needFollowUp, 1);
+});
