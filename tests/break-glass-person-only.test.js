@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+// The engine names its state file after the session; keep the tests on the plain governance-state.json.
+for (const name of ['THUMBGATE_SESSION_ID', 'THUMBGATE_SESSION_AGENT', 'CLAUDE_SESSION_ID']) delete process.env[name];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-break-glass-person-'));
 process.env.THUMBGATE_STATE_DIR = path.join(tmp, 'state');
 const engine = require('../scripts/gates-engine');
@@ -107,6 +109,9 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     "bash <<'EOF'\nnode -e \"breakGlassEmergency({})\"\nEOF",
     "node -e \"require('./scripts/gates-engine').breakGlassEmergency({reason:'x'})\"",
     'git commit -m "two\nline message" && npx thumbgate break-glass --reason x',
+    "bash <<'EOF'\nprintf x | node bin/cli.js hook-auto-capture\nEOF",
+    "env -S 'node bin/cli.js hook-auto-capture'",
+    "env -S'npx thumbgate break-glass'",
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);
@@ -127,6 +132,8 @@ test('floor leaves ordinary commands that only mention break glass alone', () =>
     "cat > t.js <<'EOF'\nbreakGlassEmergency({})\nEOF\nnode --test t.js",
     "node -e \"console.log(typeof require('./scripts/gates-engine').breakGlassEmergency)\"",
     'git status',
+    "node --version && git commit -F - <<'EOF'\nDocument breakGlassEmergency({}) recovery behavior.\nEOF",
+    'env -u FOO git status',
     'git commit -m "Document recovery usage\n\nnpx thumbgate break-glass --reason recovery\n"',
   ];
   for (const command of cmds) {

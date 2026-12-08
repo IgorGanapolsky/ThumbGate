@@ -4495,6 +4495,14 @@ function resolveSegmentCommand(segment) {
       while (idx < tokens.length && tokens[idx].startsWith('-')) {
         const flag = tokens[idx];
         idx += 1;
+        // `env -S 'cmd args'` runs the string as a command line: splice its words in place of the flag and value.
+        if (base === 'env' && (flag === '-S' || flag === '--split-string' || /^-S./.test(flag))) {
+          const attached = /^-S./.test(flag);
+          const text = attached ? flag.slice(2) : String(tokens[idx] || '');
+          if (!attached) idx += 1;
+          tokens.splice(idx, 0, ...tokenizeShellWords(text));
+          continue;
+        }
         if (WRAPPER_VALUE_FLAGS[base] && WRAPPER_VALUE_FLAGS[base].has(flag)) idx += 1;
       }
       continue;
@@ -4547,10 +4555,12 @@ function interpreterScanUnits(command) {
   const lines = String(command || '').split(/\r?\n/);
   const units = [];
   let active = null;
-  const headerFeedsInterpreter = (line) => splitSelfProtectShellSegments(line).some((segment) => {
-    const resolved = resolveSegmentCommand(segment);
-    return resolved && isScanInterpreter(resolved.exe);
-  });
+  // The heredoc belongs to the segment that holds its `<<`, not to any interpreter elsewhere on the line.
+  const headerFeedsInterpreter = (line) => {
+    const owner = splitSelfProtectShellSegments(line).find((segment) => segment.includes('<<'));
+    const resolved = owner ? resolveSegmentCommand(owner) : null;
+    return Boolean(resolved && isScanInterpreter(resolved.exe));
+  };
   let carry = '';
   for (const rawLine of lines) {
     if (active) {
@@ -4589,11 +4599,13 @@ function bashRunsGuardedThumbgateCommand(command, depth = 0) {
     for (const segment of splitSelfProtectShellSegments(unit.head)) {
       const resolved = resolveSegmentCommand(segment);
       if (!resolved) continue;
+      const ownsBody = unit.body !== '' && segment.includes('<<');
       const { exe, args } = resolved;
       const candidates = thumbgateArgsAfter(exe, args);
       if (candidates.some((after) => GUARDED_THUMBGATE_SUBCOMMANDS.has(String(after[0] || '').toLowerCase()))) return true;
       if (AGENT_CLI_EXECUTABLES.has(exe) && CHILD_SESSION_BREAK_GLASS_PATTERN.test(segment)) return true;
-      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(`${segment}\n${unit.body}`)) return true;
+      if (isScanInterpreter(exe) && GUARDED_INTERPRETER_CALL_PATTERN.test(ownsBody ? `${segment}\n${unit.body}` : segment)) return true;
+      if (ownsBody && ['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe) && bashRunsGuardedThumbgateCommand(unit.body, depth + 1)) return true;
       if (['bash', 'sh', 'zsh', 'dash', 'ksh'].includes(exe)) {
         for (let i = 0; i < args.length - 1; i += 1) {
           if (/^-[A-Za-z]*c$/.test(args[i]) && bashRunsGuardedThumbgateCommand(args[i + 1], depth + 1)) return true;
