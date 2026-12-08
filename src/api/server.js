@@ -14785,6 +14785,15 @@ function startServer({ port, host } = {}) {
       const actualPort = (address && typeof address === 'object' && address.port)
         ? address.port
         : listenPort;
+      // "localhost" resolves to ::1 or 127.0.0.1 depending on the machine, and a listener on one family refuses the
+      // other (a bookmarked http://127.0.0.1:3456/dashboard stopped loading when a runtime server bound only ::1).
+      // Answer on both loopback addresses; the mirror is best effort and dies with the main server.
+      if (listenHost.toLowerCase() === 'localhost' && address && typeof address === 'object') {
+        const mirror = createApiServer();
+        mirror.on('error', () => {});
+        mirror.listen(actualPort, address.family === 'IPv6' ? '127.0.0.1' : '::1');
+        server.on('close', () => { try { mirror.close(); } catch { /* already closed */ } });
+      }
       resolve({
         server,
         host: listenHost,
