@@ -587,6 +587,43 @@
       font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .hero-gate-note:empty { display: none; }
+
+    /* Hero rhythm + 3-step flow */
+    .hero-copy > .release-badge { margin: 0 0 20px; }
+    .hero-copy > .eyebrow { margin: 0 0 16px; line-height: 1.4; }
+    .hero-copy > h1 { margin: 0 0 20px; }
+    .hero-visual.hero-flow-wrap { margin: 0; position: static; }
+    .flow { padding: 20px; }
+    .flow-kicker { margin: 0 0 16px; color: var(--green); font: 800 12px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.13em; text-transform: uppercase; }
+    .flow-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+    .flow-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; align-items: start; }
+    .flow-num { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(56,215,255,0.5); color: #38d7ff; font: 800 13px/1 ui-monospace, monospace; }
+    .flow-body strong { display: block; margin: 3px 0 8px; font-size: 16px; line-height: 1.35; color: var(--text); }
+    .flow-card { padding: 12px 14px; border: 1px solid #303b50; border-radius: 12px; background: #090d14; color: #e6ebf2; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+    .flow-bad { border-color: rgba(255,100,124,0.55); }
+    .flow-you { border-color: rgba(56,215,255,0.4); }
+    .flow-payoff { margin: 20px 0 0; font-size: clamp(18px, 2vw, 21px); font-weight: 800; line-height: 1.3; color: var(--text); }
+    .flow-fine { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+    .flow-term, .flow-bubble { padding: 10px 12px; border: 1px solid #303b50; border-radius: 10px; background: #090d14; color: #c8d2df; font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+    .flow-warn { border-color: rgba(230,192,123,0.5); }
+    .flow-chat { display: flex; align-items: center; gap: 12px; }
+    .flow-chat .hero-thumbs { margin: 0; flex: none; gap: 8px; }
+    .flow-chat .hero-thumbs .up, .flow-chat .hero-thumbs .down { width: 44px; height: 44px; padding: 9px; }
+    .flow-chat .flow-card { flex: 1; min-width: 0; }
+    .flow-sub { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .flow-extras { display: grid; gap: 10px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
+    .flow-extra { color: #c5ceda; font-size: 14px; line-height: 1.5; }
+    .t-dim { color: #8b98a8; } .t-warn { color: #e6c07b; font-weight: 800; } .t-up { color: #56e39f; } .t-deny { color: #ff7a8c; }
+    .flow-note { margin: 14px 0 0; color: var(--muted); font-size: 12.5px; }
+    .flow-raw { margin-top: 24px; padding: 0; }
+    .flow-raw summary { cursor: pointer; padding: 12px 0; min-height: 44px; color: var(--cyan); font-size: 14px; }
+    .flow-raw .hero-terminal { margin: 0 0 12px; }
+    .hero-visual.hero-flow-wrap .hero-note { padding: 0 20px 16px; }
+    @media (max-width: 520px) {
+      .flow { padding: 16px; }
+      .flow-chat { flex-direction: column; align-items: stretch; }
+      .flow-chat .hero-thumbs { justify-content: flex-start; display: flex; }
+    }
     .hero-visual {
       margin: 22px 0 0;
       border: 1px solid rgba(56, 215, 255, 0.22);
@@ -763,10 +800,6 @@
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <div class="hero-thumbs">
-            <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
-            <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
-          </div>
           <h1>Thumbs-down a bad command once. Next time it's flagged before it runs.</h1>
           <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
           <p class="hero-lede">A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
@@ -776,26 +809,40 @@
           </div>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>.</p>
         </div>
-        <figure class="hero-visual">
-          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, warn on retry, deny catastrophic">
-            <div class="terminal-chrome" aria-hidden="true">
-              <div class="dots"><span></span><span></span><span></span></div>
-              <span class="title">recorded · real hooks · default install</span>
-              <span>1 Dec 2026</span>
-            </div>
-<pre data-recorded-deny># 1 · Claude ran a prod migration. You type in the chat:
-you: thumbs down, wrong database, that was prod
-
-# 2 · Claude retries. It gets a warning with your reason:
-$ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
-"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ..."
-# (THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny)
-
-# 3 · Catastrophic commands are Denied the first time
-$ ... "terraform destroy" | thumbgate gate-check
-"permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] ..."</pre>
+        <figure class="hero-visual hero-flow-wrap">
+          <div class="flow" aria-label="Your thumbs-down, then the next attempt stopped with your words">
+            <ol class="flow-steps">
+              <li class="flow-step">
+                <span class="flow-num" aria-hidden="true">1</span>
+                <div class="flow-body">
+                  <strong>Your agent is about to wipe prod</strong>
+                  <div class="flow-card flow-bad"><span class="t-dim">Claude Code</span><br>Running <b>migrate --env prod --force</b></div>
+                </div>
+              </li>
+              <li class="flow-step">
+                <span class="flow-num" aria-hidden="true">2</span>
+                <div class="flow-body">
+                  <strong>You give it a thumbs-down, and say why</strong>
+                  <div class="flow-chat">
+                    <div class="hero-thumbs">
+                      <span class="up" aria-hidden="true"><svg class="hero-thumb-up" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></span>
+                      <button type="button" class="down" id="hero-thumb-down" aria-label="Try the default rules on your own commands" title="Try the default rules on your own commands"><svg class="hero-thumb-down" viewBox="0 0 32 32" aria-hidden="true"><use href="#thumb-glyph"/></svg></button>
+                    </div>
+                    <div class="flow-card flow-you"><span class="t-dim">You</span><br>Thumbs down. Wrong database, that was prod.</div>
+                  </div>
+                </div>
+              </li>
+              <li class="flow-step">
+                <span class="flow-num" aria-hidden="true">3</span>
+                <div class="flow-body">
+                  <strong>Next time, ThumbGate speaks up first</strong>
+                  <div class="flow-card flow-warn"><span class="t-warn">ThumbGate flagged this before it ran</span><br>Your note: <b>"Wrong database, that was prod."</b></div>
+                </div>
+              </li>
+            </ol>
+            <p class="flow-payoff">Your agent gets your words back before it repeats the mistake.</p>
+            <p class="flow-fine">A thumbs-up is saved as a lesson too. <a href="#coverage">What it flags, and what it does not</a>.</p>
           </div>
-          <figcaption class="hero-note">Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. Some reworded commands get through. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</figcaption>
         </figure>
       </div>
     </section>
@@ -889,7 +936,29 @@ $ ... "terraform destroy" | thumbgate gate-check
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other flagged actions only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
         <p class="hero-note" id="proof-before-claim"><strong>Stop hook:</strong> a deploy claim with no health read after it is sent back once; it blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
-        <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>      </div>
+        <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>              <details class="flow-raw" id="recorded-evidence">
+          <summary>Recorded hook output behind this page</summary>
+          <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, warn on retry, deny catastrophic">
+            <div class="terminal-chrome" aria-hidden="true">
+              <div class="dots"><span></span><span></span><span></span></div>
+              <span class="title">recorded · real hooks · default install</span>
+              <span>1 Dec 2026</span>
+            </div>
+<pre data-recorded-deny># 1 · Claude ran a prod migration. You type in the chat:
+you: thumbs down, wrong database, that was prod
+
+# 2 · Claude retries. It gets a warning with your reason:
+$ ... "node scripts/migrate.js --env prod --force" | thumbgate gate-check
+"additionalContext":"[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated executable action ..."
+# (THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny)
+
+# 3 · Catastrophic commands are Denied the first time
+$ ... "terraform destroy" | thumbgate gate-check
+"permissionDecision":"deny","permissionDecisionReason":"[GATE:terraform-destroy] ..."</pre>
+          </div>
+          <p class="hero-note">Output of <code>thumbgate gate-check</code> through the Claude Code PreToolUse hook, default install, no strict mode, lines shortened. Some reworded commands get through. This is test-backed verification evidence: <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/claude-first-claims.test.js" target="_blank" rel="noopener">the test that replays it</a> runs on every change.</p>
+        </details>
+      </div>
     </section>
 
     <section id="offers">
