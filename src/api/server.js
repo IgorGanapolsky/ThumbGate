@@ -5259,6 +5259,7 @@ function renderSitemapXml(runtimeConfig) {
   const entries = [
     { path: '/', changefreq: 'weekly', priority: '1.0' },
     { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
+    { path: '/agent-risk-diagnostic', changefreq: 'monthly', priority: '0.9' },
     { path: '/pilot', changefreq: 'monthly', priority: '0.8' },
     { path: '/demo', changefreq: 'monthly', priority: '0.8' },
     { path: '/operator-framework', changefreq: 'weekly', priority: '0.9' },
@@ -9561,6 +9562,25 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Demo page not found' });
+      }
+      return;
+    }
+
+    // Fixed-price Agent Risk Diagnostic: 48 hours on the buyer's own machine, report plus rules, booked on a call.
+    // The retired $499 /diagnostic route stays 410; this is a different offer at its own path.
+    if (isGetLikeRequest && /^\/agent-risk-diagnostic(?:\.html)?\/?$/.test(pathname)) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'agent-risk-diagnostic.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'agent_risk_diagnostic' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Diagnostic page not found' });
       }
       return;
     }

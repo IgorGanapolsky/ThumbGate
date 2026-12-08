@@ -599,14 +599,29 @@ function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete =
   const funnel = summarizeActivationFunnel(entries);
   let proCheckoutsStarted = 0;
   let pilotKickoffClicks = 0;
+  let diagnosticKickoffClicks = 0;
+  let diagnosticPageViews = 0;
+  let pilotPageViews = 0;
+  let diagnosticLinkClicks = 0;
+  const diagnosticKickoffBySource = {};
   let pilotLinkClicks = 0;
   const pilotKickoffBySource = {};
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
     // The team pilot paid path: the Calendly kickoff button on /pilot, and clicks on any site link to /pilot.
+    if ((e.eventType || e.event) === 'landing_page_view') {
+      if (e.pageType === 'agent_risk_diagnostic') diagnosticPageViews += 1;
+      else if (e.pageType === 'pilot_request') pilotPageViews += 1;
+    }
     const cta = String(e.ctaId || '');
-    if (cta === 'pilot_book_kickoff') {
+    if (cta === 'diagnostic_book_kickoff') {
+      diagnosticKickoffClicks += 1;
+      const src = String(e.utmSource || e.source || 'direct').slice(0, 40);
+      diagnosticKickoffBySource[src] = (diagnosticKickoffBySource[src] || 0) + 1;
+    } else if (/_diagnostic$|^diagnostic_/.test(cta)) {
+      diagnosticLinkClicks += 1;
+    } else if (cta === 'pilot_book_kickoff') {
       pilotKickoffClicks += 1;
       const src = String(e.utmSource || e.source || 'direct').slice(0, 40);
       pilotKickoffBySource[src] = (pilotKickoffBySource[src] || 0) + 1;
@@ -626,6 +641,11 @@ function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete =
     paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
     firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
     // Team pilot (request-only, no checkout): link clicks, kickoff-call button clicks by source, form requests.
+    diagnosticPageViews,
+    diagnosticLinkClicks,
+    diagnosticKickoffClicks,
+    diagnosticKickoffBySource,
+    pilotPageViews,
     pilotLinkClicks,
     pilotKickoffClicks,
     pilotKickoffBySource,

@@ -77,6 +77,13 @@ test('real server: page loads, bad request is 400, good request is stored', asyn
     assert.doesNotMatch(pilotHtml, /\$\d/, 'the pilot shows no dollar figure');
     assert.doesNotMatch(pilotHtml, /\$500|30-day/, 'the retired $500 / 30-day offer is not served');
     assert.match(pilotHtml, /href="https:\/\/calendly\.com\/igorganapolsky\/thumbgate-team-pilot-kickoff/, 'and a direct booking link');
+    const diag = await fetch(`${origin}/agent-risk-diagnostic`);
+    assert.equal(diag.status, 200);
+    const diagHtml = await diag.text();
+    assert.match(diagHtml, /\$1,800 fixed/);
+    assert.match(diagHtml, /data-cta-id="diagnostic_book_kickoff"/);
+    assert.doesNotMatch(diagHtml, /__APP_ORIGIN__|__GA_BOOTSTRAP__/, 'template tokens are filled');
+    assert.equal((await fetch(`${origin}/diagnostic`)).status, 410, 'the retired $499 route stays retired');
 
     const bad = await fetch(`${origin}/v1/intake/pilot-request`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'x' }) });
     assert.equal(bad.status, 400);

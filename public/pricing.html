@@ -47,6 +47,14 @@
       },
       {
         "@type": "Offer",
+        "name": "ThumbGate Agent Risk Diagnostic",
+        "price": "1800",
+        "priceCurrency": "USD",
+        "url": "__APP_ORIGIN__/agent-risk-diagnostic",
+        "description": "Fixed price service: 48 hours of ThumbGate on your own Claude Code or Cursor work and a written report. Booked on a kickoff call and invoiced after it."
+      },
+      {
+        "@type": "Offer",
         "name": "ThumbGate Free",
         "price": "0",
         "priceCurrency": "USD",
@@ -209,7 +217,7 @@
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> <code>npx thumbgate init</code>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span>Team and enterprise subscriptions are not available through self-serve checkout. Compare the free CLI and individual Pro software features before choosing.</span></div>
         </div>
-        <p class="team-note"><strong>Rolling this out to a team? Most teams start here.</strong> A 14-day pilot on one repo and one agent: the one repeated mistake that hurt most becomes your first workflow gate, set up with you on the kickoff call, and day 14 ends with an assurance report from your own logs. <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day team pilot</a>. It is request only; pricing is discussed on the kickoff call.</p>
+        <p class="team-note"><strong>Most teams start with the 48-hour Agent Risk Diagnostic: $1,800 fixed.</strong> ThumbGate runs on your own Claude Code or Cursor work for 48 hours, and you get a written report of the calls it blocked, warned on or held, plus the rules your thumbs-downs created. The gate stays installed on the free tier. <a href="/agent-risk-diagnostic?utm_source=pricing&amp;utm_medium=team_note" data-cta-id="pricing_team_note_diagnostic">See the diagnostic</a>. Rolling this out to a whole team? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day team pilot</a>. It is request only.</p>
       </div>
 
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"></div>
@@ -256,7 +264,7 @@
 <tr><th>DPO and training-data exports</th><td>No</td><td>Yes</td></tr>
 </tbody>
 </table>
-<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.</p>
+<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: team-shared rules, rules shared between teammates' machines, audit history for managers. The Agent Risk Diagnostic is $1,800 fixed: ThumbGate runs for 48 hours on your own Claude Code or Cursor work, and you get a written report of the calls it blocked, warned on or held plus the rules your thumbs-downs created. Book it at https://thumbgate.ai/agent-risk-diagnostic; it is invoiced after the kickoff call, with no self-serve checkout. Teams can also ask for a 14-day pilot at https://thumbgate.ai/pilot, which is request only.</p>
 <!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so some reworded commands are not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
     </section>

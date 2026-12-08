@@ -254,6 +254,7 @@ function proWouldHaveBlockedSentence(mistake) {
 
 // One plain line shown the moment a free install learns a rule it cannot enforce (rule 4 and up).
 const TEAM_PILOT_URL = 'https://thumbgate.ai/pilot?utm_source=cli&utm_medium=cap_upgrade';
+const DIAGNOSTIC_URL = 'https://thumbgate.ai/agent-risk-diagnostic?utm_source=cli&utm_medium=cap_upgrade';
 
 // A repo with a CODEOWNERS file (or THUMBGATE_TEAM=1) is shared by a team, so the upgrade line also names the team pilot.
 function looksLikeTeamRepo(cwd = process.cwd()) {
@@ -273,7 +274,7 @@ function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES, ruleNumber = null
     ? `and this was rule #${ruleNumber}, so it is saved but not enforced`
     : 'so this one is not enforced';
   return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, ${which}. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`
-    + (options && options.team ? ` Rolling this out to a team? Request a team pilot: ${TEAM_PILOT_URL}` : '');
+    + (options && options.team ? ` Want to see what your agent tries on your own work? 48-hour diagnostic, $1,800 fixed: ${DIAGNOSTIC_URL}` : '');
 }
 
 function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATES) {
@@ -311,6 +312,7 @@ module.exports = {
   capUpgradeLine,
   looksLikeTeamRepo,
   TEAM_PILOT_URL,
+  DIAGNOSTIC_URL,
   droppedRepeatFromRulesMarkdown,
   scrubRepeatText,
 };

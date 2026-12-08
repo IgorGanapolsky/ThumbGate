@@ -31,6 +31,33 @@ test('paidPath counts pilot link clicks and kickoff-call clicks by source, skipp
   assert.deepEqual(out.pilotRequestsBySource, { website: 2 });
 });
 
+test('paidPath counts diagnostic page views, link clicks and kickoff clicks by source', () => {
+  const entries = [
+    { eventType: 'landing_page_view', pageType: 'agent_risk_diagnostic', visitorType: 'real_user' },
+    { eventType: 'landing_page_view', pageType: 'agent_risk_diagnostic', visitorType: 'real_user' },
+    { eventType: 'landing_page_view', pageType: 'agent_risk_diagnostic', visitorType: 'bot' },
+    { eventType: 'landing_page_view', pageType: 'pilot_request', visitorType: 'real_user' },
+    { eventType: 'cta_click', ctaId: 'diagnostic_book_kickoff', utmSource: 'pricing', visitorType: 'real_user' },
+    { eventType: 'cta_click', ctaId: 'pricing_team_note_diagnostic', visitorType: 'real_user' },
+    { eventType: 'cta_click', ctaId: 'learn_deleted_my_files_diagnostic', visitorType: 'real_user' },
+  ];
+  const out = summarizePaidPath(entries, 0, true);
+  assert.equal(out.diagnosticPageViews, 2);
+  assert.equal(out.pilotPageViews, 1);
+  assert.equal(out.diagnosticKickoffClicks, 1);
+  assert.deepEqual(out.diagnosticKickoffBySource, { pricing: 1 });
+  assert.equal(out.diagnosticLinkClicks, 2);
+});
+
+test('the diagnostic page states the fixed price, 48 hours and the free-tier gate, with no guarantee', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'agent-risk-diagnostic.html'), 'utf8');
+  assert.match(html, /\$1,800 fixed/);
+  assert.match(html, /48 hours/);
+  assert.match(html, /stays installed on the free tier/);
+  assert.match(html, /does not promise catches/);
+  assert.doesNotMatch(html, /\$499|Setup Sprint|managed workflow gate|never happens again|refund/i);
+});
+
 test('paidPath reports pilotRequests as null (unknown), never a made-up zero, when none are passed', () => {
   assert.equal(summarizePaidPath([], 0, true).pilotRequests, null);
 });
@@ -51,7 +78,7 @@ test('cap upgrade line names the team pilot only for a team repo', () => {
   const plain = rateLimiter.capUpgradeLine('npm test failed', 3, 4);
   assert.doesNotMatch(plain, /pilot/i);
   const team = rateLimiter.capUpgradeLine('npm test failed', 3, 4, { team: true });
-  assert.match(team, /Rolling this out to a team\? Request a team pilot: https:\/\/thumbgate\.ai\/pilot\?utm_source=cli/);
+  assert.match(team, /48-hour diagnostic, \$1,800 fixed: https:\/\/thumbgate\.ai\/agent-risk-diagnostic\?utm_source=cli/);
   assert.match(team, /Pro keeps every learned rule active/);
 });
 
@@ -78,6 +105,7 @@ test('high-intent pages carry a tracked pilot link', () => {
   for (const file of ['pricing.html', 'learn/claude-code-deleted-my-files.html', 'learn/claude-code-force-pushed-to-main.html', 'learn/claude-code-dropped-my-database.html']) {
     const html = fs.readFileSync(path.join(pub, file), 'utf8');
     assert.match(html, /href="\/pilot\?utm_source=[^"]*"[^>]*data-cta-id="[a-z_]*_pilot"/, file);
+    assert.match(html, /href="\/agent-risk-diagnostic\?utm_source=[^"]*"[^>]*data-cta-id="[a-z_]*_diagnostic"/, file);
     assert.doesNotMatch(html, /\$499|Setup Sprint|managed workflow gate/i, file);
   }
 });
