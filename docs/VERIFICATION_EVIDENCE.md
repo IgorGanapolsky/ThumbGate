@@ -46,6 +46,12 @@ curl -H "Authorization: Bearer YOUR_KEY" \
 
 # Verification log
 
+## December 8, 2026 — Report-only crypto inventory
+
+Run `npx thumbgate crypto-inventory --enable` in a Git working tree. Use `--root <dir>` to select another repository or `--session <id>` to scan only file paths recorded for that session in the project's audit log. The scan reads supported source files from the working tree, including non-ignored new files. It skips documentation, license directories, lockfiles, dependency folders, symbolic links, and files over 1 MiB. Findings are heuristic migration candidates.
+
+`npm run test:crypto-inventory` covers the opt-in, session scoping, all finding categories, documentation and lockfile exclusions, and the shared audit log. A scan of ThumbGate at `b2ffb9b` found the RSA signature pair in `tests/netlify-visual-check.test.js:62` and `deploy/netlify/functions/visual-check.mjs:30`, plus the OAuth verifier in `src/api/server.js:6657`. The scan yielded zero documentation findings. `audit-verify` verified the hash chain of the test log, which contained `allow`, `deny`, and `crypto-inventory` findings with verdict `log`.
+
 ## July 27, 2026: production agent architecture hardening
 
 Scope:

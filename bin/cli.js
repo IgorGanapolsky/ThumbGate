@@ -4777,6 +4777,7 @@ function help() {
   console.log('  rag-precision-guardrails Map retrieval tuning regressions to Document RAG Safety gates');
   console.log('  ai-engineering-stack-guardrails Map gateway, MCP, AGENTS.md, LLM wiki, reviewer, and sandbox gaps to stack gates');
   console.log('  ai-inventory          Scan AI/ML components and export JSON or CycloneDX ML-BOM evidence');
+  console.log('  crypto-inventory      Report potential post-quantum migration work in source files');
   console.log('  third-author          The Third Author governance: 3 checkpoints & 4-risk BOM (Earnie FORMAT)');
   console.log('  explain <id>          Inspect finding evidence, offending command, and permissive alternatives');
   console.log('  embeddinggemma        EmbeddingGemma 2 multimodal 8K context & MRL fast-gate verification');
@@ -4981,6 +4982,7 @@ const SUBCOMMAND_HELP = {
   cost:          'Usage: npx thumbgate cost [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nShow cumulative $ and tokens saved by PreToolUse gate blocks. Reads ~/.thumbgate/gate-stats.json.',
   savings:       'Usage: npx thumbgate savings [--json] [--stats <path>] [--mix \'{"claude-sonnet-4-5":0.8,...}\']\n\nAlias for `thumbgate cost`.',
   'setup-vertex': 'Usage: npx thumbgate setup-vertex [--dry-run]\n\nAuto-enable Vertex AI API on GCP and write local Vertex routing config to .env. With --dry-run, only detect the active account/project and print the planned changes. This does not create or verify a Dialogflow CX agent; use the Dialogflow CX REST API or console for live-agent evidence.',
+  'crypto-inventory': 'Usage: npx thumbgate crypto-inventory --enable [--root <dir>] [--session <id>]\n\nReports cryptography migration candidates from repository source. Use --session to restrict the scan to file paths recorded for that session. Each finding is written to the shared audit trail with verdict log.',
   'ai-inventory': 'Usage: npx thumbgate ai-inventory [--root <dir>] [--format=summary|json|cyclonedx] [--output <path>] [--max-files=N]\n\nScan source/manifests/model artifacts for AI, ML, agent-framework, vector DB, Vertex, Gemini, and Dialogflow CX components. Use --format=cyclonedx to produce exportable ML-BOM evidence for enterprise reviews.',
   brain: 'Usage: npx thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
   scorecard: 'Usage: npx thumbgate scorecard [--json] [--record]\n\nScore ThumbGate on 9 measured bars (100 points) from the logs on this machine: repeat rate of thumbed-down mistakes over 30 days (transcript replay), thumbs-downs with a check, overridden blocks, golden examples, one counter across projects, 30-day approval rate, hook p95, contradictory stats and warnings per session. A bar that cannot be measured scores 0. --record appends the headline numbers to ~/.thumbgate/scorecard-history.jsonl; the output compares with the snapshot from a week earlier.',
@@ -5929,6 +5931,9 @@ switch (COMMAND) {
   case 'ml-bom':
   case 'mlbom':
     aiInventory();
+    break;
+  case 'crypto-inventory':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'crypto-inventory')).main(process.argv.slice(3));
     break;
   case 'third-author':
   case 'third-author-governance':
