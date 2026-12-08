@@ -1838,6 +1838,10 @@ function stats() {
   console.log(`  Total Signals   : ${payload.total}`);
   console.log(`  Approval Rate   : ${payload.approvalRate}%`);
   console.log(`  Recent Trend    : ${payload.recentTrend}%`);
+  try {
+    const weekly = require(path.join(PKG_ROOT, 'scripts', 'weekly-loop-line')).weeklyLoopLine();
+    if (weekly) console.log(`  ${weekly}`);
+  } catch { /* old install without the helper: skip the line */ }
 
   // Gate enforcement — the high-ROI section
   if (totalInterceptions > 0 || payload.totalGates > 0) {
