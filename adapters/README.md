@@ -1,6 +1,7 @@
 # Adapter Bundles
 
 - `xai-grok/README.md`: xAI Grok Build CLI — auto-detects Claude Code conventions (AGENTS.md, hooks, MCP, Skills). Use the existing `claude/.mcp.json`; no new config needed.
+- `freehand/README.md`: Freehand `pre_bash` hook (`thumbgate freehand-gate`, or `npx thumbgate init --agent freehand`). Any non-zero exit blocks and Freehand hands the reason to the model.
 - `pax/README.md`, `pax/settings.json`: Pydantic AI Pax `before_tool` hook (`thumbgate pax-gate`, or `npx thumbgate init --agent pax`). Exit 2 blocks and Pax hands the reason to the model.
 - `chatgpt/openapi.yaml`: import into GPT Actions.
 - `gemini/function-declarations.json`: Gemini function-calling definitions.

@@ -58,6 +58,7 @@ jobs:
           node scripts/sync-version.js --check
           node scripts/check-version-truth.js --offline --allow-ahead
           npm run test:deployment
+          npm run test:field-reports
           npm run test:postinstall
           npm run prove:runtime
       - name: Audit npm package boundary

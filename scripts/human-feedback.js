@@ -39,4 +39,39 @@ function isLegacyMcpCapture(entry) {
   return !tags.some((tag) => NON_HUMAN_TAGS.has(String(tag).trim().toLowerCase()));
 }
 
-module.exports = { NON_HUMAN_TAGS, isCountedHumanFeedback, isLegacyMcpCapture };
+// One vocabulary for every number of thumbs ThumbGate prints. A count is only comparable to another when both name
+// the same scope and the same filter, so every surface (status line, CLI, MCP feedback_stats, dashboard) uses these
+// words and this filter line (Igor, 7 Dec 2026: 8/22 on the status line, 45/73 on the machine, 34/28 on the dashboard).
+const SCOPES = Object.freeze({
+  project: 'this project',
+  machine: 'this machine',
+  account: 'account',
+});
+
+function scopeLabel(scope) {
+  return SCOPES[scope] || SCOPES.project;
+}
+
+// "114 recorded, 81 not counted (26 guessed from prompt history)". Empty when nothing was left out.
+function filterLine({ raw, excluded, guessed } = {}) {
+  const rawN = Number(raw) || 0;
+  const excludedN = Number(excluded) || 0;
+  if (!rawN && !excludedN) return '';
+  const base = `${rawN} recorded, ${excludedN} not counted`;
+  const guessedN = Number(guessed) || 0;
+  return guessedN > 0 ? `${base} (${guessedN} guessed from prompt history)` : base;
+}
+
+// A stats payload with the scope words and filter line every surface prints beside its numbers.
+function withScope(stats = {}, scope = 'project') {
+  const raw = stats.rawTotal ?? stats.total ?? 0;
+  const excluded = stats.excludedTotal ?? 0;
+  return {
+    ...stats,
+    scope,
+    scopeLabel: scopeLabel(scope),
+    filterLine: filterLine({ raw, excluded, guessed: stats.guessedThumbs }),
+  };
+}
+
+module.exports = { NON_HUMAN_TAGS, isCountedHumanFeedback, isLegacyMcpCapture, SCOPES, scopeLabel, filterLine, withScope };

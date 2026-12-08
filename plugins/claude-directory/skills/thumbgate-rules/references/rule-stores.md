@@ -7,7 +7,7 @@ Returns the auto-promoted prevention rules currently active for the project. Eac
 carries the rule text (an absolute NEVER/ALWAYS statement), the tool-call shape it gates, the
 source feedback/lesson id, and its state (`active` / `archived`).
 
-CLI fallback: `npx thumbgate rules` (add `--json` for structured output).
+CLI fallback: `thumbgate rules` (add `--json` for structured output).
 
 ## `get_reliability_rules` MCP tool
 Returns the reliability-layer rules — the lower-level gating of specific tool-call shapes (which
@@ -29,5 +29,5 @@ So a complete answer pairs each row from `prevention_rules` / `get_reliability_r
 
 ## Empty-store behavior
 If all three return nothing, the project simply has no promoted rules yet. Do not fabricate
-examples — point the user to the thumbgate-guard skill (or `npx thumbgate quickstart`) to create
+examples — point the user to the thumbgate-guard skill (or `thumbgate quickstart`) to create
 the first one.

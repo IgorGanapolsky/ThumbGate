@@ -85,6 +85,7 @@ function buildRecap({ report, thumbs = [], commits = [], projectKey = null, sinc
       latestDown: down.slice(-5).reverse().map((t) => clean(t.context || t.reason || t.whatWentWrong || '', 140)),
     },
     oversight: oversightOf(blocks),
+    stability: stabilityOf(blocks),
     commits: commits.length,
     reverts: commits.filter((c) => isRevert(c.subject)).length,
     linkedBlocks: blocks.filter((b) => b.commit).length,
@@ -120,6 +121,49 @@ function immuneBalance(r) {
   return { antigens: down, responses: t.held || 0, falseBlocks: t.falseBlocks || 0, falseBlockPct: falsePct, state, note };
 }
 
+// Rule stability: for each gate, its blocks over the last STABILITY_RUNS sessions it fired in. A "session" is a sessionId
+// on the audit row (blocks with none are grouped by UTC day). A gate is a session-level miss when any of its blocks in that
+// session was overridden or re-run and allowed. Reporting only: nothing here changes what a gate does.
+const STABILITY_RUNS = 5;
+const STABILITY_MIN_SESSIONS = 3;
+const NOISY_MISSES = 2;
+
+function stabilityOf(blocks) {
+  const byGate = new Map();
+  for (const b of blocks) {
+    if (!b.gateId) continue;
+    const key = b.sessionId || `day:${String(b.at).slice(0, 10)}`;
+    const g = byGate.get(b.gateId) || new Map();
+    const s = g.get(key) || { key, lastAt: b.at, blocks: 0, misses: 0 };
+    s.blocks += 1;
+    if (b.outcome && b.outcome !== 'held') s.misses += 1;
+    if (b.at > s.lastAt) s.lastAt = b.at;
+    g.set(key, s);
+    byGate.set(b.gateId, g);
+  }
+  const rows = [];
+  for (const [gateId, sessions] of byGate) {
+    const last = [...sessions.values()].sort((a, c) => (a.lastAt < c.lastAt ? -1 : 1)).slice(-STABILITY_RUNS);
+    const missed = last.filter((s) => s.misses > 0).length;
+    const runs = last.map((s) => (s.misses > 0 ? 'overridden' : 'held'));
+    let verdict = 'stable';
+    let why = `held in all ${last.length} of its last sessions`;
+    if (missed >= NOISY_MISSES) {
+      verdict = 'noisy';
+      why = `overridden or re-run and allowed in ${missed} of its last ${last.length} sessions: fix or loosen it before relying on it`;
+    } else if (last.length < STABILITY_MIN_SESSIONS) {
+      verdict = 'too-early';
+      why = `fired in only ${last.length} session${last.length === 1 ? '' : 's'}; needs ${STABILITY_MIN_SESSIONS} to judge`;
+    } else if (missed === 1) {
+      verdict = 'mostly-stable';
+      why = `held in ${last.length - 1} of its last ${last.length} sessions, overridden in 1`;
+    }
+    rows.push({ gateId, sessions: last.length, runs, missed, verdict, why });
+  }
+  const order = { noisy: 0, 'mostly-stable': 1, 'too-early': 2, stable: 3 };
+  return rows.sort((a, c) => order[a.verdict] - order[c.verdict] || c.sessions - a.sessions || (a.gateId < c.gateId ? -1 : 1));
+}
+
 function formatRecapMarkdown(r) {
   const days = Math.max(1, Math.round((Date.parse(r.until) - Date.parse(r.since)) / DAY));
   const t = r.totals;
@@ -129,6 +173,7 @@ function formatRecapMarkdown(r) {
   if (t.overridden > 0 && t.quickOverrides != null) lines.push(`- Quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${blockReport.QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s); likely not read first, but the log does not say who overrode`);
   lines.push(`- Warnings (not blocked): ${r.warnings}`);
   lines.push(`- Thumbs captured: ${r.lessons.down} down, ${r.lessons.up} up`);
+  if (r.thumbsUpEffects && r.thumbsUpEffects.total) lines.push(`- What the 👍 changed: ${Object.entries(r.thumbsUpEffects.counts).map(([k, n]) => `${k} ${n}`).join(', ')} (\`npx thumbgate auto-approve effects\`)`);
   lines.push(`- Commits in window: ${r.commits}, ${r.linkedBlocks} of ${t.blocks} blocks linked to one`);
   if (r.oversight) {
     const o = r.oversight;
@@ -142,6 +187,14 @@ function formatRecapMarkdown(r) {
   if (r.byGate.length) {
     lines.push('', '## Blocks by gate', '');
     for (const g of r.byGate.slice(0, 8)) lines.push(`- \`${g.gateId}\`: ${g.blocks} blocks, ${g.falseBlocks} false, ${g.held} held`);
+  }
+  if (r.stability && r.stability.length) {
+    lines.push('', '## Rule stability (last 5 sessions each gate fired in)', '');
+    for (const g of r.stability.slice(0, 8)) {
+      const dots = g.runs.map((x) => (x === 'held' ? '●' : '○')).join(' ');
+      lines.push(`- \`${g.gateId}\` **${g.verdict}** ${dots}: ${g.why}`);
+    }
+    lines.push('', '● held, ○ overridden or re-run and allowed in that session. Read this before promoting a warn to a hold.');
   }
   const linked = r.blocks.filter((b) => b.commit);
   if (linked.length) {
@@ -164,7 +217,12 @@ function buildRecapReport({ sinceMs = 7 * DAY, all = false, repo = process.cwd()
   try { thumbs = sc.loadThumbs(report.stores, { env }); } catch { /* thumbs are optional */ }
   let projectKey = null;
   try { projectKey = require('./project-identity').resolveLocalProject(repo).projectKey || null; } catch { /* link by time only */ }
-  return buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), projectKey, sinceMs, now });
+  const recap = buildRecap({ report, thumbs, commits: readCommits(repo, sinceMs, now), projectKey, sinceMs, now });
+  try {
+    const effects = require('./thumbs-up-effects');
+    recap.thumbsUpEffects = effects.summarize(effects.readEffects({ feedbackDir: require('./feedback-paths').resolveFeedbackDir({ cwd: repo }), sinceMs: now - sinceMs }));
+  } catch { /* the 👍 effects line is optional */ }
+  return recap;
 }
 
 function recapCmd(argv = []) {
@@ -188,4 +246,4 @@ function recapCmd(argv = []) {
   return recap;
 }
 
-module.exports = { immuneBalance, isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };
+module.exports = { stabilityOf, STABILITY_RUNS, immuneBalance, isRevert, LINK_WINDOW_MS, clean, readCommits, commitAfter, buildRecap, formatRecapMarkdown, buildRecapReport, recapCmd };

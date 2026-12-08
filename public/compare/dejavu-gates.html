@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThumbGate vs dejavu-gates — Learning From Thumbs vs Learning From Failures</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="ThumbGate vs dejavu-gates. Both turn repeated agent mistakes into gates that fire in the next session. dejavu-gates learns from tool calls that fail. ThumbGate learns from your thumbs-down, and now also counts repeated failed commands. Read from each project's own pages.">
+<meta name="keywords" content="dejavu-gates, ThumbGate, AI agent guardrails, Claude Code hooks, cross-session memory, error gates, PreToolUse, agent mistakes">
+<meta property="og:title" content="ThumbGate vs dejavu-gates — Learning From Thumbs vs Learning From Failures">
+<meta property="og:description" content="Two ways to stop an agent repeating a mistake: count failures the agent hits, or learn from the correction you give. Claims sourced from each project's own package and docs.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/compare/dejavu-gates">
+<link rel="canonical" href="https://thumbgate.ai/compare/dejavu-gates">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "ThumbGate vs dejavu-gates — Learning From Thumbs vs Learning From Failures",
+  "description": "Side-by-side comparison of ThumbGate and dejavu-gates, two tools that turn repeated AI coding agent mistakes into gates. dejavu-gates claims are from its npm package (2.68.0) and README as read on 2026-12-07.",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" },
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "datePublished": "2026-12-07",
+  "dateModified": "2026-12-07",
+  "mainEntityOfPage": "https://thumbgate.ai/compare/dejavu-gates"
+}
+</script>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is the difference between dejavu-gates and ThumbGate?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "dejavu-gates is an MIT-licensed, local tool that watches tool calls for failures. After 3 failures across 2 sessions it promotes the failing call into a gate, reminds the agent on the next attempt and blocks a same-session retry. It uses no model in that path. ThumbGate is a local PreToolUse hook that turns your thumbs-down into prevention rules, hard-blocks only catastrophic commands by default, and, in an upcoming release (merged to main, not in npm 1.86.0), also counts repeated failed shell commands across sessions and adds a reminder beside the error."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which one learns more without human input?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "dejavu-gates today. It covers failures of bash, read, edit, write, glob and grep calls, across ten agent harnesses, with a gate lifecycle that heals, demotes and expires. ThumbGate's failure learning is new, covers shell commands only, and gives advice rather than blocking. ThumbGate's strength is the other signal: what a person said was wrong, which a failing exit code cannot show."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can I use dejavu-gates and ThumbGate together?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Most likely, since Claude Code runs every configured hook. We have not tested the two side by side, so try it on one machine first. Both add reminders on repeated failures, so you may see two notes for one command."
+      }
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+  .matrix { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.95rem; }
+  .matrix th, .matrix td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .matrix th { background: var(--bg-card); font-weight: 600; }
+  .matrix td:nth-child(2) { color: var(--muted); }
+  .matrix td:nth-child(3) { color: var(--text); }
+  .table-wrap { overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/pricing">Pricing</a>
+  <a href="/case-studies">Case Studies</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/compare">Compare</a> / ThumbGate vs dejavu-gates</div>
+  <h1>ThumbGate vs dejavu-gates</h1>
+  <p style="color:var(--muted);">4 min read · dejavu-gates claims read from its <a href="https://www.npmjs.com/package/dejavu-gates" rel="noopener">npm package</a> (version 2.68.0, published November 8, 2026) and the README inside it, December 7, 2026. We could not read its GitHub page directly, so we did not check star counts or open issues.</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Both tools exist because agents repeat mistakes between sessions and a markdown note does not stop them. dejavu-gates learns from what fails: it counts tool calls that error and turns the repeats into gates, with no input from you. ThumbGate learns from what you say: a thumbs-down becomes a rule, and only catastrophic commands hard-block by default. On learning from failures with no human in the loop, dejavu-gates is ahead today. ThumbGate has added a smaller version of it for shell commands on main; it is not in a published npm release yet.</div>
+
+  <h2>What dejavu-gates says it does</h2>
+  <p>Its README calls it a "memory prosthesis with teeth." It watches tool calls (bash, read, edit, write, glob and grep) and strips the parts that vary, such as paths, numbers and hashes, so the same mistake counts as the same mistake. After "3 failures across 2 distinct sessions" it promotes the call into a gate. The next attempt is aborted with a reminder that shows the evidence. A same-session retry after an ignored reminder is blocked. Its README says "no LLM-based error classification in the hot path."</p>
+  <p>Gates are not permanent. A gate heals after 3 consecutive successes, demotes if the agent keeps fighting it or overrides it with <code>dejavu:proceed</code>, retires once it has taught, and expires after 60 days without a repeat. One store is shared by the ten harnesses it lists: OpenCode, Claude Code, Codex CLI, Gemini CLI, Cursor, Copilot CLI, Crush, Devin CLI, Kiro and Cline.</p>
+  <p>Its README is plain about limits. It does not merge calls that mean the same thing but are written differently, such as <code>pnpm tsc</code> and <code>npm run typecheck</code>. It tracks only failing tool calls, not preferences or conversation. And its published usage numbers come from one developer's store, which the README says is "a sample size of one."</p>
+
+  <h2>Side-by-side</h2>
+  <div class="table-wrap">
+  <table class="matrix">
+    <thead>
+      <tr><th style="width:26%;">Dimension</th><th style="width:37%;">dejavu-gates</th><th style="width:37%;">ThumbGate</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>What teaches it</td><td>Tool calls that fail, counted across sessions. No human input needed</td><td>Your thumbs-down and thumbs-up, plus (new) shell commands that fail repeatedly across sessions</td></tr>
+      <tr><td>Failure learning coverage</td><td>bash, read, edit, write, glob, grep</td><td>Shell commands only, so far</td></tr>
+      <tr><td>Promotion rule</td><td>3 failures across 2 sessions</td><td>Failures: the same, 3 failures across 2 sessions. Thumbs-down: one is enough</td></tr>
+      <tr><td>What happens at a gate</td><td>Reminder on the next attempt; same-session retry is blocked</td><td>Failures: a reminder beside the error, advice only, no block unless you opt in. Thumbs-down rules warn by default</td></tr>
+      <tr><td>Hard blocks by default</td><td>Blocks a repeat after an ignored reminder</td><td>Only catastrophic commands, secret exfiltration and attempts to disable the guard</td></tr>
+      <tr><td>Gate lifecycle</td><td>Heals, demotes, retires when taught, expires at 60 days, stops re-promoting after repeated flapping</td><td>Failure gates: heal after 3 successes, retire when taught, demote on repeats or <code>thumbgate:proceed</code>, expire at 60 days. Thumbs-down rules expire at 90 days unless they keep firing</td></tr>
+      <tr><td>Same mistake, different wording</td><td>Fuzzy merge of close variants; says it cannot merge true equivalents</td><td>Same limit. Signatures drop paths, numbers, hashes and wrappers, and merge near-identical commands</td></tr>
+      <tr><td>Agents</td><td>Ten harnesses, one shared store</td><td>Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and MCP-compatible agents. Failure learning is wired where the post-tool hook is</td></tr>
+      <tr><td>Captures why you objected</td><td>No. It sees an error, not an opinion</td><td>Yes. A thumbs-down carries what you did not want, including things that succeeded</td></tr>
+      <tr><td>Open source</td><td>MIT</td><td>CLI and hook layer are MIT licensed</td></tr>
+      <tr><td>Install</td><td><code>npx -y dejavu-gates install</code></td><td><code>npx thumbgate init</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Where dejavu-gates fits better</h2>
+  <ul>
+    <li>You want an agent to stop repeating a failing call with no feedback from you at all.</li>
+    <li>Your mistakes are failed reads, edits or searches, not only shell commands.</li>
+    <li>You use OpenCode, Copilot CLI, Crush, Devin CLI or Kiro and want one store across them.</li>
+    <li>You want the retry after an ignored reminder to be blocked, not just flagged.</li>
+  </ul>
+
+  <h2>Where ThumbGate fits better</h2>
+  <ul>
+    <li>The mistake is one that works: the command ran, the exit code was zero, and you still did not want it. A failure counter cannot see that. A thumbs-down can.</li>
+    <li>You want the default to stay out of your way. Only catastrophic commands block by default, and everything learned warns first.</li>
+    <li>You want guards that do not depend on a failure first, such as secret exfiltration, force-push, and attempts to switch the guard off.</li>
+    <li>You want receipts and a dashboard of what the gates did, not only the rules.</li>
+  </ul>
+
+  <h2>What we borrowed, and what we did not</h2>
+  <p>We read dejavu-gates and took the parts that fit a feedback-first tool: a signature that ignores paths, numbers and hashes; counting failures across sessions; a gate lifecycle that heals and expires; and a way to run a command anyway when a gate is wrong. These ship as advice, not blocks, because ThumbGate's default is warn first. We did not copy its hard block on a same-session retry. The code for it sits behind <code>THUMBGATE_OBSERVED_FAILURE_BLOCK=1</code>, but nothing calls it before a tool runs yet, so today the failure learner only adds its note after a command fails.</p>
+
+  <h2>Can you run both?</h2>
+  <p>Claude Code runs every configured hook, so the two should not conflict. We have not tested them side by side, so try it on one machine first. Both may add a note to a repeated failure.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try ThumbGate in one command</h2>
+    <p>Free, local, MIT-licensed hook layer. Give a thumbs-down once and the agent hits a gate the next time it tries the same thing.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+
+  <div class="related">
+    <h3>Related comparisons</h3>
+    <a href="/compare/claude-code-hooks">ThumbGate vs claude-code-hooks →</a>
+    <a href="/compare/stacktrace">ThumbGate vs Stacktrace →</a>
+    <a href="/compare">All comparisons →</a>
+  </div>
+</div>
+
+  <div class="sticky-cta">
+    <span style="color:var(--muted)">Try it now:</span>
+    <code>npx thumbgate init</code>
+    <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+  </div>
+</body>
+</html>

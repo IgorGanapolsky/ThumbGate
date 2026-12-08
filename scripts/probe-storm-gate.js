@@ -35,6 +35,13 @@ const IGNORED_GATES = new Set([
   GATE, 'token-shunt', 'third-author-license', 'license', 'deny-network-egress', 'teams-graph-send', 'social-post-content',
 ]);
 
+// ThumbGate's own lesson and hold advisories are reminders about the person's feedback, not guard trips by an
+// actor probing a target (field report 2026-12-07: "15 different calls tripped guards" were these, on read-only commands).
+const OWN_ADVISORY_PREFIXES = ['auto-', 'learned-', 'lesson-', 'thumbs-down-', 'send-'];
+function isOwnAdvisory(gate) {
+  return OWN_ADVISORY_PREFIXES.some((p) => gate.startsWith(p)) || gate === 'thumbs-down';
+}
+
 function statePath(env = process.env) {
   return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.thumbgate', 'cache', 'probe-storm.json');
 }
@@ -84,7 +91,7 @@ function fireGates(output) {
     const g = warnGateOf(line);
     if (g) gates.add(g);
   }
-  return [...gates].filter((g) => !IGNORED_GATES.has(g));
+  return [...gates].filter((g) => !IGNORED_GATES.has(g) && !isOwnAdvisory(g));
 }
 
 function callHash(toolName, toolInput) {
@@ -188,4 +195,4 @@ function apply(output, storm, { env = process.env, gatesEngine, toolName, toolIn
   }
 }
 
-module.exports = { GATE, DEFAULT_THRESHOLD, IGNORED_GATES, observe, apply, fireGates, config, statePath, callHash, blocksByOptIn };
+module.exports = { isOwnAdvisory, GATE, DEFAULT_THRESHOLD, IGNORED_GATES, observe, apply, fireGates, config, statePath, callHash, blocksByOptIn };

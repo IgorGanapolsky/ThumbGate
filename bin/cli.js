@@ -824,6 +824,7 @@ const SUPPORTED_AGENTS = {
   amp: { hookAgent: false, setup: () => setupAmp() },
   opencode: { hookAgent: false, setup: () => setupOpenCode() },
   pax: { hookAgent: false, setup: () => setupPax() },
+  freehand: { hookAgent: false, setup: () => setupFreehand() },
 };
 
 function setupCursor() {
@@ -852,6 +853,72 @@ function setupPax() {
   fs.writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
   console.log(`  Pax: added ThumbGate before_tool hook to ${path.relative(CWD, settingsPath)}`);
   console.log('       In Pax run: /plugins enable project_hooks');
+  return true;
+}
+
+// Freehand (github.com/microsoft/FreeHand): a `pre_bash` command in the person's own config.json (any non-zero exit
+// blocks). Freehand reads hooks only from that user config, never from a repository, so the file is not project-level.
+function freehandHome() {
+  return process.env.FREEHAND_HOME || path.join(HOME, '.freehand');
+}
+
+function shellQuote(part) {
+  const text = String(part);
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
+function setupFreehand() {
+  let configPath = path.join(freehandHome(), 'config.json');
+  // A dotfile manager may link config.json elsewhere; write through the link instead of replacing it.
+  try { configPath = fs.realpathSync(configPath); } catch { /* not there yet */ }
+  const refuse = (why) => {
+    console.error(`  Freehand: ${configPath} ${why}; left unchanged`);
+    process.exitCode = 1;
+    return false;
+  };
+  let config = {};
+  if (fs.existsSync(configPath)) {
+    try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch (err) {
+      return refuse(`is not valid JSON (${err.message})`);
+    }
+  }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return refuse('is not a JSON object');
+  if (config.hooks !== undefined && (!config.hooks || typeof config.hooks !== 'object' || Array.isArray(config.hooks))) {
+    return refuse('has a "hooks" value that is not an object');
+  }
+  config.hooks = config.hooks || {};
+  const raw = config.hooks.pre_bash;
+  const before = Array.isArray(raw) ? raw : (raw === undefined || raw === null ? [] : [raw]);
+  const MIN_TIMEOUT_S = 45; // Freehand's default is 15 s and a timeout blocks the command; the adapter's own deadline is 40 s
+  const commandOf = (h) => (typeof h === 'string' ? h : (h && typeof h.command === 'string' ? h.command : ''));
+  const isOurs = (h) => /thumbgate/.test(commandOf(h)) && /freehand-gate|freehand-hook-gate/.test(commandOf(h));
+  const ours = before.findIndex(isOurs);
+  let next;
+  if (ours >= 0) {
+    const entry = before[ours];
+    const seconds = entry && typeof entry === 'object' ? Number(entry.timeout_s) : NaN;
+    if (Number.isFinite(seconds) && seconds >= MIN_TIMEOUT_S) return false;
+    // Wired with the 15 s default (a bare string, or no timeout_s): raise it, change nothing else.
+    next = before.map((h, i) => (i === ours ? { ...(typeof h === 'object' ? h : {}), command: commandOf(h), timeout_s: 60 } : h));
+    console.log('  Freehand: raised the ThumbGate pre_bash hook timeout to 60 s');
+  } else {
+    const entry = canonicalCodexCliEntry(['freehand-gate']);
+    // 60 s: a timeout blocks the command, and a cold npx start can be slower than Freehand's 15 s default.
+    next = [...before, { command: [entry.command, ...entry.args].map(shellQuote).join(' '), timeout_s: 60 }];
+    console.log(`  Freehand: added ThumbGate pre_bash hook to ${configPath}`);
+  }
+  config.hooks.pre_bash = next;
+  fs.mkdirSync(path.dirname(configPath), { recursive: true });
+  let mode = 0o600; // a new config may hold more later; keep it private like Freehand's auth.json
+  try { mode = fs.statSync(configPath).mode & 0o777; } catch { /* new file */ }
+  const tmpPath = `${configPath}.thumbgate-${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, `${JSON.stringify(config, null, 2)}\n`, { mode });
+    fs.renameSync(tmpPath, configPath);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch { /* nothing to clean */ }
+    return refuse(`could not be written (${err.message})`);
+  }
   return true;
 }
 
@@ -1245,6 +1312,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     { agent: 'amp', name: 'Amp', detect: [() => whichExists('amp'), () => fs.existsSync(path.join(HOME, '.amp'))], setup: setupAmp },
     { agent: 'cursor', name: 'Cursor', detect: [() => fs.existsSync(path.join(HOME, '.cursor', 'mcp.json')), () => fs.existsSync(path.join(CWD, '.cursor'))], setup: setupCursor },
     { agent: 'pax', name: 'Pydantic AI Pax', detect: [() => whichExists('pax'), () => whichExists('clai'), () => fs.existsSync(path.join(CWD, '.clai')), () => fs.existsSync(path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, '.config'), 'pydantic-ai-pax'))], setup: setupPax },
+    { agent: 'freehand', name: 'Freehand', detect: [() => whichExists('freehand'), () => fs.existsSync(freehandHome())], setup: setupFreehand },
     { agent: 'forge', name: 'ForgeCode', detect: [() => whichExists('forge'), () => fs.existsSync(path.join(CWD, 'forge.yaml'))], setup: setupForge },
     { agent: 'cline', name: 'Cline', detect: [
       () => fs.existsSync(path.join(CWD, '.clinerules')),
@@ -1488,6 +1556,45 @@ function capture() {
     whatToChange = `avoid: ${context}`;
   }
 
+  // A thumbs-down is about the command the agent just ran. Without it the entry names no action, the promoter falls
+  // back to the typed words, and the gate never matches a tool call (found 7 Dec 2026: a corrected `./deploy.sh`
+  // ran again in a new session). Same source as the typed 👎 hook: --command, else the last command the hook recorded.
+  let failedCommand;
+  if (normalized === 'down') {
+    failedCommand = typeof args.command === 'string' && args.command.trim() ? args.command.trim() : undefined;
+    // A thumbs-down on what the agent SAID (an unchecked status claim) is not about the last command; the claim rule
+    // handles it. Same exclusion as the typed hook, so the check itself never becomes a gate.
+    const aboutAClaim = (() => {
+      try {
+        return require(path.join(PKG_ROOT, 'scripts', 'claim-gate-rules'))
+          .isClaimComplaint([context, whatWentWrong].filter(Boolean).join(' '));
+      } catch { return false; }
+    })();
+    if (aboutAClaim) failedCommand = undefined;
+    if (!failedCommand && !aboutAClaim) {
+      try {
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        const sessionId = process.env.CLAUDE_CODE_SESSION_ID || process.env.CLAUDE_SESSION_ID || '';
+        // Only an actual capture/feedback invocation at the start of a shell step is skipped: a command that merely
+        // mentions one (`grep 'thumbgate capture' README.md`) is a real command. Quoted `node "./bin/cli.js"` counts.
+        const selfInvocation = /^\s*(?:(?:[A-Za-z_]\w*=\S*|sudo|env)\s+)*(?:(?:npx|bunx)\s+(?:(?:-y|--yes)\s+)?|pnpm\s+dlx\s+)?(?:node\s+)?["']?(?:\S*\/)?(?:thumbgate(?:@[^\s"']+)?|cli\.js)["']?\s+(?:capture|feedback)\b/;
+        failedCommand = require(path.join(PKG_ROOT, 'scripts', 'recent-commands')).lastCommand({
+          feedbackDir: resolveFeedbackDir({ cwd: CWD }),
+          sessionId,
+          skip: (c) => String(c).split(/&&|\|\||[;|\n]/).some((step) => selfInvocation.test(step)),
+        }) || undefined;
+        // Only a command from the rated turn: a thumbs-down on a reply is not about a command from an older turn.
+        // No readable transcript (another agent) keeps the command, as before.
+        if (failedCommand) {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const transcriptPath = process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId, projectDir: CWD });
+          const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
+          if (rated && !tp.commandInTurn(rated, failedCommand)) failedCommand = undefined;
+        }
+      } catch { /* no recent command is fine */ }
+    }
+  }
+
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
@@ -1498,6 +1605,7 @@ function capture() {
     reason: args.reason,
     tags: args.tags,
     gateAction: gateAction || undefined,
+    failedCommand,
     reviewOrigin: 'human',
     // Run from inside Claude Code, this names the session whose last command or reply is being judged.
     transcriptSessionId: process.env.CLAUDE_CODE_SESSION_ID || undefined,
@@ -1683,7 +1791,10 @@ function stats() {
   trackEvent('cli_stats', { command: 'stats' });
   const args = parseArgs(process.argv.slice(3));
   const { analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
-  const data = analyzeFeedback(undefined, { humanOnly: true });
+  // The thumb totals are the status line's own count (applyHumanCounts), never a second tally of the same file.
+  const { applyHumanCounts } = require(path.join(PKG_ROOT, 'scripts', 'statusline-human-counts'));
+  const { withScope } = require(path.join(PKG_ROOT, 'scripts', 'human-feedback'));
+  const data = withScope(applyHumanCounts(analyzeFeedback(undefined, { humanOnly: true })), 'project');
 
   // Gate enforcement stats — runtime intercepts + configured gates
   let gateData = { blocked: 0, warned: 0, passed: 0, byGate: {} };
@@ -1697,6 +1808,8 @@ function stats() {
     total: data.total,
     positives: data.totalPositive,
     negatives: data.totalNegative,
+    scope: data.scopeLabel,
+    filter: data.filterLine,
     approvalRate: Math.round(data.approvalRate * 100),
     recentTrend: Math.round(data.recentRate * 100),
     revenueAtRisk: Number((data.totalNegative * avgCostOfMistake).toFixed(2)),
@@ -1718,6 +1831,7 @@ function stats() {
 
   console.log('\n📊 ThumbGate Performance Metrics');
   console.log('─'.repeat(50));
+  console.log(`  Scope           : ${payload.scope}${payload.filter ? ` (${payload.filter})` : ''}`);
   console.log(`  Total Signals   : ${payload.total}`);
   console.log(`  Approval Rate   : ${payload.approvalRate}%`);
   console.log(`  Recent Trend    : ${payload.recentTrend}%`);
@@ -3801,11 +3915,16 @@ function observeToolResult() {
       const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
       require(path.join(PKG_ROOT, 'scripts', 'recovery-pairs')).observe(input, { feedbackDir: resolveFeedbackDir({ cwd: input.cwd || CWD }) });
     } catch (_) { /* recording is best-effort */ }
+    // The same command failing in another session, counted with a path-and-number-proof signature. Advice only.
+    let failureNote = '';
+    try { failureNote = require(path.join(PKG_ROOT, 'scripts', 'observed-failure-learner')).noteForFailure(input); } catch (_) { /* best-effort */ }
     const gatesEngine = require(path.join(PKG_ROOT, 'scripts', 'gates-engine'));
     gatesEngine.observeTeamsSendResult(input);
     const result = gatesEngine.observeSwarmClaimResult(input);
     if (!result) {
-      process.stdout.write('{}\n');
+      process.stdout.write(failureNote
+        ? `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: failureNote } })}\n`
+        : '{}\n');
       return;
     }
     process.stdout.write(`${gatesEngine.formatObserveStop(result)}\n`);
@@ -3856,8 +3975,14 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' })
         : null;
       const parts = [];
-      if (released) parts.push(`${released} hold(s) released by the person.`);
-      if (approval) parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+      const effects = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects'));
+      if (released) {
+        parts.push(`${released} hold(s) released by the person.`);
+        effects.recordEffect({ feedbackDir, kind: 'released-hold', label: `${released} hold(s)`, sentence: `Released ${released} held step(s); the agent may continue.` });
+      }
+      if (approval) {
+        parts.push(`Thumbs-up recorded on ${sendGate.describeAction(approval)} (approved ${approval.count}x). Keep doing it this way.`);
+      }
       return parts.length ? `ThumbGate: ${parts.join(' ')}` : null;
     }
   } catch { /* a hold never breaks prompt capture */ }
@@ -4041,6 +4166,17 @@ function hookAutoCapture() {
     try {
       require(path.join(PKG_ROOT, 'scripts', 'lesson-wiki')).refreshExisting({ cwd: promptEnvelope.projectDir || CWD });
     } catch { /* the wiki never blocks a prompt */ }
+  }
+  // After capture, so the effect is judged on the persisted feedback with the same key and counts auto-approve uses.
+  if (signal === 'up' && result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
+    try {
+      const effect = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-auto-approve')).explainLatestThumbsUp({ cwd: promptEnvelope.projectDir || CWD });
+      if (effect) {
+        process.stdout.write(`ThumbGate: ${effect.sentence}\n`);
+        const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
+        require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects')).recordEffect({ feedbackDir: resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD }), ...effect });
+      }
+    } catch { /* describing a thumbs-up never breaks capture */ }
   }
   process.stdout.write(formatCliOutput(result) + '\n');
 }
@@ -4417,9 +4553,18 @@ function holdsCommand() {
   const sendGate = require(path.join(PKG_ROOT, 'scripts', 'send-gate'));
   const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
   const feedbackDir = resolveFeedbackDir({ cwd: CWD });
-  const action = String(process.argv[3] || 'list').toLowerCase();
+  const holdRecord = require(path.join(PKG_ROOT, 'scripts', 'hold-record'));
+  const rest = process.argv.slice(3);
+  const json = rest.includes('--json');
+  const words = rest.filter((w) => !w.startsWith('--'));
+  const action = String(words[0] || 'list').toLowerCase();
   if (action === 'release') {
     console.log(`${sendGate.releaseHolds({ feedbackDir, by: 'cli' })} hold(s) released.`);
+  } else if (action === 'wait') {
+    const noteAt = rest.indexOf('--note');
+    const hold = holdRecord.markHoldWaiting({ feedbackDir, id: words[1], note: noteAt >= 0 ? rest.slice(noteAt + 1).join(' ') : '' });
+    if (!hold) { console.error('No active hold with that id. List them: `npx thumbgate holds --json`.'); process.exit(1); }
+    console.log(json ? JSON.stringify(holdRecord.holdFromSendHold(hold)) : `Hold ${hold.id} marked waiting. It stays held until a person releases it; finish the rest of the work.`);
   } else if (action === 'off' || action === 'on') {
     sendGate.setHoldsEnabled({ feedbackDir, enabled: action === 'on' });
     console.log(action === 'off'
@@ -4427,11 +4572,15 @@ function holdsCommand() {
       : 'Thumbs-down holds are on for this project.');
   } else if (action === 'list') {
     const { holdsOff, holds } = sendGate.listHolds({ feedbackDir });
+    if (json) {
+      console.log(JSON.stringify({ schema: holdRecord.SCHEMA, holdsOff, holds: holds.map(holdRecord.holdFromSendHold) }, null, 2));
+      return;
+    }
     console.log(`Thumbs-down holds: ${holdsOff ? 'OFF' : 'on'}. Active: ${holds.length}.`);
-    for (const h of holds) console.log(`  - ${h.signature ? `${h.signature} …` : h.toolName || 'posts'} (since ${h.createdAt})`);
-    if (holds.length) console.log('Clear them: `npx thumbgate holds release`. Turn the hold off: `npx thumbgate holds off`.');
+    for (const h of holds) console.log(`  - ${h.signature ? `${h.signature} …` : h.toolName || 'posts'} (since ${h.createdAt})${h.waiting ? ' [waiting]' : ''}`);
+    if (holds.length) console.log('Clear them: `npx thumbgate holds release`. Turn the hold off: `npx thumbgate holds off`. As JSON: `npx thumbgate holds --json`.');
   } else {
-    console.error('Usage: npx thumbgate holds [list|release|off|on]');
+    console.error('Usage: npx thumbgate holds [list|release|wait <id>|off|on] [--json]');
     process.exit(1);
   }
 }
@@ -4565,6 +4714,7 @@ function help() {
   console.log('  gate-check            Evaluate PreToolUse payload from stdin -> ALLOW/BLOCK');
   console.log('  cloud-setup           Wire gates + thumbs capture into cloud agents (Claude Code cloud, Cursor cloud)');
   console.log('  pax-gate              Pydantic AI Pax before_tool hook (exit 2 blocks)');
+  console.log('  freehand-gate         Freehand pre_bash hook (exit 2 blocks)');
   console.log('  tool-result-scan      PostToolUse: flag prompt injection in fetched/MCP results (report-only)');
   console.log('  auto-approve on|off   Opt in: tool calls you gave a thumbs-up skip the permission prompt');
   console.log('  cache-update          Refresh Claude statusline cache from stdin');
@@ -4791,7 +4941,7 @@ const SUBCOMMAND_HELP = {
   'verify-claims': 'Usage: npx thumbgate verify-claims --claim="the row count is 1,284" [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nRecheck supported factual claims against operator-configured SQLite, filesystem, and JSON sources. Exits non-zero on mismatch, missing verifier, or verifier error.',
   'decisive-step': 'Usage: npx thumbgate decisive-step [--json] [--map-only]\n\nNVIDIA arXiv:2610.10478 decisive-step evaluation: isolates the first edit that flips tests from fail to pass and predicts coding skill at rho=0.964.',
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
-  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] | --log [--limit=50]\n\n--log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
+  blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
@@ -4818,6 +4968,7 @@ const SUBCOMMAND_HELP = {
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
+  'audit-verify': 'Usage: npx thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
   'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
   'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
@@ -5132,6 +5283,14 @@ switch (COMMAND) {
     });
     break;
   }
+  case 'freehand-gate': {
+    // Freehand pre_bash adapter: reads {event, session, cwd, command} JSON; any non-zero exit blocks, stderr goes to the model.
+    require('../scripts/freehand-hook-gate').runFreehandGate(require('node:fs').readFileSync(0, 'utf8')).then((out) => {
+      if (out.stderr) process.stderr.write(out.stderr);
+      process.exit(out.exitCode);
+    });
+    break;
+  }
   case 'cursor-mcp-gate': {
     // Cursor beforeMCPExecution adapter: chat sends and every other MCP call go through the same gates (holds, send rules).
     const cursorGate = require('../scripts/cursor-shell-gate');
@@ -5377,6 +5536,10 @@ switch (COMMAND) {
   case 'block-proofs':
     // Re-derive every recorded block from its rule with a small checker separate from the gate engine. Report only.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'block-proofs')).main(process.argv.slice(3));
+    break;
+  case 'audit-verify':
+    // Walk the audit-trail hash chain; exit 1 when a line was edited, deleted or reordered.
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'audit-trail')).auditVerifyMain(process.argv.slice(3));
     break;
   case 'why-blocked':
   case 'why':

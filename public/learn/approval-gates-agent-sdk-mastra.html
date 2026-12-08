@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A deterministic gate before any tool call in Claude Agent SDK and Mastra agents - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Two copy-paste setups that put ThumbGate rules in front of every tool call in a Claude Agent SDK or Mastra agent: a PreToolUse hook and a Mastra output processor. What they block, what they do not, and how they sit next to human approval.">
+<meta name="keywords" content="Claude Agent SDK hooks, Mastra processor, agent approval gate, PreToolUse hook, deterministic guardrails, MCP agents, ThumbGate">
+<meta property="og:title" content="A deterministic gate before any tool call in Claude Agent SDK and Mastra agents">
+<meta property="og:description" content="Rules your agent cannot talk its way past, as a hook or a processor. Copy-paste for the Claude Agent SDK and Mastra.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/approval-gates-agent-sdk-mastra">
+<link rel="canonical" href="https://thumbgate.ai/learn/approval-gates-agent-sdk-mastra">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "A deterministic gate before any tool call in Claude Agent SDK and Mastra agents",
+  "description": "Two copy-paste setups that put ThumbGate rules in front of every tool call in a Claude Agent SDK or Mastra agent: a PreToolUse hook and a Mastra output processor. What they block, what they do not, and how they sit next to human approval.",
+  "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "datePublished": "2026-12-07",
+  "dateModified": "2026-12-07",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/approval-gates-agent-sdk-mastra"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Does ThumbGate replace human approval in Mastra or the Claude Agent SDK?", "acceptedAnswer": {"@type": "Answer", "text": "No. ThumbGate denies tool calls that match rules learned from your thumbs-down and its default gates. It does not pause a run and ask a person. Use Mastra's human-in-the-loop or the SDK's permission modes for that, and ThumbGate for the calls that should never run."}},
+    {"@type": "Question", "name": "What happens when ThumbGate blocks a call?", "acceptedAnswer": {"@type": "Answer", "text": "In the Claude Agent SDK the PreToolUse hook returns a deny and the call does not run. In Mastra the processor aborts the step with the reason and asks Mastra to retry, so the model picks another action; after maxRetries the run stops."}}
+  ]
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/compare">Compare</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent SDK and Mastra</div>
+  <h1>A deterministic gate before any tool call in Claude Agent SDK and Mastra agents</h1>
+  <p style="color:var(--muted);">4 min read &middot; For developers who build their own agent harness instead of using a hosted agent product</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> If you run your own agent on the Claude Agent SDK or Mastra, nothing sits between the model and your tools except the prompt. ThumbGate adds a check in code: before each tool call it applies the rules learned from your thumbs-down plus a set of default gates, and a match is denied. It is two small adapters, tested in this repo. It is not a human approval step; the last section says how the two fit together.</div>
+
+  <h2>Claude Agent SDK</h2>
+  <p><code>npm install thumbgate @anthropic-ai/claude-agent-sdk</code>, then pass the hooks in:</p>
+<pre><code>import { query } from '@anthropic-ai/claude-agent-sdk';
+import { thumbgateHooks } from 'thumbgate/adapters/claude-agent-sdk/index.js';
+
+for await (const message of query({
+  prompt: 'Clean up the build folder',
+  options: { hooks: thumbgateHooks() },
+})) console.log(message);</code></pre>
+  <p><code>PreToolUse</code> runs the same check as the Claude Code hook, so a rule you taught in one place applies in the other. A deny stops the call. <code>PostToolUse</code> replaces secrets in the tool output with <code>[REDACTED:&lt;kind&gt;]</code> and flags text that reads like instructions to the model. Python works too: copy <code>thumbgate_agent_sdk.py</code> and pass <code>thumbgate_hooks()</code> in <code>ClaudeAgentOptions</code>.</p>
+
+  <h2>Mastra</h2>
+  <p><code>npm install thumbgate @mastra/core</code>, then add the processor:</p>
+<pre><code>import { Agent } from '@mastra/core/agent';
+import { ThumbGateProcessor } from 'thumbgate/adapters/mastra/index.js';
+
+const agent = new Agent({
+  id: 'ops-agent',
+  name: 'Ops agent',
+  instructions: 'You maintain the build server.',
+  model: 'anthropic/claude-sonnet-4-5',
+  tools: { runShell },
+  outputProcessors: [new ThumbGateProcessor()],
+  maxProcessorRetries: 2,
+});</code></pre>
+  <p>The processor uses Mastra's <code>processOutputStep</code>, which runs after each model step and before that step's tools. A blocked call calls <code>abort(reason, { retry: true })</code>, so Mastra replays the step with the reason as feedback and the model picks another action. Retries only happen when the agent sets <code>maxProcessorRetries</code>; after that the run stops. A second method, <code>processToolResult</code>, redacts secrets before the model reads a tool result. Mastra tools have free-form names, so a call with a <code>command</code> argument is checked as a shell command and one with a path and <code>content</code> as a file write. Pass <code>mapToolCall</code> to map your own tools.</p>
+
+  <h2>What this does not do</h2>
+  <ul>
+    <li><strong>It does not ask a person.</strong> A match is denied; nothing pauses for a yes. The rules are the ones you taught it with a thumbs-down, plus defaults that block only catastrophic commands and secrets by default and warn on the rest.</li>
+    <li><strong>It cannot see what a rule does not name.</strong> A call that matches no rule goes through.</li>
+    <li><strong>Test that the hook fires for the tools you care about.</strong> An <a href="https://github.com/anthropics/claude-agent-sdk-typescript/issues/493" target="_blank" rel="noopener">open report on the SDK repo</a> says file writes inside the working directory skipped hooks and <code>canUseTool</code> in some permission modes. We have not reproduced it, and it may be fixed in your SDK version. Run a denied write through your own setup before you rely on it.</li>
+    <li><strong>Scrubbing happens after the tool ran.</strong> In the SDK, <code>PostToolUse</code> changes what the model reads. The command already ran, and traces still hold the original output.</li>
+    <li><strong>Injection detection is a short phrase list.</strong> It warns by default because it can be wrong both ways.</li>
+    <li><strong>If ThumbGate crashes, the call is allowed,</strong> like the CLI hook. Set <code>THUMBGATE_SDK_FAIL_CLOSED=1</code> to deny instead.</li>
+  </ul>
+
+  <h2>Next to human approval</h2>
+  <p>Both frameworks have their own way to pause for a person: Mastra's <a href="https://mastra.ai/docs/agents/human-in-the-loop" target="_blank" rel="noopener">human-in-the-loop</a> suspend and resume, and the SDK's permission modes. Use those for actions that are fine sometimes. Use a rule for the ones that should never run, such as a force push or a drop of a production table, because a person who approves forty prompts a day stops reading them. The rule fires the same way on the forty-first.</p>
+
+  <h2>Next to review after the push</h2>
+  <p>Tools like <a href="https://entire.com" target="_blank" rel="noopener">Entire</a> review what an agent pushed, with scores on each push. That is a different moment. A gate here decides whether a tool call runs; a review decides whether the result is good. They can sit side by side, and neither replaces the other. ThumbGate is not made by or affiliated with Entire.</p>
+
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://code.claude.com/docs/en/agent-sdk/overview" target="_blank" rel="noopener">Claude Agent SDK overview</a></li>
+    <li><a href="https://mastra.ai/docs/agents/processors" target="_blank" rel="noopener">Mastra: processors</a></li>
+    <li><a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters/claude-agent-sdk" target="_blank" rel="noopener">ThumbGate: Agent SDK adapter</a> and <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters/mastra" target="_blank" rel="noopener">Mastra adapter</a></li>
+  </ul>
+  <p style="color:var(--muted);">ThumbGate is an independent project and is not made by or affiliated with Anthropic or Mastra.</p>
+
+  <div class="cta-box">
+    <h2>Rules your agent cannot talk its way past</h2>
+    <p>Pre-action gates built from your own thumbs-down, in the harness you already wrote.</p>
+    <div class="cta-install">npm install thumbgate</div>
+    <div class="cta-actions">
+      <a class="cta-link" href="/guide?utm_source=agent_sdk_mastra&amp;utm_medium=learn&amp;utm_campaign=approval_gates">Setup guide</a>
+      <a class="cta-link cta-link-secondary" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/mastra/README.md">Mastra adapter</a>
+    </div>
+  </div>
+
+  <div class="related">
+    <h2>Related</h2>
+    <a href="/learn/claude-memory-tool-backend">Back Claude's memory tool with checks</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
+    <a href="/learn/deterministic-agent-workflows">Deterministic agent workflows</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span>A gate before every tool call</span>
+  <code>npm install thumbgate</code>
+  <a href="/guide?utm_source=agent_sdk_mastra&amp;utm_medium=learn&amp;utm_campaign=approval_gates">Setup guide</a>
+</div>
+
+</body>
+</html>

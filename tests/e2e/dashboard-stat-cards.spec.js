@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { mockDashboardApis } = require('./helpers/mock-api');
 
-test.describe('Operations Dashboard stat cards', () => {
+test.describe('Dashboard stat cards', () => {
   test.beforeEach(async ({ page }) => {
     await mockDashboardApis(page);
   });

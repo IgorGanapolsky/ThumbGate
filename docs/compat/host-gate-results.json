@@ -284,20 +284,20 @@
       "label": "Claude Code",
       "hardStops": "yes",
       "gatesDenied": "8 of 9",
-      "failMode": "open",
-      "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision none. If ThumbGate errors, the command runs: the hook exits 0 with no decision.",
+      "failMode": "closed",
+      "failCheck": "gate-check given unreadable input -> exit 0, permissionDecision deny. If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/host-compatibility.md",
-      "note": "If ThumbGate errors, the command runs: the hook exits 0 with no decision."
+      "note": "If ThumbGate cannot read the call or its check fails to load, the hook denies the command and says why."
     },
     {
       "id": "cursor",
       "label": "Cursor",
       "hardStops": "yes",
       "gatesDenied": "8 of 9",
-      "failMode": "closed",
-      "failCheck": "plugin gate-check.sh when the ThumbGate command fails -> exit 2, permission deny. Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here.",
+      "failMode": "open",
+      "failCheck": "plugin gate-check.sh when the ThumbGate command fails -> exit 0, permission allow. A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here.",
       "evidence": "https://github.com/IgorGanapolsky/ThumbGate/blob/main/tests/cursor-fail-closed.test.js",
-      "note": "Every hook entry ThumbGate ships or writes sets failClosed: true. A crash or timeout inside Cursor itself follows Cursor's own rule and was not run here."
+      "note": "A command that looks catastrophic (rm -rf on home or root, force-push, reset --hard, a SQL drop) is still denied when ThumbGate does not answer in its time budget. THUMBGATE_HOOK_FAIL_CLOSED=1 denies every command instead. Hook entries set failClosed: true for crashes and timeouts inside Cursor itself, which was not run here."
     },
     {
       "id": "codex",

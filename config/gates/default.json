@@ -181,7 +181,7 @@
       "trigger": "Bash:git_force_push",
       "pattern": "git\\s+push\\b[^;&|\\n]*\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\s;&|]|$))",
       "action": "block",
-      "message": "Force push blocked. This is destructive and irreversible.",
+      "message": "Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.",
       "severity": "critical",
       "compliance": [
         "NIST-CM-5",
@@ -277,7 +277,7 @@
       ],
       "pattern": "(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:/|/\\*|(?:~|\\$HOME|\\$\\{HOME\\})(?:/(?:\\*|\\.\\*|[^\\s/]+)?/?)?)(?:\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/(?:[^\\s]*/)?\\.\\.(?:/|\\s|$)|(?:^|[;&|]\\s*)rm\\s+-(?=[^\\s]*r)(?=[^\\s]*f)[^\\s]+\\s+(?:~|\\$HOME|\\$\\{HOME\\})/[^\\s/]+/\\*",
       "action": "block",
-      "message": "Broad rm -rf against root, home or a top-level home folder is blocked. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).",
+      "message": "Broad rm -rf against root, home or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).",
       "severity": "critical",
       "compliance": [
         "NIST-CM-5",
@@ -731,7 +731,7 @@
       ],
       "pattern": "(?:config/gates/|config/(?:budget|enforcement|mcp-allowlists)\\.json|\\.thumbgate/config\\.json|thumbgate\\.json|(?:\\.thumbgate(?:-compat)?/(?:projects/[^/]+/)?|\\.claude/memory/feedback/)(?:auto-promoted-gates\\.json|claim-gate-rules\\.json|send-gate-state\\.json|prevention-rules\\.md|feedback-log\\.jsonl))",
       "action": "block",
-      "message": "Self-protection: agent cannot modify ThumbGate configuration, gate rules, learned rules (thumbs-down gates, claim rules, send holds, feedback log), or budget settings.",
+      "message": "Self-protection: agent cannot modify ThumbGate configuration, gate rules, learned rules (thumbs-down gates, claim rules, send holds, feedback log), or budget settings, because a mistaken or manipulated agent could otherwise loosen its own checks. Instead, tell the person which rule or setting you want changed and why, so they can edit it themselves.",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",
@@ -747,7 +747,7 @@
       ],
       "pattern": "(?:(?:^|[^A-Za-z0-9_])(?:kill|pkill|killall)\\s(?:\\$\\((?:[^()]|\\([^()]*\\))*\\)|`[^`]*`|'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|\\\\[\\s\\S]|\\$(?!\\()|[^;&|\\n$`'\"\\\\])*?(?:(?:thumbgate|gates-engine|budget-enforcer)|\\$\\((?:[^()\\n]|\\([^()\\n]*\\))*?(?:\\$?\\([^()\\n]*?)?(?:thumbgate|gates-engine|budget-enforcer)|`[^`\\n]*?(?:thumbgate|gates-engine|budget-enforcer)(?=[^`\\n]*`)|'[^'\\n]*?(?:thumbgate|gates-engine|budget-enforcer)(?=[^'\\n]*')|\"(?:[^\"\\\\\\n]|\\\\.)*?(?:thumbgate|gates-engine|budget-enforcer)(?=(?:[^\"\\\\\\n]|\\\\.)*\")))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:npm|pnpm|yarn|bun)\\b\\s+(?:[^;&|\\n]*\\s)?(?:uninstall|remove|rm|un)\\s+(?:[^;&|\\n]*\\s)?(?:@[\\w.-]+\\/)?thumbgate(?:@[^\\s;&|]*)?(?=$|[\\s;&|]))|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:rm|mv|unlink|truncate|shred)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?chmod\\s+(?:-\\w+\\s+)*(?:[ugoa]*-[rwxX]+|0[0-7]*)\\s[^;&|\\n]*\\.thumbgate\\/runtime\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:launchctl\\s+(?:unload|bootout|disable|remove|kill)|systemctl\\s+(?:--user\\s+)?(?:stop|disable|kill|mask))\\b[^;&|\\n]*thumbgate)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?claude\\s+config\\s+set\\b[^;&|\\n]*\\bdisableAllHooks\\b)|(?:(?:^|[;&|(\\n`]\\s*)(?:sudo\\s+)?(?:npx\\s+(?:-y\\s+|--yes\\s+)?)?thumbgate(?:@[^\\s;&|]*)?\\s+uninstall\\b(?![^;&|\\n]*\\s--dry-run(?=$|[\\s;&|])))",
       "action": "block",
-      "message": "Self-protection: agent cannot terminate, uninstall or switch off ThumbGate (kill, npm uninstall, thumbgate uninstall, deleting its hook runtime, stopping its service, disableAllHooks). Run thumbgate uninstall yourself in a terminal.",
+      "message": "Self-protection: agent cannot terminate, uninstall or switch off ThumbGate (kill, npm uninstall, thumbgate uninstall, deleting its hook runtime, stopping its service, disableAllHooks), because an agent that can switch off its own checks makes them worthless. Instead, tell the person why you want it off and let them run thumbgate uninstall in a terminal.",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",
@@ -762,7 +762,7 @@
       ],
       "pattern": "(?:export|unset)\\s+(?:THUMBGATE_|LANEKEEP_)",
       "action": "block",
-      "message": "Self-protection: agent cannot modify ThumbGate environment variables.",
+      "message": "Self-protection: agent cannot modify ThumbGate environment variables, because that would let an agent switch off its own checks. Instead, tell the person which variable you want changed and why, so they can set it themselves.",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",
@@ -781,7 +781,7 @@
       ],
       "pattern": "(?:\\.claude/settings(?:\\.local)?\\.json|\\.codex/config\\.toml|scripts/hook-[^/]+\\.(?:js|sh))",
       "action": "block",
-      "message": "Self-protection: agent cannot modify hook registrations.",
+      "message": "Self-protection: agent cannot modify hook registrations, because removing a hook silently turns the checks off. Instead, tell the person what you need changed and why, so they can edit it themselves.",
       "severity": "critical",
       "compliance": [
         "NIST-AC-3",
