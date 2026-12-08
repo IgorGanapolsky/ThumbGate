@@ -234,7 +234,10 @@ function buildProjectCatalog(root, options = {}) {
       if (filename === 'feedback-log.jsonl') {
         project.counts.feedback++;
         // A thumb is a person's up or down; automated rows are feedback entries but not thumbs.
-        if (/^(positive|up|thumbs_up|negative|down|thumbs_down)$/i.test(String(row.signal || row.feedback || ''))) project.counts.thumbs++;
+        // Rows the agent labelled automated are not thumbs, unless the person typed the thumb (the same rule the human counter starts from).
+        const typed = (row.sourceEvent && row.sourceEvent.source === 'claude-user-prompt') || (Array.isArray(row.tags) && row.tags.includes('user-prompt-thumbs'));
+        const automated = String(row.reviewOrigin || '').toLowerCase() === 'automated' && !typed;
+        if (!automated && /^(positive|up|thumbs_up|negative|down|thumbs_down)$/i.test(String(row.signal || row.feedback || ''))) project.counts.thumbs++;
       }
       if (filename === 'memory-log.jsonl') project.counts.lessons++;
       if (filename === 'audit-trail.jsonl') {
