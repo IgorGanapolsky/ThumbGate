@@ -9,12 +9,12 @@ An agent task can keep spending (API tokens, paid tools) with no human ever aske
 Add a small pure module, `scripts/spend-checkpoint.js`, that tracks cumulative spend per task and pauses once.
 
 - Money is integer cents. Inputs that are not finite non-negative integers are rejected (fail closed: the decision is `deny` with a reason).
-- `recordSpend(state, cents, now)` returns a new state with `spentCents` increased. It never mutates its input.
-- `evaluate(state, thresholdCents)` returns one of:
-  - `allow` when `spentCents < thresholdCents`, or when the task was already `continued`.
-  - `pause` when `spentCents >= thresholdCents` and the task is still `running`. The caller must ask a human.
-  - `deny` when the task is `stopped`, or the input is invalid.
-- `resolve(state, 'continue' | 'stop')` moves a `paused` task to `continued` or `stopped`. After `continued`, `evaluate` returns `allow` for that task forever (asked once, never again). Any other transition throws.
+- `recordSpend(state, cents, thresholdCents, now)` returns a new state with `spentCents` increased. If the task is `running` and the new total is at or above the threshold, the returned state has `status: 'paused'`. It never mutates its input.
+- `evaluate(state)` reads only `status` and returns one of:
+  - `allow` when `status` is `running` or `continued`.
+  - `pause` when `status` is `paused`. The caller must ask a human.
+  - `deny` when `status` is `stopped`, or the state is invalid.
+- `resolve(state, 'continue' | 'stop')` moves a `paused` task to `continued` or `stopped`. After `continued`, `recordSpend` never pauses that task again (asked once, never again). Any other transition throws.
 - A CLI (`node scripts/spend-checkpoint.js record|status|resolve --task <id> ...`) persists state to `.thumbgate/spend-checkpoint.json` (already gitignored) using write-to-temp-then-rename so a crash cannot corrupt the file. A missing file means no tasks; an unreadable or invalid file makes every command exit non-zero rather than silently allow.
 - Default threshold is 1000 cents (USD 10), overridable with `--threshold-cents` or the env var `THUMBGATE_SPEND_CHECKPOINT_CENTS`.
 
@@ -36,9 +36,9 @@ Phase 1 changes no gate and no hook. Nothing calls it yet.
 ## Detailed Implementation Plan
 
 1. Write `scripts/spend-checkpoint.js` exporting `newState(taskId)`, `recordSpend`, `evaluate`, `resolve`, `loadStore`, `saveStore`, and a `main(argv)` used only when run directly.
-2. State shape: `{ taskId, status: 'running'|'paused'|'continued'|'stopped', spentCents, updatedAt }`. `recordSpend` on a `running` task that reaches the threshold sets `status: 'paused'` only through `evaluate`'s caller via `resolve`-style helpers; to keep functions pure, `recordSpend` itself does not change status except that `evaluate` reports `pause` and the CLI then stores `paused`.
-3. CLI `record` exits 0 and prints JSON `{decision, spentCents, status}` on allow, exits 2 on pause (human needed), exits 3 on deny. `resolve` exits 1 if the task is not paused.
-4. Tests (node:test, `tests/spend-checkpoint.test.js`): below threshold allows; exactly at threshold pauses; continue then spending far above threshold still allows; stop then any spend denies; negative, NaN, float and string cents are denied; resolve on a non-paused task throws; recordSpend does not mutate input; save and load round-trip in a temp dir; a corrupt state file makes the CLI exit non-zero; CLI exit codes 0, 2 and 3.
+2. State shape: `{ taskId, status: 'running'|'paused'|'continued'|'stopped', spentCents, updatedAt }`. Only `recordSpend` moves `running` to `paused`; only `resolve` leaves `paused`.
+3. CLI `record` calls `recordSpend` then `evaluate`; it prints JSON `{decision, spentCents, status}` and exits 0 on allow, 2 on pause (human needed), 3 on deny. `resolve` exits 1 if the task is not paused.
+4. Tests (node:test, `tests/spend-checkpoint.test.js`): below threshold allows; exactly at threshold pauses; continue then spending far above threshold still allows; stop then any spend denies; recording spend on a paused task keeps it paused; negative, NaN, float and string cents are denied; resolve on a non-paused task throws; recordSpend does not mutate input; save and load round-trip in a temp dir; a corrupt state file makes the CLI exit non-zero; CLI exit codes 0, 2 and 3.
 5. Run `node --test tests/spend-checkpoint.test.js` and the repo's lint.
 
 ## Accepted trade-offs
