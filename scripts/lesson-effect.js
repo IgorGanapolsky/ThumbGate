@@ -492,7 +492,26 @@ function computeBlockOverrides(rows, { windowMs = DEFAULT_WINDOW_MS } = {}) {
   const gates = [...byGate.values()]
     .map((g) => ({ ...g, overriddenPct: rate(g.overridden, g.blocks) }))
     .sort((a, b) => b.overridden - a.overridden || b.blocks - a.blocks);
-  return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates };
+  return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates, verdicts: gateVerdicts(gates) };
+}
+
+// Early signal vs real evidence, and a break-even line, for every blocking gate. A gate with fewer than
+// minBlocks denials is an early signal and gets no verdict. Past that, a block is worth keeping while it is
+// overridden less often than the break-even rate: with a wrongly-allowed mistake costing `falseAllowCost` and a
+// wrongly-blocked safe call costing `falseBlockCost`, blocking pays only while the overridden share of blocks
+// stays under falseAllowCost / (falseAllowCost + falseBlockCost). At equal costs that is 50%. Report only: this
+// never changes what a gate does.
+const GATE_VERDICT_DEFAULTS = { minBlocks: 5, falseAllowCost: 1, falseBlockCost: 1 };
+
+function gateVerdicts(gates, options = {}) {
+  const { minBlocks, falseAllowCost, falseBlockCost } = { ...GATE_VERDICT_DEFAULTS, ...options };
+  const breakEvenPct = Math.round((falseAllowCost / (falseAllowCost + falseBlockCost)) * 1000) / 10;
+  return (gates || []).map((g) => {
+    let verdict = 'holding';
+    if (g.blocks < minBlocks) verdict = 'early-signal';
+    else if (g.overriddenPct != null && g.overriddenPct > breakEvenPct) verdict = 'review';
+    return { gateId: g.gateId, blocks: g.blocks, overridden: g.overridden, overriddenPct: g.overriddenPct, breakEvenPct, verdict };
+  });
 }
 
 function buildEffectReport({ feedbackDir, auditLogPath, downs, lessonEffect = null, lessonLift = null, windowMs, now } = {}) {
@@ -531,6 +550,12 @@ function formatEffectReport(report) {
   for (const gate of blocks.gates.filter((g) => g.overridden > 0).slice(0, 5)) {
     lines.push(`    ${gate.gateId}: ${gate.overridden}/${gate.blocks} overridden`);
   }
+  const verdicts = blocks.verdicts || [];
+  for (const v of verdicts.filter((x) => x.verdict === 'review').slice(0, 5)) {
+    lines.push(`    Review ${v.gateId}: overridden ${v.overriddenPct}% of ${v.blocks} blocks, above its ${v.breakEvenPct}% break-even. It may cost more than it saves.`);
+  }
+  const early = verdicts.filter((x) => x.verdict === 'early-signal').length;
+  if (early > 0) lines.push(`    ${early} gate${early === 1 ? '' : 's'} with under ${GATE_VERDICT_DEFAULTS.minBlocks} blocks: early signal only, no verdict yet`);
   return lines.join('\n');
 }
 
@@ -744,6 +769,6 @@ module.exports = {
   buildCorrectionReceipts, formatCorrectionReceipts, RECEIPT_WINDOW_MS,
   ineffectiveLessons, deadLessons, decisionCounts, readDecisions, formatDecisions,
   INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
-  computeBlockOverrides, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
+  computeBlockOverrides, gateVerdicts, GATE_VERDICT_DEFAULTS, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,
 };

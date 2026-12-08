@@ -174,3 +174,25 @@ test('ineffectiveLessons finds lessons that are shown but do not stop the mistak
   assert.deepEqual(res.before, { shown: 10, repeats: 6, per100: 60 });
   assert.deepEqual(res.withoutIneffective, { shown: 6, repeats: 2, per100: 33.3 });
 });
+
+test('gateVerdicts: under 5 blocks is an early signal, over the break-even override rate is review, otherwise holding', () => {
+  const { gateVerdicts, formatEffectReport } = require('../scripts/lesson-effect');
+  const gates = [
+    { gateId: 'young', blocks: 3, overridden: 3, overriddenPct: 100 },
+    { gateId: 'noisy', blocks: 10, overridden: 7, overriddenPct: 70 },
+    { gateId: 'steady', blocks: 10, overridden: 2, overriddenPct: 20 },
+    { gateId: 'edge', blocks: 10, overridden: 5, overriddenPct: 50 },
+  ];
+  const v = Object.fromEntries(gateVerdicts(gates).map((x) => [x.gateId, x.verdict]));
+  assert.deepEqual(v, { young: 'early-signal', noisy: 'review', steady: 'holding', edge: 'holding' });
+  // A wrong allow that costs 3x a wrong block moves the line to 75%: 70% now holds.
+  assert.equal(gateVerdicts([gates[1]], { falseAllowCost: 3 })[0].verdict, 'holding');
+  assert.equal(gateVerdicts([gates[1]], { falseAllowCost: 3 })[0].breakEvenPct, 75);
+  const text = formatEffectReport({
+    lessons: { injections: 0, repeatMisses: 0, repeatMissesPer100: null, bySurface: {} },
+    lift: { verdict: 'unavailable' },
+    blocks: { blocks: 23, overridden: 12, overriddenPct: 52.2, gates: gates.map((g) => g), verdicts: gateVerdicts(gates) },
+  });
+  assert.match(text, /Review noisy: overridden 70% of 10 blocks, above its 50% break-even/);
+  assert.match(text, /1 gate with under 5 blocks: early signal only/);
+});
