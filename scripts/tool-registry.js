@@ -2101,6 +2101,183 @@ const TOOLS = [
   }),
 ];
 
+// ---- MCP schema hardening (spec 2025-11-25 / draft tools page) -------------
+// Every advertised tool gets: a closed inputSchema (additionalProperties:false),
+// a description on every top-level property, explicit readOnly/destructive/
+// idempotent/openWorld hints, and an outputSchema (callTool guarantees an object
+// structuredContent whenever one is declared). tests/mcp-tool-schema-hardening
+// fails if a tool regresses.
+const PROP_DESCRIPTIONS = {
+  signal: 'Feedback direction: "up" when the action worked, "down" when it failed.',
+  'evaluate_context_pack.signal': 'Outcome signal for the evaluated pack (for example "positive" or "negative").',
+  whatWentWrong: 'For "down" feedback: one sentence on what the agent did wrong.',
+  whatToChange: 'For "down" feedback: the concrete behavior to change next time.',
+  whatWorked: 'For "up" feedback: what worked and should be repeated.',
+  tags: 'Free-form labels used to group and retrieve this lesson.',
+  skill: 'Name of the skill or workflow the feedback applies to.',
+  rubricScores: 'Optional rubric criteria with numeric scores and short evidence notes.',
+  guardrails: 'Optional guardrail check results (tests passed, path safety, budget) attached to the record.',
+  recent: 'How many of the most recent feedback entries to summarize.',
+  category: 'Restrict results to one lesson category: error, learning or preference.',
+  scope: 'Optional scope (entity, project, process) that limits which lessons are returned.',
+  command: 'Memory-tool command to run: view, create, str_replace, insert, delete or rename.',
+  step: 'The step or action that failed.',
+  'diagnose_failure.context': 'What the agent was trying to do when the step failed.',
+  toolName: 'Name of the tool that failed.',
+  toolArgs: 'Arguments the failing tool was called with.',
+  output: 'Captured stdout or result text from the failing step.',
+  error: 'Error message or stack trace from the failing step.',
+  exitCode: 'Process exit code of the failing step.',
+  intentId: 'Identifier of the planned intent this call belongs to.',
+  approved: 'Set true only when a human already approved this action.',
+  mcpProfile: 'MCP profile name that limits which tools the plan may use.',
+  verification: 'Verification evidence (checks run and their results) for this step.',
+  chatHistory: 'Recent chat turns, each with a role and content, to infer the lesson from.',
+  lastAction: 'The last tool call or action the agent took before the feedback.',
+  bundleId: 'Identifier of the intent bundle to use.',
+  partnerProfile: 'Partner profile that scopes the allowed intents.',
+  'plan_intent.context': 'Free-text context describing the goal of the plan.',
+  'start_handoff.context': 'Free-text context passed to the delegated agent.',
+  'bootstrap_internal_agent.context': 'Free-text context for the internal agent run.',
+  delegationMode: 'Delegation mode: off, auto or sequential.',
+  enforcePlanQuality: 'When true, reject plans that fail the plan-quality checks.',
+  repoPath: 'Absolute path of the repository the work runs in.',
+  delegateProfile: 'MCP profile granted to the delegate agent.',
+  plannedChecks: 'Checks the delegate agrees to run before completing.',
+  handoffId: 'Identifier of the handoff returned by start_handoff.',
+  'complete_handoff.outcome': 'Handoff result: accepted, rejected or aborted.',
+  resultContext: 'Free-text description of what the delegate produced.',
+  attempts: 'Number of attempts the delegate made.',
+  violationCount: 'Number of policy violations observed during the handoff.',
+  tokenEstimate: 'Estimated tokens used by the handoff.',
+  latencyMs: 'Wall-clock duration of the handoff in milliseconds.',
+  summary: 'Short human-readable summary of the handoff result.',
+  type: 'Semantic entity to describe: Customer, Revenue or Funnel.',
+  'capture_memory_feedback.context': 'One sentence on what worked or failed.',
+  source: 'Where the trigger came from: github, slack, linear, api or cli.',
+  prepareSandbox: 'When true, prepare an isolated sandbox directory for the run.',
+  sandboxRoot: 'Directory under which the sandbox is created.',
+  trigger: 'The event that started the run (type, id, url).',
+  thread: 'Conversation thread the task came from (id, title, url).',
+  task: 'Task details (title, body, number) to bootstrap the agent with.',
+  comments: 'Comments on the task, each with an author and text.',
+  messages: 'Chat messages on the thread, each with an author and text.',
+  minOccurrences: 'Only emit a rule once the same failure has been seen this many times.',
+  outputPath: 'File path to write the generated output to.',
+  memoryLogPath: 'Path of the memory log to read instead of the default.',
+  query: 'Search text describing what the context pack should contain.',
+  maxItems: 'Maximum number of items to include.',
+  maxChars: 'Maximum total characters in the pack.',
+  namespaces: 'Memory namespaces to search.',
+  strategy: 'Pack construction strategy.',
+  contextEnvelope: 'Structured envelope (goal, business data, examples) the pack must satisfy.',
+  packId: 'Identifier of the context pack to evaluate.',
+  'evaluate_context_pack.outcome': 'Free-text outcome of using the pack.',
+  notes: 'Free-text evaluation notes.',
+  limit: 'Maximum number of records to return.',
+  idempotencyKey: 'Caller-chosen key; repeating a call with the same key returns the first result instead of creating a duplicate.',
+  providerEventId: 'Identifier of the provider event the receipt covers.',
+  brokerId: 'Identifier of the broker that executed the action.',
+  previousReceiptHash: 'Hash of the previous receipt, to chain receipts.',
+  metadata: 'Additional free-form metadata stored with the record.',
+  taskId: 'Identifier of the task this record belongs to.',
+  taskType: 'Category of task, such as "code-change" or "research".',
+  goal: 'What the task was meant to achieve.',
+  expectedOutcome: 'The outcome the task was expected to produce.',
+  'record_task_outcome.status': 'Final task status: completed, failed, partial or escalated.',
+  'record_task_outcome.verification': 'Verification results: whether checks ran, passed, and the evidence.',
+  toolCalls: 'Tool calls made during the task, each with its name and result.',
+  policy: 'Policy results: violations, unsafe escapes and false positives.',
+  failure: 'Failure details when the task did not complete.',
+  escalation: 'Escalation details when the task was handed to a human.',
+  efficiency: 'Latency and cost of the task.',
+  businessOutcome: 'Business result of the task, if measurable.',
+  traceId: 'Trace identifier linking this record to observability data.',
+  versions: 'Versions of the model, tools and policies in effect.',
+  reason: 'Why the human is needed, or why the reservation is released.',
+  severity: 'Urgency of the escalation: low, medium, high or critical.',
+  requester: 'Who is asking (id and kind).',
+  evidence: 'Evidence supporting the request.',
+  ttlMs: 'Time to live in milliseconds before the record expires.',
+  approvalContextDigest: 'SHA-256 hex digest of the context the reviewer approves.',
+  requiredReviewerRole: 'Reviewer role that must approve; currently only "admin".',
+  'list_human_escalations.status': 'Filter by escalation status.',
+  'list_purchase_requisitions.status': 'Filter by requisition status.',
+  vendor: 'Vendor the purchase is with.',
+  amountUsd: 'Amount in US dollars; must be greater than zero.',
+  purpose: 'What the purchase is for.',
+  requisitionId: 'Identifier of the purchase requisition.',
+  sourceMessageId: 'Identifier of the message that requested the purchase.',
+  reservationId: 'Identifier of the reservation to settle.',
+  'settle_purchase_requisition.status': 'Settlement result: committed or released.',
+  actualAmountUsd: 'Amount actually spent in US dollars.',
+  sessionId: 'Identifier of the feedback session.',
+  role: 'Who wrote this context: for example "user" or "assistant".',
+  initialContext: 'Context to attach when the session opens.',
+  sourceCode: 'Design or UI source code to review for the suggested fix.',
+  visualFindings: 'Visual problems observed in the rendered result, one string each.',
+  inputPath: 'Path of a JSON file to read pairs from instead of the memory log.',
+  cwd: 'Working directory (inside the workspace) whose ThumbGate data to use.',
+  reviewOrigin: 'Where the review came from, for audit.',
+  lessonId: 'Identifier of the lesson this applies to.',
+  lessonKey: 'Stable key of the lesson this applies to.',
+  gateId: 'Identifier of the gate to satisfy.',
+  gate_id: 'Alias of gateId.',
+  actor: 'Who is satisfying the gate.',
+  appliedLessons: 'Lessons the agent applied to satisfy the gate.',
+  toolCall: 'The tool call to evaluate.',
+  toolUse: 'Alias of toolCall in Anthropic tool_use shape.',
+  input: 'Tool input to evaluate.',
+  arguments: 'Tool arguments to evaluate.',
+  mcp: 'MCP call details to evaluate.',
+  mcpToolCall: 'MCP tool call to evaluate.',
+};
+const EXTRA_PROPS = {
+  capture_feedback: ['cwd', 'reviewOrigin', 'lessonId', 'lessonKey'],
+  feedback_summary: ['cwd'], search_lessons: ['cwd'], feedback_stats: ['cwd'], parallel_workflow: ['cwd'],
+  suggest_fix: ['sourceCode', 'visualFindings'],
+  diagnose_failure: ['repoPath'],
+  export_dpo_pairs: ['inputPath', 'outputPath'],
+  satisfy_gate: ['gateId', 'gate_id', 'cwd', 'actor', 'lessonId', 'lessonKey', 'appliedLessons'],
+  workflow_sentinel: ['toolCall', 'toolUse', 'input', 'arguments', 'mcp', 'mcpToolCall'],
+};
+const EXTRA_TYPES = { visualFindings: { type: 'array', items: { type: 'string' } }, appliedLessons: { type: 'array', items: { type: 'string' } }, toolCall: { type: 'object' }, toolUse: { type: 'object' }, mcp: { type: 'object' }, mcpToolCall: { type: 'object' }, input: {}, arguments: {} };
+// Tools that can reach outside this machine: ask_nemotron (send:true calls an inference
+// provider), webhook_deliver, report_product_issue and search_thumbgate.
+const OPEN_WORLD_TOOLS = new Set(['report_product_issue', 'search_thumbgate', 'ask_nemotron', 'webhook_deliver']);
+
+function hardenInputSchema(tool) {
+  const src = tool.inputSchema || { type: 'object' };
+  const properties = { ...(src.properties || {}) };
+  for (const key of EXTRA_PROPS[tool.name] || []) {
+    if (!(key in properties)) properties[key] = { ...(EXTRA_TYPES[key] || { type: 'string' }) };
+  }
+  for (const [key, def] of Object.entries(properties)) {
+    if (def && typeof def === 'object' && !def.description) {
+      const text = PROP_DESCRIPTIONS[`${tool.name}.${key}`] || PROP_DESCRIPTIONS[key];
+      if (text) properties[key] = { ...def, description: text };
+    }
+  }
+  return { ...src, type: 'object', properties, additionalProperties: src.additionalProperties === undefined ? false : src.additionalProperties };
+}
+
+const GENERIC_OUTPUT_SCHEMA = {
+  type: 'object',
+  description: 'Tool result as a JSON object. Lists are returned under "results"; plain-text results under "text". The same data is also serialized in content[0].text.',
+  additionalProperties: true,
+};
+
+function hardenAnnotations(tool, annotations) {
+  const readOnly = annotations.readOnlyHint === true;
+  return {
+    ...annotations,
+    readOnlyHint: readOnly,
+    destructiveHint: readOnly ? false : annotations.destructiveHint !== false,
+    idempotentHint: annotations.idempotentHint === undefined ? readOnly : annotations.idempotentHint,
+    openWorldHint: annotations.openWorldHint === undefined ? OPEN_WORLD_TOOLS.has(tool.name) : annotations.openWorldHint,
+  };
+}
+
 // Normalize at export: guarantee EVERY tool carries a human-readable title and a
 // readOnlyHint/destructiveHint annotation (both required by the Connectors
 // Directory; the #1 rejection cause is missing annotations). Tools defined as
@@ -2122,7 +2299,13 @@ const NORMALIZED_TOOLS = TOOLS.map((tool) => {
   if (!annotations.writeRiskTier) {
     annotations.writeRiskTier = inferWriteRiskTier(tool.name, annotations);
   }
-  return { ...tool, title, annotations };
+  return {
+    ...tool,
+    title,
+    inputSchema: hardenInputSchema(tool),
+    outputSchema: tool.outputSchema || GENERIC_OUTPUT_SCHEMA,
+    annotations: hardenAnnotations(tool, annotations),
+  };
 });
 
 module.exports = {
