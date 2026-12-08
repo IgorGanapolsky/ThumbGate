@@ -2323,7 +2323,10 @@ function countStripeVerifiedPaidOrders({ now = Date.now(), env = process.env, en
     return Number.isFinite(ts) && ts > now - days * 86400000;
   });
   const count = (list) => summarizeExternalRevenue(list, env).paidOrders;
-  return { allTime: count(ledger), last30Days: count(within(30)), last7Days: count(within(7)) };
+  // Paid Stripe orders with no buyer identity (e.g. a one-time pack checkout the reconciler could
+  // not match) cannot be classified, so they are left out of the counts and make them a lower bound.
+  const unclassified = summarizeExternalRevenue(ledger, env).excluded.unknown;
+  return { allTime: count(ledger), last30Days: count(within(30)), last7Days: count(within(7)), unclassified };
 }
 
 // Ledger rows written by the Stripe webhook carry no buyer identity, so owner and test
@@ -2354,8 +2357,10 @@ async function computePublicPaidOrders({ now, reconcile }) {
     basis = 'ledger_only';
   }
   const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
+  const { unclassified, ...counts } = countStripeVerifiedPaidOrders({ now, entries });
+  if (unclassified > 0 && basis === 'stripe_reconciled') basis = 'stripe_partial';
   return {
-    ...countStripeVerifiedPaidOrders({ now, entries }),
+    ...counts,
     basis,
     complete: basis === 'stripe_reconciled',
     asOf: new Date(now).toISOString(),

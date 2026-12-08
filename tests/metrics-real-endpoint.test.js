@@ -201,7 +201,8 @@ test('GET /v1/metrics/real exposes paid order counts only (no PII)', async (t) =
   for (const key of ['allTime', 'last30Days', 'last7Days']) {
     assert.ok(body.paidOrders[key] === null || Number.isInteger(body.paidOrders[key]));
   }
-  assert.equal(typeof body.paidOrders.basis, 'string');
+  assert.notEqual(body.paidOrders.basis, 'unavailable', 'the live counter must be bound and computing');
+  assert.equal(typeof body.paidOrders.allTime, 'number');
 });
 
 test('countStripeVerifiedPaidOrdersLive: reconciliation counts, fallback, single flight, stale kept', async () => {
@@ -228,7 +229,7 @@ test('countStripeVerifiedPaidOrdersLive: reconciliation counts, fallback, single
 
   const failing = async () => { throw new Error('stripe unreachable'); };
   const stale = await billing.countStripeVerifiedPaidOrdersLive({ now: Date.now() + 11 * 60 * 1000, reconcile: failing });
-  assert.equal(stale.basis, 'stripe_reconciled', 'a failed refresh keeps the last good value');
+  assert.deepEqual(stale, a, 'a failed refresh keeps the last good counts, basis and asOf');
 
   billing.resetPublicPaidOrdersCache();
   const fallback = await billing.countStripeVerifiedPaidOrdersLive({ reconcile: failing });
@@ -260,7 +261,16 @@ test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', ()
       { ...paid('gh_1', 1), provider: 'github_marketplace' },
     ],
   });
-  assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 1 });
+  assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 1, unclassified: 0 });
+});
+
+test('a paid Stripe order with no buyer identity makes the count a lower bound', async () => {
+  const billing = require('../scripts/billing');
+  const orphan = { provider: 'stripe', status: 'paid', orderId: 'cs_live_pack1', timestamp: new Date().toISOString(),
+    amountCents: 4900, amountKnown: true, currency: 'usd', customerId: 'cus_pack1', event: 'stripe_checkout_completed' };
+  const counts = billing.countStripeVerifiedPaidOrders({ entries: [orphan] });
+  assert.equal(counts.unclassified, 1);
+  assert.equal(counts.allTime, 0);
 });
 
 test('GET /v1/metrics/real exposes byEventType + byVisitorType buckets', async (t) => {
