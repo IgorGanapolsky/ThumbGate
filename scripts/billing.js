@@ -647,9 +647,10 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const docsUrl = 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md';
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
-  const subject = 'Your 7-day ThumbGate Pro trial is live';
-  const preheader = 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
-  const headline = 'Your 7-day ThumbGate Pro trial is live.';
+  const isTeamTrial = planId === 'team';
+  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : 'Your 7-day ThumbGate Pro trial is live';
+  const preheader = isTeamTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
+  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : 'Your 7-day ThumbGate Pro trial is live.';
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
   const safeDashboardUrl = escapeHtml(dashboardUrl);
@@ -3960,6 +3961,9 @@ async function resolveActiveStripePriceId(stripe, checkoutSelection) {
     if (count !== 1) return fallback(`bills every ${count} ${expectedInterval}s, expected 1`);
     return priceId;
   } catch (err) {
+    // A definite mismatch already carries the code: pass it through unchanged so Team can fall back to its lookup-key price.
+    if (err && err.code === 'STRIPE_PRICE_MISCONFIGURED') throw err;
+    if (err && (err.code === 'resource_missing' || err.statusCode === 404)) return fallback('was not found');
     return fallback(`lookup failed (${err && err.message ? err.message : 'error'})`);
   }
 }

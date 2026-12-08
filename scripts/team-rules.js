@@ -341,6 +341,15 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
   const removals = Array.isArray(payload.removals) ? payload.removals : [];
   if (rules.length + removals.length > MAX_PUSH_ITEMS) return { ok: false, status: 400, error: 'too_many_items', max: MAX_PUSH_ITEMS };
   const actor = actorLabel(identity);
+  // Each applied change is an audit entry, so cap a member at 300 rule-change entries per rolling day (a push over
+  // the cap is refused whole). That keeps one member from filling the 5000-entry log and evicting other history.
+  let dayChanges = 0;
+  for (let i = ctx.team.audit.length - 1; i >= 0; i -= 1) {
+    const e = ctx.team.audit[i];
+    if (Date.now() - Date.parse(e.at) > 86400000) break;
+    if (e.actor === actor && (e.action === 'rule_added' || e.action === 'rule_changed' || e.action === 'rule_removed')) dayChanges += 1;
+  }
+  if (dayChanges + rules.length + removals.length > 300) return { ok: false, status: 429, error: 'rate_limited' };
   const machine = String(payload.machine || '').slice(0, 80);
   const result = { applied: [], unchanged: [], conflicts: [], rejected: [], removed: [] };
   const team = ctx.team;
