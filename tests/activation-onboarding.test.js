@@ -245,3 +245,23 @@ test('runActivationFlow returns inert result for a non-TTY caller', async () => 
   assert.match(lines.join('\n'), /interactive walkthrough/i);
   assert.match(lines.join('\n'), /Demo: ThumbGate (blocked|flagged)/);
 });
+
+test('non-TTY demo leaves no activation, stats or upsell state behind', () => {
+  const tmp = makeTmpDir();
+  try {
+    const env = isolatedEnv(tmp);
+    execFileSync(process.execPath, [CLI_PATH, 'quickstart'], { cwd: tmp, env, input: '', timeout: 15000, encoding: 'utf8' });
+    const found = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/activation-recorded|gate-stats|first-block-upsell/.test(entry.name)) found.push(full);
+      }
+    };
+    walk(tmp);
+    assert.deepEqual(found, [], 'demo must not write real activation/stats/upsell state');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

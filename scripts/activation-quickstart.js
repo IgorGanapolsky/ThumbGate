@@ -64,12 +64,17 @@ async function runNonInteractiveDemo(deps, out) {
     || require(path.join(PKG_ROOT, 'scripts', 'auto-promote-gates')).forcePromote;
   const runGate = deps.runGate
     || ((input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync(input));
-  const prior = { dir: process.env.THUMBGATE_FEEDBACK_DIR, strict: process.env.THUMBGATE_STRICT_ENFORCEMENT };
+  const KEYS = ['THUMBGATE_FEEDBACK_DIR', 'THUMBGATE_STRICT_ENFORCEMENT', 'THUMBGATE_SANDBOX_EVAL', 'THUMBGATE_NO_UPSELL'];
+  const prior = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
   let tmp = null;
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-demo-'));
     process.env.THUMBGATE_FEEDBACK_DIR = tmp;
     process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    // Sandbox mode skips gate stats and first-block activation reporting; no-upsell keeps the
+    // seven-day upsell cooldown untouched. A demo must leave no real state behind.
+    process.env.THUMBGATE_SANDBOX_EVAL = '1';
+    process.env.THUMBGATE_NO_UPSELL = '1';
     forcePromote(escapeRegex(mistake), 'block');
     const verdict = JSON.parse(await runGate({ tool_name: 'Bash', tool_input: { command: mistake } }));
     const decision = verdict?.decision || verdict?.hookSpecificOutput?.permissionDecision;
@@ -82,7 +87,7 @@ async function runNonInteractiveDemo(deps, out) {
   } catch {
     return { blocked: false };
   } finally {
-    for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', prior.dir], ['THUMBGATE_STRICT_ENFORCEMENT', prior.strict]]) {
+    for (const [k, v] of Object.entries(prior)) {
       if (v === undefined) delete process.env[k]; else process.env[k] = v;
     }
     if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best-effort */ } }
