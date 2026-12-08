@@ -21,7 +21,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:psql|mysql|sqlite3|mariadb|sqlcmd)\\b[^\\n]*\\b[Dd][Ee][Ll][Ee][Tt][Ee]\\s+[Ff][Rr][Oo][Mm]\\s+[\\w.\"`]+\\s*(?:;|[\"']|$)",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:psql|mysql|sqlite3|mariadb|sqlcmd)\\b[^\\n]*\\b[Dd][Ee][Ll][Ee][Tt][Ee]\\s+[Ff][Rr][Oo][Mm]\\s+(?:\"[^\"]+\"|`[^`]+`|[\\w.]+)\\s*(?:;|$|[\"']\\s*(?:$|[;&|]))",
       "action": "block",
       "message": "DELETE with no WHERE removes every row. Add a WHERE clause the owner has seen.",
       "severity": "critical",
