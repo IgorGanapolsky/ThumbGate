@@ -49,6 +49,7 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code deleted my files</div>
   <h1>Claude Code deleted my files. Here is how to stop the next one.</h1>
+  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies <code>rm -rf</code> on your home folder or the root before the command runs. A delete inside your project warns, and after a thumbs-down the same command warns with your reason (denied in strict mode). Install it with <code>npx thumbgate init --agent claude</code>.</p>
 
   <h2>First, get it back</h2>
   <ol>
@@ -63,7 +64,7 @@
   <video class="clip" controls muted playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Screen recording: ThumbGate denying a command in Claude Code">
     <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
   </video>
-  <p><code>rm -rf</code> on your home folder or the root is Denied on a default install, the first time. A delete inside your project (for example <code>rm -rf ./src</code>) gets a Warning by default. Give that one a thumbs-down and the same command is Denied the next time, with your reason.</p>
+  <p><code>rm -rf</code> on your home folder or the root is Denied on a default install, the first time. A delete inside your project (for example <code>rm -rf ./src</code>) gets a Warning by default. Give that one a thumbs-down and the same command gets a Warning with your reason the next time (Denied in strict mode, or with THUMBGATE_THUMBS_DOWN_BLOCKS=1).</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
@@ -76,6 +77,7 @@
   <p>A reworded delete is only partly caught: after a thumbs-down on <code>rm -rf ./src</code>, common rewordings such as <code>find ./src -delete</code> get a warning, not a denial. A path built at run time is not caught. ThumbGate is a check before the command, not a sandbox.</p>
 
   <p>Free keeps 3 learned rules active. <a href="/pricing" data-cta-id="learn_deleted_my_files_pricing">Pro keeps all of them</a>.</p>
+  <p><strong>Using this across a team?</strong> Request a 14-day team pilot: one repo and one agent, your most painful repeated mistake set up as the first workflow gate on the kickoff call, and an assurance report from your own logs at day 14. <a href="/pilot?utm_source=learn&amp;utm_medium=deleted_my_files" data-pilot-link="learn_deleted_my_files" data-cta-id="learn_deleted_my_files_team_pilot">Request a team pilot</a>. It is request only.</p>
 
   <div class="related">
     <h3>Related</h3>

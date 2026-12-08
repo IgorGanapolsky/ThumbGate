@@ -1089,8 +1089,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.55 -> 12.57 MB (2026-12-08): paidPath and install-version summaries in activation-tracker.js and server.js (measured 12,552,932).
   // 12.53 -> 12.55 MB (2026-12-08): scripts/crypto-inventory.js and the CLI wiring for the report-only crypto-inventory scan (measured 12,536,856).
   // 12.57 -> 12.59 MB (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js for AI-assistant attribution.
-  manifest.unpackedSize <= 12_590_000,
-  `npm package should stay <= 12.59 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.59 -> 12.60 MB (2026-12-08): AEO schema, answer-first learn-page openers and the legacy-host redirect (about 3 KB of page markup and server code).
+  manifest.unpackedSize <= 12_600_000,
+  `npm package should stay <= 12.60 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

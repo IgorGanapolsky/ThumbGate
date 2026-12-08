@@ -7956,8 +7956,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // www.thumbgate.ai serves the same site. Send page loads to the bare domain so search engines see one host
     // (site review 2026-12-01). Other methods are served as before, so a webhook pointed at www keeps working.
     // API paths are left alone so cross-origin API calls (billing session lookup) never meet a redirect.
+    // The old Railway host (thumbgate-production.up.railway.app) is redirected the same way: Perplexity cited it
+    // instead of thumbgate.ai (2026-12-08). Only public marketing pages move: /health, /openapi.yaml (hosted imports
+    // advertise whichever host asked), OAuth callbacks, /mcp and the like keep being served on that host.
+    const requestHost = String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0];
+    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
-      && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
+      && (requestHost === 'www.thumbgate.ai' || (requestHost === 'thumbgate-production.up.railway.app' && legacyHostPage))) {
       res.writeHead(301, {
         // Keep the raw request target: new URL() reads a leading // as a host and would drop the path.
         Location: `https://thumbgate.ai${req.url.startsWith('/') ? req.url : `${pathname}${parsed.search}`}`,
@@ -11089,6 +11094,12 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       }
 
       const paidOrderCounts = await readPublicPaidOrderCounts();
+      let pilotRequestRows = [];
+      try {
+        const pilotModule = require('../../scripts/pilot-request');
+        pilotRequestRows = pilotModule.readPilotRequests(getFeedbackPaths().FEEDBACK_DIR);
+      } catch { /* pilot requests are optional */ }
+      const pilotModuleForSummary = require('../../scripts/pilot-request');
       sendJson(res, 200, {
         allTime: {
           total: classified.length,
@@ -11107,7 +11118,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           firstBlockedToolCall: summarizeFirstBlockEvents(last30),
           activationFunnel: summarizeActivationFunnel(last30),
           aiAgents: summarizeAiAgentFunnel(last30),
-          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete),
+          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 30)),
           installVersions: summarizeInstallVersions(last30, pkg.version),
         },
         last7Days: {
@@ -11122,7 +11133,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           firstBlockedToolCall: summarizeFirstBlockEvents(recent),
           activationFunnel: summarizeActivationFunnel(recent),
           aiAgents: summarizeAiAgentFunnel(recent),
-          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete),
+          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 7)),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
         paidOrders: paidOrderCounts,
