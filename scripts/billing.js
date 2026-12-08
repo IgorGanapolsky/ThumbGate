@@ -3876,7 +3876,7 @@ async function createCheckoutSession({ successUrl, cancelUrl, customerEmail, ins
       activePriceId = await resolveActiveStripePriceId(stripe, checkoutSelection);
     } catch (err) {
       // Team has one persistent seat price found (or created once) by lookup key; Pro still refuses a bad id.
-      if (checkoutSelection.planId !== 'team' || err.code !== 'STRIPE_PRICE_MISCONFIGURED') throw err;
+      if (checkoutSelection.planId !== 'team' || err.code !== 'STRIPE_PRICE_MISCONFIGURED' || /lookup failed/.test(err.message)) throw err;
       activePriceId = await ensureTeamSeatPrice(stripe);
     }
   }
@@ -3972,12 +3972,16 @@ let cachedTeamSeatPriceId = null;
 async function ensureTeamSeatPrice(stripe) {
   if (cachedTeamSeatPriceId) return cachedTeamSeatPriceId;
   const amount = TEAM_MONTHLY_PRICE_DOLLARS * 100;
+  const isRightPrice = (p) => p && p.active !== false && p.unit_amount === amount
+    && String(p.currency || 'usd').toLowerCase() === 'usd'
+    && p.recurring && p.recurring.interval === 'month' && (p.recurring.interval_count === undefined || p.recurring.interval_count === 1);
   const found = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
   const existing = found && found.data && found.data[0];
-  if (existing && existing.unit_amount === amount && existing.recurring && existing.recurring.interval === 'month') {
+  if (isRightPrice(existing)) {
     cachedTeamSeatPriceId = existing.id;
     return existing.id;
   }
+  console.warn(`[billing] Team seat price ${TEAM_SEAT_LOOKUP_KEY} missing or wrong; creating it. Set STRIPE_PRICE_ID_TEAM_MONTHLY to the active price id.`);
   const products = await stripe.products.list({ active: true, limit: 100 });
   let product = ((products && products.data) || []).find((p) => p && p.name === 'ThumbGate Team');
   if (!product) {
@@ -4000,7 +4004,11 @@ async function ensureTeamSeatPrice(stripe) {
     // Another instance created it first (Stripe refuses a duplicate lookup key): use theirs.
     const again = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
     created = again && again.data && again.data[0];
-    if (!created) throw err;
+    if (!isRightPrice(created)) {
+      const bad = new Error(`Refusing to create checkout session: Stripe price ${TEAM_SEAT_LOOKUP_KEY} exists but is not $24/month USD.`);
+      bad.code = 'STRIPE_PRICE_MISCONFIGURED';
+      throw bad;
+    }
   }
   cachedTeamSeatPriceId = created.id;
   return created.id;
@@ -4077,7 +4085,8 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     }),
     ...(pack ? {} : {
       payment_method_collection: 'always',
-      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays } } : {}),
+      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
+      ...(teamTrial ? { custom_text: { submit: { message: `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.` } } } : {}),
     }),
     ...(pack ? { customer_creation: 'always' } : {}),
   };

@@ -126,7 +126,7 @@ function chainHash(prev, entry) {
 const ALERT_ACTIONS = new Set(['rule_overridden', 'secret_leak_blocked']);
 let alertSender = null; // set by tests; otherwise a real HTTPS post
 
-function audit(team, entry) {
+function audit(team, entry, opts = {}) {
   const last = team.audit[team.audit.length - 1];
   const prev = last ? (last.hash || 'legacy') : (team.auditAnchor || 'genesis');
   team.auditSeq = (team.auditSeq || 0) + 1;
@@ -137,20 +137,26 @@ function audit(team, entry) {
     const dropped = team.audit.splice(0, team.audit.length - MAX_AUDIT);
     team.auditAnchor = dropped[dropped.length - 1].hash || 'legacy';
   }
-  if (ALERT_ACTIONS.has(entry.action)) sendAlerts(team, full);
+  if (ALERT_ACTIONS.has(entry.action) && opts.alert !== false) sendAlerts(team, full);
 }
 
 /** Recompute the chain. Entries written before the chain existed are counted as legacy and skipped. */
 function verifyChain(team) {
   let prev = team.auditAnchor || 'genesis';
   let legacy = 0;
+  let lastGood = null;
+  const fail = (e, i) => ({ ok: false, checked: i, legacy, brokenAtSeq: e.seq || null, lastGoodHead: lastGood, head: null });
   for (let i = 0; i < team.audit.length; i += 1) {
     const e = team.audit[i];
-    if (!e.hash) { legacy += 1; prev = 'legacy'; continue; }
-    if (e.prev !== prev || chainHash(e.prev, e) !== e.hash) return { ok: false, checked: i, legacy, brokenAtSeq: e.seq, head: null };
-    prev = e.hash;
+    if (!e.hash) {
+      // Pre-chain entries may only form a prefix, and a team created with the chain has none.
+      if (team.chained || lastGood) return fail(e, i);
+      legacy += 1; prev = 'legacy'; continue;
+    }
+    if (e.prev !== prev || chainHash(e.prev, e) !== e.hash) return fail(e, i);
+    prev = e.hash; lastGood = e.hash;
   }
-  return { ok: true, checked: team.audit.length - legacy, legacy, head: team.audit.length ? team.audit[team.audit.length - 1].hash || null : null };
+  return { ok: true, checked: team.audit.length - legacy, legacy, head: lastGood };
 }
 
 function validateAlertUrl(value, kind) {
@@ -158,15 +164,44 @@ function validateAlertUrl(value, kind) {
   try { u = new URL(String(value || '')); } catch { return null; }
   if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
   const host = u.hostname.toLowerCase();
+  if (host.endsWith('.')) return null;
   if (kind === 'slack') return host === 'hooks.slack.com' && u.pathname.startsWith('/services/') ? u.toString() : null;
   // A generic webhook must be a public DNS name: no IP literals, localhost or internal suffixes.
   if (/^[\d.]+$/.test(host) || host.includes(':') || host === 'localhost' || !host.includes('.') || /\.(local|internal|localhost|lan|home)$/.test(host)) return null;
   return u.toString();
 }
 
-function alertMessage(team, e) {
+const alertText = (v, max = 120) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, max);
+
+function alertMessage(team, e0) {
+  const e = { ...e0, actor: alertText(e0.actor, 80), machine: alertText(e0.machine, 80), reason: alertText(e0.reason, 200), ruleId: alertText(e0.ruleId, 40) };
+  team = { ...team, name: alertText(team.name, 80) };
   const what = e.action === 'secret_leak_blocked' ? 'blocked a secret leak' : `overrode team rule ${e.ruleId}`;
   return `ThumbGate team "${team.name}": ${e.actor}${e.machine ? ` on ${e.machine}` : ''} ${what}${e.reason ? ` (${e.reason})` : ''}.`;
+}
+
+function isPrivateAddress(addr) {
+  const a = String(addr || '').toLowerCase();
+  if (a.includes(':')) {
+    if (a === '::1' || a === '::' || a.startsWith('fe80') || a.startsWith('fc') || a.startsWith('fd')) return true;
+    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
+    return mapped ? isPrivateAddress(mapped[1]) : false;
+  }
+  const p = a.split('.').map(Number);
+  if (p.length !== 4 || p.some((n) => !Number.isInteger(n))) return true;
+  return p[0] === 0 || p[0] === 10 || p[0] === 127 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31)
+    || (p[0] === 192 && p[1] === 168) || (p[0] === 100 && p[1] >= 64 && p[1] <= 127) || p[0] >= 224;
+}
+
+// Resolve at send time, refuse any private result, and connect to the address we checked (no rebinding window).
+function pinnedLookup(hostname, options, cb) {
+  require('node:dns').lookup(hostname, { all: true }, (err, addrs) => {
+    if (err) return cb(err);
+    const list = addrs || [];
+    if (!list.length || list.some((x) => isPrivateAddress(x.address))) return cb(new Error('private_address'));
+    if (options && options.all) return cb(null, list);
+    return cb(null, list[0].address, list[0].family);
+  });
 }
 
 function postJson(url, body) {
@@ -174,7 +209,7 @@ function postJson(url, body) {
     try {
       const u = new URL(url);
       const data = JSON.stringify(body);
-      const req = require('node:https').request({ method: 'POST', hostname: u.hostname, path: u.pathname + u.search, timeout: 4000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => { res.resume(); resolve(res.statusCode >= 200 && res.statusCode < 300); });
+      const req = require('node:https').request({ method: 'POST', hostname: u.hostname, path: u.pathname + u.search, timeout: 4000, lookup: pinnedLookup, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => { res.resume(); resolve(res.statusCode >= 200 && res.statusCode < 300); });
       req.on('timeout', () => { req.destroy(); resolve(false); });
       req.on('error', () => resolve(false));
       req.end(data);
@@ -222,7 +257,7 @@ function createTeam(dir, identity, input = {}, hooks = {}) {
   const team = {
     id, name: String(input.name || 'My team').trim().slice(0, 80) || 'My team', createdAt: new Date().toISOString(),
     ownerKey: key, owner: candidate.owner, rev: 0, members: { [key]: { role: 'owner', label: actorLabel(identity), joinedAt: new Date().toISOString() } },
-    rules: {}, audit: [],
+    rules: {}, audit: [], chained: true,
   };
   audit(team, { actor: actorLabel(identity), action: 'team_created' });
   store.teams[id] = team;
@@ -351,24 +386,29 @@ function pullRules(dir, identity, since, hooks = {}) {
 }
 
 /** A member reports that they overrode a team rule on their machine. */
-function recordOverride(dir, identity, payload = {}) {
+function recordOverride(dir, identity, payload = {}, hooks = {}) {
   const store = readStore(dir);
   const ctx = teamFor(store, identity);
   if (!ctx) return { ok: false, status: 404, error: 'no_team' };
   const id = String(payload.ruleId || '');
   if (!ctx.team.rules[id]) return { ok: false, status: 404, error: 'no_such_rule' };
   const reason = String(payload.reason || '').slice(0, 200);
-  audit(ctx.team, { actor: actorLabel(identity), action: 'rule_overridden', ruleId: id, reason: detectSecret(reason) ? '[redacted]' : reason, machine: String(payload.machine || '').slice(0, 80) });
+  audit(ctx.team, { actor: actorLabel(identity), action: 'rule_overridden', ruleId: id, reason: detectSecret(reason) ? '[redacted]' : reason, machine: String(payload.machine || '').slice(0, 80) }, { alert: entitled(store, ctx.team, hooks.planAllows) });
   writeStore(dir, store);
   return { ok: true };
 }
 
 /** A member's machine reports that ThumbGate blocked a secret leak. No content is sent, only the fact. */
-function recordSecretBlock(dir, identity, payload = {}) {
+function recordSecretBlock(dir, identity, payload = {}, hooks = {}) {
   const store = readStore(dir);
   const ctx = teamFor(store, identity);
   if (!ctx) return { ok: false, status: 404, error: 'no_team' };
-  audit(ctx.team, { actor: actorLabel(identity), action: 'secret_leak_blocked', gate: String(payload.gate || 'secret-exfiltration').slice(0, 60), machine: String(payload.machine || '').slice(0, 80) });
+  // Client-asserted and high volume: at most one entry (and one alert) per member per minute, so a loop cannot flood
+  // the owner's channel or push real override entries out of the capped log.
+  const actor = actorLabel(identity);
+  const recent = ctx.team.audit.slice(-50).reverse().find((e) => e.action === 'secret_leak_blocked' && e.actor === actor);
+  if (recent && Date.now() - Date.parse(recent.at) < 60000) return { ok: true, deduped: true };
+  audit(ctx.team, { actor, action: 'secret_leak_blocked', gate: String(payload.gate || 'secret-exfiltration').slice(0, 60), machine: String(payload.machine || '').slice(0, 80) }, { alert: entitled(store, ctx.team, hooks.planAllows) });
   writeStore(dir, store);
   return { ok: true };
 }
@@ -554,6 +594,10 @@ function reportOverrideDetached(ruleId, reason) {
 /** Fire-and-forget: tell the team's audit log (and its alert channels) that this machine blocked a secret leak. */
 function reportSecretBlockDetached() {
   if (!readLink()) return false;
+  // One spawn per minute per machine, so a looping agent cannot start a process per blocked call.
+  const stamp = path.join(resolveDir(), 'team-secret-block.stamp');
+  try { if (Date.now() - fs.statSync(stamp).mtimeMs < 60000) return false; } catch { /* first one */ }
+  try { fs.writeFileSync(stamp, String(Date.now())); } catch { /* best effort */ }
   const { spawn } = require('node:child_process');
   const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'team', 'secret-block'], { detached: true, stdio: 'ignore', env: process.env });
   child.unref();
@@ -677,5 +721,5 @@ module.exports = {
   operatorGrant, createTeam, createInvite, joinTeam, leaveTeam, pushRules, pullRules, recordOverride, recordSecretBlock, setAlerts, verifyChain, validateAlertUrl, teamStatus, readAudit,
   _setAlertSender: (fn) => { alertSender = fn; },
   readLink, readPullState, applyPull, dropTeamGates, pullFromTeam, pushToTeam, shareableLocalGates, autoPullDue, teamLogin, teamCommand,
-  teamGateFrom, reportOverrideDetached, reportSecretBlockDetached,
+  teamGateFrom, reportOverrideDetached, reportSecretBlockDetached, isPrivateAddress,
 };

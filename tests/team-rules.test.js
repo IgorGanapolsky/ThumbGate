@@ -290,20 +290,22 @@ test('audit log is hash-chained, alerts go to Slack and webhook, and tampering i
   // Alert destinations: Slack must be hooks.slack.com, a generic webhook must be a public https name.
   assert.equal(team.setAlerts(dir, mate, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x' }, hooks).error, 'owner_only');
   assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://evil.example.com/services/x' }, hooks).error, 'invalid_slack_webhook');
-  for (const bad of ['http://hooks.example.com/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://svc.internal/x', 'https://u:p@hooks.example.com/x']) {
+  for (const bad of ['http://hooks.example.com/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://svc.internal/x', 'https://localhost./x', 'https://svc.internal./x', 'https://u:p@hooks.example.com/x']) {
     assert.equal(team.setAlerts(dir, owner, { webhookUrl: bad }, hooks).error, 'invalid_webhook_url', bad);
   }
   const sent = [];
   team._setAlertSender(async (url, body) => { sent.push({ url, body }); return true; });
   try {
     assert.equal(team.setAlerts(dir, owner, { slackUrl: 'https://hooks.slack.com/services/T0/B0/x', webhookUrl: 'https://alerts.example.com/hook' }, hooks).ok, true);
-    assert.equal(team.recordOverride(dir, mate, { ruleId: id, reason: 'staging teardown', machine: 'mate-laptop' }).ok, true);
-    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }).ok, true);
+    assert.equal(team.recordOverride(dir, mate, { ruleId: id, reason: 'staging teardown <!channel>', machine: 'mate-laptop' }, hooks).ok, true);
+    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }, hooks).ok, true);
+    assert.equal(team.recordSecretBlock(dir, mate, { machine: 'mate-laptop' }, hooks).deduped, true, 'a second block inside a minute is collapsed');
     await new Promise((r) => setImmediate(r));
   } finally { team._setAlertSender(null); }
   assert.equal(sent.length, 4, 'two events times two destinations');
   assert.match(sent[0].body.text, /overrode team rule/);
   assert.match(JSON.stringify(sent), /secret leak/);
+  assert.doesNotMatch(JSON.stringify(sent), /<!channel>/, 'member text cannot inject Slack mentions');
   assert.doesNotMatch(JSON.stringify(sent), /terraform destroy/, 'alerts carry ids, never rule text');
 
   const audit = team.readAudit(dir, owner);
@@ -324,8 +326,26 @@ test('audit log is hash-chained, alerts go to Slack and webhook, and tampering i
   assert.equal(broken.brokenAtSeq, victim.seq);
 
   // Deleting an entry breaks the chain too.
-  victim.reason = 'staging teardown';
+  victim.reason = 'staging teardown <!channel>';
   t.audit.splice(t.audit.indexOf(victim) - 1, 1);
   fs.writeFileSync(file, JSON.stringify(store));
   assert.equal(team.readAudit(dir, owner).chain.ok, false);
+});
+
+test('stripping hashes from entries does not pass the chain, and private addresses are refused at send time', () => {
+  const dir = tmp('tg-team-strip-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_strip_owner', email: 'o2@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Strip' }, hooks);
+  team.pushRules(dir, owner, { rules: [{ pattern: 'kubectl delete ns prod', mode: 'deny' }] }, hooks);
+  assert.equal(team.readAudit(dir, owner).chain.ok, true);
+  const file = path.join(dir, team.STORE_FILE);
+  const store = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const t = Object.values(store.teams)[0];
+  const last = t.audit[t.audit.length - 1];
+  delete last.hash; delete last.prev; delete last.seq; last.action = 'nothing';
+  fs.writeFileSync(file, JSON.stringify(store));
+  assert.equal(team.readAudit(dir, owner).chain.ok, false);
+  for (const addr of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1']) assert.equal(team.isPrivateAddress(addr), true, addr);
+  assert.equal(team.isPrivateAddress('93.184.216.34'), false);
 });

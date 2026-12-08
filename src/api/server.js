@@ -7436,9 +7436,9 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'POST' && pathname === '/v1/team/invite') return reply(team.createInvite(storeDir, identity, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/join') return reply(team.joinTeam(storeDir, identity, body.code, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/leave') return reply(team.leaveTeam(storeDir, identity, { removeKey: body.removeKey ? String(body.removeKey) : undefined }));
-  if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body));
+  if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/alerts') return reply(team.setAlerts(storeDir, identity, body, hooks));
-  if (req.method === 'POST' && pathname === '/v1/team/secret-block') return reply(team.recordSecretBlock(storeDir, identity, body));
+  if (req.method === 'POST' && pathname === '/v1/team/secret-block') return reply(team.recordSecretBlock(storeDir, identity, body, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/rules') return reply(team.pushRules(storeDir, identity, body, hooks));
   if (req.method === 'GET' && pathname === '/v1/team/rules') return reply(team.pullRules(storeDir, identity, parsed.searchParams.get('since'), hooks));
   if (req.method === 'GET' && pathname === '/v1/team/status') return reply(team.teamStatus(storeDir, identity, hooks));
