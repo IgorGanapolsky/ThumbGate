@@ -4,7 +4,7 @@
 // warnings before I wrote a text file, warnings about the status band and a Teams message to Jason. When
 // everything gets a warning, I learn to skim them."). The recent-mistakes and recurring-rules blocks used to be
 // pasted on every call whatever it did; now each line must share a file, command term or two meaningful words
-// with the call (lesson-hook-relevance.lessonSharesAction), and all lesson blocks together show at most
+// with the call (a read-only call needs the file or command term) (lesson-hook-relevance.lessonSharesAction), and all lesson blocks together show at most
 // MAX_LESSONS_PER_CALL lines.
 
 const MAX_LESSONS_PER_CALL = 2;
@@ -21,6 +21,10 @@ function actionContextOf(toolName, toolInput) {
   return parts.filter(Boolean).join(' ');
 }
 
+function isReadCall(toolName, toolInput) {
+  try { return require('./send-gate').isReadOnlyCall(toolName, toolInput || {}); } catch { return false; }
+}
+
 /** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
@@ -28,6 +32,9 @@ function fitsAction(text, { toolName, toolInput, tags } = {}) {
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
     toolName,
     actionContext: actionContextOf(toolName, toolInput),
+    // A read needs a shared file or command term: loose word overlap tied a thumbs-down to `cd /tmp` and `gh api`
+    // reads (field report 2026-12-07), while a lesson that names the file being read still shows.
+    termsOnly: isReadCall(toolName, toolInput),
   });
 }
 

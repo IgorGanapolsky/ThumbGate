@@ -545,8 +545,10 @@ function describeAction(a) {
 // The pre-action check
 // ---------------------------------------------------------------------------
 
-function deny(gate, message) {
-  return { decision: 'deny', gate, message, severity: 'critical', reasoning: [] };
+// `advisoryMessage` is what the person's agent sees when the gate only warns (the default since the Dec 1 hard-block
+// cut): it must never say a call is held or refused, because the call runs. The gates engine swaps it in.
+function deny(gate, message, advisoryMessage) {
+  return { decision: 'deny', gate, message, severity: 'critical', reasoning: [], ...(advisoryMessage ? { advisoryMessage } : {}) };
 }
 
 /**
@@ -567,12 +569,14 @@ function evaluate({ feedbackDir, toolName, toolInput = {}, sessionId = '', now =
   const readOnly = !kind && isReadOnlyCall(toolName, toolInput);
   for (const hold of readOnly ? [] : holds) {
     if (hold.kind === 'post' && kind === 'post') {
-      return deny('thumbs-down-hold', `The person gave a thumbs-down after your last post${hold.chatKey ? ` (${hold.chatKey})` : ''}. New posts are refused until you edit the last bubble in place with the edit-message tool, or the person says "go ahead". Do not send a new message, and do not switch to another chat or tool to get around this. ${HOLD_EXITS}`);
+      return deny('thumbs-down-hold', `The person gave a thumbs-down after your last post${hold.chatKey ? ` (${hold.chatKey})` : ''}. New posts are refused until you edit the last bubble in place with the edit-message tool, or the person says "go ahead". Do not send a new message, and do not switch to another chat or tool to get around this. ${HOLD_EXITS}`,
+        `The person gave a thumbs-down after your last post${hold.chatKey ? ` (${hold.chatKey})` : ''}. This is advice, not a block: ThumbGate is letting this call run. Prefer editing the last bubble in place with the edit-message tool over sending a new one, and take the thumbs-down as feedback on what you posted.`);
     }
     // A hold saved before 2026-11-30 may carry the old raw signature (`cd ~/repo &&`): keep it binding too.
     if (hold.kind === 'action' && hold.toolName === toolName && (!hold.signature || sameAction(hold.signature, signature)
       || (command && hold.signature === firstWords(String(command).trim().split(/\s+/))))) {
-      return deny('thumbs-down-hold', `The person gave a thumbs-down right after ${hold.signature ? `\`${shownAction(hold.signature)} …\`` : `the ${toolName} call`}. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change. ${HOLD_EXITS}`);
+      return deny('thumbs-down-hold', `The person gave a thumbs-down right after ${hold.signature ? `\`${shownAction(hold.signature)} …\`` : `the ${toolName} call`}. That action is held until the person says to go on (a thumbs-up or "go ahead"). Do not retry it or route around it with another tool; ask what to change. ${HOLD_EXITS}`,
+        `The person gave a thumbs-down right after ${hold.signature ? `\`${shownAction(hold.signature)} …\`` : `the ${toolName} call`}. This is advice, not a block: ThumbGate is letting this call run. Treat the thumbs-down as feedback: change what you do, or ask the person what to change, before repeating that action.`);
     }
   }
 
