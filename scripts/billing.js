@@ -3982,8 +3982,15 @@ async function ensureTeamSeatPrice(stripe) {
     return existing.id;
   }
   console.warn(`[billing] Team seat price ${TEAM_SEAT_LOOKUP_KEY} missing or wrong; creating it. Set STRIPE_PRICE_ID_TEAM_MONTHLY to the active price id.`);
-  const products = await stripe.products.list({ active: true, limit: 100 });
-  let product = ((products && products.data) || []).find((p) => p && p.name === 'ThumbGate Team');
+  let product = null;
+  let after;
+  for (let page = 0; page < 5 && !product; page += 1) {
+    const products = await stripe.products.list({ active: true, limit: 100, ...(after ? { starting_after: after } : {}) });
+    const data = (products && products.data) || [];
+    product = data.find((p) => p && p.name === 'ThumbGate Team') || null;
+    if (!products || !products.has_more || !data.length) break;
+    after = data[data.length - 1].id;
+  }
   if (!product) {
     product = await stripe.products.create({
       name: 'ThumbGate Team',
@@ -3998,9 +4005,11 @@ async function ensureTeamSeatPrice(stripe) {
       unit_amount: amount,
       recurring: { interval: 'month' },
       lookup_key: TEAM_SEAT_LOOKUP_KEY,
+      transfer_lookup_key: true,
       nickname: 'Team — $24/seat/mo',
     });
   } catch (err) {
+    if (!/lookup_key/i.test(String((err && (err.code || err.message)) || ''))) throw err;
     // Another instance created it first (Stripe refuses a duplicate lookup key): use theirs.
     const again = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
     created = again && again.data && again.data[0];
@@ -4079,7 +4088,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       billingCycle: pack ? checkoutMetadata.billingCycle : checkoutSelection.billingCycle,
       seatCount: pack ? checkoutMetadata.seatCount : checkoutSelection.seatCount,
       // A configured price id the last Stripe check found archived is never written into the session.
-      priceId: pack ? checkoutMetadata.priceId : priceGuard.activePriceIdOrNull(checkoutSelection.priceId),
+      priceId: pack ? checkoutMetadata.priceId : (activePriceId || priceGuard.activePriceIdOrNull(checkoutSelection.priceId)),
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
     }),

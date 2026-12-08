@@ -7442,7 +7442,7 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'POST' && pathname === '/v1/team/rules') return reply(team.pushRules(storeDir, identity, body, hooks));
   if (req.method === 'GET' && pathname === '/v1/team/rules') return reply(team.pullRules(storeDir, identity, parsed.searchParams.get('since'), hooks));
   if (req.method === 'GET' && pathname === '/v1/team/status') return reply(team.teamStatus(storeDir, identity, hooks));
-  if (req.method === 'GET' && pathname === '/v1/team/audit') return reply(team.readAudit(storeDir, identity, { limit: parsed.searchParams.get('limit') }));
+  if (req.method === 'GET' && pathname === '/v1/team/audit') return reply(team.readAudit(storeDir, identity, { limit: parsed.searchParams.get('limit'), expectHead: parsed.searchParams.get('expect_head') || undefined }));
   return false;
 }
 

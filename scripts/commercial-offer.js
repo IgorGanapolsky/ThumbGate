@@ -44,7 +44,7 @@ function normalizeSeatCount(value, fallback = TEAM_MIN_SEATS) {
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return fallback;
   }
-  return Math.min(500, Math.max(TEAM_MIN_SEATS, Math.round(parsed)));
+  return Math.min(100, Math.max(TEAM_MIN_SEATS, Math.round(parsed)));
 }
 
 function trackedProUrl(source = 'cli_receipt', content = 'value_receipt') {

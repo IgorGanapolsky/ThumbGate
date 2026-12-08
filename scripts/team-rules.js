@@ -123,7 +123,7 @@ function chainHash(prev, entry) {
   return crypto.createHash('sha256').update(`${prev}\n${canonicalEntry(entry)}`).digest('hex');
 }
 
-const ALERT_ACTIONS = new Set(['rule_overridden', 'secret_leak_blocked']);
+const ALERT_ACTIONS = new Set(['rule_overridden', 'secret_leak_blocked', 'alerts_configured']);
 let alertSender = null; // set by tests; otherwise a real HTTPS post
 
 function audit(team, entry, opts = {}) {
@@ -145,6 +145,7 @@ function verifyChain(team) {
   let prev = team.auditAnchor || 'genesis';
   let legacy = 0;
   let lastGood = null;
+  let lastSeq = null;
   const fail = (e, i) => ({ ok: false, checked: i, legacy, brokenAtSeq: e.seq || null, lastGoodHead: lastGood, head: null });
   for (let i = 0; i < team.audit.length; i += 1) {
     const e = team.audit[i];
@@ -154,9 +155,15 @@ function verifyChain(team) {
       legacy += 1; prev = 'legacy'; continue;
     }
     if (e.prev !== prev || chainHash(e.prev, e) !== e.hash) return fail(e, i);
-    prev = e.hash; lastGood = e.hash;
+    if (lastSeq !== null && e.seq !== lastSeq + 1) return fail(e, i);
+    prev = e.hash; lastGood = e.hash; lastSeq = e.seq;
   }
-  return { ok: true, checked: team.audit.length - legacy, legacy, head: lastGood };
+  return { ok: true, checked: team.audit.length - legacy, legacy, head: lastGood, tailSeq: lastSeq };
+}
+
+/** Does `head` still appear in this log (or is it the anchor)? Used by `team audit --expect-head=<hash>`. */
+function containsHead(team, head) {
+  return Boolean(head) && (team.auditAnchor === head || team.audit.some((e) => e.hash === head));
 }
 
 function validateAlertUrl(value, kind) {
@@ -176,21 +183,23 @@ const alertText = (v, max = 120) => String(v || '').replace(/[\u0000-\u001f\u007
 function alertMessage(team, e0) {
   const e = { ...e0, actor: alertText(e0.actor, 80), machine: alertText(e0.machine, 80), reason: alertText(e0.reason, 200), ruleId: alertText(e0.ruleId, 40) };
   team = { ...team, name: alertText(team.name, 80) };
-  const what = e.action === 'secret_leak_blocked' ? 'blocked a secret leak' : `overrode team rule ${e.ruleId}`;
+  const what = e.action === 'secret_leak_blocked' ? 'reported a blocked secret leak (unverified, reported by the member\'s machine)' : e.action === 'alerts_configured' ? 'changed the alert destinations' : `overrode team rule ${e.ruleId}`;
   return `ThumbGate team "${team.name}": ${e.actor}${e.machine ? ` on ${e.machine}` : ''} ${what}${e.reason ? ` (${e.reason})` : ''}.`;
 }
 
+const NON_GLOBAL = (() => {
+  const net = require('node:net');
+  const bl = new net.BlockList();
+  for (const [a, p] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3]]) bl.addSubnet(a, p, 'ipv4');
+  for (const [a, p] of [['::', 128], ['::1', 128], ['64:ff9b::', 96], ['100::', 64], ['2001::', 32], ['2001:db8::', 32], ['2002::', 16], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8]]) bl.addSubnet(a, p, 'ipv6');
+  return bl;
+})();
+
 function isPrivateAddress(addr) {
-  const a = String(addr || '').toLowerCase();
-  if (a.includes(':')) {
-    if (a === '::1' || a === '::' || a.startsWith('fe80') || a.startsWith('fc') || a.startsWith('fd')) return true;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(a);
-    return mapped ? isPrivateAddress(mapped[1]) : false;
-  }
-  const p = a.split('.').map(Number);
-  if (p.length !== 4 || p.some((n) => !Number.isInteger(n))) return true;
-  return p[0] === 0 || p[0] === 10 || p[0] === 127 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31)
-    || (p[0] === 192 && p[1] === 168) || (p[0] === 100 && p[1] >= 64 && p[1] <= 127) || p[0] >= 224;
+  const net = require('node:net');
+  const kind = net.isIP(String(addr || ''));
+  if (!kind) return true;
+  return NON_GLOBAL.check(String(addr), kind === 6 ? 'ipv6' : 'ipv4');
 }
 
 // Resolve at send time, refuse any private result, and connect to the address we checked (no rebinding window).
@@ -405,10 +414,15 @@ function recordSecretBlock(dir, identity, payload = {}, hooks = {}) {
   if (!ctx) return { ok: false, status: 404, error: 'no_team' };
   // Client-asserted and high volume: at most one entry (and one alert) per member per minute, so a loop cannot flood
   // the owner's channel or push real override entries out of the capped log.
+  // They live in their own small ring, never in the audit chain, so they cannot push override entries out of it.
   const actor = actorLabel(identity);
-  const recent = ctx.team.audit.slice(-50).reverse().find((e) => e.action === 'secret_leak_blocked' && e.actor === actor);
+  const signals = ctx.team.signals = ctx.team.signals || [];
+  const recent = [...signals].reverse().find((e) => e.actor === actor);
   if (recent && Date.now() - Date.parse(recent.at) < 60000) return { ok: true, deduped: true };
-  audit(ctx.team, { actor, action: 'secret_leak_blocked', gate: String(payload.gate || 'secret-exfiltration').slice(0, 60), machine: String(payload.machine || '').slice(0, 80) }, { alert: entitled(store, ctx.team, hooks.planAllows) });
+  const signal = { at: new Date().toISOString(), actor, action: 'secret_leak_blocked', gate: String(payload.gate || 'secret-exfiltration').slice(0, 60), machine: String(payload.machine || '').slice(0, 80), reported: 'by member, unverified' };
+  signals.push(signal);
+  if (signals.length > 200) signals.splice(0, signals.length - 200);
+  if (entitled(store, ctx.team, hooks.planAllows)) sendAlerts(ctx.team, signal);
   writeStore(dir, store);
   return { ok: true };
 }
@@ -432,8 +446,8 @@ function setAlerts(dir, identity, input = {}, hooks = {}) {
     if (!url) return { ok: false, status: 400, error: 'invalid_webhook_url' };
     next.webhookUrl = url;
   }
+  audit(ctx.team, { actor: actorLabel(identity), action: 'alerts_configured', slack: Boolean(next.slackUrl), webhook: Boolean(next.webhookUrl) }); // tells the old destinations
   ctx.team.alerts = next;
-  audit(ctx.team, { actor: actorLabel(identity), action: 'alerts_configured', slack: Boolean(next.slackUrl), webhook: Boolean(next.webhookUrl) });
   writeStore(dir, store);
   return { ok: true, slack: Boolean(next.slackUrl), webhook: Boolean(next.webhookUrl) };
 }
@@ -447,13 +461,13 @@ function teamStatus(dir, identity, hooks = {}) {
 }
 
 /** Owner only. Newest first. */
-function readAudit(dir, identity, { limit = 200 } = {}) {
+function readAudit(dir, identity, { limit = 200, expectHead } = {}) {
   const store = readStore(dir);
   const ctx = teamFor(store, identity);
   if (!ctx) return { ok: false, status: 404, error: 'no_team' };
   if (ctx.member.role !== 'owner') return { ok: false, status: 403, error: 'owner_only' };
   const entries = ctx.team.audit.slice(-Math.max(1, Math.min(Number(limit) || 200, MAX_AUDIT))).reverse();
-  return { ok: true, entries, chain: verifyChain(ctx.team) };
+  return { ok: true, entries, chain: verifyChain(ctx.team), ...(expectHead ? { headKnown: containsHead(ctx.team, expectHead) } : {}) };
 }
 
 // ---- Client half ----------------------------------------------------------------------------------------------
@@ -597,10 +611,13 @@ function reportSecretBlockDetached() {
   // One spawn per minute per machine, so a looping agent cannot start a process per blocked call.
   const stamp = path.join(resolveDir(), 'team-secret-block.stamp');
   try { if (Date.now() - fs.statSync(stamp).mtimeMs < 60000) return false; } catch { /* first one */ }
-  try { fs.writeFileSync(stamp, String(Date.now())); } catch { /* best effort */ }
   const { spawn } = require('node:child_process');
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'team', 'secret-block'], { detached: true, stdio: 'ignore', env: process.env });
+  const env = {};
+  for (const k of Object.keys(process.env)) if (/^(PATH|HOME|USERPROFILE|TMPDIR|TEMP|SystemRoot|THUMBGATE_[A-Z_]+)$/.test(k) && !/KEY|TOKEN|SECRET/.test(k)) env[k] = process.env[k];
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'team', 'secret-block'], { detached: true, stdio: 'ignore', env });
+  child.on('error', () => {});
   child.unref();
+  try { fs.writeFileSync(stamp, String(Date.now())); } catch { /* best effort */ }
   return true;
 }
 
@@ -669,9 +686,10 @@ async function teamCommand(argv = [], options = {}) {
     return res.ok ? 0 : 1;
   }
   if (sub === 'audit') {
-    const res = await api(link, 'GET', `/v1/team/audit?limit=${flag('limit') || 50}`, undefined, base);
+    const res = await api(link, 'GET', `/v1/team/audit?limit=${flag('limit') || 50}${flag('expect-head') ? `&expect_head=${encodeURIComponent(flag('expect-head'))}` : ''}`, undefined, base);
     if (!res.ok) { out(res.body, `Audit failed: ${res.body.error || res.status}`); return 1; }
     const ch = res.body.chain;
+    if (flag('expect-head')) say(res.body.headKnown ? 'The head you saved is still in the history.' : 'The head you saved is NOT in the history (the log was shortened or rewritten, or it aged out of the 5000-entry cap).');
     if (hasFlag('verify') || (ch && !ch.ok)) say(ch && ch.ok ? `Audit chain verified: ${ch.checked} entries, head ${ch.head}. Keep this head to catch a rewritten tail.` : `AUDIT CHAIN BROKEN at entry ${ch && ch.brokenAtSeq}: the history was edited.`);
     out(res.body, res.body.entries.map((e) => `${e.at}  ${e.actor}  ${e.action}${e.ruleId ? ` ${e.ruleId}` : ''}${e.from ? ` ${e.from}->${e.to}` : ''}${e.reason ? ` (${e.reason})` : ''}`).join('\n') || 'No entries.');
     return 0;
@@ -718,7 +736,7 @@ async function teamCommand(argv = [], options = {}) {
 
 module.exports = {
   STORE_FILE, LINK_FILE, MAX_RULES, memberKeyFor, validateRuleInput, readStore,
-  operatorGrant, createTeam, createInvite, joinTeam, leaveTeam, pushRules, pullRules, recordOverride, recordSecretBlock, setAlerts, verifyChain, validateAlertUrl, teamStatus, readAudit,
+  containsHead, operatorGrant, createTeam, createInvite, joinTeam, leaveTeam, pushRules, pullRules, recordOverride, recordSecretBlock, setAlerts, verifyChain, validateAlertUrl, teamStatus, readAudit,
   _setAlertSender: (fn) => { alertSender = fn; },
   readLink, readPullState, applyPull, dropTeamGates, pullFromTeam, pushToTeam, shareableLocalGates, autoPullDue, teamLogin, teamCommand,
   teamGateFrom, reportOverrideDetached, reportSecretBlockDetached, isPrivateAddress,

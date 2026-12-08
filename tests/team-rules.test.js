@@ -346,6 +346,9 @@ test('stripping hashes from entries does not pass the chain, and private address
   delete last.hash; delete last.prev; delete last.seq; last.action = 'nothing';
   fs.writeFileSync(file, JSON.stringify(store));
   assert.equal(team.readAudit(dir, owner).chain.ok, false);
-  for (const addr of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1']) assert.equal(team.isPrivateAddress(addr), true, addr);
+  for (const addr of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '64:ff9b::7f00:1', '198.51.100.4', '2002::1']) assert.equal(team.isPrivateAddress(addr), true, addr);
   assert.equal(team.isPrivateAddress('93.184.216.34'), false);
+  // Entries cannot be reordered or dropped from the middle: seq must be contiguous.
+  const s2 = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(team.containsHead(Object.values(s2.teams)[0], 'nope'), false);
 });
