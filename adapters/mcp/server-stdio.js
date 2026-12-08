@@ -1448,7 +1448,7 @@ async function callToolInner(name, args) {
       // Which ThumbGate copies exist and whether they agree; the serving server's own version is SERVER_INFO.version.
       let runtime = null;
       try {
-        const rc = require('../../scripts/runtime-copies').runtimeReport({ ownVersion: SERVER_INFO.version, mcpServer: { version: SERVER_INFO.version } });
+        const rc = require('../../scripts/runtime-copies').runtimeReport({ ownVersion: SERVER_INFO.version, mcpServer: { version: SERVER_INFO.version }, cacheOnly: true });
         runtime = { serverVersion: SERVER_INFO.version, mixed: rc.mixed, versions: rc.versions, summary: rc.summary, copies: rc.copies };
       } catch (_) { /* optional */ }
       return toTextResult({ ...withScope(applyHumanCounts(stats, cwd ? { cwd } : {}), 'project'), allProjects, runtime });

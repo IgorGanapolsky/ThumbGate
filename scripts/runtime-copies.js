@@ -34,6 +34,12 @@ function homeOf(env) {
 // The package folder that owns a bin entry: follow the symlink, then walk up to the nearest thumbgate package.json.
 function versionOfBin(binPath) {
   try {
+    // Windows npm shims (thumbgate.cmd) are plain wrappers next to node_modules/thumbgate, not symlinks into it.
+    if (/\.(cmd|ps1)$/i.test(binPath)) {
+      const sibling = path.join(path.dirname(binPath), 'node_modules', 'thumbgate');
+      const pkg = JSON.parse(fs.readFileSync(path.join(sibling, 'package.json'), 'utf8'));
+      if (pkg && pkg.name === 'thumbgate') return { version: pkg.version, root: sibling };
+    }
     let dir = path.dirname(fs.realpathSync(binPath));
     for (let i = 0; i < 6; i += 1) {
       const file = path.join(dir, 'package.json');
@@ -57,8 +63,10 @@ function binsOnPath(env) {
     for (const name of names) {
       const file = path.join(dir, name);
       try {
-        if (!fs.existsSync(file)) continue;
         const real = fs.realpathSync(file);
+        // The shell only runs a regular, executable file; a directory or a file without the execute bit is skipped.
+        if (!fs.statSync(real).isFile()) continue;
+        if (process.platform !== 'win32') fs.accessSync(file, fs.constants.X_OK);
         if (seen.has(real)) continue;
         seen.add(real);
         out.push(file);
@@ -68,17 +76,39 @@ function binsOnPath(env) {
   return out;
 }
 
-function globalNpmVersion(env, run) {
+// `npm root -g` can take seconds, and the MCP server must never wait on it. Doctor and self-update run it and keep the
+// answer; the server reads that answer without shelling out.
+const GLOBAL_CACHE_FILE = 'runtime-copies-cache.json';
+const GLOBAL_CACHE_TTL_MS = 24 * 3600 * 1000;
+
+function readGlobalCache(env, now) {
   try {
+    const row = JSON.parse(fs.readFileSync(path.join(homeOf(env), '.thumbgate', GLOBAL_CACHE_FILE), 'utf8'));
+    if (row && row.root && now - Number(row.at || 0) < GLOBAL_CACHE_TTL_MS) return row;
+  } catch { /* no cache */ }
+  return null;
+}
+
+function globalNpmVersion(env, run, { cacheOnly = false, now = Date.now() } = {}) {
+  try {
+    if (cacheOnly) {
+      const row = readGlobalCache(env, now);
+      return row ? { version: row.version, root: row.root } : null;
+    }
     const root = String(run('npm', ['root', '-g'], env) || '').trim();
     if (!root) return null;
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'thumbgate', 'package.json'), 'utf8'));
-    return { version: pkg.version, root: path.join(root, 'thumbgate') };
+    const found = { version: pkg.version, root: path.join(root, 'thumbgate') };
+    try {
+      fs.mkdirSync(path.join(homeOf(env), '.thumbgate'), { recursive: true });
+      fs.writeFileSync(path.join(homeOf(env), '.thumbgate', GLOBAL_CACHE_FILE), JSON.stringify({ ...found, at: now }));
+    } catch { /* the cache is an optimisation */ }
+    return found;
   } catch { return null; }
 }
 
 function defaultRun(cmd, args, env) {
-  return execFileSync(cmd, args, { env, encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return execFileSync(cmd, args, { env, encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' });
 }
 
 /** What the MCP server writes when it starts, so a later `doctor` or agent can say which version is serving. */
@@ -100,7 +130,7 @@ function readMcpServerVersion(env = process.env) {
 
 /**
  * Every copy of ThumbGate this machine can run, with its version.
- * @param {{ env?: object, ownVersion?: string, latest?: string|null, run?: Function, runtimeVersion?: string|null, pinnedVersion?: string|null }} [options]
+ * @param {{ cacheOnly?: boolean, env?: object, ownVersion?: string, latest?: string|null, run?: Function, runtimeVersion?: string|null, pinnedVersion?: string|null }} [options]
  */
 function collectCopies(options = {}) {
   const env = options.env || process.env;
@@ -114,7 +144,7 @@ function collectCopies(options = {}) {
     copies.push({ role: i === 0 ? 'cli on PATH' : 'other cli on PATH', version, path: root || bin });
   });
 
-  const global = globalNpmVersion(env, run);
+  const global = globalNpmVersion(env, run, { cacheOnly: Boolean(options.cacheOnly) });
   if (global) copies.push({ role: 'global npm install', version: global.version, path: global.root });
 
   let runtimeVersion = options.runtimeVersion;
@@ -125,7 +155,9 @@ function collectCopies(options = {}) {
     if (pinnedVersion === undefined) pinnedVersion = update.readPinnedHookVersion();
   } catch { /* optional */ }
   if (runtimeVersion) copies.push({ role: 'hook runtime', version: runtimeVersion, path: path.join(homeOf(env), '.thumbgate', 'runtime') });
-  if (pinnedVersion) copies.push({ role: 'hooks pinned to', version: pinnedVersion, path: '~/.claude/settings*.json' });
+  // The hooks run the cached runtime first (scripts/published-cli.js) and use the pin only as a fallback, so while a
+  // runtime exists the pin is configuration to show, not a copy that runs.
+  if (pinnedVersion) copies.push({ role: runtimeVersion ? 'hook fallback pin' : 'hooks pinned to', version: pinnedVersion, path: '~/.claude/settings*.json', informational: Boolean(runtimeVersion) });
 
   const server = options.mcpServer !== undefined ? options.mcpServer : readMcpServerVersion(env);
   if (server) copies.push({ role: 'mcp server (last started)', version: server.version, path: server.startedAt ? `started ${server.startedAt}` : '' });
@@ -138,7 +170,7 @@ function collectCopies(options = {}) {
  */
 function runtimeReport(options = {}) {
   const copies = collectCopies(options);
-  const known = copies.filter((c) => parseVersion(c.version));
+  const known = copies.filter((c) => parseVersion(c.version) && !c.informational);
   const versions = [...new Set(known.map((c) => c.version))].sort(compareVersions);
   const newest = versions.length ? versions[versions.length - 1] : null;
   const latest = options.latest || null;
@@ -149,6 +181,7 @@ function runtimeReport(options = {}) {
   let summary;
   if (!known.length) summary = 'No ThumbGate copy found.';
   else if (!stale.length) summary = `All ${known.length} ThumbGate copies run ${versions[0]}.`;
+  else if (!mixed) summary = `ThumbGate ${versions[0]} is behind the latest ${target}. Run \`${CONVERGE_COMMAND}\`.`;
   else summary = `Mixed ThumbGate versions: ${versions.join(', ')}. ${stale.map((c) => `${c.role} is ${c.version}`).join('; ')}. Run \`${CONVERGE_COMMAND}\`.`;
   return { copies, versions, mixed, newest, latest, behindLatest, stale, command: CONVERGE_COMMAND, summary };
 }
@@ -167,6 +200,7 @@ module.exports = {
   recordMcpServerVersion,
   readMcpServerVersion,
   collectCopies,
+  versionOfBin,
   runtimeReport,
   formatRuntimeReport,
 };
