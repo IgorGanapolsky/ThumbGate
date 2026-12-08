@@ -192,6 +192,38 @@ test('GET /v1/metrics/real allTime counts all active installs across full histor
     `expected >=3 all-time active installs, got ${body.allTime.activeInstalls}`);
 });
 
+test('GET /v1/metrics/real exposes paid order counts only (no PII)', async (t) => {
+  if (skipIfNoServer(t)) return;
+  delete global._metricsRealCache;
+  const res = await fetch(`${apiOrigin}/v1/metrics/real`);
+  const body = await res.json();
+  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'last30Days', 'last7Days']);
+  for (const value of Object.values(body.paidOrders)) assert.ok(Number.isInteger(value));
+});
+
+test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', () => {
+  const { countStripeVerifiedPaidOrders } = require('../scripts/billing');
+  const day = 86400000;
+  const at = (daysAgo) => new Date(Date.now() - daysAgo * day).toISOString();
+  const paid = (orderId, daysAgo, extra = {}) => ({
+    provider: 'stripe', status: 'paid', orderId, timestamp: at(daysAgo),
+    amountCents: 1900, amountKnown: true, currency: 'usd', customerEmail: `${orderId}@buyer.dev`, ...extra,
+  });
+  const counts = countStripeVerifiedPaidOrders({
+    env: { THUMBGATE_OWNER_EMAILS: 'owner@example.org' },
+    entries: [
+      paid('cs_live_a1', 1),
+      paid('cs_live_a1', 1),
+      paid('cs_live_b2', 20),
+      paid('cs_live_c3', 90),
+      paid('cs_live_d4', 1, { customerEmail: 'owner@example.org' }),
+      paid('cs_live_e5', 1, { amountRefundedCents: 1900 }),
+      { ...paid('gh_1', 1), provider: 'github_marketplace' },
+    ],
+  });
+  assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 1 });
+});
+
 test('GET /v1/metrics/real exposes byEventType + byVisitorType buckets', async (t) => {
   if (skipIfNoServer(t)) return;
   delete global._metricsRealCache;

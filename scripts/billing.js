@@ -2312,6 +2312,20 @@ function summarizeExternalRevenue(entries = [], env = process.env) {
   return totals;
 }
 
+// Count-only paid-order totals for the public metrics endpoint. Reads the owner
+// revenue ledger (Stripe webhook-verified or Stripe-reconciled records only) and
+// drops owner, test, refunded and duplicate payments. No amounts, emails or ids.
+function countStripeVerifiedPaidOrders({ now = Date.now(), env = process.env, entries = null } = {}) {
+  const ledger = (Array.isArray(entries) ? entries : loadResolvedRevenueEvents())
+    .filter((entry) => entry && entry.provider === 'stripe' && entry.status === 'paid');
+  const within = (days) => ledger.filter((entry) => {
+    const ts = Date.parse(entry.timestamp || '');
+    return Number.isFinite(ts) && ts > now - days * 86400000;
+  });
+  const count = (list) => summarizeExternalRevenue(list, env).paidOrders;
+  return { allTime: count(ledger), last30Days: count(within(30)), last7Days: count(within(7)) };
+}
+
 function buildStripeReconciledRevenueEvent(charge, match = {}) {
   const timestampMs = Number(charge.created) * 1000;
   const timestamp = Number.isFinite(timestampMs)
@@ -5401,7 +5415,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,

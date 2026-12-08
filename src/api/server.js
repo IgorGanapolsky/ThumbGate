@@ -258,7 +258,17 @@ const {
   getBillingSummaryLive,
   getBillingSummariesLive,
   verifyPaidCheckoutSession,
+  countStripeVerifiedPaidOrders,
 } = require('../../scripts/billing');
+
+// Count only (no amounts, emails or ids): Stripe-verified paid orders from the owner ledger.
+function readPublicPaidOrderCounts() {
+  try {
+    return countStripeVerifiedPaidOrders();
+  } catch {
+    return { allTime: null, last30Days: null, last7Days: null };
+  }
+}
 const {
   ensureProductionSearchCorpus,
   shouldEnsureProductionSearchCorpus,
@@ -11028,6 +11038,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           activationFunnel: summarizeActivationFunnel(recent),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
+        paidOrders: readPublicPaidOrderCounts(),
         byEventType,
         byVisitorType,
       });
