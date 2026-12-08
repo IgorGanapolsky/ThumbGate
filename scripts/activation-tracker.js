@@ -478,14 +478,16 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
 }
 
 function summarizeByAgent(installs, activated, agentOf) {
-  const out = {};
+  const out = Object.create(null);
+  const known = new Set(['claude-code', 'cursor', 'codex', 'other']);
   for (const id of installs) {
-    const agent = agentOf.get(id) || 'unknown';
+    const raw = agentOf.get(id);
+    const agent = known.has(raw) ? raw : 'unknown';
     out[agent] ||= { installs: 0, activated: 0 };
     out[agent].installs += 1;
     if (activated.has(id)) out[agent].activated += 1;
   }
-  return out;
+  return { ...out };
 }
 
 function summarizeActivationFunnel(entries = []) {

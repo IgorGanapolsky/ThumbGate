@@ -260,3 +260,12 @@ test('summarizeActivationFunnel segments installs and activations by coding agen
     unknown: { installs: 1, activated: 0 },
   });
 });
+
+test('agent segmentation ignores hostile agent names such as __proto__', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const out = summarizeActivationFunnel([
+    { installId: 'x', clientType: 'cli', agent: '__proto__', eventType: 'first_block' },
+  ]);
+  assert.deepEqual(out.byAgent, { unknown: { installs: 1, activated: 1 } });
+  assert.equal({}.installs, undefined, 'Object.prototype must stay clean');
+});
