@@ -45,7 +45,9 @@ Excluded, exactly as `rememberDeniedCall` already excludes them: admin-override 
 2. **Count any repeated tool call, refused or not.** Rejected: legitimate loops (polling, repeated test runs) would be flagged; refusal is the signal that the repetition is wrong.
 3. **Ask a model whether the agent is looping.** Rejected: probabilistic, slower, not auditable, outside the deterministic layer.
 4. **Cost or token budget cut-off.** Complementary, out of scope here: it needs usage data the hook does not see.
-5. **Make `repeat-after-deny` default-on with a threshold.** Rejected: it is coupled to learned-gate storage and a person's thumbs-down; a separate counter is simpler and leaves its behavior unchanged.
+5. **Use `permissionDecision: ask` for the first repeats.** Considered. The official hooks page lists `ask`, but does not say how it behaves in non-interactive (`-p`) runs, where nobody can answer. An advisory warn works everywhere, so warn is the default. Revisit `ask` once that behavior is confirmed.
+6. **Rewrite with `updatedInput` instead of refusing.** Right for gates that have a safe equivalent (for example plain force-push to a lease), wrong here: there is no safe rewrite of "the same refused call". Tracked on the roadmap below, not built here.
+7. **Make `repeat-after-deny` default-on with a threshold.** Rejected: it is coupled to learned-gate storage and a person's thumbs-down; a separate counter is simpler and leaves its behavior unchanged.
 
 ## Files
 
@@ -62,6 +64,13 @@ Excluded, exactly as `rememberDeniedCall` already excludes them: admin-override 
 3. In `evaluateUnconditionalHardFloor`, after `retried`: call `evaluate`. `warn` pushes `{ gate: 'repeat-refused-loop', decision: 'warn', message }` onto `advisories` and records a `warn` stat. `deny` returns a hardFloor result with severity `critical`, recording a `block` stat and an audit event with source `repeat-refused-loop`.
 4. A call that follows the person's turn and is allowed while a prior refusal for its key exists records `released-retry` once and clears the entry.
 5. Tests: key normalization (whitespace, edit text ignored, path respected); count increments per gate; different gate resets; warn at attempts 2..N, deny at N+1; person turn resets; no prompt on record means warn only; off switch; admin-override and approve-once denies are not counted; free tier rule cap unaffected; corrupt state file is ignored; and a regression that `repeat-after-deny` still blocks first.
+
+## Roadmap (not built here)
+
+Checked against the official hooks page on 2026-12-08 (partly from a summary of it; the PreToolUse decision-control section was not read in full):
+- `onFailure: "block"` exists on command hooks (Claude Code 2.1.295 or later per the page), so a fail-closed option for hard blocks is possible. Hooks are fail-open by default (a timeout or a non-0/2 exit does not block). Document and test a fail-closed profile separately.
+- `updatedInput` rewrites (force-push to a lease, and similar): the page says it replaces tool arguments but does not say whether it replaces or merges, so test before relying on it.
+- PostToolUse items (secret redaction with `updatedToolOutput`, inline lessons with `additionalContext`, an audit log of successful actions that also feeds this detector) wait until the activation work is done. Safety-critical rules stay in PreToolUse.
 
 ## Accepted trade-offs
 
