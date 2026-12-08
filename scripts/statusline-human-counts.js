@@ -348,7 +348,9 @@ function computeHumanCounts(options = {}) {
   try {
     const auditRows = injectionDirs.flatMap((dir) => readJsonl(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }));
     const { blocks, overridden, overriddenPct, gates, reviewQueue } = computeBlockOverrides(auditRows);
-    blockEffect = { blocks, overridden, overriddenPct, reviewQueue, topGates: (gates || []).filter((g) => g.overridden > 0).slice(0, 3).map((g) => ({ gateId: g.gateId, overridden: g.overridden, blocks: g.blocks })) };
+    // The line reads only the last 1 MB of each log to stay fast; `thumbgate effect` reads all of it. Say so when it cut.
+    const recentOnly = injectionDirs.some((dir) => { try { return fs.statSync(path.join(dir, 'audit-trail.jsonl')).size > 1024 * 1024; } catch (_) { return false; } });
+    blockEffect = { blocks, overridden, overriddenPct, recentOnly, reviewQueue, topGates: (gates || []).filter((g) => g.overridden > 0).slice(0, 3).map((g) => ({ gateId: g.gateId, overridden: g.overridden, blocks: g.blocks })) };
   } catch (_) { /* the line still renders without it */ }
   // The home folder is where resolution lands when the session's folder was deleted or is not a project at all.
   const env = options.env || process.env;
