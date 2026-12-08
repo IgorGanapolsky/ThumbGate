@@ -85,3 +85,17 @@ CLI: `node scripts/spend-checkpoint.js <record|status|resolve|--help>`.
 ## Accepted trade-offs
 
 Phase 1 can be bypassed by its own caller and cannot detect state-file deletion. That is accepted because it is documented as advisory, nothing calls it, and wiring it as a gate is blocked on the phase 2 trust model. Cents are self-reported: ThumbGate cannot measure a provider's bill.
+
+<!-- design-review
+verdict: GO
+doc_sha256: b34e9ef12108e2f8a579a98a591d88fbf3485056d280e02bc49a0c166eaf4cec
+author_run: session_01XTbxEYq287Soq9ywyVrpjQ
+stamped_at: 2026-12-08T15:42:23Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-spend-checkpoint/comprehension.md
+report_sha256 comprehension: 4cfb554331f0761376f3577bc6bbb1fe85e1734d97380e1db9560342c80b74ab
+review adversarial: docs/designs/reviews/2026-12-08-spend-checkpoint/adversarial.md
+report_sha256 adversarial: ac2e88119aa8ed6f7014758527c781c01db02850710489937b0382a6754d9605
+review readiness: docs/designs/reviews/2026-12-08-spend-checkpoint/readiness.md
+report_sha256 readiness: de9c7c92630611a097a874d817da574050c2141ddb16df1c1377133218a41a1f
+-->
