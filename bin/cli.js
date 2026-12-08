@@ -5753,7 +5753,8 @@ switch (COMMAND) {
       runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
     } catch { /* copies are advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, runtime }, null, 2));
+      // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
       if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
