@@ -2369,7 +2369,61 @@ async function computePublicPaidOrders({ now, reconcile }) {
 
 // One in-flight refresh at a time (a public endpoint must not stack Stripe reads), and a failed
 // refresh never replaces a better cached value.
-async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeReconciledRevenueEvents } = {}) {
+// One cheap listing of completed Checkout sessions (a few pages at most) instead of the per-charge
+// invoice and subscription lookups that time out in production. Sessions carry the buyer address
+// and the livemode flag, which is what owner and test exclusion needs.
+async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000, stripeClient = null, maxPages = 5 } = {}) {
+  const events = [];
+  const finish = (status) => Object.defineProperty(events, 'reconciliation', { value: { status }, enumerable: false });
+  if (!stripeClient && !CONFIG.STRIPE_SECRET_KEY) return finish('unconfigured');
+  let stripe = stripeClient;
+  if (!stripe) {
+    try { stripe = getStripeClient(); } catch { return finish('unavailable'); }
+  }
+  let status = 'ok';
+  let startingAfter = null;
+  try {
+    for (let page = 0; page < maxPages; page += 1) {
+      if (Date.now() >= deadline) { status = 'partial'; break; }
+      const timeout = Math.max(1, Math.min(8000, deadline - Date.now()));
+      const params = { limit: 100, status: 'complete' };
+      if (startingAfter) params.starting_after = startingAfter;
+      const listed = await withTimeout(withStripeReadSlot(
+        () => stripe.checkout.sessions.list(params, { timeout, maxNetworkRetries: 0 })
+      ), timeout);
+      const rows = Array.isArray(listed?.data) ? listed.data : [];
+      for (const row of rows) {
+        const paid = row.payment_status === 'paid' || (row.mode === 'subscription' && row.payment_status === 'no_payment_required');
+        // A trial or 100%-off session is not a paid order.
+        if (!row?.id || !paid || !(Number(row.amount_total) > 0)) continue;
+        const customerId = normalizeText(typeof row.customer === 'object' ? row.customer?.id : row.customer) || row.id;
+        events.push({
+          timestamp: new Date(Number(row.created) * 1000).toISOString(),
+          provider: 'stripe',
+          event: 'stripe_checkout_session_paid',
+          status: 'paid',
+          orderId: row.id,
+          evidence: row.id,
+          customerId,
+          customerEmail: row.customer_details?.email || row.customer_email || null,
+          livemode: row.livemode,
+          amountCents: normalizeInteger(row.amount_total),
+          currency: normalizeCurrency(row.currency),
+          amountKnown: normalizeInteger(row.amount_total) !== null,
+          metadata: { ...(row.metadata || {}), sessionId: row.id },
+        });
+      }
+      if (!listed?.has_more || rows.length === 0) break;
+      startingAfter = rows[rows.length - 1].id;
+      if (page === maxPages - 1) status = 'partial';
+    }
+  } catch {
+    status = events.length ? 'partial' : 'unavailable';
+  }
+  return finish(status);
+}
+
+async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeCompletedCheckoutOrders } = {}) {
   if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
   if (!publicPaidOrdersInFlight) {
     publicPaidOrdersInFlight = computePublicPaidOrders({ now, reconcile }).then((value) => {
@@ -5475,7 +5529,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, resetPublicPaidOrdersCache, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, resetPublicPaidOrdersCache, listStripeCompletedCheckoutOrders, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,
