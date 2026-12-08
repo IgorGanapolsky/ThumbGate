@@ -91,7 +91,8 @@ async function evaluateGateCheck(input = {}, options = {}) {
   // Only ever upgrades a call every check above already let through.
   const approved = require('./thumbs-up-auto-approve').applyAutoApprove(output, input, { env });
   // Each gate warns once per session, at most a handful of warnings per session (scripts/warn-budget.js).
-  const sessionId = input.session_id || input.sessionId;
+  // A host that sends no session id still gets one (scripts/session-key.js), or every reminder would repeat on every call.
+  const sessionId = require('./session-key').resolveSessionKey(input, { env });
   const warned = require('./warn-budget').applyWarnBudget(approved, { sessionId, env }).output;
   // One lesson-text budget across every hook: once per session, capped per call and per session (scripts/context-budget.js).
   const budgeted = require('./context-budget').applyContextBudget(warned, { sessionId, env }).output;
