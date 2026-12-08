@@ -283,7 +283,7 @@ function recordAuditEvent(params = {}) {
   if (interventionPolicyStale(path.dirname(logPath))) {
     try {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
-      trainAndPersistInterventionPolicy(path.dirname(logPath));
+      trainAndPersistInterventionPolicy(path.dirname(logPath), { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
     } catch {
       // Keep audit recording resilient even if the learned policy refresh fails.
     }

@@ -242,7 +242,28 @@ function trainingAccuracy(model, examples) {
   return correct / examples.length;
 }
 
+// Field report, 8 Dec 2026: "the risk model tags nearly everything high-risk (anti-babysitting 14/14, 89% of examples)".
+// The label is "this event was thumbed down or not accepted", so a tag that is only ever used on a thumbs-down is
+// 100% "high-risk" by construction and says nothing. A bucket is flagged only when it is clearly worse than the base
+// rate: at least MIN_PATTERN_TOTAL events, a rate at least MIN_PATTERN_LIFT above the base rate, and a Wilson lower
+// bound above the base rate. When the base rate is already near 1 the model cannot tell anything apart and flags nothing.
+const MIN_PATTERN_TOTAL = 5;
+const MIN_PATTERN_LIFT = 0.15;
+const UNINFORMATIVE_BASE_RATE = 0.85;
+
+function wilsonLower(k, n) {
+  if (n === 0) return 0;
+  const z = 1.96;
+  const p = k / n;
+  const den = 1 + (z * z) / n;
+  const mid = (p + (z * z) / (2 * n)) / den;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / den;
+  return Math.max(0, mid - half);
+}
+
 function buildPatternSummary(rows) {
+  const baseRate = rows.length ? rows.reduce((n, row) => n + deriveTargetRisk(row), 0) / rows.length : 0;
+  const uninformative = baseRate >= UNINFORMATIVE_BASE_RATE;
   function summarize(valuesFn) {
     const buckets = new Map();
     rows.forEach((row) => {
@@ -257,18 +278,23 @@ function buildPatternSummary(rows) {
         bucket.highRisk += deriveTargetRisk(row);
       });
     });
+    if (uninformative) return [];
 
     return [...buckets.values()]
-      .filter((bucket) => bucket.total >= 2)
+      .filter((bucket) => bucket.total >= MIN_PATTERN_TOTAL)
       .map((bucket) => ({
         ...bucket,
         riskRate: Math.round((bucket.highRisk / bucket.total) * 1000) / 1000,
+        lift: Math.round((bucket.highRisk / bucket.total - baseRate) * 1000) / 1000,
       }))
-      .sort((left, right) => right.riskRate - left.riskRate || right.total - left.total || left.key.localeCompare(right.key))
+      .filter((bucket) => bucket.lift >= MIN_PATTERN_LIFT && wilsonLower(bucket.highRisk, bucket.total) > baseRate)
+      .sort((left, right) => right.lift - left.lift || right.total - left.total || left.key.localeCompare(right.key))
       .slice(0, 5);
   }
 
   return {
+    baseRate: Math.round(baseRate * 1000) / 1000,
+    calibration: uninformative ? 'uninformative' : 'informative',
     tags: summarize((row) => toArray(row.targetTags || row.tags)),
     domains: summarize((row) => [row.domain || row.richContext && row.richContext.domain || 'general']),
     skills: summarize((row) => row.skill ? [row.skill] : []),
@@ -559,6 +585,10 @@ function getRiskSummary(feedbackDir) {
     baseRate: Math.round((model.baseRate || 0) * 1000) / 1000,
     mode: model.metrics.mode,
     trainingAccuracy: Math.round((model.metrics.trainingAccuracy || 0) * 1000) / 1000,
+    calibration: model.patterns.calibration || 'informative',
+    calibrationNote: model.patterns.calibration === 'uninformative'
+      ? `${Math.round((model.baseRate || 0) * 100)}% of examples are labelled high-risk (the label is "thumbed down or not accepted"), so no tag, domain or skill is flagged.`
+      : 'Tags, domains and skills are flagged only when clearly worse than the base rate.',
     highRiskTags: model.patterns.tags,
     highRiskDomains: model.patterns.domains,
     highRiskSkills: model.patterns.skills,
@@ -570,6 +600,7 @@ module.exports = {
   DEFAULT_SEQUENCE_PATH,
   buildFeatureRegistry,
   buildRiskCandidate,
+  buildPatternSummary,
   deriveTargetRisk,
   extractFeatureMap,
   loadRiskModel,

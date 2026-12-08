@@ -30,8 +30,14 @@ const MODEL_FILENAME = 'intervention-policy.json';
 // the persisted model — on only the newest 4 MiB of history. Training gets its
 // own, far larger, still-bounded budget, and records what it actually saw so a
 // bounded retrain is visible in the model instead of silent.
-const TRAINING_TAIL_BYTES = 64 * 1024 * 1024;
-const TRAINING_TAIL_ENTRIES = 500_000;
+// Field report, 8 Dec 2026: retraining ran inside the per-call hook and read 64 MiB of each log, so an 11 GB store made
+// 1,310 checks time out. The window is now 8 MiB and 50,000 entries per log; THUMBGATE_POLICY_TRAIN_MB widens it for
+// someone who retrains by hand.
+const TRAINING_TAIL_MB = Number(process.env.THUMBGATE_POLICY_TRAIN_MB) > 0 ? Number(process.env.THUMBGATE_POLICY_TRAIN_MB) : 8;
+const TRAINING_TAIL_BYTES = Math.round(TRAINING_TAIL_MB * 1024 * 1024);
+const TRAINING_TAIL_ENTRIES = 50_000;
+// A refresh that runs inside a hook call (audit event, first recommendation) reads far less: it only has to keep the model fresh.
+const INLINE_TRAIN_OPTIONS = { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 };
 
 const SURFACE_RULES = [
   { key: 'policy', pattern: /^(?:AGENTS\.md|CLAUDE(?:\.local)?\.md|GEMINI\.md|config\/gates\/|config\/mcp-allowlists\.json|scripts\/tool-registry\.js)/i },
@@ -448,7 +454,7 @@ function buildExamplesFromFeedbackDir(feedbackDir, options = {}) {
     truncatedSources,
     complete: truncatedSources.length === 0,
   };
-  const decisionEntries = readDecisionLog(getDecisionLogPath(resolvedDir));
+  const decisionEntries = readDecisionLog(getDecisionLogPath(resolvedDir), { maxBytes: Math.max(Number(options.maxBytes) || 0, 1024 * 1024) });
   const decisions = collapseDecisionTimeline(decisionEntries);
 
   const examples = [];
@@ -724,9 +730,9 @@ function getInterventionRecommendation(params = {}, options = {}) {
   const candidate = options.candidate || buildRuntimeCandidate(params);
 
   if (!model) {
-    const bootstrapped = buildExamplesFromFeedbackDir(resolvedDir);
+    const bootstrapped = buildExamplesFromFeedbackDir(resolvedDir, INLINE_TRAIN_OPTIONS);
     if (bootstrapped.examples.length >= MIN_TRAINING_EXAMPLES) {
-      const trained = trainAndPersistInterventionPolicy(resolvedDir);
+      const trained = trainAndPersistInterventionPolicy(resolvedDir, INLINE_TRAIN_OPTIONS);
       model = trained.model;
     }
   }
