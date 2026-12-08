@@ -15,6 +15,9 @@ test('relayableMessage accepts a top-level human message and rejects loops', asy
   assert.equal(relayableMessage({ ...human, bot_id: 'B1' }), null);
   assert.equal(relayableMessage({ ...human, subtype: 'message_changed' }), null);
   assert.equal(relayableMessage({ ...human, thread_ts: '0.5' }), null);
+  assert.ok(relayableMessage({ ...human, subtype: 'file_share', files: [{ id: 'F1' }] }));
+  assert.ok(relayableMessage({ ...human, subtype: 'file_share', text: '', files: [{ id: 'F1' }] }));
+  assert.equal(relayableMessage({ ...human, subtype: 'bot_message' }), null);
   assert.equal(relayableMessage({ ...human, text: '<@U2> <@U3> <@U4> hi' }), null);
   assert.equal(relayableMessage(human, ['C9']), null);
   assert.ok(relayableMessage(human, ['C1']));
