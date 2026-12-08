@@ -44,3 +44,17 @@ Add `scripts/checkout-follow-up.js`, exporting `{ buildReport, toMarkdown, readJ
 ## Accepted trade-offs
 
 Matching is by shared keys, so an order recorded under a different identity makes a paying customer appear in the list. The report is advisory and says so. The file lives under a name containing "checkout", so the design-review policy classifies it as billing even though it only reads local files.
+
+<!-- design-review
+verdict: GO
+doc_sha256: ab4b0a208a5078142c1bf056e6d65ded68ef5ae8ec7a4a4a26655d581291c600
+author_run: session_01XTbxEYbvKMx7H5AggoXdN6
+stamped_at: 2026-12-08T19:10:41Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-checkout-follow-up/comprehension.md
+report_sha256 comprehension: 23d92334de229b3d6e56e00d694657e39c99b06bab02fa244c47d25f8132e956
+review adversarial: docs/designs/reviews/2026-12-08-checkout-follow-up/adversarial.md
+report_sha256 adversarial: ef66ef27500323297775de7e3de7942dccd9ee29e5c93a4476c54221396bf529
+review readiness: docs/designs/reviews/2026-12-08-checkout-follow-up/readiness.md
+report_sha256 readiness: 3cc88152834ac3c7ce049c275461596648212349585a158f7cd83be322539da8
+-->
