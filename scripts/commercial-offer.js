@@ -17,9 +17,9 @@ const TEAM_MONTHLY_PRICE_ID = 'price_1TMIagGGBpd520QY1fUOawZt';
 
 const PRO_MONTHLY_PRICE_DOLLARS = 19;
 const PRO_ANNUAL_PRICE_DOLLARS = 149;
-const TEAM_MONTHLY_PRICE_DOLLARS = 49;
-const TEAM_ANNUAL_PRICE_DOLLARS = 588;
-const TEAM_MIN_SEATS = 3;
+const TEAM_MONTHLY_PRICE_DOLLARS = 24;
+const TEAM_ANNUAL_PRICE_DOLLARS = 288;
+const TEAM_MIN_SEATS = 2;
 
 const PRO_PRICE_LABEL = '$19/mo or $149/yr (individual)';
 // Teams request the 14-day pilot; the $499 Setup Sprint is retired. The
@@ -44,7 +44,7 @@ function normalizeSeatCount(value, fallback = TEAM_MIN_SEATS) {
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return fallback;
   }
-  return Math.max(TEAM_MIN_SEATS, Math.round(parsed));
+  return Math.min(100, Math.max(TEAM_MIN_SEATS, Math.round(parsed)));
 }
 
 function trackedProUrl(source = 'cli_receipt', content = 'value_receipt') {

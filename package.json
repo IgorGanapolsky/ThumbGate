@@ -998,7 +998,7 @@
     "test:release-window": "node --test tests/release-window.test.js",
     "test:field-reports": "node --test tests/field-report-regression.test.js tests/release-bars.test.js tests/secret-guard-precision-bar.test.js tests/lesson-repeat-rate.test.js tests/session-key-budget.test.js",
     "test:team-sync": "node --test tests/team-sync.test.js",
-    "test:team-rules": "node --test tests/team-rules.test.js tests/hosted-sync-push.test.js",
+    "test:team-rules": "node --test tests/team-rules.test.js tests/team-seats-entitlement.test.js tests/hosted-sync-push.test.js",
     "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js tests/hosted-sync-push.test.js",
     "test:check-congruence": "node --test tests/check-congruence.test.js",
     "test:skill-pricing-claims": "node --test tests/skill-pricing-claims.test.js",

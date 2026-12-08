@@ -627,7 +627,8 @@ function appendTrialEmailRecord(payload) {
 }
 
 function computeTrialEndAt(session) {
-  const TRIAL_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  const trialDays = String(session && session.metadata && session.metadata.planId || '').toLowerCase() === 'team' ? 14 : 7;
+  const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
     const trialEndUnix = session.subscription.trial_end;
     if (typeof trialEndUnix === 'number' && trialEndUnix > 0) {
@@ -647,9 +648,10 @@ function buildTrialActivationEmail({ customerEmail, apiKey, sessionId, planId, a
   const docsUrl = 'https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md';
   const supportEmail = process.env.THUMBGATE_SUPPORT_EMAIL || CONFIG.TRIAL_EMAIL_REPLY_TO || 'igor.ganapolsky@gmail.com';
   const command = `npx thumbgate pro --activate --key=${apiKey || ''}`;
-  const subject = 'Your 7-day ThumbGate Pro trial is live';
-  const preheader = 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
-  const headline = 'Your 7-day ThumbGate Pro trial is live.';
+  const isTeamTrial = planId === 'team';
+  const subject = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live' : 'Your 7-day ThumbGate Pro trial is live';
+  const preheader = isTeamTrial ? 'Your card is charged on day 14. Cancel anytime before then from the dashboard billing link.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.';
+  const headline = isTeamTrial ? 'Your 14-day ThumbGate Team trial is live.' : 'Your 7-day ThumbGate Pro trial is live.';
   const intro = 'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes before the next tool call. It keeps lessons local and turns repeated mistakes into Reliability Gateway blocks.';
   const exampleFeedback = 'thumbs down: the answer skipped exact files and tests; next time include paths, commands, and verification evidence.';
   const safeDashboardUrl = escapeHtml(dashboardUrl);
@@ -845,6 +847,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         customerId: params.customerId,
         customerName: params.customerName,
         trialEndAt: params.trialEndAt,
+        planId,
         idempotencyKey,
       });
       if (!response || response.sent !== true) {
@@ -1784,6 +1787,7 @@ function appendRevenueEvent({
     currency: normalizeCurrency(currency),
     amountKnown: Boolean(amountKnown && normalizedAmount !== null),
     recurringInterval: normalizeText(recurringInterval),
+    subscriptionId: normalizeText(metadata.subscriptionId) || null,
     attribution: extractAttribution({ ...sanitizeMetadata(metadata), ...sanitizeMetadata(attribution) }),
     ...journeyFields,
     metadata: sanitizeMetadata(metadata),
@@ -3870,7 +3874,16 @@ async function createCheckoutSession({ successUrl, cancelUrl, customerEmail, ins
     await verifyActiveProductForPlan(stripe, checkoutSelection.planId);
   }
 
-  const activePriceId = packId ? null : await resolveActiveStripePriceId(stripe, checkoutSelection);
+  let activePriceId = null;
+  if (!packId) {
+    try {
+      activePriceId = await resolveActiveStripePriceId(stripe, checkoutSelection);
+    } catch (err) {
+      // Team has one persistent seat price found (or created once) by lookup key; Pro still refuses a bad id.
+      if (checkoutSelection.planId !== 'team' || err.code !== 'STRIPE_PRICE_MISCONFIGURED' || /lookup failed/.test(err.message)) throw err;
+      activePriceId = await ensureTeamSeatPrice(stripe);
+    }
+  }
   // A live seasonal offer is applied to Pro (not Team, not packs); any failure falls back to full price.
   const offer = !packId && checkoutSelection.planId === 'pro' ? activeOffer(nowMs) : null;
   const discountCouponId = offer ? await ensureOfferCoupon(stripe, offer) : null;
@@ -3951,8 +3964,70 @@ async function resolveActiveStripePriceId(stripe, checkoutSelection) {
     if (count !== 1) return fallback(`bills every ${count} ${expectedInterval}s, expected 1`);
     return priceId;
   } catch (err) {
+    // A definite mismatch already carries the code: pass it through unchanged so Team can fall back to its lookup-key price.
+    if (err && err.code === 'STRIPE_PRICE_MISCONFIGURED') throw err;
+    if (err && (err.code === 'resource_missing' || err.statusCode === 404)) return fallback('was not found');
     return fallback(`lookup failed (${err && err.message ? err.message : 'error'})`);
   }
+}
+
+const TEAM_SEAT_LOOKUP_KEY = 'thumbgate_team_seat_24_monthly';
+let cachedTeamSeatPriceId = null;
+
+// The persistent Team price: $24 per seat per month, found by lookup key and created once when absent
+// (never inline price_data, so no ad hoc prices pile up). Needs no card entry.
+async function ensureTeamSeatPrice(stripe) {
+  if (cachedTeamSeatPriceId) return cachedTeamSeatPriceId;
+  const amount = TEAM_MONTHLY_PRICE_DOLLARS * 100;
+  const isRightPrice = (p) => p && p.active !== false && p.unit_amount === amount
+    && String(p.currency || 'usd').toLowerCase() === 'usd'
+    && p.recurring && p.recurring.interval === 'month' && (p.recurring.interval_count === undefined || p.recurring.interval_count === 1);
+  const found = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
+  const existing = found && found.data && found.data[0];
+  if (isRightPrice(existing)) {
+    cachedTeamSeatPriceId = existing.id;
+    return existing.id;
+  }
+  console.warn(`[billing] Team seat price ${TEAM_SEAT_LOOKUP_KEY} missing or wrong; creating it. Set STRIPE_PRICE_ID_TEAM_MONTHLY to the active price id.`);
+  let product = null;
+  let after;
+  for (let page = 0; page < 5 && !product; page += 1) {
+    const products = await stripe.products.list({ active: true, limit: 100, ...(after ? { starting_after: after } : {}) });
+    const data = (products && products.data) || [];
+    product = data.find((p) => p && p.name === 'ThumbGate Team') || null;
+    if (!products || !products.has_more || !data.length) break;
+    after = data[data.length - 1].id;
+  }
+  if (!product) {
+    product = await stripe.products.create({
+      name: 'ThumbGate Team',
+      description: 'Shared Pre-Action Checks, team governance, and workflow hardening for AI coding agents.',
+    });
+  }
+  let created;
+  try {
+    created = await stripe.prices.create({
+      product: product.id,
+      currency: 'usd',
+      unit_amount: amount,
+      recurring: { interval: 'month' },
+      lookup_key: TEAM_SEAT_LOOKUP_KEY,
+      transfer_lookup_key: true,
+      nickname: 'Team — $24/seat/mo',
+    });
+  } catch (err) {
+    if (!/lookup_key/i.test(String((err && (err.code || err.message)) || ''))) throw err;
+    // Another instance created it first (Stripe refuses a duplicate lookup key): use theirs.
+    const again = await stripe.prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 });
+    created = again && again.data && again.data[0];
+    if (!isRightPrice(created)) {
+      const bad = new Error(`Refusing to create checkout session: Stripe price ${TEAM_SEAT_LOOKUP_KEY} exists but is not $24/month USD.`);
+      bad.code = 'STRIPE_PRICE_MISCONFIGURED';
+      throw bad;
+    }
+  }
+  cachedTeamSeatPriceId = created.id;
+  return created.id;
 }
 
 function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, checkoutMetadata, packId = null, appOrigin, activePriceId = null, discountCouponId = null } = {}) {
@@ -3988,15 +4063,18 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
     ?? checkoutMetadata?.trial_days
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
+  // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
+  const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const shouldStartTrial = !pack && (
-    explicitTrialDays > 0
+    teamTrial
+    || explicitTrialDays > 0
     || trialFlag === '1'
     || trialFlag === 'true'
     || trialFlag === 'yes'
   );
   const trialPeriodDays = explicitTrialDays > 0
     ? Math.min(explicitTrialDays, 30)
-    : 7;
+    : (teamTrial ? 14 : 7);
 
   const sessionPayload = {
     success_url: successUrl,
@@ -4017,13 +4095,14 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
       billingCycle: pack ? checkoutMetadata.billingCycle : checkoutSelection.billingCycle,
       seatCount: pack ? checkoutMetadata.seatCount : checkoutSelection.seatCount,
       // A configured price id the last Stripe check found archived is never written into the session.
-      priceId: pack ? checkoutMetadata.priceId : priceGuard.activePriceIdOrNull(checkoutSelection.priceId),
+      priceId: pack ? checkoutMetadata.priceId : (activePriceId || priceGuard.activePriceIdOrNull(checkoutSelection.priceId)),
       packId: pack ? pack.id : null,
       credits: pack ? pack.credits : null,
     }),
     ...(pack ? {} : {
       payment_method_collection: 'always',
-      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays } } : {}),
+      ...(shouldStartTrial ? { subscription_data: { trial_period_days: trialPeriodDays, ...(teamTrial ? { trial_settings: { end_behavior: { missing_payment_method: 'cancel' } } } : {}) } } : {}),
+      ...(teamTrial ? { custom_text: { submit: { message: `14-day free trial, then $${TEAM_MONTHLY_PRICE_DOLLARS} per seat per month. Your card is charged on day 14. Cancel anytime before then.` } } } : {}),
     }),
     ...(pack ? { customer_creation: 'always' } : {}),
   };
@@ -4796,6 +4875,8 @@ async function handleWebhook(rawBody, signature) {
           sessionId: session.id,
           mode: session.mode || null,
           paymentStatus: session.payment_status || null,
+          subscriptionId: typeof session.subscription === 'string' ? session.subscription : (session.subscription && session.subscription.id) || null,
+          seatCount: Number(session.metadata?.seatCount) > 0 ? Number(session.metadata.seatCount) : null,
           packId,
           offerKind: diagnosticOrder
             ? 'workflow_hardening_diagnostic'
@@ -5540,6 +5621,7 @@ module.exports = {
   _ensureOfferCoupon: ensureOfferCoupon,
   _resetSeasonalOfferForTests: resetSeasonalOfferForTests,
   _resolveActiveStripePriceId: resolveActiveStripePriceId,
+  _ensureTeamSeatPrice: ensureTeamSeatPrice,
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,

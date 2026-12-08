@@ -74,8 +74,8 @@ test('pricing Free vs Pro rows match the limits in the code', () => {
   assert.match(table, /Recall and lesson search[^<]*<\/th><td>No<\/td><td>Yes/);
   // The roadmap is one 'not shipped' sentence from config/product-facts.json, never a row that looks for sale.
   assert.doesNotMatch(table, /<td>Coming<\/td>/);
-  assert.match(pricing, /Not shipped in any plan: self-serve team checkout\./);
-  assert.match(pricing, /Team rules are live for a team owner on a Team plan or a 14-day pilot/);
+  assert.match(pricing, /Not shipped in any plan: saml single sign-on\./);
+  assert.match(pricing, /Team is \$24 per user per month with a 14-day free trial, bought self-serve/);
 });
 
 test('catastrophic gates are hard floors in the engine, as the pricing table says', () => {

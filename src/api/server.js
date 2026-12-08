@@ -3229,6 +3229,23 @@ function withLandingUtm(directFields, parsed, includeAttribution) {
 }
 
 function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
+  if (String(parsed?.searchParams?.get('plan_id') || '').trim().toLowerCase() === 'team') {
+    const offer = getCommercialOfferModule();
+    const seats = offer.normalizeSeatCount(parsed.searchParams.get('seat_count'));
+    const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
+    return {
+      title: 'Start ThumbGate Team, 14-day free trial',
+      price: `$${monthly}`,
+      unit: `/mo for ${seats} seats, after the trial`,
+      directAction: '/go/pro-direct',
+      directFields: withLandingUtm({
+        utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'team_trial', utm_content: 'skip_form',
+        cta_id: 'team_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
+        plan_id: 'team', seat_count: String(seats),
+      }, parsed, includeAttribution),
+      ctaLabel: `Start 14-day free trial, then $${monthly}/mo →`,
+    };
+  }
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
   if (requestedCycle === 'annual') {
     return {
@@ -3333,7 +3350,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
-<p class="choice-note">The free CLI keeps working either way. Buying for a team? See the <a href="/pilot" style="display:inline;color:#22d3ee">team pilot</a>. Pro is for one developer; hosted team sync and a hosted org dashboard are not generally available.</p>
+<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>
 <script>
@@ -3775,8 +3792,10 @@ async function tryCreateDirectProCheckoutRedirect({
   if (!parsed.searchParams.get('utm_campaign') && defaults.utm_campaign) bootstrapBody.utmCampaign = defaults.utm_campaign;
   if (!parsed.searchParams.get('cta_id') && target.ctaId) bootstrapBody.ctaId = target.ctaId;
   if (!parsed.searchParams.get('cta_placement') && target.ctaPlacement) bootstrapBody.ctaPlacement = target.ctaPlacement;
-  bootstrapBody.planId = 'pro';
-  bootstrapBody.billingCycle = billingCycle;
+  // The buyer chose Team on /pricing (plan_id=team): keep the plan and the seat count the bootstrap body already read.
+  const isTeamCheckout = bootstrapBody.planId === 'team';
+  bootstrapBody.planId = isTeamCheckout ? 'team' : 'pro';
+  bootstrapBody.billingCycle = isTeamCheckout ? 'monthly' : billingCycle;
   const analyticsMetadata = {
     ...buildCheckoutAttributionMetadata(bootstrapBody, req, traceId),
     entryRoute: `go:${target.slug}`,
@@ -3802,8 +3821,8 @@ async function tryCreateDirectProCheckoutRedirect({
       ...dynamicAttribution,
       traceId,
       stripeSessionId: sessionResult.sessionId || null,
-      planId: 'pro',
-      billingCycle,
+      planId: bootstrapBody.planId,
+      billingCycle: bootstrapBody.billingCycle,
     },
     req.headers,
     `tracked_link_redirect:${target.slug}`
@@ -7385,7 +7404,16 @@ function teamSeatsFor(owner) {
   if (!owner || !owner.customerId) return 5;
   const store = require('../../scripts/billing').loadKeyStore();
   const meta = Object.values(store.keys || {}).find((m) => m && m.active && m.customerId === owner.customerId && Number(m.seatCount) > 0);
-  return meta ? Number(meta.seatCount) : 5;
+  if (meta) return Number(meta.seatCount);
+  // The purchased seat count is on the checkout's revenue-ledger record (checkout metadata seatCount); the newest live one wins.
+  try {
+    const cancelled = store.canceledSubscriptions || {};
+    const bought = require('../../scripts/billing').loadRevenueLedger().filter((e) => e && e.customerId === owner.customerId
+      && String(e.planId || '').toLowerCase() === 'team' && Number(e.metadata && e.metadata.seatCount) > 0
+      && !(e.subscriptionId && cancelled[e.subscriptionId]));
+    if (bought.length) return Number(bought[bought.length - 1].metadata.seatCount);
+  } catch { /* fall through to the default */ }
+  return 5;
 }
 
 function renderTeamPage(summary, audit) {
@@ -7393,7 +7421,7 @@ function renderTeamPage(summary, audit) {
   const t = summary.team;
   const rows = (audit.entries || []).map((e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td>${esc(e.ruleId || '')}${e.from ? ` ${esc(e.from)} to ${esc(e.to)}` : ''}${e.reason ? ` (${esc(e.reason)})` : ''}</td></tr>`).join('');
   const members = (summary.members || []).map((m) => `<li>${esc(m.label)} (${esc(m.role)})</li>`).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Team - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:24px}main{max-width:900px;margin:0 auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #243049;padding:6px 8px;text-align:left;font-size:14px}h1,h2{margin:.6em 0 .3em}</style></head><body><main><h1>${esc(t.name)}</h1><p>${t.members} members, ${t.rules} shared rules, revision ${t.rev}. Plan ${t.entitled ? 'active' : 'not active'}, ${t.seats} seats.</p><h2>Members</h2><ul>${members}</ul><h2>Audit history</h2><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Rule</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No entries yet.</td></tr>'}</tbody></table></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Team - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:24px}main{max-width:900px;margin:0 auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #243049;padding:6px 8px;text-align:left;font-size:14px}h1,h2{margin:.6em 0 .3em}</style></head><body><main><h1>${esc(t.name)}</h1><p>${t.members} members, ${t.rules} shared rules, revision ${t.rev}. Plan ${t.entitled ? 'active' : 'not active'}, ${t.seats} seats.</p><h2>Members</h2><ul>${members}</ul><h2>Audit history</h2><p>${audit.chain && audit.chain.ok ? `Hash chain verified: ${audit.chain.checked} entries. Head <code>${esc(audit.chain.head || 'none')}</code> (keep a copy to catch a rewritten tail).` : '<strong>Hash chain broken: this history was edited.</strong>'} Alerts: Slack ${t.alerts && t.alerts.slack ? 'on' : 'off'}, webhook ${t.alerts && t.alerts.webhook ? 'on' : 'off'} (set with <code>npx thumbgate team alerts</code>).</p><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Rule</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No entries yet.</td></tr>'}</tbody></table></main></body></html>`;
 }
 
 async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
@@ -7436,11 +7464,13 @@ async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'POST' && pathname === '/v1/team/invite') return reply(team.createInvite(storeDir, identity, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/join') return reply(team.joinTeam(storeDir, identity, body.code, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/leave') return reply(team.leaveTeam(storeDir, identity, { removeKey: body.removeKey ? String(body.removeKey) : undefined }));
-  if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body));
+  if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/alerts') return reply(team.setAlerts(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/secret-block') return reply(team.recordSecretBlock(storeDir, identity, body, hooks));
   if (req.method === 'POST' && pathname === '/v1/team/rules') return reply(team.pushRules(storeDir, identity, body, hooks));
   if (req.method === 'GET' && pathname === '/v1/team/rules') return reply(team.pullRules(storeDir, identity, parsed.searchParams.get('since'), hooks));
   if (req.method === 'GET' && pathname === '/v1/team/status') return reply(team.teamStatus(storeDir, identity, hooks));
-  if (req.method === 'GET' && pathname === '/v1/team/audit') return reply(team.readAudit(storeDir, identity, { limit: parsed.searchParams.get('limit') }));
+  if (req.method === 'GET' && pathname === '/v1/team/audit') return reply(team.readAudit(storeDir, identity, { limit: parsed.searchParams.get('limit'), expectHead: parsed.searchParams.get('expect_head') || undefined }));
   return false;
 }
 
@@ -15055,6 +15085,8 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    teamSeatsFor,
+    teamPlanAllows,
     injectSiteFunnelScript,
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,

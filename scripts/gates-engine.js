@@ -5826,6 +5826,9 @@ function buildSecretGuardResult(scanResult, context = {}) {
     findings,
     onlyUnfinished ? 'Blocked because the commit could not be checked for secrets' : 'Blocked because the action appears to expose secret material'
   );
+  if (!onlyUnfinished && process.env.THUMBGATE_TEAM_SYNC !== '0') {
+    try { require('./team-rules').reportSecretBlockDetached(); } catch { /* a team report never changes the block */ }
+  }
   return {
     decision: 'deny',
     gate: 'secret-exfiltration',

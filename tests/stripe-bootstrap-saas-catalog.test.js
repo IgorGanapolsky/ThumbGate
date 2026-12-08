@@ -34,11 +34,11 @@ test('Pro has both monthly and annual recurring prices', () => {
   assert.equal(annual.interval, 'year');
 });
 
-test('Team is $49/seat/mo recurring', () => {
+test('Team is $24/seat/mo recurring', () => {
   const team = TIERS.find((t) => t.tier === 'team');
   assert.equal(team.prices.length, 1);
-  assert.equal(team.prices[0].lookupKey, 'thumbgate_team_per_seat_monthly');
-  assert.equal(team.prices[0].unitAmount, 4900);
+  assert.equal(team.prices[0].lookupKey, 'thumbgate_team_seat_24_monthly');
+  assert.equal(team.prices[0].unitAmount, 2400);
   assert.equal(team.prices[0].interval, 'month');
 });
 
