@@ -1132,6 +1132,38 @@ function setTaskScope(scopeInput = {}) {
   return taskScope;
 }
 
+// Files an agent must never be able to unlock for itself: the self-protect floor (gate config, learned-rule stores,
+// hook scripts, agent settings) and the governance state that holds the grants. Only the person's own chat approval
+// (scripts/person-approval.js, read from the prompt hook) or break glass may grant these.
+const AGENT_UNGRANTABLE_SAMPLES = Object.freeze([
+  'config/gates/default.json', 'config/enforcement.json', 'config/mcp-allowlists.json', 'thumbgate.json',
+  '.thumbgate/config.json', '.thumbgate/gate-state.json', '.thumbgate/secret-approvals.json',
+  '.claude/settings.json', '.claude/settings.local.json', '.codex/config.toml',
+  'scripts/hook-stop.js', 'scripts/hook-pre-tool.sh', 'home/user/.thumbgate/governance-state.json',
+]);
+
+function globReachesSelfProtectedFile(glob) {
+  const g = String(glob || '').trim().replace(/^\.\//, '');
+  if (!g) return false;
+  if (SELF_PROTECT_CONFIG_TARGET_PATTERN.test(g) || SELF_PROTECT_HOOK_TARGET_PATTERN.test(g) || /governance-state/i.test(g)) return true;
+  return AGENT_UNGRANTABLE_SAMPLES.some((sample) => matchesGlob(sample, g));
+}
+
+/**
+ * approve_protected_action (MCP) and POST /v1/gates/protected-approval are reachable by the agent itself, so they
+ * refuse any grant that would unlock the self-protect floor. The person's chat approval calls approveProtectedAction directly.
+ */
+function approveProtectedActionFromAgent(input = {}) {
+  const blocked = sanitizeGlobList(input.pathGlobs).filter(globReachesSelfProtectedFile);
+  if (blocked.length > 0) {
+    const err = new Error(`An agent cannot approve edits to ThumbGate's own protection files (${blocked.join(', ')}). `
+      + 'Ask the person to type  approve <file> — <why>  in chat; no tool or API call can grant it.');
+    err.code = 'SELF_PROTECT_PERSON_ONLY';
+    throw err;
+  }
+  return approveProtectedAction(input);
+}
+
 function approveProtectedAction(input = {}) {
   const pathGlobs = sanitizeGlobList(input.pathGlobs);
   if (pathGlobs.length === 0) {
@@ -7813,6 +7845,8 @@ module.exports = {
   buildTaskScopeViolation,
   setBranchGovernance,
   approveProtectedAction,
+  approveProtectedActionFromAgent,
+  globReachesSelfProtectedFile,
   isQuietSentinelWarn,
   breakGlassEmergency,
   getScopeState,

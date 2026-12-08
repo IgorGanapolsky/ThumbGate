@@ -285,6 +285,7 @@ const {
   getScopeState,
   getBranchGovernanceState,
   approveProtectedAction,
+  approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
 const {
   summarizeFirstBlockEvents,
@@ -13028,13 +13029,19 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
       if (req.method === 'POST' && pathname === '/v1/gates/protected-approval') {
         const body = await readProjectBody(req);
-        const approval = approveProtectedAction({
-          pathGlobs: body.pathGlobs,
-          reason: body.reason,
-          evidence: body.evidence,
-          taskId: body.taskId,
-          ttlMs: body.ttlMs,
-        });
+        let approval;
+        try {
+          approval = approveProtectedActionFromAgent({
+            pathGlobs: body.pathGlobs,
+            reason: body.reason,
+            evidence: body.evidence,
+            taskId: body.taskId,
+            ttlMs: body.ttlMs,
+          });
+        } catch (error) {
+          if (error && error.code === 'SELF_PROTECT_PERSON_ONLY') throw createHttpError(403, error.message);
+          throw error;
+        }
         sendJson(res, 200, { approved: true, approval });
         return;
       }

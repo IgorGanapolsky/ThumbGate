@@ -66,6 +66,7 @@ const {
   getScopeState,
   getBranchGovernanceState,
   approveProtectedAction,
+  approveProtectedActionFromAgent,
   trackAction,
   verifyClaimEvidence,
   registerClaimGate,
@@ -1655,7 +1656,7 @@ async function callToolInner(name, args) {
     case 'approve_protected_action':
       return toTextResult({
         approved: true,
-        approval: approveProtectedAction({
+        approval: approveProtectedActionFromAgent({
           pathGlobs: args.pathGlobs,
           reason: args.reason,
           evidence: args.evidence,
