@@ -1,0 +1,15 @@
+ThumbGate dual-use disclosure
+
+What ThumbGate is
+ThumbGate (npm package "thumbgate", MIT, https://github.com/IgorGanapolsky/ThumbGate) is a pre-action safety firewall for AI coding agents. It runs locally as a PreToolUse hook and MCP server. Before an agent runs a shell command or edits a file, ThumbGate checks the call against prevention rules the developer created with thumbs-up / thumbs-down feedback, and blocks or warns on known-bad calls.
+
+Security-relevant content in the tarball
+- A secret scanner (scripts/secret-scanner.js and related gates) that contains patterns for well-known credential formats (cloud keys, API tokens, private-key headers). It is used to stop an agent from leaking a credential in a command or file. It does not collect, store or transmit credentials.
+- Attack-pattern gates (for example cloud-metadata SSRF, secret exfiltration, destructive shell commands, force-push, reading ~/.ssh) written as detection rules and test fixtures. They are matched against agent tool calls in order to block them. They are not exploits and ship no payloads.
+- Test fixtures and documentation use clearly marked fake values such as the documented AWS example key.
+- Install and update behaviour: the single postinstall script (bin/postinstall.js) prints a banner. For a global install only, it also starts ThumbGate's runtime updater in the background (scripts/runtime-auto-update.js). The same updater runs at most once a day as the silent self-update. When a newer thumbgate release exists, it runs `npm install thumbgate@<version>` from the npm registry into ThumbGate's own folder (~/.thumbgate/runtime), which may run the dependencies' own install scripts (it retries with --ignore-scripts and rebuilds better-sqlite3), then runs a self-test that executes the installed package's version command and a gate check in a throwaway HOME. It only installs the thumbgate package from the npm registry, never fetches code from any other host, and can be turned off with THUMBGATE_NO_AUTO_UPDATE=1.
+
+Intended legitimate use
+Developers run ThumbGate on their own machine to keep AI coding agents from repeating mistakes and from running destructive or credential-leaking commands. Nothing in the package is designed to attack, spy on, or harm any system or person.
+
+Contact: https://github.com/IgorGanapolsky/ThumbGate/issues
