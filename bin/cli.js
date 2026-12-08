@@ -4024,7 +4024,8 @@ function hookAutoCapture() {
   // "approve <file or glob>" typed by the person grants the protected-file approval an agent may not grant itself.
   try {
     const { grantFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
-    const granted = grantFromPrompt(prompt, {
+    // Only the hook's stdin payload counts as the person typing: a prompt from an environment variable can come from the settings env block, which an agent may be able to edit.
+    const granted = grantFromPrompt(promptEnvelope.prompt, {
       // Loaded only when the prompt is an approval: the gates engine is heavy for every prompt.
       approveProtectedAction: (input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).approveProtectedAction(input),
     });

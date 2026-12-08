@@ -1344,7 +1344,8 @@ function gateUnlessSatisfied(gate, options = {}) {
 function satisfyCondition(conditionId, evidence, structuredReasoning, options = {}) {
   options = gateExecution({}, options);
   // The break-glass condition lifts the hook-settings floor, so only breakGlassEmergency may set it (satisfy_gate and the REST routes must not).
-  if (conditionId === BREAK_GLASS_CONDITION && options.source !== 'break-glass') {
+  if (typeof conditionId !== 'string') throw new Error('conditionId must be a string');
+  if (conditionId.trim().toLowerCase() === BREAK_GLASS_CONDITION && options.source !== 'break-glass') {
     throw new Error('thumbgate_break_glass cannot be satisfied by a tool call. The person runs `npx thumbgate break-glass --reason "<why>"` in their own terminal.');
   }
   const state = loadState(options);
