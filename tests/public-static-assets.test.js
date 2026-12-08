@@ -214,8 +214,11 @@ test('GET /partner-intake serves a clean form-only partner handoff', async () =>
   assert.doesNotMatch(html, /\$\s*\d|Stripe|checkout|payment|data-revenue-cta/i);
 });
 
-test('GET /diagnostic returns an explicit retirement response with current pricing', async () => {
-  const res = await fetch(`${origin}/diagnostic`, { redirect: 'manual' });
+test('GET /diagnostic forwards to the Agent Risk Diagnostic; /sprint returns an explicit retirement response', async () => {
+  const fwd = await fetch(`${origin}/diagnostic`, { redirect: 'manual' });
+  assert.equal(fwd.status, 301);
+  assert.equal(fwd.headers.get('location'), '/agent-risk-diagnostic');
+  const res = await fetch(`${origin}/sprint`, { redirect: 'manual' });
   assert.equal(res.status, 410);
   assert.match(res.headers.get('content-type') || '', /application\/json/);
   assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -226,7 +229,6 @@ test('GET /diagnostic returns an explicit retirement response with current prici
 
 test('workflow diagnostic aliases preserve the retirement response', async () => {
   const paths = [
-    '/diagnostic.html',
     '/workflow-diagnostic',
     '/workflow-diagnostic.html',
     '/sprint',

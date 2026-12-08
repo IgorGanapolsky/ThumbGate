@@ -7978,6 +7978,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // otherwise /go/DIAGNOSTIC-PAY would skip retirement and still reach the payment link.
     const goSlugMatch = pathname.match(/^\/go\/([^/]+)\/?$/);
     const retiredGoSlug = goSlugMatch ? normalizeTrackedLinkSlug(goSlugMatch[1]) : '';
+    // /diagnostic belonged to the retired $499 sprint. The URL now forwards to the Agent Risk Diagnostic so old links
+    // and posts still land somewhere real. Writes (POST) and the /go/ and /checkout/ aliases stay retired (410).
+    if ((req.method === 'GET' || req.method === 'HEAD') && retiredPath === '/diagnostic') {
+      res.writeHead(301, { Location: `/agent-risk-diagnostic${parsed.search || ''}`, 'Cache-Control': 'no-store' });
+      res.end();
+      return;
+    }
     if (retiredOfferPages.has(retiredPath)
       || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic)$/.test(retiredGoSlug)
       || /^\/checkout\/(?:sprint|diagnostic|workflow-sprint)$/.test(retiredPath)) {

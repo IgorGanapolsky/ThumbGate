@@ -657,6 +657,12 @@ test('retired service pages return 410 across methods and aliases without captur
     for (const suffix of ['', '/', '.html', '.html/']) {
       for (const method of ['GET', 'HEAD', 'POST', 'OPTIONS']) {
         const res = await fetch(apiUrl(`${route}${suffix}?utm_source=retirement_test`), { method, redirect: 'manual' });
+        if (route === '/diagnostic' && (method === 'GET' || method === 'HEAD')) {
+          // The old URL forwards to the Agent Risk Diagnostic; only writes and the other aliases stay retired.
+          assert.equal(res.status, 301, `${method} ${route}${suffix}`);
+          assert.equal(res.headers.get('location'), '/agent-risk-diagnostic?utm_source=retirement_test');
+          continue;
+        }
         assert.equal(res.status, 410, `${method} ${route}${suffix}`);
         assert.equal(res.headers.get('location'), null);
         assert.equal(res.headers.get('cache-control'), 'no-store');

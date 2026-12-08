@@ -43,10 +43,11 @@ test('GET /sitemap.xml no longer lists /founders', async () => {
   assert.doesNotMatch(await res.text(), /\/founders<\/loc>/);
 });
 
-test('GET /diagnostic is retired even while other founder content remains available', async () => {
+test('GET /diagnostic forwards to the Agent Risk Diagnostic while the retired aliases stay 410', async () => {
   const res = await fetch(`${origin}/diagnostic`, { redirect: 'manual' });
-  assert.equal(res.status, 410);
-  assert.equal(res.headers.get('location'), null);
-  assert.equal(res.headers.get('cache-control'), 'no-store');
-  assert.equal((await res.json()).pricingUrl, '/pricing');
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('location'), '/agent-risk-diagnostic');
+  const sprint = await fetch(`${origin}/sprint`, { redirect: 'manual' });
+  assert.equal(sprint.status, 410);
+  assert.equal((await sprint.json()).pricingUrl, '/pricing');
 });
