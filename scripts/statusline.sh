@@ -135,6 +135,7 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)",
     @sh "LE_TOP=\([.lessonEffect.topRepeats[]? | .topic] | join(", "))",
     @sh "BE_TOP=\([.blockEffect.topGates[]? | .gateId] | join(", "))",
+    @sh "BE_RECENT=\(if .blockEffect.recentOnly then "recent " else "" end)",
     @sh "BE_REVIEW=\([.blockEffect.reviewQueue[]?] | join(", "))",
     @sh "GUESSED=\(.filter.guessed // 0)",
     @sh "ALL_UP=\(.allProjects.up // "")",
@@ -331,7 +332,7 @@ else
   # how often the same mistake came back after its lesson was shown, and how often a block was overridden.
   EFFECT=""
   [[ -n "${LE_PER100:-}" ]] && EFFECT="same mistake came back within 7 days after ${LE_PER100}% of ${LE_INJ} lessons shown${LE_TOP:+ (most: ${LE_TOP})}"
-  [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_BLOCKS} blocks were bypassed by re-running the same command${BE_TOP:+ (most: ${BE_TOP})}${BE_REVIEW:+, needs review: ${BE_REVIEW}}"
+  [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_RECENT}${BE_BLOCKS} blocks were bypassed by re-running the same command${BE_TOP:+ (most: ${BE_TOP})}${BE_REVIEW:+, needs review: ${BE_REVIEW}}"
   [[ -n "$EFFECT" ]] && LINE="${LINE} · ${D}${EFFECT}${RST}"
 
   # Control Tower alerts (if any)
