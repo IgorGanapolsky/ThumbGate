@@ -63,6 +63,8 @@ jobs:
           npm run prove:runtime
       - name: Audit npm package boundary
         run: npm pack --dry-run
+      - name: Scan tarball for what npm's publish-time scanner rejects
+        run: node scripts/check-package-scan.js
       - name: Resolve package version
         id: package
         run: |
