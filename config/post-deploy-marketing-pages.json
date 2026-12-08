@@ -4,7 +4,7 @@
   "pages": [
     {
       "route": "/",
-      "sentinel": "Your agent shouldn't need the same correction twice.",
+      "sentinel": "Thumbs-down a bad command once. Next time it's flagged before it runs.",
       "description": "Home page hero (lifeblood \u2014 never regress)"
     },
     {

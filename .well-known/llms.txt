@@ -1,4 +1,4 @@
-# ThumbGate — Your agent shouldn't need the same correction twice.
+# ThumbGate — Thumbs-down a bad command once. Next time it's flagged before it runs.
 # https://thumbgate.ai
 # https://github.com/IgorGanapolsky/ThumbGate
 # https://www.npmjs.com/package/thumbgate
