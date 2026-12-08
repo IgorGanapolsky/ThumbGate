@@ -297,6 +297,7 @@ const {
   approveProtectedAction,
   approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
+const { summarizeAiAgentFunnel } = require('../../scripts/ai-referrer');
 const {
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
@@ -5660,6 +5661,21 @@ function renderCheckoutSuccessPage(runtimeConfig) {
       <pre id="key-block">Waiting for checkout session...</pre>
     </div>
 
+    <div class="card" id="heard-card" hidden>
+      <h2>One optional question</h2>
+      <p class="muted" id="heard-label">How did you first hear about ThumbGate? One tap, nothing else is collected.</p>
+      <div class="actions" id="heard-options" role="group" aria-labelledby="heard-label">
+        <button type="button" class="button secondary" data-heard="ai_assistant">ChatGPT / AI assistant</button>
+        <button type="button" class="button secondary" data-heard="perplexity">Perplexity</button>
+        <button type="button" class="button secondary" data-heard="claude">Claude</button>
+        <button type="button" class="button secondary" data-heard="search">Search / Google</button>
+        <button type="button" class="button secondary" data-heard="x_twitter">X / Twitter</button>
+        <button type="button" class="button secondary" data-heard="github_npm">GitHub / npm</button>
+        <button type="button" class="button secondary" data-heard="friend">Friend / colleague</button>
+        <button type="button" class="button secondary" data-heard="other">Other</button>
+      </div>
+    </div>
+
     <div class="card">
       <h2>Launch your personal dashboard</h2>
       <p>Run this command once to save your license key and open ThumbGate locally on <code>localhost</code>:</p>
@@ -5823,6 +5839,27 @@ function renderCheckoutSuccessPage(runtimeConfig) {
         }
 
         sendTelemetryOnce('checkout_paid_confirmed');
+        // Paid order: tie it to the visitor's first AI touch (30 days, consent only) and offer the one-tap
+        // "how did you hear" question. Both are stored with the order's trace id, never personal contact details.
+        try {
+          const first = window.localStorage.getItem('thumbgate_analytics_consent') === 'granted'
+            ? JSON.parse(window.localStorage.getItem('tg_first_ai') || 'null') : null;
+          if (first && first.source && first.at) {
+            sendTelemetryOnce('purchase_attribution', { firstAiSource: first.source, firstAiAt: new Date(first.at).toISOString() });
+          }
+        } catch (_) {}
+        try {
+          const heardCard = document.getElementById('heard-card');
+          if (heardCard && !(navigator.globalPrivacyControl === true || navigator.doNotTrack === '1')) {
+            heardCard.hidden = false;
+            heardCard.addEventListener('click', function (ev) {
+              const btn = ev.target && ev.target.closest ? ev.target.closest('[data-heard]') : null;
+              if (!btn) return;
+              sendTelemetryOnce('heard_from', { heardFrom: btn.getAttribute('data-heard') });
+              heardCard.textContent = 'Thanks, noted.';
+            });
+          }
+        } catch (_) {}
         try { window.plausible && window.plausible('Checkout Pro Success Page Confirmed', { props: { sessionId: sessionId || '', traceId: traceId || '', source: 'success_page' } }); } catch (_) {}
         statusEl.textContent = 'ThumbGate Pro activated.';
         const resolvedTraceId = body.traceId || traceId || '';
@@ -10349,8 +10386,22 @@ async function addContext(){
           seatCount: parsed.searchParams.get('seat_count'),
         }, {
           transaction_id: parsed.searchParams.get('session_id'),
+          ai_source: require('../../scripts/ai-referrer').classifyAiSource({
+            utmSource: parsed.searchParams.get('utm_source'),
+            referrerHost: parsed.searchParams.get('referrer_host'),
+          }) || 'none',
         })]
         : [];
+      if (gaPurchase.length) {
+        // Server-side copy of the purchase (Measurement Protocol), so a blocked or closed tab cannot lose the sale.
+        void require('../../scripts/ga-measurement-protocol').sendServerPurchase({
+          headers: req.headers,
+          searchParams: parsed.searchParams,
+          event: gaPurchase[0],
+          transactionId: parsed.searchParams.get('session_id'),
+          measurementId: resolveGaMeasurementIds(process.env)[0],
+        });
+      }
       sendHtml(
         res,
         200,
@@ -11024,6 +11075,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions30d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(last30),
           activationFunnel: summarizeActivationFunnel(last30),
+          aiAgents: summarizeAiAgentFunnel(last30),
           installVersions: summarizeInstallVersions(last30, pkg.version),
         },
         last7Days: {
@@ -11037,6 +11089,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions7d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(recent),
           activationFunnel: summarizeActivationFunnel(recent),
+          aiAgents: summarizeAiAgentFunnel(recent),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
         paidOrders: await readPublicPaidOrderCounts(),

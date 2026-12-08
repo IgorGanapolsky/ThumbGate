@@ -16,6 +16,8 @@ const {
   resolveFallbackArtifactPath,
 } = require('./feedback-paths');
 const { readTextTail } = require('./fs-utils');
+const aiReferrer = require('./ai-referrer');
+const { classifyAiBotUserAgent } = aiReferrer;
 const { getOwnerEmails } = require('./bot-detection');
 
 const TELEMETRY_FILE_NAME = 'telemetry-pings.jsonl';
@@ -234,6 +236,26 @@ function parseReferrerHost(referrer) {
 function normalizeHostToken(value) {
   const text = normalizeText(value, 255);
   return text ? text.toLowerCase() : null;
+}
+
+const AI_SOURCE_LABELS = new Set([...aiReferrer.AI_SOURCES.map((s) => s.label), 'ai_other']);
+
+function normalizeIsoDate(value) {
+  const ms = Date.parse(String(value || ''));
+  return Number.isFinite(ms) && ms > 1.6e12 && ms <= Date.now() + 60000 ? new Date(ms).toISOString() : undefined;
+}
+
+function resolveAiSource(raw, referrerHost, utmSource) {
+  const sent = String(raw.aiSource || '').trim().toLowerCase();
+  if (AI_SOURCE_LABELS.has(sent)) return sent;
+  return aiReferrer.classifyAiSource({ referrerHost, utmSource }) || undefined;
+}
+
+// Self-reported "how did you first hear about ThumbGate?" (post-purchase): a fixed list, never free text.
+const HEARD_FROM_OPTIONS = Object.freeze(['ai_assistant', 'perplexity', 'claude', 'search', 'x_twitter', 'github_npm', 'friend', 'other']);
+function normalizeHeardFrom(value) {
+  const v = String(value || '').trim().toLowerCase();
+  return HEARD_FROM_OPTIONS.includes(v) ? v : undefined;
 }
 
 function inferTrafficChannel(raw = {}, referrerHost = null) {
@@ -677,6 +699,15 @@ function sanitizeTelemetryPayload(payload = {}, headers = {}, options = {}) {
     minutesToFirstBlock: normalizeFiniteNumber(raw.minutesToFirstBlock),
     daysSinceInstall: normalizeInteger(raw.daysSinceInstall),
     visitorType: pickFirstText(raw.visitorType),
+    // AI-assistant attribution: a human who clicked through from ChatGPT, Perplexity, Claude, Gemini and the like.
+    // The page script sends its sticky session label; otherwise it comes from the referrer host and utm_source.
+    aiSource: resolveAiSource(raw, referrerHost, utmSource),
+    // An AI fetcher (ChatGPT-User, Perplexity-User, Claude-User) reading a page, from the user agent alone.
+    aiBot: classifyAiBotUserAgent(pickFirstText(raw.userAgent, headers['user-agent'])) || undefined,
+    heardFrom: normalizeHeardFrom(raw.heardFrom),
+    // First AI touch remembered in the visitor's browser (30 days, consent only): label and ISO time.
+    firstAiSource: AI_SOURCE_LABELS.has(String(raw.firstAiSource || '').toLowerCase()) ? String(raw.firstAiSource).toLowerCase() : undefined,
+    firstAiAt: normalizeIsoDate(raw.firstAiAt),
     // Anonymous pings can send anything: keep only the known agent names.
     agent: ['claude-code', 'cursor', 'codex', 'other'].includes(raw.agent) ? raw.agent : undefined,
     attributionTagged: Boolean(
@@ -1929,6 +1960,7 @@ module.exports = {
   getTelemetryAnalytics,
   getTelemetrySummary,
   inferTrafficChannel,
+  HEARD_FROM_OPTIONS,
   isMarketingClickEvent,
   isCheckoutStartEvent,
   isDirectStripeBeacon,
