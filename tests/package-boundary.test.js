@@ -603,8 +603,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 815 -> 816 (2026-12-07): scripts/hold-record.js, the machine-readable hold line and `thumbgate holds --json`.
     // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
     // 817 -> 818 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
-    // 821 -> 822 (2026-12-08): scripts/runtime-copies.js (copies and version report for doctor).
     // 820 -> 821 (2026-12-08): scripts/weekly-loop-line.js (weekly blocked and rules-created line in thumbgate stats).
+    // 821 -> 822 (2026-12-08): scripts/claims.js (CLI warn/deny and Free/Pro words, drift-tested against product-facts).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
     manifest.fileCount <= 822,
     `npm package should stay <= 822 files, got ${manifest.fileCount}`
@@ -1092,10 +1092,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.53 -> 12.55 MB (2026-12-08): scripts/crypto-inventory.js and the CLI wiring for the report-only crypto-inventory scan (measured 12,536,856).
   // 12.57 -> 12.59 MB (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js for AI-assistant attribution.
   // 12.59 -> 12.60 MB (2026-12-08): AEO schema, answer-first learn-page openers and the legacy-host redirect (about 3 KB of page markup and server code).
-  // 12.60 -> 12.61 MB (2026-12-08): PreToolUse inputSchema check in tool-contract-validator.js (+5 KB, measured 12,604,467).
-  // 12.61 -> 12.62 MB (2026-12-08): scripts/runtime-copies.js and the doctor copies report (measured 12,614,398).
-  manifest.unpackedSize <= 12_620_000,
-  `npm package should stay <= 12.62 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.60 -> 12.61 MB (2026-12-08): PreToolUse inputSchema check in tool-contract-validator.js (+5 KB).
+  // 12.61 -> 12.63 MB (2026-12-08): scripts/claims.js, funnel stages and the cap-based Pro line (about 6 KB).
+  manifest.unpackedSize <= 12_630_000,
+  `npm package should stay <= 12.63 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -92,6 +92,7 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     cliCheckoutClicks: 1,
     cliCheckoutPaidPageViews: 1,
     firstBlockCheckoutViews: 1,
+    funnelStages: { demoDoneInstalls: 0, hookVerifiedInstalls: 0, realWarnInstalls: 0, realDenyInstalls: 1, realWarnOrDenyInstalls: 1, returnedLaterDayInstalls: 0 },
   });
 });
 

@@ -157,6 +157,9 @@
     {"pattern": "--team flag", "why": "There is no --team flag"},
     {"pattern": "blocks risky actions and unchecked claims", "why": "Most learned checks warn by default; say what is Denied and what is a Warning"},
     {"pattern": "strict mode hard-blocks every rule|hard-blocks every rule", "why": "A rule learned from one thumbs-down still warns in strict mode"},
+    {"pattern": "cannot repeat this mistake", "why": "A learned rule warns by default and can be reworded around; say the saved mode, never that the agent cannot repeat it"},
+    {"pattern": "synced across every machine", "why": "Rules synced across machines are not shipped"},
+    {"pattern": "follows your whole team", "why": "Team-shared rules are not shipped"},
     {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"}
   ],
   "bannedClaimSurfaces": [
@@ -169,7 +172,11 @@
     "public/compare.html",
     "README.md",
     "public/llm-context.md",
-    ".well-known/llms.txt"
+    ".well-known/llms.txt",
+    "scripts/activation-quickstart.js",
+    "scripts/first-block-upsell.js",
+    "scripts/claims.js",
+    "scripts/rate-limiter.js"
   ],
   "homeCapabilities": ["catastrophic-git-fs-db", "catastrophic-cloud", "secrets", "guard-off", "thumbed-down", "other-flagged", "deploy-claim", "reworded"],
   "telemetryShort": "Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off."
