@@ -54,3 +54,17 @@ Goals: the first Team buyer never waits on price creation; at most one Team pric
 ## Accepted trade-offs
 
 - Two replicas booting in the same second can each create a price; the re-read and the 5-minute expiry make them converge on the key holder. The loser's price stays active and may carry a few early subscriptions; it bills the same $24, and archiving it is manual (Stripe dashboard, Products, ThumbGate Team).
+
+<!-- design-review
+verdict: GO
+doc_sha256: ed6378cd941476ae3cf612bd6646a204fc5aa270c53bfb8a77cf15745ae73bdd
+author_run: session_01XTbxEZ8JBRnQVCkqjMys6i
+stamped_at: 2026-12-08T22:06:54Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-team-price-warmup-and-copy/comprehension.md
+report_sha256 comprehension: b4a80a76f4894904320655290871004bf9067ef57703c464ec79b6f4f265d586
+review adversarial: docs/designs/reviews/2026-12-08-team-price-warmup-and-copy/adversarial.md
+report_sha256 adversarial: 840abbe2b82bc492e4038ef44401b2b3b15a6173a62f6e82d0c21d2dfe5ef97d
+review readiness: docs/designs/reviews/2026-12-08-team-price-warmup-and-copy/readiness.md
+report_sha256 readiness: 210027075f55fe1f42ca4e9eef54cec24612f1de111a57ee197590412924332b
+-->
