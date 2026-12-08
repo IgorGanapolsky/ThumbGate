@@ -379,6 +379,7 @@ function createDeviceCode(dir, options = {}) {
   store.codes[sha256(deviceCode)] = {
     userCode,
     label: clip(options.label, 80) || 'ThumbGate CLI',
+    scope: options.scope === 'team' ? 'team' : 'dashboard',
     createdAt: now,
     expiresAt: now + DEVICE_CODE_TTL_MS,
     status: 'pending',
@@ -395,7 +396,10 @@ function approveDeviceCode(dir, userCode, identity, options = {}) {
   const hash = Object.keys(store.codes).find((h) => store.codes[h].userCode === wanted && store.codes[h].expiresAt > now);
   if (!hash) return { ok: false, error: 'unknown_or_expired_code' };
   if (!identity || !identity.subjectType) return { ok: false, error: 'not_signed_in' };
-  store.codes[hash] = { ...store.codes[hash], status: 'approved', identity, approvedAt: now };
+  if (identity.subjectType === 'sso_free' && store.codes[hash].scope !== 'team') return { ok: false, error: 'free_account_can_only_link_a_team' };
+  // A code started with scope "team" only ever yields a team token, whoever approves it.
+  const scoped = store.codes[hash].scope === 'team' ? { ...identity, scope: 'team' } : identity;
+  store.codes[hash] = { ...store.codes[hash], status: 'approved', identity: scoped, approvedAt: now };
   writeDeviceStore(dir, store);
   return { ok: true, label: store.codes[hash].label };
 }
@@ -639,10 +643,10 @@ async function loginDevice(options = {}) {
   const log = options.log || ((line) => process.stdout.write(`${line}\n`));
   const baseUrl = resolveSyncBaseUrl(options);
   const sleep = options.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const started = await postJson(`${baseUrl}/v1/sync/device/code`, { label: options.label || os.hostname() }, options);
+  const started = await postJson(`${baseUrl}/v1/sync/device/code`, { label: options.label || os.hostname(), ...(options.scope === 'team' ? { scope: 'team' } : {}) }, options);
   if (!started.ok || !started.body.deviceCode) return { ok: false, error: started.body.error || `HTTP ${started.status}` };
   const { deviceCode, userCode, expiresIn, interval } = started.body;
-  const url = `${baseUrl}/sync/link?code=${encodeURIComponent(userCode)}`;
+  const url = `${baseUrl}/sync/link?code=${encodeURIComponent(userCode)}${options.scope === 'team' ? '&scope=team' : ''}`;
   log(`Link this machine to your ThumbGate account.\n  1. Open ${url}\n  2. Sign in if asked, check the code is ${userCode}, and press Approve.`);
   if (options.open !== false && (options.openUrl || openInBrowser)(url) !== false) log('  (opened in your browser)');
   const deadline = Date.now() + Math.min(expiresIn || 600, 600) * 1000;
@@ -651,8 +655,8 @@ async function loginDevice(options = {}) {
     const polled = await postJson(`${baseUrl}/v1/sync/device/token`, { deviceCode }, options);
     if (polled.body.status === 'approved' && polled.body.token) {
       // A new link is a new destination: its backfill starts from nothing, whatever an earlier account received.
-      try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* no earlier state */ }
-      writeJsonFile(path.join(resolveSyncDir(options), LINK_FILE), {
+      if (!options.keepPushState) { try { fs.unlinkSync(path.join(resolveSyncDir(options), PUSH_STATE_FILE)); } catch { /* no earlier state */ } }
+      writeJsonFile(path.join(resolveSyncDir(options), options.linkFile || LINK_FILE), {
         token: polled.body.token, baseUrl, email: (polled.body.identity && polled.body.identity.email) || null,
         subjectType: polled.body.identity && polled.body.identity.subjectType, linkedAt: new Date().toISOString(),
       });
