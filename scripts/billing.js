@@ -2332,21 +2332,53 @@ function countStripeVerifiedPaidOrders({ now = Date.now(), env = process.env, en
 const PUBLIC_PAID_ORDERS_CACHE_MS = 10 * 60 * 1000;
 let publicPaidOrdersCache = null;
 
-async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeReconciledRevenueEvents } = {}) {
-  if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
+// basis: stripe_reconciled = complete and authoritative; stripe_partial = Stripe history was
+// capped (counts are a lower bound); ledger_only = reconciliation failed (lower bound, usually 0).
+// Only `complete: true` may be reported as an exact figure.
+let publicPaidOrdersInFlight = null;
+
+function resetPublicPaidOrdersCache() {
+  publicPaidOrdersCache = null;
+  publicPaidOrdersInFlight = null;
+}
+
+async function computePublicPaidOrders({ now, reconcile }) {
   let basis = 'stripe_reconciled';
   let reconciled = [];
   try {
     reconciled = await reconcile({ deadline: Date.now() + 5000 });
     const status = reconciled.reconciliation && reconciled.reconciliation.status;
-    if (status && status !== 'ok') basis = 'ledger_only';
+    if (status === 'partial') basis = 'stripe_partial';
+    else if (status && status !== 'ok') basis = 'ledger_only';
   } catch {
     basis = 'ledger_only';
   }
   const entries = mergeRevenueEvents(loadResolvedRevenueEvents(), basis === 'ledger_only' ? [] : reconciled);
-  const value = { ...countStripeVerifiedPaidOrders({ now, entries }), basis };
-  publicPaidOrdersCache = { value, expiresAt: now + (basis === 'ledger_only' ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS) };
-  return value;
+  return {
+    ...countStripeVerifiedPaidOrders({ now, entries }),
+    basis,
+    complete: basis === 'stripe_reconciled',
+    asOf: new Date(now).toISOString(),
+  };
+}
+
+// One in-flight refresh at a time (a public endpoint must not stack Stripe reads), and a failed
+// refresh never replaces a better cached value.
+async function countStripeVerifiedPaidOrdersLive({ now = Date.now(), reconcile = listStripeReconciledRevenueEvents } = {}) {
+  if (publicPaidOrdersCache && now < publicPaidOrdersCache.expiresAt) return publicPaidOrdersCache.value;
+  if (!publicPaidOrdersInFlight) {
+    publicPaidOrdersInFlight = computePublicPaidOrders({ now, reconcile }).then((value) => {
+      const previous = publicPaidOrdersCache && publicPaidOrdersCache.value;
+      const degraded = value.basis === 'ledger_only';
+      const keepPrevious = degraded && previous && previous.basis !== 'ledger_only';
+      publicPaidOrdersCache = {
+        value: keepPrevious ? previous : value,
+        expiresAt: now + (degraded ? 60 * 1000 : PUBLIC_PAID_ORDERS_CACHE_MS),
+      };
+      return publicPaidOrdersCache.value;
+    }).finally(() => { publicPaidOrdersInFlight = null; });
+  }
+  return publicPaidOrdersInFlight;
 }
 
 function buildStripeReconciledRevenueEvent(charge, match = {}) {
@@ -5438,7 +5470,7 @@ function getSeasonalOfferStatus() {
 
 module.exports = {
   configuredCheckoutPrices, refreshCheckoutPriceStatus, refreshSeasonalOfferStatus, getSeasonalOfferStatus,
-  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
+  getStripeClient, classifyRevenueRecord, summarizeExternalRevenue, countStripeVerifiedPaidOrders, countStripeVerifiedPaidOrdersLive, resetPublicPaidOrdersCache, buildBillingSourceDiagnostics, keyStoreHasPaidKeys, funnelHasPaidEvents,
   withStripeReadSlot, getBillingAnalyticsReadPaths,
   _mergeRevenueEvents: mergeRevenueEvents,
   _buildStripeReconciledRevenueEvent: buildStripeReconciledRevenueEvent,

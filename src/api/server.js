@@ -266,7 +266,7 @@ async function readPublicPaidOrderCounts() {
   try {
     return await countStripeVerifiedPaidOrdersLive();
   } catch {
-    return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable' };
+    return { allTime: null, last30Days: null, last7Days: null, basis: 'unavailable', complete: false, asOf: new Date().toISOString() };
   }
 }
 const {

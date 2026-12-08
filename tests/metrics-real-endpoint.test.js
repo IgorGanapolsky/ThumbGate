@@ -197,19 +197,47 @@ test('GET /v1/metrics/real exposes paid order counts only (no PII)', async (t) =
   delete global._metricsRealCache;
   const res = await fetch(`${apiOrigin}/v1/metrics/real`);
   const body = await res.json();
-  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'basis', 'last30Days', 'last7Days']);
+  assert.deepEqual(Object.keys(body.paidOrders).sort(), ['allTime', 'asOf', 'basis', 'complete', 'last30Days', 'last7Days']);
   for (const key of ['allTime', 'last30Days', 'last7Days']) {
     assert.ok(body.paidOrders[key] === null || Number.isInteger(body.paidOrders[key]));
   }
   assert.equal(typeof body.paidOrders.basis, 'string');
 });
 
-test('countStripeVerifiedPaidOrdersLive falls back to ledger-only counts when reconciliation fails', async () => {
+test('countStripeVerifiedPaidOrdersLive: reconciliation counts, fallback, single flight, stale kept', async () => {
   const billing = require('../scripts/billing');
+  const day = 86400000;
+  const charge = (id, daysAgo, extra = {}) => ({
+    provider: 'stripe', event: 'stripe_charge_reconciled', status: 'paid', orderId: id, evidence: id,
+    customerId: `cus_${id}`, timestamp: new Date(Date.now() - daysAgo * day).toISOString(),
+    amountCents: 1900, amountKnown: true, currency: 'usd', customerEmail: `${id}@buyer.dev`, ...extra,
+  });
+  const withStatus = (events, status) => Object.defineProperty(events, 'reconciliation', { value: { status } });
+  const ok = async () => withStatus([charge('ch_1', 1), charge('ch_2', 40)], 'ok');
+
+  billing.resetPublicPaidOrdersCache();
+  let calls = 0;
+  const counting = async () => { calls += 1; return ok(); };
+  const [a, b] = await Promise.all([
+    billing.countStripeVerifiedPaidOrdersLive({ reconcile: counting }),
+    billing.countStripeVerifiedPaidOrdersLive({ reconcile: counting }),
+  ]);
+  assert.equal(calls, 1, 'concurrent requests share one reconciliation');
+  assert.deepEqual([a.allTime, a.last30Days, a.last7Days, a.basis, a.complete], [2, 1, 1, 'stripe_reconciled', true]);
+  assert.equal(b, a);
+
   const failing = async () => { throw new Error('stripe unreachable'); };
-  const result = await billing.countStripeVerifiedPaidOrdersLive({ now: Date.now() + 1e10, reconcile: failing });
-  assert.equal(result.basis, 'ledger_only');
-  assert.equal(typeof result.allTime, 'number');
+  const stale = await billing.countStripeVerifiedPaidOrdersLive({ now: Date.now() + 11 * 60 * 1000, reconcile: failing });
+  assert.equal(stale.basis, 'stripe_reconciled', 'a failed refresh keeps the last good value');
+
+  billing.resetPublicPaidOrdersCache();
+  const fallback = await billing.countStripeVerifiedPaidOrdersLive({ reconcile: failing });
+  assert.deepEqual([fallback.basis, fallback.complete, typeof fallback.allTime], ['ledger_only', false, 'number']);
+
+  billing.resetPublicPaidOrdersCache();
+  const partial = await billing.countStripeVerifiedPaidOrdersLive({ reconcile: async () => withStatus([charge('ch_3', 1)], 'partial') });
+  assert.deepEqual([partial.basis, partial.complete, partial.allTime], ['stripe_partial', false, 1]);
+  billing.resetPublicPaidOrdersCache();
 });
 
 test('countStripeVerifiedPaidOrders counts external paid Stripe orders only', () => {
