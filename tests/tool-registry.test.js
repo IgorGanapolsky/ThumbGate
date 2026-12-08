@@ -25,7 +25,7 @@ test('capture_feedback tool exists with required signal param', () => {
   assert.ok(captureTool.inputSchema.properties.conversationWindow, 'capture_feedback must expose conversationWindow for structured reflection');
   assert.ok(captureTool.inputSchema.properties.relatedFeedbackId, 'capture_feedback must expose relatedFeedbackId');
   assert.equal(captureTool.annotations.destructiveHint, true, 'capture_feedback mutates durable feedback state');
-  assert.equal(captureTool.annotations.readOnlyHint, undefined);
+  assert.equal(captureTool.annotations.readOnlyHint, false);
 });
 
 test('lesson retrieval tools expose complete memory scope controls', () => {
