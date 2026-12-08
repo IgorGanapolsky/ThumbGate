@@ -101,7 +101,14 @@ test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () =>
   assert.ok(json.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
   assert.equal(run('--revoke', 'stateful-helper-script-bypass').status, 0);
   assert.ok(!JSON.parse(run('--json').stdout).overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
-  assert.match(spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home }).stdout, /hold\(s\) released/);
+  // A thumbs-down hold is the person's: a caller with no terminal (an agent) is refused and told to ask.
+  const heldRefusal = spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home });
+  assert.equal(heldRefusal.status, 2);
+  assert.match(heldRefusal.stderr, /person's to release/);
+  // An unreadable --ttl is an error, never a silent default.
+  const badTtl = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', 'soon');
+  assert.equal(badTtl.status, 1);
+  assert.match(badTtl.stderr, /Cannot read --ttl/);
 });
 
 test('ttl parsing', () => {

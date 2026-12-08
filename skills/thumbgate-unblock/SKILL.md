@@ -15,8 +15,10 @@ adds **no new logic**.
    `npx thumbgate unblock` to list the gates that have refused calls and any thumbs-down holds.
 2. **Hard block?** If the command answers "never unblocked" (exit code 2), the gate is a catastrophic
    command, a secret or the guard itself. Do not look for a way around it. Change the command so it
-   no longer matches (see [references/hard-blocks.md](references/hard-blocks.md)) and retry.
-3. **Hold?** For a thumbs-down hold run `npx thumbgate unblock holds`.
+   no longer matches (see [references/hard-blocks.md](references/hard-blocks.md)) and retry. If the
+   command truly must run as written (a force-push, say), stop and tell the person the branch, the
+   SHA you expect on the remote and why; they run it in their own terminal.
+3. **Hold?** A thumbs-down hold is the person's own objection, so you cannot clear it. Mark the step waiting, finish the rest, and tell the person which step is held: they say "go ahead" in chat or run `npx thumbgate holds release` themselves.
 4. **Any other gate:** run `npx thumbgate unblock <gate> --reason "<one real sentence>" --ttl 1h`.
    The override lasts at most 24 hours, names one gate, and is written to the audit log.
 5. **Retry** the original call once. If it is refused again by a different gate, repeat from step 1.

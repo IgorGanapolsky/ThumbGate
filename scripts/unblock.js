@@ -19,8 +19,9 @@ const adminOverride = require('./admin-override');
 const HOLD_ALIASES = new Set(['holds', 'hold', 'thumbs-down', 'thumbs-down-hold', 'send-hold']);
 // What an agent tells the person when a hard block must be crossed. ThumbGate's hooks only watch the agent's tool
 // calls, so a command the person runs themselves is theirs to decide and is not an agent override.
-const HUMAN_ROUTE = 'If it truly must run as written, ASK THE PERSON to run that exact command in their own terminal '
-  + '(in Claude Code they type ! before the command). An agent cannot approve it, and ThumbGate will not unblock it for an agent.';
+const HUMAN_ROUTE = 'If it truly must run as written, STOP and tell the person the branch, the SHA you expect on the remote and why. '
+  + 'The person runs the command in their own terminal (in Claude Code they type ! before it); for a rewrite of their own branch, '
+  + 'an explicit lease: --force-with-lease=<branch>:<expected-sha>. An agent cannot approve it, and ThumbGate will not unblock it for an agent.';
 const TTL_RE = /^(\d+(?:\.\d+)?)\s*(m|min|h|hr|d)?$/i;
 
 function gatesEngine() {
@@ -44,7 +45,7 @@ function refusalFor(gateId) {
   if (engine.isNeverUnblockable(id)) {
     return `${id} is a hard block (catastrophic commands, secrets, money, outbound sends, killing the guard). `
       + 'It is never unblocked. Change the command so it no longer matches: narrow the path, drop --force, '
-      + 'use --force-with-lease on your own branch, or move the secret out of the command. '
+      + 'push a new commit or a new branch name, or move the secret out of the command. '
       + HUMAN_ROUTE;
   }
   if (adminOverride.isSelfProtectGate(id) || /secret|exfil|canary/i.test(id)) {
@@ -84,6 +85,9 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
 function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
   const id = String(gateId || '').trim();
   if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
+  if (ttl !== undefined && ttl !== null && ttl !== true && ttl !== '' && parseTtl(ttl) === undefined) {
+    return { ok: false, error: `Cannot read --ttl "${ttl}". Use a number with m, h or d, for example 30m or 2h (default 1h, 24h at most).` };
+  }
   // A secret-scan false positive: pin the flagged lines of one file as safe (never a whole gate, never a private key).
   if (id === 'secret-path') return require('./secret-allow').allowSecretPath({ file, reason, by, cwd });
   if (HOLD_ALIASES.has(id.toLowerCase())) {
@@ -120,7 +124,8 @@ function formatStatus(status) {
   return lines.join('\n');
 }
 
-function runCli(argv = [], { cwd = process.cwd(), log = console.log, error = console.error } = {}) {
+function runCli(argv = [], opts = {}) {
+  const { cwd = process.cwd(), log = console.log, error = console.error } = opts;
   const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -142,6 +147,12 @@ function runCli(argv = [], { cwd = process.cwd(), log = console.log, error = con
     const status = unblockStatus({ cwd });
     log(args.json ? JSON.stringify(status, null, 2) : formatStatus(status));
     return 0;
+  }
+  // A thumbs-down hold is the person's own objection: only the person releases it (their terminal, the dashboard, or a go-ahead in chat).
+  if (HOLD_ALIASES.has(String(gateId).toLowerCase()) && !opts.asPerson
+    && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
+    error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `npx thumbgate holds release` in their own terminal.');
+    return 2;
   }
   const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd, file: args._[1] });
   if (!result.ok) { error(result.error); return result.refused ? 2 : 1; }

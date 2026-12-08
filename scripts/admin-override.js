@@ -147,7 +147,11 @@ function isOverrideActive(gateId) {
   const grant = readStore()[gateId];
   if (!grant || !grant.expiresAt) return false;
   const expiry = Date.parse(grant.expiresAt);
-  return Number.isFinite(expiry) && expiry > Date.now();
+  if (Number.isFinite(expiry) && expiry > Date.now()) return true;
+  // The gate re-locks at the deadline because every call re-checks it. Also sweep the stale grant and write the
+  // re-lock to the audit log now, instead of leaving it on disk until someone lists overrides.
+  try { expireOverrides(); } catch { /* the decision above never depends on the sweep */ }
+  return false;
 }
 
 /** Active grants only. Expired entries are dropped from the returned view. */
@@ -165,14 +169,23 @@ function expireOverrides() {
   const store = readStore();
   const now = Date.now();
   let reaped = 0;
+  const expired = [];
   for (const [gateId, grant] of Object.entries(store)) {
     const expiry = Date.parse(grant && grant.expiresAt);
     if (!Number.isFinite(expiry) || expiry <= now) {
       delete store[gateId];
+      expired.push({ gateId, grantedBy: grant && grant.grantedBy });
       reaped += 1;
     }
   }
-  if (reaped > 0) writeStore(store);
+  if (reaped > 0) {
+    writeStore(store);
+    for (const e of expired) {
+      try {
+        recordOverride({ gateId: e.gateId, source: 'break-glass', actor: 'system', reason: `override expired, ${e.gateId} is locked again (granted by ${e.grantedBy || 'unknown'})` });
+      } catch { /* the audit write is best effort */ }
+    }
+  }
   return reaped;
 }
 
