@@ -5,10 +5,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const os = require('node:os');
+const path = require('node:path');
 const gate = require('../scripts/cursor-shell-gate');
 const core = require('../scripts/gate-check-core');
 
-const SAFE_ENV = { THUMBGATE_HOOK_FAST_PATH: '', THUMBGATE_STRICT_ENFORCEMENT: '', THUMBGATE_FEEDBACK_DIR: os.tmpdir() };
+const SAFE_ENV = {
+  THUMBGATE_HOOK_FAST_PATH: '', THUMBGATE_STRICT_ENFORCEMENT: '', THUMBGATE_FEEDBACK_DIR: os.tmpdir(),
+  HOME: os.tmpdir(), THUMBGATE_EXTRA_GATES: path.join(os.tmpdir(), 'tg-no-extra-gates.json'),
+};
 
 test('MCP gate: a send still reaches the engine, with the one-shot hook options', async () => {
   let seen = null;

@@ -349,7 +349,7 @@ async function runCursorPreToolGate(stdinText, options = {}) {
 // blocking floor decides: secrets and self-protect still deny, anything else is allowed and a TIMEOUT line goes to
 // the block log. If the floor cannot answer either, the send is denied, as the shell gate does. The hook entry
 // stays failClosed, so a hang Node cannot interrupt (a synchronous one) still ends in a deny at Cursor's 10 s limit.
-const DEFAULT_MCP_BUDGET_MS = 5000; // was 2500: 1,310 fail-open timeouts on one Mac in 3 days, Cursor kills a hook at 10 s
+const DEFAULT_MCP_BUDGET_MS = 5000; // was 2500: 1,348 fail-open timeouts on one Mac in 3 days, Cursor kills a hook at 10 s
 
 function mcpBudgetMs(env = process.env) {
   const n = Number(env.THUMBGATE_CURSOR_MCP_BUDGET_MS);

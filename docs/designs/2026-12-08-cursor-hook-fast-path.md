@@ -66,3 +66,17 @@ Non-goals: any MCP name-based fast path, changing what a gate matches, the warm 
 2. In `scripts/cursor-shell-gate.js`: add `readOnlyFastAllowed(input, env)` (try/catch, false on any error, true only when `decideReadOnly(input, env) === '{}'`); `runCursorShellGate` and `runCursorMcpGate` pass `hookRunOptions(env)` to `runAsync`; set `DEFAULT_MCP_BUDGET_MS = 5000`; `runCursorShellGateBudgeted` returns `{ permission: 'allow' }` when `readOnlyFastAllowed(cursorPayloadToPreToolUse(payload), env)`.
 3. Add the test file. Run `node --test tests/cursor-*.test.js tests/read-only-fast-path*.test.js tests/gate-check*.test.js tests/design-review*.test.js`, then the full suite through `npm run ship`.
 4. After release, run `npx thumbgate blocks --log` on the Mac a day later and count `cursor-mcp-budget` lines.
+
+<!-- design-review
+verdict: GO
+doc_sha256: d1a34b590155e9794422847cd4c600f6882f093ebba4b26288af2de1add01d6b
+author_run: claude-thread-cursor-fast-path
+stamped_at: 2026-12-08T16:12:19Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-cursor-hook-fast-path/comprehension.md
+report_sha256 comprehension: 848edfede7adfe4e13aa805011489207cf646d292681929ae781ce7a73bb5e11
+review adversarial: docs/designs/reviews/2026-12-08-cursor-hook-fast-path/adversarial.md
+report_sha256 adversarial: 34e730c0073badabbbb63007e1718f84ac1757f2ab6a15f32434ffdc2ffc31db
+review readiness: docs/designs/reviews/2026-12-08-cursor-hook-fast-path/readiness.md
+report_sha256 readiness: cc5e248fe43f1db3acea46e3e2514be29d81b29f96274efd717d0726dd334106
+-->
