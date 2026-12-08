@@ -87,6 +87,7 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     runtimeAutoUpdateFailedInstalls: 0,
     activatedReturnedNextDayInstalls: 0,
     activatedProViewInstalls: 0,
+    byAgent: { unknown: { installs: 2, activated: 1 } },
     cliCheckoutViews: 1,
     cliCheckoutClicks: 1,
     cliCheckoutPaidPageViews: 1,
@@ -238,4 +239,24 @@ test('summarizeActivationFunnel counts activated installs that return after 24h 
   assert.equal(funnel.activatedInstalls, 2);
   assert.equal(funnel.activatedReturnedNextDayInstalls, 1);
   assert.equal(funnel.activatedProViewInstalls, 1);
+});
+
+test('summarizeActivationFunnel segments installs and activations by coding agent', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const { detectAgent } = require('../scripts/cli-telemetry');
+  assert.equal(detectAgent({ CLAUDECODE: '1' }), 'claude-code');
+  assert.equal(detectAgent({ CURSOR_TRACE_ID: 'x' }), 'cursor');
+  assert.equal(detectAgent({ CODEX_HOME: '/h' }), 'codex');
+  assert.equal(detectAgent({}), 'other');
+  const out = summarizeActivationFunnel([
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'cli_init' },
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'first_block' },
+    { installId: 'b', clientType: 'cli', agent: 'cursor', eventType: 'cli_init' },
+    { installId: 'c', clientType: 'cli', eventType: 'cli_init' },
+  ]);
+  assert.deepEqual(out.byAgent, {
+    'claude-code': { installs: 1, activated: 1 },
+    cursor: { installs: 1, activated: 0 },
+    unknown: { installs: 1, activated: 0 },
+  });
 });

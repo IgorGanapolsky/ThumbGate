@@ -677,6 +677,7 @@ function sanitizeTelemetryPayload(payload = {}, headers = {}, options = {}) {
     minutesToFirstBlock: normalizeFiniteNumber(raw.minutesToFirstBlock),
     daysSinceInstall: normalizeInteger(raw.daysSinceInstall),
     visitorType: pickFirstText(raw.visitorType),
+    agent: pickFirstText(raw.agent),
     attributionTagged: Boolean(
       pickFirstText(raw.utmSource, raw.utmMedium, raw.utmCampaign, raw.utmContent, raw.utmTerm)
     ),

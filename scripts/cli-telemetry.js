@@ -131,6 +131,14 @@ function publicGateId(gateId) {
   return id.startsWith('auto-') ? 'learned' : 'custom';
 }
 
+// Which coding agent runs this command, from its own environment markers. Never user data.
+function detectAgent(env = process.env) {
+  if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT || env.CLAUDE_PROJECT_DIR) return 'claude-code';
+  if (env.CURSOR_TRACE_ID || env.CURSOR_AGENT || String(env.TERM_PROGRAM || '').toLowerCase() === 'cursor') return 'cursor';
+  if (env.CODEX_HOME || env.CODEX_SANDBOX || env.CODEX_MANAGED_BY_NPM) return 'codex';
+  return 'other';
+}
+
 function buildPayload(eventType, metadata = {}) {
   return JSON.stringify({
     eventType,
@@ -138,6 +146,7 @@ function buildPayload(eventType, metadata = {}) {
     sessionId: SESSION_ID,
     visitorType: classifyInstall(),
     clientType: 'cli',
+    agent: detectAgent(),
     platform: os.platform(),
     arch: os.arch(),
     nodeVersion: process.version,
@@ -339,7 +348,7 @@ function trackEventDetached(eventType, metadata = {}, { spawnFn, now = Date.now(
   }
 }
 
-module.exports = { publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
+module.exports = { detectAgent, publicGateId, installChannel, installSourceFields, refToInstallSourceEnv, INSTALL_SOURCE_PATH, trackEvent, trackEventDetached, queuePayload, pendingOutbox, deliverOutbox, outboxDir, buildPayload, getInstallId, classifyInstall, isOwnerAgentSession, INSTALL_ID_PATH, SESSION_ID, TELEMETRY_ENDPOINT, telemetryOff, telemetryRefused, telemetryState, setTelemetry, consentFile };
 
 if (require.main === module && process.argv[2] === '--deliver') {
   const payload = process.env.THUMBGATE_TELEMETRY_PAYLOAD || '';

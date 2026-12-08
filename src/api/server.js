@@ -7210,6 +7210,7 @@ async function handleFirstBlockActivationRoute(req, res, expectedApiKey, expecte
         // Same fields the anonymous ping carries, so keyed installs keep version, platform and timing.
         ...(typeof body?.pkgVersion === 'string' ? { pkgVersion: body.pkgVersion.slice(0, 40) } : {}),
         ...(typeof body?.platform === 'string' ? { platform: body.platform.slice(0, 40) } : {}),
+        ...(['claude-code', 'cursor', 'codex', 'other'].includes(body?.agent) ? { agent: body.agent } : {}),
         ...(Number.isFinite(body?.minutesSinceInstall) && body.minutesSinceInstall >= 0
           ? { minutesSinceInstall: body.minutesSinceInstall } : {}),
       }, req.headers);
