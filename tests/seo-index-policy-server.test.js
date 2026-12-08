@@ -75,3 +75,12 @@ test('www.thumbgate.ai redirects to the bare domain, keeping path and query', as
   const bare = await rawRequest('GET', '/pricing', 'thumbgate.ai');
   assert.equal(bare.status, 200);
 });
+
+test('the old Railway host redirects pages to thumbgate.ai but still serves /health', async () => {
+  const railway = 'thumbgate-production.up.railway.app';
+  const page = await rawRequest('GET', '/pricing?utm_source=x', railway);
+  assert.equal(page.status, 301);
+  assert.equal(page.location, 'https://thumbgate.ai/pricing?utm_source=x');
+  const health = await rawRequest('GET', '/health', railway);
+  assert.equal(health.status, 200);
+});
