@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.90.2
+
+### Patch Changes
+
+- 2f157bb: Fix four field-report bugs: thumbs-down warnings no longer claim a call is held when it runs; probe-storm ignores ThumbGate's own advisories and read-only calls; lessons are not attached to read-only commands and health-check reads with a harmless header are not egress; a person's feedback is never pruned by the contradiction check. Adds a field-report replay suite that is a required check before npm publish.
+- acf5135: The local server started on "localhost" now answers on both 127.0.0.1 and ::1, so a bookmarked http://127.0.0.1:3456/dashboard keeps loading after an update.
+
 ## 1.90.1
 
 ### Patch Changes
