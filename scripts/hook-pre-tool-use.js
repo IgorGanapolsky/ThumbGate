@@ -674,6 +674,19 @@ function main() {
   }
 
   try {
+    // Schema layer: malformed MCP arguments, checked only when the inputSchema is known locally.
+    const { checkMcpToolInput } = require('./tool-contract-validator');
+    const schemaCheck = checkMcpToolInput(toolName, effectiveInput);
+    if (schemaCheck.checked && !schemaCheck.valid) {
+      const reason = `[GATE:schema] ${toolName} arguments do not match its inputSchema: ${schemaCheck.errors.slice(0, 3).join('; ')}`;
+      if (isTrueEnv(process.env.THUMBGATE_STRICT_ENFORCEMENT)) return block(reason);
+      process.stderr.write(`${reason} (warn mode; THUMBGATE_STRICT_ENFORCEMENT=1 denies)\n`);
+    }
+  } catch (err) {
+    failOpen(err);
+  }
+
+  try {
     const { evaluateVulnerabilityRisk } = require('./vulnerability-pre-action-diode');
     const isShell = ['bash', 'shell', 'exec', 'run_command', 'terminal'].includes(toolName.toLowerCase());
     const command = effectiveInput.command || effectiveInput.cmd || (isShell ? effectiveInput.input : null);
