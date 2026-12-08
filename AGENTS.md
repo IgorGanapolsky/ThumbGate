@@ -124,11 +124,6 @@ If the system is making $0/day, you must prioritize outreach and discovery injec
 
 This project uses a local-first **Reliability Gateway** operational loop.
 
-## Spec-Driven Development (`/specs`) & Format Steals Index
-
-- **Unified Specifications (`/specs`):** All feature specifications follow the 6-block EARS standard in [`specs/README.md`](./specs/README.md) (`specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](./docs/adr/), OpenAPI contracts in [`openapi/`](./openapi/), and conformance suites in [`conformance/`](./conformance/).
-- **Board Loop (Issues + PRs):** Run `npx thumbgate board-loop --apply --json` to classify open PRs, update `BEHIND` green Dependabot branches, and hand terminal-green PRs to the `/ship` gate. Never approve a PR.
-- **On-Demand Format Steals & Honesty Doctors:** Detailed CLI references for all 25+ architectural format steals live in [`docs/agents/README.md`](./docs/agents/README.md) and `.agents/skills/*/SKILL.md` so `AGENTS.md` stays strictly within the `<= 3,000`-word adherence ceiling.
 ## Canonical Product Scope
 
 - The only active product, repository, npm package, and launch surface is **ThumbGate**:
@@ -136,22 +131,6 @@ This project uses a local-first **Reliability Gateway** operational loop.
   - npm package: `thumbgate`
   - Production API: `https://thumbgate.ai`
 - Do not cite `mcp-memory-gateway`, `rlhf`, or old RLHF-loop paths as active product, repo, remote, package, analytics, Smithery, or publishing surfaces.
-
-## Claw-Style Enterprise Agents (High-ROI Opportunity)
-
-Claw-style autonomous agents (Automation Anywhere EnterpriseClaw, Nvidia OpenShell-inspired) feature device file system access, runtime dynamic tool creation, screen/UI interaction, and multi-platform orchestration — often in on-prem/air-gapped/hybrid environments.
-
-**Governance infrastructure is still catching up** (per industry coverage). ThumbGate is the pre-action enforcement, feedback capture (thumbs → lessons → prevention rules), proof, and orchestration governance layer for these agents.
-
-- Use new gate templates in "Claw-Style Enterprise Agent Governance" category (block dynamic tool creation, require review for screen interaction, enforce agent identity separation, gate file system access).
-- Combine with Perplexity hybrid local-cloud (see adapters/perplexity/HYBRID.md + adapters/claw/CLAW.md): local for sensitive claw actions, cloud for heavy reasoning, ThumbGate gates the routing + actions.
-- Capture feedback with `claw_action_type`, `agent_identity`, `hybrid_route` tags.
-- Model candidates: automation-anywhere/enterprise-claw, nvidia/openshell-claw (for claw-style workloads).
-- Position: ThumbGate as the "Switzerland" multi-vendor governance for claw agents across AA, custom, Perplexity PC hybrid, etc.
-- High-ROI: Directly fills the gap for enterprise (healthcare, finance, manufacturing) where most data isn't cloud-native. Amplifies need for our local-first MCP/hooks + hybrid work.
-
-Autonomously implemented: gates, candidates, adapters/claw/, docs, feedback capture. Dogfood on any claw-style agent sessions.
-- Legacy names may appear only inside migration cleanup code or tests that remove old config keys. Public docs, GPT Actions guidance, launch copy, outreach, and PR text must be ThumbGate-only.
 
 ## Local Memory Only
 
@@ -177,32 +156,6 @@ On explicit user preference signals (`up/down`, `correct/wrong`, or subjective "
 3. Reject vague signals (for example bare "thumbs down") from memory promotion.
 4. Regenerate prevention rules (The Infrastructure Firewall) from accumulated mistakes.
 5. Dogfood: use the Reliability Gateway to optimize this repository's own agentic performance.
-
-## Single-Writer Checkout Lease (Mandatory)
-
-**Why (incident 2026-08-11):** two agents mutated the same checkout concurrently.
-Agent A force-checked-out `main` and ran `git clean`, wiping Agent B's untracked
-work; Agent B's `git add -A` then swept Agent A's untracked file into the wrong
-branch. The checkout had no ownership marker, so neither collision was prevented.
-
-**Rule: one live session owns a checkout at a time. Claim before mutating, hold
-while working, release before exit.**
-
-- Claim at session start: `npm run session:lease:claim` (or
-  `THUMBGATE_SESSION_AGENT=<session-id> node scripts/session-lease.js claim` so a
-  session identity survives across subprocesses).
-- Verify before destructive ops (`git checkout -f`, `git clean`, `git reset
-  --hard`): `npm run session:lease:check`. Exit 1 means another live agent owns
-  the checkout — use a separate worktree (`git worktree add`) instead.
-- Release on exit: `npm run session:lease:release`. Stale leases (dead PID) are
-  reclaimed automatically by claim.
-- Never `git add -A` in a shared checkout. Stage explicit paths
-  (`git add <files>`) so you never sweep another session's untracked files.
-- Prefer a dedicated worktree for every branch (per Operational Standards); the
-  lease is per-checkout (`.git/thumbgate-session-lease.json`), so separate
-  worktrees never contend.
-- The pre-commit hook refuses commits while a live foreign agent holds the
-  lease. Tests: `npm run test:session-lease`.
 
 ## PR and Branch Hygiene
 
@@ -263,32 +216,6 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 - Maintain 100% reliability in the feedback-to-enforcement pipeline.
 - Archive or delete stale local-only branches after verifying whether they still carry unique commits.
 
-## Performance Budgets (2026-08-26 directive)
-
-Performance is a design constraint, not late-stage cleanup. Budgets live in
-`config/performance-budgets.json`; `node scripts/perf-budget-check.js` is the
-single measurement tool (`--prod` for post-deploy endpoint timing — never a
-merge gate), and `npm run test:perf-budget` enforces the local hot-path
-budgets in CI.
-
-- ALWAYS include `scripts/perf-budget-check.js` output in any PR that touches
-  a file listed in the config's `hotPathFiles` (the PreToolUse decision path,
-  the API server, the hook manifest). No numbers, no merge.
-- ALWAYS instrument before optimizing: name the largest measured bottleneck
-  before proposing a fix, and cite the measurement.
-- Design reviews for customer-facing or per-tool-call surfaces must name their
-  data movement, model calls, network round trips, and storage queries.
-- Unit economics come from the sources named in the config's `unitEconomics`
-  section — cost per completed task, never per request.
-
-## Moat Reality
-
-ThumbGate is not defended by a meaningful closed-source intelligence split today. The strict 2026-05-18 audit in `MOAT.md` found that 212 of 216 private Core scripts also shipped publicly, so the real moat is hosted operation, adapter compatibility, dashboard/DPO export, and workflow-hardening expertise.
-
-Rules:
-1. Do not describe the public repo as a thin shell or claim private Core holds the intelligence unless a fresh audit proves that boundary exists.
-2. Public code is permissive on purpose. Evaluate new ranking, synthesis, and adaptive-gate intelligence explicitly before deciding whether it belongs in the public runtime or hosted operation.
-
 ## Production Architecture Regression Gates
 
 - RAG evaluation must fail closed: at least 6 golden cases, at least 95% deterministic recall, at least 15% precision, and 100% per-case recall. An LLM judge is diagnostic only.
@@ -309,35 +236,23 @@ Rules:
 
 Follow the session-closure list in "Session PR Management and System Hygiene" above; it is the single source.
 
-## Code search (Graphify-Labs)
-
-Local AST knowledge graph via [Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify) (`graphifyy` on PyPI). Not a vector store. Not a ThumbGate SKU.
-
-```bash
-npm run graphify:setup          # .graphify-venv + graphify-out/graph.json
-npm run graphify:ready -- --require-graph
-.graphify-venv/bin/graphify query "how does X connect to Y?"
-.graphify-venv/bin/graphify path "<A>" "<B>"
-.graphify-venv/bin/graphify explain "<concept>"
-```
-
-Rules:
-- Prefer `query` / `path` / `explain` over raw grep for architecture questions when `graphify-out/graph.json` exists.
-- After large code changes: `.graphify-venv/bin/graphify update . --no-cluster`
-- `graph.html` / `GRAPH_REPORT.md` are review aids, not retrieval.
-- Dirty `graphify-out/` is expected and gitignored — not a reason to skip Graphify.
-- Do not dual-edit DIRTY lesson-store graph PR #3650.
-
-Details: [`docs/agents/code-search.md`](./docs/agents/code-search.md). Skill: `.agents/skills/graphify/SKILL.md`.
-
-Browser e2e runs on Flashwright (free Playwright fork, same API). Agents run `npm run test:e2e:playwright` (it sets `FLASHWRIGHT_SESSION=0`) and keep `isolation: 'strict'`. Details: [`docs/agents/browser-testing.md`](./docs/agents/browser-testing.md).
-
 ## Inbox Correspondence & Send Dispositions (2026-11-12 — supersedes 2026-10-17 Hard No-Send Mandate)
 
 Per Igor (10:28 AM Nov 12, 2026: `"use this. steal their ideas. take care of this"`), ordinary business email correspondence defaults to sending (`REPLIED`) instead of staging every reply under the 2026-10-17 no-send rule:
 - **Six Exhaustive Dispositions (`scripts/thumbgate-inbox-sentinel.js`):** Every relevant thread ends a cycle as `REPLIED`, `DRAFTED_FOR_APPROVAL`, `NO_REPLY_NEEDED`, `WAITING_FOR_INFORMATION`, `BLOCKED`, or `OPTED_OUT` with zero silent skips, recorded in `.thumbgate/inbox-dispositions.jsonl`.
 - **Approval Exceptions Only (`DRAFTED_FOR_APPROVAL`):** Draft and ask Igor only for contracts/legal commitments, discounts/refunds/price changes, scope changes, sensitive personal/financial info, unverified claims/pricing, or deals above `THUMBGATE_EMAIL_APPROVAL_THRESHOLD_USD` (`$500` default). Unsolicited vendor cold pitches with no question resolve to `NO_REPLY_NEEDED`.
 - **Pre-Send & Confirmation Invariants:** Preserve ECI corporate address isolation (`@ecisolutions.com`, `@ecinexus.com`, `@eci.com` -> `BLOCKED`), `REPLIED_IN_SENT` ONE-TOUCH dedup (`NO_REPLY_NEEDED`), opt-outs/do-not-contact, bot-slop guard, and `config/brand-standards.json`. The sentinel decides and records; the lead agent's mail path executes sends, and a reply counts as sent (`sentConfirmed: true`) only after mail-provider confirmation.
+
+## Reference sections (moved out to keep this file short)
+
+These sections moved to [docs/agents/agents-reference.md](docs/agents/agents-reference.md) on 2026-12-08 so this file stays under 3,000 words. They still apply:
+
+- Spec-Driven Development (`/specs`) & Format Steals Index
+- Claw-Style Enterprise Agents (High-ROI Opportunity)
+- Single-Writer Checkout Lease (Mandatory)
+- Performance Budgets (2026-08-26 directive)
+- Moat Reality
+- Code search (Graphify-Labs)
 
 ## HARD — ZERO OUTBOUND SPEND: THEY PAY US (added 2026-10-22)
 
