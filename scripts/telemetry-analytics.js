@@ -248,7 +248,9 @@ function normalizeIsoDate(value) {
 function resolveAiSource(raw, referrerHost, utmSource) {
   const sent = String(raw.aiSource || '').trim().toLowerCase();
   if (AI_SOURCE_LABELS.has(sent)) return sent;
-  return aiReferrer.classifyAiSource({ referrerHost, utmSource }) || undefined;
+  // The landing referrer host carried through checkout (referrerHost / referrer_host) wins over the page's own referrer,
+  // which on /success is Stripe.
+  return aiReferrer.classifyAiSource({ utmSource, referrerHost: raw.referrerHost || raw.referrer_host || referrerHost }) || aiReferrer.classifyAiSource({ referrerHost }) || undefined;
 }
 
 // Self-reported "how did you first hear about ThumbGate?" (post-purchase): a fixed list, never free text.

@@ -90,7 +90,8 @@ function ratio(n, d) { return d ? Number((n / d).toFixed(4)) : null; }
 function summarizeAiAgentFunnel(entries = []) {
   const bump = (map, key) => { map[key] = (map[key] || 0) + 1; };
   const isHuman = (e) => !(e.visitorType === 'bot' || e.visitorType === 'ci' || e.visitorType === 'owner');
-  const key = (e) => e.visitorId || e.sessionId || e.traceId || e.acquisitionId;
+  // Session-level sets key on the session first (a returning visitor is a new session); visitor is only a fallback.
+  const key = (e) => e.sessionId || e.visitorId || e.traceId || e.acquisitionId;
   const ai = { sessions: new Set(), pricing: new Set(), pro: new Set(), start: new Set(), paid: new Map() };
   const site = { sessions: new Set(), pricing: new Set(), pro: new Set(), start: new Set(), paid: new Map() };
   const bySource = {};
@@ -99,7 +100,7 @@ function summarizeAiAgentFunnel(entries = []) {
   const selfAi = new Map();
   const selfAll = {};
   const firstTouch = new Map();
-  const daysToPurchase = [];
+  const daysById = new Map();
   const out = { aiBotHits: 0, aiBotByAgent: {} };
   let anon = 0;
   const add = (set, e) => { set.add(key(e) || `anon:${anon++}`); };
@@ -124,7 +125,7 @@ function summarizeAiAgentFunnel(entries = []) {
       firstTouch.set(id, e.firstAiSource);
       const at = Date.parse(e.firstAiAt || '');
       const bought = Date.parse(e.receivedAt || e.timestamp || '');
-      if (Number.isFinite(at) && Number.isFinite(bought) && bought >= at) daysToPurchase.push((bought - at) / 86400000);
+      if (Number.isFinite(at) && Number.isFinite(bought) && bought >= at) daysById.set(id, (bought - at) / 86400000);
     }
     if (type === 'heard_from' && e.heardFrom) {
       bump(selfAll, e.heardFrom);
@@ -146,9 +147,14 @@ function summarizeAiAgentFunnel(entries = []) {
   const siteSessions = Math.max(site.sessions.size, aiSessions);
   const aiPaid = ai.paid.size;
   const sitePaid = site.paid.size;
+  // Attribution beacons are public and unauthenticated: only ids that match a Stripe-reported paid order count.
+  const paidIds = new Set(site.paid.keys());
+  for (const id of [...firstTouch.keys()]) if (!paidIds.has(id)) firstTouch.delete(id);
+  for (const id of [...selfAi.keys()]) if (!paidIds.has(id)) selfAi.delete(id);
+  for (const id of [...paidAiKeys]) if (!paidIds.has(id)) paidAiKeys.delete(id);
   const firstClickIds = [...firstTouch.keys()];
   const assistedOnly = firstClickIds.filter((id) => !paidAiKeys.has(id)).length;
-  daysToPurchase.sort((a, b) => a - b);
+  const daysToPurchase = [...daysById.entries()].filter(([id]) => paidIds.has(id)).map(([, d]) => d).sort((a, b) => a - b);
   const medianDays = daysToPurchase.length ? Number(daysToPurchase[Math.floor(daysToPurchase.length / 2)].toFixed(2)) : null;
   const selfOnly = [...selfAi.keys()].filter((id) => !paidAiKeys.has(id)).length;
   const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0);

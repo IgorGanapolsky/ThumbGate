@@ -93,3 +93,22 @@ test('server-side purchase respects config, privacy signals and consent', async 
   assert.equal(payload.events[0].params.ai_source, 'chatgpt');
   assert.equal(payload.events[0].params.transaction_id, 'cs_1');
 });
+
+test('a returning visitor is a new session, and unmatched beacons never create revenue', () => {
+  const out = ai.summarizeAiAgentFunnel([
+    { eventType: 'ai_agent_click', clientType: 'web', visitorId: 'v1', sessionId: 's1', aiSource: 'claude' },
+    { eventType: 'ai_agent_click', clientType: 'web', visitorId: 'v1', sessionId: 's2', aiSource: 'claude' },
+    { eventType: 'purchase_attribution', traceId: 'fake', firstAiSource: 'claude', firstAiAt: '2026-12-01T00:00:00Z' },
+    { eventType: 'heard_from', traceId: 'fake2', heardFrom: 'ai_assistant' },
+  ]);
+  assert.equal(out.floor.sessions, 2);
+  assert.equal(out.headline.aiInfluencedPaidOrders, 0);
+  assert.equal(out.headline.aiInfluencedRevenueUsd, 0);
+  assert.equal(out.attribution.firstClickPaidOrders, 0);
+  assert.equal(out.ceiling.selfReportedAiPaidOrders, 0);
+});
+
+test('the landing referrer host carried through checkout still classifies as AI', () => {
+  const e = sanitizeTelemetryPayload({ eventType: 'checkout_success_page_view', utmSource: 'newsletter', referrerHost: 'chatgpt.com' }, { referer: 'https://checkout.stripe.com/' });
+  assert.equal(e.aiSource, 'chatgpt');
+});
