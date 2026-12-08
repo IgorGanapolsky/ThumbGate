@@ -352,3 +352,16 @@ test('stripping hashes from entries does not pass the chain, and private address
   const s2 = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(team.containsHead(Object.values(s2.teams)[0], 'nope'), false);
 });
+
+test('override reports are rate limited per member so they cannot flood the audit log', () => {
+  const dir = tmp('tg-team-flood-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_flood_owner', email: 'o3@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Flood' }, hooks);
+  team.pushRules(dir, owner, { rules: [{ pattern: 'drop database prod', mode: 'deny' }] }, hooks);
+  const id = ruleId('drop database prod');
+  assert.equal(team.recordOverride(dir, owner, { ruleId: id, reason: 'one' }, hooks).deduped, undefined);
+  for (let i = 0; i < 20; i += 1) assert.equal(team.recordOverride(dir, owner, { ruleId: id, reason: 'again' }, hooks).deduped, true);
+  const overrides = team.readAudit(dir, owner).entries.filter((e) => e.action === 'rule_overridden');
+  assert.equal(overrides.length, 1);
+});

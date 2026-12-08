@@ -4057,7 +4057,7 @@ function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, che
   );
   const trialFlag = (normalizeText(checkoutMetadata?.trial) || '').toLowerCase();
   // Team starts with a 14-day trial; the card is taken at checkout and charged on day 14.
-  const teamTrial = !pack && checkoutSelection.planId === 'team' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
+  const teamTrial = !pack && checkoutSelection.planId === 'team' && process.env.THUMBGATE_TEAM_TRIAL !== '0' && trialFlag !== '0' && trialFlag !== 'false' && trialFlag !== 'no';
   const shouldStartTrial = !pack && (
     teamTrial
     || explicitTrialDays > 0

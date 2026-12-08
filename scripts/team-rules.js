@@ -178,7 +178,7 @@ function validateAlertUrl(value, kind) {
   return u.toString();
 }
 
-const alertText = (v, max = 120) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, max);
+const alertText = (v, max = 120) => String(v || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function alertMessage(team, e0) {
   const e = { ...e0, actor: alertText(e0.actor, 80), machine: alertText(e0.machine, 80), reason: alertText(e0.reason, 200), ruleId: alertText(e0.ruleId, 40) };
@@ -234,7 +234,7 @@ function sendAlerts(team, e) {
   const send = alertSender || postJson;
   const jobs = [];
   if (a.slackUrl) jobs.push(send(a.slackUrl, { text }));
-  if (a.webhookUrl) jobs.push(send(a.webhookUrl, { event: e.action, team: team.name, actor: e.actor, ruleId: e.ruleId || null, machine: e.machine || null, at: e.at, entryHash: e.hash, text }));
+  if (a.webhookUrl) jobs.push(send(a.webhookUrl, { event: e.action, team: alertText(team.name, 80), actor: alertText(e.actor, 80), ruleId: e.ruleId ? alertText(e.ruleId, 40) : null, machine: e.machine ? alertText(e.machine, 80) : null, at: e.at, entryHash: e.hash || null, text }));
   Promise.allSettled(jobs).catch(() => {});
 }
 
@@ -402,6 +402,17 @@ function recordOverride(dir, identity, payload = {}, hooks = {}) {
   const id = String(payload.ruleId || '');
   if (!ctx.team.rules[id]) return { ok: false, status: 404, error: 'no_such_rule' };
   const reason = String(payload.reason || '').slice(0, 200);
+  // Client-asserted: one per member per minute and 100 per member per day, so a loop cannot flood the capped log.
+  const who = actorLabel(identity);
+  const now = Date.now();
+  let lastMs = 0; let day = 0;
+  for (let i = ctx.team.audit.length - 1; i >= 0; i -= 1) {
+    const e = ctx.team.audit[i];
+    const age = now - Date.parse(e.at);
+    if (age > 86400000) break;
+    if (e.action === 'rule_overridden' && e.actor === who) { day += 1; if (!lastMs) lastMs = Date.parse(e.at); }
+  }
+  if ((lastMs && now - lastMs < 60000) || day >= 100) return { ok: true, deduped: true };
   audit(ctx.team, { actor: actorLabel(identity), action: 'rule_overridden', ruleId: id, reason: detectSecret(reason) ? '[redacted]' : reason, machine: String(payload.machine || '').slice(0, 80) }, { alert: entitled(store, ctx.team, hooks.planAllows) });
   writeStore(dir, store);
   return { ok: true };
@@ -704,7 +715,7 @@ async function teamCommand(argv = [], options = {}) {
   }
   if (sub === 'secret-block') {
     const res = await api(link, 'POST', '/v1/team/secret-block', { gate: 'secret-exfiltration', machine: os.hostname() }, base);
-    out(res.body, res.ok ? 'Secret-leak block reported to the team audit history.' : `Failed: ${res.body.error || res.status}`);
+    out(res.body, res.ok ? 'Secret-leak block reported to the team (kept as an unverified signal, outside the audit chain).' : `Failed: ${res.body.error || res.status}`);
     return res.ok ? 0 : 1;
   }
   if (sub === 'override') {
