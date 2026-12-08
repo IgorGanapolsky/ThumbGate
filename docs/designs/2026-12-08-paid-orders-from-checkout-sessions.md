@@ -11,7 +11,7 @@ PR #5873 added `paidOrders {allTime, last30Days, last7Days, basis, complete, asO
 ## Goals
 
 *   `paidOrders` can reach `complete: true` in production.
-*   Owner, test (livemode false), unpaid, refunded and duplicate orders stay excluded; one-time checkouts are counted.
+*   Owner (an address in `THUMBGATE_OWNER_EMAILS`), test (livemode false), unpaid, zero-amount (trial or 100% off) and duplicate orders are excluded; one-time checkouts are counted. Refunds are NOT subtracted (see Risks): `complete: true` means every completed paid session was counted, not that refunds were netted.
 *   Stripe load stays bounded: one cached single-flight refresh, at most 5 list calls, 5 second deadline.
 
 ## Non-Goals
@@ -22,9 +22,9 @@ PR #5873 added `paidOrders {allTime, last30Days, last7Days, basis, complete, asO
 
 ## Plan
 
-Add `listStripeCompletedCheckoutOrders({deadline, stripeClient, maxPages})` in `scripts/billing.js`. It calls `stripe.checkout.sessions.list({limit: 100, status: 'complete'})` and pages with `starting_after`, up to `maxPages` (5) and the deadline. Each session whose `payment_status` is `paid` (or a subscription session with `no_payment_required`) becomes a revenue entry: provider `stripe`, status `paid`, `orderId` = session id, `customerEmail` from `customer_details.email`, `livemode`, `amount_total`, `currency`, `created`. The returned array carries a non-enumerable `reconciliation.status`: `ok` when every page was read, `partial` when the page cap or deadline stopped it (or an error happened after some rows), `unconfigured` or `unavailable` otherwise.
+Add `listStripeCompletedCheckoutOrders({deadline, stripeClient, maxPages})` in `scripts/billing.js`. It calls `stripe.checkout.sessions.list({limit: 100, status: 'complete'})` and pages with `starting_after`, up to `maxPages` (5) and the deadline. A completed session can still be unpaid (asynchronous payment methods), so each session is kept only when `payment_status` is `paid` (or a subscription session with `no_payment_required`) and `amount_total` is greater than zero, which drops trials and 100%-off sessions. A kept session becomes a revenue entry: provider `stripe`, status `paid`, `orderId` = session id, `customerEmail` from `customer_details.email`, `livemode`, `amount_total`, `currency`, `created`. The returned array carries a non-enumerable `reconciliation.status`: `ok` when every page was read, `partial` when the page cap or deadline stopped it (or an error happened after some rows), `unconfigured` or `unavailable` otherwise.
 
-`countStripeVerifiedPaidOrdersLive` uses it as the default `reconcile`. The existing logic is unchanged: `ok` gives `basis: stripe_reconciled, complete: true`; `partial` gives `stripe_partial`; any other status or a throw gives `ledger_only`. The session entries are merged with the ledger rows by the existing `mergeRevenueEvents`, and `summarizeExternalRevenue` groups them by order id, so a webhook ledger row and its session count once and the session supplies the missing identity (an `external` classification wins over `unknown` for the same payment). `livemode: false` classifies as `test`. Refund state still comes from ledger rows.
+`countStripeVerifiedPaidOrdersLive` uses it as the default `reconcile`. The existing logic is unchanged: `ok` gives `basis: stripe_reconciled, complete: true`; `partial` gives `stripe_partial`; any other status or a throw gives `ledger_only`. The session entries are merged with the ledger rows by the existing `mergeRevenueEvents`. The Stripe webhook writes its ledger row with `orderId` equal to the session id (`stripe_checkout_completed`), so the two match and `summarizeExternalRevenue` counts the payment once; it classifies every record of a payment and takes the first of internal, test, external, unknown, so the session's `external` wins over the ledger row's `unknown`. `livemode: false` classifies as `test`, and an address listed in `THUMBGATE_OWNER_EMAILS` (set in production) classifies as `internal`; both are excluded. Gate to `complete`: if any paid Stripe ledger row matches no listed session (for example an order recorded by the webhook but not returned as a completed paid session), it stays `unknown`, and the existing rule in `computePublicPaidOrders` demotes the basis to `stripe_partial`, so the figure reads as a lower bound rather than being silently complete.
 
 Why this is exact enough: completed sessions are a small set (a few dozen to hundreds), so one to three list calls cover all of history, and a `status: complete` filter excludes the abandoned sessions that make up most of the 440+ created.
 
@@ -33,7 +33,7 @@ Why this is exact enough: completed sessions are a small set (a few dozen to hun
 *   **Raise the reconciler's timeout.** Rejected: it does N sequential calls per charge and the admin console already shows it timing out at 8 seconds per request.
 *   **Paginate the reconciler's charge list.** Rejected: makes the slow path slower.
 *   **Persist identity or a no-PII classification flag on the webhook ledger row.** Better long term, but it changes the billing write path and cannot fix existing rows.
-*   **Use `payment_intents.list`.** Rejected: a payment intent has no buyer address or livemode-derived product context for a subscription's first invoice, so sessions are the right grain.
+*   **Use `payment_intents.list`.** Rejected: a payment intent carries no buyer address (only an optional receipt address) and subscription payments are invoices without one, so sessions are the right grain.
 
 ## Files
 
@@ -43,17 +43,18 @@ Why this is exact enough: completed sessions are a small set (a few dozen to hun
 
 ## Risks and Mitigations
 
-*   **Refunds are not on a session.** A fully refunded order is excluded only if a ledger row carries the refund state; otherwise it is still counted. Accepted: no refunds exist today, and the count is of orders paid.
+*   **Refunds are not subtracted.** The webhook ledger row never records refunds (only the retired charge reconciler did), and a session carries none, so a refunded order is still counted. Options were expanding `payment_intent.latest_charge` (does not cover subscription sessions, whose payments are invoices) or a `charge.refunded` webhook handler (a billing write-path change); both are out of scope. The field therefore counts orders paid, not net of refunds, and the doc and changeset say so. Today there are zero paid orders.
 *   **Page cap.** More than 500 completed sessions yields `partial` and a lower bound; the response says so through `complete: false`.
 *   **Shared Stripe read slots.** Unchanged mitigation: one refresh per 10 minutes, single flight.
 
 ## Accepted trade-offs
 
 *   Renewals are not counted as orders.
-*   Refund exclusion depends on the ledger.
+*   Refunds are not netted out (see Risks).
+*   Owner exclusion depends on `THUMBGATE_OWNER_EMAILS` being set and the owner buying with a listed address; a live-mode owner purchase with another address would be counted.
 
 ## Detailed Implementation Plan
 
 1. Add the function next to `countStripeVerifiedPaidOrdersLive` and change its default `reconcile` argument to the new function. Export it.
-2. Test with a fake client: page 1 (`has_more: true`) holds two external paid sessions (1 and 40 days old) and a `livemode: false` session; page 2 holds an unpaid session and a one-time (`mode: payment`) paid session. Expect 4 entries, status `ok`, counts `{allTime: 3, last30Days: 2, last7Days: 2}`, and through the live function `stripe_reconciled`, `complete: true`. A client that always reports `has_more` with `maxPages: 2` yields `partial`.
-3. After merge and deploy, `curl https://thumbgate.ai/v1/metrics/real` must show `complete: true` and `basis: stripe_reconciled`; the count must match the owner console (0 paying customers today).
+2. Test with a fake client: page 1 (`has_more: true`) holds paid sessions ext1 (1 day old) and ext2 (40 days old) and a `livemode: false` session; page 2 holds an `unpaid` session (a completed but unpaid session, which the fake client returns even though the real filter is `status: complete`) and a paid one-time (`mode: payment`) pack session 3 days old. Expect 4 entries (the unpaid one is dropped), status `ok`, and counts `{allTime: 3, last30Days: 2, last7Days: 2, unclassified: 0}` (ext1 and the pack are within 7 days, ext2 is 40 days old so only in `allTime`, and the test-mode session is excluded). Merge path: add ledger rows for ext1, the test session and an orphan order; expect `allTime: 3` (each payment counted once) and `unclassified: 1` (the orphan). A zero-amount session yields no entry. Through the live function the result is `stripe_reconciled`, `complete: true`; a client that always reports `has_more` with `maxPages: 2` yields `partial`.
+3. After merge and deploy, `curl https://thumbgate.ai/v1/metrics/real` must show `complete: true` and `basis: stripe_reconciled`; the count must match the number of paid external orders in Stripe (the owner console shows 0 paying customers and 0 paid orders today).

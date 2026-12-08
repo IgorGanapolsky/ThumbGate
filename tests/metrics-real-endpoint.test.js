@@ -284,6 +284,21 @@ test('completed Checkout sessions give an exact count with owner, test and unpai
   const counts = billing.countStripeVerifiedPaidOrders({ entries: events });
   assert.deepEqual(counts, { allTime: 3, last30Days: 2, last7Days: 2, unclassified: 0 }, 'test-mode session excluded, one-time pack included');
 
+  // Merge path: a webhook ledger row (no buyer identity) and its session count once; the session's
+  // identity wins over the ledger's "unknown". A test-mode session is excluded even with a ledger row.
+  const ledgerRow = (orderId) => ({ provider: 'stripe', status: 'paid', event: 'stripe_checkout_completed', orderId,
+    customerId: `cus_${orderId}`, timestamp: new Date().toISOString(), amountCents: 1900, amountKnown: true, currency: 'usd' });
+  const merged = billing.countStripeVerifiedPaidOrders({
+    entries: [ledgerRow('cs_live_ext1'), ledgerRow('cs_test_x1'), ledgerRow('cs_live_orphan'), ...events],
+  });
+  assert.equal(merged.allTime, 3, 'ledger rows and their sessions count once');
+  assert.equal(merged.unclassified, 1, 'a ledger row with no session stays unclassified and pins the count to a lower bound');
+
+  const zero = await billing.listStripeCompletedCheckoutOrders({
+    stripeClient: { checkout: { sessions: { list: async () => ({ has_more: false, data: [session('cs_live_trial', 1, { amount_total: 0 })] }) } } },
+  });
+  assert.equal(zero.length, 0, 'a zero-amount (trial or 100% off) session is not a paid order');
+
   billing.resetPublicPaidOrdersCache();
   calls = 0;
   const live = await billing.countStripeVerifiedPaidOrdersLive({

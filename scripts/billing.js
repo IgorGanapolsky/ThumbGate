@@ -2394,7 +2394,8 @@ async function listStripeCompletedCheckoutOrders({ deadline = Date.now() + 5000,
       const rows = Array.isArray(listed?.data) ? listed.data : [];
       for (const row of rows) {
         const paid = row.payment_status === 'paid' || (row.mode === 'subscription' && row.payment_status === 'no_payment_required');
-        if (!row?.id || !paid) continue;
+        // A trial or 100%-off session is not a paid order.
+        if (!row?.id || !paid || !(Number(row.amount_total) > 0)) continue;
         const customerId = normalizeText(typeof row.customer === 'object' ? row.customer?.id : row.customer) || row.id;
         events.push({
           timestamp: new Date(Number(row.created) * 1000).toISOString(),
