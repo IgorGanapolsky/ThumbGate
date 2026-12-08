@@ -331,10 +331,25 @@ function isCodePropertyAccessValue(rawMatch, nextChar) {
 const ARN_TOKEN_RE = /(?:^|[\s"'=(,])arn:aws(?:-cn|-us-gov)?:[a-z0-9-]+:[a-z0-9-]*:\d{0,12}:[A-Za-z0-9/_.:+@-]*$/i;
 const ARN_RESOURCE_MATCH_RE = /^[A-Za-z_-]+:[A-Za-z0-9/_.+@-]+$/;
 
+// A value written as plain words that say it is a stand-in (`not-a-real-value`, `your-token-here`) is documentation,
+// not a credential. It must be all lowercase letters joined by - _ . with no digit, and name a placeholder word.
+// A random-looking or mixed-case value never qualifies, so a real secret is still flagged.
+const PLACEHOLDER_STRONG = new Set(['example', 'placeholder', 'dummy', 'redacted', 'changeme']);
+const PLACEHOLDER_WEAK = new Set(['fake', 'sample', 'your', 'not', 'here', 'real']);
+function isPlaceholderValue(rawMatch) {
+  const sepIdx = rawMatch.search(/[:=]/);
+  if (sepIdx === -1) return false;
+  const value = rawMatch.slice(sepIdx + 1).trim().replace(/^["']|["']$/g, '');
+  if (!/^[a-z]+(?:[-_.][a-z]+)+$/.test(value)) return false;
+  const words = value.split(/[-_.]/);
+  return words.some((w) => PLACEHOLDER_STRONG.has(w)) || words.filter((w) => PLACEHOLDER_WEAK.has(w)).length >= 2;
+}
+
 function shouldSkipGenericAssignment(patternId, rawMatch, nextChar, before = '') {
   if (patternId !== 'generic_assignment') return false;
   const lowered = rawMatch.toLowerCase();
   if (lowered.includes('sk_test_') || lowered.includes('test_token')) return true;
+  if (isPlaceholderValue(rawMatch)) return true;
   if (ARN_RESOURCE_MATCH_RE.test(rawMatch) && ARN_TOKEN_RE.test(before.slice(-200))) return true;
   return isCodePropertyAccessValue(rawMatch, nextChar);
 }
