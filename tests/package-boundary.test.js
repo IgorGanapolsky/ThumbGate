@@ -1084,9 +1084,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.46 -> 12.48 MB (2026-12-07): scripts/block-notify.js (~7 KB) on top of hold-record.js and the 1.88 message changes; measured 12,467,570.
   // 12.49 -> 12.50 MB (2026-12-08): dashboard project cards without a git checkout, launcher reads the account store (~1 KB).
   // 12.48 -> 12.49 MB (2026-12-07): audit hash chain and `thumbgate audit-verify` in scripts/audit-trail.js, bin/cli.js (~8 KB).
-  // 12.50 -> 12.52 MB (2026-12-08): person-only break glass (person-approval.js chat route and terminal check, gates-engine.js floor rule, bin/cli.js; measured 12,506,018 plus the multi-line quote fix).
-  manifest.unpackedSize <= 12_520_000,
-  `npm package should stay <= 12.52 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.52 -> 12.53 MB (2026-12-08): status-line honest numbers, break-even verdicts and the interpreter_exfil precision fix (measured 12,520,059 plus the recent-blocks label).
+  manifest.unpackedSize <= 12_530_000,
+  `npm package should stay <= 12.53 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
