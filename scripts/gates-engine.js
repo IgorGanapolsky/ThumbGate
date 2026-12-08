@@ -3977,6 +3977,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   }
 
   if (gate.executable_hash && toolInput.command) {
+    // The gate's own `when` clause is checked first: the caller drops the gate when it is false, and hashing the binary
+    // (123 MB for node) before that cost every `node ...` call a full read (field report, 8 Dec 2026). The verdict is
+    // the same, since both conditions have to hold for the gate to apply.
+    if (gate.when && options.constraints && !checkWhenClause(gate.when, options.constraints)) return { matched: false, matchText, affectedFiles };
     const actualHash = computeExecutableHash(toolInput.command);
     if (actualHash !== gate.executable_hash) return { matched: false, matchText, affectedFiles };
   }
@@ -7079,14 +7083,14 @@ function buildRecentCorrectiveActionsContext(options = {}) {
   const memoryLogPath = path.join(feedbackDir, 'memory-log.jsonl');
   if (!fs.existsSync(memoryLogPath)) return null;
 
-  let raw;
+  // Only the tail: this runs on every tool call and the log grows without bound (field report, 8 Dec 2026: an 11 GB
+  // store made 1,310 checks time out). The newest entries are at the end.
+  let lines;
   try {
-    raw = fs.readFileSync(memoryLogPath, 'utf8');
+    lines = require('./tail-lines').tailLines(memoryLogPath, { maxBytes: 1024 * 1024 });
   } catch {
     return null;
   }
-
-  const lines = raw.split('\n').filter(Boolean);
   if (lines.length === 0) return null;
 
   const cutoff = Date.now() - maxAgeMs;

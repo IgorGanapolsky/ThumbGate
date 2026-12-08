@@ -183,13 +183,20 @@ function runtimeReport(options = {}) {
   else if (!stale.length) summary = `All ${known.length} ThumbGate copies run ${versions[0]}.`;
   else if (!mixed) summary = `ThumbGate ${versions[0]} is behind the latest ${target}. Run \`${CONVERGE_COMMAND}\`.`;
   else summary = `Mixed ThumbGate versions: ${versions.join(', ')}. ${stale.map((c) => `${c.role} is ${c.version}`).join('; ')}. Run \`${CONVERGE_COMMAND}\`.`;
-  return { copies, versions, mixed, newest, latest, behindLatest, stale, command: CONVERGE_COMMAND, summary };
+  let failOpen = { total: 0, days: 7, byGate: {}, byDay: {} };
+  try { failOpen = require('./block-log').readFailOpenCounts({ days: 7 }); } catch { /* counts are advisory */ }
+  return { copies, versions, mixed, newest, latest, behindLatest, stale, command: CONVERGE_COMMAND, summary, failOpen };
 }
 
 function formatRuntimeReport(report) {
   const lines = ['ThumbGate copies on this machine'];
   for (const c of report.copies) lines.push(`  ${c.role.padEnd(26)} ${String(c.version || 'unknown').padEnd(10)} ${c.path || ''}`.trimEnd());
   lines.push(`  ${report.mixed || report.stale.length ? '⚠️' : '✓'} ${report.summary}`);
+  const fo = report.failOpen;
+  if (fo && fo.total > 0) {
+    const gates = Object.entries(fo.byGate).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${g} ${n}`).join(', ');
+    lines.push(`  ⚠️ ${fo.total} hook checks ran out of time in the last ${fo.days} days and were allowed without the full check (${gates}). A very large ~/.thumbgate store is the usual cause: run \`npx thumbgate compact\`.`);
+  } else lines.push('  ✓ No hook check ran out of time in the last 7 days.');
   return lines.join('\n');
 }
 
