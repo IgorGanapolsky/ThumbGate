@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.90.6
+
+### Patch Changes
+
+- 4c10eb4: `thumbgate effect` now says which blocking gates may cost more than they save. A gate with fewer than 5 blocks is called an early signal with no verdict. Past that, a gate that is overridden more often than its break-even rate (50% when a wrong allow and a wrong block cost the same) is flagged for review. Report only: no gate changes behavior.
+- 4bc9f00: `llms.txt` now leads with the same line as the site ("Your agent shouldn't need the same correction twice.") and drops the "self-improving firewall" and Hermes store-story copy, so AI search engines read one description instead of four.
+- 9be3d81: `paidOrders` on `GET /v1/metrics/real` now counts from one listing of completed Stripe Checkout sessions (buyer address and livemode come with each session) instead of the per-charge reconciliation that timed out in production, so the figure can be `complete: true`. One-time pack checkouts are counted, trials and 100%-off sessions are not, and refunds are not subtracted.
+- aaeaeba: `GET /v1/metrics/real` now includes `paidOrders` (`allTime`, `last30Days`, `last7Days`): a count of Stripe-verified paid orders from the owner revenue ledger. Owner, test, refunded and duplicate payments are excluded, and the response carries no amounts, emails or ids.
+- bad457a: Status line numbers now say what they count. A lesson counts as repeated only when a later thumbs-down shares its topic within 7 days, and one thumbs-down credits one showing per lesson (it used to mark every earlier showing, however old, so a corporate Mac read 76.7%). The line names the top repeat topics and the most-bypassed gates, shows thumbs ThumbGate inferred apart from yours, and labels the "not counted" figure as auto-recorded rows that are not thumbs.
+  
+  The inline-interpreter secret check no longer fires on a secret-named variable that is only unset (`env -u NAME`) or on a curl outside the inline program; a secret named or piped into the program is still blocked. Gates bypassed 3+ times, half of the time or more, are listed as needing review on the status line.
+
 ## 1.90.5
 
 ### Patch Changes
