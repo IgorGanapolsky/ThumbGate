@@ -100,3 +100,17 @@ Verified after steps 1 to 6: 40 MB `feedback-log.jsonl` 5,470 ms down to 797 ms 
 
 
 Strict mode was not timed: its audit-trail refresh trains on 8 MiB inline, and a slow strict call denies on timeout (`timeoutMustDeny`), so this stays unproven until measured. `BIGSTORE_TIMING=1 node --test tests/big-store-hook.test.js` prints the timings quoted above.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 38d03ba3171fe0efe777d0959d257257c12763ab09935548bb353a84837104b6
+author_run: session_01XTbxEYpLhDvaBYh8n6ddwj
+stamped_at: 2026-12-08T19:27:01Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-hook-cost-flat-as-store-grows/comprehension.md
+report_sha256 comprehension: 2eaa38b977f718e254a86996d979ffb194b441a9c02ff20b72b137bcca3d062c
+review adversarial: docs/designs/reviews/2026-12-08-hook-cost-flat-as-store-grows/adversarial.md
+report_sha256 adversarial: cf2c0f3bbf2d58e3307fbcf429620ccb49d5d88e11963472b9c631d3c725eb72
+review readiness: docs/designs/reviews/2026-12-08-hook-cost-flat-as-store-grows/readiness.md
+report_sha256 readiness: 64ba0f60d429b0ec8cec1e5d36d7d45ab7cbc6ea38b4e3ffc933e818f0c1bb33
+-->
