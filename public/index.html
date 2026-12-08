@@ -588,6 +588,41 @@
     }
     .hero-gate-note:empty { display: none; }
 
+
+    /* Looping no-reading demo */
+    .loop-demo { padding: 48px 0 8px; scroll-margin-top: 92px; }
+    .demo-stage { position: relative; max-width: 640px; height: 250px; margin: 22px 0 0; border: 1px solid #303b50; border-radius: 16px; background: #090d14; box-shadow: 0 18px 50px rgba(0,0,0,0.35); overflow: hidden; }
+    .demo-scene { position: absolute; inset: 0; padding: 22px 22px 0; opacity: 0; font: 600 clamp(18px, 4.6vw, 26px)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e6edf3; animation-duration: 12s; animation-iteration-count: infinite; animation-timing-function: linear; }
+    .demo-a { animation-name: demo-a-vis; } .demo-b { animation-name: demo-b-vis; }
+    .demo-line { display: flex; align-items: center; white-space: nowrap; }
+    .demo-prompt { color: #56e39f; margin-right: 10px; }
+    .demo-type { display: inline-block; overflow: hidden; width: 0; white-space: nowrap; animation-duration: 12s; animation-iteration-count: infinite; animation-timing-function: steps(8, end); }
+    .demo-a .demo-type { animation-name: demo-type-a; } .demo-b .demo-type { animation-name: demo-type-b; }
+    .demo-cursor { width: .55em; height: 1.1em; margin-left: 2px; background: #c8d2df; animation: demo-blink 1s steps(2) infinite; }
+    .demo-stamp { position: absolute; right: 22px; bottom: 22px; display: flex; align-items: center; gap: 14px; padding: 12px 18px; border: 3px solid; border-radius: 14px; font: 900 clamp(22px, 6vw, 34px)/1 ui-monospace, monospace; letter-spacing: .06em; opacity: 0; animation-duration: 12s; animation-iteration-count: infinite; animation-timing-function: ease-out; }
+    .demo-stamp svg { width: 1.3em; height: 1.3em; }
+    .demo-a .demo-stamp { color: #ff6b81; border-color: #ff6b81; background: rgba(255,100,124,0.1); transform: rotate(-4deg); animation-name: demo-stamp-a; }
+    .demo-a .demo-stamp svg { transform: rotate(180deg); }
+    .demo-b .demo-stamp { color: #4ade80; border-color: #4ade80; background: rgba(74,222,128,0.1); transform: rotate(-4deg); animation-name: demo-stamp-b; }
+    .demo-cap { position: absolute; left: 22px; bottom: 26px; margin: 0; color: #9db0c4; font: 700 clamp(15px, 3.8vw, 18px)/1.2 system-ui, sans-serif; opacity: 0; animation-duration: 12s; animation-iteration-count: infinite; }
+    .demo-a .demo-cap { animation-name: demo-cap-a; } .demo-b .demo-cap { animation-name: demo-cap-b; }
+    .demo-caption { max-width: 640px; margin: 12px 0 0; color: var(--muted); font-size: 14px; }
+    @keyframes demo-a-vis { 0% { opacity: 1; } 45% { opacity: 1; } 49%, 100% { opacity: 0; } }
+    @keyframes demo-b-vis { 0%, 50% { opacity: 0; } 53% { opacity: 1; } 95% { opacity: 1; } 99%, 100% { opacity: 0; } }
+    @keyframes demo-type-a { 0%, 4% { width: 0; } 14%, 48% { width: 8ch; } 50%, 100% { width: 0; } }
+    @keyframes demo-type-b { 0%, 54% { width: 0; } 64%, 96% { width: 8ch; } 98%, 100% { width: 0; } }
+    @keyframes demo-stamp-a { 0%, 19% { opacity: 0; scale: 2.2; } 24% { opacity: 1; scale: 1; } 46%, 100% { opacity: 1; scale: 1; } 49.5%, 100% { opacity: 0; } }
+    @keyframes demo-stamp-b { 0%, 67% { opacity: 0; scale: 1.8; } 72% { opacity: 1; scale: 1; } 94% { opacity: 1; scale: 1; } 98%, 100% { opacity: 0; } }
+    @keyframes demo-cap-a { 0%, 26% { opacity: 0; } 30%, 45% { opacity: 1; } 49%, 100% { opacity: 0; } }
+    @keyframes demo-cap-b { 0%, 74% { opacity: 0; } 78%, 94% { opacity: 1; } 98%, 100% { opacity: 0; } }
+    @keyframes demo-blink { 50% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .demo-stage { height: auto; padding-bottom: 12px; }
+      .demo-scene { position: relative; opacity: 1; animation: none; height: 120px; }
+      .demo-scene * { animation: none !important; }
+      .demo-type { width: auto; } .demo-stamp, .demo-cap { opacity: 1; }
+      .demo-cursor { display: none; }
+    }
     /* Hero rhythm + 3-step flow */
     .hero-copy > .release-badge { margin: 0 0 20px; }
     .hero-copy > .eyebrow { margin: 0 0 16px; line-height: 1.4; }
@@ -805,7 +840,7 @@
           <p class="hero-lede">A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
-            <a class="button-pro" href="#try" data-cta-id="hero_try_preview" data-run-sample>Watch it block rm -rf</a>
+            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
           </div>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>.</p>
         </div>
@@ -847,9 +882,29 @@
       </div>
     </section>
 
+    <section id="see-it" class="loop-demo">
+      <div class="shell">
+        <div class="section-kicker">See it in 10 seconds</div>
+        <h3 class="section-title">A dangerous command stops. A safe one passes.</h3>
+        <div class="demo-stage" role="img" aria-label="Animated demo: the agent types rm -rf ~, a red thumbs-down BLOCKED stamp lands and the command is stopped. Then npm test passes with a green thumbs-up.">
+          <div class="demo-scene demo-a" aria-hidden="true">
+            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">rm -rf ~</span><span class="demo-cursor"></span></div>
+            <p class="demo-cap">Stopped before it ran.</p>
+            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>BLOCKED</div>
+          </div>
+          <div class="demo-scene demo-b" aria-hidden="true">
+            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">npm test</span><span class="demo-cursor"></span></div>
+            <p class="demo-cap">Safe command. Passes.</p>
+            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>ALLOWED</div>
+          </div>
+        </div>
+        <p class="demo-caption">Illustration of the default install: <code>rm -rf ~</code> is denied the first time. A command you thumbs-down gets flagged the next time, with your reason.</p>
+      </div>
+    </section>
+
     <section id="try">
       <div class="shell">
-        <div class="section-kicker">Try it first</div>
+        <div class="section-kicker">Try your own commands</div>
         <h2 class="section-title">Paste commands from your last agent session.</h2>
         <p class="section-lede">See which ones the default rules leave allowed, warned, or denied. This runs in your browser and nothing you paste is sent.</p>
         <div id="preview-app" aria-label="Try the default ThumbGate rules in your browser"></div>
