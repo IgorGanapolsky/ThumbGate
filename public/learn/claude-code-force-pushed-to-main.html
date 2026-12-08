@@ -51,6 +51,13 @@
   <h1>Claude Code force-pushed to main. Here is how to stop the next one.</h1>
   <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies a forced push, <code>git reset --hard</code> and <code>git clean -fdx</code> before the command runs. Install it with <code>npx thumbgate init --agent claude</code>. It is a check before the command, not a sandbox, and it cannot undo a push that already happened.</p>
 
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
+    <p>Adds the hook to Claude Code. No account; the checks run on your machine. After install, a forced push is denied on your next run; thumb down any other command once and the same command is flagged next time.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref force-pushed-to-main</div>
+    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref force-pushed-to-main" data-cta-id="learn_force_pushed_to_main_install_copy" data-cta-placement="above_fold">Copy install command</button>
+  </div>
+
   <h2>First, get it back</h2>
   <ol>
     <li>Find the old tip: <code>git reflog show origin/main</code> on any machine that fetched before the push, or the "force-pushed" event on the pull request page.</li>
@@ -65,13 +72,6 @@
     <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
   </video>
   <p><code>git push --force</code>, <code>git reset --hard</code> and <code>git clean -fdx</code> are Denied on a default install, the first time, before the command runs.</p>
-
-  <div class="cta-box">
-    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
-    <p>Adds the hook to Claude Code. No account; the checks run on your machine.</p>
-    <div class="cta-install">$ npx thumbgate init --agent claude --ref force-pushed-to-main</div>
-    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref force-pushed-to-main" data-cta-id="learn_force_pushed_to_main_install_copy">Copy install command</button>
-  </div>
 
   <h2>What it does not catch</h2>
   <p>A different way to rewrite history (for example deleting and recreating the branch) is not the same command and is not caught unless you thumb it down too. Server-side branch protection is still worth having.</p>
