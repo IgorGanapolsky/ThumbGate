@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.90.5
+
+### Patch Changes
+
+- 5b52a8a: Close the one-call self-unlock of ThumbGate's own protection files. Approvals now record who made them: only the person's chat `approve <file>` (read from the hook's stdin payload, no longer from prompt environment variables) and break glass can lift the self-protect floor. The `approve_protected_action` MCP tool and `POST /v1/gates/protected-approval` still record approvals for ordinary protected files, but those approvals do not unlock gate config, learned-rule stores, hook scripts or agent settings. `satisfy_gate` can no longer set the break-glass condition, `governance-state*.json` joins the protected files, a person approval no longer covers a shell command that writes a floor file, and the export tools refuse output paths that are gate config or learned-rule files. An agent that runs arbitrary code in your user account, and `thumbgate break-glass` run from a shell, are not covered by this change.
+- 52ee76e: Break glass is now the person's to open. Type `break glass: <reason>` in Claude Code chat (read from the prompt hook's JSON payload, never from raw text or environment variables) or run `npx thumbgate break-glass` in your own terminal; the command now refuses a caller that has no terminal or runs inside an agent runtime. The self-protect floor also refuses an agent's Bash call that runs `thumbgate break-glass`, `breakglass`, `hook-auto-capture` or `cursor-prompt` in the common shell forms (wrappers, package runners, `bash -c`, path-prefixed binaries), a child `claude -p "break glass: ..."` call, or an interpreter one-liner that calls `breakGlassEmergency(`. This closes the shell-run break-glass route that the previous release left open. It does not stop an agent that writes and runs its own script as your OS user; that needs a grant store the agent cannot write.
+- 5bee8a9: Make the reworded-command claim match the real behavior on every surface: the next identical command and some rewordings are flagged (14 of 20 in the repeat-mistake benchmark, as warnings), and others get through. The coverage table caption now says which npm version its rows were last checked against.
+
 ## 1.90.4
 
 ### Patch Changes
