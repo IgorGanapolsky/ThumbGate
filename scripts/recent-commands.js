@@ -17,10 +17,9 @@ function filePath(feedbackDir) {
 }
 
 function readRows(feedbackDir) {
-  let text = '';
-  try { text = fs.readFileSync(filePath(feedbackDir), 'utf8'); } catch { return []; }
+  // Sixty short rows are kept, so the last 64 KiB holds them all; the file is never read whole (8 Dec 2026 field report).
   const rows = [];
-  for (const line of text.split('\n')) {
+  for (const line of require('./tail-lines').tailLines(filePath(feedbackDir), { maxBytes: 64 * 1024 })) {
     if (!line.trim()) continue;
     try { rows.push(JSON.parse(line)); } catch { /* a torn line is skipped */ }
   }

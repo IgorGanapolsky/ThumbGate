@@ -283,15 +283,21 @@ function recordAuditEvent(params = {}) {
   if (interventionPolicyStale(path.dirname(logPath))) {
     try {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
-      trainAndPersistInterventionPolicy(path.dirname(logPath));
+      // Strict mode can deny on the learned score, so it keeps the standard (8 MiB) window rather than the small
+      // hook-path one that old negatives fall out of within minutes.
+      let strict = false;
+      try { strict = require('./gates-engine').isStrictEnforcement(); } catch { /* keep the small window */ }
+      trainAndPersistInterventionPolicy(path.dirname(logPath), strict ? {} : { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
     } catch {
       // Keep audit recording resilient even if the learned policy refresh fails.
     }
+    // A store past 256 MiB is archived in the background, at most once a day (scripts/store-retention.js).
+    try { require('./store-retention').maybeAutoCompact({ dir: path.dirname(logPath) }); } catch { /* never block an audit write */ }
   }
   return stored;
 }
 
-// Retraining reads up to 64 MiB of history. It ran on every audited tool call, inside the
+// Retraining used to read up to 64 MiB of history (now 8 MiB, or 2 MiB inline outside strict mode). It ran on every audited tool call, inside the
 // PreToolUse hook, so a long history slowed every tool call. One new row barely moves the model,
 // so it is refreshed at most once per window (default 5 minutes) and right away when missing.
 const DEFAULT_POLICY_RETRAIN_MS = 5 * 60 * 1000;

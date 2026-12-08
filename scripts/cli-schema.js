@@ -945,6 +945,16 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'compact',
+    description: 'Archive the old part of oversized logs in ~/.thumbgate so hook checks stay fast. Nothing is deleted: older lines move to archive/*.gz. Dry run by default',
+    group: 'ops',
+    flags: [
+      { name: 'apply', type: 'boolean', description: 'Archive for real' },
+      { name: 'keep-mb', type: 'string', description: 'Newest MiB of each log to keep in place (default 32)' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'wiki',
     description: 'Lesson wiki (WikiSkill): merge thumbs and recovered failures into one entry per lesson, link gates, export proven entries as a Claude Code skill',
     group: 'discovery',

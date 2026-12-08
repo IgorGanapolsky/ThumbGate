@@ -77,10 +77,45 @@ function appendBlockLine(entry = {}, options = {}) {
     } catch { /* no file yet */ }
     const line = formatLine({ ...entry, what: entry.what != null ? entry.what : describeCall(entry.tool, entry.toolInput) });
     fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
+    if (String(entry.decision).toLowerCase() === 'timeout') recordFailOpen(entry.gate, file);
     return line;
   } catch {
     return null;
   }
+}
+
+// Fail-open counts by day and gate, kept beside blocks.log. blocks.log rotates at 1 MiB, so a week of timeouts (the field
+// report had 1,310 in three days) would scroll out of it; this small file keeps the count.
+function failOpenPath(blockFile) { return path.join(path.dirname(blockFile), 'fail-open-counts.json'); }
+
+function recordFailOpen(gate, blockFile, now = new Date()) {
+  try {
+    const file = failOpenPath(blockFile);
+    let data = {};
+    try { data = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { data = {}; }
+    const day = now.toISOString().slice(0, 10);
+    const key = String(gate || 'unknown').slice(0, 60);
+    data[day] = data[day] || {};
+    data[day][key] = (data[day][key] || 0) + 1;
+    const days = Object.keys(data).sort();
+    for (const old of days.slice(0, Math.max(0, days.length - 30))) delete data[old];
+    fs.writeFileSync(file, JSON.stringify(data), { mode: 0o600 });
+  } catch { /* counting never blocks a hook */ }
+}
+
+/** Hook checks that ran out of time and were allowed, by gate, over the last `days` days. */
+function readFailOpenCounts({ env = process.env, days = 7, now = new Date() } = {}) {
+  let data = {};
+  try { data = JSON.parse(fs.readFileSync(failOpenPath(blockLogPath(env)), 'utf8')) || {}; } catch { return { total: 0, days, byGate: {}, byDay: {} }; }
+  const cutoff = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
+  const byGate = {}; const byDay = {}; let total = 0;
+  for (const [day, gates] of Object.entries(data)) {
+    if (day < cutoff) continue;
+    for (const [gate, n] of Object.entries(gates || {})) {
+      byGate[gate] = (byGate[gate] || 0) + n; byDay[day] = (byDay[day] || 0) + n; total += n;
+    }
+  }
+  return { total, days, byGate, byDay };
 }
 
 /** Gate id and reason from a PreToolUse verdict string, or null when it is not a refusal. */
@@ -115,4 +150,4 @@ function readBlockLog({ env = process.env, limit = 50 } = {}) {
   }
 }
 
-module.exports = { appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog };
+module.exports = { readFailOpenCounts, recordFailOpen, appendBlockLine, blockLogPath, denialOf, formatLine, logHookVerdict, readBlockLog };
