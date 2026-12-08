@@ -300,6 +300,7 @@ function reportFirstBlockActivation(metadata = {}) {
     // Without these the owner console files every activation under version and platform "unknown".
     pkgVersion: (() => { try { return require('../package.json').version; } catch { return undefined; } })(),
     platform: os.platform(),
+    agent: (() => { try { return require('./cli-telemetry').detectAgent(); } catch { return 'unknown'; } })(),
     ...minutesSinceInstallField(firstBlockAt),
     ...(gateId ? { gateId: publicGateId(gateId) } : {}),
   };
@@ -476,6 +477,19 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
   };
 }
 
+function summarizeByAgent(installs, activated, agentOf) {
+  const out = Object.create(null);
+  const known = new Set(['claude-code', 'cursor', 'codex', 'other']);
+  for (const id of installs) {
+    const raw = agentOf.get(id);
+    const agent = known.has(raw) ? raw : 'unknown';
+    out[agent] ||= { installs: 0, activated: 0 };
+    out[agent].installs += 1;
+    if (activated.has(id)) out[agent].activated += 1;
+  }
+  return { ...out };
+}
+
 function summarizeActivationFunnel(entries = []) {
   const installs = new Set();
   const activated = new Set();
@@ -491,6 +505,8 @@ function summarizeActivationFunnel(entries = []) {
   const firstActivatedAt = new Map();
   const lastSeenAt = new Map();
   const proViewed = new Set();
+  const agentOf = new Map();
+  const fireAgent = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
@@ -501,6 +517,16 @@ function summarizeActivationFunnel(entries = []) {
         if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
       }
       if (type === 'cli_pro_view') proViewed.add(e.installId);
+      // Stable attribution: the agent on the install's first gate fire wins, then any named agent;
+      // a later plain-terminal command ('other') never overwrites an agent we already saw.
+      if (typeof e.agent === 'string' && e.agent) {
+        const had = agentOf.get(e.installId);
+        const isFire = FIRST_BLOCK_EVENT_NAMES.has(type);
+        if (!had || (had === 'other' && e.agent !== 'other') || (isFire && e.agent !== 'other' && !fireAgent.has(e.installId))) {
+          agentOf.set(e.installId, e.agent);
+        }
+        if (isFire && e.agent !== 'other') fireAgent.add(e.installId);
+      }
     }
     if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
     // Only hook-side versions count: the MCP server pings with its own (newer) version from the
@@ -542,6 +568,8 @@ function summarizeActivationFunnel(entries = []) {
     activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
     // Activated installs that looked at Pro pricing from the CLI.
     activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
+    // Installs and activations per coding agent (claude-code, cursor, codex, other, unknown).
+    byAgent: summarizeByAgent(installs, activated, agentOf),
     ...funnel,
   };
 }

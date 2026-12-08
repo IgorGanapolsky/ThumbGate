@@ -677,6 +677,8 @@ function sanitizeTelemetryPayload(payload = {}, headers = {}, options = {}) {
     minutesToFirstBlock: normalizeFiniteNumber(raw.minutesToFirstBlock),
     daysSinceInstall: normalizeInteger(raw.daysSinceInstall),
     visitorType: pickFirstText(raw.visitorType),
+    // Anonymous pings can send anything: keep only the known agent names.
+    agent: ['claude-code', 'cursor', 'codex', 'other'].includes(raw.agent) ? raw.agent : undefined,
     attributionTagged: Boolean(
       pickFirstText(raw.utmSource, raw.utmMedium, raw.utmCampaign, raw.utmContent, raw.utmTerm)
     ),
