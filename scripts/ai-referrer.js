@@ -87,7 +87,7 @@ function ratio(n, d) { return d ? Number((n / d).toFixed(4)) : null; }
 //   Ceiling = floor plus paid orders whose buyer self-reported an AI assistant (heard_from after purchase).
 // Plain Direct traffic is never counted as AI. Paid orders come from checkout_success_page_view, which the server only
 // logs for a session Stripe reports paid. aiBot* counts the AI fetchers (ChatGPT-User, Perplexity-User, Claude-User).
-function summarizeAiAgentFunnel(entries = []) {
+function summarizeAiAgentFunnel(entries = [], stripePaidOrders = null) {
   const bump = (map, key) => { map[key] = (map[key] || 0) + 1; };
   const isHuman = (e) => !(e.visitorType === 'bot' || e.visitorType === 'ci' || e.visitorType === 'owner');
   // Session-level sets key on the session first (a returning visitor is a new session); visitor is only a fallback.
@@ -161,11 +161,15 @@ function summarizeAiAgentFunnel(entries = []) {
   // Headline: every paid order with any AI signal (last click, first touch or self-report), counted once.
   const influencedIds = new Set([...paidAiKeys, ...firstTouch.keys(), ...selfAi.keys()].filter(Boolean));
   const influencedRevenue = [...influencedIds].reduce((acc, id) => acc + (site.paid.get(id) || PRO_MONTHLY_LIST_USD), 0);
+  // Never report more AI-influenced orders than Stripe reconciled for the window (telemetry can hold test checkouts).
+  const capped = Number.isFinite(stripePaidOrders) && influencedIds.size > stripePaidOrders;
+  const headlineOrders = capped ? stripePaidOrders : influencedIds.size;
   return {
     headline: {
-      aiInfluencedPaidOrders: influencedIds.size,
-      aiInfluencedRevenueUsd: influencedRevenue,
-      shareOfPaidOrders: ratio(influencedIds.size, sitePaid),
+      aiInfluencedPaidOrders: headlineOrders,
+      aiInfluencedRevenueUsd: capped ? (influencedIds.size ? Math.round(influencedRevenue * headlineOrders / influencedIds.size) : 0) : influencedRevenue,
+      cappedToStripe: capped,
+      shareOfPaidOrders: ratio(headlineOrders, Number.isFinite(stripePaidOrders) ? stripePaidOrders : sitePaid),
       note: 'last click + first AI touch + self-report, each order once; revenue at list price unless the event carries a value',
     },
     basis: 'floor = confirmed AI referrer/utm sessions; ceiling = floor + self-reported AI buyers; plain Direct is never AI',
@@ -187,8 +191,11 @@ function summarizeAiAgentFunnel(entries = []) {
       pricingViews: site.pricing.size,
       sitePricingRate: ratio(site.pricing.size, siteSessions),
       paidOrders: sitePaid,
+      telemetryPaidOrders: sitePaid,
       sitePaidRate: ratio(sitePaid, siteSessions),
       revenueUsd: sum(site.paid),
+      // Authority for paid orders: Stripe-reconciled count. Telemetry success views can include untagged test checkouts.
+      stripeReconciledPaidOrders: Number.isFinite(stripePaidOrders) ? stripePaidOrders : null,
     },
     attribution: {
       lastClickPaidOrders: aiPaid,
