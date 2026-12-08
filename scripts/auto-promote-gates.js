@@ -1044,7 +1044,7 @@ function promote(feedbackLogPath, options) {
     // loadGates). A rule past that is stored but not enforced: count it and say so once.
     const rateLimiter = require('./rate-limiter');
     if (data.gates.length > rateLimiter.FREE_TIER_MAX_GATES && !rateLimiter.isProTier()) {
-      const line = rateLimiter.capUpgradeLine(group.latestContext || gate.id, rateLimiter.FREE_TIER_MAX_GATES, data.gates.length);
+      const line = rateLimiter.capUpgradeLine(group.latestContext || gate.id, rateLimiter.FREE_TIER_MAX_GATES, data.gates.length, { team: rateLimiter.looksLikeTeamRepo() });
       // Anonymous count of the free-cap moment (cap and rule count only, never rule text). Respects THUMBGATE_NO_TELEMETRY.
       try { require('./cli-telemetry').trackEventDetached('rule_cap_hit', { cap: rateLimiter.FREE_TIER_MAX_GATES, activeGates: data.gates.length }); } catch (_) { /* best-effort */ }
       promotions.push({ type: 'cap-hit', gateId: gate.id, enforced: false, cap: rateLimiter.FREE_TIER_MAX_GATES, activeGates: data.gates.length });
