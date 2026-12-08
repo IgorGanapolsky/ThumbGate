@@ -68,21 +68,9 @@ function isReadOnlyShellCommand(command) {
   return text.split(/&&|\|\||;|\||\n/).every(segmentIsRead);
 }
 
-// MCP tools named for a plain read (`mcp__server__get_x`, `list_x`, `search_x`). A name that also carries a write or
-// send verb (`get_and_send`) is not one. Arguments still go through the secret, canary and learned-block floors.
-const MCP_READ_VERB = /^(?:get|list|read|search|find|describe|query|fetch|lookup|view|count|retrieve|inspect|whoami|status)(?:[_-]|$)/i;
-const MCP_WRITE_WORD = /(?:^|[_-])(?:send|post|create|delete|update|write|set|run|exec|execute|upload|remove|drop|reset|kill|click|type|navigate|submit|approve|merge|push|publish|reply|forward|trash)(?:[_-]|$)/i;
-function isReadOnlyMcpTool(name) {
-  const parts = String(name || '').split('__');
-  if (parts.length < 3 || parts[0] !== 'mcp') return false;
-  const tool = parts.slice(2).join('__');
-  return MCP_READ_VERB.test(tool) && !MCP_WRITE_WORD.test(tool);
-}
-
 function isReadOnlyCall(toolName, toolInput = {}) {
   const name = String(toolName || '');
   if (READ_ONLY_TOOLS.has(name)) return true;
-  if (isReadOnlyMcpTool(name)) return true;
   if (SHELL_TOOLS.has(name)) return isReadOnlyShellCommand(toolInput.command || '');
   return false;
 }
@@ -115,8 +103,6 @@ function decideReadOnly(input = {}, env = process.env) {
   if (learnedBlockMatches(canonical, env)) return null;
   const scan = require('./secret-scanner').scanHookInput(canonical);
   if (scan && scan.detected) return null; // the full check decides: the secret floors stay exactly as they were
-  // An MCP read carries its arguments to another service: scan their text too (scanHookInput reads files and shell text).
-  if (isReadOnlyMcpTool(toolName) && require('./secret-scanner').scanText(JSON.stringify(toolInput), { source: 'tool_input' }).detected) return null;
   // touchedCanary only looks; the full check records the attempt once when it denies it.
   if (touchesCanary(canonical, env)) return null;
   rememberShellRead(canonical, env);
@@ -275,7 +261,6 @@ module.exports = {
   decideReadOnly,
   hasConsumedStdin,
   isReadOnlyCall,
-  isReadOnlyMcpTool,
   isReadOnlyShellCommand,
   stdinText,
   strictMode,

@@ -2,58 +2,65 @@
 
 ## Terms
 
-**Cursor hooks** are the three entries Cursor calls before a tool runs: `cursor-gate` (shell, `beforeShellExecution`), `cursor-mcp-gate` (`beforeMCPExecution`) and `cursor-pretool` (`preToolUse`, which reuses the other two). **The engine** is `scripts/gates-engine.js` (about 430 modules loaded on first `require`). **The fast path** is `decideReadOnly` in `scripts/read-only-fast-path.js`: it answers a read after the secret, canary and learned-block floors, without loading the engine. **One-shot options** are `{ lexicalLessons, skipLessons }` that `scripts/gate-check-core.js` already passes to `runAsync` for the Claude Code hook.
+**Cursor hooks** are the three entries Cursor calls before a tool runs: `cursor-gate` (shell, `beforeShellExecution`), `cursor-mcp-gate` (`beforeMCPExecution`) and `cursor-pretool` (`preToolUse`, which reuses the other two). **The engine** is `scripts/gates-engine.js` (about 430 modules loaded on first `require`). **The fast path** is `decideReadOnly` in `scripts/read-only-fast-path.js`: it answers a plain read (`Read`, `ls`, `cat`, `git log`) after the secret, canary (a planted decoy file) and learned-block (patterns from thumbs-downs and the owner's extra gates file) floors, without loading the engine. **`cursor-prompt`** is the Cursor prompt hook that delivers lessons once per prompt. **One-shot options** are `{ lexicalLessons, skipLessons }` that `scripts/gate-check-core.js` already passes to `runAsync` for the Claude Code hook.
 
 ## Problem
 
-On Igor's Mac, `~/.thumbgate/blocks.log` holds 1,310 `TIMEOUT` lines, all gate `cursor-mcp-budget` (1 on 6 Dec, 569 on 7 Dec, 739 on 8 Dec by 10:45 AM ET). Each one means the full check did not answer within 2,500 ms and the call was allowed on the hard-block floor alone, so the send was not fully checked (field audit, 8 Dec 2026, verified against `main` 43dd951). Three causes are in code:
+Igor's Mac logged 1,348 `TIMEOUT` lines in `~/.thumbgate/blocks.log` (read 8 Dec 2026), all gate `cursor-mcp-budget`: the full MCP check did not answer in 2,500 ms and the call was allowed on the hard-block floor alone, so those sends were not fully checked. By tool: `browseros-neo__run` 537, `act` 366, `grep` 160, `wait` 68, `tabs` 47, `jira-vault__search_issues` 36, the rest other `browseros-neo` tools. None of the heavy ones is a plain read, so a name-based read fast path for MCP would not help and is out of scope.
 
-1. `runCursorMcpGate` (`scripts/cursor-shell-gate.js`) and `runCursorShellGate` call `runAsync(input)` with no options. The Claude Code hook passes `{ lexicalLessons: true, skipLessons: true }` (`scripts/gate-check-core.js`) so a one-shot process neither loads the dense embedding model (about 250 to 450 ms) nor builds per-call lessons, which the prompt hook delivers once per prompt. Cursor's hooks pay both costs on every call.
-2. Only `gate-check` goes through the fast path (`bin/cli.js` guards `tryFastPath()` with `argv[2] === 'gate-check'`). A Cursor `ls`, a `Read`, or an MCP `list_tabs` cold-loads the engine like a deploy would.
-3. The MCP gate races `runAsync` against a timer inside one process (`Promise.race`). A synchronous module load cannot be preempted, so under load (Mac load average 5.5 to 9.9, four `thumbgate serve` processes) the engine alone burns the 2,500 ms budget.
+Causes found in code (`main` at 81be0a9):
 
-Cause 3 (process multiplication) is not fixed here: it is a separate change (warm daemon, design `2026-12-01-warm-gate-daemon.md`). This change removes the work that does not need doing, which is most of the cold start.
+1. `runCursorMcpGate` and `runCursorShellGate` call `runAsync(input)` with no options. The Claude Code hook passes `{ lexicalLessons: true, skipLessons: true }` (`scripts/gate-check-core.js`) so a one-shot process neither loads the dense embedding model nor builds per-call lessons. Cursor pays both on every call. On a clean test machine the difference was 133 ms against 158 to 209 ms for an MCP call after the engine loaded; on the Mac, with a 6.5 MB embeddings file, a 1.2 MB lesson index and a load average of 5 to 10, it is larger (not measured there).
+2. `runCursorMcpGate` races the engine against a 2,500 ms timer in one process. A synchronous module load cannot be interrupted, so under load the budget is gone before the timer can fire. The MCP default (2,500 ms) is also half of what Cursor allows (a hook is killed at 10 s).
+3. Plain shell reads in Cursor (`ls`, `cat`, `git log`) spawn a child that loads the engine; only Claude Code's `gate-check` reaches the read-only fast path.
+
+Not fixed here: four `thumbgate serve` processes and a loaded Mac (warm daemon, `2026-12-01-warm-gate-daemon.md`), a child-process budget for MCP, and surfacing timeouts in the dashboard.
 
 ## Goals and non-goals
 
-Goals: a read-only call in a Cursor hook never loads the engine; every call that does load it runs with the same options the Claude Code hook uses; no check that denies today stops denying.
+Goals: every Cursor engine run uses the same one-shot options as Claude Code; the MCP budget stops failing open at half of Cursor's limit; a plain shell read in Cursor skips the child process; no command that is denied today is allowed by this change.
 
-Non-goals: moving the MCP check into a child process, collapsing `thumbgate serve`, dashboard surfacing of timeouts, changing the 2,500 ms budget, any change to what a gate matches.
+Non-goals: any MCP name-based fast path, changing what a gate matches, the warm daemon, dashboard changes.
 
 ## Plan
 
-1. **Shared options.** Extract the option logic in `evaluateGateCheck` into `hookRunOptions(env)` in `scripts/gate-check-core.js` and export it. Same env switches (`THUMBGATE_HOOK_DENSE_LESSONS`, `THUMBGATE_HOOK_LESSONS`, `THUMBGATE_STRICT_KNOWLEDGE_CONFLICT`), same result, one source.
-2. **Use it in Cursor.** `runCursorShellGate` and `runCursorMcpGate` call `runAsync(input, hookRunOptions(env))`. Behaviour change: per-call lessons no longer ride on a Cursor tool call (they never did on Claude Code; the Cursor prompt hook `cursor-prompt` delivers them), and lesson ranking is lexical. Gates do not read lessons to deny, except under strict knowledge-conflict mode, which `hookRunOptions` already keeps on.
-3. **MCP fast path.** In `read-only-fast-path.js`, `isReadOnlyMcpTool(name)` is true for `mcp__<server>__<tool>` when `<tool>` starts with a read verb (`get`, `list`, `read`, `search`, `find`, `describe`, `query`, `fetch`, `lookup`, `view`, `count`, `retrieve`, `inspect`, `whoami`, `status`) and contains no write or send word (`send`, `post`, `create`, `delete`, `update`, `write`, `set`, `run`, `exec`, `upload`, `remove`, `click`, `type`, `navigate`, `submit`, `approve`, `merge`, `push`, `publish`, `reply`, `forward`, `trash` and similar). `isReadOnlyCall` accepts it, so `decideReadOnly` applies its existing floors: protected-text scan of the arguments, learned-block patterns, secret scan, canary. Because `scanHookInput` only reads file paths, shell text and content fields, `decideReadOnly` also runs `scanText` over the MCP arguments, so a read that carries a key to another service still takes the full check. Strict mode, `THUMBGATE_HARD_BLOCK_GATES`, thumbs-down blocks and `THUMBGATE_HOOK_FAST_PATH=0` already turn the fast path off.
-4. **Wire it in the Cursor hooks.** `runCursorMcpGate` calls `decideReadOnly` on the converted input before it arms the timer or loads the engine, and returns `{ permission: 'allow' }` on `'{}'`. `runCursorShellGateBudgeted` does the same before spawning its child, so a plain `ls` or `git log` pays no child process.
-5. **Tests** in `tests/cursor-hook-fast-path.test.js`: the read-only name classifier (accepts and rejects), the MCP gate skips the engine for a read, runs it with the one-shot options for a send, runs it for a read whose arguments hold a secret, `hookRunOptions` in each env, and the shell gate answers a plain read without a child.
+1. **Shared options.** Extract the option logic in `evaluateGateCheck` into `hookRunOptions(env)` in `scripts/gate-check-core.js`, exported. Table (same as today):
+
+   | env | `lexicalLessons` | `skipLessons` |
+   | --- | --- | --- |
+   | none set | true | true |
+   | `THUMBGATE_HOOK_DENSE_LESSONS=1` | false | unchanged |
+   | `THUMBGATE_HOOK_LESSONS=1` | unchanged | false |
+   | `THUMBGATE_STRICT_KNOWLEDGE_CONFLICT=1` or `true` | unchanged | false (lessons load, because strict mode denies from lesson retrieval) |
+2. **Use it in Cursor.** `runCursorShellGate` and `runCursorMcpGate` call `runAsync(input, hookRunOptions(env))`. Behaviour change: per-call lessons no longer ride on a Cursor tool call, as on Claude Code; `cursor-prompt` (wired by `scripts/auto-wire-hooks.js`) delivers them once per prompt. An older Cursor init without `cursor-prompt` loses lesson context on tool calls; it still gets every deny, because lessons only advise, except under the strict knowledge-conflict switch above, which keeps them. `THUMBGATE_HOOK_LESSONS=1` restores them.
+3. **MCP budget.** `DEFAULT_MCP_BUDGET_MS` 2,500 to 5,000. The cap (6,500) and the env override are unchanged; the floor still decides on a timeout and Cursor still kills at 10 s with `failClosed`.
+4. **Shell fast path.** `runCursorShellGateBudgeted` first runs `decideReadOnly` on the converted input and returns allow on `'{}'` (its answer for an allowed read), before spawning the child. No new classifier: it is the existing function with its floors (protected-text scan, learned-block patterns, secret scan, canary, strict mode, hard-block opt-ins, thumbs-down opt-in, `THUMBGATE_HOOK_FAST_PATH=0`), so a command that could write, chain, push or touch config still takes the full check. A fast-path allow is not marked as a fallback, so the existing Cursor self-heal still runs as it does for any other allow.
+5. **Tests** (`tests/cursor-hook-fast-path.test.js`): `hookRunOptions` for each row above; the MCP gate passes the options to the engine; the MCP default budget is 5,000 and the override wins; a plain `ls` skips the child; `git push origin main` still takes the full check.
 
 ## Alternatives
 
-- **Child process for the MCP check, as the shell gate does.** Preempts a synchronous hang, but costs a spawn on every call and does not remove the cold load. Left for the warm-daemon change.
-- **Raise the budget.** Hides the timeouts, still leaves a Cursor call slow, and the budget exists because Cursor kills a hook at 10 s.
-- **Allow every MCP tool by name allowlist from config.** More precise, needs per-server upkeep. The verb rule is a default; a name that matches a write word is never fast-pathed.
-- **Fast-path by server.** A trusted-server list would have to be maintained and could be abused by a tool named like a trusted one.
+- **Name-based fast path for read-named MCP tools.** Built and then dropped after review and a log check: 88 percent of the timeouts are `run`, `act`, `grep`, `wait`, `tabs`, which no read-name rule would catch, and a name list over server-defined tools can miss send, query and fetch tools that carry writes.
+- **Child process for the MCP check, as the shell gate does.** Preempts a synchronous hang, but costs a spawn per call. Left for the warm-daemon change.
+- **Leave the budget at 2,500 ms.** Keeps the fail-open rate seen on the Mac.
+- **Cursor-only kill switch.** `THUMBGATE_HOOK_FAST_PATH=0` already turns the shell fast path off, and the options revert by `THUMBGATE_HOOK_LESSONS=1` and `THUMBGATE_HOOK_DENSE_LESSONS=1`.
 
 ## Risks and accepted trade-offs
 
-- A read-named MCP tool that writes (a badly named tool such as `get_and_post`). The write-word list catches the common ones; secrets and learned-block patterns still apply, and the outbound-send gates stay on every other call. Accepted: the same trust model as `Read` and `Grep`.
-- A thumbs-down hold or send rule written for a read-verb MCP tool is skipped unless `THUMBGATE_THUMBS_DOWN_BLOCKS=1`. Same as `Read`, accepted.
-- Lessons no longer appear in Cursor tool-call context. They are delivered once per prompt by `cursor-prompt`, as on Claude Code.
-- The Cursor call is audited as `read-only-fast-path` allow like the Claude Code fast path.
+- A Cursor install without `cursor-prompt` gets fewer lessons in tool-call context. Accepted: matches Claude Code, denies are unaffected.
+- A slow MCP check can hold a call up to 5 s instead of 2.5 s before the floor decides. Accepted: far under Cursor's 10 s, and the alternative is an unchecked send.
+- Audit rows for fast-path shell allows read `read-only-fast-path`, as on Claude Code.
+- Success is a measured drop of `cursor-mcp-budget` lines per day on the Mac after release (from 739 on 8 Dec); a number below 100 a day is the target, and a miss is reported, not hidden.
 
 ## Files
 
 - `scripts/gate-check-core.js` (add and export `hookRunOptions`, use it)
-- `scripts/cursor-shell-gate.js` (use `hookRunOptions`; fast path in `runCursorMcpGate` and `runCursorShellGateBudgeted`)
-- `scripts/read-only-fast-path.js` (`isReadOnlyMcpTool`, MCP argument scan)
+- `scripts/cursor-shell-gate.js` (use `hookRunOptions`; MCP default budget; fast path in `runCursorShellGateBudgeted`)
 - `tests/cursor-hook-fast-path.test.js` (new)
 - `docs/designs/2026-12-08-cursor-hook-fast-path.md` (this document)
 
 ## Detailed Implementation Plan
 
-1. In `scripts/gate-check-core.js`, move the `lexicalLessons` / `strictKnowledge` / `skipLessons` block above `evaluateGateCheck` into `function hookRunOptions(env = process.env)` returning `{ lexicalLessons, skipLessons }`; `evaluateGateCheck` destructures it. Export it.
-2. In `scripts/read-only-fast-path.js`, add `MCP_READ_VERB`, `MCP_WRITE_WORD`, `isReadOnlyMcpTool`; call it first in `isReadOnlyCall` after the `READ_ONLY_TOOLS` check; export it. In `decideReadOnly`, after the `scanHookInput` check, return `null` when the tool is a read-only MCP tool and `scanText(JSON.stringify(toolInput))` detects a secret.
-3. In `scripts/cursor-shell-gate.js`, add `readOnlyFastAllowed(input, env)` (try/catch, false on any error). `runCursorShellGate`: `runAsync(input, hookRunOptions(env))`. `runCursorMcpGate`: return allow when `readOnlyFastAllowed`, else `runAsync(input, hookRunOptions(env))` inside the race. `runCursorShellGateBudgeted`: return allow when `readOnlyFastAllowed(cursorPayloadToPreToolUse(payload))`.
-4. Add the test file. Run `node --test tests/cursor-*.test.js tests/read-only-fast-path*.test.js tests/gate-check*.test.js` and `npm run test:ci` subset the repo's ship gate selects.
-5. After release, on the Mac: `thumbgate blocks --log` count of `cursor-mcp-budget` TIMEOUT lines per day before and after.
+1. In `scripts/gate-check-core.js`, move the options block of `evaluateGateCheck` into `function hookRunOptions(env = process.env)` returning `{ lexicalLessons, skipLessons }`; `evaluateGateCheck` destructures it; export it.
+2. In `scripts/cursor-shell-gate.js`: add `readOnlyFastAllowed(input, env)` (try/catch, false on any error, true only when `decideReadOnly(input, env) === '{}'`); `runCursorShellGate` and `runCursorMcpGate` pass `hookRunOptions(env)` to `runAsync`; set `DEFAULT_MCP_BUDGET_MS = 5000`; `runCursorShellGateBudgeted` returns `{ permission: 'allow' }` when `readOnlyFastAllowed(cursorPayloadToPreToolUse(payload), env)`.
+3. Add the test file. Run `node --test tests/cursor-*.test.js tests/read-only-fast-path*.test.js tests/gate-check*.test.js tests/design-review*.test.js`, then the full suite through `npm run ship`.
+4. After release, run `npx thumbgate blocks --log` on the Mac a day later and count `cursor-mcp-budget` lines.

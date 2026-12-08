@@ -345,11 +345,11 @@ async function runCursorPreToolGate(stdinText, options = {}) {
 }
 
 // MCP sends (chat, mail) get a time budget too (field report, 4 Dec 2026: an unbudgeted check stalled sends).
-// When the full check has not answered in THUMBGATE_CURSOR_MCP_BUDGET_MS (default 2500 ms), or it throws, the
+// When the full check has not answered in THUMBGATE_CURSOR_MCP_BUDGET_MS (default 5000 ms), or it throws, the
 // blocking floor decides: secrets and self-protect still deny, anything else is allowed and a TIMEOUT line goes to
 // the block log. If the floor cannot answer either, the send is denied, as the shell gate does. The hook entry
 // stays failClosed, so a hang Node cannot interrupt (a synchronous one) still ends in a deny at Cursor's 10 s limit.
-const DEFAULT_MCP_BUDGET_MS = 2500;
+const DEFAULT_MCP_BUDGET_MS = 5000; // was 2500: 1,310 fail-open timeouts on one Mac in 3 days, Cursor kills a hook at 10 s
 
 function mcpBudgetMs(env = process.env) {
   const n = Number(env.THUMBGATE_CURSOR_MCP_BUDGET_MS);
@@ -373,9 +373,6 @@ async function runCursorMcpGate(stdinText, options = {}) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const input = cursorMcpPayloadToPreToolUse(payload);
   const limit = options.budgetMs || mcpBudgetMs(options.env || process.env);
-  // A read-only MCP call (get_*, list_*, search_*) is answered by the secret and canary floors alone, before the
-  // gates engine loads (the 1,310 cursor-mcp-budget timeouts of 6-8 Dec 2026 were cold loads of that engine).
-  if (readOnlyFastAllowed(input, options.env || process.env)) return { permission: 'allow' };
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(FALLBACK), limit); });
   let why = `full check did not answer within ${limit} ms`;
