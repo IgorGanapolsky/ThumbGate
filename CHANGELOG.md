@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.91.1
+
+### Patch Changes
+
+- f96aafa: CLI telemetry now records which coding agent runs the command (claude-code, cursor, codex, other). The activation funnel reports installs and first real gate fires per agent, so the lowest first-trigger agent can be named each day.
+- bf60eb8: `/v1/metrics/real` activation funnel now reports activated installs that return 24 hours or more after their first gate fire and activated installs that viewed Pro pricing, so activation quality is measured, not just activation count.
+- f563002: Homepage and pricing JSON-LD now list the Free, Pro monthly and Pro yearly offers (prices match the visible page text), the Organization entity gains a description and npm link, and the Datadog observability post gets BlogPosting markup.
+- 94fbd18: AI-assistant attribution: thumbgate.ai now detects visits that start from ChatGPT, Perplexity, Claude, Gemini and similar answers (referrer or utm_source), fires ai_agent_click, view_pricing and click_pro_cta, remembers the first AI touch for 30 days when the visitor accepts analytics, asks an optional one-tap "how did you hear" after purchase, and sends a server-side GA4 purchase when THUMBGATE_GA_API_SECRET is set. /v1/metrics/real reports an AI funnel as a floor (confirmed) and a ceiling (self-reported). GPC, DNT and THUMBGATE_NO_TELEMETRY are respected.
+- 50f4ce0: The AI attribution headline on /v1/metrics/real is now capped at the Stripe-reconciled paid orders for the window, so a test checkout in telemetry cannot show up as AI revenue.
+- 18bb89d: Fix the learn-page e2e test to use the canonical host now that the Railway host redirects marketing pages.
+- 2f7ee3a: /v1/metrics/real installVersions now reports active installs within two minor versions of the current release, because releases ship many times a day and "on the exact current version" reads near zero by construction.
+- f56eda1: Every MCP tool ThumbGate advertises now follows the MCP tools spec: closed inputSchema (additionalProperties:false), a description on every property, explicit readOnly/destructive/idempotent/openWorld hints, and an object outputSchema backed by structuredContent. A test fails if a tool regresses.
+- 2bc356c: The HTTP MCP endpoint now validates the Origin header as the Streamable HTTP spec requires: a present but unlisted Origin gets 403 (listed: the site's own origin, claude.ai, claude.com, chatgpt.com, chat.openai.com, loopback, and THUMBGATE_MCP_ALLOWED_ORIGINS). When the API server is bound to loopback, a foreign Host header also gets 403, which closes DNS rebinding. Requests without an Origin header, which is every non-browser client, are unchanged.
+- f422dc8: Homepage hero leads with the outcome ("Thumbs-down a bad command once. Next time it's flagged before it runs.") and moves the technical frame (local PreToolUse firewall) into the lede.
+- 2f7ee3a: /v1/metrics/real now reports a `paidPath` block per window: first block, Pro checkout started, paid orders and the conversion rates between them, all counted server-side so they do not depend on opt-in CLI pings. The pilot page invites teams that have already seen a block to make their one repeated mistake the pilot's first workflow gate.
+- 1063602: `npx thumbgate quickstart` run without a terminal (how coding agents run it) now shows a one-line demo block on a temporary rule instead of only printing a hint. Nothing is written to the project and the demo is not counted as activation.
+- f563002: The old Railway host now 301-redirects page loads to thumbgate.ai (health check and API paths are still served), so AI search stops citing the duplicate host.
+- 2adf6b9: The request-only team pilot now sits beside Pro on the pricing page, the home page and the three Claude Code disaster learn pages. A free install in a repo with a CODEOWNERS file sees the pilot link in the 4th-rule upgrade line. `/v1/metrics/real` paidPath counts pilot link clicks, kickoff-call clicks by source and pilot form requests by source. Two tested rule packs (starter and database safety) are added under `distribution/rule-packs/`.
+- 0b775c0: `thumbgate stats` now opens with one line built from files already on disk: "This week: X blocked, Y rules created from your thumbs-downs." It prints nothing in a week with no blocks and no new rules.
+
 ## 1.91.0
 
 ### Minor Changes
