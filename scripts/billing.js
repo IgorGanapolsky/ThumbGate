@@ -1785,6 +1785,7 @@ function appendRevenueEvent({
     currency: normalizeCurrency(currency),
     amountKnown: Boolean(amountKnown && normalizedAmount !== null),
     recurringInterval: normalizeText(recurringInterval),
+    subscriptionId: normalizeText(metadata.subscriptionId) || null,
     attribution: extractAttribution({ ...sanitizeMetadata(metadata), ...sanitizeMetadata(attribution) }),
     ...journeyFields,
     metadata: sanitizeMetadata(metadata),
@@ -4872,6 +4873,7 @@ async function handleWebhook(rawBody, signature) {
           sessionId: session.id,
           mode: session.mode || null,
           paymentStatus: session.payment_status || null,
+          subscriptionId: typeof session.subscription === 'string' ? session.subscription : (session.subscription && session.subscription.id) || null,
           seatCount: Number(session.metadata?.seatCount) > 0 ? Number(session.metadata.seatCount) : null,
           packId,
           offerKind: diagnosticOrder

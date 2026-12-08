@@ -15066,6 +15066,8 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    teamSeatsFor,
+    teamPlanAllows,
     injectSiteFunnelScript,
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,
