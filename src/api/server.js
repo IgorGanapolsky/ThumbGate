@@ -301,6 +301,7 @@ const { summarizeAiAgentFunnel } = require('../../scripts/ai-referrer');
 const {
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
+  summarizePaidPath,
   summarizeInstallVersions,
 } = require('../../scripts/activation-tracker');
 const {
@@ -11058,6 +11059,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
         if (e.sessionId) uniqueSessions30d.add(e.sessionId);
       }
 
+      const paidOrderCounts = await readPublicPaidOrderCounts();
       sendJson(res, 200, {
         allTime: {
           total: classified.length,
@@ -11076,6 +11078,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           firstBlockedToolCall: summarizeFirstBlockEvents(last30),
           activationFunnel: summarizeActivationFunnel(last30),
           aiAgents: summarizeAiAgentFunnel(last30),
+          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete),
           installVersions: summarizeInstallVersions(last30, pkg.version),
         },
         last7Days: {
@@ -11090,9 +11093,10 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           firstBlockedToolCall: summarizeFirstBlockEvents(recent),
           activationFunnel: summarizeActivationFunnel(recent),
           aiAgents: summarizeAiAgentFunnel(recent),
+          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
-        paidOrders: await readPublicPaidOrderCounts(),
+        paidOrders: paidOrderCounts,
         byEventType,
         byVisitorType,
       });
