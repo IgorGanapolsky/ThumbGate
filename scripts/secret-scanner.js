@@ -354,12 +354,10 @@ function isPlaceholderValue(rawMatch) {
 }
 
 // A value that is a code identifier is a name, not a credential (a service class next to the word token, a constant
-// next to the word secret). camelCase and PascalCase need three words of 3+ letters and SCREAMING_SNAKE three words,
+// next to the word secret). SCREAMING_SNAKE needs three words, camelCase and PascalCase are not skipped (a passphrase can look like CorrectHorseBatteryStaple),
 // all letters, so a random key (digits, short runs) is still flagged. Lowercase words joined by - or _ are not
 // skipped: a passphrase looks exactly like that.
 const IDENTIFIER_VALUE_RES = [
-  /^[a-z][a-z]*(?:[A-Z][a-z]{2,}){2,}$/,
-  /^[A-Z][a-z]{2,}(?:[A-Z][a-z]{2,}){2,}$/,
   /^[A-Z]{3,}(?:_[A-Z]{3,}){2,}$/,
 ];
 function isIdentifierValue(rawMatch) {
@@ -793,9 +791,15 @@ function isSafeSecretStorageWrite(toolName, toolInput = {}, cwd = process.cwd())
 
 // A look-alike match in the text of a command that only reads or edits local files (grep, sed, cat, an in-place sed
 // substitution) warns like a local file read does. A redirect or heredoc can write a value anywhere, so it keeps the deny.
-const REDIRECT_OR_HEREDOC_RE = /<<|(?<![0-9&])>(?!&)|&>/;
+// Any output redirect writes somewhere: `>`, `>>`, `1>`, `&>`. Only descriptor duplication (`2>&1`) and a write to /dev/null
+// are not. (A numbered redirect used to be skipped by a lookbehind, so `grep ... 1>public.txt` read as a local read.)
+const REDIRECT_OR_HEREDOC_RE = /<<|>|&>/;
+function hasWritingRedirect(command) {
+  const cleaned = String(command || '').replace(/\d*>&-?\d*/g, ' ').replace(/\d*>>?\s*\/dev\/null/g, ' ');
+  return REDIRECT_OR_HEREDOC_RE.test(cleaned);
+}
 function commandTextFindings(inlineScan, command = '') {
-  const local = Boolean(command) && !REDIRECT_OR_HEREDOC_RE.test(command) && commandStaysLocal(command);
+  const local = Boolean(command) && !hasWritingRedirect(command) && commandStaysLocal(command);
   return inlineScan.findings.map((finding) => {
     const tagged = { ...finding, reason: `${finding.label} found in command text` };
     return local ? markLocalReadHeuristic(tagged) : tagged;
