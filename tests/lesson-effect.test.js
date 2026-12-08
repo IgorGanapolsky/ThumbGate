@@ -11,14 +11,14 @@ const { execFileSync } = require('node:child_process');
 const { computeLessonEffect, specificTags } = require('../scripts/lesson-effect');
 
 const T0 = Date.parse('2026-11-24T10:00:00Z');
-const inj = (minutes, tags) => ({ at: T0 + minutes * 60000, sessionId: 's', lessonId: 'mem_1', tags: specificTags(tags) });
+const inj = (minutes, tags) => ({ at: T0 + minutes * 60000, sessionId: 's', lessonId: `mem_${minutes}`, tags: specificTags(tags) });
 
 test('a later thumbs-down that shares a specific tag is a repeat miss; generic tags never match', () => {
   const effect = computeLessonEffect(
     [inj(0, ['dotloop', 'thumbs-down']), inj(1, ['dotloop']), inj(2, ['railway']), inj(3, ['thumbs-down'])],
     [{ at: T0 + 30 * 60000, tags: ['dotloop', 'user-prompt-thumbs', 'thumbs-down'] }],
   );
-  assert.deepEqual(effect, { injections: 4, repeatMisses: 2, repeatMissesPer100: 50 });
+  assert.deepEqual(effect, { injections: 4, repeatMisses: 2, repeatMissesPer100: 50, topRepeats: [{ topic: 'dotloop', repeats: 2 }] });
 });
 
 test('a thumbs-down before the injection does not count, and no injections gives no number', () => {
@@ -31,7 +31,7 @@ test('the real status line prints the number from the counter output', () => {
   const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
     input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
   });
-  assert.match(out, /mistake repeated after 12\.5% of 8 lessons shown/);
+  assert.match(out, /same mistake came back within 7 days after 12\.5% of 8 lessons shown/);
 });
 
 test('readInjections reads the injection log file and the number follows from it', () => {
@@ -46,7 +46,7 @@ test('readInjections reads the injection log file and the number follows from it
     const { readInjections } = require('../scripts/lesson-effect');
     const rows = readInjections([dir]);
     assert.equal(rows.length, 2);
-    assert.deepEqual(computeLessonEffect(rows, [{ at: T0 + 5000, tags: ['dotloop'] }]), { injections: 2, repeatMisses: 1, repeatMissesPer100: 50 });
+    assert.deepEqual(computeLessonEffect(rows, [{ at: T0 + 5000, tags: ['dotloop'] }]), { injections: 2, repeatMisses: 1, repeatMissesPer100: 50, topRepeats: [{ topic: 'dotloop', repeats: 1 }] });
     assert.ok(env.THUMBGATE_FEEDBACK_DIR);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -56,7 +56,7 @@ test('readInjections reads the injection log file and the number follows from it
 test('a later thumbs-down about the same thing counts as a repeat by the lesson words, without a shared tag', () => {
   const injections = [{ at: T0, sessionId: 's', lessonId: 'mem_h', tags: [], terms: ['claim', 'evidence', 'jason', 'shipped', 'verify'] }];
   const downs = [{ at: T0 + 60000, tags: [], text: 'Told Jason the fix was shipped with no evidence; never claim shipped without proof' }];
-  assert.deepEqual(computeLessonEffect(injections, downs), { injections: 1, repeatMisses: 1, repeatMissesPer100: 100 });
+  assert.deepEqual(computeLessonEffect(injections, downs), { injections: 1, repeatMisses: 1, repeatMissesPer100: 100, topRepeats: [] });
   const unrelated = [{ at: T0 + 60000, tags: [], text: 'The Teams reply had no mention of Steve' }];
   assert.equal(computeLessonEffect(injections, unrelated).repeatMisses, 0, 'two or fewer shared words is not the same mistake');
 });
@@ -173,4 +173,17 @@ test('ineffectiveLessons finds lessons that are shown but do not stop the mistak
   assert.deepEqual(res.ineffective.map((s) => [s.lessonId, s.repeats, s.shown]), [['useless', 4, 4]]);
   assert.deepEqual(res.before, { shown: 10, repeats: 6, per100: 60 });
   assert.deepEqual(res.withoutIneffective, { shown: 6, repeats: 2, per100: 33.3 });
+});
+
+test('a thumbs-down weeks after a lesson was shown is not a repeat of it, and credits one showing per lesson', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const shown = (atMs, lessonId, tags) => ({ at: atMs, lessonId, tags, terms: [], heldOut: false, holdoutArm: '', dose: null, rank: 1 });
+  const injections = [
+    shown(T0, 'old', ['honesty']),
+    shown(T0 + 20 * DAY, 'a', ['honesty']), shown(T0 + 20 * DAY + 60000, 'a', ['honesty']),
+    shown(T0 + 20 * DAY, 'b', ['teams']),
+  ];
+  const effect = computeLessonEffect(injections, [{ at: T0 + 20 * DAY + 5 * 60000, tags: ['honesty'] }]);
+  assert.equal(effect.repeatMisses, 1, 'old lesson is outside 7 days; lesson a is credited once, not twice');
+  assert.deepEqual(effect.topRepeats, [{ topic: 'honesty', repeats: 1 }]);
 });

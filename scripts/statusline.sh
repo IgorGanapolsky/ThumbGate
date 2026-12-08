@@ -133,6 +133,9 @@ if [ -n "$_HUMAN_JSON" ]; then
     @sh "LE_INJ=\(.lessonEffect.injections // 0)",
     @sh "BE_PCT=\(.blockEffect.overriddenPct // "")",
     @sh "BE_BLOCKS=\(.blockEffect.blocks // 0)",
+    @sh "LE_TOP=\([.lessonEffect.topRepeats[]? | .topic] | join(", "))",
+    @sh "BE_TOP=\([.blockEffect.topGates[]? | .gateId] | join(", "))",
+    @sh "GUESSED=\(.filter.guessed // 0)",
     @sh "ALL_UP=\(.allProjects.up // "")",
     @sh "ALL_DOWN=\(.allProjects.down // "")",
     @sh "ALL_NOT_COUNTED=\(.allProjects.notCounted // 0)"
@@ -299,8 +302,8 @@ LINE="${LINE:+${LINE} · }ThumbGate ${TG_VERSION_LABEL} · ${TG_TIER}"
 ALL_LABEL=""
 if [[ -n "${ALL_UP:-}" && -n "${ALL_DOWN:-}" && ( "$ALL_UP" != "$UP" || "$ALL_DOWN" != "$DOWN" ) ]]; then
   # Same words on every surface (scripts/human-feedback.js): this project, this machine, account. The filter rides along.
-  ALL_LABEL=" · ${D}this machine ${ALL_UP}👍 ${ALL_DOWN}👎"
-  [[ "${ALL_NOT_COUNTED:-0}" != "0" ]] && ALL_LABEL="${ALL_LABEL} (${ALL_NOT_COUNTED} not counted)"
+  ALL_LABEL=" · ${D}all projects on this machine ${ALL_UP}👍 ${ALL_DOWN}👎"
+  [[ "${ALL_NOT_COUNTED:-0}" != "0" ]] && ALL_LABEL="${ALL_LABEL} (+${ALL_NOT_COUNTED} auto-recorded rows, not thumbs)"
   ALL_LABEL="${ALL_LABEL}${RST}"
 fi
 if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
@@ -319,12 +322,15 @@ if [[ "$UP" = "0" && "$DOWN" = "0" ]]; then
   
   printf '%b\n' "$LINE"
 else
-  LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}${ALL_LABEL}"
+  LINE="${LINE} · ${G}${BD}${UP}${RST}${UP_LINK} ${R}${BD}${DOWN}${RST}${DOWN_LINK} ${D}${SCOPE_LABEL}${RST}"
+  # Thumbs ThumbGate inferred on its own are kept out of your count and shown apart from it.
+  [[ "${GUESSED:-0}" != "0" ]] && LINE="${LINE} ${D}(+${GUESSED} inferred by ThumbGate, not yours)${RST}"
+  LINE="${LINE}${ALL_LABEL}"
   # One scorecard, the same numbers `thumbgate effect` prints, worded so it reads without the docs:
   # how often the same mistake came back after its lesson was shown, and how often a block was overridden.
   EFFECT=""
-  [[ -n "${LE_PER100:-}" ]] && EFFECT="mistake repeated after ${LE_PER100}% of ${LE_INJ} lessons shown"
-  [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_BLOCKS} blocks overridden"
+  [[ -n "${LE_PER100:-}" ]] && EFFECT="same mistake came back within 7 days after ${LE_PER100}% of ${LE_INJ} lessons shown${LE_TOP:+ (most: ${LE_TOP})}"
+  [[ -n "${BE_PCT:-}" ]] && EFFECT="${EFFECT:+${EFFECT}, }${BE_PCT}% of ${BE_BLOCKS} blocks were bypassed by re-running the same command${BE_TOP:+ (most: ${BE_TOP})}"
   [[ -n "$EFFECT" ]] && LINE="${LINE} · ${D}${EFFECT}${RST}"
 
   # Control Tower alerts (if any)

@@ -170,3 +170,22 @@ test('lessons on reads: loose word overlap is dropped, a lesson naming the file 
   assert.equal(fitsAction(lesson, { toolName: 'Bash', toolInput: { command: 'cd /tmp && ls export widget nightly' } }), false);
   assert.equal(fitsAction('Never open scripts/secrets-dump.js without asking', { toolName: 'Read', toolInput: { file_path: 'scripts/secrets-dump.js' } }), true);
 });
+
+// Field report, 2026-12-08 (corporate Mac status line: "mistake repeated after 76.7% of 665 lessons shown, 71.4% of 35
+// blocks overridden, 916 not counted"). A repeat needs the same topic inside 7 days, one thumbs-down credits one
+// showing per lesson, and the line names what it counts.
+test('field report 2026-12-08-status-line: repeats need the same topic within 7 days; labels say what is counted', () => {
+  const { computeLessonEffect } = require('../scripts/lesson-effect');
+  const DAY = 24 * 60 * 60 * 1000;
+  const t0 = Date.parse('2026-11-01T10:00:00Z');
+  const shown = (at, lessonId, tag) => ({ at, lessonId, tags: [tag], terms: [], heldOut: false, holdoutArm: '', dose: null, rank: 1 });
+  const injections = [];
+  for (let d = 0; d < 20; d += 1) injections.push(shown(t0 + d * DAY, `L${d}`, 'honesty'));
+  const effect = computeLessonEffect(injections, [{ at: t0 + 25 * DAY, tags: ['honesty'] }]);
+  assert.ok(effect.repeatMissesPer100 < 40, `one late thumb must not mark most lessons as repeated, got ${effect.repeatMissesPer100}%`);
+  assert.equal(effect.topRepeats[0].topic, 'honesty');
+  const sh = fs.readFileSync(path.join(ROOT, 'scripts', 'statusline.sh'), 'utf8');
+  assert.match(sh, /auto-recorded rows, not thumbs/);
+  assert.match(sh, /inferred by ThumbGate, not yours/);
+  assert.doesNotMatch(sh, /\(\$\{ALL_NOT_COUNTED\} not counted\)/);
+});

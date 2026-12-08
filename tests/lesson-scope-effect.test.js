@@ -72,7 +72,7 @@ test('the status line shows the effect scorecard with blocks overridden', () => 
   const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
     input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
   });
-  assert.match(out, /mistake repeated after 12\.5% of 8 lessons shown, 15% of 20 blocks overridden/);
+  assert.match(out, /same mistake came back within 7 days after 12\.5% of 8 lessons shown, 15% of 20 blocks were bypassed by re-running the same command/);
   assert.doesNotMatch(out, /repeats\/100|effect:/, 'the old jargon is gone');
 });
 
@@ -92,4 +92,20 @@ test('the dashboard data carries the effect report and the page renders it', () 
   assert.match(liftText({ verdict: 'unavailable' }), /unavailable/);
   assert.equal(liftText(null), '');
   assert.match(src, /computeHumanCounts\(/);
+});
+
+test('the status line names the top offenders, shows inferred thumbs apart, and says what "not counted" is', () => {
+  const json = JSON.stringify({
+    up: 8, down: 25, label: 'this project', filter: { raw: 61, excluded: 28, guessed: 28 },
+    lessonEffect: { injections: 8, repeatMissesPer100: 12.5, topRepeats: [{ topic: 'honesty', repeats: 3 }, { topic: 'teams', repeats: 2 }] },
+    blockEffect: { blocks: 20, overridden: 3, overriddenPct: 15, topGates: [{ gateId: 'interpreter_exfil', overridden: 3, blocks: 9 }] },
+    allProjects: { up: 46, down: 76, stores: 7, recorded: 1038, notCounted: 916 },
+  });
+  const out = execFileSync('bash', [path.join(__dirname, '..', 'scripts', 'statusline.sh')], {
+    input: '{}', encoding: 'utf8', env: { ...process.env, _TEST_THUMBGATE_STATUSLINE_HUMAN_JSON: json, NO_COLOR: '1' },
+  });
+  assert.match(out, /\(most: honesty, teams\)/);
+  assert.match(out, /\(most: interpreter_exfil\)/);
+  assert.match(out, /\(\+28 inferred by ThumbGate, not yours\)/);
+  assert.match(out, /all projects on this machine 46👍 76👎 \(\+916 auto-recorded rows, not thumbs\)/);
 });

@@ -78,10 +78,22 @@ function repeatedInjections(injections, prepared, { nearestOnly = false } = {}) 
       if (nearest !== -1) repeated.add(nearest);
     }
   } else {
-    injections.forEach((injection, i) => {
-      if (injection.tags.length === 0) return;
-      if (prepared.some((down) => down.at > injection.at && down.tags.some((tag) => injection.tags.includes(tag)))) repeated.add(i);
-    });
+    // Field report, 8 Dec 2026: "mistake repeated after 76.7% of 665 lessons shown". Any thumbs-down sharing a tag,
+    // however many weeks later, marked every earlier showing of every lesson with that tag. A repeat now needs the
+    // same topic (a shared specific tag) inside the 7-day window, and one thumbs-down credits only the most recent
+    // showing of each lesson, so a common tag cannot fill the numerator.
+    for (const down of prepared) {
+      if (down.tags.length === 0) continue;
+      const nearestByLesson = new Map();
+      injections.forEach((injection, i) => {
+        if (!(injection.at < down.at && down.at - injection.at <= WORD_MATCH_WINDOW_MS)) return;
+        if (!injection.tags.some((tag) => down.tags.includes(tag))) return;
+        const key = injection.lessonId || `#${i}`;
+        const seen = nearestByLesson.get(key);
+        if (seen === undefined || injection.at > injections[seen].at) nearestByLesson.set(key, i);
+      });
+      for (const i of nearestByLesson.values()) repeated.add(i);
+    }
   }
   for (const down of prepared) {
     if (down.terms.size === 0) continue;
@@ -116,10 +128,20 @@ function computeLessonEffect(injections, downs, options = {}) {
     if (injection.holdoutArm === 'held' || (injection.heldOut && !injection.holdoutArm)) { arms.held += 1; if (hit) arms.heldRepeats += 1; }
     else if (injection.holdoutArm === 'shown') { arms.shown += 1; if (hit) arms.shownRepeats += 1; }
   });
+  // Where to fix first: the topic (first specific tag) whose lessons were shown and then repeated most often.
+  const byTopic = new Map();
+  injections.forEach((injection, i) => {
+    if (injection.heldOut || !repeated.has(i)) return;
+    const topic = injection.tags[0];
+    if (topic) byTopic.set(topic, (byTopic.get(topic) || 0) + 1);
+  });
+  const topRepeats = [...byTopic.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
+    .map(([topic, repeats]) => ({ topic, repeats }));
   const result = {
     injections: injected,
     repeatMisses: injectedRepeats,
     repeatMissesPer100: per100(injectedRepeats, injected),
+    topRepeats,
   };
   if (arms.held > 0) result.holdout = lessonWorth(arms);
   if (injections.some((injection) => injection.dose != null)) {
