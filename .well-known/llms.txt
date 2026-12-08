@@ -84,8 +84,8 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 
 - Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial.
 - Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
-- Not shipped in any plan: Team-shared rules; Rules shared between teammates' machines; Audit history for managers.
-- Teams can ask for a 14-day pilot at https://thumbgate.ai/pilot. It is request only, with no self-serve team checkout.
+- Not shipped in any plan: Self-serve team checkout.
+- Team rules are live for a team owner on a Team plan or a 14-day pilot (request one at https://thumbgate.ai/pilot): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Team checkout is request only for now.
 <!-- product-facts:facts-txt:end -->
 
 ## Links
