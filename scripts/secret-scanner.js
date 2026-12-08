@@ -171,6 +171,10 @@ function markLocalReadHeuristic(finding) {
 // plain line/regex prints (sed can `e`xecute or `w`rite) void it too.
 const LOCAL_READ_VERBS = new Set(['cd', 'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'cut', 'sort', 'uniq', 'wc', 'nl', 'tr']);
 const SED_PRINT_SCRIPT_RE = /^(?:(?:\d+|\$)(?:,(?:\d+|\$))?|\/[^/]*\/)p$/;
+// `sed -i 's/old/new/g' file` edits a file in place and reaches nothing else (field report, 8 Dec 2026: a harmless sed
+// was refused with no override). Only a plain substitution counts: the e flag runs the result and w writes elsewhere,
+// so only g, I, i, p and a count may follow. Any other script, or a second one, is not a local edit.
+const SED_SUBST_SCRIPT_RE = /^s([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1[gIip0-9]*$/;
 
 function segmentIsLocalRead(segment) {
   const tokens = tokenizeCommand(segment);
@@ -181,14 +185,18 @@ function segmentIsLocalRead(segment) {
   if (args.some((arg) => /^--(?:pre|pre-glob|compress-program)\b/.test(arg))) return false;
   if (verb === 'sed') {
     const scripts = [];
+    let inPlace = false;
     for (let i = 0; i < args.length; i += 1) {
       const arg = args[i];
       if (arg === '-n' || arg === '-E' || arg === '-r') continue;
+      // In place: GNU `-i` / `-i.bak` / `--in-place`, and BSD `-i ''` (the empty suffix is its own argument).
+      if (arg === '-i' || arg === '--in-place' || /^-i[^\s-]\S*$/.test(arg)) { inPlace = true; if (arg === '-i' && args[i + 1] === '') i += 1; continue; }
       if (arg === '-e') { scripts.push(args[i + 1] || ''); i += 1; continue; }
       if (arg.startsWith('-')) return false;
       if (!scripts.length) scripts.push(arg);
     }
-    if (!scripts.length || !scripts.every((script) => SED_PRINT_SCRIPT_RE.test(script))) return false;
+    const accepted = inPlace ? SED_SUBST_SCRIPT_RE : SED_PRINT_SCRIPT_RE;
+    if (!scripts.length || !scripts.every((script) => accepted.test(script))) return false;
   }
   return true;
 }
@@ -345,8 +353,23 @@ function isPlaceholderValue(rawMatch) {
   return words.some((w) => PLACEHOLDER_STRONG.has(w)) || words.filter((w) => PLACEHOLDER_WEAK.has(w)).length >= 2;
 }
 
+// A value that is a code identifier is a name, not a credential (a service class next to the word token, a constant
+// next to the word secret). SCREAMING_SNAKE needs three words, camelCase and PascalCase are not skipped (a passphrase can look like CorrectHorseBatteryStaple),
+// all letters, so a random key (digits, short runs) is still flagged. Lowercase words joined by - or _ are not
+// skipped: a passphrase looks exactly like that.
+const IDENTIFIER_VALUE_RES = [
+  /^[A-Z]{3,}(?:_[A-Z]{3,}){2,}$/,
+];
+function isIdentifierValue(rawMatch) {
+  const sepIdx = rawMatch.search(/[:=]/);
+  if (sepIdx === -1) return false;
+  const value = rawMatch.slice(sepIdx + 1).trim().replace(/^["']|["']$/g, '');
+  return IDENTIFIER_VALUE_RES.some((re) => re.test(value));
+}
+
 function shouldSkipGenericAssignment(patternId, rawMatch, nextChar, before = '') {
   if (patternId !== 'generic_assignment') return false;
+  if (isIdentifierValue(rawMatch)) return true;
   const lowered = rawMatch.toLowerCase();
   if (lowered.includes('sk_test_') || lowered.includes('test_token')) return true;
   if (isPlaceholderValue(rawMatch)) return true;
@@ -766,11 +789,21 @@ function isSafeSecretStorageWrite(toolName, toolInput = {}, cwd = process.cwd())
   return paths.length > 0 && paths.every((filePath) => isSafeSecretStoragePath(filePath));
 }
 
-function commandTextFindings(inlineScan) {
-  return inlineScan.findings.map((finding) => ({
-    ...finding,
-    reason: `${finding.label} found in command text`,
-  }));
+// A look-alike match in the text of a command that only reads or edits local files (grep, sed, cat, an in-place sed
+// substitution) warns like a local file read does. A redirect or heredoc can write a value anywhere, so it keeps the deny.
+// Any output redirect writes somewhere: `>`, `>>`, `1>`, `&>`. Only descriptor duplication (`2>&1`) and a write to /dev/null
+// are not. (A numbered redirect used to be skipped by a lookbehind, so `grep ... 1>public.txt` read as a local read.)
+const REDIRECT_OR_HEREDOC_RE = /<<|>|&>/;
+function hasWritingRedirect(command) {
+  const cleaned = String(command || '').replace(/\d*>&-?\d*/g, ' ').replace(/\d*>>?\s*\/dev\/null/g, ' ');
+  return REDIRECT_OR_HEREDOC_RE.test(cleaned);
+}
+function commandTextFindings(inlineScan, command = '') {
+  const local = Boolean(command) && !hasWritingRedirect(command) && commandStaysLocal(command);
+  return inlineScan.findings.map((finding) => {
+    const tagged = { ...finding, reason: `${finding.label} found in command text` };
+    return local ? markLocalReadHeuristic(tagged) : tagged;
+  });
 }
 
 function scanCommandReadFiles(command, cwd, provider) {
@@ -1400,7 +1433,7 @@ function detectStructuralExfiltration(command, cwd) {
 function scanBashCommand(command, options = {}) {
   const cwd = options.cwd || process.cwd();
   const inlineScan = scanText(command, { provider: options.provider, source: 'command' });
-  const findings = commandTextFindings(inlineScan);
+  const findings = commandTextFindings(inlineScan, command);
   findings.push(...scanCommandReadFiles(command, cwd, options.provider));
 
   const outboundScan = inlineScan.provider === 'off'
@@ -1525,4 +1558,6 @@ module.exports = {
   isSafeSecretStorageWrite,
   buildSafeSummary,
   tokenizeCommand,
+  commandStaysLocal,
+  heuristicScanText,
 };
