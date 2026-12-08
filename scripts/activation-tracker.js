@@ -463,9 +463,19 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
   const activeCutoff = now - 7 * 24 * 3600 * 1000;
   const active = [...newest.values()].filter((n) => n.at >= activeCutoff);
   const activeOnCurrent = active.filter((n) => n.version === currentVersion).length;
+  // Releases ship many times a day, so "on the exact current patch" is near 0 by construction. A fairer
+  // read: active installs within two minor versions of current (a few hours to a day behind).
+  const minorOf = (v) => { const m = String(v || '').match(/^(\d+)\.(\d+)\./); return m ? Number(m[1]) * 1000 + Number(m[2]) : null; };
+  const currentMinor = minorOf(currentVersion);
+  const activeWithinTwoMinors = currentMinor === null ? 0 : active.filter((n) => {
+    const m = minorOf(n.version);
+    return m !== null && currentMinor - m >= 0 && currentMinor - m <= 2;
+  }).length;
   return {
     currentVersion: currentVersion || null,
     installs,
+    activeLast7dWithinTwoMinors: activeWithinTwoMinors,
+    activeLast7dWithinTwoMinorsShare: active.length ? Math.round((activeWithinTwoMinors / active.length) * 1000) / 10 : null,
     onCurrent,
     onCurrentShare: installs ? Math.round((onCurrent / installs) * 1000) / 10 : null,
     onAutoUpdate,
