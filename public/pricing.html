@@ -205,6 +205,17 @@
           <figcaption>Real output, recorded before 1.59.0: a rule learned from three thumbs-downs denies <code>rm -rf ../old-notes</code>. Since 1.59.0 learned rules warn by default; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) makes them deny as shown. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/demo/gate-demo/README.md" target="_blank" rel="noopener">How it was recorded</a>.</figcaption>
         </figure>
 
+        <section class="how-it-works" id="how-it-works" aria-labelledby="how-title">
+          <h2 id="how-title">How it actually works</h2>
+          <ul>
+            <li><strong>One local hook.</strong> <code>npx thumbgate init</code> adds a PreToolUse hook to your agent. Every tool call is checked on your machine before it runs.</li>
+            <li><strong>Built-in checks first.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, <code>reset --hard</code>, <code>clean -fdx</code>, <code>DROP TABLE</code>) are denied from the start.</li>
+            <li><strong>Then your learned rules.</strong> A thumbs-down turns that command into a check. The same command and some rewordings are flagged before they run. A learned rule warns by default; strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) makes checks that only warn deny instead, except a rule learned from a single thumbs-down.</li>
+            <li><strong>Free vs Pro.</strong> Free keeps 3 learned rules active. Pro keeps every learned rule active and adds recall, lesson search and exports.</li>
+          </ul>
+          <p class="hint">Example: you thumbs-down <code>rm -rf ../old-notes</code>. After three thumbs-downs, the learned rule denies it in strict mode (the recording above). Enterprise control planes govern a fleet from outside the agent; ThumbGate is the check that runs on the developer's machine.</p>
+        </section>
+
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> <code>npx thumbgate init</code>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
