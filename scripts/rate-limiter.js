@@ -253,14 +253,27 @@ function proWouldHaveBlockedSentence(mistake) {
 }
 
 // One plain line shown the moment a free install learns a rule it cannot enforce (rule 4 and up).
-function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES, ruleNumber = null) {
+const TEAM_PILOT_URL = 'https://thumbgate.ai/pilot?utm_source=cli&utm_medium=cap_upgrade';
+
+// A repo with a CODEOWNERS file (or THUMBGATE_TEAM=1) is shared by a team, so the upgrade line also names the team pilot.
+function looksLikeTeamRepo(cwd = process.cwd()) {
+  const flag = String(process.env.THUMBGATE_TEAM || '').trim();
+  if (/^(0|false|no|off)$/i.test(flag)) return false;
+  if (/^(1|true|yes|on)$/i.test(flag)) return true;
+  return ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS'].some((f) => {
+    try { return fs.existsSync(path.join(cwd, f)); } catch { return false; }
+  });
+}
+
+function capUpgradeLine(rule, maxActive = FREE_TIER_MAX_GATES, ruleNumber = null, options = {}) {
   const clean = scrubRepeatText(rule);
   if (!clean) return null;
   // With the rule's number the line says which one fell past the cap ("this was rule #4").
   const which = Number.isInteger(ruleNumber) && ruleNumber > maxActive
     ? `and this was rule #${ruleNumber}, so it is saved but not enforced`
     : 'so this one is not enforced';
-  return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, ${which}. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`;
+  return `ThumbGate saved a new rule (${clean}), but Free keeps only ${maxActive} learned rules active, ${which}. Built-in blocks still apply. Pro keeps every learned rule active: ${PRO_REPEAT_URL}`
+    + (options && options.team ? ` Rolling this out to a team? Request a team pilot: ${TEAM_PILOT_URL}` : '');
 }
 
 function droppedRepeatFromRulesMarkdown(markdown, maxActive = FREE_TIER_MAX_GATES) {
@@ -296,6 +309,8 @@ module.exports = {
   USAGE_FILE,
   proWouldHaveBlockedSentence,
   capUpgradeLine,
+  looksLikeTeamRepo,
+  TEAM_PILOT_URL,
   droppedRepeatFromRulesMarkdown,
   scrubRepeatText,
 };

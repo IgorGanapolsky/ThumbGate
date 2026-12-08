@@ -595,12 +595,24 @@ function summarizeActivationFunnel(entries = []) {
  *    paidOrdersComplete says whether reconciliation finished. No paid rate is computed from it.
  * Rates are null when the denominator is 0, never a made-up zero.
  */
-function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete = false) {
+function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete = false, pilotRequests = null) {
   const funnel = summarizeActivationFunnel(entries);
   let proCheckoutsStarted = 0;
+  let pilotKickoffClicks = 0;
+  let pilotLinkClicks = 0;
+  const pilotKickoffBySource = {};
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
+    // The team pilot paid path: the Calendly kickoff button on /pilot, and clicks on any site link to /pilot.
+    const cta = String(e.ctaId || '');
+    if (cta === 'pilot_book_kickoff') {
+      pilotKickoffClicks += 1;
+      const src = String(e.utmSource || e.source || 'direct').slice(0, 40);
+      pilotKickoffBySource[src] = (pilotKickoffBySource[src] || 0) + 1;
+    } else if (/(^|_)team_pilot$|^pilot_|_pilot$/.test(cta)) {
+      pilotLinkClicks += 1;
+    }
   }
   const paid = Number.isFinite(paidOrders) ? paidOrders : null;
   const rate = (num, den) => (den > 0 ? Math.round((num / den) * 10000) / 100 : null);
@@ -613,6 +625,12 @@ function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete =
     paidOrdersAllProducts: paid,
     paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
     firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
+    // Team pilot (request-only, no checkout): link clicks, kickoff-call button clicks by source, form requests.
+    pilotLinkClicks,
+    pilotKickoffClicks,
+    pilotKickoffBySource,
+    pilotRequests: pilotRequests && Number.isFinite(pilotRequests.count) ? pilotRequests.count : null,
+    pilotRequestsBySource: pilotRequests && pilotRequests.bySource ? pilotRequests.bySource : {},
   };
 }
 
