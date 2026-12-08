@@ -74,3 +74,17 @@ Phase 2, `scripts/gates-engine.js`: add `bashRunsGuardedThumbgateCommand(command
 Phase 3, `bin/cli.js`: in `hookAutoCapture`, after the `approve` try-block, add a try-block that calls `grantBreakGlassFromPrompt(promptEnvelope.prompt, { breakGlassEmergency: (i) => require(<engine>).breakGlassEmergency(i) })` only when `promptEnvelope.hookEventName === 'UserPromptSubmit'`, and prints its message; the existing `secret-approve-once` block after it is unchanged. In `breakGlass()` call `shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)` first. Update the two help strings.
 
 Phase 4: tests, `package.json` registration, changeset (patch), README line. Verify: `node --test tests/break-glass-person-only.test.js tests/hold-exits.test.js tests/break-glass-bash.test.js tests/agent-cannot-self-approve.test.js tests/person-approval.test.js tests/hook-self-protection.test.js tests/gates-engine.test.js`, then `npm run test:false-blocks-noise`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: a3536607454e5ff607e7719d0566d13cbeb4cbccef3c2f4fac3af91359f99446
+author_run: session_01XTbxEWAYnpZrQ8YQGvNug1
+stamped_at: 2026-12-08T06:55:26Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-person-only-break-glass/comprehension.md
+report_sha256 comprehension: 991293b1a4944597830523e586be948c53bd0d0d6ab3484d6b9b98794952ac43
+review adversarial: docs/designs/reviews/2026-12-08-person-only-break-glass/adversarial.md
+report_sha256 adversarial: 1e5970692140e3ff65a706c88accfeee9d232211f692cd08b007adbe2619cea1
+review readiness: docs/designs/reviews/2026-12-08-person-only-break-glass/readiness.md
+report_sha256 readiness: 0558b80cf79531cdef793bf026b0112fcfe3b5590ef580e72872db8942d3e722
+-->
