@@ -1090,3 +1090,12 @@ test('homepage footer swaps the build version for the live npm version', () => {
   assert.match(html, /<span data-footer-version>ThumbGate · MIT License · v\d+\.\d+\.\d+<\/span>/);
   assert.match(html, /querySelector\('\[data-footer-version\]'\)/);
 });
+
+test('homepage SoftwareApplication lists Free, Pro monthly and Pro yearly offers that match visible prices', () => {
+  const app = parseJsonLd(landingPage).find((document) => document['@type'] === 'SoftwareApplication');
+  assert.ok(app);
+  assert.deepEqual(app.offers.map((offer) => offer.name), ['ThumbGate Free', 'ThumbGate Pro', 'ThumbGate Pro (yearly)']);
+  assert.equal(app.offers[0].price, '0');
+  assert.equal(app.offers[2].price, '149');
+  assert.ok(!landingPage.includes('softwareVersion'), 'no hard-coded version in schema');
+});

@@ -300,6 +300,7 @@ function reportFirstBlockActivation(metadata = {}) {
     // Without these the owner console files every activation under version and platform "unknown".
     pkgVersion: (() => { try { return require('../package.json').version; } catch { return undefined; } })(),
     platform: os.platform(),
+    agent: (() => { try { return require('./cli-telemetry').detectAgent(); } catch { return 'unknown'; } })(),
     ...minutesSinceInstallField(firstBlockAt),
     ...(gateId ? { gateId: publicGateId(gateId) } : {}),
   };
@@ -462,9 +463,19 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
   const activeCutoff = now - 7 * 24 * 3600 * 1000;
   const active = [...newest.values()].filter((n) => n.at >= activeCutoff);
   const activeOnCurrent = active.filter((n) => n.version === currentVersion).length;
+  // Releases ship many times a day, so "on the exact current patch" is near 0 by construction. A fairer
+  // read: active installs within two minor versions of current (a few hours to a day behind).
+  const minorOf = (v) => { const m = String(v || '').match(/^(\d+)\.(\d+)\./); return m ? Number(m[1]) * 1000 + Number(m[2]) : null; };
+  const currentMinor = minorOf(currentVersion);
+  const activeWithinTwoMinors = currentMinor === null ? 0 : active.filter((n) => {
+    const m = minorOf(n.version);
+    return m !== null && currentMinor - m >= 0 && currentMinor - m <= 2;
+  }).length;
   return {
     currentVersion: currentVersion || null,
     installs,
+    activeLast7dWithinTwoMinors: activeWithinTwoMinors,
+    activeLast7dWithinTwoMinorsShare: active.length ? Math.round((activeWithinTwoMinors / active.length) * 1000) / 10 : null,
     onCurrent,
     onCurrentShare: installs ? Math.round((onCurrent / installs) * 1000) / 10 : null,
     onAutoUpdate,
@@ -474,6 +485,19 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
     onUpsellCapable,
     topVersions: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([version, count]) => ({ version, count })),
   };
+}
+
+function summarizeByAgent(installs, activated, agentOf) {
+  const out = Object.create(null);
+  const known = new Set(['claude-code', 'cursor', 'codex', 'other']);
+  for (const id of installs) {
+    const raw = agentOf.get(id);
+    const agent = known.has(raw) ? raw : 'unknown';
+    out[agent] ||= { installs: 0, activated: 0 };
+    out[agent].installs += 1;
+    if (activated.has(id)) out[agent].activated += 1;
+  }
+  return { ...out };
 }
 
 function summarizeActivationFunnel(entries = []) {
@@ -487,9 +511,33 @@ function summarizeActivationFunnel(entries = []) {
   const autoUpdated = new Set();
   const autoUpdateFailed = new Set();
   const funnel = { cliCheckoutViews: 0, cliCheckoutClicks: 0, cliCheckoutPaidPageViews: 0, firstBlockCheckoutViews: 0 };
+  // Day-1 return and pricing views for activated installs (activation = a gate fired).
+  const firstActivatedAt = new Map();
+  const lastSeenAt = new Map();
+  const proViewed = new Set();
+  const agentOf = new Map();
+  const fireAgent = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
+    if (e.installId) {
+      const at = Date.parse(e.receivedAt || e.timestamp || '') || 0;
+      if (at) {
+        if (FIRST_BLOCK_EVENT_NAMES.has(type) && !(firstActivatedAt.get(e.installId) <= at)) firstActivatedAt.set(e.installId, at);
+        if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
+      }
+      if (type === 'cli_pro_view') proViewed.add(e.installId);
+      // Stable attribution: the agent on the install's first gate fire wins, then any named agent;
+      // a later plain-terminal command ('other') never overwrites an agent we already saw.
+      if (typeof e.agent === 'string' && e.agent) {
+        const had = agentOf.get(e.installId);
+        const isFire = FIRST_BLOCK_EVENT_NAMES.has(type);
+        if (!had || (had === 'other' && e.agent !== 'other') || (isFire && e.agent !== 'other' && !fireAgent.has(e.installId))) {
+          agentOf.set(e.installId, e.agent);
+        }
+        if (isFire && e.agent !== 'other') fireAgent.add(e.installId);
+      }
+    }
     if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
     // Only hook-side versions count: the MCP server pings with its own (newer) version from the
     // same install id, which says nothing about the hooks. A successful background refresh does.
@@ -526,7 +574,45 @@ function summarizeActivationFunnel(entries = []) {
     runtimeSkewInstalls: runtimeSkew.size,
     runtimeAutoUpdatedInstalls: autoUpdated.size,
     runtimeAutoUpdateFailedInstalls: [...autoUpdateFailed].filter((id) => !autoUpdated.has(id)).length,
+    // Activated installs seen again 24h or more after their first gate fire (retention proxy).
+    activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
+    // Activated installs that looked at Pro pricing from the CLI.
+    activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
+    // Installs and activations per coding agent (claude-code, cursor, codex, other, unknown).
+    byAgent: summarizeByAgent(installs, activated, agentOf),
     ...funnel,
+  };
+}
+
+/**
+ * First block -> Pro checkout started -> paid, in one object for /v1/metrics/real.
+ * Every count is server-side or a gate fire, so it does not depend on the opt-in CLI usage pings
+ * (those are off by default, which is why `upsellShownInstalls` undercounts).
+ *  - firstBlockInstalls: installs whose first gate fire reached us.
+ *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block).
+ *  - proCheckoutsStarted: Pro Pay-button submissions (pro_checkout_direct_stripe), all sources.
+ *  - paidOrdersAllProducts: Stripe-reconciled paid orders, any product (null when unknown);
+ *    paidOrdersComplete says whether reconciliation finished. No paid rate is computed from it.
+ * Rates are null when the denominator is 0, never a made-up zero.
+ */
+function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete = false) {
+  const funnel = summarizeActivationFunnel(entries);
+  let proCheckoutsStarted = 0;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || isInternalEntry(e)) continue;
+    if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
+  }
+  const paid = Number.isFinite(paidOrders) ? paidOrders : null;
+  const rate = (num, den) => (den > 0 ? Math.round((num / den) * 10000) / 100 : null);
+  // Paid orders count every external product, not only Pro, and can be a lower bound when Stripe
+  // reconciliation is partial. So they are separate fields and never divided into a rate.
+  return {
+    firstBlockInstalls: funnel.activatedInstalls,
+    firstBlockCheckoutViews: funnel.firstBlockCheckoutViews,
+    proCheckoutsStarted,
+    paidOrdersAllProducts: paid,
+    paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
+    firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
   };
 }
 
@@ -590,6 +676,7 @@ module.exports = {
   resolveActivationAccountAuth,
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
+  summarizePaidPath,
   summarizeInstallVersions,
   computeDaysSinceInstall,
   computeMinutesSinceInstall,

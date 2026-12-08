@@ -85,6 +85,9 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     runtimeSkewInstalls: 0,
     runtimeAutoUpdatedInstalls: 0,
     runtimeAutoUpdateFailedInstalls: 0,
+    activatedReturnedNextDayInstalls: 0,
+    activatedProViewInstalls: 0,
+    byAgent: { unknown: { installs: 2, activated: 1 } },
     cliCheckoutViews: 1,
     cliCheckoutClicks: 1,
     cliCheckoutPaidPageViews: 1,
@@ -220,4 +223,59 @@ test('summarizeInstallVersions separates the silent-updater installs and the rec
     { eventType: 'cli_capture', clientType: 'cli', installId: 'z', version: '1.60.0', receivedAt: '2026-11-15T00:00:00Z' },
   ], '1.87.0', Date.parse('2026-12-07T12:00:00Z'));
   assert.equal(dormant.activeLast7d, 0);
+});
+
+test('summarizeActivationFunnel counts activated installs that return after 24h or view Pro pricing', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const t0 = Date.parse('2026-12-01T00:00:00Z');
+  const funnel = tracker.summarizeActivationFunnel([
+    { eventType: 'first_block', clientType: 'cli', installId: 'back', timestamp: new Date(t0).toISOString() },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'back', timestamp: new Date(t0 + day + 1000).toISOString() },
+    { eventType: 'first_block', clientType: 'cli', installId: 'once', timestamp: new Date(t0).toISOString() },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'once', timestamp: new Date(t0 + 1000).toISOString() },
+    { eventType: 'cli_pro_view', clientType: 'cli', installId: 'once', timestamp: new Date(t0 + 2000).toISOString() },
+    { eventType: 'cli_pro_view', clientType: 'cli', installId: 'never-activated', timestamp: new Date(t0).toISOString() },
+  ]);
+  assert.equal(funnel.activatedInstalls, 2);
+  assert.equal(funnel.activatedReturnedNextDayInstalls, 1);
+  assert.equal(funnel.activatedProViewInstalls, 1);
+});
+
+test('summarizeActivationFunnel segments installs and activations by coding agent', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const { detectAgent } = require('../scripts/cli-telemetry');
+  assert.equal(detectAgent({ CLAUDECODE: '1' }), 'claude-code');
+  assert.equal(detectAgent({ CURSOR_TRACE_ID: 'x' }), 'cursor');
+  assert.equal(detectAgent({ CODEX_HOME: '/h' }), 'codex');
+  assert.equal(detectAgent({}), 'other');
+  const out = summarizeActivationFunnel([
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'cli_init' },
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'first_block' },
+    { installId: 'b', clientType: 'cli', agent: 'cursor', eventType: 'cli_init' },
+    { installId: 'c', clientType: 'cli', eventType: 'cli_init' },
+  ]);
+  assert.deepEqual(out.byAgent, {
+    'claude-code': { installs: 1, activated: 1 },
+    cursor: { installs: 1, activated: 0 },
+    unknown: { installs: 1, activated: 0 },
+  });
+});
+
+test('agent segmentation ignores hostile agent names such as __proto__', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const out = summarizeActivationFunnel([
+    { installId: 'x', clientType: 'cli', agent: '__proto__', eventType: 'first_block' },
+  ]);
+  assert.deepEqual(out.byAgent, { unknown: { installs: 1, activated: 1 } });
+  assert.equal({}.installs, undefined, 'Object.prototype must stay clean');
+});
+
+test('agent attribution stays with the agent that fired the gate', () => {
+  const { summarizeActivationFunnel } = require('../scripts/activation-tracker');
+  const out = summarizeActivationFunnel([
+    { installId: 'a', clientType: 'cli', agent: 'other', eventType: 'cli_init' },
+    { installId: 'a', clientType: 'cli', agent: 'claude-code', eventType: 'first_block' },
+    { installId: 'a', clientType: 'cli', agent: 'other', eventType: 'cli_stats' },
+  ]);
+  assert.deepEqual(out.byAgent, { 'claude-code': { installs: 1, activated: 1 } });
 });

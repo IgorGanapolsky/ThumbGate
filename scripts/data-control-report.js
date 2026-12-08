@@ -23,7 +23,7 @@ const path = require('path');
 // tests/data-control-report.test.js fails if this list and buildPayload drift apart.
 const USAGE_PING_FIELDS = Object.freeze([
   'eventType', 'installId', 'sessionId', 'visitorType', 'clientType', 'platform',
-  'arch', 'nodeVersion', 'pkgVersion', 'timestamp',
+  'arch', 'nodeVersion', 'pkgVersion', 'timestamp', 'agent',
 ]);
 const USAGE_PING_OPTIONAL_FIELDS = Object.freeze(['source', 'utmSource']);
 const DEFAULT_PING_HOST = 'https://thumbgate-production.up.railway.app';
