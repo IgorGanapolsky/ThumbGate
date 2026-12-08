@@ -17,7 +17,8 @@ test('hero links the demo right after the buttons, and the tester comes before t
   assert.ok(actions > 0 && demo > actions && demo < tester, 'demo link sits right under the hero buttons');
   assert.ok(tester < install, 'the command tester is the first thing after the hero');
   assert.match(html, /class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary"/, 'the main button copies the free install');
-  assert.match(html, /href="#try" data-cta-id="hero_try_preview" data-run-sample/, 'the second button runs the tester');
+  assert.match(html, /href="#see-it" data-cta-id="hero_try_preview"/, 'the second button plays the no-reading demo');
+  assert.ok(html.indexOf('<section id="see-it"') < tester, 'the demo comes right before the tester');
 });
 
 test('phones get a slim consent bar with shorter wording', () => {
