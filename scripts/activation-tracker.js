@@ -463,9 +463,19 @@ function summarizeInstallVersions(entries = [], currentVersion = '', now = Date.
   const activeCutoff = now - 7 * 24 * 3600 * 1000;
   const active = [...newest.values()].filter((n) => n.at >= activeCutoff);
   const activeOnCurrent = active.filter((n) => n.version === currentVersion).length;
+  // Releases ship many times a day, so "on the exact current patch" is near 0 by construction. A fairer
+  // read: active installs within two minor versions of current (a few hours to a day behind).
+  const minorOf = (v) => { const m = String(v || '').match(/^(\d+)\.(\d+)\./); return m ? Number(m[1]) * 1000 + Number(m[2]) : null; };
+  const currentMinor = minorOf(currentVersion);
+  const activeWithinTwoMinors = currentMinor === null ? 0 : active.filter((n) => {
+    const m = minorOf(n.version);
+    return m !== null && currentMinor - m >= 0 && currentMinor - m <= 2;
+  }).length;
   return {
     currentVersion: currentVersion || null,
     installs,
+    activeLast7dWithinTwoMinors: activeWithinTwoMinors,
+    activeLast7dWithinTwoMinorsShare: active.length ? Math.round((activeWithinTwoMinors / active.length) * 1000) / 10 : null,
     onCurrent,
     onCurrentShare: installs ? Math.round((onCurrent / installs) * 1000) / 10 : null,
     onAutoUpdate,
@@ -574,6 +584,38 @@ function summarizeActivationFunnel(entries = []) {
   };
 }
 
+/**
+ * First block -> Pro checkout started -> paid, in one object for /v1/metrics/real.
+ * Every count is server-side or a gate fire, so it does not depend on the opt-in CLI usage pings
+ * (those are off by default, which is why `upsellShownInstalls` undercounts).
+ *  - firstBlockInstalls: installs whose first gate fire reached us.
+ *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block).
+ *  - proCheckoutsStarted: Pro Pay-button submissions (pro_checkout_direct_stripe), all sources.
+ *  - paidOrdersAllProducts: Stripe-reconciled paid orders, any product (null when unknown);
+ *    paidOrdersComplete says whether reconciliation finished. No paid rate is computed from it.
+ * Rates are null when the denominator is 0, never a made-up zero.
+ */
+function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete = false) {
+  const funnel = summarizeActivationFunnel(entries);
+  let proCheckoutsStarted = 0;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || isInternalEntry(e)) continue;
+    if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
+  }
+  const paid = Number.isFinite(paidOrders) ? paidOrders : null;
+  const rate = (num, den) => (den > 0 ? Math.round((num / den) * 10000) / 100 : null);
+  // Paid orders count every external product, not only Pro, and can be a lower bound when Stripe
+  // reconciliation is partial. So they are separate fields and never divided into a rate.
+  return {
+    firstBlockInstalls: funnel.activatedInstalls,
+    firstBlockCheckoutViews: funnel.firstBlockCheckoutViews,
+    proCheckoutsStarted,
+    paidOrdersAllProducts: paid,
+    paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
+    firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
+  };
+}
+
 function summarizeFirstBlockEvents(entries = []) {
   if (!Array.isArray(entries) || entries.length === 0) {
     return { count: 0, medianMinutes: null, under5MinutesCount: 0 };
@@ -634,6 +676,7 @@ module.exports = {
   resolveActivationAccountAuth,
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
+  summarizePaidPath,
   summarizeInstallVersions,
   computeDaysSinceInstall,
   computeMinutesSinceInstall,

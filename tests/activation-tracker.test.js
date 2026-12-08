@@ -90,3 +90,33 @@ test.after(() => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   } catch {}
 });
+
+test('summarizePaidPath reports first block to checkout to paid without made-up zeros', () => {
+  const { summarizePaidPath } = require('../scripts/activation-tracker');
+  const now = new Date().toISOString();
+  const entries = [
+    { eventType: 'first_block', installId: 'a', clientType: 'cli', receivedAt: now },
+    { eventType: 'first_block', installId: 'b', clientType: 'cli', receivedAt: now },
+    { eventType: 'pro_checkout_direct_stripe', installId: 'a', receivedAt: now },
+  ];
+  const out = summarizePaidPath(entries, 3, false);
+  assert.equal(out.firstBlockInstalls, 2);
+  assert.equal(out.proCheckoutsStarted, 1);
+  assert.equal(out.paidOrdersAllProducts, 3);
+  assert.equal(out.paidOrdersComplete, false);
+  assert.equal(out.firstBlockToPaidPct, undefined);
+  assert.equal(summarizePaidPath([], null).paidOrdersAllProducts, null);
+});
+
+test('summarizeInstallVersions reports active installs within two minors of current', () => {
+  const { summarizeInstallVersions } = require('../scripts/activation-tracker');
+  const now = Date.now();
+  const at = new Date(now - 1000).toISOString();
+  const entries = ['a:1.91.0', 'b:1.90.2', 'c:1.80.0'].map((s) => {
+    const [installId, version] = s.split(':');
+    return { installId, version, clientType: 'cli', eventType: 'cli_init', receivedAt: at };
+  });
+  const out = summarizeInstallVersions(entries, '1.91.0', now);
+  assert.equal(out.activeLast7dWithinTwoMinors, 2);
+  assert.equal(out.activeLast7dWithinTwoMinorsShare, 66.7);
+});
