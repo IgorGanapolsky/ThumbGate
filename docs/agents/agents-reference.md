@@ -4,9 +4,9 @@ Moved from AGENTS.md on 2026-12-08 (word-count cap 3,000). Same rules, same auth
 
 ## Spec-Driven Development (`/specs`) & Format Steals Index
 
-- **Unified Specifications (`/specs`):** All feature specifications follow the 6-block EARS standard in [`specs/README.md`](./specs/README.md) (`specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](./docs/adr/), OpenAPI contracts in [`openapi/`](./openapi/), and conformance suites in [`conformance/`](./conformance/).
+- **Unified Specifications (`/specs`):** All feature specifications follow the 6-block EARS standard in [`specs/README.md`](../../specs/README.md) (`specs/NNN-feature/spec.md`), paired with Architecture Decision Records in [`docs/adr/`](../adr/), OpenAPI contracts in [`openapi/`](../../openapi/), and conformance suites in [`conformance/`](../../conformance/).
 - **Board Loop (Issues + PRs):** Run `npx thumbgate board-loop --apply --json` to classify open PRs, update `BEHIND` green Dependabot branches, and hand terminal-green PRs to the `/ship` gate. Never approve a PR.
-- **On-Demand Format Steals & Honesty Doctors:** Detailed CLI references for all 25+ architectural format steals live in [`docs/agents/README.md`](./docs/agents/README.md) and `.agents/skills/*/SKILL.md` so `AGENTS.md` stays strictly within the `<= 3,000`-word adherence ceiling.
+- **On-Demand Format Steals & Honesty Doctors:** Detailed CLI references for all 25+ architectural format steals live in [`docs/agents/README.md`](./README.md) and `.agents/skills/*/SKILL.md` so `AGENTS.md` stays strictly within the `<= 3,000`-word adherence ceiling.
 ## Claw-Style Enterprise Agents (High-ROI Opportunity)
 
 Claw-style autonomous agents (Automation Anywhere EnterpriseClaw, Nvidia OpenShell-inspired) feature device file system access, runtime dynamic tool creation, screen/UI interaction, and multi-platform orchestration — often in on-prem/air-gapped/hybrid environments.
@@ -94,7 +94,7 @@ Rules:
 - Dirty `graphify-out/` is expected and gitignored — not a reason to skip Graphify.
 - Do not dual-edit DIRTY lesson-store graph PR #3650.
 
-Details: [`docs/agents/code-search.md`](./docs/agents/code-search.md). Skill: `.agents/skills/graphify/SKILL.md`.
+Details: [`docs/agents/code-search.md`](./code-search.md). Skill: `.agents/skills/graphify/SKILL.md`.
 
-Browser e2e runs on Flashwright (free Playwright fork, same API). Agents run `npm run test:e2e:playwright` (it sets `FLASHWRIGHT_SESSION=0`) and keep `isolation: 'strict'`. Details: [`docs/agents/browser-testing.md`](./docs/agents/browser-testing.md).
+Browser e2e runs on Flashwright (free Playwright fork, same API). Agents run `npm run test:e2e:playwright` (it sets `FLASHWRIGHT_SESSION=0`) and keep `isolation: 'strict'`. Details: [`docs/agents/browser-testing.md`](./browser-testing.md).
 
