@@ -22,13 +22,13 @@ function fill(file, mb) {
   fs.closeSync(fd);
 }
 
-test('one hook call reads no store file in full and no window over 16 MB, however big the store is', () => {
+test('one hook call reads no store file in full and no window over 16 MiB, however big the store is', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-bigstore-'));
   const store = path.join(dir, '.thumbgate');
   fs.mkdirSync(store);
-  for (const name of STORE_FILES) fill(path.join(store, name), 10);
+  for (const name of STORE_FILES) fill(path.join(store, name), 20);
   // Any other log the product writes is covered too: a file of every name the scripts append to.
-  for (const name of EXTRA_FILES) fill(path.join(store, name), 10);
+  for (const name of EXTRA_FILES) fill(path.join(store, name), 20);
   const reads = path.join(dir, 'reads.txt');
   const preload = path.join(dir, 'preload.js');
   fs.writeFileSync(preload, `
@@ -57,7 +57,9 @@ test('one hook call reads no store file in full and no window over 16 MB, howeve
   `);
   const env = { ...process.env, HOME: dir, THUMBGATE_FEEDBACK_DIR: store, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1', THUMBGATE_NO_RATE_LIMIT: '1', NODE_OPTIONS: `--require ${preload}` };
   for (const command of ['node build.js --prod', 'git status --short']) {
+    const t0 = Date.now();
     const r = spawnSync(process.execPath, [CLI, 'gate-check'], { env, cwd: dir, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir, session_id: 'big' }), encoding: 'utf8', timeout: 120000 });
+    if (process.env.BIGSTORE_TIMING) console.log(`gate-check ${command}: ${Date.now() - t0} ms`);
     assert.equal(r.status, 0, r.stderr);
   }
   const seen = fs.existsSync(reads) ? fs.readFileSync(reads, 'utf8').trim() : '';

@@ -283,7 +283,10 @@ function recordAuditEvent(params = {}) {
   if (interventionPolicyStale(path.dirname(logPath))) {
     try {
       const { trainAndPersistInterventionPolicy } = require('./intervention-policy');
-      trainAndPersistInterventionPolicy(path.dirname(logPath), { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
+      // Strict mode can deny on the learned score, so it keeps the standard (8 MiB) window rather than the small
+      // hook-path one that old negatives fall out of within minutes.
+      const strict = process.env.THUMBGATE_STRICT_ENFORCEMENT === '1' || process.env.THUMBGATE_GOVERNANCE_MODE === 'live';
+      trainAndPersistInterventionPolicy(path.dirname(logPath), strict ? {} : { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
     } catch {
       // Keep audit recording resilient even if the learned policy refresh fails.
     }
