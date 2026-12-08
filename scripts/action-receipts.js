@@ -1493,6 +1493,7 @@ function runReceiptsCli(argv = []) {
     }
     return 0;
   }
+  if (sub === 'aer1') return require('./aer1-receipts').runAer1Cli(rest);
   if (sub === 'seal') {
     const result = createReceiptSeal({ ...(flag('--file') ? { file: flag('--file') } : {}) });
     if (!result.ok) {
@@ -1527,6 +1528,7 @@ function runReceiptsCli(argv = []) {
     console.log('Usage: thumbgate receipts verify [--file <action-receipts.jsonl>] [--pubkey <public.pem>] [--pq-pubkey <ml-dsa-public.pem>] [--pinned-seal <seal.json>] [--require-signed] [--json]');
     console.log('       thumbgate receipts seal-verify --file <action-receipt-seals.jsonl> --pubkey <public.pem> [--json]');
     console.log('       thumbgate receipts keygen | pubkey | seal');
+    console.log('       thumbgate receipts aer1 [--file <ledger>] [--out <file>] | --verify <file>   (AER-1 export, draft-zambo-aer1)');
     console.log('       thumbgate receipts keygen --pq [ml-dsa-44|ml-dsa-65|ml-dsa-87] | pubkey --pq   (post-quantum, Node 24.6+)');
     return sub ? 2 : 0;
   }

@@ -607,8 +607,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 821 -> 822 (2026-12-08): scripts/claims.js (CLI warn/deny and Free/Pro words, drift-tested against product-facts).
     // 822 -> 823 (2026-12-08): scripts/team-rules.js (team-shared rules).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
-    manifest.fileCount <= 832,
-    `npm package should stay <= 832 files, got ${manifest.fileCount}`
+    // 832 -> 833 (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (public shell CLI).
+    manifest.fileCount <= 833,
+    `npm package should stay <= 833 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1097,8 +1098,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.61 -> 12.63 MB (2026-12-08): scripts/claims.js, funnel stages and the cap-based Pro line (about 6 KB).
   // 12.63 -> 12.70 MB (2026-12-08): scripts/team-rules.js and its server and CLI wiring (about 45 KB).
   // 12.70 -> 12.74 MB (2026-12-08): Team trial, hosted alerts, hash-chained audit log and seat enforcement (about 20 KB).
-  manifest.unpackedSize <= 12_740_000,
-  `npm package should stay <= 12.74 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
+  manifest.unpackedSize <= 12_760_000,
+  `npm package should stay <= 12.76 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

@@ -1,0 +1,77 @@
+[
+  {
+    "id": "8714a7ed-8f2c-4c1b-a052-54d8237f409d",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-07T21:00:00.000Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6IjBiYWY1OTg4ZmE3ZWNjMDM2OGM2MzE0ZDI4NWIxMjFjY2ZjYzNhODhkZmY5NDNhYjI2ZjA5MTlkNTczODYzNTAiLCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7Im5vdGUiOiJhZXIxLWZpeHR1cmUifSwicHJldl9oYXNoIjoiR0VORVNJUyIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA3VDIxOjAwOjAwLjAwMFoiLCJyZXF1ZXN0X2RpZ2VzdCI6ImI5ZjM5MTFmNzI3MjMyNzMxM2U2MDdjOGQ3Zjg2NmZmY2RjODljOWI0M2FlODM2ZDczZDI4OTAzZWQ1ODc1NDUiLCJydWxlX2lkIjpudWxsLCJzZXEiOjEsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6ImVjaG8gMCJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:555d58b13f0edba39d8d7a44ae71d515374b83c7c1a0f621f9f316a4f4a5ae4b",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:57754cb483dbba256ec5adf1107e0c388cc14d4726b0f8822f34f28a8a6ef953",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 1,
+      "ledger_entry_hash": "0baf5988fa7ecc0368c6314d285b121ccfcc3a88dff943ab26f0919d57386350",
+      "ledger_prev_hash": "GENESIS",
+      "ed25519_key_id": "11cf584ba8336fa9",
+      "ed25519_signature": "P0r5TEfJoiUe8kRjYmy/0SlZhdemSxBYtYSB77pIObYN7/C/j4K/ct8QtdkNb0UwwJCYWbvAjjXmBg9EDPL6Ag==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "0d584c35-e83e-4b5e-beae-b154bda542ce",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-07T21:00:01.000Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImRlbnkiLCJlbnRyeV9oYXNoIjoiMjA0OTE2NDcxY2E2OWVkMDNmMDM5YjcyNTU5Mjg3ZmE2MzgzZWJhYTk5MzRiYjU4NjU2Y2JjOGJiOGUwMDhkZiIsIm91dGNvbWUiOnsiZGlmZiI6bnVsbCwiZXhpdENvZGUiOm51bGwsInN0YXRlSGFzaCI6bnVsbCwidGVzdE91dGNvbWUiOm51bGx9LCJwb2xpY3kiOnsibm90ZSI6ImFlcjEtZml4dHVyZSJ9LCJwcmV2X2hhc2giOiIwYmFmNTk4OGZhN2VjYzAzNjhjNjMxNGQyODViMTIxY2NmY2MzYTg4ZGZmOTQzYWIyNmYwOTE5ZDU3Mzg2MzUwIiwicHJpbmNpcGFsIjoiYWdlbnQiLCJyZWNvcmRlZF9hdCI6IjIwMjYtMTItMDdUMjE6MDA6MDEuMDAwWiIsInJlcXVlc3RfZGlnZXN0IjoiOGY2NWU0NWJhODhmNzkxYzE3NGYzMzk5MmUzYjE4OWRlMjMzNmNmZTJjNmJiZDg4MTFjNzIyMjc3M2MzZWJjYSIsInJ1bGVfaWQiOiJuby1mb3JjZS1wdXNoIiwic2VxIjoyLCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJlY2hvIDEifSwidG9vbF9uYW1lIjoiQmFzaCJ9",
+    "output_hash": "sha256:9b9a8b1b0fc4d3d0fc445720b1f7f1aa6ed3edc0421947cd9a76c6de8dd4e2ac",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:7af3d5f4fc81749b2670cb3da291d6ef6f3d57e1fa40cd02fed4b9b9d49dbcdf",
+    "thumbgate_pairing": {
+      "decision": "deny",
+      "rule_id": "no-force-push",
+      "ledger_seq": 2,
+      "ledger_entry_hash": "204916471ca69ed03f039b72559287fa6383ebaa9934bb58656cbc8bb8e008df",
+      "ledger_prev_hash": "0baf5988fa7ecc0368c6314d285b121ccfcc3a88dff943ab26f0919d57386350",
+      "ed25519_key_id": "11cf584ba8336fa9",
+      "ed25519_signature": "HDV+P6QeZc9iuTF3pmlfdjhA7k8oyJCneMqTY04YfDAqia+HaBBBEQl4V6snBVSmqSl8FMruhTJ96iiJU5czAA==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "03a0f51c-fbdc-408a-96f1-393178ad962a",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-07T21:00:02.000Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6IjBiMTZhZjQ4MTc4NjA2ZTBkYzYyNTNkZWI0ZmEwYjJjOTY1MDRlNDU0ZGE0OTU4ZTJiOWQ0NzkzOGRjMDY0ZjAiLCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7Im5vdGUiOiJhZXIxLWZpeHR1cmUifSwicHJldl9oYXNoIjoiMjA0OTE2NDcxY2E2OWVkMDNmMDM5YjcyNTU5Mjg3ZmE2MzgzZWJhYTk5MzRiYjU4NjU2Y2JjOGJiOGUwMDhkZiIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA3VDIxOjAwOjAyLjAwMFoiLCJyZXF1ZXN0X2RpZ2VzdCI6IjI0M2ViMTcxZTcyY2EyM2FjNzMzM2NhOTllOGFiODU5ZTY1ODRhMWRmYTM2Y2RjMTYzNGJjMDg3YzlhNzNiYmEiLCJydWxlX2lkIjpudWxsLCJzZXEiOjMsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6ImVjaG8gMiJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:5a3c0c29d745e317814ca2ead0bce59cb8adab5473c9c0b072c5455908367a7e",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:9bc6e4851348098f3ee0c3fd163d676c4ec31cd7dbea72d1dcfb1e43dad4afc5",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 3,
+      "ledger_entry_hash": "0b16af48178606e0dc6253deb4fa0b2c96504e454da4958e2b9d47938dc064f0",
+      "ledger_prev_hash": "204916471ca69ed03f039b72559287fa6383ebaa9934bb58656cbc8bb8e008df",
+      "ed25519_key_id": "11cf584ba8336fa9",
+      "ed25519_signature": "EyG6PCHg63ZLmpKMdTv8M09AdCtLzVb1I2J9M9wyl5vUt2KJqJhF1RzhPMjsJKDksoQv0ErfgMqWXEopJmGTCw==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  }
+]
