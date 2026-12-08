@@ -98,13 +98,17 @@ function launchLocalServer(options = {}) {
     PORT: String(origin.port),
     THUMBGATE_LOCAL_API_ORIGIN: origin.origin,
     THUMBGATE_PROJECT_DIR: projectDir,
-    // Without these the server reads only <projectDir>/.thumbgate and the all-projects page shows no cards.
-    THUMBGATE_FEEDBACK_DIR: env.THUMBGATE_FEEDBACK_DIR || path.join(homeDir, '.thumbgate'),
-    THUMBGATE_ACCOUNT_DASHBOARD: '1',
     THUMBGATE_PRO_MODE: '1',
     THUMBGATE_BUILD_SHA: env.THUMBGATE_BUILD_SHA || 'local-runtime',
     THUMBGATE_BUILD_GENERATED_AT: env.THUMBGATE_BUILD_GENERATED_AT || new Date().toISOString(),
   };
+
+  // Without this the server reads only <projectDir>/.thumbgate and the all-projects page shows no cards. A project that
+  // keeps its own local store stays project-scoped, because the account store does not aggregate those.
+  if (!fs.existsSync(path.join(projectDir, '.thumbgate'))) {
+    childEnv.THUMBGATE_FEEDBACK_DIR = env.THUMBGATE_FEEDBACK_DIR || path.join(homeDir, '.thumbgate');
+    childEnv.THUMBGATE_ACCOUNT_DASHBOARD = '1';
+  }
 
   if (resolvedKey && resolvedKey.key) {
     childEnv.THUMBGATE_API_KEY = resolvedKey.key;
