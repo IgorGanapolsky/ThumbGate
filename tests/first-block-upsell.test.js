@@ -39,7 +39,7 @@ test('shown once on the first real block, naming what was stopped, with the chec
   const stateDir = freshDir();
   const result = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: notExempt });
   assert.equal(result.show, true);
-  assert.match(result.line, /^ThumbGate just stopped a force push\. Pro adds .+ - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push$/);
+  assert.match(result.line, /^ThumbGate just stopped a force push\. Free keeps 3 learned checks active\. Pro keeps every one active - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push$/);
   assert.ok(result.line.includes(PRICING_URL));
   assert.ok(!result.line.includes('\n'), 'one line');
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 1000, stateDir, exempt: notExempt });
@@ -128,7 +128,7 @@ test('deny output gains a systemMessage; the reason the model reads is unchanged
   const stateDir = freshDir();
   const original = denyOutput('force-push');
   const out = JSON.parse(withFirstBlockUpsell(original, { env: {}, now: T0, stateDir, exempt: notExempt }));
-  assert.match(out.systemMessage, /^ThumbGate just stopped a force push\. Pro adds /);
+  assert.match(out.systemMessage, /^ThumbGate just stopped a force push\. Free keeps 3 learned checks active\. Pro keeps every one active - /);
   assert.equal(out.hookSpecificOutput.permissionDecisionReason, JSON.parse(original).hookSpecificOutput.permissionDecisionReason);
   assert.ok(!JSON.stringify(out.hookSpecificOutput).includes(PRICING_URL), 'marketing never reaches the model');
 });
@@ -138,7 +138,7 @@ test('a gate warning gains the line too ("flagged"), sharing the once-per-7-days
   const opts = { env: {}, now: T0, stateDir, exempt: notExempt };
   const warn = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[GATE:git-reset-hard] WARNING: y' } });
   const out = JSON.parse(withFirstBlockUpsell(warn, opts));
-  assert.match(out.systemMessage, /^ThumbGate just flagged a hard reset that would discard your work\. Pro adds /);
+  assert.match(out.systemMessage, /^ThumbGate just flagged a hard reset that would discard your work\. Free keeps 3 learned checks active\. Pro keeps every one active - /);
   assert.equal(out.hookSpecificOutput.additionalContext, '[GATE:git-reset-hard] WARNING: y', 'the model reads the same warning');
   assert.equal(withFirstBlockUpsell(denyOutput('force-push'), { ...opts, now: T0 + DAY }), denyOutput('force-push'), 'cooldown is shared with denies');
 });
@@ -209,4 +209,15 @@ test('each showing reports first_block_upsell_shown; quiet paths report nothing'
     { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny' } },
     { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 2, kind: 'deny' } },
   ]);
+});
+
+test('the Pro line names the learned-rule count once the free cap is hit', () => {
+  assert.match(buildLine('force-push', 'deny', 5), /^ThumbGate just stopped a force push\. You have 5 useful checks; Free keeps 3 active\. Pro keeps all 5 active - /);
+});
+
+test('a free built-in block on an install under the rule cap never shows the line', () => {
+  const { defaultExempt } = require('../scripts/first-block-upsell');
+  assert.equal(defaultExempt({}, 0), 'under-cap');
+  assert.equal(defaultExempt({}, 3), 'under-cap');
+  assert.notEqual(defaultExempt({}, 4), 'under-cap');
 });

@@ -692,6 +692,8 @@ function sanitizeTelemetryPayload(payload = {}, headers = {}, options = {}) {
     interstitialSampleRate: normalizeRate(raw.interstitialSampleRate),
     gateId: pickFirstText(raw.gateId, raw.gate),
     // Memory tool adoption (adapters/claude-agent-sdk/memory-tool.js): command name and sdk|mcp, never a path.
+    // The quickstart walkthrough sends demo:true so it never counts as activation.
+    demo: raw.demo === true || raw.demo === 'true' ? true : undefined,
     toolCommand: pickFirstText(raw.toolCommand),
     toolSurface: pickFirstText(raw.toolSurface),
     latencyMs: normalizeInteger(raw.latencyMs),
