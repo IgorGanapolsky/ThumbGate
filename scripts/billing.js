@@ -3973,12 +3973,15 @@ async function resolveActiveStripePriceId(stripe, checkoutSelection) {
 
 const TEAM_SEAT_LOOKUP_KEY = 'thumbgate_team_seat_24_monthly';
 let cachedTeamSeatPriceId = null;
+let cachedTeamSeatPriceAt = 0;
+// Re-resolve the lookup key every 5 minutes so replicas that created prices at the same moment converge on the key holder.
+const TEAM_SEAT_PRICE_TTL_MS = 5 * 60 * 1000;
 
 // The persistent Team price: $24 per seat per month, found by lookup key and created once when absent
 // (never inline price_data, so no ad hoc prices pile up). Needs no card entry.
 let teamSeatPriceInFlight = null;
 function ensureTeamSeatPrice(stripe) {
-  if (cachedTeamSeatPriceId) return Promise.resolve(cachedTeamSeatPriceId);
+  if (cachedTeamSeatPriceId && Date.now() - cachedTeamSeatPriceAt < TEAM_SEAT_PRICE_TTL_MS) return Promise.resolve(cachedTeamSeatPriceId);
   // One creation at a time per process: overlapping warmup and checkout calls share the same promise.
   if (!teamSeatPriceInFlight) {
     teamSeatPriceInFlight = ensureTeamSeatPriceOnce(stripe).finally(() => { teamSeatPriceInFlight = null; });
@@ -3995,6 +3998,7 @@ async function ensureTeamSeatPriceOnce(stripe) {
   const existing = found && found.data && found.data[0];
   if (isRightPrice(existing)) {
     cachedTeamSeatPriceId = existing.id;
+    cachedTeamSeatPriceAt = Date.now();
     return existing.id;
   }
   console.warn(`[billing] Team seat price ${TEAM_SEAT_LOOKUP_KEY} missing or wrong; creating it. Set STRIPE_PRICE_ID_TEAM_MONTHLY to the active price id.`);
@@ -4043,6 +4047,7 @@ async function ensureTeamSeatPriceOnce(stripe) {
     if (holder && isRightPrice(holder)) created = holder;
   } catch (_) { /* keep the price we created */ }
   cachedTeamSeatPriceId = created.id;
+  cachedTeamSeatPriceAt = Date.now();
   return created.id;
 }
 
@@ -5644,7 +5649,7 @@ module.exports = {
   _resetSeasonalOfferForTests: resetSeasonalOfferForTests,
   _resolveActiveStripePriceId: resolveActiveStripePriceId,
   _ensureTeamSeatPrice: ensureTeamSeatPrice,
-  _resetTeamSeatPriceCache: () => { cachedTeamSeatPriceId = null; teamSeatPriceInFlight = null; },
+  _resetTeamSeatPriceCache: () => { cachedTeamSeatPriceId = null; cachedTeamSeatPriceAt = 0; teamSeatPriceInFlight = null; },
   warmTeamSeatPrice,
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,

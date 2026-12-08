@@ -1,10 +1,10 @@
 # Team seat price warmup, single-flight creation and trial-aware checkout copy
 
-Status: follow-up to `docs/designs/2026-12-08-team-self-serve-trial-alerts.md`, written after the code (the review is real, not a pre-implementation gate). Author: the team-sync thread. Date: 2026-12-08.
+Status: follow-up to `docs/designs/2026-12-08-team-self-serve-trial-alerts.md`, written after the code (the design review ran after the code, so it checks the doc against the finished change). Author: the team-sync thread. Date: 2026-12-08.
 
 ## Problem
 
-Team checkout charges a $24 per seat monthly price that is found by Stripe lookup key `thumbgate_team_seat_24_monthly`. When the key is missing, `ensureTeamSeatPrice` in `scripts/billing.js` creates the price on the first buyer's click. Three defects remain after the first Team release:
+Team checkout charges a $24 per seat monthly price that is found by Stripe lookup key `thumbgate_team_seat_24_monthly`. When the key is missing, `ensureTeamSeatPrice` in `scripts/billing.js` creates the price on the first buyer's click. Three defects remain after the first Team release (Plan bullets 1, 2 and 3 to 4 fix defects 1, 2 and 3):
 
 1. The first buyer waits on price creation, and a Stripe failure at that moment breaks the first checkout.
 2. Two overlapping calls (a warmup and an early checkout, or two checkouts) both miss the cache and the lookup, and both call `prices.create` with `transfer_lookup_key: true`. Stripe moves the key to the newer price instead of rejecting the second create, so the duplicate-key handler never runs and subscriptions can split across two active $24 prices.
@@ -12,10 +12,10 @@ Team checkout charges a $24 per seat monthly price that is found by Stripe looku
 
 ## Plan
 
-- Warm the price when the hosted server starts: `warmTeamSeatPrice()` (exported from `scripts/billing.js`) is called from `startServer` in `src/api/server.js` when `RAILWAY_ENVIRONMENT` or `THUMBGATE_TEAM_PRICE_WARMUP=1` is set, never when `NODE_TEST_CONTEXT` is set, so tests cannot reach a live Stripe catalog. Failure only logs a warning; checkout still falls back to creating the price lazily.
+- Warm the price when the hosted server starts: `warmTeamSeatPrice()` (exported from `scripts/billing.js`) is called from `startServer` in `src/api/server.js` when `RAILWAY_ENVIRONMENT_NAME` is `production` (set by Railway on the production environment only, so preview and staging deploys never create prices) or `THUMBGATE_TEAM_PRICE_WARMUP=1` (explicit opt-in for self-hosts) is set, never when `NODE_TEST_CONTEXT` is set, so tests cannot reach a live Stripe catalog. Failure only logs a warning; checkout still falls back to creating the price lazily.
 - Make creation single-flight per process: `ensureTeamSeatPrice` returns the cached id, else one shared in-flight promise that wraps `ensureTeamSeatPriceOnce`; the promise is cleared in `finally`, so a failure can be retried.
-- Converge across replicas: after creating, list the lookup key again and use whichever active, correctly priced price holds it now (Stripe moves the key to the newest price, so replicas that created at the same moment end on the same id). If that read fails the process keeps the price it created.
-- Make the Team confirm page honest: `resolveCheckoutIntentPlanView` in `src/api/server.js` reads `THUMBGATE_TEAM_TRIAL !== '0'`, the same condition billing uses for `teamTrial`, and switches the title, blurb, unit and button to "Pay $N/mo with Stripe" when the trial is off.
+- Converge across replicas: after creating, list the lookup key again and use whichever active, correctly priced price holds it now (Stripe moves the key to the newest price). If the read fails, returns nothing or returns a price that fails `isRightPrice`, the process keeps the price it created. The cached id expires after 5 minutes (`TEAM_SEAT_PRICE_TTL_MS`) and is then re-resolved from the lookup key, so a replica that cached a loser id switches to the key holder within 5 minutes. The guarantee is eventual: for at most 5 minutes two replicas may hand out different $24 prices. Both are valid $24/month prices, so billing amounts are identical; entitlement keys on the subscription and its seat count in the revenue ledger, not on the price id.
+- Make the Team confirm page honest: `resolveCheckoutIntentPlanView` in `src/api/server.js` reads the operator kill switch `THUMBGATE_TEAM_TRIAL !== '0'`, the kill-switch half of billing's `teamTrial` condition (billing also honours a per-request `trial=0` or explicit trial days; the confirm page offers neither, so the kill switch is the only input the page can see), and switches the title, blurb, unit and button to "Pay $N/mo with Stripe" when the trial is off.
 - Add `blurb` to the Team plan view so the confirm interstitial can show the trial and cancel terms.
 
 ## Alternatives
@@ -41,6 +41,16 @@ Team checkout charges a $24 per seat monthly price that is found by Stripe looku
 5. In `startServer`'s `listen` callback, call `warmTeamSeatPrice().catch(warn)` behind the environment guard above.
 6. Test: three overlapping `_ensureTeamSeatPrice` calls with a stub whose `list` and `create` yield to the event loop must call `create` exactly once and return one id (`tests/billing.test.js`); the seasonal-offer Team stub amount is 2400.
 
+## Goals and non-goals
+
+Goals: the first Team buyer never waits on price creation; at most one Team price is created per process; the confirm page never promises a trial that billing will not apply. Non-goals: the trial wording on `public/pricing.html`, `public/pro.html`, `public/pilot.html` and the welcome email stays as is, because `THUMBGATE_TEAM_TRIAL=0` is an emergency switch that is off by default, not a supported mode; an idempotency key or cross-replica lock; a timeout on Stripe calls (unchanged from before).
+
+## Risks
+
+- The warmup makes 2 to 7 Stripe calls at boot, once, production only; a failure only logs.
+- A Team price archived by hand is re-resolved within 5 minutes.
+- The duplicate-key `catch` after `prices.create` is kept as a harmless guard: Stripe does not reject with `transfer_lookup_key`, but a lookup-key error from another path still lands in a re-read.
+
 ## Accepted trade-offs
 
-- Two replicas booting in the same second can each create a price; the post-create re-read makes them converge on the key holder, but the loser's price stays active and unused. It charges nothing and is harmless; archiving it is manual.
+- Two replicas booting in the same second can each create a price; the re-read and the 5-minute expiry make them converge on the key holder. The loser's price stays active and may carry a few early subscriptions; it bills the same $24, and archiving it is manual (Stripe dashboard, Products, ThumbGate Team).

@@ -15029,7 +15029,7 @@ function startServer({ port, host } = {}) {
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
       // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
-      if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
+      if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
         require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
       }
       const address = server.address();
