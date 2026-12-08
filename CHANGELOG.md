@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.91.0
+
+### Minor Changes
+
+- bf55640: Add `thumbgate crypto-inventory --enable`, an off-by-default, report-only scan for quantum-vulnerable crypto (RSA, ECDSA, ECDH, hard-coded primes and curves, TLS pinning lists). One line per finding with file, primitive, risk and post-quantum replacement; findings land in the same audit trail as gate decisions.
+
+### Patch Changes
+
+- ab1f3f2: Cursor hooks run the gates engine with the same lighter options as Claude Code, the Cursor MCP check budget is 5 s instead of 2.5 s, and plain shell reads in Cursor skip the child process (fewer fail-open timeouts).
+- 3f128a4: Override path fixes from the Dec 2026 admin-override research: hard-block refusals tell the agent to stop and give the person the branch, the expected remote SHA and why, and the person runs it in their own terminal. The docs, skill and refusal no longer suggest `--force-with-lease` (the default gate denies it). `unblock holds` is refused for an agent caller and the docs say a thumbs-down hold is the person's to release. An unreadable `--ttl` is an error instead of a silent 1h. An expired override is swept and its re-lock is written to the audit log. The dashboard says when a project has no thumbs while other projects do.
+- 2f5b7ce: `thumbgate init` now ends by pointing to `npx thumbgate quickstart`, the 60-second walkthrough that shows a live block, ahead of the doctor and self-test steps. In the last 7 days only 11 of 40 installs reached a first block.
+
 ## 1.90.8
 
 ### Patch Changes
