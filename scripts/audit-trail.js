@@ -291,6 +291,8 @@ function recordAuditEvent(params = {}) {
     } catch {
       // Keep audit recording resilient even if the learned policy refresh fails.
     }
+    // A store past 256 MiB is archived in the background, at most once a day (scripts/store-retention.js).
+    try { require('./store-retention').maybeAutoCompact({ dir: path.dirname(logPath) }); } catch { /* never block an audit write */ }
   }
   return stored;
 }

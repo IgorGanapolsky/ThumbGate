@@ -5554,6 +5554,10 @@ switch (COMMAND) {
     // Say "forget that": delete a lesson and everything built on it (scripts/lesson-forget.js). Interactive terminal only.
     require(path.join(PKG_ROOT, 'scripts', 'lesson-forget')).run(process.argv.slice(3), { cwd: CWD }).then((code) => { process.exitCode = code; });
     break;
+  case 'compact':
+    // Archive the old part of oversized logs under ~/.thumbgate (scripts/store-retention.js). Dry run unless --apply.
+    require(path.join(PKG_ROOT, 'scripts', 'store-retention')).main(process.argv.slice(3)).then((code) => { process.exitCode = code; });
+    break;
   case 'wiki':
   case 'lesson-wiki':
     // WikiSkill layers: raw thumbs -> consolidated lesson wiki -> exported Claude Code skill (scripts/lesson-wiki.js).
