@@ -1312,6 +1312,8 @@ function readProjectChatSettings(req, parsed) {
 function shouldPreferProjectScopedFeedback(req, parsed) {
   const explicitProject = getEffectiveRequestedProjectSelection(req, parsed);
   if (explicitProject) return true;
+  // A dashboard the statusline launched reads the whole account store; THUMBGATE_PROJECT_DIR then only names the folder it opened for.
+  if (process.env.THUMBGATE_ACCOUNT_DASHBOARD === '1' && process.env.THUMBGATE_FEEDBACK_DIR) return false;
   if (process.env.THUMBGATE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR) return true;
   if (process.env.THUMBGATE_FEEDBACK_DIR) return false;
   return Boolean(readActiveProjectState({ env: process.env }));

@@ -1082,9 +1082,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.40 -> 12.44 MB (2026-12-07): failure-signature.js and observed-failure-learner.js (~25 KB).
   // 12.44 -> 12.46 MB (2026-12-07): the Freehand pre_bash hook (scripts/freehand-hook-gate.js, bin/cli.js, adapters/freehand/README.md, ~16 KB).
   // 12.46 -> 12.48 MB (2026-12-07): scripts/block-notify.js (~7 KB) on top of hold-record.js and the 1.88 message changes; measured 12,467,570.
+  // 12.49 -> 12.50 MB (2026-12-08): dashboard project cards without a git checkout, launcher reads the account store (~1 KB).
   // 12.48 -> 12.49 MB (2026-12-07): audit hash chain and `thumbgate audit-verify` in scripts/audit-trail.js, bin/cli.js (~8 KB).
-  manifest.unpackedSize <= 12_490_000,
-  `npm package should stay <= 12.49 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_500_000,
+  `npm package should stay <= 12.50 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
