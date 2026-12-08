@@ -604,9 +604,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
     // 817 -> 818 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
     // 820 -> 821 (2026-12-08): scripts/weekly-loop-line.js (weekly blocked and rules-created line in thumbgate stats).
+    // 821 -> 822 (2026-12-08): scripts/claims.js (CLI warn/deny and Free/Pro words, drift-tested against product-facts).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
-    manifest.fileCount <= 821,
-    `npm package should stay <= 821 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 822,
+    `npm package should stay <= 822 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
