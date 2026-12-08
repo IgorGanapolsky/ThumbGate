@@ -94,6 +94,7 @@ test('break glass grants keep lifting the hook-settings floor', () => {
   reset();
   engine.breakGlassEmergency({ reason: 'recover an over-firing gate' });
   assert.equal(refused('.claude/settings.json', HOOK_GATE), false);
+  assert.equal(refused('config/gates/default.json', FLOOR_GATE), true, 'break glass does not unlock gate config');
 });
 
 test('a person grant for one file never lifts the floor for a shell command that also writes a floor file', () => {

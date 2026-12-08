@@ -80,3 +80,17 @@ Authoritative; Plan above is the why. Phase 1, `scripts/gates-engine.js`: above 
 Phase 2: `grantFromPrompt` adds `source: 'person'`; the MCP handler and REST route import and call `approveProtectedActionFromAgent`.
 
 Phase 3: add the test file and register it in the `test:false-blocks-noise` list in `package.json`; update the one test in `tests/gates-engine.test.js` that models operator approval to pass `source: 'person'` and to assert an agent-sourced grant does not lift the floor; add the changeset (patch). Verify: `node --test tests/agent-cannot-self-approve.test.js tests/gates-engine.test.js tests/person-approval.test.js tests/tool-registry.test.js tests/mcp-tools-gates.test.js tests/hook-self-protection.test.js`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 8a027dc6efce2ba590256641fc0e30558bc537d59ca82f4bc55aa2f16a7a3ddf
+author_run: session_01XTbxEY3rGBTTxscyW5rpSt
+stamped_at: 2026-12-08T06:02:53Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-agent-cannot-self-approve/comprehension.md
+report_sha256 comprehension: f300b44c60fd4bb3d415ac5170a977fa3b1f2ab46289be20e0d1f1fb1c036287
+review adversarial: docs/designs/reviews/2026-12-08-agent-cannot-self-approve/adversarial.md
+report_sha256 adversarial: 77ffdb4121581761e04eef1032a587ff22f11fd8110678c7b1255efdd2d138ca
+review readiness: docs/designs/reviews/2026-12-08-agent-cannot-self-approve/readiness.md
+report_sha256 readiness: 4213152020b6e01f32df0de4242b32af6d5086fe38e65fa6e0699d0893aef42e
+-->
