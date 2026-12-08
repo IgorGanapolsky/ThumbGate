@@ -675,18 +675,11 @@ function main() {
 
   try {
     // Schema layer: malformed MCP arguments, checked only when the inputSchema is known locally.
-    const { checkMcpToolInput } = require('./tool-contract-validator');
+    const { checkMcpToolInput, recordSchemaDenial } = require('./tool-contract-validator');
     const schemaCheck = checkMcpToolInput(toolName, effectiveInput);
     if (schemaCheck.checked && !schemaCheck.valid) {
       const reason = `[GATE:schema] ${toolName} arguments do not match its inputSchema: ${schemaCheck.errors.slice(0, 3).join('; ')}`;
-      if (isTrueEnv(process.env.THUMBGATE_STRICT_ENFORCEMENT)) {
-        try {
-          require('./tool-kpi-tracker').recordToolCall({ toolName, serverName: 'pretooluse-hook', latencyMs: 0, success: false, outcome: 'blocked', blocked: true, metadata: { gate: 'schema', denied: true } });
-        } catch (err) {
-          failOpen(err);
-        }
-        return block(reason);
-      }
+      if (isTrueEnv(process.env.THUMBGATE_STRICT_ENFORCEMENT)) { recordSchemaDenial(toolName); return block(reason); }
       process.stderr.write(`${reason} (warn mode; THUMBGATE_STRICT_ENFORCEMENT=1 denies)\n`);
     }
   } catch (err) {

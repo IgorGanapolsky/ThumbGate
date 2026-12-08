@@ -398,8 +398,16 @@ function checkMcpToolInput(toolName, toolInput, env = process.env) {
   return { checked: true, valid: errors.length === 0, errors };
 }
 
+// A strict-mode schema denial never reaches the MCP server, so record it here (AGENTS.md: every MCP attempt emits tool KPI telemetry).
+function recordSchemaDenial(toolName) {
+  try {
+    require('./tool-kpi-tracker').recordToolCall({ toolName, serverName: 'pretooluse-hook', latencyMs: 0, success: false, outcome: 'blocked', blocked: true, metadata: { gate: 'schema', denied: true } });
+  } catch { /* telemetry must never break the hook */ }
+}
+
 module.exports = {
   checkMcpToolInput,
+  recordSchemaDenial,
   validateStructuredOutput,
   validateToolContract,
 };
