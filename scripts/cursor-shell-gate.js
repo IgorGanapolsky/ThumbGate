@@ -76,7 +76,7 @@ async function runCursorShellGate(stdinText, options = {}) {
   // Set here, in-process: stdin JSON cannot carry a Symbol. The same Symbol.for key as secret-approve-once.js, so a
   // broken approve-once module cannot break every Cursor shell call.
   if (!options.fromPreToolUse) input[Symbol.for('thumbgate.cursorShellPersonChannel')] = true;
-  const verdict = await runAsync(input);
+  const verdict = await runAsync(input, require('./gate-check-core').hookRunOptions(options.env || process.env));
   return preToolUseVerdictToCursor(verdict);
 }
 
@@ -250,6 +250,10 @@ async function fallbackVerdict(stdinText, why, options, startedAt) {
  */
 async function runCursorShellGateBudgeted(stdinText, options = {}) {
   const startedAt = options.startedAt || Date.now();
+  // Plain reads (ls, cat, git log) skip the child process and the engine: secret, canary and learned-block floors only.
+  try {
+    if (readOnlyFastAllowed(cursorPayloadToPreToolUse(JSON.parse(stdinText || '{}')), options.env || process.env)) return { permission: 'allow' };
+  } catch { /* the full check runs */ }
   // Reserve the floor's share first: after a slow start the full check gets less time, never the floor.
   const reserve = Math.min(options.floorDeadlineMs || FLOOR_DEADLINE_MS, 1500);
   const limit = Math.max(1, Math.min(options.budgetMs || budgetMs(options.env || process.env), TOTAL_DEADLINE_MS - (Date.now() - startedAt) - reserve));
@@ -361,16 +365,23 @@ function logCursorLine(decision, gate, input, reason) {
   } catch { /* logging never changes the decision */ }
 }
 
+function readOnlyFastAllowed(input, env) {
+  try { return require('./read-only-fast-path').decideReadOnly(input, env) === '{}'; } catch { return false; }
+}
+
 async function runCursorMcpGate(stdinText, options = {}) {
   const payload = stdinText.trim() ? JSON.parse(stdinText) : {};
   const input = cursorMcpPayloadToPreToolUse(payload);
   const limit = options.budgetMs || mcpBudgetMs(options.env || process.env);
+  // A read-only MCP call (get_*, list_*, search_*) is answered by the secret and canary floors alone, before the
+  // gates engine loads (the 1,310 cursor-mcp-budget timeouts of 6-8 Dec 2026 were cold loads of that engine).
+  if (readOnlyFastAllowed(input, options.env || process.env)) return { permission: 'allow' };
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(FALLBACK), limit); });
   let why = `full check did not answer within ${limit} ms`;
   try {
     const run = options.runAsync || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync;
-    const verdict = await Promise.race([run(input), timeout]);
+    const verdict = await Promise.race([run(input, require('./gate-check-core').hookRunOptions(options.env || process.env)), timeout]);
     if (verdict !== FALLBACK) {
       const out = preToolUseVerdictToCursor(verdict);
       if (out.permission === 'deny') {
