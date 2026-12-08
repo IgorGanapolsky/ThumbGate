@@ -75,10 +75,16 @@ test('REQ-05: the first hold teaches the exits once, later ones do not', () => {
 });
 
 function run(dir, ...args) {
+  return runWithInput(dir, undefined, ...args);
+}
+
+// THUMBGATE_STATE_DIR keeps any grant a case writes out of the developer's real ~/.thumbgate.
+function runWithInput(dir, input, ...args) {
   return spawnSync(process.execPath, [CLI, ...args], {
     cwd: dir,
+    input,
     encoding: 'utf8',
-    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1' },
+    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_STATE_DIR: path.join(dir, 'state'), THUMBGATE_NO_TELEMETRY: '1', THUMBGATE_DISABLE_UPDATE_CHECK: '1' },
   });
 }
 
@@ -90,5 +96,10 @@ test('REQ-06: `thumbgate holds` lists, releases and switches off; break-glass sa
   assert.match(run(dir, 'holds').stdout, /Active: 0/);
   assert.match(run(dir, 'holds', 'off').stdout, /Every other gate stays on/);
   assert.match(run(dir, 'holds').stdout, /holds: OFF/);
-  assert.match(run(dir, 'break-glass', '--reason', 'test').stdout, /Not lifted : a hold from a thumbs-down/);
+  // The shell route is closed to a non-terminal caller; the person opens break glass in chat, and that says a hold stays.
+  const refused = run(dir, 'break-glass', '--reason', 'test');
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /break glass is for the person/);
+  const payload = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's', prompt: 'break glass: test' });
+  assert.match(runWithInput(dir, payload, 'hook-auto-capture').stdout, /Not lifted: a hold from a thumbs-down/);
 });

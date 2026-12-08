@@ -44,4 +44,56 @@ function grantFromPrompt(prompt, { approveProtectedAction, now = Date.now() } = 
   };
 }
 
-module.exports = { parseApproval, grantFromPrompt, PERSON_APPROVAL_TTL_MS };
+// Break glass typed in chat: `break glass: <reason>`. Accepted only as one short line with a real reason, so a pasted
+// log that merely contains the words opens nothing. Separator: `:`, `--`, an em or en dash (spaces optional), or a lone `-`
+// with a space on both sides; the reason may not start with a separator character.
+const BREAK_GLASS_RE = /^\s*(?:thumbgate\s+)?break[\s-]?glass(?:\s*(?::|\u2014|\u2013|--)\s*|\s+-\s+)([^\s:\u2014\u2013-].*)$/i;
+const BREAK_GLASS_MAX_PROMPT = 400;
+const BREAK_GLASS_MIN_REASON = 3;
+
+/** @returns {{reason: string}|null} */
+function parseBreakGlass(prompt) {
+  const text = String(prompt || '').trim();
+  if (!text || text.includes('\n') || text.length > BREAK_GLASS_MAX_PROMPT) return null;
+  const m = BREAK_GLASS_RE.exec(text);
+  if (!m) return null;
+  const reason = m[1].trim();
+  if (reason.replace(/\s/g, '').length < BREAK_GLASS_MIN_REASON) return null;
+  return { reason };
+}
+
+function grantBreakGlassFromPrompt(prompt, { breakGlassEmergency, now = Date.now() } = {}) {
+  const parsed = parseBreakGlass(prompt);
+  if (!parsed || typeof breakGlassEmergency !== 'function') return null;
+  const entry = breakGlassEmergency({ reason: `Opened by the person in chat: ${parsed.reason}`, actor: 'person' });
+  const until = new Date((entry && entry.expiresAt) || now + 5 * 60 * 1000);
+  return {
+    entry,
+    message: `ThumbGate: break glass is open until ${until.toISOString().slice(11, 16)} UTC. Hook-settings edits and PR checks are allowed; gate config and learned-rule files stay protected. Not lifted: a hold from a thumbs-down (clear it with \`npx thumbgate holds release\`).`,
+  };
+}
+
+// Environment variables an agent runtime sets for the processes it starts. A person's own terminal normally has none.
+const AGENT_ENV_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED', 'CURSOR_AGENT', 'GEMINI_CLI'];
+
+/**
+ * True when a shell caller does not look like the person's own terminal: stdin or stdout is not a TTY, or an agent
+ * runtime marker is set. Friction and an audit signal, not authentication (a pseudo-terminal defeats it).
+ */
+function shellCallerLooksLikeAgent(env = process.env, stdin = process.stdin, stdout = process.stdout) {
+  if (!(stdin && stdin.isTTY) || !(stdout && stdout.isTTY)) return true;
+  return AGENT_ENV_MARKERS.some((name) => String((env || {})[name] || '').trim() !== '');
+}
+
+const BREAK_GLASS_CLI_REFUSAL = 'ThumbGate: break glass is for the person. Type `break glass: <reason>` in your chat, or run `npx thumbgate break-glass --reason "..."` in your own terminal.';
+
+module.exports = {
+  parseApproval,
+  grantFromPrompt,
+  PERSON_APPROVAL_TTL_MS,
+  parseBreakGlass,
+  grantBreakGlassFromPrompt,
+  shellCallerLooksLikeAgent,
+  AGENT_ENV_MARKERS,
+  BREAK_GLASS_CLI_REFUSAL,
+};

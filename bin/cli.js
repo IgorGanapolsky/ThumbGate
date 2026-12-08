@@ -4031,6 +4031,19 @@ function hookAutoCapture() {
     });
     if (granted) process.stdout.write(`${granted.message}\n`);
   } catch { /* an approval never blocks a prompt */ }
+  // "break glass: <reason>" typed by the person (Claude Code's JSON prompt payload only, never raw text) opens the audited recovery window.
+  if (promptEnvelope.hookEventName === 'UserPromptSubmit') {
+    try {
+      const { grantBreakGlassFromPrompt } = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+      const opened = grantBreakGlassFromPrompt(promptEnvelope.prompt, {
+        breakGlassEmergency: (input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).breakGlassEmergency(input),
+      });
+      if (opened) {
+        process.stdout.write(`${opened.message}\n`);
+        return;
+      }
+    } catch { /* break glass never blocks a prompt */ }
+  }
   // "approve S-xxxxxxxx" typed by the person lets one look-alike-secret call through once.
   try {
     const once = require(path.join(PKG_ROOT, 'scripts', 'secret-approve-once')).grantFromPrompt(prompt);
@@ -4525,6 +4538,12 @@ function startApi() {
 }
 
 function breakGlass() {
+  // Break glass is the person's to open: refuse a caller that is not a terminal, or that runs inside an agent runtime.
+  const personApproval = require(path.join(PKG_ROOT, 'scripts', 'person-approval'));
+  if (personApproval.shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
+    console.error(personApproval.BREAK_GLASS_CLI_REFUSAL);
+    process.exit(1);
+  }
   const args = parseArgs(process.argv.slice(3));
   const positionalReason = process.argv.slice(3).find((arg) => !arg.startsWith('--'));
   const reason = String(args.reason || positionalReason || '').trim();
@@ -4944,7 +4963,7 @@ const SUBCOMMAND_HELP = {
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
   blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
-  'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.',
+  'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
   mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
   dashboard:     'Usage: npx thumbgate dashboard [--window=today|7d|30d] [--open]\n\nPrint the operational dashboard summary or open the browser HTTP dashboard (use --open). Defaults to PORT=3456.',
