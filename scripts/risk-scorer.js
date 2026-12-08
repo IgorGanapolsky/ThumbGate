@@ -580,6 +580,13 @@ function getRiskSummary(feedbackDir) {
   if (rows.length === 0) return null;
 
   const model = loadRiskModel(resolvedDir) || trainRiskModel(rows);
+  // A model saved before calibration existed carries uncalibrated patterns. Recompute them from the rows already loaded
+  // instead of reporting them as if they had passed the new thresholds (review of #5929).
+  if (!model.patterns || !model.patterns.calibration) {
+    const rebuilt = buildPatternSummary(rows);
+    model.patterns = rebuilt;
+    model.baseRate = rebuilt.baseRate != null ? rebuilt.baseRate : model.baseRate;
+  }
   return {
     exampleCount: model.exampleCount,
     baseRate: Math.round((model.baseRate || 0) * 1000) / 1000,
