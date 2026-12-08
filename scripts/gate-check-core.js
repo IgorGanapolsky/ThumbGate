@@ -19,6 +19,19 @@ function withWarnings(output, warnings) {
   return JSON.stringify(parsed);
 }
 
+function hookRunOptions(env = process.env) {
+  // A one-shot hook process would load the local embedding model (~250-450 ms) on every tool call just to
+  // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
+  const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
+  // Lessons go in once per prompt (UserPromptSubmit, scripts/prompt-lessons.js), not before every tool call
+  // (field report, 4 Dec 2026: per-call lessons cost time and pulled other projects' lessons into the session).
+  // THUMBGATE_HOOK_LESSONS=1 brings per-call lessons back, scoped to this call's project.
+  // Strict knowledge-conflict mode denies from lesson retrieval itself, so an owner who turned it on keeps it.
+  const strictKnowledge = env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' || env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === 'true';
+  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1' && !strictKnowledge;
+  return { lexicalLessons, skipLessons };
+}
+
 async function evaluateGateCheck(input = {}, options = {}) {
   const env = options.env || process.env;
   const gatesEngine = require('./gates-engine');
@@ -67,15 +80,7 @@ async function evaluateGateCheck(input = {}, options = {}) {
     });
   }
 
-  // A one-shot hook process would load the local embedding model (~250-450 ms) on every tool call just to
-  // embed the query, so the hook ranks lessons lexically. THUMBGATE_HOOK_DENSE_LESSONS=1 restores dense recall.
-  const lexicalLessons = env.THUMBGATE_HOOK_DENSE_LESSONS !== '1';
-  // Lessons go in once per prompt (UserPromptSubmit, scripts/prompt-lessons.js), not before every tool call
-  // (field report, 4 Dec 2026: per-call lessons cost time and pulled other projects' lessons into the session).
-  // THUMBGATE_HOOK_LESSONS=1 brings per-call lessons back, scoped to this call's project.
-  // Strict knowledge-conflict mode denies from lesson retrieval itself, so an owner who turned it on keeps it.
-  const strictKnowledge = env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === '1' || env.THUMBGATE_STRICT_KNOWLEDGE_CONFLICT === 'true';
-  const skipLessons = env.THUMBGATE_HOOK_LESSONS !== '1' && !strictKnowledge;
+  const { lexicalLessons, skipLessons } = hookRunOptions(env);
   const output = withWarnings(await gatesEngine.runAsync(input, { lexicalLessons, skipLessons }), warnings);
   // Probe-storm (docs/designs/2026-12-03-probe-storm.md): count this call's guard trips per session before the warn
   // budget hides repeats; its warning is added after the budgets below.
@@ -158,4 +163,4 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   }
 }
 
-module.exports = { evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };
+module.exports = { hookRunOptions, evaluateGateCheck, evaluateGateCheckBudgeted, hookBudgetMs, DEFAULT_HOOK_BUDGET_MS, timeoutVerdict };

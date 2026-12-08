@@ -45,24 +45,23 @@ export function isSkippedBuild(deploy) {
   return deploy.skipped === true || /no content change/i.test(String(deploy.error_message || ''));
 }
 
+// Only things a human has to act on reach Slack: failed deploys. Successful previews and skipped
+// builds are routine (one fires per push), so they stay out of the channel. Site changes are
+// announced once per PR by visual-check.mjs, and production status by the daily digest.
 export function formatDeploy(deploy) {
   if (!deploy || typeof deploy !== 'object') return null;
-  if (deploy.state === 'error' && isSkippedBuild(deploy)) {
-    const title = clean(deploy.title);
-    return `:fast_forward: ${label(deploy)} build skipped (no site change)${title ? ` · ${title}` : ''}`;
-  }
-  const ok = deploy.state === 'ready';
-  if (!ok && deploy.state !== 'error') return null;
-  const preview = deploy.context === 'deploy-preview';
+  if (deploy.state !== 'error' || isSkippedBuild(deploy)) return null;
   const title = clean(deploy.title);
-  const url = target(deploy, ok);
-  const sha = /^[0-9a-f]{7,40}$/i.test(String(deploy.commit_ref || '')) ? ` (${deploy.commit_ref.slice(0, 7)})` : '';
-  const parts = [`${ok ? ':white_check_mark:' : ':x:'} ${label(deploy)} ${ok ? (preview ? 'preview ready' : 'deployed') : 'deploy failed'}${sha}`];
-  if (title) parts.push(title);
-  if (!ok) parts.push(clean(deploy.error_message, 100) || 'see log');
-  let text = parts.join(' · ');
-  if (url) text += ` · <${url}|${ok ? 'open' : 'log'}>`;
-  if (preview && deploy.review_url) text += ` <${deploy.review_url}|PR>`;
+  const url = target(deploy, false);
+  const reason = clean(deploy.error_message, 140) || 'see the build log';
+  const where = deploy.context === 'production' ? 'Production (thumbgate.netlify.app)' : label(deploy);
+  const lines = [`:rotating_light: *Netlify build failed: ${where}*`];
+  if (title) lines.push(`Change: ${title}`);
+  lines.push(`Why: ${reason}`);
+  lines.push('Impact: ' + (deploy.context === 'production' ? 'the Netlify copy is stale. thumbgate.ai (Railway) is not affected.' : 'the PR preview is unavailable. Nothing live is affected.'));
+  let text = lines.join('\n');
+  if (url) text += `\n<${url}|Open the build log>`;
+  if (deploy.context === 'deploy-preview' && deploy.review_url) text += `  ·  <${deploy.review_url}|Pull request>`;
   return text;
 }
 

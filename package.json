@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.90.7",
+  "version": "1.90.8",
   "description": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -1349,7 +1349,7 @@
     "prepare": "bash bin/install-hooks.sh >/dev/null 2>&1 || true",
     "install:hooks": "bash bin/install-hooks.sh",
     "test:token-savings-dashboard": "node --test tests/token-savings-dashboard.test.js",
-    "test:cursor-wiring": "node --test tests/cursor-wiring.test.js tests/cursor-shell-gate.test.js tests/cursor-gate-budget.test.js",
+    "test:cursor-wiring": "node --test tests/cursor-wiring.test.js tests/cursor-shell-gate.test.js tests/cursor-hook-fast-path.test.js tests/cursor-gate-budget.test.js",
     "test:pax-hook-gate": "node --test tests/pax-hook-gate.test.js",
     "test:freehand-hook-gate": "node --test tests/freehand-hook-gate.test.js",
     "test:tool-result-defender": "node --test tests/tool-result-defender.test.js",
@@ -1566,7 +1566,7 @@
     "test:cobble-hot-store-split": "node --test tests/cobble-hot-store-split.test.js",
     "cobble-hot-store-split": "node scripts/cobble-hot-store-split.js",
     "test:token-shunt-honesty": "node --test tests/token-shunt-honesty.test.js",
-    "test:false-blocks-noise": "node --test tests/agent-cannot-self-approve.test.js tests/default-hard-block-corpus.test.js tests/block-message-contract.test.js tests/reward-hacking-corpus.test.js tests/review-false-blocks.test.js tests/lesson-scope-effect.test.js tests/hold-inline-interpreter.test.js tests/thumbs-up-pattern.test.js tests/mcp-wiring-user-level.test.js tests/person-approval.test.js tests/sentinel-quiet-warn.test.js tests/active-project-from-hook.test.js tests/env-filename-match.test.js tests/gate-false-positives.test.js tests/init-gitignore.test.js tests/hold-cd-prefix.test.js tests/statusline-dead-path.test.js tests/break-glass-bash.test.js tests/break-glass-person-only.test.js tests/project-scope-home-package.test.js",
+    "test:false-blocks-noise": "node --test tests/agent-cannot-self-approve.test.js tests/default-hard-block-corpus.test.js tests/block-message-contract.test.js tests/reward-hacking-corpus.test.js tests/review-false-blocks.test.js tests/secret-placeholder-values.test.js tests/lesson-scope-effect.test.js tests/hold-inline-interpreter.test.js tests/thumbs-up-pattern.test.js tests/mcp-wiring-user-level.test.js tests/person-approval.test.js tests/sentinel-quiet-warn.test.js tests/active-project-from-hook.test.js tests/env-filename-match.test.js tests/gate-false-positives.test.js tests/init-gitignore.test.js tests/hold-cd-prefix.test.js tests/statusline-dead-path.test.js tests/break-glass-bash.test.js tests/break-glass-person-only.test.js tests/project-scope-home-package.test.js",
     "token-shunt-honesty": "node scripts/token-shunt-honesty.js",
     "test:typesafe-typed-questions": "node --test tests/typesafe-typed-questions.test.js",
     "typesafe-typed-questions": "node scripts/typesafe-typed-questions.js",

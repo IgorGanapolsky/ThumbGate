@@ -2,7 +2,8 @@ name: Netlify visual check
 
 # Screenshots the pages a PR changes (desktop and mobile), built the same way as the
 # Netlify deploy preview, against the same pages built from main, and posts one line
-# with how much each page changed to Slack #netlify (deploy/netlify/functions/visual-check.mjs).
+# a single card per PR to Slack #netlify, only when the site visibly changes
+# (deploy/netlify/functions/visual-check.mjs). Later pushes to the same PR stay quiet.
 # Screenshots and highlighted diffs are uploaded as a run artifact. Free: GitHub-hosted
 # minutes on a public repo and a Netlify function; no secret is stored in GitHub, the
 # function checks this run's OIDC token instead.
@@ -74,9 +75,20 @@ jobs:
           path: ${{ runner.temp }}/visual
           retention-days: 14
 
+      - name: Skip Slack if this PR was already announced
+        id: seen
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/slack-seen
+          key: slack-card-pr-${{ github.event.pull_request.number }}
+          lookup-only: true
+
       - name: Post to Slack #netlify
+        id: post
+        if: steps.seen.outputs.cache-hit != 'true'
         env:
           PR: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           SHA: ${{ github.event.pull_request.head.sha }}
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         run: |
@@ -85,10 +97,19 @@ jobs:
           body=$(node -e '
             const { summarize } = require("./scripts/netlify-visual-check.js");
             const results = require(process.env.RUNNER_TEMP + "/visual/results.json");
-            process.stdout.write(JSON.stringify({ pr: Number(process.env.PR), sha: process.env.SHA, artifactUrl: process.env.ARTIFACT_URL, pages: summarize(results) }));
+            process.stdout.write(JSON.stringify({ pr: Number(process.env.PR), title: process.env.PR_TITLE, sha: process.env.SHA, artifactUrl: process.env.ARTIFACT_URL, pages: summarize(results) }));
           ')
           code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/visual-check \
             -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
           echo "visual-check hook: $code $(cat "$RUNNER_TEMP/post.txt")"
           # The function ships with the Netlify production deploy of main; until then 404 is expected.
           case "$code" in 200|202|404) ;; *) exit 1 ;; esac
+          # 200 means a card was posted; remember it so later pushes to this PR do not post again.
+          if [ "$code" = 200 ]; then mkdir -p "$RUNNER_TEMP/slack-seen" && date -u > "$RUNNER_TEMP/slack-seen/posted" && echo posted=true >> "$GITHUB_OUTPUT"; fi
+
+      - name: Remember the card was posted
+        if: steps.post.outputs.posted == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/slack-seen
+          key: slack-card-pr-${{ github.event.pull_request.number }}
