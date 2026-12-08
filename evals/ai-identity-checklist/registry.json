@@ -17,6 +17,7 @@
     { "id": "adapter:confidence", "purpose": "Spotify Confidence MCP pre-action governance diode and flag rollout gate" },
     { "id": "adapter:forge", "purpose": "Forge.yaml adapter" },
     { "id": "adapter:future-agi", "purpose": "Future AGI evaluator bridge" },
+    { "id": "adapter:freehand", "purpose": "FreeHand pre-bash gate adapter" },
     { "id": "adapter:gcp", "purpose": "Dialogflow CX / Vertex scorer adapter" },
     { "id": "adapter:gemini", "purpose": "Gemini function-declaration adapter" },
     { "id": "adapter:herdr", "purpose": "Herdr terminal plugin adapter" },

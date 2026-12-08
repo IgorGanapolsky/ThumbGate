@@ -35,7 +35,7 @@ function holdFromDeny(result, approveLine = '') {
   const agentCanClear = Boolean(command);
   const safeNextStep = agentCanClear
     ? 'Change the command so it no longer matches, or clear it with clearWith and retry. Meanwhile mark this step waiting and finish the rest of the work.'
-    : 'Change the command so it no longer matches: this block has no override. Meanwhile mark this step waiting and finish the rest of the work.';
+    : 'Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.';
   return {
     schema: SCHEMA,
     held: true,

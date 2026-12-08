@@ -101,7 +101,14 @@ test('the CLI shows status, refuses hard blocks with exit 2, and revokes', () =>
   assert.ok(json.overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
   assert.equal(run('--revoke', 'stateful-helper-script-bypass').status, 0);
   assert.ok(!JSON.parse(run('--json').stdout).overrides.some((g) => g.gateId === 'stateful-helper-script-bypass'));
-  assert.match(spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home }).stdout, /hold\(s\) released/);
+  // A thumbs-down hold is the person's: a caller with no terminal (an agent) is refused and told to ask.
+  const heldRefusal = spawnSync(process.execPath, [CLI, 'unblock', 'holds'], { env, encoding: 'utf8', cwd: home });
+  assert.equal(heldRefusal.status, 2);
+  assert.match(heldRefusal.stderr, /person's to release/);
+  // An unreadable --ttl is an error, never a silent default.
+  const badTtl = run('stateful-helper-script-bypass', '--reason', 'owner checked the mabl run by hand', '--ttl', 'soon');
+  assert.equal(badTtl.status, 1);
+  assert.match(badTtl.stderr, /Cannot read --ttl/);
 });
 
 test('ttl parsing', () => {
@@ -212,4 +219,13 @@ test('secret-path allows stay in their own repository and match files added from
   spawnSync('git', ['add', '.'], { cwd: b });
   const both = scanStagedForCommit('Bash', { command: `git -C ${a} commit -m t; git -C ${b} commit -m t` }, a);
   assert.ok(both && both.findings.length === 1, 'B\'s identical line is still caught');
+});
+
+test('a bare --ttl or an empty --ttl= is refused instead of silently using the default', () => {
+  const { unblock } = fresh();
+  for (const ttl of [true, '']) {
+    const r = unblock.unblockGate({ gateId: 'push-without-thread-check', reason: 'x', ttl });
+    assert.equal(r.ok, false);
+    assert.match(r.error, /Cannot read --ttl/);
+  }
 });

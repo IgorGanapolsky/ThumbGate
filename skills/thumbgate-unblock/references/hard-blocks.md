@@ -4,7 +4,7 @@ These refuse a call by default and `npx thumbgate unblock` refuses to override t
 
 | Gate | What it stops | Change the command to |
 | --- | --- | --- |
-| `force-push`, `shared-tree-force-default-branch` | Rewriting shared history | Push a new commit, or `--force-with-lease` on your own branch |
+| `force-push`, `shared-tree-force-default-branch` | Rewriting shared history | Push a new commit or a new branch name. The default gate denies `--force-with-lease` too. If a rewrite is truly needed, stop and tell the person the branch, the expected remote SHA and why; they run it in their own terminal (`--force-with-lease=<branch>:<sha>`) |
 | `git-reset-hard`, `git-clean-force` | Losing uncommitted work | `git stash`, `git restore <file>`, `git clean -n` first |
 | `rm-rf-home-or-root`, `find-delete-broad` | Deleting home or the disk | Name the exact directory inside the project |
 | `db-drop-table-production` | Dropping production tables | Run against a dev database, or write a migration |

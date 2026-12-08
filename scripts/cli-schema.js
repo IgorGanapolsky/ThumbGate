@@ -465,6 +465,16 @@ const CLI_COMMANDS = [
       { name: 'high-risk-workflows', type: 'string', description: 'Comma-separated workflows touching money, prod, secrets, data, or publishing' },
     ],
   }),
+  {
+    name: 'crypto-inventory',
+    description: 'Report potential post-quantum migration work in source files',
+    group: 'gates',
+    flags: [
+      { name: 'enable', type: 'boolean', description: 'Opt in to the report-only scan' },
+      { name: 'root', type: 'string', description: 'Git working directory to scan' },
+      { name: 'session', type: 'string', description: 'Restrict to files recorded for this session' },
+    ],
+  },
   discoveryCommand({
     name: 'ai-inventory',
     aliases: ['ai-component-inventory', 'ml-bom', 'mlbom'],

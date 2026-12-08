@@ -75,7 +75,7 @@ test('an expired grant does not authorize anything', () => {
 
   assert.equal(mod.isOverrideActive('push-without-thread-check'), false, 'expired grant must not authorize');
   assert.equal(mod.listActiveOverrides().length, 0);
-  assert.equal(mod.expireOverrides(), 1, 'expired grant should be reaped');
+  assert.equal(mod.expireOverrides(), 0, 'already swept when the expired grant was checked');
 });
 
 test('ttl is capped so a grant cannot become permanent', () => {
@@ -192,4 +192,19 @@ test('revoking a grant that does not exist is refused, not silently accepted', (
   const r = mod.revokeOverride('never-granted');
   assert.equal(r.ok, false);
   assert.match(r.error, /no such grant/);
+});
+
+test('an expired grant is swept and the re-lock is written to the audit log', () => {
+  const { mod, dir } = freshEnv();
+  mod.grantOverride({ gateId: 'push-without-thread-check', grantedBy: 'Igor', reason: 'sweep check for the re-lock audit line' });
+  const storePath = path.join(dir, 'admin-overrides.json');
+  const store = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+  store['push-without-thread-check'].expiresAt = new Date(Date.now() - 1000).toISOString();
+  fs.writeFileSync(storePath, JSON.stringify(store));
+  assert.equal(mod.isOverrideActive('push-without-thread-check'), false);
+  assert.equal(JSON.parse(fs.readFileSync(storePath, 'utf8'))['push-without-thread-check'], undefined);
+  const logText = fs.readFileSync(require('../scripts/audit-trail').getAuditLogPath(), 'utf8');
+  const row = logText.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((r) => /locked again/.test(r.message || ''));
+  assert.ok(row, 'the re-lock is in the audit log');
+  assert.equal(row.decision, 'override-expired', 'expiry is a lifecycle row, not a counted override');
 });
