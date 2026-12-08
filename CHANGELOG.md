@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.90.8
+
+### Patch Changes
+
+- 6f31f95: The secret scanner no longer blocks `name=not-a-real-value-here` style assignments: a lowercase value made of stand-in words (example, placeholder, dummy, redacted, changeme, or two of your/not/here/real/fake/sample) is documentation. Passphrases, random strings and mixed-case values are still blocked.
+- 09484fe: Advisory spend-checkpoint library and CLI, not wired into any gate.
+- 81be0a9: Status line says "needs review lately" when the review list comes from the recent tail of the block log, so it no longer disagrees with the full `thumbgate effect` report.
+
 ## 1.90.7
 
 ### Patch Changes
