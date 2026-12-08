@@ -603,8 +603,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 815 -> 816 (2026-12-07): scripts/hold-record.js, the machine-readable hold line and `thumbgate holds --json`.
     // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
     // 817 -> 818 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
-    manifest.fileCount <= 818,
-    `npm package should stay <= 818 files, got ${manifest.fileCount}`
+    // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
+    manifest.fileCount <= 820,
+    `npm package should stay <= 820 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1087,8 +1088,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.52 -> 12.53 MB (2026-12-08): status-line honest numbers, break-even verdicts and the interpreter_exfil precision fix (measured 12,520,059 plus the recent-blocks label).
   // 12.55 -> 12.57 MB (2026-12-08): paidPath and install-version summaries in activation-tracker.js and server.js (measured 12,552,932).
   // 12.53 -> 12.55 MB (2026-12-08): scripts/crypto-inventory.js and the CLI wiring for the report-only crypto-inventory scan (measured 12,536,856).
-  manifest.unpackedSize <= 12_570_000,
-  `npm package should stay <= 12.57 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.57 -> 12.59 MB (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js for AI-assistant attribution.
+  manifest.unpackedSize <= 12_590_000,
+  `npm package should stay <= 12.59 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
