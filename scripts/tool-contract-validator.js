@@ -308,7 +308,106 @@ function isMultipleOf(value, multiple) {
   return Math.abs(quotient - Math.round(quotient)) < Number.EPSILON * 10;
 }
 
+
+// ---- PreToolUse schema check -------------------------------------------------
+// Validates an MCP tool call's arguments against the tool's inputSchema before
+// the safety and learned-rule layers run. The hook payload never carries the
+// schema, so it is resolved locally: ThumbGate's own registry, plus an optional
+// cache of other servers' tools/list at THUMBGATE_MCP_SCHEMA_CACHE
+// ({ "<server>": { "<tool>": <inputSchema> } }). No schema -> skip silently.
+// Local, synchronous, no network. Warn by default; the caller denies in strict mode.
+const OWN_TOOL_RE = /^mcp__(?:.+__)?thumbgate__(.+)$/i;
+const SERVER_TOOL_RE = /^mcp__(.+?)__(.+)$/;
+let ownSchemas = null;
+let cacheState = { file: null, mtimeMs: 0, data: null };
+
+function loadOwnSchemas() {
+  if (!ownSchemas) {
+    ownSchemas = new Map();
+    for (const tool of require('./tool-registry').TOOLS) ownSchemas.set(tool.name, tool.inputSchema);
+  }
+  return ownSchemas;
+}
+
+function loadSchemaCache(env) {
+  const file = env.THUMBGATE_MCP_SCHEMA_CACHE;
+  if (!file) return null;
+  try {
+    const fs = require('node:fs');
+    const mtimeMs = fs.statSync(file).mtimeMs;
+    if (cacheState.file !== file || cacheState.mtimeMs !== mtimeMs) {
+      cacheState = { file, mtimeMs, data: JSON.parse(fs.readFileSync(file, 'utf8')) };
+    }
+    return cacheState.data;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInputSchema(toolName, env = process.env) {
+  const name = String(toolName || '');
+  const own = OWN_TOOL_RE.exec(name);
+  if (own) return loadOwnSchemas().get(own[1]) || null;
+  const remote = SERVER_TOOL_RE.exec(name);
+  const cache = remote && loadSchemaCache(env);
+  const schema = cache && cache[remote[1]] && cache[remote[1]][remote[2]];
+  return schema && typeof schema === 'object' ? schema : null;
+}
+
+// Caller-identity fields the MCP server strips before its own contract check
+// (adapters/mcp/server-stdio.js); mirror that so the hook agrees with the server.
+const CALLER_IDENTITY_ARGS = ['clientId', 'sessionId', 'agentId', 'mcpClient', 'mcpSessionId'];
+
+function withoutUndeclaredIdentity(schema, input) {
+  const declared = schema.properties || {};
+  if (!CALLER_IDENTITY_ARGS.some((key) => key in input && !(key in declared))) return input;
+  const copy = { ...input };
+  for (const key of CALLER_IDENTITY_ARGS) if (!(key in declared)) delete copy[key];
+  return copy;
+}
+
+function valueAtPath(input, dotted) {
+  let cur = input;
+  for (const part of dotted.split('.')) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = cur[part.replace(/\[\d+\]$/, '')];
+  }
+  return cur;
+}
+
+// JSON Schema `required` means the key is present; ThumbGate's own contracts are
+// stricter (empty string / null count as missing). For another server's schema,
+// drop "missing" errors whose key is present, or whose path cannot be resolved.
+function presenceOnlyRequired(errors, input) {
+  return errors.filter((message) => {
+    const m = /^(?:Parameter '([^']+)': )?Missing required parameter: '([^']+)'/.exec(message);
+    if (!m) return true;
+    const parent = m[1] ? valueAtPath(input, m[1]) : input;
+    if (parent === null || typeof parent !== 'object') return false;
+    return !Object.hasOwn(parent, m[2]);
+  });
+}
+
+function checkMcpToolInput(toolName, toolInput, env = process.env) {
+  if (!String(toolName || '').startsWith('mcp__')) return { checked: false, valid: true, errors: [] };
+  const schema = resolveInputSchema(toolName, env);
+  if (!schema) return { checked: false, valid: true, errors: [] };
+  const input = withoutUndeclaredIdentity(schema, toolInput && typeof toolInput === 'object' ? toolInput : {});
+  const result = validateToolContract(schema, input);
+  const errors = OWN_TOOL_RE.test(String(toolName)) ? result.errors : presenceOnlyRequired(result.errors, input);
+  return { checked: true, valid: errors.length === 0, errors };
+}
+
+// A strict-mode schema denial never reaches the MCP server, so record it here (AGENTS.md: every MCP attempt emits tool KPI telemetry).
+function recordSchemaDenial(toolName) {
+  try {
+    require('./tool-kpi-tracker').recordToolCall({ toolName, serverName: 'pretooluse-hook', latencyMs: 0, success: false, outcome: 'blocked', blocked: true, metadata: { gate: 'schema', denied: true } });
+  } catch { /* telemetry must never break the hook */ }
+}
+
 module.exports = {
+  checkMcpToolInput,
+  recordSchemaDenial,
   validateStructuredOutput,
   validateToolContract,
 };
