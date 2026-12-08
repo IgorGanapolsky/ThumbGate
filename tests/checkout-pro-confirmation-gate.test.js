@@ -76,6 +76,20 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     }
   });
 
+  it('a Team link keeps the Team plan, seat count and trial through the confirmation page', async () => {
+    const res = await fetch(`${origin}/checkout/pro?plan_id=team&seat_count=4`, {
+      redirect: 'manual',
+      headers: { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT },
+    });
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /Start ThumbGate Team, 14-day free trial/);
+    assert.match(body, /\$96/);
+    assert.match(body, /name="plan_id" value="team"/);
+    assert.match(body, /name="seat_count" value="4"/);
+    assert.doesNotMatch(body, /Pay \$19\/mo with Stripe/);
+  });
+
   it('real-browser GET without confirm renders the email-backed intent form', async () => {
     clearTelemetry();
     const res = await fetch(`${origin}/checkout/pro`, {

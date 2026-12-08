@@ -365,3 +365,23 @@ test('override reports are rate limited per member so they cannot flood the audi
   const overrides = team.readAudit(dir, owner).entries.filter((e) => e.action === 'rule_overridden');
   assert.equal(overrides.length, 1);
 });
+
+test('rule push quota counts applied changes only, so re-pushing unchanged rules never hits it', () => {
+  const dir = tmp('tg-team-quota-');
+  const hooks = { planAllows: () => true, seatsFor: () => 5 };
+  const owner = { customerId: 'cus_quota_owner', email: 'o4@example.com', subjectType: 'customer' };
+  team.createTeam(dir, owner, { name: 'Quota' }, hooks);
+  const rules = Array.from({ length: 150 }, (_, i) => ({ pattern: `quota-rule-${i} --apply`, mode: 'warn', message: 'm' }));
+  const first = team.pushRules(dir, owner, { rules }, hooks);
+  assert.equal(first.applied.length, 150);
+  for (let i = 0; i < 5; i += 1) {
+    const again = team.pushRules(dir, owner, { rules }, hooks);
+    assert.equal(again.ok, true, 'unchanged re-push is free');
+    assert.equal(again.unchanged.length, 150);
+  }
+  // 150 more distinct rules apply (300 total), the next one is rejected as rate_limited.
+  const more = Array.from({ length: 151 }, (_, i) => ({ pattern: `quota-extra-${i} --apply`, mode: 'warn', message: 'm' }));
+  const res = team.pushRules(dir, owner, { rules: more }, hooks);
+  assert.equal(res.applied.length, 150);
+  assert.equal(res.rejected.filter((r) => r.error === 'rate_limited').length, 1);
+});

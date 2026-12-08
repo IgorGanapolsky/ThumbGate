@@ -3229,6 +3229,23 @@ function withLandingUtm(directFields, parsed, includeAttribution) {
 }
 
 function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
+  if (String(parsed?.searchParams?.get('plan_id') || '').trim().toLowerCase() === 'team') {
+    const offer = getCommercialOfferModule();
+    const seats = offer.normalizeSeatCount(parsed.searchParams.get('seat_count'));
+    const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
+    return {
+      title: 'Start ThumbGate Team, 14-day free trial',
+      price: `$${monthly}`,
+      unit: `/mo for ${seats} seats, after the trial`,
+      directAction: '/go/pro-direct',
+      directFields: withLandingUtm({
+        utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'team_trial', utm_content: 'skip_form',
+        cta_id: 'team_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
+        plan_id: 'team', seat_count: String(seats),
+      }, parsed, includeAttribution),
+      ctaLabel: `Start 14-day free trial, then $${monthly}/mo →`,
+    };
+  }
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
   if (requestedCycle === 'annual') {
     return {
@@ -3775,8 +3792,10 @@ async function tryCreateDirectProCheckoutRedirect({
   if (!parsed.searchParams.get('utm_campaign') && defaults.utm_campaign) bootstrapBody.utmCampaign = defaults.utm_campaign;
   if (!parsed.searchParams.get('cta_id') && target.ctaId) bootstrapBody.ctaId = target.ctaId;
   if (!parsed.searchParams.get('cta_placement') && target.ctaPlacement) bootstrapBody.ctaPlacement = target.ctaPlacement;
-  bootstrapBody.planId = 'pro';
-  bootstrapBody.billingCycle = billingCycle;
+  // The buyer chose Team on /pricing (plan_id=team): keep the plan and the seat count the bootstrap body already read.
+  const isTeamCheckout = bootstrapBody.planId === 'team';
+  bootstrapBody.planId = isTeamCheckout ? 'team' : 'pro';
+  bootstrapBody.billingCycle = isTeamCheckout ? 'monthly' : billingCycle;
   const analyticsMetadata = {
     ...buildCheckoutAttributionMetadata(bootstrapBody, req, traceId),
     entryRoute: `go:${target.slug}`,
@@ -3802,8 +3821,8 @@ async function tryCreateDirectProCheckoutRedirect({
       ...dynamicAttribution,
       traceId,
       stripeSessionId: sessionResult.sessionId || null,
-      planId: 'pro',
-      billingCycle,
+      planId: bootstrapBody.planId,
+      billingCycle: bootstrapBody.billingCycle,
     },
     req.headers,
     `tracked_link_redirect:${target.slug}`

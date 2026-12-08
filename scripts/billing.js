@@ -627,7 +627,8 @@ function appendTrialEmailRecord(payload) {
 }
 
 function computeTrialEndAt(session) {
-  const TRIAL_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+  const trialDays = String(session && session.metadata && session.metadata.planId || '').toLowerCase() === 'team' ? 14 : 7;
+  const TRIAL_DAYS_MS = trialDays * 24 * 60 * 60 * 1000;
   if (session && session.subscription && typeof session.subscription === 'object') {
     const trialEndUnix = session.subscription.trial_end;
     if (typeof trialEndUnix === 'number' && trialEndUnix > 0) {
@@ -846,6 +847,7 @@ async function sendTrialActivationEmail(params = {}, options = {}) {
         customerId: params.customerId,
         customerName: params.customerName,
         trialEndAt: params.trialEndAt,
+        planId,
         idempotencyKey,
       });
       if (!response || response.sent !== true) {

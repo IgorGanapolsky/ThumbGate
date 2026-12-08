@@ -356,13 +356,16 @@ function renderEmailShell({ preheader = '', eyebrow = 'ThumbGate', headline, sub
   return `<!doctype html><html><body style="margin:0;background:#f5f7fb;padding:28px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#17212b;">${preheaderDiv}<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;background:#fff;border:1px solid #d8e2ea;border-radius:10px;overflow:hidden;"><tr><td style="background:#071115;padding:24px 28px;color:#e7fbff;">${headerBrand}<h1 style="margin:12px 0 6px;font-size:24px;color:#fff;">${escapeHtml(headline)}</h1>${subheadHtml}</td></tr>${bodyRowsHtml}<tr><td style="padding:16px 28px 22px;border-top:1px solid #e2e8ec;background:#fafbfc;"><p style="margin:0 0 6px;font-size:12px;color:#7a8790;">${escapeHtml(footerReason)} <a href="${escapeHtml(footer.unsubscribeMailto)}" style="color:#7a8790;">Unsubscribe</a> (${escapeHtml(footer.unsubscribeEmail)}).</p><p style="margin:0;font-size:12px;color:#7a8790;">${escapeHtml(footer.businessName)} &middot; ${escapeHtml(footer.businessAddress)}</p>${customerHtml}</td></tr></table></td></tr></table></body></html>`;
 }
 
-function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt } = {}) {
+function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt, planId } = {}) {
+  const isTeam = String(planId || '').toLowerCase() === 'team';
   const activationCommand = `npx thumbgate pro --activate --key=${licenseKey}`;
   const name = firstName(customerName);
   const greeting = name ? `Hi ${name},` : 'Hi there,';
   const trialEndLabel = formatTrialEndDate(trialEndAt);
-  const headline = 'Your ThumbGate Pro trial is live.';
-  const subhead = `You have 7 days of Pro access. Trial ends ${trialEndLabel}.`;
+  const headline = isTeam ? 'Your ThumbGate Team trial is live.' : 'Your ThumbGate Pro trial is live.';
+  const subhead = isTeam
+    ? `You have 14 days of Team access. Trial ends ${trialEndLabel}; your card is charged then. Cancel anytime before that from your dashboard.`
+    : `You have 7 days of Pro access. Trial ends ${trialEndLabel}.`;
   const description =
     'ThumbGate turns thumbs up/down feedback into Pre-Action Checks that stop repeated AI coding mistakes ' +
     'before the next tool call. Lessons stay on your machine. Repeated failures become Reliability Gateway blocks.';
@@ -414,7 +417,7 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
   const safeSupportEmail = escapeHtml(supportEmail);
   const bodyRowsHtml = `<tr><td style="padding:26px 28px 6px;"><p style="margin:0 0 12px;font-size:15px;">${safeGreeting}</p><p style="margin:0 0 18px;font-size:15px;color:#344451;">${escapeHtml(description)}</p><p style="margin:0 0 24px;"><a href="${DASHBOARD_URL}" style="${PRIMARY_CTA_STYLE}">Open your dashboard</a></p></td></tr><tr><td style="padding:0 28px 10px;"><h2 style="margin:0 0 10px;font-size:17px;">Your first 10 minutes</h2><p style="margin:0 0 8px;font-size:14px;"><strong>1. Activate Pro locally</strong></p><pre style="${CODE_PRE_STYLE}background:#081016;color:#d8f7e4;border:1px solid #23343d;"><code>${safeCmd}</code></pre><p style="margin:0 0 8px;font-size:14px;"><strong>2. Save your trial key</strong></p><pre style="${CODE_PRE_STYLE}background:#eef6f7;color:#0b343c;border:1px solid #c7e2e7;"><code>${safeKey}</code></pre><p style="margin:0 0 8px;font-size:14px;"><strong>3. Give one concrete thumbs up or thumbs down</strong></p><p style="margin:0 0 8px;font-size:13px;color:#526273;">Start with the failure you most want your agent to stop repeating.</p><pre style="${CODE_PRE_STYLE}background:#f1fff2;color:#22602b;border:1px solid #bae7c0;"><code>${escapeHtml(exampleFeedback)}</code></pre></td></tr><tr><td style="padding:6px 28px 22px;"><p style="margin:0 0 14px;font-size:14px;font-style:italic;">${escapeHtml(postscript)}</p><p style="margin:0 0 4px;font-size:14px;">— Igor, founder of ThumbGate</p><p style="margin:0;font-size:13px;color:#526273;">${escapeHtml(HANDS_ON_OFFER)} Other questions: <a href="mailto:${safeSupportEmail}" style="color:#087a91;">${safeSupportEmail}</a>.</p></td></tr>`;
   const html = renderEmailShell({
-    preheader: 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.',
+    preheader: isTeam ? 'Create your team, invite teammates and share rules. Your card is charged on day 14; cancel anytime before then.' : 'Activate Pro in one command, open the dashboard, and start blocking repeated AI coding mistakes.',
     eyebrow: PRODUCT_NAME,
     headline,
     subhead,
@@ -437,11 +440,11 @@ function renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialE
  * Never throws on send failures (beyond input validation); the Stripe webhook
  * must keep working even if email breaks.
  */
-async function sendTrialWelcomeEmail({ to, licenseKey, customerId, customerName, trialEndAt, idempotencyKey, fetchImpl, dnsResolver } = {}) {
+async function sendTrialWelcomeEmail({ to, licenseKey, customerId, customerName, trialEndAt, planId, idempotencyKey, fetchImpl, dnsResolver } = {}) {
   if (!isNonEmptyString(to)) throw new Error('sendTrialWelcomeEmail: `to` is required');
   if (!isNonEmptyString(licenseKey)) throw new Error('sendTrialWelcomeEmail: `licenseKey` is required');
 
-  const { html, text } = renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt });
+  const { html, text } = renderTrialWelcomeBodies({ licenseKey, customerId, customerName, trialEndAt, planId });
   const name = firstName(customerName);
   const subject = name
     ? `${name}, your ThumbGate Pro key is inside`

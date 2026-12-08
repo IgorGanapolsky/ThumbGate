@@ -341,15 +341,16 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
   const removals = Array.isArray(payload.removals) ? payload.removals : [];
   if (rules.length + removals.length > MAX_PUSH_ITEMS) return { ok: false, status: 400, error: 'too_many_items', max: MAX_PUSH_ITEMS };
   const actor = actorLabel(identity);
-  // Each applied change is an audit entry, so cap a member at 300 rule-change entries per rolling day (a push over
-  // the cap is refused whole). That keeps one member from filling the 5000-entry log and evicting other history.
+  // Each applied change is an audit entry, so cap a member at 300 rule-change entries per rolling day. Only changes
+  // that apply spend the allowance; unchanged, conflicting and rejected inputs are free, and changes past the cap are rejected. That keeps one member from filling the 5000-entry log and evicting other history.
   let dayChanges = 0;
   for (let i = ctx.team.audit.length - 1; i >= 0; i -= 1) {
     const e = ctx.team.audit[i];
     if (Date.now() - Date.parse(e.at) > 86400000) break;
     if (e.actor === actor && (e.action === 'rule_added' || e.action === 'rule_changed' || e.action === 'rule_removed')) dayChanges += 1;
   }
-  if (dayChanges + rules.length + removals.length > 300) return { ok: false, status: 429, error: 'rate_limited' };
+  let budget = 300 - dayChanges;
+  if (budget <= 0 && (rules.length || removals.length)) return { ok: false, status: 429, error: 'rate_limited' };
   const machine = String(payload.machine || '').slice(0, 80);
   const result = { applied: [], unchanged: [], conflicts: [], rejected: [], removed: [] };
   const team = ctx.team;
@@ -363,6 +364,8 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
     if (!current || current.deleted) {
       if (current && current.deleted && expected !== 0 && expected !== current.version) { result.conflicts.push({ id: incoming.id, reason: 'removed_by_teammate', server: current }); continue; }
       if (Object.values(team.rules).filter((r) => !r.deleted).length >= MAX_RULES) { result.rejected.push({ id: incoming.id, error: 'team_rule_limit' }); continue; }
+      if (budget <= 0) { result.rejected.push({ id: incoming.id, error: 'rate_limited' }); continue; }
+      budget -= 1;
       team.rev += 1;
       team.rules[incoming.id] = { ...incoming, version: (current ? current.version : 0) + 1, rev: team.rev, createdBy: actor, createdAt: now, updatedBy: actor, updatedAt: now, deleted: false };
       audit(team, { actor, action: 'rule_added', ruleId: incoming.id, mode: incoming.mode, machine });
@@ -371,6 +374,8 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
     }
     if (current.mode === incoming.mode && current.message === incoming.message) { result.unchanged.push({ id: incoming.id, version: current.version }); continue; }
     if (expected !== current.version && !payload.force) { result.conflicts.push({ id: incoming.id, reason: 'changed_by_teammate', server: current }); continue; }
+    if (budget <= 0) { result.rejected.push({ id: incoming.id, error: 'rate_limited' }); continue; }
+    budget -= 1;
     team.rev += 1;
     const before = { mode: current.mode, message: current.message };
     Object.assign(current, { mode: incoming.mode, message: incoming.message, version: current.version + 1, rev: team.rev, updatedBy: actor, updatedAt: now });
@@ -382,6 +387,8 @@ function pushRules(dir, identity, payload = {}, hooks = {}) {
     const current = team.rules[id];
     if (!current || current.deleted) { result.rejected.push({ id, error: 'no_such_rule' }); continue; }
     if (ctx.member.role !== 'owner' && current.createdBy !== actor) { result.rejected.push({ id, error: 'owner_or_author_only' }); continue; }
+    if (budget <= 0) { result.rejected.push({ id, error: 'rate_limited' }); continue; }
+    budget -= 1;
     team.rev += 1;
     Object.assign(current, { deleted: true, version: current.version + 1, rev: team.rev, updatedBy: actor, updatedAt: now });
     audit(team, { actor, action: 'rule_removed', ruleId: id, machine });
