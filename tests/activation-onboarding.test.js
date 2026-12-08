@@ -148,8 +148,12 @@ test('guided activation flow promotes a first rule and the demo block fires', as
 
     // The user sees the aha + the Pro value tied to it.
     const text = lines.join('\n');
-    assert.match(text, /just blocked it/i, 'output should show the block aha');
-    assert.match(text, /pricing/i, 'output should tie value to Pro');
+    assert.match(text, /In this demo run ThumbGate denied it/, 'output should show the block aha as a demo');
+    assert.match(text, /Saved mode: deny\./, "output shows the rule's actual saved mode");
+    assert.doesNotMatch(text, /cannot repeat this mistake/i, 'no promise the agent cannot repeat it');
+    assert.doesNotMatch(text, /synced across|whole team|every machine/i, 'team sync is not shipped');
+    assert.match(text, /Free keeps 3 learned rules active/, 'Pro line is about the rule cap');
+    assert.match(text, /pricing/i, 'output should link pricing');
   } finally {
     for (const [k, v] of Object.entries(saved)) {
       if (v === undefined) delete process.env[k];

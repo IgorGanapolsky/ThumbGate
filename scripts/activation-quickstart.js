@@ -45,13 +45,6 @@ function pkgVersion() {
 //   deps.runGate(input) -> Promise<rawJsonString>
 //   deps.captureFeedback(params)
 //   deps.trackEvent(name, props)
-function loadFirstBlockRecorder() {
-  try {
-    return require(path.join(PKG_ROOT, 'scripts', 'activation-tracker')).recordFirstBlockedToolCall;
-  } catch { /* optional in stripped shell */
-    return () => {};
-  }
-}
 
 
 // Demonstrates one block on a starter example inside a temp feedback dir. Writes nothing to the
@@ -119,7 +112,6 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
     }
   }
   const trackEvent = deps.trackEvent || (() => {});
-  const recordFirstBlock = deps.recordFirstBlock ?? loadFirstBlockRecorder();
   out('');
   out(`thumbgate quickstart v${pkgVersion()}`);
   out('');
@@ -178,29 +170,28 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
     || verdict?.hookSpecificOutput?.permissionDecision;
   const blocked = decision === 'block' || decision === 'deny';
 
-  out('');
-  if (blocked) {
-    out('  | ThumbGate just blocked it.');
-    out(`  | Action attempted: ${mistake}`);
-    out('  | Verdict: BLOCKED — the agent cannot repeat this mistake.');
-  } else {
-    // Even in warn posture the action is flagged + logged. Be honest about it.
-    out('  | ThumbGate flagged it.');
-    out(`  | Action attempted: ${mistake}`);
-    out('  | Verdict: flagged and logged. Set THUMBGATE_STRICT_ENFORCEMENT=1 to hard-block.');
-  }
+  // Say what the saved rule really does: its stored action, and the runtime posture from the product facts.
+  let savedMode = 'warn';
+  try {
+    const gate = (require(path.join(PKG_ROOT, 'scripts', 'auto-promote-gates')).loadAutoGates().gates || [])
+      .find((g) => g.id === promotion.gateId);
+    if (gate && gate.action) savedMode = gate.action;
+  } catch { /* fall back to the warn wording */ }
+  const { savedModeLines, freeRuleCap, PRO_RULES_CLAIM } = require(path.join(PKG_ROOT, 'scripts', 'claims'));
 
-  // 4. Tie the value the user just saw to what Pro keeps working.
   out('');
-  out('  That rule lives in this project. Pro keeps your rules — and the mistakes');
-  out('  you teach it — synced across every machine and agent runtime you work in,');
-  out(`  so the block you just saw follows your whole team. ${PRO_URL}/pricing`);
+  out(blocked ? '  | In this demo run ThumbGate denied it.' : '  | In this demo run ThumbGate flagged it.');
+  out(`  | Action attempted: ${mistake}`);
+  out('  | The demo ran with strict mode on. Your agent runs without it unless you set it.');
+  for (const line of savedModeLines(savedMode)) out(`  | ${line}`);
+
+  // 4. The Pro line is about the cap you will hit, not about features that are not shipped.
+  out('');
+  out(`  Free keeps ${freeRuleCap()} learned rules active. Pro: ${PRO_RULES_CLAIM.toLowerCase()}. ${PRO_URL}/pricing`);
   out('');
 
-  try { trackEvent('cli_quickstart_activated', { command: 'quickstart', blocked }); } catch { /* telemetry best-effort */ }
-  if (blocked && typeof recordFirstBlock === 'function') {
-    try { recordFirstBlock({ gateId: promotion.gateId, source: 'cli_quickstart' }); } catch { /* best-effort */ }
-  }
+  try { trackEvent('demo_done', { command: 'quickstart', blocked, demo: true }); } catch { /* telemetry best-effort */ }
+  // The walkthrough runs with strict mode forced on, so it is a demo and never a first block (see demo_done).
 
   return {
     interactive: true,
@@ -221,19 +212,18 @@ function quickstart() {
   const trackEvent = (() => {
     try { return require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry')).trackEvent; } catch { return () => {}; }
   })();
-  const recordFirstBlock = loadFirstBlockRecorder();
 
   if (!isTTY) {
     // Mirror the non-interactive branch without opening readline (which would
     // otherwise keep the process alive waiting for input that never comes).
-    return runActivationFlow({ ask: async () => '', out, isTTY: false, deps: { trackEvent, recordFirstBlock } });
+    return runActivationFlow({ ask: async () => '', out, isTTY: false, deps: { trackEvent } });
   }
 
   const readline = require('node:readline');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const ask = (q) => new Promise((resolve) => rl.question(q, resolve));
 
-  return runActivationFlow({ ask, out, isTTY: true, deps: { trackEvent, recordFirstBlock } })
+  return runActivationFlow({ ask, out, isTTY: true, deps: { trackEvent } })
     .catch((err) => {
       console.error(`quickstart error: ${err?.message ?? err}`);
       process.exitCode = 1;
