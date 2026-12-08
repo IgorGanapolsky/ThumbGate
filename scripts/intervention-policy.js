@@ -675,7 +675,7 @@ function trainAndPersistInterventionPolicy(feedbackDir, options = {}) {
     // An explicit THUMBGATE_POLICY_TRAIN_MB wins over the small windows the hook path asks for, so a person who widened
     // the window keeps it (the audit-trail refresh would otherwise overwrite their model on the next call).
     maxBytes: TRAINING_TAIL_EXPLICIT || !(Number(options.maxBytes) > 0) ? TRAINING_TAIL_BYTES : Number(options.maxBytes),
-    maxEntries: Number(options.maxEntries) > 0 ? Number(options.maxEntries) : TRAINING_TAIL_ENTRIES,
+    maxEntries: TRAINING_TAIL_EXPLICIT ? Math.max(TRAINING_TAIL_ENTRIES, 500_000) : (Number(options.maxEntries) > 0 ? Number(options.maxEntries) : TRAINING_TAIL_ENTRIES),
   });
   const model = trainInterventionPolicy(examples, options);
   model.sourceCounts = sourceCounts;

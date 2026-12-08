@@ -16,7 +16,8 @@ function tailLines(file, { maxBytes = 256 * 1024 } = {}) {
     fd = fs.openSync(file, 'r');
     const { size } = fs.fstatSync(fd);
     if (size === 0) return [];
-    const length = Math.min(size, maxBytes);
+    // maxBytes is the most this call allocates, probe byte included.
+    const length = Math.min(size, Math.max(1, maxBytes - 1));
     // One byte before the window: when it is a newline the window starts on a line boundary and its first line is whole.
     const start = size - length;
     const buffer = Buffer.alloc(length + (start > 0 ? 1 : 0));

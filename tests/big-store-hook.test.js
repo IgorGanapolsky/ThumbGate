@@ -1,6 +1,6 @@
 'use strict';
 // Field report, 8 Dec 2026 (1,310 cursor-mcp-budget timeouts in 3 days on a Mac whose ~/.thumbgate had grown to 11 GB):
-// the per-call hook must never read a growing log whole. With every store file at 10 MB, one gate-check call may not
+// the per-call hook must never read a growing log whole. With every store file at 20 MB, one gate-check call may not
 // read any file in the store in full (readFileSync of more than 4 MB) or pull in a window over 16 MB. Raising the
 // timeout would only hide the growth; this keeps the cost flat as the store grows.
 const test = require('node:test');
@@ -78,7 +78,7 @@ test('tailLines returns whole lines from the end and never reads past maxBytes',
   assert.equal(tailLines(file, { maxBytes: 1 << 20 }).length, 1000, 'a file smaller than the window is returned whole');
   // A window that starts exactly on a line boundary keeps its first line.
   const lineLen = JSON.stringify({ i: 500 }).length + 1;
-  const exact = tailLines(file, { maxBytes: lineLen * 3 });
+  const exact = tailLines(file, { maxBytes: lineLen * 3 + 1 });
   assert.equal(exact.length, 3, 'three whole lines of equal size');
 });
 
@@ -123,5 +123,23 @@ test('tailLines: a last line longer than the window yields nothing rather than a
   fs.writeFileSync(file, `{"a":1}\n${'x'.repeat(5000)}\n`);
   assert.deepEqual(tailLines(file, { maxBytes: 1000 }), []);
   assert.equal(tailLines(file, { maxBytes: 10000 }).length, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('THUMBGATE_POLICY_TRAIN_MB widens both bytes and entries, also for the small hook-path window', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-train-'));
+  const script = `
+    const ip = require(${JSON.stringify(path.join(__dirname, '..', 'scripts', 'intervention-policy.js'))});
+    const fs = require('fs'); const path = require('path');
+    const dir = process.argv[1];
+    const row = JSON.stringify({ id: 'x', timestamp: '2026-12-01T00:00:00Z', signal: 'negative', context: 'ctx', tags: ['t'], reviewOrigin: 'human' }) + '\\n';
+    fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), row.repeat(30000));
+    const { model } = ip.trainAndPersistInterventionPolicy(dir, { maxBytes: 2 * 1024 * 1024, maxEntries: 5000 });
+    console.log(JSON.stringify(model.sourceCounts));
+  `;
+  const run = (env) => spawnSync(process.execPath, ['-e', script, dir], { env: { ...process.env, ...env }, encoding: 'utf8' }).stdout;
+  const small = run({ THUMBGATE_POLICY_TRAIN_MB: '' });
+  const wide = run({ THUMBGATE_POLICY_TRAIN_MB: '64' });
+  assert.notEqual(small, wide, 'the knob changes what the hook-path retrain reads');
   fs.rmSync(dir, { recursive: true, force: true });
 });
