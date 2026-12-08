@@ -27,7 +27,7 @@ jobs:
         run: |
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 \
-            --jq '[.items[] | {number, title}]')
+            --jq '{count: .total_count, items: [.items[] | {number, title}]}')
           open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 \
             --jq '[.[] | {number, title, draft, label: ([.labels[].name] | join(","))}]')
           live=$(curl -fsS --max-time 20 https://thumbgate.ai/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).version||""))}catch{}})' || true)
@@ -38,7 +38,7 @@ jobs:
             process.stdout.write(JSON.stringify({
               date: new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" }),
               liveVersion: process.env.LIVE, npmVersion: process.env.NPMV,
-              merged: JSON.parse(process.env.MERGED), waiting, openCount: open.length,
+              merged: JSON.parse(process.env.MERGED).items, mergedCount: JSON.parse(process.env.MERGED).count, waiting, openCount: open.length,
             }));
           ')
           token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
