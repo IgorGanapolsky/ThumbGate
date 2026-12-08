@@ -77,8 +77,10 @@ test('an agent grant (MCP tool and REST route path) never lifts the floor, whate
 test('a legacy grant with no source is ignored by the floor', () => {
   reset();
   const state = engine.loadGovernanceState();
-  state.protectedApprovals = [{ id: 'old', pathGlobs: ['.claude/settings.json'], reason: 'old', expiresAt: Date.now() + 60000 }];
+  state.protectedApprovals = [{ id: 'old', pathGlobs: ['.claude/settings.json'], reason: 'old', timestamp: Date.now(), expiresAt: Date.now() + 60000 }];
   engine.saveGovernanceState(state);
+  // The grant is live (loading keeps it); the floor ignores it only because it has no source.
+  assert.equal(engine.loadGovernanceState().protectedApprovals.length, 1);
   assert.equal(refused('.claude/settings.json', HOOK_GATE), true);
 });
 
@@ -124,6 +126,31 @@ test('export tools cannot write to gate config or learned-rule files, in any pat
     const at = src.indexOf('function resolveSafePath(');
     assert.match(src.slice(at, at + 1300), /isSelfProtectConfigPath/, file);
   }
+});
+
+test('the MCP prevention_rules tool refuses a learned-rule output path and leaves the file unchanged', () => {
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-export-path-'));
+  const fb = path.join(home, 'fb');
+  fs.mkdirSync(fb, { recursive: true });
+  const protectedFile = path.join(fb, 'auto-promoted-gates.json');
+  fs.writeFileSync(protectedFile, 'ORIGINAL');
+  const env = { ...process.env, HOME: home, THUMBGATE_FEEDBACK_DIR: fb, THUMBGATE_STATE_DIR: path.join(home, 'state'), XDG_STATE_HOME: path.join(home, 'xdg'), THUMBGATE_NO_TELEMETRY: '1' };
+  const script = `
+    const m = require(${JSON.stringify(path.join(__dirname, '..', 'adapters', 'mcp', 'server-stdio.js'))});
+    (async () => {
+      const out = {};
+      for (const [key, p] of [['protected', ${JSON.stringify(protectedFile)}], ['ordinary', ${JSON.stringify(path.join(fb, 'exports', 'rules.md'))}]]) {
+        try { await m.callTool('prevention_rules', { outputPath: p }); out[key] = 'ok'; } catch (e) { out[key] = String(e.message); }
+      }
+      process.stdout.write(JSON.stringify(out));
+    })();
+  `;
+  const run = spawnSync(process.execPath, ['-e', script], { cwd: home, env, encoding: 'utf8', timeout: 60000 });
+  const out = JSON.parse(run.stdout.slice(run.stdout.indexOf('{')));
+  assert.match(out.protected, /cannot write to ThumbGate gate config/);
+  assert.equal(fs.readFileSync(protectedFile, 'utf8'), 'ORIGINAL');
+  assert.doesNotMatch(out.ordinary, /cannot write to ThumbGate gate config/, 'an ordinary output path is not refused for being protected');
 });
 
 test('a non-string or oddly cased condition id cannot set the break-glass condition', () => {

@@ -462,7 +462,9 @@ const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|nod
 /** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */
 function isSelfProtectConfigPath(filePath) {
   const normalized = String(filePath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(^|\/)\.(?=\/)/g, '$1');
-  return SELF_PROTECT_CONFIG_TARGET_PATTERN.test(path.posix.normalize(normalized));
+  const clean = path.posix.normalize(normalized);
+  // The store file names are unique to ThumbGate, so they count in any folder (a custom THUMBGATE_FEEDBACK_DIR has no `.thumbgate/` segment).
+  return SELF_PROTECT_CONFIG_TARGET_PATTERN.test(clean) || new RegExp(`(?:^|/)${LEARNED_RULE_STORE_FILE}$`, 'i').test(clean);
 }
 
 function isSelfProtectGate(gateId) {
