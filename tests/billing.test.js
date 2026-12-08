@@ -2215,3 +2215,20 @@ test('Team checkout takes the card up front and trials 14 days; the seat price i
   assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
   assert.equal(created.length, 1);
 });
+
+test('overlapping Team seat price lookups create the price once per process', async () => {
+  const billing = require('../scripts/billing');
+  billing._resetTeamSeatPriceCache();
+  let creates = 0;
+  const stripe = {
+    prices: {
+      list: async () => { await new Promise((r) => setImmediate(r)); return { data: [] }; },
+      create: async () => { creates += 1; await new Promise((r) => setImmediate(r)); return { id: 'price_team_once' }; },
+    },
+    products: { list: async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team' }] }) },
+  };
+  const ids = await Promise.all([billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe)]);
+  assert.deepEqual(ids, ['price_team_once', 'price_team_once', 'price_team_once']);
+  assert.equal(creates, 1);
+  billing._resetTeamSeatPriceCache();
+});
