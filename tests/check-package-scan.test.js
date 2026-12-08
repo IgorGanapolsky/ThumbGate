@@ -34,7 +34,7 @@ test('flags real-format secrets, blobs, binaries and install scripts', () => {
 });
 
 test('flags a publish that drops the dual-use declaration', () => {
-  const dir = pkgDir({ 'a.js': '1;' }, {}, undefined);
+  const dir = pkgDir({ 'a.js': '1;' }, {}, null);
   const out = scanPackage(dir, ['a.js']).join('\n');
   assert.match(out, /lost contentPolicy/);
   assert.match(out, /DISCLOSURE is missing/);
