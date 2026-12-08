@@ -1,0 +1,50 @@
+name: Slack daily digest
+
+# Once a day (8 AM Eastern) posts a CTO-level summary to Slack #netlify: what is live, what shipped
+# in the last 24 hours, and what is waiting. Free: GitHub-hosted minutes plus a Netlify function
+# (deploy/netlify/functions/daily-digest.mjs). No secret is stored in GitHub, the function checks
+# this run's OIDC token instead.
+
+on:
+  schedule:
+    - cron: '7 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+  id-token: write
+
+jobs:
+  digest:
+    if: github.repository == 'IgorGanapolsky/ThumbGate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build and post the digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          merged=$(gh api -X GET search/issues -f q="repo:${GITHUB_REPOSITORY} is:pr is:merged merged:>=${since}" -f per_page=30 \
+            --jq '[.items[] | {number, title}]')
+          open=$(gh api -X GET "repos/${GITHUB_REPOSITORY}/pulls" -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | {number, title, draft, label: ([.labels[].name] | join(","))}]')
+          live=$(curl -fsS --max-time 20 https://thumbgate.ai/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(String(JSON.parse(s).version||""))}catch{}})' || true)
+          npmv=$(npm view thumbgate version 2>/dev/null || true)
+          body=$(MERGED="$merged" OPEN="$open" LIVE="$live" NPMV="$npmv" node -e '
+            const open = JSON.parse(process.env.OPEN);
+            const waiting = open.map((p) => ({ number: p.number, title: p.title, note: p.draft ? "draft" : /do-not-merge|igor-review/.test(p.label) ? "on hold" : "ready for review" }));
+            process.stdout.write(JSON.stringify({
+              date: new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric" }),
+              liveVersion: process.env.LIVE, npmVersion: process.env.NPMV,
+              merged: JSON.parse(process.env.MERGED), waiting, openCount: open.length,
+            }));
+          ')
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value||""))')
+          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/daily-digest \
+            -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
+          echo "daily-digest hook: $code $(cat "$RUNNER_TEMP/post.txt")"
+          # The function ships with the Netlify production deploy of main; until then 404 is expected.
+          case "$code" in 200|202|404) ;; *) exit 1 ;; esac
