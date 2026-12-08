@@ -79,3 +79,17 @@ Concurrency: one refresh is in flight at a time (concurrent requests await the s
 ## Open Questions
 
 *   None blocking. Publishing the unverified-success reason codes is a separate change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 18e58cd07f92484f32f0b2bb4ad150efd3e590656ddc3c8aa29dfee6ca838819
+author_run: session_01XTbxEYdiiWdexS4jRqmfN8
+stamped_at: 2026-12-08T14:01:53Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-public-paid-orders-count/comprehension.md
+report_sha256 comprehension: 0aee02bd48880ce9a10f4285ae75a79072b3ca9d2e0d5c702666c55fcf12bb1c
+review adversarial: docs/designs/reviews/2026-12-08-public-paid-orders-count/adversarial.md
+report_sha256 adversarial: a2cae0a4bee22d9684aa1985b4d513cb6c6d9dcafa159c8db627669906b2998f
+review readiness: docs/designs/reviews/2026-12-08-public-paid-orders-count/readiness.md
+report_sha256 readiness: 4bda6ed57bc19cbf41702f19ca7a9c2da5de8af8f15edd327814af25fe725ed6
+-->
