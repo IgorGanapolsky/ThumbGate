@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.90.7
+
+### Patch Changes
+
+- 84c3c7c: Docs: README and positioning note on verifiable agent output.
+- 67d92df: Slack relay can mention agents that ignore app-written mentions (Dot) as the person, via an optional user token.
+- 253f687: Slack relay now answers human messages that carry a file attachment.
+- 9070ccc: The status line reads only the last 1 MB of the block log to stay fast, so its bypass rate could disagree with `thumbgate effect` (3 of 73 vs 10 of 740 on a 10 MB log). When it cut the log, the line now says "of recent N blocks".
+
 ## 1.90.6
 
 ### Patch Changes
