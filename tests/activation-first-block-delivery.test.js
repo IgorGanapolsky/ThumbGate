@@ -85,6 +85,8 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     runtimeSkewInstalls: 0,
     runtimeAutoUpdatedInstalls: 0,
     runtimeAutoUpdateFailedInstalls: 0,
+    activatedReturnedNextDayInstalls: 0,
+    activatedProViewInstalls: 0,
     cliCheckoutViews: 1,
     cliCheckoutClicks: 1,
     cliCheckoutPaidPageViews: 1,
@@ -220,4 +222,20 @@ test('summarizeInstallVersions separates the silent-updater installs and the rec
     { eventType: 'cli_capture', clientType: 'cli', installId: 'z', version: '1.60.0', receivedAt: '2026-11-15T00:00:00Z' },
   ], '1.87.0', Date.parse('2026-12-07T12:00:00Z'));
   assert.equal(dormant.activeLast7d, 0);
+});
+
+test('summarizeActivationFunnel counts activated installs that return after 24h or view Pro pricing', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const t0 = Date.parse('2026-12-01T00:00:00Z');
+  const funnel = tracker.summarizeActivationFunnel([
+    { eventType: 'first_block', clientType: 'cli', installId: 'back', timestamp: new Date(t0).toISOString() },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'back', timestamp: new Date(t0 + day + 1000).toISOString() },
+    { eventType: 'first_block', clientType: 'cli', installId: 'once', timestamp: new Date(t0).toISOString() },
+    { eventType: 'cli_capture', clientType: 'cli', installId: 'once', timestamp: new Date(t0 + 1000).toISOString() },
+    { eventType: 'cli_pro_view', clientType: 'cli', installId: 'once', timestamp: new Date(t0 + 2000).toISOString() },
+    { eventType: 'cli_pro_view', clientType: 'cli', installId: 'never-activated', timestamp: new Date(t0).toISOString() },
+  ]);
+  assert.equal(funnel.activatedInstalls, 2);
+  assert.equal(funnel.activatedReturnedNextDayInstalls, 1);
+  assert.equal(funnel.activatedProViewInstalls, 1);
 });
