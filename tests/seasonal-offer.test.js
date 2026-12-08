@@ -147,7 +147,7 @@ test('credit packs never get the subscription offer', () => {
 
 test('Team subscriptions never get the Pro offer', async () => {
   const stripe = fakeStripe();
-  stripe.prices.retrieve = async () => ({ id: 'price_team', active: true, currency: 'usd', unit_amount: 4900, recurring: { interval: 'month' } });
+  stripe.prices.retrieve = async () => ({ id: 'price_team', active: true, currency: 'usd', unit_amount: 2400, recurring: { interval: 'month' } });
   const payload = await open(stripe, IN_WINDOW, { planId: 'team', seatCount: 3 });
   assert.equal(payload.discounts, undefined);
   assert.equal(payload.allow_promotion_codes, true);
