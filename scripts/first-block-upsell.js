@@ -1,9 +1,10 @@
 'use strict';
 
 /**
- * One plain upgrade line right after a user's FIRST real block, then at most once per 7 days.
+ * One plain upgrade line on a real block, but only once the install has more learned rules than Free keeps
+ * active (the cap is actually hit), then at most once per 7 days. A free built-in block alone never shows it.
  *
- * Shape: "ThumbGate just stopped <what>. Pro adds <feature> - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
+ * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
  *
  * The link carries a scheme so terminals make it clickable, and it opens the checkout page (one click
  * to Stripe) instead of /pricing (two). Each showing sends a `first_block_upsell_shown` ping so the
@@ -15,7 +16,7 @@
  * never feeds to the model. `permissionDecisionReason` (what the model reads) is left unchanged.
  * The upsell part never writes to stdout or stderr; only the Pro value ask at the end of this file does.
  *
- * Never shown: in CI, with THUMBGATE_NO_UPSELL=1, to a paying or licensed install, to the owner's
+ * Never shown: under the free rule cap, in CI, with THUMBGATE_NO_UPSELL=1, to a paying or licensed install, to the owner's
  * own machine, or when the once-per-7-days state cannot be written.
  * What was stopped is a fixed phrase per gate id, never the command, so no secret can leak into it.
  */
@@ -52,22 +53,33 @@ function stoppedPhrase(gateId) {
   return STOPPED_PHRASES[gateId] || DEFAULT_PHRASE;
 }
 
-function proFeature() {
-  let cap = 3;
-  try { cap = require('./rate-limiter').FREE_TIER_MAX_GATES || cap; } catch { /* keep default */ }
-  return `enforcement of every rule you learn (Free enforces ${cap})`;
+// How many learned rules this install has saved. The Pro line is about this number, so a free built-in block
+// (force-push, secrets) on an install under the cap never shows it.
+function learnedRuleCount() {
+  try {
+    const gates = require('./auto-promote-gates').loadAutoGates().gates;
+    return Array.isArray(gates) ? gates.length : 0;
+  } catch { return 0; }
 }
 
-// A warning is shown too: since Dec 1 hard denies are catastrophic-only, so a deny-only line almost
-// never showed (11 eligible, 2 shown, 0 clicks in 7 days). The once-per-7-days budget is shared.
-function buildLine(gateId, kind = 'deny') {
+function freeCap() {
+  try { return require('./rate-limiter').FREE_TIER_MAX_GATES || 3; } catch { return 3; }
+}
+
+// Shown only once the learned-rule cap is actually hit: "You have N useful checks; Free keeps 3 active."
+function buildLine(gateId, kind = 'deny', count = learnedRuleCount()) {
   const verb = kind === 'warn' ? 'flagged' : 'stopped';
-  return `ThumbGate just ${verb} ${stoppedPhrase(gateId)}. Pro adds ${proFeature()} - ${upsellUrl(gateId)}`;
+  const cap = freeCap();
+  const have = Number.isInteger(count) && count > cap
+    ? `You have ${count} useful checks; Free keeps ${cap} active. Pro keeps all ${count} active`
+    : `Free keeps ${cap} learned checks active. Pro keeps every one active`;
+  return `ThumbGate just ${verb} ${stoppedPhrase(gateId)}. ${have} - ${upsellUrl(gateId)}`;
 }
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
 // the first block almost always lands inside it, and that is exactly when this line should show.
-function defaultExempt(env) {
+function defaultExempt(env, count = learnedRuleCount()) {
+  if (count <= freeCap()) return 'under-cap';
   if (env.THUMBGATE_API_KEY) return 'paid';
   if (env.THUMBGATE_NO_RATE_LIMIT === '1') return 'paid';
   try { if (require('./pro-local-dashboard').isCreatorDev()) return 'creator'; } catch { /* unavailable */ }
@@ -340,6 +352,8 @@ module.exports = {
   stoppedPhrase,
   buildLine,
   maybeUpsell,
+  defaultExempt,
+  learnedRuleCount,
   attachUpsell,
   withFirstBlockUpsell,
   gateIdFromReason,

@@ -1448,6 +1448,11 @@ function recordStat(gateId, action, gate, options = {}) {
   stats.byProject ||= {};
   const bucket = stats.byProject[options.projectKey] ||= { blocked: 0, warned: 0, passed: 0, byGate: {} };
   const metric = action === 'block' ? 'blocked' : action === 'warn' ? 'warned' : 'passed';
+  try {
+    const { recordActivationStage } = require('./activation-tracker');
+    recordActivationStage('hook_verified');
+    if (action === 'warn') recordActivationStage('real_warn');
+  } catch { /* stage ping is best-effort */ }
   bucket[metric]++;
   const gateBucket = bucket.byGate[gateId] ||= { blocked: 0, warned: 0, passed: 0 };
   gateBucket[metric]++;

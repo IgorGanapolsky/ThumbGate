@@ -356,6 +356,28 @@ function reportFirstBlockActivation(metadata = {}) {
   const spawned = spawnDetachedFirstBlockWorker(apiKey, apiBaseUrl, env, stateDir);
   return { reported: spawned, dispatched: spawned, firstBlockAt };
 }
+// Funnel stages between install and a paid need, each sent once per install. `hook_verified`: the gate runtime
+// handled a real PreToolUse call (not the demo). `real_warn`: a real call came back as a warning. A real deny is
+// `first_block`. The quickstart walkthrough sends `demo_done` with demo:true and never counts as any of these.
+const ACTIVATION_STAGES = new Set(['hook_verified', 'real_warn']);
+function recordActivationStage(stage, metadata = {}) {
+  try {
+    if (!ACTIVATION_STAGES.has(stage)) return false;
+    const env = metadata.env || process.env;
+    if (env.THUMBGATE_SANDBOX_EVAL === '1' || env.THUMBGATE_DEMO === '1') return false;
+    if (env.NODE_TEST_CONTEXT && !metadata.stateDir) return false;
+    const cliTelemetry = require('./cli-telemetry');
+    // Leave the marker unwritten while pings are off, so turning them on later still sends each stage once.
+    if (!metadata.track && cliTelemetry.telemetryOff(env)) return false;
+    const stateDir = metadata.stateDir || env.THUMBGATE_STATE_DIR || path.dirname(INSTALL_ID_PATH);
+    const file = path.join(stateDir, 'activation-stages.json');
+    const seen = readJsonSafe(file) || {};
+    if (seen[stage]) return false;
+    writeJsonSafe(file, { ...seen, [stage]: new Date().toISOString() });
+    return Boolean((metadata.track || cliTelemetry.trackEventDetached)(stage, {}));
+  } catch { return false; }
+}
+
 function recordFirstBlockedToolCall(metadata = {}) {
   try { reportFirstBlockActivation({ ...metadata, firstBlockAt: new Date().toISOString() }); } catch { /* best-effort */ }
   try {
@@ -517,13 +539,24 @@ function summarizeActivationFunnel(entries = []) {
   const proViewed = new Set();
   const agentOf = new Map();
   const fireAgent = new Set();
+  const demoDone = new Set();
+  const hookVerified = new Set();
+  const realWarn = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
+    // A walkthrough demo is not a real agent action: count it only as a demo, never as activation.
+    if (e.demo === true || e.demo === 'true' || type === 'demo_done') {
+      if (e.installId) demoDone.add(e.installId);
+      if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
+      continue;
+    }
+    if (e.installId && type === 'hook_verified') hookVerified.add(e.installId);
+    if (e.installId && type === 'real_warn') realWarn.add(e.installId);
     if (e.installId) {
       const at = Date.parse(e.receivedAt || e.timestamp || '') || 0;
       if (at) {
-        if (FIRST_BLOCK_EVENT_NAMES.has(type) && !(firstActivatedAt.get(e.installId) <= at)) firstActivatedAt.set(e.installId, at);
+        if ((FIRST_BLOCK_EVENT_NAMES.has(type) || type === 'real_warn') && !(firstActivatedAt.get(e.installId) <= at)) firstActivatedAt.set(e.installId, at);
         if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
       }
       if (type === 'cli_pro_view') proViewed.add(e.installId);
@@ -564,6 +597,19 @@ function summarizeActivationFunnel(entries = []) {
   return {
     cliInstalls: installs.size,
     activatedInstalls: activated.size,
+    // Stages, each a distinct install count: demo done, hook verified on a real call, real warn, real deny
+    // (a first block), and any real warn or deny seen again a day or more later.
+    funnelStages: {
+      demoDoneInstalls: demoDone.size,
+      hookVerifiedInstalls: hookVerified.size,
+      realWarnInstalls: realWarn.size,
+      realDenyInstalls: activated.size,
+      realWarnOrDenyInstalls: new Set([...realWarn, ...activated]).size,
+      returnedLaterDayInstalls: [...new Set([...realWarn, ...activated])].filter((id) => {
+        const first = firstActivatedAt.get(id);
+        return first && (lastSeenAt.get(id) || 0) - first >= 24 * 60 * 60 * 1000;
+      }).length,
+    },
     // Activated installs that sent any ping from a version that shows the upgrade line.
     upsellCapableActivatedInstalls: [...activated].filter((id) => upsellCapable.has(id)).length,
     upsellShownInstalls: upsellShown.size,
@@ -690,6 +736,7 @@ function resetForTesting() {
 module.exports = {
   recordFirstRulePromotion,
   recordFirstBlockedToolCall,
+  recordActivationStage,
   reportFirstBlockActivation,
   resolveActivationAccountAuth,
   summarizeFirstBlockEvents,
