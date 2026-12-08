@@ -192,8 +192,8 @@
             <a class="button" href="/checkout/pro" data-offer-link data-stage-cta data-value="__PRO_PRICE_DOLLARS__" data-revenue-cta data-cta-id="pricing_stage_repeats_pro" data-cta-placement="stage_picker" data-plan-id="pro" data-segment="repeats_mistakes">Get Pro</a>
           </div>
           <div class="stage-answer" data-stage-answer="team_rollout" hidden>
-            <p>Teams start with a 14-day pilot. Tell us what your agents touch and a person writes back. Pilots include a shared Slack channel with the founder. There is no team checkout.</p>
-            <a class="button" href="/pilot" data-stage-cta data-pilot-link="pricing_stage" data-cta-id="pricing_stage_team_pilot">Request a team pilot</a>
+            <p>Team is $24 per user per month. Pick your seat count, pay by card, and invite teammates: shared warn and deny rules sync to every machine, and the owner sees an audit log of every change.</p>
+            <a class="button" href="/checkout/pro?plan_id=team&amp;seat_count=2" data-offer-link data-stage-cta data-revenue-cta data-cta-id="pricing_stage_team_checkout" data-cta-placement="stage_picker" data-plan-id="team" data-segment="team_rollout">Start Team, $24/user/month</a>
           </div>
         </div>
 
@@ -207,9 +207,9 @@
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> <code>npx thumbgate init</code>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
-          <div class="outcome-row"><span class="tick">✓</span><span>Team and enterprise subscriptions are not available through self-serve checkout. Compare the free CLI and individual Pro software features before choosing.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month:</strong> shared warn and deny rules on every teammate's machine, plus an owner audit log. Self-serve, two seats minimum.</span></div>
         </div>
-        <p class="team-note"><strong>Rolling this out to a team? Most teams start here.</strong> A 14-day pilot on one repo and one agent: the one repeated mistake that hurt most becomes your first workflow gate, set up with you on the kickoff call, and day 14 ends with an assurance report from your own logs. <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day team pilot</a>. It is request only; pricing is discussed on the kickoff call.</p>
+        <form class="team-note" id="team-seats" action="/checkout/pro" method="get"><input type="hidden" name="plan_id" value="team"><strong>Rolling this out to a team?</strong> Team is $24/user/month. <label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="500" value="5" style="width:4.5em"> <button class="button" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Buy Team seats</button>. Want a guided rollout instead? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a>.</form>
       </div>
 
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"></div>
@@ -256,7 +256,7 @@
 <tr><th>DPO and training-data exports</th><td>No</td><td>Yes</td></tr>
 </tbody>
 </table>
-<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: self-serve team checkout. Team rules are live for a team owner on a Team plan or a 14-day pilot (request one at https://thumbgate.ai/pilot): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Team checkout is request only for now.</p>
+<p>Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Not shipped in any plan: saml single sign-on. Team is $24 per user per month, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&amp;seat_count=2 (two seats minimum, pick your seat count at checkout, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with an owner-only audit history of who added, changed, removed or overrode a rule. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.</p>
 <!-- product-facts:plans:end -->
       <p>On both plans, a learned rule matches the command you thumbed down, not its purpose, so some reworded commands are not caught. <a href="/#coverage">What it catches and what it misses</a>.</p>
     </section>

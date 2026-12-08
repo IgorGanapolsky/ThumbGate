@@ -91,7 +91,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);
     assert.match(body, /Cancel anytime\. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days/);
-    assert.match(body, /href="\/pilot"/);
+    assert.match(body, /href="\/checkout\/pro\?plan_id=team/);
     assert.doesNotMatch(body, /bot-deflects/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
     assert.match(body, /<form action="\/go\/pro-direct" method="POST"[^>]*data-i="pro_checkout_direct_stripe"/);

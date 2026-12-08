@@ -497,13 +497,13 @@ describe('billing.js — funnel ledger', () => {
       },
     });
     assert.equal(team.metadata.priceId, billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY);
-    assert.equal(team.line_items[0].price_data.unit_amount, 4900);
+    assert.equal(team.line_items[0].price_data.unit_amount, 2400);
     assert.equal(team.line_items[0].price_data.recurring.interval, 'month');
-    assert.equal(team.line_items[0].quantity, 3);
+    assert.equal(team.line_items[0].quantity, 2);
     assert.equal(team.payment_method_collection, 'always');
     assert.equal(Object.prototype.hasOwnProperty.call(team, 'subscription_data'), false);
     assert.equal(team.metadata.planId, 'team');
-    assert.equal(team.metadata.seatCount, '3');
+    assert.equal(team.metadata.seatCount, '2');
 
     // Regression guard: each tier must ship its own product image so the
     // Stripe product catalog, checkout, and dashboard never render twins.

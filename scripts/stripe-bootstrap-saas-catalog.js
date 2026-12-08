@@ -24,7 +24,7 @@
  *
  * Tiers it creates:
  *   - ThumbGate Pro  — $19/mo recurring + $149/yr recurring
- *   - ThumbGate Team — $49/seat/mo recurring (min 3 seats, enforced at checkout)
+ *   - ThumbGate Team — $24/seat/mo recurring (min 2 seats, enforced at checkout)
  *   - ThumbGate Free — $0 one-time placeholder so the catalog reads complete
  *
  * Preconditions:
@@ -77,17 +77,17 @@ const TIERS = [
   {
     tier: 'team',
     name: 'ThumbGate Team',
-    description: 'Shared Pre-Action Checks, team governance, and workflow hardening for AI coding agents. $49/seat/month with a 3-seat minimum.',
+    description: 'Shared Pre-Action Checks, team governance, and workflow hardening for AI coding agents. $24/seat/month with a 2-seat minimum.',
     imageUrl: `${PUBLIC_ORIGIN}/assets/brand/thumbgate-icon-team-512.png`,
     marketingFeatures: [
       { name: 'Everything in Pro, multiplied across the team' },
       { name: 'Shared lesson DB so one engineer\'s save protects the whole team' },
       { name: 'Org-level policy synthesis and rule rollouts' },
-      { name: 'Per-seat billing, $49/seat/month, 3-seat minimum' },
+      { name: 'Per-seat billing, $24/seat/month, 2-seat minimum' },
       { name: 'Self-serve Stripe checkout, no sales call needed' },
     ],
     prices: [
-      { lookupKey: 'thumbgate_team_per_seat_monthly', unitAmount: 4900, interval: 'month', nickname: 'Team — $49/seat/mo' },
+      { lookupKey: 'thumbgate_team_seat_24_monthly', unitAmount: 2400, interval: 'month', nickname: 'Team — $24/seat/mo' },
     ],
   },
   {
