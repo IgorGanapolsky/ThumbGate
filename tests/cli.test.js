@@ -1392,6 +1392,10 @@ describe('bin/cli.js', () => {
       },
     });
     assert.strictEqual(result.status, 0, `init should succeed even with telemetry disabled: ${result.stderr}`);
+    // Activation: init must lead with the live-block walkthrough (7d: 11 of 40 installs reached a first block).
+    const out = String(result.stdout);
+    assert.match(out, /npx thumbgate quickstart/);
+    assert.ok(out.indexOf('npx thumbgate quickstart') < out.indexOf('npx thumbgate doctor'), 'quickstart comes before doctor');
     fs.rmSync(initDir, { recursive: true, force: true });
   });
 
