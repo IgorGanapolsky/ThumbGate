@@ -349,7 +349,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.90.2' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.90.3' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
