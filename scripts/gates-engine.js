@@ -3859,7 +3859,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const governanceState = options.governanceState || loadGovernanceState();
   const constraints = options.constraints || loadConstraints();
 
-  if (isSelfProtectGate(gate.id) && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
+  if (isSelfProtectGate(gate.id) && toolName !== 'Bash' && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -4457,7 +4457,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affectedFiles = affected.files;
   const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
     || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
+  if (!touchesSecretApprovals && toolName !== 'Bash' && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;

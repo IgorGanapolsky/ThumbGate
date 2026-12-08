@@ -96,6 +96,13 @@ test('break glass grants keep lifting the hook-settings floor', () => {
   assert.equal(refused('.claude/settings.json', HOOK_GATE), false);
 });
 
+test('a person grant for one file never lifts the floor for a shell command that also writes a floor file', () => {
+  reset();
+  grantFromPrompt('approve docs/a.md — doc fix', { approveProtectedAction: engine.approveProtectedAction });
+  const command = 'git add docs/a.md && cp /tmp/x ~/.thumbgate/governance-state.json';
+  assert.ok(engine.matchSelfProtectHardFloor(FLOOR_GATE, 'Bash', { command }));
+});
+
 test('ordinary protected files stay agent-approvable', () => {
   reset();
   const entry = engine.approveProtectedActionFromAgent({ pathGlobs: ['docs/readme.md'], reason: 'doc fix' });

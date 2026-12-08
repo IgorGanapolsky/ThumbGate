@@ -1,45 +1,55 @@
-# An agent cannot approve edits to ThumbGate's own protection files
+# The supported approval routes cannot unlock ThumbGate's own protection files
 
 ## Terms
 
-The **self-protect floor** is the set of files ThumbGate refuses to let an agent edit: gate config (`config/gates/`, `config/budget.json`, `config/enforcement.json`, `config/mcp-allowlists.json`), learned-rule stores (`.thumbgate/` and `.claude/memory/feedback/` files such as `auto-promoted-gates.json`, `prevention-rules.md`, `secret-approvals.json`), hook scripts (`scripts/hook-*.js|sh`) and agent settings (`.claude/settings*.json`, `.codex/config.toml`). The exact patterns are `SELF_PROTECT_CONFIG_TARGET_PATTERN` and `SELF_PROTECT_HOOK_TARGET_PATTERN` in `scripts/gates-engine.js`. It is enforced by `matchSelfProtectHardFloor` and by the self-protect branch of `matchGate` (both in `scripts/gates-engine.js`).
+The **self-protect floor** is the set of files ThumbGate refuses to let an agent edit: gate config (`config/gates/`, `config/budget.json`, `config/enforcement.json`, `config/mcp-allowlists.json`), learned-rule stores (`.thumbgate/` and `.claude/memory/feedback/` files such as `auto-promoted-gates.json`, `prevention-rules.md`, `secret-approvals.json`), hook scripts (`scripts/hook-*.js|sh`) and agent settings (`.claude/settings*.json`, `.codex/config.toml`). The exact patterns are `SELF_PROTECT_CONFIG_TARGET_PATTERN`, `SELF_PROTECT_CONFIG_COMMAND_PATTERN` and `SELF_PROTECT_HOOK_TARGET_PATTERN` in `scripts/gates-engine.js`. It is enforced by `matchSelfProtectHardFloor` and by the self-protect branch of `matchGate` (both in that file).
 
-A **protected approval** is an entry in `governance-state.json` (`protectedApprovals`, written by `approveProtectedAction`) that lifts a refusal for matching globs for up to 1 hour (24 hours at most).
+A **protected approval** is an entry in `governance-state.json` (`protectedApprovals`, written by `approveProtectedAction`) that lifts a refusal for matching globs. Lifetime: 1 hour by default; the caller's `ttlMs` is clamped between 1 minute and 24 hours.
 
-The **person path** is `scripts/person-approval.js`: Claude Code's `UserPromptSubmit` hook receives the text the person typed into the chat (the model never produces that input), and `grantFromPrompt` turns `approve <file> — <why>` into a grant. An agent can write tool calls but cannot write the person's prompt, which is why this path is trustworthy.
+The **person path** is `scripts/person-approval.js`: Claude Code's `UserPromptSubmit` hook receives the text the person typed into the chat, and `grantFromPrompt` turns `approve <file> — <why>` into a grant. A model produces tool calls, not the person's prompt, which is why this path is the trust anchor (see the trust assumption under Risks).
 
-**Break glass** (`breakGlassEmergency`, CLI `thumbgate break-glass`) is the existing audited recovery grant: it approves only the hook-settings files (`BREAK_GLASS_SETTINGS_GLOBS`) for at most 5 minutes and is unchanged by this design.
+**Break glass** (`breakGlassEmergency`, CLI `thumbgate break-glass`) is the existing audited recovery grant: it approves only the hook-settings files (`BREAK_GLASS_SETTINGS_GLOBS`) for at most 5 minutes.
 
-**Agent-reachable** callers are anything an agent can invoke as a tool: the MCP tool `approve_protected_action` and `POST /v1/gates/protected-approval`.
+**Agent-reachable routes** are the supported ways an agent can ask for a grant: the MCP tool `approve_protected_action` and `POST /v1/gates/protected-approval`.
 
 ## Problem
 
-Today an agent can unlock the floor for itself. The MCP tool and the REST route call `approveProtectedAction` with whatever `pathGlobs` the caller sends, and the floor then returns "no match" when an active approval covers the file. An agent refused an edit to `config/gates/default.json` calls `approve_protected_action({pathGlobs:['config/gates/default.json'], reason:'...'})` and retries, so the self-protect gate protects nothing against the agent it exists to constrain.
+Today an agent can unlock the floor for itself through the supported routes. The MCP tool and the REST route call `approveProtectedAction` with whatever `pathGlobs` the caller sends, and the floor then returns "no match" when an active approval covers the file. An agent refused an edit to `config/gates/default.json` calls `approve_protected_action({pathGlobs:['config/gates/default.json'], reason:'...'})` and retries, so the self-protect gate protects nothing against the agent it exists to constrain. A second, smaller flaw: for a Bash command, `affectedFiles` come only from `git add/commit/push`, so a person grant for any one file (say `docs/a.md`) makes the approval check true for `git add docs/a.md && cp x ~/.thumbgate/governance-state.json`, and the floor is skipped for the whole command.
 
-A first draft of this design refused such grants by inspecting the glob text and a list of sample floor files. The adversarial review showed that any deny-list of globs can be bypassed (`**/auto-promoted-gates.json`, `config/b*`, `.thumbgate/projects/**`, case variants), so this design decides by provenance instead of by guessing which globs reach the floor. A related earlier attempt (PR 5839, closed) added more human approval routes and was rejected because it left this hole open and added two more agent-reachable routes.
+A first draft refused such grants by inspecting glob text and sample paths. Adversarial review showed any deny-list of globs is bypassable (`**/auto-promoted-gates.json`, `config/b*`, `.thumbgate/projects/**`, case variants), so this design decides by provenance. An earlier attempt (PR 5839, closed) added more human approval routes and was rejected because it left this hole open and added two more agent-reachable routes.
+
+## Goals and non-goals
+
+Goals: (1) no call to the MCP tool or the REST route, whatever its arguments, can produce a grant that lifts the floor; (2) the only writers of floor-lifting grants are the person's chat approval and break glass; (3) the grants file is itself on the floor, so the Edit, Write and Bash tools (as the floor already checks them) cannot forge a grant; (4) one person grant cannot cover a Bash command that also writes a floor file.
+
+Non-goals, stated plainly so the claim is not larger than the control: this does **not** stop an agent that runs arbitrary code as the same OS user. Such an agent can `require('./scripts/gates-engine')` and call the raw function with `source: 'person'`, write a script that does it, or create a symlink to the grants file; the floor matches path text and cannot see through that. Stopping it needs an authenticated grant store the agent's process cannot read or write (a separate OS user or sandbox), which is a different project and the recorded follow-up. What this change delivers is that the supported, documented approval routes stop being a one-call self-unlock.
 
 ## Plan
 
-1. Every grant records a `source`. `approveProtectedAction` stores `input.source` only when it is `person` or `break-glass` (`FLOOR_GRANT_SOURCES`); anything else is stored as `agent`. Old entries without a `source` count as `agent`.
-2. The floor honours only grants whose source is in `FLOOR_GRANT_SOURCES`. `hasActiveProtectedApproval(state, files, { floor: true })` filters on it, and both floor checks (`matchGate`'s self-protect branch and `matchSelfProtectHardFloor`) pass `floor: true`. Non-floor protected-file approvals (release-sensitive globs and the like) still accept any source, so agents keep that workflow.
-3. `approveProtectedActionFromAgent(input)` calls `approveProtectedAction({ ...input, source: 'agent' })`, so a caller cannot claim another source. The MCP handler (`adapters/mcp/server-stdio.js`) and the REST route (`src/api/server.js`) call it. They still return success for an agent grant, which now unlocks nothing on the floor; the floor's refusal already tells the agent to ask the person to type `approve <file>`.
-4. Add `governance-state(.<suffix>).json` to the floor patterns (see Accepted trade-offs), so an agent cannot write a `person` grant into the grants file itself.
-5. `grantFromPrompt` (`scripts/person-approval.js`) passes `source: 'person'`; `breakGlassEmergency` passes `source: 'break-glass'`. These are the only two writers of floor-lifting grants.
-6. `tests/agent-cannot-self-approve.test.js` builds real floor files (every store file in nested, home and `.claude/memory` forms, `config/budget.json`, nested `.claude`, hook scripts) and asserts the floor still refuses each of them after an agent grant for every bypass glob found in review (`**`, `**/auto-promoted-gates.json`, `config/b*`, `**/.claude/**`, case variants and more), even when the caller passes `source: 'person'`; that a legacy sourceless grant is ignored; that the person path and break glass still lift exactly their files; and that the MCP handler and REST route use the agent-safe function and the API server never calls the raw function.
+1. Every grant records a `source`. `approveProtectedAction` stores `input.source` only when it is `person` or `break-glass` (the set `FLOOR_GRANT_SOURCES`, two values); anything else is stored as `agent`. Old entries without a `source` count as `agent`.
+2. The floor honours only grants whose source is in `FLOOR_GRANT_SOURCES`. `hasActiveProtectedApproval(state, files, { floor: true })` filters on it, and both floor checks pass `floor: true`. Other readers of `protectedApprovals` (branch-governance release checks, the workflow sentinel) are unchanged and still accept any source, so agents keep approving non-floor protected files such as release-sensitive globs.
+3. For Bash tool calls the floor no longer short-circuits on a grant at all (`toolName !== 'Bash'` in both floor checks): a person grant covers Edit and Write targets, and a shell command that mutates a floor file is judged on its own text. This fixes the one-grant-covers-the-whole-command flaw. Break-glass shell edits are still handled by `isBreakGlassSettingsCommand`.
+4. `approveProtectedActionFromAgent(input)` calls `approveProtectedAction({ ...input, source: 'agent' })`. The MCP handler (`adapters/mcp/server-stdio.js`) and the REST route (`src/api/server.js`) call it. They still return success for an agent grant (the grant is real for non-floor files); a floor refusal already tells the agent to ask the person to type `approve <file>`.
+5. Add `governance-state(.<suffix>).json` to `SELF_PROTECT_CONFIG_TARGET_PATTERN` and `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, covering Edit and Write targets and shell commands the existing mutator check recognises (redirects, `cp`, `mv`, `node -e` and so on). ThumbGate's own code writes the file directly and is not a tool call.
+6. `grantFromPrompt` (`scripts/person-approval.js`) passes `source: 'person'`; `breakGlassEmergency` passes `source: 'break-glass'`. These are the only two writers of floor-lifting grants. `satisfy_gate` and `set_task_scope` write condition and scope state but never `protectedApprovals`, so they cannot lift the floor.
+7. `tests/agent-cannot-self-approve.test.js` (the full list of bypass globs and shell forms lives there) builds real floor files and asserts the floor still refuses them after an agent grant for each bypass glob found in review, even with `source: 'person'` supplied; a legacy sourceless grant is ignored; the person path and break glass lift exactly their files; a shell write to the grants file is refused; a person grant for `docs/a.md` does not lift a Bash command that also writes the grants file; and the MCP handler and REST route use the agent-safe function.
 
 ## Alternatives
 
-- Refuse floor-reaching globs in the agent-safe wrapper (the first draft): rejected by review; a deny-list over globs and sample paths is bypassable, and wildcards plus case variants make completeness unprovable.
-- Remove the MCP tool and the route: rejected; ordinary protected-file approvals are a legitimate agent workflow and removal touches tool-registry, allowlists, profile router and readiness checks.
-- Identify the caller at the MCP or REST layer: rejected; those layers cannot tell an agent from a person. Provenance at the one place a person's input is unforgeable (the prompt hook) avoids that.
-- Add a person-only terminal or dashboard route (PR 5839): rejected; a pty fakes a TTY and an agent can call a loopback route with the bootstrap API key.
+- Refuse floor-reaching globs in the wrapper (first draft): rejected; a glob deny-list is bypassable.
+- Remove the MCP tool and the route: rejected; ordinary protected-file approvals are a real agent workflow and removal touches tool-registry, allowlists, profile router and readiness.
+- Identify the caller at the MCP or REST layer: rejected; they cannot tell an agent from a person. The prompt hook is the one place a person's input arrives that the agent does not produce.
+- Signed or separately stored grants with a key or file the agent cannot read: the real fix for a shell-capable same-user agent; rejected for this change because it needs a separate OS user or sandbox. Recorded as the follow-up.
+- A person-only terminal or dashboard route (PR 5839): rejected; a pty fakes a TTY and an agent can call a loopback route with the bootstrap API key.
 
-## Accepted trade-offs
+## Risks and accepted trade-offs
 
-- Grants written before this change have no `source`, so floor approvals still active from the old tool stop working at once. They are at most 24 hours old and the person can re-approve in chat. There is no migration or purge.
-- Break glass stays as it was: an agent that can run `thumbgate break-glass` in a shell can still lift the hook-settings part of the floor for 5 minutes. This is a separate, existing path with its own audit trail and is not changed here; making it person-only is a follow-up.
-- An agent that could write `governance-state.json` (or its per-session copies `governance-state.<session>.json`) could forge `source: 'person'`. That file was not on the floor before, so this change adds it: `governance-state(.<suffix>).json` joins `SELF_PROTECT_CONFIG_TARGET_PATTERN` and `SELF_PROTECT_CONFIG_COMMAND_PATTERN`, covering Edit/Write targets and shell commands that mutate it (redirects, `cp`, `mv`, `node -e` and the other mutators the command check already recognises). ThumbGate's own node code writes the file directly and is not a tool call, so it is unaffected. A shell command that builds the path at run time (string concatenation) can evade a text match; that is the same limit every command-pattern floor check has, not a new one.
-- Agent-reachable denied attempts are not separately audit-logged; the floor refusal itself is already logged as a gate block.
+- Trust assumption: the person path reads the prompt from the `UserPromptSubmit` hook, and `bin/cli.js` reads the environment variables `CLAUDE_USER_PROMPT`, `THUMBGATE_USER_PROMPT`, `CODEX_USER_PROMPT` and `USER_PROMPT` before the hook's stdin. Anything that controls the hook's environment can mint a person grant; the settings `env` block is a floor file. For other agents wired to the same hook, prompt provenance is only as good as that agent's hook.
+- Break glass is unchanged: an agent that can run `thumbgate break-glass` in a shell lifts the hook-settings part of the floor for at most 5 minutes, and edits made in that window persist. Making break glass person-only is the first follow-up PR, built right after this one merges.
+- Grants written before this change have no `source`, so any floor grant from the old tool stops working at once. They last at most 24 hours and the person can re-approve in chat. No migration.
+- Shell text matching has the limits every command-pattern floor check has (shell globs, quoted fragments, variables, symlinks, hard links). Those belong to the non-goal above.
+- Denied or ineffective agent grants are not audit-logged separately; a floor refusal is logged as a gate block.
+- Success measure: the new test file plus the existing self-protect suites pass, and `tests/hook-self-protection.test.js` still passes.
 
 ## Files
 
@@ -49,13 +59,14 @@ A first draft of this design refused such grants by inspecting the glob text and
 - `src/api/server.js`
 - `tests/agent-cannot-self-approve.test.js`
 - `tests/gates-engine.test.js`
+- `package.json`
 - `.changeset/agent-cannot-self-approve.md`
 - `docs/designs/2026-12-08-agent-cannot-self-approve.md`
 
 ## Detailed Implementation Plan
 
-Phase 1, `scripts/gates-engine.js`: above `approveProtectedAction` add `const FLOOR_GRANT_SOURCES = new Set(['person', 'break-glass'])` and `approveProtectedActionFromAgent(input)` (returns `approveProtectedAction({ ...input, source: 'agent' })`); in `approveProtectedAction` add `source: FLOOR_GRANT_SOURCES.has(input.source) ? input.source : 'agent'` to the stored entry; give `breakGlassEmergency`'s grant `source: 'break-glass'`; change `hasActiveProtectedApproval` to take `{ floor = false }` and, when set, keep only entries whose `source` is in `FLOOR_GRANT_SOURCES`; pass `{ floor: true }` from the self-protect branch of `matchGate` and from `matchSelfProtectHardFloor`; export `approveProtectedActionFromAgent` and `matchSelfProtectHardFloor`.
+Authoritative; Plan above is the why. Phase 1, `scripts/gates-engine.js`: above `approveProtectedAction` add `const FLOOR_GRANT_SOURCES = new Set(['person', 'break-glass'])` and `approveProtectedActionFromAgent`; store `source` on the entry; give `breakGlassEmergency`'s grant `source: 'break-glass'`; make `hasActiveProtectedApproval` take `{ floor = false }` and filter by source; in the self-protect branch of `matchGate` and in `matchSelfProtectHardFloor` pass `{ floor: true }` and skip the check when `toolName === 'Bash'`; add the `governance-state` alternatives to the two config patterns; export `approveProtectedActionFromAgent` and `matchSelfProtectHardFloor`.
 
-Phase 2: `grantFromPrompt` adds `source: 'person'`. `adapters/mcp/server-stdio.js` and `src/api/server.js` import and call `approveProtectedActionFromAgent`.
+Phase 2: `grantFromPrompt` adds `source: 'person'`; the MCP handler and REST route import and call `approveProtectedActionFromAgent`.
 
-Phase 3: tests as in Plan step 6; update the one existing test in `tests/gates-engine.test.js` that models operator approval so it passes `source: 'person'` and also asserts an agent-sourced grant does not lift the floor; add the changeset (patch). Verify: `node --test tests/agent-cannot-self-approve.test.js tests/gates-engine.test.js tests/person-approval.test.js tests/tool-registry.test.js tests/mcp-tools-gates.test.js tests/hook-self-protection.test.js`.
+Phase 3: add the test file and register it in the `test:false-blocks-noise` list in `package.json`; update the one test in `tests/gates-engine.test.js` that models operator approval to pass `source: 'person'` and to assert an agent-sourced grant does not lift the floor; add the changeset (patch). Verify: `node --test tests/agent-cannot-self-approve.test.js tests/gates-engine.test.js tests/person-approval.test.js tests/tool-registry.test.js tests/mcp-tools-gates.test.js tests/hook-self-protection.test.js tests/person-approval-hook-e2e.test.js`.
