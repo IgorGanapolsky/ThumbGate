@@ -8139,6 +8139,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         ],
       });
       if (!transportGuard.allowed) {
+        // Every attempt, denied ones included, lands in the tool KPI log.
+        recordToolCall({
+          toolName: 'mcp_transport',
+          serverName: 'mcp-http',
+          latencyMs: 0,
+          success: false,
+          outcome: 'blocked',
+          blocked: true,
+          agentId: 'unauthenticated',
+          metadata: { denied: true, deniedReason: transportGuard.reason },
+        });
         res.writeHead(transportGuard.status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: transportGuard.reason }));
         return;

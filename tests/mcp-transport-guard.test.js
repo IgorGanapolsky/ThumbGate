@@ -55,6 +55,9 @@ test('live loopback /mcp returns 403 for rebinding Host and foreign Origin, 200 
     assert.equal((await request(port, {}, init)).status, 200);
     assert.equal((await request(port, { Host: 'evil.example' }, init)).status, 403);
     assert.equal((await request(port, { Origin: 'https://evil.example' }, init)).status, 403);
+    const kpiFile = path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'tool-kpi.jsonl');
+    const rows = fs.existsSync(kpiFile) ? fs.readFileSync(kpiFile, 'utf8').trim().split('\n').filter(Boolean) : [];
+    assert.ok(rows.some((r) => r.includes('mcp_transport') && r.includes('blocked')), 'denied transport attempts are recorded in the tool KPI log');
   } finally {
     await new Promise((resolve) => handle.server.close(resolve));
   }
