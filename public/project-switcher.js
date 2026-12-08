@@ -112,7 +112,10 @@
         if (recent) { var next = new URL(window.location.href); next.searchParams.set('project', recent.projectKey); if (data.projectDir) next.searchParams.set('projectDir', data.projectDir); window.location.replace(next.href); return; }
       }
       // Only the selected project and other real projects with feedback are offered; legacy, local and unassigned identities are not.
-      var shown = projects.filter(function (project) { return project.projectKey === selected || isRealProject(project); });
+      // Exception: when the server has no git-remote project at all (an npm install run outside a checkout names its
+      // projects by folder), the page would be empty, so offer the local and legacy ones that have recorded activity.
+      var anyReal = projects.some(isRealProject);
+      var shown = projects.filter(function (project) { return project.projectKey === selected || isRealProject(project) || (!anyReal && project.projectKey !== 'unassigned' && hasActivity(project)); });
       shown.forEach(function (project) { var option = document.createElement('option'); option.value = project.projectKey; option.textContent = displayName(project); select.appendChild(option); });
       select.value = selected || '';
       var current = projects.find(function (project) { return project.projectKey === selected; });
@@ -134,6 +137,7 @@
         var active = shown.filter(hasActivity).sort(byRecent);
         var idle = shown.filter(function (project) { return !hasActivity(project); });
         active.forEach(function (project) { cards.appendChild(projectCard(project)); });
+        if (!active.length) { var none = document.createElement('p'); none.className = 'pc-when'; none.textContent = 'No project activity recorded yet. Run an agent in a project folder and it will show up here.'; cards.appendChild(none); }
         if (idle.length) {
           var summary = document.createElement('summary'); summary.textContent = idle.length + (idle.length === 1 ? ' project' : ' projects') + ' with no activity';
           var list = document.createElement('ul');

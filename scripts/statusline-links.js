@@ -98,6 +98,9 @@ function launchLocalServer(options = {}) {
     PORT: String(origin.port),
     THUMBGATE_LOCAL_API_ORIGIN: origin.origin,
     THUMBGATE_PROJECT_DIR: projectDir,
+    // Without these the server reads only <projectDir>/.thumbgate and the all-projects page shows no cards.
+    THUMBGATE_FEEDBACK_DIR: env.THUMBGATE_FEEDBACK_DIR || path.join(homeDir, '.thumbgate'),
+    THUMBGATE_ACCOUNT_DASHBOARD: '1',
     THUMBGATE_PRO_MODE: '1',
     THUMBGATE_BUILD_SHA: env.THUMBGATE_BUILD_SHA || 'local-runtime',
     THUMBGATE_BUILD_GENERATED_AT: env.THUMBGATE_BUILD_GENERATED_AT || new Date().toISOString(),
