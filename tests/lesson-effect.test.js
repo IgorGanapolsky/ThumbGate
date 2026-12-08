@@ -187,3 +187,9 @@ test('a thumbs-down weeks after a lesson was shown is not a repeat of it, and cr
   assert.equal(effect.repeatMisses, 1, 'old lesson is outside 7 days; lesson a is credited once, not twice');
   assert.deepEqual(effect.topRepeats, [{ topic: 'honesty', repeats: 1 }]);
 });
+
+test('a held-out candidate logged after a shown lesson does not take the repeat from it', () => {
+  const row = (min, heldOut) => ({ at: T0 + min * 60000, lessonId: 'same', tags: ['dotloop'], terms: [], heldOut, holdoutArm: heldOut ? 'held' : 'shown', dose: null, rank: 1 });
+  const effect = computeLessonEffect([row(1, false), row(2, true)], [{ at: T0 + 3 * 60000, tags: ['dotloop'] }]);
+  assert.equal(effect.repeatMisses, 1);
+});

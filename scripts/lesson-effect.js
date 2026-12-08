@@ -88,7 +88,7 @@ function repeatedInjections(injections, prepared, { nearestOnly = false } = {}) 
       injections.forEach((injection, i) => {
         if (!(injection.at < down.at && down.at - injection.at <= WORD_MATCH_WINDOW_MS)) return;
         if (!injection.tags.some((tag) => down.tags.includes(tag))) return;
-        const key = injection.lessonId || `#${i}`;
+        const key = injection.lessonId ? `${injection.lessonId}:${injection.heldOut ? "held" : "shown"}` : `#${i}`;
         const seen = nearestByLesson.get(key);
         if (seen === undefined || injection.at > injections[seen].at) nearestByLesson.set(key, i);
       });
