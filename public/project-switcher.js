@@ -176,6 +176,8 @@
     var anchor = event.target.closest && event.target.closest('a[href]');
     if (!anchor || !selected) return;
     var target = new URL(anchor.href, location.href);
+    // A link that names its own project (the "Show all projects" hint) keeps it instead of the selected one.
+    if (target.searchParams.get('project') === 'all' || /^\?project=/.test(anchor.getAttribute('href') || '')) return;
     if (target.origin === location.origin && /^\/(dashboard|lessons)(\/|$)/.test(target.pathname)) anchor.href = url(target.href);
   }, true);
   window.ThumbGateProjects = { url: url, refresh: refresh, unavailable: unavailable, selected: selected };
