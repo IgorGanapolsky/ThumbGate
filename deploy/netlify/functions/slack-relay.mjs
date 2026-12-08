@@ -4,6 +4,8 @@
 // with what it did plus receipts. Bot messages, edits, thread replies and messages that already mention several
 // apps are ignored, which also keeps the relay from answering itself.
 // Needs SLACK_SIGNING_SECRET and SLACK_BOT_TOKEN (bot scopes: channels:history, channels:read, users:read, chat:write).
+// Some agents (Dot) ignore mentions written by an app. SLACK_USER_TOKEN (user scope chat:write) plus SLACK_RELAY_AS_USER (comma-separated app names or ids)
+// makes the relay post a second reply mentioning just those apps as the person, so they answer too.
 // SLACK_RELAY_CHANNELS (comma-separated channel ids) limits the channels; SLACK_RELAY_SKIP (comma-separated app names or ids) leaves apps out.
 import { verifySlackSignature } from './slack-feedback.mjs';
 
@@ -59,7 +61,7 @@ async function channelApps(token, channel, skip, selfId) {
     if (!user || !user.is_bot || user.deleted) continue;
     const names = [user.name, user.real_name, user.profile && user.profile.display_name].filter(Boolean).map((n) => n.toLowerCase());
     if (skip.some((s) => s === id || names.includes(s.toLowerCase()))) continue;
-    apps.push(id);
+    apps.push({ id, names: [id.toLowerCase(), ...names] });
   }
   return apps;
 }
@@ -68,7 +70,13 @@ async function relay(event, token, skip) {
   const auth = await slack('auth.test', token, {});
   const apps = await channelApps(token, event.channel, skip, auth.user_id);
   if (!apps.length) return;
-  await slack('chat.postMessage', token, { channel: event.channel, thread_ts: event.ts, text: relayText(apps), unfurl_links: false }, { json: true });
+  await slack('chat.postMessage', token, { channel: event.channel, thread_ts: event.ts, text: relayText(apps.map((a) => a.id)), unfurl_links: false }, { json: true });
+  const asUser = list(process.env.SLACK_RELAY_AS_USER).map((n) => n.toLowerCase());
+  const userToken = process.env.SLACK_USER_TOKEN;
+  const picked = userToken ? apps.filter((a) => a.names.some((n) => asUser.includes(n))) : [];
+  if (picked.length) {
+    await slack('chat.postMessage', userToken, { channel: event.channel, thread_ts: event.ts, text: relayText(picked.map((a) => a.id)), unfurl_links: false }, { json: true });
+  }
 }
 
 export default async (req, context) => {
