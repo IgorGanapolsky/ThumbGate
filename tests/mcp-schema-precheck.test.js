@@ -76,3 +76,33 @@ test('hook warns by default and denies with [GATE:schema] in strict mode', () =>
   assert.match(strict.stdout, /\[GATE:schema\]/);
   assert.match(strict.stdout, /deny/);
 });
+
+test('caller-identity fields the server strips do not trip the schema layer', () => {
+  const r = checkMcpToolInput('mcp__thumbgate__feedback_stats', { clientId: 'review-client' });
+  assert.equal(r.valid, true, r.errors.join('; '));
+});
+
+test('another server schema: required means present, so empty string and null pass', () => {
+  const cache = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tg-cache-')), 'schemas.json');
+  fs.writeFileSync(cache, JSON.stringify({ acme: { put: { type: 'object', required: ['value'], properties: { value: { type: ['string', 'null'] } } } } }));
+  const env = { THUMBGATE_MCP_SCHEMA_CACHE: cache };
+  assert.equal(checkMcpToolInput('mcp__acme__put', { value: '' }, env).valid, true);
+  assert.equal(checkMcpToolInput('mcp__acme__put', { value: null }, env).valid, true);
+  assert.equal(checkMcpToolInput('mcp__acme__put', {}, env).valid, false);
+});
+
+test('strict-mode schema denial is recorded in tool KPI telemetry', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-kpi-'));
+  const res = spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify({ tool_name: NAME, tool_input: { signal: 'sideways' } }),
+    env: { ...process.env, THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_STRICT_ENFORCEMENT: '1' },
+    encoding: 'utf8',
+    timeout: 30000,
+  });
+  assert.match(res.stdout, /\[GATE:schema\]/);
+  const files = fs.readdirSync(dir).filter((f) => f.includes('tool-kpi'));
+  assert.ok(files.length, 'tool-kpi log written');
+  const log = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+  assert.match(log, /pretooluse-hook/);
+  assert.match(log, /blocked/);
+});

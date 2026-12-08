@@ -354,12 +354,48 @@ function resolveInputSchema(toolName, env = process.env) {
   return schema && typeof schema === 'object' ? schema : null;
 }
 
+// Caller-identity fields the MCP server strips before its own contract check
+// (adapters/mcp/server-stdio.js); mirror that so the hook agrees with the server.
+const CALLER_IDENTITY_ARGS = ['clientId', 'sessionId', 'agentId', 'mcpClient', 'mcpSessionId'];
+
+function withoutUndeclaredIdentity(schema, input) {
+  const declared = schema.properties || {};
+  if (!CALLER_IDENTITY_ARGS.some((key) => key in input && !(key in declared))) return input;
+  const copy = { ...input };
+  for (const key of CALLER_IDENTITY_ARGS) if (!(key in declared)) delete copy[key];
+  return copy;
+}
+
+function valueAtPath(input, dotted) {
+  let cur = input;
+  for (const part of dotted.split('.')) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = cur[part.replace(/\[\d+\]$/, '')];
+  }
+  return cur;
+}
+
+// JSON Schema `required` means the key is present; ThumbGate's own contracts are
+// stricter (empty string / null count as missing). For another server's schema,
+// drop "missing" errors whose key is present, or whose path cannot be resolved.
+function presenceOnlyRequired(errors, input) {
+  return errors.filter((message) => {
+    const m = /^(?:Parameter '([^']+)': )?Missing required parameter: '([^']+)'/.exec(message);
+    if (!m) return true;
+    const parent = m[1] ? valueAtPath(input, m[1]) : input;
+    if (parent === null || typeof parent !== 'object') return false;
+    return !Object.hasOwn(parent, m[2]);
+  });
+}
+
 function checkMcpToolInput(toolName, toolInput, env = process.env) {
   if (!String(toolName || '').startsWith('mcp__')) return { checked: false, valid: true, errors: [] };
   const schema = resolveInputSchema(toolName, env);
   if (!schema) return { checked: false, valid: true, errors: [] };
-  const result = validateToolContract(schema, toolInput && typeof toolInput === 'object' ? toolInput : {});
-  return { checked: true, valid: result.valid, errors: result.errors };
+  const input = withoutUndeclaredIdentity(schema, toolInput && typeof toolInput === 'object' ? toolInput : {});
+  const result = validateToolContract(schema, input);
+  const errors = OWN_TOOL_RE.test(String(toolName)) ? result.errors : presenceOnlyRequired(result.errors, input);
+  return { checked: true, valid: errors.length === 0, errors };
 }
 
 module.exports = {
