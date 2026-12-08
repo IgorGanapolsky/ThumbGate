@@ -11009,6 +11009,12 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
       }
 
       const paidOrderCounts = await readPublicPaidOrderCounts();
+      let pilotRequestRows = [];
+      try {
+        const pilotModule = require('../../scripts/pilot-request');
+        pilotRequestRows = pilotModule.readPilotRequests(getFeedbackPaths().FEEDBACK_DIR);
+      } catch { /* pilot requests are optional */ }
+      const pilotModuleForSummary = require('../../scripts/pilot-request');
       sendJson(res, 200, {
         allTime: {
           total: classified.length,
@@ -11026,7 +11032,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions30d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(last30),
           activationFunnel: summarizeActivationFunnel(last30),
-          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete),
+          paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 30)),
           installVersions: summarizeInstallVersions(last30, pkg.version),
         },
         last7Days: {
@@ -11040,7 +11046,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions7d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(recent),
           activationFunnel: summarizeActivationFunnel(recent),
-          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete),
+          paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 7)),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },
         paidOrders: paidOrderCounts,
