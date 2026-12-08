@@ -77,8 +77,18 @@ function checkReceipt(r, ledgerByHash, publicKey) {
   if (sha256(Buffer.from(canonicalJson(body), 'utf8')) !== entryHash) bad('ledger entryHash does not match the entry contents');
   if (!ed25519Signature || !crypto.verify(null, Buffer.from(entryHash, 'utf8'), publicKey, Buffer.from(ed25519Signature, 'base64'))) bad('ledger Ed25519 signature does not verify with the public key');
   if (pair.ed25519_signature !== ed25519Signature) bad('pairing signature differs from the ledger signature');
-  if (observed.decision !== entry.decision || observed.tool_name !== entry.toolName || observed.rule_id !== (entry.ruleId || null) || observed.seq !== entry.seq) bad('committed bytes disagree with the ledger entry');
+  // Every committed field must equal the one rebuilt from the signed ledger entry. Only tool_input may be absent
+  // (an export made with --omit-input); if present it must equal the ledger's.
+  const expected = {
+    decision: entry.decision, entry_hash: entry.entryHash || null, outcome: entry.outcome || null, policy: entry.policy || null,
+    prev_hash: entry.prevHash || null, principal: entry.principal || null, recorded_at: entry.recordedAt,
+    request_digest: entry.requestDigest || null, rule_id: entry.ruleId || null, seq: entry.seq === undefined ? null : entry.seq,
+    target: entry.target || '', tool_name: entry.toolName,
+  };
+  if ('tool_input' in observed) expected.tool_input = entry.toolInput === undefined ? null : entry.toolInput;
+  if (canonicalJson(observed) !== canonicalJson(expected)) bad('committed bytes differ from the observation rebuilt from the signed ledger entry');
   if (r.created_at !== entry.recordedAt) bad('created_at differs from the ledger recordedAt');
+  if (r.tool.name !== entry.toolName || r.tool.scope !== String(entry.principal || 'agent')) bad('tool name or scope differs from the ledger entry');
   return problems;
 }
 
@@ -99,6 +109,24 @@ function main(argv) {
     prev = e.entryHash;
   });
   console.log(`ledger: ${ledger.length} entries, chain ${failed ? 'BROKEN' : 'intact'}, head ${prev}`);
+
+  // Authenticate every ledger entry on its own, whether or not a receipt points at it.
+  ledger.forEach((e, i) => {
+    const { entryHash, ed25519Signature, mlDsaSignature, ...body } = e;
+    const okHash = sha256(Buffer.from(canonicalJson(body), 'utf8')) === entryHash;
+    const okSig = Boolean(ed25519Signature) && crypto.verify(null, Buffer.from(String(entryHash), 'utf8'), publicKey, Buffer.from(ed25519Signature, 'base64'));
+    if (!okHash || !okSig) { failed += 1; console.log(`FAIL ledger entry ${i + 1}: ${okHash ? 'Ed25519 signature does not verify' : 'entryHash does not match the entry contents'}`); }
+  });
+
+  // One receipt per ledger entry: no duplicates, none missing.
+  const seen = new Set();
+  receipts.forEach((r, i) => {
+    const h = r && r.thumbgate_pairing && r.thumbgate_pairing.ledger_entry_hash;
+    if (seen.has(h)) { failed += 1; console.log(`FAIL receipt ${i + 1} repeats the ledger entry of an earlier receipt`); }
+    seen.add(h);
+  });
+  const uncovered = ledger.filter((e) => !seen.has(e.entryHash)).length;
+  if (uncovered) { failed += 1; console.log(`FAIL ${uncovered} ledger entr${uncovered === 1 ? 'y has' : 'ies have'} no receipt`); }
 
   const byHash = new Map(ledger.map((e) => [e.entryHash, e]));
   receipts.forEach((r, i) => {
