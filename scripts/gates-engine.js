@@ -4527,6 +4527,20 @@ function thumbgateArgsAfter(exe, args) {
   return [];
 }
 
+// The quote still open at the end of the text (' or "), or null; backslash escapes the next character outside single quotes.
+function openQuoteAfter(text) {
+  let quote = null;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i += 1;
+      else if (ch === quote) quote = null;
+    } else if (ch === '\\') i += 1;
+    else if (ch === '\'' || ch === '"') quote = ch;
+  }
+  return quote;
+}
+
 // Each unit is a command line with the body of a heredoc that feeds an interpreter attached; a heredoc that feeds
 // anything else (cat, gh, git) is dropped, so documentation that quotes the command is never judged.
 function interpreterScanUnits(command) {
@@ -4537,16 +4551,24 @@ function interpreterScanUnits(command) {
     const resolved = resolveSegmentCommand(segment);
     return resolved && isScanInterpreter(resolved.exe);
   });
-  for (const line of lines) {
+  let carry = '';
+  for (const rawLine of lines) {
     if (active) {
-      if (line.trim() === active.delim) {
+      if (rawLine.trim() === active.delim) {
         if (active.interp) units.push({ head: active.header, body: active.body.join('\n') });
         active = null;
       } else if (active.interp) {
-        active.body.push(line);
+        active.body.push(rawLine);
       }
       continue;
     }
+    // A quoted argument can span lines (a commit message): keep the lines together until the quote closes.
+    const line = carry ? `${carry}\n${rawLine}` : rawLine;
+    if (openQuoteAfter(line)) {
+      carry = line;
+      continue;
+    }
+    carry = '';
     const parsed = parseHeredocHeaderLine(line);
     if (parsed) {
       const interp = headerFeedsInterpreter(line);
@@ -4556,6 +4578,7 @@ function interpreterScanUnits(command) {
       units.push({ head: line, body: '' });
     }
   }
+  if (carry) units.push({ head: carry, body: '' });
   if (active && active.interp) units.push({ head: active.header, body: active.body.join('\n') });
   return units;
 }

@@ -106,6 +106,7 @@ test('floor refuses the Bash forms of the break-glass and prompt-hook routes', (
     "bun - <<'EOF'\nbreakGlassEmergency({})\nEOF",
     "bash <<'EOF'\nnode -e \"breakGlassEmergency({})\"\nEOF",
     "node -e \"require('./scripts/gates-engine').breakGlassEmergency({reason:'x'})\"",
+    'git commit -m "two\nline message" && npx thumbgate break-glass --reason x',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), true, command);
@@ -126,6 +127,7 @@ test('floor leaves ordinary commands that only mention break glass alone', () =>
     "cat > t.js <<'EOF'\nbreakGlassEmergency({})\nEOF\nnode --test t.js",
     "node -e \"console.log(typeof require('./scripts/gates-engine').breakGlassEmergency)\"",
     'git status',
+    'git commit -m "Document recovery usage\n\nnpx thumbgate break-glass --reason recovery\n"',
   ];
   for (const command of cmds) {
     assert.equal(engine.bashRunsGuardedThumbgateCommand(command), false, command);
