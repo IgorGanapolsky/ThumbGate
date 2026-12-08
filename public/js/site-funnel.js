@@ -14,7 +14,7 @@
 
   var ATTRIBUTION_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'creator', 'community',
     'post_id', 'comment_id', 'campaign_variant', 'offer_code', 'install_id', 'trace_id', 'acquisition_id', 'visitor_id',
-    'cta_id', 'cta_placement', 'plan_id', 'billing_cycle', 'seat_count', 'landing_path'];
+    'cta_id', 'cta_placement', 'plan_id', 'billing_cycle', 'seat_count', 'landing_path', 'referrer_host'];
 
   function optedOut() {
     try {
@@ -26,10 +26,93 @@
     return String(value == null ? '' : value).replace(/[^\w:./-]/g, '_').slice(0, max || 80);
   }
 
+  // ---- AI-assistant click detector ---------------------------------------------------------------------------
+  // A human who clicks a link inside a ChatGPT / Perplexity / Claude / Gemini answer lands with an AI referrer host
+  // or utm_source. Detect it once per visit (utm first, it survives more often), keep it for the session, send one
+  // ai_agent_click, and attach it to every later event so it travels with pricing views, checkout and the purchase.
+  // Keep the host list in step with scripts/ai-referrer.js (tests/ai-referrer.test.js checks they match).
+  var AI_SOURCES = [
+    ['chatgpt', ['chatgpt.com', 'chat.openai.com', 'openai.com']], ['perplexity', ['perplexity.ai']],
+    ['claude', ['claude.ai', 'anthropic.com']], ['gemini', ['gemini.google.com']],
+    ['copilot', ['copilot.microsoft.com']], ['deepseek', ['deepseek.com']], ['grok', ['grok.com']],
+    ['meta_ai', ['meta.ai']], ['you', ['you.com']], ['poe', ['poe.com']]
+  ];
+  function aiLabelForHost(host) {
+    host = String(host || '').toLowerCase();
+    for (var i = 0; i < AI_SOURCES.length; i++) {
+      for (var j = 0; j < AI_SOURCES[i][1].length; j++) {
+        var h = AI_SOURCES[i][1][j];
+        if (host === h || host.slice(-(h.length + 1)) === '.' + h) return AI_SOURCES[i][0];
+      }
+    }
+    return null;
+  }
+  function aiLabelForUtm(utm) {
+    utm = String(utm || '').toLowerCase();
+    if (!utm) return null;
+    if (utm.indexOf('chatgpt') > -1 || utm === 'openai') return 'chatgpt';
+    var names = ['perplexity', 'claude', 'gemini', 'copilot', 'deepseek', 'grok'];
+    for (var i = 0; i < names.length; i++) if (utm.indexOf(names[i]) > -1) return names[i];
+    var asHost = aiLabelForHost(utm);
+    if (asHost) return asHost;
+    if (utm === 'ai' || utm === 'ai_agent' || utm === 'ai_search' || utm.indexOf('ai_') === 0 || utm.indexOf('agent') > -1) return 'ai_other';
+    return null;
+  }
+  function refHost() {
+    try { return document.referrer ? new URL(document.referrer).hostname.toLowerCase() : ''; } catch (_) { return ''; }
+  }
+  function aiSource() {
+    try { var kept = sessionStorage.getItem('tg_ai_source'); if (kept) return kept; } catch (_) {}
+    return null;
+  }
+  (function detectAiClick() {
+    if (optedOut() || aiSource()) return;
+    var label = null;
+    try { label = aiLabelForUtm(new URLSearchParams(location.search).get('utm_source')); } catch (_) {}
+    var host = refHost();
+    if (!label) label = aiLabelForHost(host);
+    if (!label) return;
+    try { sessionStorage.setItem('tg_ai_source', label); if (host && !aiLabelForHost(location.hostname)) sessionStorage.setItem('tg_ai_ref_host', host); } catch (_) {}
+    window.__tgAiSource = label;
+  })();
+
+  // First AI touch, remembered for 30 days in this browser so a later Direct visit that buys still counts as AI-assisted.
+  // First-party localStorage, and only after the visitor accepts analytics on the banner (never for GPC/DNT).
+  var FIRST_AI_KEY = 'tg_first_ai';
+  var FIRST_AI_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+  function analyticsGranted() {
+    try { return localStorage.getItem('thumbgate_analytics_consent') === 'granted'; } catch (_) { return false; }
+  }
+  function firstAiTouch() {
+    if (optedOut() || !analyticsGranted()) return null;
+    try {
+      var t = JSON.parse(localStorage.getItem(FIRST_AI_KEY) || 'null');
+      if (t && t.source && t.at && Date.now() - t.at < FIRST_AI_TTL_MS) return t;
+      if (t) localStorage.removeItem(FIRST_AI_KEY);
+    } catch (_) {}
+    return null;
+  }
+  function rememberFirstAi() {
+    var label = aiSource();
+    if (!label || firstAiTouch() || !analyticsGranted()) return;
+    try { localStorage.setItem(FIRST_AI_KEY, JSON.stringify({ source: label, at: Date.now() })); } catch (_) {}
+  }
+  window.tgFirstAiTouch = firstAiTouch;
+  window.addEventListener('storage', rememberFirstAi);
+  // The banner choice can arrive after load: try again on the next click or pageshow, once consent exists.
+  document.addEventListener('click', rememberFirstAi, true);
+  rememberFirstAi();
+  (function setFirstAiProperty() {
+    var t = firstAiTouch();
+    try { if (t && typeof window.gtag === 'function') window.gtag('set', 'user_properties', { first_ai_source: t.source }); } catch (_) {}
+  })();
+
   function track(name, props) {
     if (optedOut()) return;
     var p = props || {};
     p.page = p.page || location.pathname;
+    var ai = aiSource();
+    if (ai) p.ai_source = ai;
     try { if (typeof window.gtag === 'function') window.gtag('event', name, p); } catch (_) {}
     try { if (typeof window.plausible === 'function') window.plausible(name, { props: p }); } catch (_) {}
     try {
@@ -48,6 +131,11 @@
         utmCampaign: here.get('utm_campaign') || utm.utm_campaign || undefined,
         utmContent: here.get('utm_content') || utm.utm_content || undefined,
         planId: p.plan_id || undefined,
+        aiSource: ai || undefined,
+        firstAiSource: (firstAiTouch() || {}).source,
+        firstAiAt: (firstAiTouch() || {}).at ? new Date(firstAiTouch().at).toISOString() : undefined,
+        referrer: refHost() ? 'https://' + refHost() + '/' : undefined,
+        landingPath: p.landing_page || undefined,
         value: p.value,
         currency: p.currency
       });
@@ -121,6 +209,13 @@
     fields.cta_placement = fields.cta_placement || link.getAttribute('data-cta-placement') || location.pathname;
     fields.landing_path = fields.landing_path || location.pathname;
     fields.plan_id = 'pro';
+    var ai = aiSource();
+    if (ai) {
+      // The landing referrer is lost by the time Stripe returns: keep the AI label in utm_source when none was set.
+      if (!fields.utm_source) fields.utm_source = ai;
+      var keptHost = ''; try { keptHost = sessionStorage.getItem('tg_ai_ref_host') || ''; } catch (_) {}
+      if (keptHost) fields.referrer_host = keptHost;
+    }
     fields.billing_cycle = annual ? 'annual' : 'monthly';
 
     return fetch('/v1/checkout/click-token', {
@@ -174,4 +269,20 @@
       location.href = url.toString();
     });
   });
+  // ---- AI click, pricing view and Pro CTA events -----------------------------------------------------------------
+  // ai_agent_click fires once per visit that arrived from an AI assistant; view_pricing on the pricing page (and the
+  // Pro checkout page's own funnel starts there); click_pro_cta on any link into /checkout/pro.
+  (function funnelEvents() {
+    if (optedOut()) return;
+    var label = window.__tgAiSource;
+    if (label) track('ai_agent_click', { ai_source: label, landing_page: location.pathname, page_path: location.pathname });
+    if (/^\/pricing\/?$/.test(location.pathname)) {
+      track('view_pricing', { page_location: location.pathname, source: refHost() || 'direct' });
+    }
+  })();
+  document.addEventListener('click', function (ev) {
+    var link = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if (!link || !checkoutUrlOf(link)) return;
+    track('click_pro_cta', { cta_id: clean(link.getAttribute('data-cta-id') || 'pro_link'), source: refHost() || 'direct' });
+  }, true);
 })();

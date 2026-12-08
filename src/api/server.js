@@ -297,6 +297,7 @@ const {
   approveProtectedAction,
   approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
+const { summarizeAiAgentFunnel } = require('../../scripts/ai-referrer');
 const {
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
@@ -5661,6 +5662,21 @@ function renderCheckoutSuccessPage(runtimeConfig) {
       <pre id="key-block">Waiting for checkout session...</pre>
     </div>
 
+    <div class="card" id="heard-card" hidden>
+      <h2>One optional question</h2>
+      <p class="muted" id="heard-label">How did you first hear about ThumbGate? One tap, nothing else is collected.</p>
+      <div class="actions" id="heard-options" role="group" aria-labelledby="heard-label">
+        <button type="button" class="button secondary" data-heard="ai_assistant">ChatGPT / AI assistant</button>
+        <button type="button" class="button secondary" data-heard="perplexity">Perplexity</button>
+        <button type="button" class="button secondary" data-heard="claude">Claude</button>
+        <button type="button" class="button secondary" data-heard="search">Search / Google</button>
+        <button type="button" class="button secondary" data-heard="x_twitter">X / Twitter</button>
+        <button type="button" class="button secondary" data-heard="github_npm">GitHub / npm</button>
+        <button type="button" class="button secondary" data-heard="friend">Friend / colleague</button>
+        <button type="button" class="button secondary" data-heard="other">Other</button>
+      </div>
+    </div>
+
     <div class="card">
       <h2>Launch your personal dashboard</h2>
       <p>Run this command once to save your license key and open ThumbGate locally on <code>localhost</code>:</p>
@@ -5824,6 +5840,27 @@ function renderCheckoutSuccessPage(runtimeConfig) {
         }
 
         sendTelemetryOnce('checkout_paid_confirmed');
+        // Paid order: tie it to the visitor's first AI touch (30 days, consent only) and offer the one-tap
+        // "how did you hear" question. Both are stored with the order's trace id, never personal contact details.
+        try {
+          const first = window.localStorage.getItem('thumbgate_analytics_consent') === 'granted'
+            ? JSON.parse(window.localStorage.getItem('tg_first_ai') || 'null') : null;
+          if (first && first.source && first.at) {
+            sendTelemetryOnce('purchase_attribution', { firstAiSource: first.source, firstAiAt: new Date(first.at).toISOString() });
+          }
+        } catch (_) {}
+        try {
+          const heardCard = document.getElementById('heard-card');
+          if (heardCard && !(navigator.globalPrivacyControl === true || navigator.doNotTrack === '1')) {
+            heardCard.hidden = false;
+            heardCard.addEventListener('click', function (ev) {
+              const btn = ev.target && ev.target.closest ? ev.target.closest('[data-heard]') : null;
+              if (!btn) return;
+              sendTelemetryOnce('heard_from', { heardFrom: btn.getAttribute('data-heard') });
+              heardCard.textContent = 'Thanks, noted.';
+            });
+          }
+        } catch (_) {}
         try { window.plausible && window.plausible('Checkout Pro Success Page Confirmed', { props: { sessionId: sessionId || '', traceId: traceId || '', source: 'success_page' } }); } catch (_) {}
         statusEl.textContent = 'ThumbGate Pro activated.';
         const resolvedTraceId = body.traceId || traceId || '';
@@ -7916,8 +7953,13 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // www.thumbgate.ai serves the same site. Send page loads to the bare domain so search engines see one host
     // (site review 2026-12-01). Other methods are served as before, so a webhook pointed at www keeps working.
     // API paths are left alone so cross-origin API calls (billing session lookup) never meet a redirect.
+    // The old Railway host (thumbgate-production.up.railway.app) is redirected the same way: Perplexity cited it
+    // instead of thumbgate.ai (2026-12-08). Only public marketing pages move: /health, /openapi.yaml (hosted imports
+    // advertise whichever host asked), OAuth callbacks, /mcp and the like keep being served on that host.
+    const requestHost = String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0];
+    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
-      && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
+      && (requestHost === 'www.thumbgate.ai' || (requestHost === 'thumbgate-production.up.railway.app' && legacyHostPage))) {
       res.writeHead(301, {
         // Keep the raw request target: new URL() reads a leading // as a host and would drop the path.
         Location: `https://thumbgate.ai${req.url.startsWith('/') ? req.url : `${pathname}${parsed.search}`}`,
@@ -10350,8 +10392,22 @@ async function addContext(){
           seatCount: parsed.searchParams.get('seat_count'),
         }, {
           transaction_id: parsed.searchParams.get('session_id'),
+          ai_source: require('../../scripts/ai-referrer').classifyAiSource({
+            utmSource: parsed.searchParams.get('utm_source'),
+            referrerHost: parsed.searchParams.get('referrer_host'),
+          }) || 'none',
         })]
         : [];
+      if (gaPurchase.length) {
+        // Server-side copy of the purchase (Measurement Protocol), so a blocked or closed tab cannot lose the sale.
+        void require('../../scripts/ga-measurement-protocol').sendServerPurchase({
+          headers: req.headers,
+          searchParams: parsed.searchParams,
+          event: gaPurchase[0],
+          transactionId: parsed.searchParams.get('session_id'),
+          measurementId: resolveGaMeasurementIds(process.env)[0],
+        });
+      }
       sendHtml(
         res,
         200,
@@ -11032,6 +11088,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions30d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(last30),
           activationFunnel: summarizeActivationFunnel(last30),
+          aiAgents: summarizeAiAgentFunnel(last30),
           paidPath: summarizePaidPath(last30, paidOrderCounts && paidOrderCounts.last30Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 30)),
           installVersions: summarizeInstallVersions(last30, pkg.version),
         },
@@ -11046,6 +11103,7 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
           uniqueSessions: uniqueSessions7d.size,
           firstBlockedToolCall: summarizeFirstBlockEvents(recent),
           activationFunnel: summarizeActivationFunnel(recent),
+          aiAgents: summarizeAiAgentFunnel(recent),
           paidPath: summarizePaidPath(recent, paidOrderCounts && paidOrderCounts.last7Days, paidOrderCounts && paidOrderCounts.complete, pilotModuleForSummary.summarizePilotRequests(pilotRequestRows, 7)),
           installVersions: summarizeInstallVersions(recent, pkg.version),
         },

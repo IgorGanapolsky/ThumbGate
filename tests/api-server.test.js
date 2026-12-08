@@ -1150,14 +1150,18 @@ test('pricing JSON-LD matches the default and configured monthly Pro offer', asy
       assert.ok(app, 'pricing must expose its software offer as JSON-LD');
       assert.equal(app.name, 'ThumbGate Pro');
       assert.equal(app.url, 'https://app.example.com/pricing');
-      assert.equal(app.offers['@type'], 'Offer');
-      assert.equal(Number(app.offers.price), configuredPrice === undefined ? 19 : 37);
-      assert.equal(app.offers.priceCurrency, 'USD');
-      assert.equal(app.offers.url, 'https://app.example.com/checkout/pro');
-      assert.match(app.offers.description, /Monthly Pro subscription/);
-      assert.ok(body.includes(`data-value="${app.offers.price}"`));
+      assert.deepEqual(app.offers.map((offer) => offer['@type']), ['Offer', 'Offer', 'Offer']);
+      const [monthly, yearly, free] = app.offers;
+      assert.equal(Number(monthly.price), configuredPrice === undefined ? 19 : 37);
+      assert.equal(monthly.priceCurrency, 'USD');
+      assert.equal(monthly.url, 'https://app.example.com/checkout/pro');
+      assert.match(monthly.description, /Monthly Pro subscription/);
+      assert.equal(yearly.price, '149');
+      assert.ok(body.includes('$149/year'), 'yearly offer matches the visible price');
+      assert.equal(free.price, '0');
+      assert.ok(body.includes(`data-value="${monthly.price}"`));
       // The generated plans paragraph follows the monthly price even when only the dollars are configured.
-      assert.ok(body.includes(`Pro is $${app.offers.price}/month for one developer.`), 'plans paragraph uses the configured monthly price');
+      assert.ok(body.includes(`Pro is $${monthly.price}/month for one developer.`), 'plans paragraph uses the configured monthly price');
       assert.doesNotMatch(JSON.stringify(schemas), /__|499|Setup Sprint|diagnostic-pay/);
     }
   } finally {

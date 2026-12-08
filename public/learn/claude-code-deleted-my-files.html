@@ -49,6 +49,7 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code deleted my files</div>
   <h1>Claude Code deleted my files. Here is how to stop the next one.</h1>
+  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies <code>rm -rf</code> on your home folder or the root before the command runs. A delete inside your project warns, and after a thumbs-down the same command warns with your reason (denied in strict mode). Install it with <code>npx thumbgate init --agent claude</code>.</p>
 
   <h2>First, get it back</h2>
   <ol>
@@ -63,7 +64,7 @@
   <video class="clip" controls muted playsinline preload="none" poster="/media/thumbgate-gate-demo-poster.jpg" aria-label="Screen recording: ThumbGate denying a command in Claude Code">
     <source src="/media/thumbgate-gate-demo.mp4" type="video/mp4">
   </video>
-  <p><code>rm -rf</code> on your home folder or the root is Denied on a default install, the first time. A delete inside your project (for example <code>rm -rf ./src</code>) gets a Warning by default. Give that one a thumbs-down and the same command is Denied the next time, with your reason.</p>
+  <p><code>rm -rf</code> on your home folder or the root is Denied on a default install, the first time. A delete inside your project (for example <code>rm -rf ./src</code>) gets a Warning by default. Give that one a thumbs-down and the same command gets a Warning with your reason the next time (Denied in strict mode, or with THUMBGATE_THUMBS_DOWN_BLOCKS=1).</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>

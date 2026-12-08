@@ -28,13 +28,32 @@
     "applicationCategory": "DeveloperApplication",
     "url": "__APP_ORIGIN__/pricing",
     "description": "Self-serve software that keeps every learned rule active and adds recall, lesson search, and exports.",
-    "offers": {
-      "@type": "Offer",
-      "price": "__PRO_PRICE_DOLLARS__",
-      "priceCurrency": "USD",
-      "url": "__APP_ORIGIN__/checkout/pro",
-      "description": "Monthly Pro subscription. Self-serve software; implementation services are not included."
-    }
+    "offers": [
+      {
+        "@type": "Offer",
+        "name": "ThumbGate Pro (monthly)",
+        "price": "__PRO_PRICE_DOLLARS__",
+        "priceCurrency": "USD",
+        "url": "__APP_ORIGIN__/checkout/pro",
+        "description": "Monthly Pro subscription. Self-serve software; implementation services are not included."
+      },
+      {
+        "@type": "Offer",
+        "name": "ThumbGate Pro (yearly)",
+        "price": "149",
+        "priceCurrency": "USD",
+        "url": "__APP_ORIGIN__/checkout/pro?billing_cycle=annual",
+        "description": "Yearly Pro subscription for one developer."
+      },
+      {
+        "@type": "Offer",
+        "name": "ThumbGate Free",
+        "price": "0",
+        "priceCurrency": "USD",
+        "url": "__APP_ORIGIN__/install",
+        "description": "MIT local CLI with every default Denied check and 3 active learned rules. No account."
+      }
+    ]
   }
   </script>
   <style>
