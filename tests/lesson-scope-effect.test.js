@@ -109,3 +109,15 @@ test('the status line names the top offenders, shows inferred thumbs apart, and 
   assert.match(out, /\(\+28 inferred by ThumbGate, not yours\)/);
   assert.match(out, /all projects on this machine 46👍 76👎 \(\+916 auto-recorded rows, not thumbs\)/);
 });
+
+test('a gate bypassed 3+ times, half or more of the time, is queued for review', () => {
+  const { computeBlockOverrides } = require('../scripts/lesson-effect');
+  const rows = [];
+  for (let i = 0; i < 4; i += 1) {
+    const at = Date.parse('2026-12-08T10:00:00Z') + i * 600000;
+    rows.push({ timestamp: new Date(at).toISOString(), decision: 'deny', gateId: 'noisy-gate', toolName: 'Bash', toolInput: { command: `echo ${i}` } });
+    rows.push({ timestamp: new Date(at + 1000).toISOString(), decision: 'override', gateId: 'noisy-gate' });
+  }
+  rows.push({ timestamp: '2026-12-08T12:00:00Z', decision: 'deny', gateId: 'good-gate', toolName: 'Bash', toolInput: { command: 'rm -rf /' } });
+  assert.deepEqual(computeBlockOverrides(rows).reviewQueue, ['noisy-gate']);
+});

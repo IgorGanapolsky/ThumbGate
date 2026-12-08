@@ -514,7 +514,10 @@ function computeBlockOverrides(rows, { windowMs = DEFAULT_WINDOW_MS } = {}) {
   const gates = [...byGate.values()]
     .map((g) => ({ ...g, overriddenPct: rate(g.overridden, g.blocks) }))
     .sort((a, b) => b.overridden - a.overridden || b.blocks - a.blocks);
-  return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates };
+  // A gate a person bypassed 3+ times, at least half of the times it blocked, goes to review (`thumbgate unblock`,
+  // `thumbgate improve`) instead of blocking the same pattern again and again.
+  const reviewQueue = gates.filter((g) => g.overridden >= 3 && g.overriddenPct >= 50).map((g) => g.gateId);
+  return { blocks, overridden, overriddenPct: rate(overridden, blocks), gates, reviewQueue };
 }
 
 function buildEffectReport({ feedbackDir, auditLogPath, downs, lessonEffect = null, lessonLift = null, windowMs, now } = {}) {

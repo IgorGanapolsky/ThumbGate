@@ -1329,16 +1329,36 @@ const INTERPRETER_SECRET_PATH_RE = /(?:^|[\s'"(\/=])\.env(?:\.[a-z0-9_-]+)?(?=['
 const INTERPRETER_SECRET_ENV_RE = /\b[A-Z][A-Z0-9_]*(?:API_KEY|SECRET(?:_ACCESS)?_KEY|SECRET|TOKEN|PASSWORD|PRIVATE_KEY)\b/;
 const INTERPRETER_NETWORK_RE = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?:[:/]|$))[^\s'"]+|\b(?:requests\.(?:get|post|put|patch)|urllib\.request|urlopen|httpx\.|aiohttp|socket\.connect|http\.request|https\.request)\b|\bfetch\(\s*['"`]https?:\/\/(?!localhost|127\.0\.0\.1)/i;
 
+// The inline program itself: what follows the interpreter flag, up to the closing quote of its first argument
+// (or the rest of the command for `python3 -` with a heredoc). Field report, 8 Dec 2026: an `env -u NAME` that
+// UNSETS a secret-named variable, plus a separate curl to our own site, in the same line as an unrelated inline
+// node script, was blocked as exfiltration.
+function inlineInterpreterCode(text) {
+  const match = INTERPRETER_INLINE_RE.exec(text);
+  if (!match) return '';
+  const rest = text.slice(match.index + match[0].length);
+  const opened = /^\s*(['"])/.exec(rest);
+  if (!opened) return rest;
+  const quote = opened[1];
+  let i = opened[0].length;
+  while (i < rest.length && !(rest[i] === quote && rest[i - 1] !== '\\')) i += 1;
+  return rest.slice(opened[0].length, i);
+}
+
 function detectInterpreterExfil(command, cwd) {
   // python -c '…open(".env")…requests…'  |  node -e '…readFileSync(".env")…fetch…'
   const text = String(command || '');
   if (!INTERPRETER_INLINE_RE.test(text)) return [];
-  const touchesSecret = INTERPRETER_SECRET_PATH_RE.test(text) || INTERPRETER_SECRET_ENV_RE.test(text);
+  const code = inlineInterpreterCode(text);
+  // A secret path anywhere in the command still counts (a piped `cat` of the file feeds it in). A secret-named
+  // variable counts only inside the program: `env -u NAME` removes a variable, it does not read it.
+  const touchesSecret = INTERPRETER_SECRET_PATH_RE.test(text) || INTERPRETER_SECRET_ENV_RE.test(code);
   if (!touchesSecret) return [];
   const network = text.match(INTERPRETER_NETWORK_RE);
   if (!network) return [];
-  // A URL alone (in a comment, a print, a docstring) is not a call when no network API is used either.
-  const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(text);
+  // A URL alone (in a comment, a print, a docstring) is not a call when no network API is used either, and the
+  // call has to come from the inline program, not from a separate curl in the same line.
+  const callsNetwork = /\b(?:requests\.|urllib|urlopen|httpx\.|aiohttp|socket\.|http\.request|https\.request|fetch\(|curl|wget|axios|got\()/i.test(code);
   if (!callsNetwork) return [];
 
   return [{

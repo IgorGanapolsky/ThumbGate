@@ -347,8 +347,8 @@ function computeHumanCounts(options = {}) {
   let blockEffect = null;
   try {
     const auditRows = injectionDirs.flatMap((dir) => readJsonl(path.join(dir, 'audit-trail.jsonl'), { maxBytes: 1024 * 1024 }));
-    const { blocks, overridden, overriddenPct, gates } = computeBlockOverrides(auditRows);
-    blockEffect = { blocks, overridden, overriddenPct, topGates: (gates || []).filter((g) => g.overridden > 0).slice(0, 3).map((g) => ({ gateId: g.gateId, overridden: g.overridden, blocks: g.blocks })) };
+    const { blocks, overridden, overriddenPct, gates, reviewQueue } = computeBlockOverrides(auditRows);
+    blockEffect = { blocks, overridden, overriddenPct, reviewQueue, topGates: (gates || []).filter((g) => g.overridden > 0).slice(0, 3).map((g) => ({ gateId: g.gateId, overridden: g.overridden, blocks: g.blocks })) };
   } catch (_) { /* the line still renders without it */ }
   // The home folder is where resolution lands when the session's folder was deleted or is not a project at all.
   const env = options.env || process.env;
