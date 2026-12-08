@@ -78,3 +78,11 @@ test('matching works on any shared key, with a 1 second clock skew allowance', (
   assert.equal(buildReport(click, orderAt(-900), { now: NOW }).paid, 1);
   assert.equal(buildReport(click, orderAt(-1500), { now: NOW }).needFollowUp, 1);
 });
+
+test('negative or zero hours fall back to 24, a later parseable time field is used, internal traffic is skipped', () => {
+  const click = { eventType: 'checkout_start', receivedAt: 'garbage', timestamp: hoursAgo(30), installId: 'i9' };
+  assert.equal(buildReport([click], [], { now: NOW, hours: -5 }).thresholdHours, 24);
+  assert.equal(buildReport([click], [], { now: NOW, hours: 0 }).needFollowUp, 1);
+  const internal = { eventType: 'checkout_start', receivedAt: hoursAgo(30), installId: 'i10', isExternal: false };
+  assert.equal(buildReport([internal], [], { now: NOW }).checkoutClicks, 0);
+});

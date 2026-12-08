@@ -34,9 +34,11 @@ function keysOf(row) {
 }
 
 function timeOf(row) {
-  const raw = row.receivedAt || row.timestamp || row.createdAt;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
+  for (const raw of [row.receivedAt, row.timestamp, row.createdAt]) {
+    const ms = typeof raw === 'number' ? raw : Date.parse(raw);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
 }
 
 /**
@@ -46,7 +48,7 @@ function timeOf(row) {
  */
 function buildReport(telemetry, revenue, options = {}) {
   const now = options.now === undefined ? Date.now() : options.now;
-  const hours = options.hours === undefined ? DEFAULT_HOURS : options.hours;
+  const hours = Number.isFinite(options.hours) && options.hours > 0 ? options.hours : DEFAULT_HOURS;
   const cutoff = now - hours * 3600 * 1000;
 
   const paidByKey = new Map();
@@ -64,6 +66,8 @@ function buildReport(telemetry, revenue, options = {}) {
 
   const clicks = telemetry
     .filter((row) => isCheckoutStartEvent(row.eventType || row.event))
+    // Skip rows the telemetry audience classifier marked as internal, test or bot traffic.
+    .filter((row) => row.isExternal !== false && row.isBotTraffic !== true)
     .map((row) => ({ row, at: timeOf(row) }))
     .filter((entry) => entry.at !== null);
 
@@ -81,8 +85,8 @@ function buildReport(telemetry, revenue, options = {}) {
       clickedAt: new Date(at).toISOString(),
       hoursSinceClick: Math.floor((now - at) / 3600000),
       eventType: row.eventType || row.event,
-      source: row.source || row.utmSource || null,
-      key: keysOf(row)[0] || null,
+      source: String(row.source || row.utmSource || '').replace(/\|/g, '/') || null,
+      key: String(keysOf(row)[0] || '').replace(/\|/g, '/') || null,
     });
   }
   items.sort((a, b) => a.clickedAt.localeCompare(b.clickedAt));
@@ -114,7 +118,7 @@ function toMarkdown(report) {
 function main(argv = process.argv.slice(2)) {
   const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const dir = arg('--dir') || require('./feedback-paths').getFeedbackPaths().FEEDBACK_DIR;
-  const hours = Number(arg('--hours')) || DEFAULT_HOURS;
+  const hours = Number(arg('--hours'));
   const report = buildReport(
     readJsonl(path.join(dir, 'telemetry-pings.jsonl')),
     readJsonl(path.join(dir, 'revenue-events.jsonl')),
