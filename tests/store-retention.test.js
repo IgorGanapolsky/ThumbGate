@@ -43,6 +43,18 @@ test('apply archives the old part byte for byte, keeps whole lines, and never to
   assert.ok(!fs.existsSync(path.join(dir, 'diagnostic-log.jsonl.compact.tmp')));
 });
 
+test('a line appended while the log is being compacted is not lost', async () => {
+  const { dir, rows } = makeStore();
+  const file = path.join(dir, 'diagnostic-log.jsonl');
+  const late = '{"late":true}\n';
+  const report = await retention.run({ dir, keepBytes: 100 * 1024, apply: true, hooks: { afterRename: (live) => fs.appendFileSync(live, late) } });
+  assert.ok(report.files[0].archived, JSON.stringify(report.files[0]));
+  const kept = fs.readFileSync(file, 'utf8');
+  const archived = zlib.gunzipSync(fs.readFileSync(report.files[0].archived)).toString('utf8');
+  assert.equal(archived + kept, rows + late, 'archive, kept part and the late line are the original plus the append, in order');
+  assert.ok(!fs.existsSync(`${file}.compacting`) && !fs.existsSync(`${file}.kept`) && !fs.existsSync(`${file}.late`));
+});
+
 test('a log written to a moment ago is skipped', async () => {
   const { dir } = makeStore();
   fs.appendFileSync(path.join(dir, 'diagnostic-log.jsonl'), '{"now":1}\n');

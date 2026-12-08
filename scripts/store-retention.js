@@ -64,26 +64,59 @@ async function copyRange(from, to, start, end, extra) {
   await pipeline(fs.createReadStream(from, { start, end: end - 1 }), ...(extra || []), fs.createWriteStream(to, { mode: 0o600 }));
 }
 
-async function compactOne(item, dir, now) {
+// Replacing a log that hooks keep appending to must not lose a line. The live file is first renamed away, so every later
+// append lands in a fresh file; the kept part is built beside it, and is put back with a hard link, which fails instead
+// of overwriting when a writer has already created the fresh file. In that case the late lines are folded in behind the
+// kept part and the link is tried again. Nothing is read whole: the kept part is streamed and late lines are small.
+async function compactOne(item, dir, now, hooks = {}) {
   const { file, name } = item;
   const stat0 = fs.statSync(file);
   if (now - stat0.mtimeMs < ACTIVE_WITHIN_MS) return { name, skipped: 'written to just now' };
+  const stage = `${file}.compacting`;
+  if (fs.existsSync(stage)) return { name, skipped: 'an earlier compaction left a .compacting file; nothing was changed' };
   const archiveDir = path.join(dir, 'archive');
   fs.mkdirSync(archiveDir, { recursive: true, mode: 0o700 });
   const stamp = new Date(now).toISOString().replace(/[:.]/g, '-');
   const archive = path.join(archiveDir, `${name}.${stamp}.gz`);
-  const tmp = `${file}.compact.tmp`;
-  const cut = item.cut;
-  await copyRange(file, archive, 0, cut, [zlib.createGzip({ level: 6 })]);
-  await copyRange(file, tmp, cut, stat0.size);
-  const stat1 = fs.statSync(file);
-  if (stat1.size < stat0.size || (stat1.size > stat0.size && stat1.size - stat0.size > 8 * MIB)) {
-    fs.rmSync(tmp, { force: true }); fs.rmSync(archive, { force: true });
-    return { name, skipped: 'changed while compacting; nothing was changed' };
+  const kept = `${file}.kept`;
+  fs.renameSync(file, stage);
+  try {
+    // A writer that opened the old file just before the rename finishes within a moment; settle before measuring.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const size = fs.statSync(stage).size;
+    const cut = Math.min(item.cut, size);
+    await copyRange(stage, archive, 0, cut, [zlib.createGzip({ level: 6 })]);
+    await copyRange(stage, kept, cut, size);
+    if (hooks.afterRename) hooks.afterRename(file);
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        fs.linkSync(kept, file);
+        fs.rmSync(kept, { force: true });
+        fs.rmSync(stage, { force: true });
+        return { name, archived: archive, archivedBytes: cut, keptBytes: size - cut };
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        const late = `${file}.late`;
+        fs.renameSync(file, late);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        fs.appendFileSync(kept, fs.readFileSync(late));
+        fs.rmSync(late, { force: true });
+      }
+    }
+    // Could not win the race six times: append rather than lose anything (order within the file is the only cost).
+    fs.appendFileSync(file, fs.readFileSync(kept));
+    fs.rmSync(kept, { force: true });
+    fs.rmSync(stage, { force: true });
+    return { name, archived: archive, archivedBytes: cut, keptBytes: size - cut, note: 'kept part appended after newer lines' };
+  } catch (error) {
+    // Put the original back: if a fresh file exists its lines go behind the original ones' file as an append.
+    try {
+      if (!fs.existsSync(file)) fs.renameSync(stage, file);
+      else { fs.appendFileSync(file, fs.readFileSync(stage)); fs.rmSync(stage, { force: true }); }
+      fs.rmSync(kept, { force: true });
+    } catch { /* leave .compacting in place; a later run reports it and no data is deleted */ }
+    throw error;
   }
-  if (stat1.size > stat0.size) fs.appendFileSync(tmp, fs.readFileSync(file).subarray(stat0.size));
-  fs.renameSync(tmp, file);
-  return { name, archived: archive, archivedBytes: cut, keptBytes: stat0.size - cut };
 }
 
 /** Archive the old part of every oversized log. Without apply it only reports. */
@@ -92,7 +125,7 @@ async function run(options = {}) {
   const report = { dir: p.dir, keepBytes: p.keepBytes, totalBytes: p.totalBytes, apply: Boolean(options.apply), files: [] };
   for (const item of p.items) {
     if (!options.apply) { report.files.push({ name: item.name, size: item.size, wouldArchiveBytes: item.cut }); continue; }
-    try { report.files.push(await compactOne(item, p.dir, Date.now())); } catch (error) { report.files.push({ name: item.name, error: String(error.message || error) }); }
+    try { report.files.push(await compactOne(item, p.dir, Date.now(), options.hooks)); } catch (error) { report.files.push({ name: item.name, error: String(error.message || error) }); }
   }
   return report;
 }
