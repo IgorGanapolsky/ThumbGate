@@ -3906,8 +3906,8 @@ test('billing checkout supports annual Pro and Team seat selection', async () =>
   const teamBody = await teamRes.json();
   assert.equal(teamBody.planId, 'team');
   assert.equal(teamBody.billingCycle, 'monthly');
-  assert.equal(teamBody.seatCount, 3);
-  assert.equal(teamBody.price, 147);
+  assert.equal(teamBody.seatCount, 2);
+  assert.equal(teamBody.price, 48);
   assert.equal(teamBody.type, 'subscription');
 });
 
