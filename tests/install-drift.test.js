@@ -89,3 +89,25 @@ test('applyDriftFixes leaves a checkout with local changes alone', () => {
   const result = drift.applyDriftFixes(scan, { run: (cmd, args) => (args.includes('status') ? ' M file.js\n' : '') });
   assert.match(result.failed.join(' '), /local changes/);
 });
+
+test('a LaunchAgent is dead only when ProgramArguments or WorkingDirectory is missing, not a log path', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-la-'));
+  const agents = path.join(home, 'Library', 'LaunchAgents');
+  const real = path.join(home, 'bin', 'run.sh');
+  write(real, '#!/bin/sh\n');
+  write(path.join(agents, 'com.thumbgate.logs-missing.plist'),
+    `<plist><dict><key>ProgramArguments</key><array><string>${real}</string></array><key>StandardOutPath</key><string>${home}/logs/out.log</string></dict></plist>`);
+  write(path.join(agents, 'com.thumbgate.cwd-gone.plist'),
+    `<plist><dict><key>ProgramArguments</key><array><string>${real}</string></array><key>WorkingDirectory</key><string>${home}/gone</string></dict></plist>`);
+  assert.deepEqual(drift.scanInstalls({ home, skipGlobal: true }).deadLaunchAgents.map((a) => a.label), ['com.thumbgate.cwd-gone']);
+});
+
+test('doctor still reports drift when there is no hook runtime', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-noruntime-'));
+  write(path.join(home, '.thumbgate', 'checkout', 'ThumbGate', 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.0.0' }));
+  write(path.join(home, 'Library', 'LaunchAgents', 'com.thumbgate.old.plist'),
+    `<plist><dict><key>ProgramArguments</key><array><string>${home}/missing.sh</string></array></dict></plist>`);
+  const summary = readiness.summarizeHookRuntime(home, '1.90.8');
+  assert.equal(summary.present, false);
+  assert.equal(summary.drifted, true);
+});

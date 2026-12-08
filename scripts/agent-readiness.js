@@ -344,7 +344,14 @@ function summarizeHookRuntime(homeDir, packageVersion) {
   const { readRuntimeVersion, isOlder } = require('./check-update');
   const dir = path.join(homeDir, '.thumbgate', 'runtime');
   const runtimeVersion = readRuntimeVersion(dir);
-  if (!runtimeVersion) return { checked: true, present: false, packageVersion };
+  if (!runtimeVersion) {
+    // No hook runtime: the other copies (global, checkout, Cursor extension, LaunchAgents) can still disagree.
+    let other = null;
+    try { other = require('./install-drift').scanInstalls({ home: homeDir, packageVersion }); } catch { /* optional */ }
+    const drifted = Boolean(other && other.drifted);
+    const recommendation = drifted ? `Other ThumbGate copies differ: ${require('./install-drift').describeDrift(other).join(' ')} Run \`${other.fixCommand}\`.` : undefined;
+    return { checked: true, present: false, packageVersion, drift: other, drifted, recommendation };
+  }
   const stale = isOlder(runtimeVersion, packageVersion);
   // The copy that runs this check may itself have been handed over by an older global install (runtime-delegate),
   // so "matches the installed package" says nothing about the other copies: scan them all.

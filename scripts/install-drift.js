@@ -85,7 +85,13 @@ function deadLaunchAgents(home) {
     const file = path.join(root, name);
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
-    const paths = [...text.matchAll(/<string>(\/[^<]+)<\/string>/g)].map((m) => m[1]).filter((p) => p.startsWith(home + path.sep));
+    // Only what launchd actually runs or starts in: ProgramArguments and WorkingDirectory. Other strings
+    // (log paths, env values) may legitimately not exist yet and must not mark the agent dead.
+    const args = (text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/) || [])[1] || '';
+    const cwd = (text.match(/<key>WorkingDirectory<\/key>\s*<string>([^<]+)<\/string>/) || [])[1];
+    const candidates = [...args.matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]);
+    if (cwd) candidates.push(cwd);
+    const paths = candidates.filter((p) => p.startsWith(home + path.sep));
     const missing = paths.find((p) => !fs.existsSync(p));
     if (missing) dead.push({ label: name.replace(/\.plist$/, ''), file, missing });
   }
