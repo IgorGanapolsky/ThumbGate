@@ -3235,6 +3235,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
     const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
     return {
       title: 'Start ThumbGate Team, 14-day free trial',
+      blurb: 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged on day 14; cancel anytime before then.',
       price: `$${monthly}`,
       unit: `/mo for ${seats} seats, after the trial`,
       directAction: '/go/pro-direct',
@@ -3339,7 +3340,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
 <div class="price">${planView.price}<small>${planView.unit}</small></div>
-<p>Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -15024,6 +15025,10 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
+      if (process.env.RAILWAY_ENVIRONMENT || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1') {
+        require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
+      }
       const address = server.address();
       const actualPort = (address && typeof address === 'object' && address.port)
         ? address.port

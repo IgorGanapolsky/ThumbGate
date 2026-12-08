@@ -4030,6 +4030,12 @@ async function ensureTeamSeatPrice(stripe) {
   return created.id;
 }
 
+/** Called once when the hosted server starts, so the $24 price exists before the first buyer clicks. */
+async function warmTeamSeatPrice() {
+  if (!process.env.STRIPE_SECRET_KEY) return null;
+  return ensureTeamSeatPrice(getStripeClient());
+}
+
 function buildCheckoutSessionPayload({ successUrl, cancelUrl, customerEmail, checkoutMetadata, packId = null, appOrigin, activePriceId = null, discountCouponId = null } = {}) {
   const pack = packId ? CONFIG.CREDIT_PACKS[packId] : null;
   const checkoutSelection = pack ? null : resolveSubscriptionCheckoutSelection(checkoutMetadata);
@@ -5622,6 +5628,7 @@ module.exports = {
   _resetSeasonalOfferForTests: resetSeasonalOfferForTests,
   _resolveActiveStripePriceId: resolveActiveStripePriceId,
   _ensureTeamSeatPrice: ensureTeamSeatPrice,
+  warmTeamSeatPrice,
   _setStripeClient: setStripeClientForTests,
   _filterQualifiedCheckoutFunnelEvents: filterQualifiedCheckoutFunnelEvents,
   _createSessionDroppingRejectedOptionals: createSessionDroppingRejectedOptionals,
