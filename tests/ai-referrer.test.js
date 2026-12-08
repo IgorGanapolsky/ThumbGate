@@ -112,3 +112,17 @@ test('the landing referrer host carried through checkout still classifies as AI'
   const e = sanitizeTelemetryPayload({ eventType: 'checkout_success_page_view', utmSource: 'newsletter', referrerHost: 'chatgpt.com' }, { referer: 'https://checkout.stripe.com/' });
   assert.equal(e.aiSource, 'chatgpt');
 });
+
+test('headline never exceeds the Stripe-reconciled paid orders', () => {
+  const events = [
+    { eventType: 'ai_agent_click', clientType: 'web', sessionId: 's1', aiSource: 'chatgpt' },
+    { eventType: 'checkout_success_page_view', traceId: 't1', sessionId: 's1', aiSource: 'chatgpt' },
+  ];
+  const capped = ai.summarizeAiAgentFunnel(events, 0);
+  assert.equal(capped.headline.aiInfluencedPaidOrders, 0);
+  assert.equal(capped.headline.aiInfluencedRevenueUsd, 0);
+  assert.equal(capped.headline.cappedToStripe, true);
+  assert.equal(capped.site.stripeReconciledPaidOrders, 0);
+  assert.equal(ai.summarizeAiAgentFunnel(events, 3).headline.aiInfluencedPaidOrders, 1);
+  assert.equal(ai.summarizeAiAgentFunnel(events).headline.aiInfluencedPaidOrders, 1);
+});
