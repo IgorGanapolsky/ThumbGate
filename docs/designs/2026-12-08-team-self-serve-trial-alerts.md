@@ -82,3 +82,17 @@ Ships in one release. The Stripe price is created on the first Team checkout. Ro
 - The Slack URL is stored in the same plain JSON file as the rest of the team store; it is a bearer secret for posting to one channel only.
 - Price $24 and the two-seat minimum are the owner's decision for this offer (coordinator note 2026-12-08); the unused annual constant stays until annual billing is designed.
 - Stripe writes from the checkout path happen only for a definite Team price mismatch, and are cached after the first success (a failure part-way, for example after the product is created, repeats the attempt on the next checkout, reusing the product by name).
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3b5b060123d80f6f38effbbce3d9f76f3d94dd7685ea329b281a3c39e44265f9
+author_run: session_01XTbxEZ8JBRnQVCkqjMys6i
+stamped_at: 2026-12-08T20:47:18Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-08-team-self-serve-trial-alerts/comprehension.md
+report_sha256 comprehension: f4a2a318bea0a016e45c61a1328563164bdf329b1b72891b0fce3513bb444078
+review adversarial: docs/designs/reviews/2026-12-08-team-self-serve-trial-alerts/adversarial.md
+report_sha256 adversarial: 2d6407609dca65d3b9f2815b8383e7d5f555548c720e58231ce5808eb5d1fc52
+review readiness: docs/designs/reviews/2026-12-08-team-self-serve-trial-alerts/readiness.md
+report_sha256 readiness: dfa211513e9f322298abb15481a9f7b6813593bbb336e725967610986d0caff9
+-->
