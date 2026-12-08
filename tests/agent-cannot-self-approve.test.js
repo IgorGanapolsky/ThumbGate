@@ -150,7 +150,8 @@ test('the MCP prevention_rules tool refuses a learned-rule output path and leave
   const out = JSON.parse(run.stdout.slice(run.stdout.indexOf('{')));
   assert.match(out.protected, /cannot write to ThumbGate gate config/);
   assert.equal(fs.readFileSync(protectedFile, 'utf8'), 'ORIGINAL');
-  assert.doesNotMatch(out.ordinary, /cannot write to ThumbGate gate config/, 'an ordinary output path is not refused for being protected');
+  assert.equal(out.ordinary, 'ok', `an ordinary output path must succeed, got: ${out.ordinary}`);
+  assert.ok(fs.existsSync(path.join(fb, 'exports', 'rules.md')), 'the ordinary output path is written');
 });
 
 test('a non-string or oddly cased condition id cannot set the break-glass condition', () => {
