@@ -83,3 +83,7 @@ The sentence is plain ASCII, no newlines, inserted after the first line of the r
 - A prompt in any session of the project resets entries (the prompt log has no session id), which can only repeat a message later.
 - Counts are per session and per cache dir; parallel tool calls can miscount by one.
 - Calls that bypass `gate-check-core` (hotfix bypass, time-budget fallback, Cursor, Freehand and PAX gates) are not covered.
+
+## Review log (not a stamp)
+
+Three Goldfish rounds on 2026-12-08. Round 3 comprehension: GO. Round 3 adversarial: NO-GO, one Blocker: the default Claude Code plugin install registers `scripts/hook-pre-tool-use.js` (hooks/hooks.json), which never reaches `gate-check-core`, so a guard placed there would miss the main install path; plus Majors on output fields kept in sync (`reason`, `permissionDecisionReason`, `stopReason`), probe-storm trailing text, duplicate store versus the `repeat-after-deny` state, and hot-path cost. Decision: parked, not stamped. Before any rebuild, measure which install modes reach which code, and consider adding the count to the existing `repeat-after-deny` state instead of a second store.
