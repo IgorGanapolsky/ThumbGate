@@ -59,7 +59,7 @@ function loadFirstBlockRecorder() {
 async function runNonInteractiveDemo(deps, out) {
   const fs = require('node:fs');
   const os = require('node:os');
-  const mistake = 'git push --force to main';
+  const mistake = 'rm -rf node_modules';
   const forcePromote = deps.forcePromote
     || require(path.join(PKG_ROOT, 'scripts', 'auto-promote-gates')).forcePromote;
   const runGate = deps.runGate
