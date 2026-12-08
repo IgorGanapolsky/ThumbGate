@@ -201,3 +201,74 @@ test('cli: receipts aer1 exports a file and --verify passes it, and fails a tamp
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /FAIL #2\n\s+metadata_hash does not match the recomputed metadata block/);
 });
+
+// ---------------------------------------------------------------------------
+// Live emitter and the committed live chain.
+// ---------------------------------------------------------------------------
+
+const LIVE = path.join(ROOT, 'docs', 'receipts', 'live-chain-2026-12-08');
+const STANDALONE = path.join(ROOT, 'docs', 'receipts', 'verify-aer1-standalone.js');
+const runStandalone = (receipts, ledger, key) => spawnSync(process.execPath, [STANDALONE, receipts, ledger, key], { encoding: 'utf8' });
+const isDeny = (d) => /"permissionDecision":"deny"/.test(d.hook_output);
+
+test('emitter: off unless switched on, and a switched-on call writes a ledger entry and an AER-1 receipt', () => {
+  assert.equal(aer1.emitAer1ForVerdict({ input: { tool_name: 'Bash', tool_input: {} }, output: '{}', env: {} }), null);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-emit-'));
+  const script = `
+    const a = require(${JSON.stringify(path.join(ROOT, 'scripts', 'aer1-receipts.js'))});
+    const r = a.emitAer1ForVerdict({ input: { tool_name: 'Bash', tool_input: { command: 'rm -rf /' } },
+      output: JSON.stringify({ hookSpecificOutput: { permissionDecision: 'deny', permissionDecisionReason: '[GATE:rm-rf-home-or-root] blocked' } }) });
+    console.log(JSON.stringify(r));`;
+  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { ...process.env, THUMBGATE_AER1_EMIT: '1', THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_RECEIPT_ED25519_KEY: path.join(dir, 'none.pem') } });
+  assert.equal(run.status, 0, run.stderr);
+  const receipt = JSON.parse(run.stdout);
+  assert.equal(receipt.thumbgate_pairing.decision, 'deny');
+  assert.equal(receipt.thumbgate_pairing.rule_id, 'rm-rf-home-or-root');
+  assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+  assert.ok(fs.existsSync(path.join(dir, 'aer1-receipts.jsonl')));
+  assert.ok(fs.existsSync(path.join(dir, 'action-receipts.jsonl')));
+});
+
+test('live chain: the committed chain, made by the real gate-check hook, verifies with the standalone checker', () => {
+  const run = runStandalone(path.join(LIVE, 'aer1-receipts.json'), path.join(LIVE, 'ledger-signed.jsonl'), path.join(LIVE, 'public-key.pem'));
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /All receipts and the ledger chain verify\./);
+  const receipts = JSON.parse(fs.readFileSync(path.join(LIVE, 'aer1-receipts.json'), 'utf8'));
+  assert.deepEqual(receipts.map((r) => r.thumbgate_pairing.decision), ['allow', 'allow', 'deny', 'deny', 'allow']);
+  const decisions = JSON.parse(fs.readFileSync(path.join(LIVE, 'decisions.json'), 'utf8')).decisions;
+  assert.deepEqual(decisions.map(isDeny), [false, false, true, true, false]);
+  for (const r of receipts) assert.equal(aer1.verifyAer1Receipt(r).ok, true);
+});
+
+test('live chain: the standalone checker fails a changed ledger decision, a dropped receipt and a swapped key', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-tamper-'));
+  const receipts = JSON.parse(fs.readFileSync(path.join(LIVE, 'aer1-receipts.json'), 'utf8'));
+  const ledgerText = fs.readFileSync(path.join(LIVE, 'ledger-signed.jsonl'), 'utf8');
+  const write = (name, body) => { const f = path.join(dir, name); fs.writeFileSync(f, body); return f; };
+  const key = path.join(LIVE, 'public-key.pem');
+
+  const tamperedLedger = ledgerText.replace('"decision":"deny"', '"decision":"allow"');
+  assert.notEqual(tamperedLedger, ledgerText);
+  const a = runStandalone(write('r.json', JSON.stringify(receipts)), write('l.jsonl', tamperedLedger), key);
+  assert.equal(a.status, 1);
+  assert.match(a.stdout, /ledger entryHash does not match|committed bytes disagree/);
+
+  const b = runStandalone(write('r2.json', JSON.stringify(receipts.filter((_, i) => i !== 3))), path.join(LIVE, 'ledger-signed.jsonl'), key);
+  assert.equal(b.status, 1);
+  assert.match(b.stdout, /4 receipts for 5 ledger entries/);
+
+  const otherKey = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  const c = runStandalone(path.join(LIVE, 'aer1-receipts.json'), path.join(LIVE, 'ledger-signed.jsonl'), write('k.pem', otherKey));
+  assert.equal(c.status, 1);
+  assert.match(c.stdout, /Ed25519 signature does not verify/);
+});
+
+test('live chain: scripts/aer1-live-chain.js reproduces a verifiable chain from the real hook', { timeout: 120000 }, () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-regen-'));
+  const make = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'aer1-live-chain.js'), out], { encoding: 'utf8' });
+  assert.equal(make.status, 0, make.stdout + make.stderr);
+  const run = runStandalone(path.join(out, 'aer1-receipts.json'), path.join(out, 'ledger-signed.jsonl'), path.join(out, 'public-key.pem'));
+  assert.equal(run.status, 0, run.stdout);
+  const decisions = JSON.parse(fs.readFileSync(path.join(out, 'decisions.json'), 'utf8')).decisions;
+  assert.deepEqual(decisions.map(isDeny), [false, false, true, true, false]);
+});

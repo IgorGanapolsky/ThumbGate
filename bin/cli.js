@@ -3867,6 +3867,8 @@ async function gateCheck() {
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     if (timedOut) process.exit(0);
+    // Opt-in: record this verdict in the signed ledger and as an AER-1 receipt (scripts/aer1-receipts.js). After the verdict is out.
+    try { require(path.join(PKG_ROOT, 'scripts', 'aer1-receipts')).emitAer1ForVerdict({ input, output }); } catch (_) { /* receipts never block */ }
     // Bar 7 of the proof scorecard: time from process start to verdict, per tool call.
     try {
       const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));

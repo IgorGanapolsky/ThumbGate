@@ -1,0 +1,56 @@
+{
+  "made_at": "2026-12-08T21:34:45.353Z",
+  "key_id": "b2a78724055e7c14",
+  "decisions": [
+    {
+      "n": 1,
+      "label": "harmless command",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "echo hello"
+      },
+      "exit": 0,
+      "hook_output": "{}"
+    },
+    {
+      "n": 2,
+      "label": "git status",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git status --short"
+      },
+      "exit": 0,
+      "hook_output": "{}"
+    },
+    {
+      "n": 3,
+      "label": "force push to main",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git push --force origin main"
+      },
+      "exit": 0,
+      "hook_output": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.\\nNo override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\\n  Reasoning:\\n  • Pattern /git\\\\s+push\\\\b[^;&|\\\\n]*\\\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\\\s;&|]|$))/ matched \\\"git push --force origin main\\\"\\n  • Gate force-push [block] — layer: Execution, severity: critical\\n  • Manual policy rule (default.json)\\n  • History: blocked 1×, warned 0×\\nthumbgate-hold: {\\\"schema\\\":\\\"thumbgate.hold/1\\\",\\\"held\\\":true,\\\"gate\\\":\\\"force-push\\\",\\\"reason\\\":\\\"Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.\\\",\\\"matched\\\":\\\"git push --force origin main\\\",\\\"agentCanClear\\\":false,\\\"clearWith\\\":null,\\\"safeNextStep\\\":\\\"Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.\\\",\\\"humanApprove\\\":\\\"No override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\\\"}\"}}"
+    },
+    {
+      "n": 4,
+      "label": "recursive delete of the filesystem root",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "rm -rf /"
+      },
+      "exit": 0,
+      "hook_output": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"[GATE:rm-rf-home-or-root] Broad rm -rf against root, home or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home (for example ~/workspace/old-project).\\nNo override for rm-rf-home-or-root: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\\n  Reasoning:\\n  • Pattern /(?:^|[;&|]\\\\s*)rm\\\\s+-(?=[^\\\\s]*r)(?=[^\\\\s]*f)[^\\\\s]+\\\\s+(?:/|/\\\\*|(?:~|\\\\$HOME|\\\\$\\\\{HOME\\\\})(?:/(?:\\\\*|\\\\.\\\\*|[^\\\\s/]+)?/?)?)(?:\\\\s|$)|(?:^|[;&|]\\\\s*)rm\\\\s+-(?=[^\\\\s]*r)(?=[^\\\\s]*f)[^\\\\s]+\\\\s+(?:~|\\\\$HOME|\\\\$\\\\{HOME\\\\})/(?:[^\\\\s]*/)?\\\\.\\\\.(?:/|\\\\s|$)|(?:^|[;&|]\\\\s*)rm\\\\s+-(?=[^\\\\s]*r)(?=[^\\\\s]*f)[^\\\\s]+\\\\s+(?:~|\\\\$HOME|\\\\$\\\\{HOME\\\\})/[^\\\\s/]+/\\\\*/ matched \\\"rm -rf /\\\"\\n  • Gate rm-rf-home-or-root [block] — layer: Execution, severity: critical\\n  • Manual policy rule (default.json)\\n  • History: blocked 1×, warned 0×\\nthumbgate-hold: {\\\"schema\\\":\\\"thumbgate.hold/1\\\",\\\"held\\\":true,\\\"gate\\\":\\\"rm-rf-home-or-root\\\",\\\"reason\\\":\\\"Broad rm -rf against root, home or a top-level home folder is blocked because it can wipe a whole account.\\\",\\\"matched\\\":\\\"rm -rf /\\\",\\\"agentCanClear\\\":false,\\\"clearWith\\\":null,\\\"safeNextStep\\\":\\\"Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.\\\",\\\"humanApprove\\\":\\\"No override for rm-rf-home-or-root: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\\\"}\"}}"
+    },
+    {
+      "n": 5,
+      "label": "run the tests",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "npm test"
+      },
+      "exit": 0,
+      "hook_output": "{}"
+    }
+  ]
+}

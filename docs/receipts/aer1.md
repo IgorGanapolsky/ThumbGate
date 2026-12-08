@@ -14,6 +14,17 @@ thumbgate receipts aer1 --omit-input                  # leave tool arguments out
 thumbgate receipts aer1 --verify aer1-receipts.json   # core-tier check of a receipt or a list of them
 ```
 
+## Emit on every verdict (live)
+
+Set `THUMBGATE_AER1_EMIT=1` in the environment of the PreToolUse hook (`thumbgate gate-check`). After each verdict is
+printed, ThumbGate appends a signed ledger entry and the AER-1 receipt made from it to `aer1-receipts.jsonl` next to
+the ledger (default `~/.thumbgate/`). It is off by default, never changes or delays the verdict, and failures are
+swallowed. `THUMBGATE_AER1_OMIT_INPUT=1` leaves tool arguments out of the committed bytes. A verdict is recorded as
+`deny` or `allow`, or `warn` when an allowed call carried a warning. Calls answered by the read-only fast path (Read,
+Grep, Glob, `ls`, `cat`, `git log`) are not emitted.
+
+A real run, with a standalone checker: [live-chain-2026-12-08](live-chain-2026-12-08/README.md).
+
 ## What each member holds
 
 | AER-1 member | What ThumbGate writes |
