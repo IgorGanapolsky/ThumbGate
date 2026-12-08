@@ -17,6 +17,10 @@
 const adminOverride = require('./admin-override');
 
 const HOLD_ALIASES = new Set(['holds', 'hold', 'thumbs-down', 'thumbs-down-hold', 'send-hold']);
+// What an agent tells the person when a hard block must be crossed. ThumbGate's hooks only watch the agent's tool
+// calls, so a command the person runs themselves is theirs to decide and is not an agent override.
+const HUMAN_ROUTE = 'If it truly must run as written, ASK THE PERSON to run that exact command in their own terminal '
+  + '(in Claude Code they type ! before the command). An agent cannot approve it, and ThumbGate will not unblock it for an agent.';
 const TTL_RE = /^(\d+(?:\.\d+)?)\s*(m|min|h|hr|d)?$/i;
 
 function gatesEngine() {
@@ -40,10 +44,11 @@ function refusalFor(gateId) {
   if (engine.isNeverUnblockable(id)) {
     return `${id} is a hard block (catastrophic commands, secrets, money, outbound sends, killing the guard). `
       + 'It is never unblocked. Change the command so it no longer matches: narrow the path, drop --force, '
-      + 'use --force-with-lease on your own branch, or move the secret out of the command.';
+      + 'use --force-with-lease on your own branch, or move the secret out of the command. '
+      + HUMAN_ROUTE;
   }
   if (adminOverride.isSelfProtectGate(id) || /secret|exfil|canary/i.test(id)) {
-    return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI.`;
+    return `${id} protects secrets or ThumbGate itself and is never unblocked from the CLI. ${HUMAN_ROUTE}`;
   }
   return null;
 }

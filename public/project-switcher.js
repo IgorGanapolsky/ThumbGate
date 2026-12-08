@@ -123,6 +123,18 @@
       var folder = nonProject && data.projectDir ? String(data.projectDir).replace(/^\/Users\/[^/]+/, '~') : '';
       var movedNote = new URL(window.location.href).searchParams.get('moved') === 'empty' ? 'The link named a project with nothing recorded, so the dashboard moved to where your data is. ' : '';
       document.getElementById('projectStatus').textContent = movedNote + (current ? displayName(current) + (where ? ' · ' + where : '') : folder ? 'All projects · you are in ' + folder + ' (not a project)' : 'Showing every project combined. Pick one for its own numbers.');
+      // A real project with no thumbs of its own shows zeros while other projects hold data; say so and link to them.
+      var statusEl = document.getElementById('projectStatus');
+      var prevHint = document.getElementById('projectEmptyHint'); if (prevHint) prevHint.remove();
+      if (current && current.counts && !current.counts.feedback) {
+        var elsewhere = projects.reduce(function (sum, project) { return sum + (project.projectKey === selected ? 0 : ((project.counts && project.counts.feedback) || 0)); }, 0);
+        if (elsewhere > 0) {
+          var hint = document.createElement('span'); hint.id = 'projectEmptyHint'; hint.style.display = 'block'; hint.style.marginTop = '6px';
+          var allLink = document.createElement('a'); allLink.href = '?project=all'; allLink.textContent = 'Show all projects'; allLink.style.color = '#5eead4';
+          hint.append('No thumbs recorded for this project yet, so its feedback numbers are 0. Your other projects hold ' + elsewhere + ' thumbs. ', allLink, '.');
+          statusEl.appendChild(hint);
+        }
+      }
       // The Active gates card counts global gates plus this project's own, so name both parts: "48 active gates here: 47 global + 1 for this project".
       var globalGates = data.globalGateCount || 0;
       var projectGateTotal = projects.reduce(function (sum, project) { return sum + ((project.counts && project.counts.gates) || 0); }, 0);
