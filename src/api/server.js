@@ -7916,8 +7916,12 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // www.thumbgate.ai serves the same site. Send page loads to the bare domain so search engines see one host
     // (site review 2026-12-01). Other methods are served as before, so a webhook pointed at www keeps working.
     // API paths are left alone so cross-origin API calls (billing session lookup) never meet a redirect.
+    // The old Railway host (thumbgate-production.up.railway.app) is redirected the same way: Perplexity cited it
+    // instead of thumbgate.ai (2026-12-08). /health stays served so Railway's health check keeps passing.
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
-      && String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0] === 'www.thumbgate.ai') {
+      && pathname !== '/health'
+      && ['www.thumbgate.ai', 'thumbgate-production.up.railway.app']
+        .includes(String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0])) {
       res.writeHead(301, {
         // Keep the raw request target: new URL() reads a leading // as a host and would drop the path.
         Location: `https://thumbgate.ai${req.url.startsWith('/') ? req.url : `${pathname}${parsed.search}`}`,
