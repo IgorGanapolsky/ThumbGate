@@ -7727,6 +7727,11 @@ function resolveSafePath(inputPath, { mustExist = false, safeDataDir } = {}) {
     throw createHttpError(400, `Path must stay within ${SAFE_DATA_DIR}`);
   }
 
+  // Output paths only (inputs are read with mustExist): reading the learned-rule files stays allowed.
+  if (!mustExist && require('../../scripts/gates-engine').isSelfProtectConfigPath(resolved)) {
+    throw createHttpError(400, 'Export paths cannot be ThumbGate gate config or learned-rule files.');
+  }
+
   if (mustExist && !fs.existsSync(resolved)) {
     throw createHttpError(400, `Path does not exist: ${resolved}`);
   }

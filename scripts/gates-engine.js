@@ -459,6 +459,12 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
 const SELF_PROTECT_HOOK_COMMAND_PATTERN = /(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/\s'";|]+\.(?:js|sh))\b/i;
 const SHELL_FILE_MUTATION_PATTERN = /\b(?:sed\s+-i|perl\s+-pi|python\d*\s+-c|node\s+-e|ruby\s+-e|tee|truncate|rm|mv|cp|install|patch|jq)\b|(?:^|[\s;&|])>{1,2}\s*\S/i;
 
+/** True when a path is a self-protect config or store file; export tools refuse to write there (they run outside the Edit/Write floor). */
+function isSelfProtectConfigPath(filePath) {
+  const normalized = String(filePath || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(^|\/)\.(?=\/)/g, '$1');
+  return SELF_PROTECT_CONFIG_TARGET_PATTERN.test(path.posix.normalize(normalized));
+}
+
 function isSelfProtectGate(gateId) {
   return SELF_PROTECT_HARD_FLOOR_GATE_IDS.has(gateId);
 }
@@ -7835,6 +7841,7 @@ module.exports = {
   setBranchGovernance,
   approveProtectedAction,
   approveProtectedActionFromAgent,
+  isSelfProtectConfigPath,
   matchSelfProtectHardFloor,
   isQuietSentinelWarn,
   breakGlassEmergency,
