@@ -62,6 +62,7 @@ test('quickstart in a non-TTY run never prompts, exits 0, and writes no rule sta
     // It prints the hint and points at the non-interactive setup command.
     assert.match(out, /interactive walkthrough/i);
     assert.match(out, /npx thumbgate init/);
+    assert.match(out, /Demo: ThumbGate (blocked|flagged)/);
 
     // It must NOT have prompted for "the mistake to block".
     assert.doesNotMatch(out, /The mistake to block/i);
@@ -240,6 +241,7 @@ test('runActivationFlow returns inert result for a non-TTY caller', async () => 
   assert.equal(asked, false, 'non-TTY must never prompt');
   assert.equal(result.interactive, false);
   assert.equal(result.promoted, false);
-  assert.equal(result.blocked, false);
+  assert.equal(result.demo, true, 'non-TTY shows a throwaway demo, not a real activation');
   assert.match(lines.join('\n'), /interactive walkthrough/i);
+  assert.match(lines.join('\n'), /Demo: ThumbGate (blocked|flagged)/);
 });

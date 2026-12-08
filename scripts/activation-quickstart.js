@@ -53,12 +53,51 @@ function loadFirstBlockRecorder() {
   }
 }
 
+
+// Demonstrates one block on a starter example inside a temp feedback dir. Writes nothing to the
+// project, and records no first-block activation (a demo is not a real agent action).
+async function runNonInteractiveDemo(deps, out) {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const mistake = 'git push --force to main';
+  const forcePromote = deps.forcePromote
+    || require(path.join(PKG_ROOT, 'scripts', 'auto-promote-gates')).forcePromote;
+  const runGate = deps.runGate
+    || ((input) => require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).runAsync(input));
+  const prior = { dir: process.env.THUMBGATE_FEEDBACK_DIR, strict: process.env.THUMBGATE_STRICT_ENFORCEMENT };
+  let tmp = null;
+  try {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-demo-'));
+    process.env.THUMBGATE_FEEDBACK_DIR = tmp;
+    process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+    forcePromote(escapeRegex(mistake), 'block');
+    const verdict = JSON.parse(await runGate({ tool_name: 'Bash', tool_input: { command: mistake } }));
+    const decision = verdict?.decision || verdict?.hookSpecificOutput?.permissionDecision;
+    const blocked = decision === 'block' || decision === 'deny';
+    out('');
+    out(blocked ? `Demo: ThumbGate blocked "${mistake}" (temporary rule, nothing saved to this project).`
+      : `Demo: ThumbGate flagged "${mistake}" (temporary rule, nothing saved to this project).`);
+    out('To make your own rule: npx thumbgate quickstart in a terminal, or thumbs-down a mistake in your agent.');
+    return { blocked };
+  } catch {
+    return { blocked: false };
+  } finally {
+    for (const [k, v] of [['THUMBGATE_FEEDBACK_DIR', prior.dir], ['THUMBGATE_STRICT_ENFORCEMENT', prior.strict]]) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+    if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best-effort */ } }
+  }
+}
+
 async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
   // Hard safety gate: never prompt or hang in non-interactive contexts.
   if (!isTTY) {
     out('thumbgate quickstart is an interactive walkthrough — run it in a terminal.');
     out('Non-interactive setup: npx thumbgate init   (or: npx thumbgate quick-start)');
-    return { interactive: false, promoted: false, blocked: false };
+    // A coding agent usually runs this with no terminal, so show the block anyway: a throwaway
+    // demo in a temp dir that never touches this project's rules and is not counted as activation.
+    const demo = await runNonInteractiveDemo(deps, out);
+    return { interactive: false, promoted: false, blocked: demo.blocked, demo: true };
   }
 
   const forcePromote = deps.forcePromote
