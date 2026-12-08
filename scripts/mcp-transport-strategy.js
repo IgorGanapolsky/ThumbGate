@@ -61,8 +61,9 @@ function buildMcpTransportMigrationPlan(services = []) {
 
 // Streamable HTTP guard (MCP transport spec): servers MUST validate Origin to stop DNS
 // rebinding, and a server bound to loopback must also check Host. Hosted deployments
-// authenticate with a Bearer header (no cookies), so Origin is only enforced there when
-// THUMBGATE_MCP_ALLOWED_ORIGINS is set.
+// authenticate with a Bearer header (no cookies); browser-based clients are limited to
+// the caller's allowlist (own origin, first-party AI apps, THUMBGATE_MCP_ALLOWED_ORIGINS)
+// plus loopback origins. Requests without an Origin header (every non-browser client) pass.
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]', '::ffff:127.0.0.1']);
 
 function hostnameOf(value) {
@@ -84,7 +85,7 @@ function evaluateMcpTransportRequest({ listenHost, hostHeader, originHeader, all
   const local = isLoopbackHost(listenHost);
   if (originHeader !== undefined && originHeader !== '') {
     const origin = String(originHeader).trim().toLowerCase().replace(/\/$/, '');
-    const originOk = allowed.has(origin) || (local && isLoopbackHost(hostnameOf(origin)));
+    const originOk = allowed.has(origin) || isLoopbackHost(hostnameOf(origin));
     if ((local || allowed.size > 0) && !originOk) return { allowed: false, status: 403, reason: 'origin_not_allowed' };
   }
   if (local && !isLoopbackHost(hostnameOf(hostHeader))) return { allowed: false, status: 403, reason: 'host_not_allowed' };

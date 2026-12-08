@@ -18,12 +18,13 @@ test('loopback server rejects foreign Host (DNS rebinding) and foreign Origin wi
   assert.equal(evaluateMcpTransportRequest({ ...base, hostHeader: '[::1]:8787' }).allowed, true);
 });
 
-test('hosted server ignores Origin unless an allowlist is configured', () => {
-  const base = { listenHost: '0.0.0.0', hostHeader: 'thumbgate.ai', originHeader: 'https://claude.ai' };
-  assert.equal(evaluateMcpTransportRequest(base).allowed, true);
-  assert.equal(evaluateMcpTransportRequest({ ...base, allowedOrigins: ['https://example.com'] }).allowed, false);
-  assert.equal(evaluateMcpTransportRequest({ ...base, allowedOrigins: ['https://claude.ai/'] }).allowed, true);
-  assert.equal(evaluateMcpTransportRequest({ ...base, originHeader: undefined, allowedOrigins: ['https://example.com'] }).allowed, true);
+test('hosted server only accepts allowlisted or loopback Origins, and requests without Origin', () => {
+  const base = { listenHost: '0.0.0.0', hostHeader: 'thumbgate.ai', allowedOrigins: ['https://claude.ai/', 'https://thumbgate.ai'] };
+  assert.equal(evaluateMcpTransportRequest({ ...base, originHeader: 'https://claude.ai' }).allowed, true);
+  assert.equal(evaluateMcpTransportRequest({ ...base, originHeader: 'http://localhost:6274' }).allowed, true);
+  assert.equal(evaluateMcpTransportRequest({ ...base, originHeader: 'https://evil.example' }).status, 403);
+  assert.equal(evaluateMcpTransportRequest({ ...base, originHeader: undefined }).allowed, true);
+  assert.equal(evaluateMcpTransportRequest({ ...base, hostHeader: 'anything.example' }).allowed, true, 'hosted Host is not restricted');
 });
 
 test('isLoopbackHost knows the loopback spellings', () => {

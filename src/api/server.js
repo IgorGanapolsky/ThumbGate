@@ -8132,7 +8132,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         listenHost: boundListenHost,
         hostHeader: req.headers.host,
         originHeader: req.headers.origin,
-        allowedOrigins: String(process.env.THUMBGATE_MCP_ALLOWED_ORIGINS || '').split(','),
+        allowedOrigins: [
+          hostedConfig.appOrigin,
+          'https://claude.ai', 'https://claude.com', 'https://chatgpt.com', 'https://chat.openai.com',
+          ...String(process.env.THUMBGATE_MCP_ALLOWED_ORIGINS || '').split(','),
+        ],
       });
       if (!transportGuard.allowed) {
         res.writeHead(transportGuard.status, { 'Content-Type': 'application/json' });
