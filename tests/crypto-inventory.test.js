@@ -137,3 +137,10 @@ test('detects crypto imports, parameters, pins, and local arithmetic without mat
     ['"main.go":5', 'ECDH'],
   ]);
 });
+
+test('a regex literal containing a backtick does not hide later findings', () => {
+  const { scanSource } = require('../scripts/crypto-inventory');
+  const code = "const re = /`/;\ncrypto.sign('RSA-SHA256', data, key);\n";
+  const findings = scanSource('x.js', code);
+  assert.ok(findings.some((f) => f.line === 2), 'RSA call after the regex must still be reported');
+});

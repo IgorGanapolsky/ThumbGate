@@ -128,6 +128,8 @@ function normalizeSource(source, extension) {
     (!hashComments || extension === '.php') && /\/\*[\s\S]*?\*\//,
     extension === '.py' && /"{3}[\s\S]*?"{3}|'{3}[\s\S]*?'{3}/,
     /"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'/,
+    // Regex literals first, so a backtick inside one is not read as a template start.
+    isJs && /(?<=[(=:,!&|?{};[]\s*|\breturn\s+)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/,
     isJs ? /[`{}]/ : /`(?:\\[\s\S]|[^`\\])*`/,
   ].filter(Boolean);
   const tokenPattern = new RegExp(tokens.map((token) => token.source).join('|'), 'g');
@@ -286,4 +288,4 @@ function main(argv) {
   }
 }
 
-module.exports = { main };
+module.exports = { main, scanSource };
