@@ -1414,8 +1414,11 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   // ---------------------------------------------------------------------------
   console.log('');
   console.log('  ╭──────────────────────────────────────────────────────────╮');
-  console.log('  │  NEXT: Check the hooks are wired (prints READY)         │');
+  console.log('  │  NEXT: watch ThumbGate block a mistake (about 60 sec)   │');
   console.log('  │                                                         │');
+  console.log('  │  npx thumbgate quickstart                               │');
+  console.log('  │                                                         │');
+  console.log('  │  Then check the hooks are wired (prints READY):         │');
   console.log('  │  npx thumbgate doctor                                   │');
   console.log('  │                                                         │');
   console.log('  │  Then prove feedback capture works:                     │');
