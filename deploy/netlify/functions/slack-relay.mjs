@@ -15,11 +15,13 @@ const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boole
 // Returns the message worth relaying, or null.
 export function relayableMessage(event, allowedChannels = []) {
   if (!event || event.type !== 'message') return null;
-  if (event.subtype || event.bot_id || event.bot_profile || event.app_id) return null;
+  // file_share is a human message with an attachment (screenshot, PDF); Igor's posts carry one, so it must relay.
+  if ((event.subtype && event.subtype !== 'file_share') || event.bot_id || event.bot_profile || event.app_id) return null;
   if (!event.user || !event.channel || !event.ts) return null;
   if (event.thread_ts && event.thread_ts !== event.ts) return null;
   if (allowedChannels.length && !allowedChannels.includes(event.channel)) return null;
-  if (!String(event.text || '').trim()) return null;
+  const hasFiles = Array.isArray(event.files) && event.files.length > 0;
+  if (!String(event.text || '').trim() && !hasFiles) return null;
   const mentions = (String(event.text).match(/<@[UW][A-Z0-9]+>/g) || []).length;
   if (mentions >= MAX_MENTIONS_ALREADY) return null;
   return event;
