@@ -1,0 +1,46 @@
+# Team seat price warmup, single-flight creation and trial-aware checkout copy
+
+Status: follow-up to `docs/designs/2026-12-08-team-self-serve-trial-alerts.md`, written after the code (the review is real, not a pre-implementation gate). Author: the team-sync thread. Date: 2026-12-08.
+
+## Problem
+
+Team checkout charges a $24 per seat monthly price that is found by Stripe lookup key `thumbgate_team_seat_24_monthly`. When the key is missing, `ensureTeamSeatPrice` in `scripts/billing.js` creates the price on the first buyer's click. Three defects remain after the first Team release:
+
+1. The first buyer waits on price creation, and a Stripe failure at that moment breaks the first checkout.
+2. Two overlapping calls (a warmup and an early checkout, or two checkouts) both miss the cache and the lookup, and both call `prices.create` with `transfer_lookup_key: true`. Stripe moves the key to the newer price instead of rejecting the second create, so the duplicate-key handler never runs and subscriptions can split across two active $24 prices.
+3. When the operator sets `THUMBGATE_TEAM_TRIAL=0`, billing creates the Team session without `trial_period_days` and charges at checkout, but the checkout confirm page still says "14-day free trial" and "charged on day 14".
+
+## Plan
+
+- Warm the price when the hosted server starts: `warmTeamSeatPrice()` (exported from `scripts/billing.js`) is called from `startServer` in `src/api/server.js` when `RAILWAY_ENVIRONMENT` or `THUMBGATE_TEAM_PRICE_WARMUP=1` is set, never when `NODE_TEST_CONTEXT` is set, so tests cannot reach a live Stripe catalog. Failure only logs a warning; checkout still falls back to creating the price lazily.
+- Make creation single-flight per process: `ensureTeamSeatPrice` returns the cached id, else one shared in-flight promise that wraps `ensureTeamSeatPriceOnce`; the promise is cleared in `finally`, so a failure can be retried.
+- Converge across replicas: after creating, list the lookup key again and use whichever active, correctly priced price holds it now (Stripe moves the key to the newest price, so replicas that created at the same moment end on the same id). If that read fails the process keeps the price it created.
+- Make the Team confirm page honest: `resolveCheckoutIntentPlanView` in `src/api/server.js` reads `THUMBGATE_TEAM_TRIAL !== '0'`, the same condition billing uses for `teamTrial`, and switches the title, blurb, unit and button to "Pay $N/mo with Stripe" when the trial is off.
+- Add `blurb` to the Team plan view so the confirm interstitial can show the trial and cancel terms.
+
+## Alternatives
+
+- Create the price only in the bootstrap script (`scripts/stripe-bootstrap-saas-catalog.js`): rejected, the bootstrap workflow's repo secret is invalid today, so the runtime path must work.
+- A cross-process lock (Stripe idempotency key or a database row): rejected as heavy for a one-time creation; the post-create re-read converges the replicas, and the key always resolves to one active price.
+- Hide the trial copy by deleting the toggle: rejected, the toggle is the operator's kill switch for the trial.
+
+## Files
+
+- `scripts/billing.js` (`ensureTeamSeatPrice`, `ensureTeamSeatPriceOnce`, `warmTeamSeatPrice`, test export `_resetTeamSeatPriceCache`)
+- `src/api/server.js` (`resolveCheckoutIntentPlanView`, the interstitial blurb, the startup warmup)
+- `tests/billing.test.js` (overlapping calls create the price once)
+- `tests/seasonal-offer.test.js` (Team stub now returns the $24 amount)
+- `.changeset/team-price-warmup.md`
+
+## Detailed Implementation Plan
+
+1. In `scripts/billing.js`, rename the existing body to `ensureTeamSeatPriceOnce(stripe)` and add a thin `ensureTeamSeatPrice(stripe)` that returns `cachedTeamSeatPriceId` or `teamSeatPriceInFlight ||= ensureTeamSeatPriceOnce(stripe).finally(clear)`.
+2. At the end of `ensureTeamSeatPriceOnce`, before caching, call `prices.list({ lookup_keys: [TEAM_SEAT_LOOKUP_KEY], active: true, limit: 1 })` inside try/catch; if the holder passes `isRightPrice` (active, 2400 cents, usd, monthly), use it instead of the created price.
+3. Export `warmTeamSeatPrice` (returns null with no `STRIPE_SECRET_KEY`) and `_resetTeamSeatPriceCache`.
+4. In `src/api/server.js`, compute `trialOn` in the Team branch of `resolveCheckoutIntentPlanView` and use it for title, blurb, unit and `ctaLabel`.
+5. In `startServer`'s `listen` callback, call `warmTeamSeatPrice().catch(warn)` behind the environment guard above.
+6. Test: three overlapping `_ensureTeamSeatPrice` calls with a stub whose `list` and `create` yield to the event loop must call `create` exactly once and return one id (`tests/billing.test.js`); the seasonal-offer Team stub amount is 2400.
+
+## Accepted trade-offs
+
+- Two replicas booting in the same second can each create a price; the post-create re-read makes them converge on the key holder, but the loser's price stays active and unused. It charges nothing and is harmless; archiving it is manual.
