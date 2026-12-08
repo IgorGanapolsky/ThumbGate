@@ -55,3 +55,14 @@ test('recordActivationStage sends each stage once per install', () => {
   assert.deepEqual(sent, ['hook_verified', 'real_warn']);
   assert.equal(recordActivationStage('hook_verified', { env: { THUMBGATE_SANDBOX_EVAL: '1' }, stateDir: dir, track }), false);
 });
+
+test('stages are not marked while telemetry is off, and the demo never records one', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-stage-off-'));
+  const env = { THUMBGATE_STATE_DIR: dir, THUMBGATE_NO_TELEMETRY: '1' };
+  assert.equal(recordActivationStage('hook_verified', { env, stateDir: dir }), false);
+  assert.equal(fs.existsSync(path.join(dir, 'activation-stages.json')), false, 'no marker while pings are off');
+  const sent = [];
+  const track = (name) => { sent.push(name); return true; };
+  assert.equal(recordActivationStage('hook_verified', { env: { THUMBGATE_DEMO: '1' }, stateDir: dir, track }), false);
+  assert.deepEqual(sent, []);
+});

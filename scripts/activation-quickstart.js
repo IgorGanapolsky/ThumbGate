@@ -155,13 +155,16 @@ async function runActivationFlow({ ask, out, isTTY, deps = {} }) {
   //    user's brand-new rule hard-blocks (default posture is warn-by-default).
   //    We restore the prior value so we never mutate the user's environment.
   const priorStrict = process.env.THUMBGATE_STRICT_ENFORCEMENT;
+  const priorDemo = process.env.THUMBGATE_DEMO;
   process.env.THUMBGATE_STRICT_ENFORCEMENT = '1';
+  process.env.THUMBGATE_DEMO = '1'; // the walkthrough is not a real hook call (no hook_verified stage)
   let verdict;
   try {
     const demoInput = { tool_name: 'Bash', tool_input: { command: mistake } };
     const raw = await runGate(demoInput);
     verdict = JSON.parse(raw);
   } finally {
+    if (priorDemo === undefined) delete process.env.THUMBGATE_DEMO; else process.env.THUMBGATE_DEMO = priorDemo;
     if (priorStrict === undefined) delete process.env.THUMBGATE_STRICT_ENFORCEMENT;
     else process.env.THUMBGATE_STRICT_ENFORCEMENT = priorStrict;
   }

@@ -364,15 +364,16 @@ function recordActivationStage(stage, metadata = {}) {
   try {
     if (!ACTIVATION_STAGES.has(stage)) return false;
     const env = metadata.env || process.env;
-    if (env.THUMBGATE_SANDBOX_EVAL === '1') return false;
+    if (env.THUMBGATE_SANDBOX_EVAL === '1' || env.THUMBGATE_DEMO === '1') return false;
     if (env.NODE_TEST_CONTEXT && !metadata.stateDir) return false;
     const cliTelemetry = require('./cli-telemetry');
+    // Leave the marker unwritten while pings are off, so turning them on later still sends each stage once.
+    if (!metadata.track && cliTelemetry.telemetryOff(env)) return false;
     const stateDir = metadata.stateDir || env.THUMBGATE_STATE_DIR || path.dirname(INSTALL_ID_PATH);
     const file = path.join(stateDir, 'activation-stages.json');
     const seen = readJsonSafe(file) || {};
     if (seen[stage]) return false;
     writeJsonSafe(file, { ...seen, [stage]: new Date().toISOString() });
-    if (!metadata.track && cliTelemetry.telemetryOff(env)) return false;
     return Boolean((metadata.track || cliTelemetry.trackEventDetached)(stage, {}));
   } catch { return false; }
 }
