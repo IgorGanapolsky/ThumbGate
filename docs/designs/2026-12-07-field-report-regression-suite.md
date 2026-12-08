@@ -85,3 +85,17 @@ Further tests cover the egress classifier (including rejected long segments and 
 - Direct pushes to `main` can merge with a red suite; only publishing is gated.
 
 Risks: the advisory text is a promise about behaviour, so it must change if holds become blocking by default (the hard-block path keeps its refusal text, and the suite runs the default path only); a read-only call now shows only lessons sharing a file or command term, so a loosely related lesson about a read is not shown (accepted; tested both ways); own-advisory prefixes could hide a future real guard whose id starts with one of them (accepted: they are learned or messaging gates, and the test pins `lessons-learned-exfil` as counted).
+
+<!-- design-review
+verdict: GO
+doc_sha256: 29c62e2d6cef5acf0e40f72b5a59cedfc29d66fd9a8fd3dc9c0d8f261da70fab
+author_run: session_01XTbxEWWNtyScBL9Qf4GoFF
+stamped_at: 2026-12-08T00:49:20Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-07-field-report-regression-suite/comprehension.md
+report_sha256 comprehension: 760afb539de2e69d8cd09d4bf0b83b2fa6226e0ca2d3e6656a898511e8bf5543
+review adversarial: docs/designs/reviews/2026-12-07-field-report-regression-suite/adversarial.md
+report_sha256 adversarial: 12ad7c769ac95a67d47e446aa79755fef0dfdb7f9869d3aa0199b7a979a213d3
+review readiness: docs/designs/reviews/2026-12-07-field-report-regression-suite/readiness.md
+report_sha256 readiness: 5451a98adfa02ebee9c4a5c0e6e5af6c770dd2e283f69fecc27ed39babf579c7
+-->
