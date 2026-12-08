@@ -149,7 +149,7 @@ test('guided activation flow promotes a first rule and the demo block fires', as
     // The user sees the aha + the Pro value tied to it.
     const text = lines.join('\n');
     assert.match(text, /In this demo run ThumbGate denied it/, 'output should show the block aha as a demo');
-    assert.match(text, /Saved mode: deny\./, "output shows the rule's actual saved mode");
+    assert.match(text, /Saved mode: deny \(what the rule asks for\)\./, "output shows the rule's actual saved mode");
     assert.doesNotMatch(text, /cannot repeat this mistake/i, 'no promise the agent cannot repeat it');
     assert.doesNotMatch(text, /synced across|whole team|every machine/i, 'team sync is not shipped');
     assert.match(text, /Free keeps 3 learned rules active/, 'Pro line is about the rule cap');
