@@ -487,9 +487,21 @@ function summarizeActivationFunnel(entries = []) {
   const autoUpdated = new Set();
   const autoUpdateFailed = new Set();
   const funnel = { cliCheckoutViews: 0, cliCheckoutClicks: 0, cliCheckoutPaidPageViews: 0, firstBlockCheckoutViews: 0 };
+  // Day-1 return and pricing views for activated installs (activation = a gate fired).
+  const firstActivatedAt = new Map();
+  const lastSeenAt = new Map();
+  const proViewed = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
+    if (e.installId) {
+      const at = Date.parse(e.receivedAt || e.timestamp || '') || 0;
+      if (at) {
+        if (FIRST_BLOCK_EVENT_NAMES.has(type) && !(firstActivatedAt.get(e.installId) <= at)) firstActivatedAt.set(e.installId, at);
+        if (!(lastSeenAt.get(e.installId) >= at)) lastSeenAt.set(e.installId, at);
+      }
+      if (type === 'cli_pro_view') proViewed.add(e.installId);
+    }
     if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
     // Only hook-side versions count: the MCP server pings with its own (newer) version from the
     // same install id, which says nothing about the hooks. A successful background refresh does.
@@ -526,6 +538,10 @@ function summarizeActivationFunnel(entries = []) {
     runtimeSkewInstalls: runtimeSkew.size,
     runtimeAutoUpdatedInstalls: autoUpdated.size,
     runtimeAutoUpdateFailedInstalls: [...autoUpdateFailed].filter((id) => !autoUpdated.has(id)).length,
+    // Activated installs seen again 24h or more after their first gate fire (retention proxy).
+    activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
+    // Activated installs that looked at Pro pricing from the CLI.
+    activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
     ...funnel,
   };
 }
