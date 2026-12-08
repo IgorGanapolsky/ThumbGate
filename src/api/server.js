@@ -433,6 +433,9 @@ const {
 const { sendProblem, PROBLEM_TYPES } = require('../../scripts/problem-detail');
 const { TOOLS: MCP_TOOLS } = require('../../scripts/tool-registry');
 const mcpOauth = require('../../scripts/mcp-oauth');
+const { evaluateMcpTransportRequest } = require('../../scripts/mcp-transport-strategy');
+// Address the API server listens on; /mcp enforces Origin and Host checks when it is loopback.
+let boundListenHost = null;
 const { packCheckoutReference } = require('../../scripts/checkout-attribution-reference');
 const { normalizeCampaignId } = require('../../scripts/growth-campaigns');
 // OAuth 2.1 (PKCE) authorization-server state for the remote MCP connector
@@ -8125,6 +8128,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // Public MCP endpoint — responds to Smithery registry scanning and MCP initialize
     // The initialize handshake is unauthenticated; subsequent tool calls require Bearer auth
     if (pathname === '/mcp') {
+      const transportGuard = evaluateMcpTransportRequest({
+        listenHost: boundListenHost,
+        hostHeader: req.headers.host,
+        originHeader: req.headers.origin,
+        allowedOrigins: String(process.env.THUMBGATE_MCP_ALLOWED_ORIGINS || '').split(','),
+      });
+      if (!transportGuard.allowed) {
+        res.writeHead(transportGuard.status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: transportGuard.reason }));
+        return;
+      }
       if (req.method === 'POST') {
         let body = '';
         req.on('data', (chunk) => { body += chunk; });
@@ -14832,6 +14846,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 function startServer({ port, host } = {}) {
   const listenPort = Number(port ?? process.env.PORT ?? 8787);
   const listenHost = String(host ?? process.env.HOST ?? '0.0.0.0').trim() || '0.0.0.0';
+  boundListenHost = listenHost;
   const feedbackPaths = getFeedbackPaths();
   fs.mkdirSync(feedbackPaths.FEEDBACK_DIR, { recursive: true });
   // Hosted volumes often start empty (Docker does not ship .claude/memory).
