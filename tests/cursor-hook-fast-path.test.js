@@ -40,3 +40,15 @@ test('shell gate: a command that is not a plain read still takes the full check'
   const out = await gate.runCursorShellGateBudgeted(JSON.stringify({ command: 'git push origin main' }), { env: SAFE_ENV, budgetMs: 1 });
   assert.equal(gate.isFallbackVerdict(out), true);
 });
+
+test('Cursor shell inputs that are not plain reads are declined by the fast path', () => {
+  const fastPath = require('../scripts/read-only-fast-path');
+  const toInput = (command) => ({ tool_name: 'Bash', tool_input: { command }, cwd: os.tmpdir(), thumbgate_host: 'cursor' });
+  const env = { ...SAFE_ENV, HOME: os.tmpdir() };
+  assert.equal(fastPath.decideReadOnly(toInput('ls -la'), env), '{}');
+  for (const command of ['git push origin main', 'cat .env', 'cat ~/.ssh/id_rsa', 'ls > out.txt', 'rm -rf build']) {
+    assert.equal(fastPath.decideReadOnly(toInput(command), env), null, command);
+  }
+  assert.equal(fastPath.decideReadOnly(toInput('ls'), { ...env, THUMBGATE_STRICT_ENFORCEMENT: '1' }), null);
+  assert.equal(fastPath.decideReadOnly(toInput('ls'), { ...env, THUMBGATE_HOOK_FAST_PATH: '0' }), null);
+});
