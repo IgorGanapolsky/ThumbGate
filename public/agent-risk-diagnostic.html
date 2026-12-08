@@ -65,13 +65,15 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
         <li><strong>A 30-minute walkthrough.</strong> We go through the report with you, call by call, and agree which rules to keep.</li>
         <li><strong>You keep the gate.</strong> It stays installed on the free tier afterwards. Free keeps 3 learned rules active; Pro keeps all of them.</li>
       </ul>
-      <p class="hint">We report what ThumbGate saw in your 48 hours. If your agent did nothing risky in that time, the report says so; it does not promise catches.</p>
+      <p class="hint">We report what ThumbGate saw in your 48 hours, and this page does not promise catches. <strong>Refund condition:</strong> if the report does not list at least three high-risk calls that ThumbGate blocked, warned on or held and that you did not already know about, you can ask for a full refund within 7 days of receiving it (<a href="/terms#2.4-refunds">Terms 2.4</a>).</p>
+      <p class="hint">One leaked secret means rotating every key it touched. One force-push to main means rebuilding history by hand. This is the cheaper way to find out which of those your agent is closest to.</p>
     </section>
     <aside class="card" aria-labelledby="diag-book">
       <h2 id="diag-book">Book the kickoff call</h2>
       <div class="price">$1,800</div>
       <p class="hint" style="margin-top:0">Fixed price, one person's setup. You are invoiced after the call; we never take card details on this page.</p>
       <p><a class="book" href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=diagnostic_page" data-cta-id="diagnostic_book_kickoff" rel="noopener">Book the 20-minute kickoff call</a></p>
+      <p class="hint">In the booking note, name one recent or feared agent mistake. We run up to 4 diagnostics a week so delivery stays fast.</p>
       <p class="hint">Rather talk first? <a href="/pilot?utm_source=diagnostic&amp;utm_medium=page" data-cta-id="diagnostic_page_team_pilot">Request a 14-day team pilot</a> instead; it is request only.</p>
     </aside>
   </div>
@@ -92,6 +94,17 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
     </ol>
   </section>
 </main>
+    <section id="faq" aria-labelledby="faq-h">
+      <h2 id="faq-h">Questions people ask first</h2>
+      <h3>We already have logging or a gateway.</h3>
+      <p>Logging tells you after the call ran. ThumbGate's check runs before the tool call leaves your machine, so the report shows the specific calls it would have stopped on your own work.</p>
+      <h3>Will the rules break legitimate work?</h3>
+      <p>Every rule is explicit, local and visible to you, and you can remove any of them. That is also why the refund condition above exists.</p>
+      <h3>What happens to the rules if we stop paying?</h3>
+      <p>Nothing is taken away. Your rules stay saved on your machine, and the gate stays installed on the free tier. Free enforces 3 learned rules at a time; Pro ($19/month or $149/year, one person) keeps all of them active.</p>
+      <h3>Does it work with our setup?</h3>
+      <p>The diagnostic covers Claude Code and Cursor work. Tell us what else you run in the booking note and we will say plainly whether it is covered before you are invoiced.</p>
+    </section>
 <footer>ThumbGate is a pre-action check for AI coding agents: it flags a known-bad action before it runs, and refuses the catastrophic ones. Teams of several people can also <a href="/pilot">request a 14-day pilot</a>.</footer>
 </body>
 </html>

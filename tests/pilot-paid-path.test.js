@@ -55,7 +55,16 @@ test('the diagnostic page states the fixed price, 48 hours and the free-tier gat
   assert.match(html, /48 hours/);
   assert.match(html, /stays installed on the free tier/);
   assert.match(html, /does not promise catches/);
-  assert.doesNotMatch(html, /\$499|Setup Sprint|managed workflow gate|never happens again|refund/i);
+  assert.doesNotMatch(html, /\$499|Setup Sprint|managed workflow gate|never happens again/i);
+  // The refund condition on the page must match Terms 2.4 word for word on the three-call threshold and 7-day window.
+  assert.match(html, /at least three high-risk calls/);
+  assert.match(html, /Free enforces 3 learned rules/);
+  assert.match(html, /already have logging or a gateway/);
+  assert.match(html, /within 7 days of receiving it/);
+  const terms = fs.readFileSync(path.join(__dirname, '..', 'public', 'terms.html'), 'utf8');
+  assert.match(terms, /Agent Risk Diagnostic<\/strong> is a fixed-fee service \(\$1,800/);
+  assert.match(terms, /at least three calls that ThumbGate blocked, warned on or held/);
+  assert.match(terms, /within <strong>7 days<\/strong> of receiving the report/);
 });
 
 test('paidPath reports pilotRequests as null (unknown), never a made-up zero, when none are passed', () => {
