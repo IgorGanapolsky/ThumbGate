@@ -574,6 +574,36 @@ function summarizeActivationFunnel(entries = []) {
   };
 }
 
+/**
+ * First block -> Pro checkout started -> paid, in one object for /v1/metrics/real.
+ * Every count is server-side or a gate fire, so it does not depend on the opt-in CLI usage pings
+ * (those are off by default, which is why `upsellShownInstalls` undercounts).
+ *  - firstBlockInstalls: installs whose first gate fire reached us.
+ *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block).
+ *  - proCheckoutsStarted: Pro Pay-button submissions (pro_checkout_direct_stripe), all sources.
+ *  - paidOrders: Stripe-reconciled paid orders for the same window (null when unknown).
+ * Rates are null when the denominator is 0, never a made-up zero.
+ */
+function summarizePaidPath(entries = [], paidOrders = null) {
+  const funnel = summarizeActivationFunnel(entries);
+  let proCheckoutsStarted = 0;
+  for (const e of Array.isArray(entries) ? entries : []) {
+    if (!e || isInternalEntry(e)) continue;
+    if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
+  }
+  const paid = Number.isFinite(paidOrders) ? paidOrders : null;
+  const rate = (num, den) => (den > 0 && num !== null ? Math.round((num / den) * 10000) / 100 : null);
+  return {
+    firstBlockInstalls: funnel.activatedInstalls,
+    firstBlockCheckoutViews: funnel.firstBlockCheckoutViews,
+    proCheckoutsStarted,
+    paidOrders: paid,
+    firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
+    firstBlockToPaidPct: rate(paid, funnel.activatedInstalls),
+    checkoutStartToPaidPct: rate(paid, proCheckoutsStarted),
+  };
+}
+
 function summarizeFirstBlockEvents(entries = []) {
   if (!Array.isArray(entries) || entries.length === 0) {
     return { count: 0, medianMinutes: null, under5MinutesCount: 0 };
@@ -634,6 +664,7 @@ module.exports = {
   resolveActivationAccountAuth,
   summarizeFirstBlockEvents,
   summarizeActivationFunnel,
+  summarizePaidPath,
   summarizeInstallVersions,
   computeDaysSinceInstall,
   computeMinutesSinceInstall,

@@ -90,3 +90,22 @@ test.after(() => {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   } catch {}
 });
+
+test('summarizePaidPath reports first block to checkout to paid without made-up zeros', () => {
+  const { summarizePaidPath } = require('../scripts/activation-tracker');
+  const now = new Date().toISOString();
+  const entries = [
+    { eventType: 'first_block', installId: 'a', clientType: 'cli', receivedAt: now },
+    { eventType: 'first_block', installId: 'b', clientType: 'cli', receivedAt: now },
+    { eventType: 'pro_checkout_direct_stripe', installId: 'a', receivedAt: now },
+  ];
+  const path = summarizePaidPath(entries, 1);
+  assert.equal(path.firstBlockInstalls, 2);
+  assert.equal(path.proCheckoutsStarted, 1);
+  assert.equal(path.paidOrders, 1);
+  assert.equal(path.firstBlockToPaidPct, 50);
+  assert.equal(path.checkoutStartToPaidPct, 100);
+  const empty = summarizePaidPath([], null);
+  assert.equal(empty.paidOrders, null);
+  assert.equal(empty.firstBlockToPaidPct, null);
+});
