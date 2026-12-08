@@ -47,3 +47,18 @@ Decision on record: individual developers first, team pilot secondary, never sel
 - Warning vs Denied vocabulary stays exact (config/product-facts.json).
 - No download counts. No "team-wide", "cross-seat", "shared lessons" (banned claims).
 - Cite the research as context only, with its caveat: "OpenAI's own data shows heavy users run 3+ agents at once". Do not imply HBR or OpenAI endorse ThumbGate.
+
+## Output you can verify (added 2026-12-08)
+
+Prompted by a long Elon Musk interview, "The Singularity is Here with Elon Musk" (YouTube JtqP8AufO64). We use it as a prompt, not as an endorsement, and we do not quote anyone's opinion of ThumbGate from it. Two things in the transcript are checkable:
+
+- 40:32 to 46:28: the speaker says one person with agents ("Grokbot") can start a company doing digital work, and that anyone can run a large number of bots.
+- 1:21:55: digital capability advances fast, but "shaping atoms is much harder than moving electrons", with thousands of supply-chain issues to solve.
+
+The transcript has no speaker labels. Lines about not paying for people's time (1:28) and about people valuing human views (1:23:04, 47:17) read like the host, so we do not attribute them to Musk.
+
+What we take from it for ThumbGate, and claim only this much:
+
+- When agents produce the output, the part left for a person is judgment: what is acceptable, and proof that it held. ThumbGate keeps that judgment as thumbs, lessons and checks.
+- The proof is `npx thumbgate effect --receipts`, which lists each correction and whether the same mistake came back. It is evidence of repeat mistakes, not a promise of fewer.
+- Not claimed: replacing hourly work, any revenue effect, or that Musk said anything about guardrails.
