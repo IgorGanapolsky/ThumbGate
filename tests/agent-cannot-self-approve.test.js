@@ -103,6 +103,16 @@ test('a person grant for one file never lifts the floor for a shell command that
   assert.ok(engine.matchSelfProtectHardFloor(FLOOR_GATE, 'Bash', { command }));
 });
 
+test('satisfy_gate cannot set the break-glass condition that lifts the hook-settings floor', () => {
+  reset();
+  for (const source of ['mcp', 'api', 'cli', undefined]) {
+    assert.throws(() => engine.satisfyCondition('thumbgate_break_glass', 'agent says so', null, { source, actor: 'agent' }), /cannot be satisfied by a tool call/);
+  }
+  assert.equal(refused('.claude/settings.json', HOOK_GATE), true);
+  const edit = { tool_name: 'Edit', tool_input: { file_path: '.claude/settings.json', old_string: '"PreToolUse": []', new_string: '"PreToolUse": [{"hooks": []}]' } };
+  assert.ok(engine.matchSelfProtectHardFloor(HOOK_GATE, edit.tool_name, edit.tool_input));
+});
+
 test('ordinary protected files stay agent-approvable', () => {
   reset();
   const entry = engine.approveProtectedActionFromAgent({ pathGlobs: ['docs/readme.md'], reason: 'doc fix' });
