@@ -82,7 +82,7 @@ test('Q&A page answers the buyer questions from the product facts, in markup and
     assert.ok(text && text.length > 20, `markup answers: ${entry.name}`);
     assert.ok(page.includes(`<h3>${esc(entry.name)}</h3>\n<p>${esc(text)}</p>`), `visible answer matches markup: ${entry.name}`);
   }
-  assert.match(jsonLd.mainEntity.find((q) => q.name === 'Can my team share rules?').acceptedAnswer.text, /^Not yet\./);
+  assert.match(jsonLd.mainEntity.find((q) => q.name === 'Can my team share rules?').acceptedAnswer.text, /^Yes, for teams on a Team plan or pilot\./);
   assert.match(jsonLd.mainEntity.find((q) => q.name === 'What does ThumbGate deny on a fresh install?').acceptedAnswer.text, /git push origin main/);
   assert.doesNotMatch(page, /__PRO_PRICE/, 'static guide has real prices, not server placeholders');
   assert.match(page, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/guides\/thumbgate-questions-answered"/);
