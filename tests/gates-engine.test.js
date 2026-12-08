@@ -3007,10 +3007,18 @@ test('audited protected approval remains the repair path for hard-floor files', 
   };
   assert.ok(runHardFloor(configEdit));
 
+  // An agent-sourced grant (the default, and all the MCP tool and REST route can write) does not lift the floor.
+  approveProtectedAction({
+    pathGlobs: ['config/gates/default.json'],
+    reason: 'agent tried to approve its own gate edit',
+    ttlMs: 5 * 60 * 1000,
+  });
+  assert.ok(runHardFloor(configEdit));
   approveProtectedAction({
     pathGlobs: ['config/gates/default.json'],
     reason: 'operator approved one scoped gate repair',
     ttlMs: 5 * 60 * 1000,
+    source: 'person',
   });
   assert.equal(runHardFloor(configEdit), null);
   const output = JSON.parse(run(configEdit));

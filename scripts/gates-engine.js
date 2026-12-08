@@ -438,7 +438,9 @@ const SELF_PROTECT_CONFIG_TARGET_PATTERN = new RegExp(
   // The condition state in the XDG or sandbox state folder ($XDG_STATE_HOME/thumbgate, /tmp/thumbgate).
   + String.raw`|(?:^|\/)thumbgate\/gate-state\.json$`
   // Approve-once state has unique names, so it is matched in any folder (cd-relative, variables, custom state dirs).
-  + String.raw`|(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$`,
+  + String.raw`|(?:^|\/)secret-approvals\.(?:json(?:\.lock)?|used(?:\/[^/]*)?)$`
+  // The grants themselves (governance-state.json and its per-session copies): an agent that could write them could mint a person grant.
+  + String.raw`|(?:^|\/)governance-state(?:\.[A-Za-z0-9._-]+)?\.json$`,
   'i',
 );
 const SELF_PROTECT_HOOK_TARGET_PATTERN = /(?:^|\/)(?:\.claude\/settings(?:\.local)?\.json|\.codex\/config\.toml|scripts\/hook-[^/]+\.(?:js|sh))$/i;
@@ -450,6 +452,7 @@ const SELF_PROTECT_CONFIG_COMMAND_PATTERN = new RegExp(
   String.raw`(?:config\/gates(?:\/|$|\b)|config\/(?:budget|enforcement|mcp-allowlists)\.json\b|\.thumbgate\/config\.json\b|thumbgate\.json\b)`
   + '|' + LEARNED_RULE_STORE_DIR + LEARNED_RULE_STORE_FILE + String.raw`\b`
   + String.raw`|\bthumbgate\/gate-state\.json\b|\bsecret-approvals\.(?:json|used)\b`
+  + String.raw`|\bgovernance-state(?:\.[A-Za-z0-9._-]+)?\.json\b`
   + '|' + LEARNED_RULE_STORE_DIR_ARG,
   'i',
 );
@@ -1132,36 +1135,15 @@ function setTaskScope(scopeInput = {}) {
   return taskScope;
 }
 
-// Files an agent must never be able to unlock for itself: the self-protect floor (gate config, learned-rule stores,
-// hook scripts, agent settings) and the governance state that holds the grants. Only the person's own chat approval
-// (scripts/person-approval.js, read from the prompt hook) or break glass may grant these.
-const AGENT_UNGRANTABLE_SAMPLES = Object.freeze([
-  'config/gates/default.json', 'config/enforcement.json', 'config/mcp-allowlists.json', 'thumbgate.json',
-  '.thumbgate/config.json', '.thumbgate/gate-state.json', '.thumbgate/secret-approvals.json',
-  '.claude/settings.json', '.claude/settings.local.json', '.codex/config.toml',
-  'scripts/hook-stop.js', 'scripts/hook-pre-tool.sh', 'home/user/.thumbgate/governance-state.json',
-]);
+// Provenance decides who may lift the self-protect floor (gate config, learned-rule stores, hook scripts, agent
+// settings). Every grant records a `source`. Only 'person' (the prompt hook, scripts/person-approval.js, which reads a
+// message the person typed) and 'break-glass' grants lift the floor. The agent-reachable callers (the MCP tool and
+// POST /v1/gates/protected-approval) go through approveProtectedActionFromAgent, which always records 'agent', so
+// whatever globs the agent names, its grant never unlocks the floor. No glob guessing.
+const FLOOR_GRANT_SOURCES = new Set(['person', 'break-glass']);
 
-function globReachesSelfProtectedFile(glob) {
-  const g = String(glob || '').trim().replace(/^\.\//, '');
-  if (!g) return false;
-  if (SELF_PROTECT_CONFIG_TARGET_PATTERN.test(g) || SELF_PROTECT_HOOK_TARGET_PATTERN.test(g) || /governance-state/i.test(g)) return true;
-  return AGENT_UNGRANTABLE_SAMPLES.some((sample) => matchesGlob(sample, g));
-}
-
-/**
- * approve_protected_action (MCP) and POST /v1/gates/protected-approval are reachable by the agent itself, so they
- * refuse any grant that would unlock the self-protect floor. The person's chat approval calls approveProtectedAction directly.
- */
 function approveProtectedActionFromAgent(input = {}) {
-  const blocked = sanitizeGlobList(input.pathGlobs).filter(globReachesSelfProtectedFile);
-  if (blocked.length > 0) {
-    const err = new Error(`An agent cannot approve edits to ThumbGate's own protection files (${blocked.join(', ')}). `
-      + 'Ask the person to type  approve <file> — <why>  in chat; no tool or API call can grant it.');
-    err.code = 'SELF_PROTECT_PERSON_ONLY';
-    throw err;
-  }
-  return approveProtectedAction(input);
+  return approveProtectedAction({ ...input, source: 'agent' });
 }
 
 function approveProtectedAction(input = {}) {
@@ -1182,6 +1164,7 @@ function approveProtectedAction(input = {}) {
     reason,
     evidence: String(input.evidence || '').trim() || null,
     taskId: String(input.taskId || '').trim() || null,
+    source: FLOOR_GRANT_SOURCES.has(input.source) ? input.source : 'agent',
     timestamp: now,
     expiresAt: now + ttlMs,
   };
@@ -1218,6 +1201,7 @@ function breakGlassEmergency(input = {}) {
     reason: evidence,
     evidence,
     ttlMs,
+    source: 'break-glass',
   });
 
   return {
@@ -3875,7 +3859,7 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   const governanceState = options.governanceState || loadGovernanceState();
   const constraints = options.constraints || loadConstraints();
 
-  if (isSelfProtectGate(gate.id) && hasActiveProtectedApproval(governanceState, affectedFiles)) {
+  if (isSelfProtectGate(gate.id) && hasActiveProtectedApproval(governanceState, affectedFiles, { floor: true })) {
     return { matched: false, matchText, affectedFiles };
   }
 
@@ -4113,11 +4097,11 @@ function matchesGate(gate, toolName, toolInput, options = {}) {
   return matchGate(gate, toolName, toolInput, options).matched;
 }
 
-function hasActiveProtectedApproval(governanceState, affectedFiles) {
+function hasActiveProtectedApproval(governanceState, affectedFiles, { floor = false } = {}) {
   if (!Array.isArray(affectedFiles) || affectedFiles.length === 0) return false;
-  const approvals = Array.isArray(governanceState && governanceState.protectedApprovals)
+  const approvals = (Array.isArray(governanceState && governanceState.protectedApprovals)
     ? governanceState.protectedApprovals
-    : [];
+    : []).filter((entry) => !floor || (entry && FLOOR_GRANT_SOURCES.has(entry.source)));
   return affectedFiles.every((filePath) => approvals.some((entry) => {
     return matchesAnyGlob(filePath, sanitizeGlobList(entry && entry.pathGlobs));
   }));
@@ -4473,7 +4457,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
   const affectedFiles = affected.files;
   const touchesSecretApprovals = affectedFiles.some((f) => SECRET_APPROVALS_NAME_RE.test(String(f)))
     || SECRET_APPROVALS_NAME_RE.test(JSON.stringify(toolInput || {}));
-  if (!touchesSecretApprovals && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles)) return null;
+  if (!touchesSecretApprovals && hasActiveProtectedApproval(loadGovernanceState(), affectedFiles, { floor: true })) return null;
 
   const command = String(toolInput.command || '');
   let matchText = command;
@@ -7846,7 +7830,7 @@ module.exports = {
   setBranchGovernance,
   approveProtectedAction,
   approveProtectedActionFromAgent,
-  globReachesSelfProtectedFile,
+  matchSelfProtectHardFloor,
   isQuietSentinelWarn,
   breakGlassEmergency,
   getScopeState,

@@ -35,6 +35,7 @@ function grantFromPrompt(prompt, { approveProtectedAction, now = Date.now() } = 
     reason: `Approved by the person in chat${parsed.note ? `: ${parsed.note}` : ''}`,
     evidence: `person-prompt: ${String(prompt).trim().slice(0, 200)}`,
     ttlMs: PERSON_APPROVAL_TTL_MS,
+    source: 'person',
   });
   const until = new Date((entry && entry.expiresAt) || now + PERSON_APPROVAL_TTL_MS);
   return {
