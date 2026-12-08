@@ -41,7 +41,7 @@ function seedFourRules(dir) {
 
 function withEnv(t, dir, extra = {}) {
   const saved = {};
-  const env = { THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TRIAL: '1', ...extra };
+  const env = { THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_NO_TRIAL: '1', THUMBGATE_TEAM: '0', ...extra };
   for (const [k, v] of Object.entries(env)) { saved[k] = process.env[k]; if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   t.after(() => {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
