@@ -308,7 +308,62 @@ function isMultipleOf(value, multiple) {
   return Math.abs(quotient - Math.round(quotient)) < Number.EPSILON * 10;
 }
 
+
+// ---- PreToolUse schema check -------------------------------------------------
+// Validates an MCP tool call's arguments against the tool's inputSchema before
+// the safety and learned-rule layers run. The hook payload never carries the
+// schema, so it is resolved locally: ThumbGate's own registry, plus an optional
+// cache of other servers' tools/list at THUMBGATE_MCP_SCHEMA_CACHE
+// ({ "<server>": { "<tool>": <inputSchema> } }). No schema -> skip silently.
+// Local, synchronous, no network. Warn by default; the caller denies in strict mode.
+const OWN_TOOL_RE = /^mcp__(?:.+__)?thumbgate__(.+)$/i;
+const SERVER_TOOL_RE = /^mcp__(.+?)__(.+)$/;
+let ownSchemas = null;
+let cacheState = { file: null, mtimeMs: 0, data: null };
+
+function loadOwnSchemas() {
+  if (!ownSchemas) {
+    ownSchemas = new Map();
+    for (const tool of require('./tool-registry').TOOLS) ownSchemas.set(tool.name, tool.inputSchema);
+  }
+  return ownSchemas;
+}
+
+function loadSchemaCache(env) {
+  const file = env.THUMBGATE_MCP_SCHEMA_CACHE;
+  if (!file) return null;
+  try {
+    const fs = require('node:fs');
+    const mtimeMs = fs.statSync(file).mtimeMs;
+    if (cacheState.file !== file || cacheState.mtimeMs !== mtimeMs) {
+      cacheState = { file, mtimeMs, data: JSON.parse(fs.readFileSync(file, 'utf8')) };
+    }
+    return cacheState.data;
+  } catch {
+    return null;
+  }
+}
+
+function resolveInputSchema(toolName, env = process.env) {
+  const name = String(toolName || '');
+  const own = OWN_TOOL_RE.exec(name);
+  if (own) return loadOwnSchemas().get(own[1]) || null;
+  const remote = SERVER_TOOL_RE.exec(name);
+  const cache = remote && loadSchemaCache(env);
+  const schema = cache && cache[remote[1]] && cache[remote[1]][remote[2]];
+  return schema && typeof schema === 'object' ? schema : null;
+}
+
+function checkMcpToolInput(toolName, toolInput, env = process.env) {
+  if (!String(toolName || '').startsWith('mcp__')) return { checked: false, valid: true, errors: [] };
+  const schema = resolveInputSchema(toolName, env);
+  if (!schema) return { checked: false, valid: true, errors: [] };
+  const result = validateToolContract(schema, toolInput && typeof toolInput === 'object' ? toolInput : {});
+  return { checked: true, valid: result.valid, errors: result.errors };
+}
+
 module.exports = {
+  checkMcpToolInput,
   validateStructuredOutput,
   validateToolContract,
 };
