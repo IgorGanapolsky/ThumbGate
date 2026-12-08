@@ -66,6 +66,7 @@ const {
   getScopeState,
   getBranchGovernanceState,
   approveProtectedAction,
+  approveProtectedActionFromAgent,
   trackAction,
   verifyClaimEvidence,
   registerClaimGate,
@@ -366,6 +367,11 @@ function resolveSafePath(targetPath, { mustExist = false } = {}) {
 
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error(`Path must stay within ${baseDir}`);
+  }
+
+  // Output paths only (inputs are read with mustExist): reading the learned-rule files stays allowed.
+  if (!mustExist && require('../../scripts/gates-engine').isSelfProtectConfigPath(resolved)) {
+    throw new Error('Export tools cannot write to ThumbGate gate config or learned-rule files. Choose another output path.');
   }
 
   if (mustExist && !fs.existsSync(resolved)) {
@@ -1655,7 +1661,7 @@ async function callToolInner(name, args) {
     case 'approve_protected_action':
       return toTextResult({
         approved: true,
-        approval: approveProtectedAction({
+        approval: approveProtectedActionFromAgent({
           pathGlobs: args.pathGlobs,
           reason: args.reason,
           evidence: args.evidence,

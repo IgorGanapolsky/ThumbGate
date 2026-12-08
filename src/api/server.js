@@ -285,6 +285,7 @@ const {
   getScopeState,
   getBranchGovernanceState,
   approveProtectedAction,
+  approveProtectedActionFromAgent,
 } = require('../../scripts/gates-engine');
 const {
   summarizeFirstBlockEvents,
@@ -7726,6 +7727,11 @@ function resolveSafePath(inputPath, { mustExist = false, safeDataDir } = {}) {
     throw createHttpError(400, `Path must stay within ${SAFE_DATA_DIR}`);
   }
 
+  // Output paths only (inputs are read with mustExist): reading the learned-rule files stays allowed.
+  if (!mustExist && require('../../scripts/gates-engine').isSelfProtectConfigPath(resolved)) {
+    throw createHttpError(400, 'Export paths cannot be ThumbGate gate config or learned-rule files.');
+  }
+
   if (mustExist && !fs.existsSync(resolved)) {
     throw createHttpError(400, `Path does not exist: ${resolved}`);
   }
@@ -13028,7 +13034,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 
       if (req.method === 'POST' && pathname === '/v1/gates/protected-approval') {
         const body = await readProjectBody(req);
-        const approval = approveProtectedAction({
+        const approval = approveProtectedActionFromAgent({
           pathGlobs: body.pathGlobs,
           reason: body.reason,
           evidence: body.evidence,
