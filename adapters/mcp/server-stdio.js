@@ -350,7 +350,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.91.0' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.91.1' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -963,8 +963,12 @@ async function callTool(name, args = {}, options = {}) {
   const { TOOLS } = require('../../scripts/tool-registry');
   const toolDef = TOOLS.find(t => t.name === name);
   if (toolDef && toolDef.inputSchema) {
+    // Callers (and attackers) may attach transport identity fields. Only the schema check
+    // ignores them (so a closed schema does not reject them); `args` itself is untouched, so
+    // session-handle authorization below still sees a forged mcp_h_ value and rejects it.
+    const validationArgs = stripUndeclaredIdentityArgs(toolDef.inputSchema, args);
     const { validateToolContract } = require('../../scripts/tool-contract-validator');
-    const validation = validateToolContract(toolDef.inputSchema, args);
+    const validation = validateToolContract(toolDef.inputSchema, validationArgs);
     if (!validation.valid) {
       const err = new Error(`Tool contract violation on '${name}': ${validation.errors.join('; ')}`);
       err.errorCategory = 'contract';
@@ -1036,6 +1040,7 @@ async function callTool(name, args = {}, options = {}) {
     throw err;
   }
   const latencyMs = Date.now() - startMs;
+  result = ensureStructuredContent(toolDef, result);
   const outputValidation = validateMcpToolOutput(toolDef, result);
   if (!outputValidation.valid) {
     const err = new Error(`Structured output contract violation on '${name}': ${outputValidation.errors.join('; ')}`);
@@ -1068,8 +1073,35 @@ async function callTool(name, args = {}, options = {}) {
   return result;
 }
 
+// Every tool advertises an outputSchema, and the spec says servers MUST return
+// conforming structuredContent. Handlers that only produced text get their text
+// wrapped as {text} (or parsed when it is a JSON object) so the contract holds.
+const CALLER_IDENTITY_ARGS = ['clientId', 'sessionId', 'agentId', 'mcpClient', 'mcpSessionId'];
+
+function stripUndeclaredIdentityArgs(schema, args) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args;
+  const declared = schema.properties || {};
+  if (!CALLER_IDENTITY_ARGS.some((key) => key in args && !(key in declared))) return args;
+  const copy = { ...args };
+  for (const key of CALLER_IDENTITY_ARGS) if (!(key in declared)) delete copy[key];
+  return copy;
+}
+
+function ensureStructuredContent(toolDef, result) {
+  if (!toolDef || !toolDef.outputSchema || !result || result.isError || result.structuredContent !== undefined) return result;
+  const text = Array.isArray(result.content)
+    ? result.content.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n')
+    : '';
+  let structured = { text };
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object') structured = Array.isArray(parsed) ? { results: parsed } : parsed;
+  } catch { /* plain text */ }
+  return { ...result, structuredContent: structured };
+}
+
 function validateMcpToolOutput(toolDef, result) {
-  if (!toolDef || !toolDef.outputSchema) return { valid: true, errors: [] };
+  if (!toolDef || !toolDef.outputSchema || (result && result.isError)) return { valid: true, errors: [] };
   const { validateStructuredOutput } = require('../../scripts/tool-contract-validator');
   if (!result || result.structuredContent === undefined) {
     return { valid: false, errors: ['Tool response is missing structuredContent'] };
@@ -2355,5 +2387,6 @@ module.exports = {
     unavailablePrivateMcpFeature,
     callToolInner,
     validateMcpToolOutput,
+    ensureStructuredContent,
   },
 };

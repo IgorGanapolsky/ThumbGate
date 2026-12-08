@@ -687,11 +687,11 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
   assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Your agent shouldn't need the same correction twice\.<\/h1>/i);
+  assert.match(hero, /<h1>Thumbs-down a bad command once. Next time it's flagged before it runs\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Claude's memory remembers your corrections\. ThumbGate checks them/i);
+  assert.match(hero, /A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run\./i);
   assert.match(hero, /the same command and some rewordings are flagged before they run/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
