@@ -1,0 +1,194 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const aer1 = require('../scripts/aer1-receipts');
+
+const ROOT = path.join(__dirname, '..');
+const KIT = path.join(__dirname, 'fixtures', 'aer1-kit');
+const FIXTURE_LEDGER = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-ledger-signed.jsonl');
+const FIXTURE_PUBKEY = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-public.pem');
+const FIXTURE_EXPORT = path.join(ROOT, 'docs', 'receipts', 'aer1-fixture-receipts.json');
+
+function readDir(dir) {
+  const full = path.join(KIT, dir);
+  return fs.readdirSync(full).filter((f) => f.endsWith('.json')).sort().map((f) => ({ name: f, text: fs.readFileSync(path.join(full, f), 'utf8') }));
+}
+
+// ---------------------------------------------------------------------------
+// Conformance against the published AER-1 corpus (kit v1.5.7, MIT, copied as data).
+// ---------------------------------------------------------------------------
+
+// The kit's own runner passes these schema-0.4 receipts although they carry no metadata_hash. Draft -26
+// Section 6 step 4 says a "0.4" receipt without metadata_hash MUST fail, so this verifier follows the draft
+// text and fails them. Listed so that any change in the count is noticed, not hidden.
+const KIT_ACCEPTS_DRAFT_REJECTS = new Set([
+  'bound-04.json', 'deep-nesting.json', 'edge-numbers.json', 'empty-members.json', 'input-hash-multikey-20.json',
+  'large-payload.json', 'maximum-offset-timestamp.json', 'optional-members-18.json', 'typographic-unicode.json', 'uuid-v1-core.json',
+]);
+
+test('corpus: every valid receipt passes, except the schema-0.4 vectors with no metadata_hash', () => {
+  const valid = readDir('valid');
+  assert.equal(valid.length, 21);
+  const divergent = [];
+  for (const { name, text } of valid) {
+    const result = aer1.verifyAer1Text(text);
+    if (result.ok) continue;
+    divergent.push(name);
+    assert.deepEqual(result.failures, ['receipt_schema_version is 0.4 or later but metadata_hash is missing'], name);
+  }
+  assert.deepEqual(new Set(divergent), KIT_ACCEPTS_DRAFT_REJECTS);
+});
+
+test('corpus: every invalid receipt is rejected, 36 of 36', () => {
+  const invalid = readDir('invalid');
+  assert.equal(invalid.length, 36);
+  for (const { name, text } of invalid) {
+    const result = aer1.verifyAer1Text(text);
+    assert.equal(result.ok, false, `${name} should fail`);
+    assert.ok(result.failures.length > 0 && result.failures.every((f) => f.length > 10), `${name} prints a reason`);
+  }
+});
+
+test('corpus: metadata probes - controls pass, every mutated covered member fails on metadata_hash', () => {
+  for (const { name, text } of readDir('metadata-probes')) {
+    if (name === 'README.md') continue;
+    const result = aer1.verifyAer1Text(text);
+    if (name === 'laurent-receipt.json') assert.equal(result.ok, true, name);
+    else {
+      assert.equal(result.ok, false, name);
+      assert.ok(result.failures.includes('metadata_hash does not match the recomputed metadata block'), name);
+    }
+  }
+});
+
+test('corpus: the legacy production shape is accepted and reported as legacy, not as a plain pass', () => {
+  const result = aer1.verifyAer1Text(fs.readFileSync(path.join(KIT, 'valid', 'legacy-real-2.json'), 'utf8'));
+  assert.equal(result.ok, true);
+  assert.equal(result.legacy, true);
+});
+
+test('spec vectors: NFC and NFD commitments from Section 4 do not verify against each other', () => {
+  const nfc = Buffer.from('café', 'utf8');
+  const nfd = Buffer.from('café', 'utf8');
+  assert.equal(nfc.toString('base64'), 'Y2Fmw6k=');
+  assert.equal(crypto.createHash('sha256').update(nfc).digest('hex'), '850f7dc43910ff890f8879c0ed26fe697c93a067ad93a7d50f466a7028a9bf4e');
+  assert.equal(nfd.toString('base64'), 'Y2FmZcyB');
+  assert.equal(crypto.createHash('sha256').update(nfd).digest('hex'), '81ef060bcd98adc7824eb5c1ada83c32491b16018e11e79f00ab9d09e04b015a');
+});
+
+test('spec vector: empty canonical_bytes is accepted with the empty-string digest', () => {
+  const receipt = {
+    id: '130da435-e157-498e-af90-605866a86a27', receipt_schema_version: '0.3', created_at: '2026-09-23T23:45:20.760Z',
+    tool: { name: 'live_price', version: '4.0.0', scope: 'public' }, provenance_class: 'EXECUTED BY ZAMBO',
+    canonical_bytes: '', output_hash: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', verification_status: 'verified',
+  };
+  assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+});
+
+// ---------------------------------------------------------------------------
+// Export from the ThumbGate ledger.
+// ---------------------------------------------------------------------------
+
+function fixtureEntries() {
+  return fs.readFileSync(FIXTURE_LEDGER, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
+test('export: allow, warn and deny each become a receipt that passes the core check', () => {
+  const [allow, deny] = fixtureEntries();
+  const warn = { ...allow, decision: 'warn', entryHash: 'a'.repeat(64) };
+  for (const entry of [allow, deny, warn]) {
+    const receipt = aer1.buildAer1Receipt(entry);
+    assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+    assert.equal(receipt.receipt_schema_version, '0.4');
+    assert.equal(receipt.thumbgate_pairing.decision, entry.decision);
+    assert.equal(receipt.provenance_class, 'OBSERVED VIA GATEWAY');
+  }
+});
+
+test('export: a deny records the refused call, the arguments as received and the rule, never an execution', () => {
+  const deny = fixtureEntries()[1];
+  const receipt = aer1.buildAer1Receipt(deny);
+  const observed = JSON.parse(Buffer.from(receipt.canonical_bytes, 'base64').toString('utf8'));
+  assert.equal(observed.decision, 'deny');
+  assert.equal(observed.rule_id, 'no-force-push');
+  assert.deepEqual(observed.tool_input, { command: 'echo 1' });
+  assert.equal(observed.tool_name, 'Bash');
+});
+
+test('export: ids are stable, lowercase, version-4 shaped and not the nil UUID', () => {
+  const entries = fixtureEntries();
+  const a = entries.map((e) => aer1.buildAer1Receipt(e).id);
+  const b = entries.map((e) => aer1.buildAer1Receipt(e).id);
+  assert.deepEqual(a, b);
+  assert.equal(new Set(a).size, 3);
+  for (const id of a) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+test('export: tampering with any metadata-covered member or the bytes is detected', () => {
+  const receipt = aer1.buildAer1Receipt(fixtureEntries()[0]);
+  const mutate = (fn) => { const copy = JSON.parse(JSON.stringify(receipt)); fn(copy); return aer1.verifyAer1Receipt(copy); };
+  assert.equal(mutate((r) => { r.tool.name = 'Write'; }).ok, false);
+  assert.equal(mutate((r) => { r.created_at = '2026-12-07T21:00:01.000Z'; }).ok, false);
+  assert.equal(mutate((r) => { r.id = '11111111-1111-4111-8111-111111111111'; }).ok, false);
+  assert.equal(mutate((r) => { r.provenance_class = 'LOGGED BY AGENT'; }).ok, false);
+  assert.equal(mutate((r) => { r.canonical_bytes = Buffer.from('{}').toString('base64'); }).ok, false);
+  assert.equal(mutate((r) => { delete r.metadata_hash; }).ok, false);
+});
+
+test('export: --omit-input leaves the arguments out of the committed bytes', () => {
+  const receipt = aer1.buildAer1Receipt(fixtureEntries()[0], { omitInput: true });
+  const observed = JSON.parse(Buffer.from(receipt.canonical_bytes, 'base64').toString('utf8'));
+  assert.equal('tool_input' in observed, false);
+  assert.ok(observed.request_digest);
+  assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+});
+
+test('export: entries it cannot export honestly are skipped with a reason, not invented', () => {
+  const good = fixtureEntries()[0];
+  const { receipts, skipped } = aer1.exportAer1({ entries: [good, { ...good, recordedAt: 'yesterday' }, { ...good, entryHash: undefined }, { ...good, toolName: '' }] });
+  assert.equal(receipts.length, 1);
+  assert.equal(skipped.length, 3);
+  assert.match(skipped[0].reason, /recordedAt/);
+  assert.match(skipped[1].reason, /entryHash/);
+  assert.match(skipped[2].reason, /toolName/);
+});
+
+test('pairing: each receipt carries the ledger entry hash and the Ed25519 signature, which verify with the fixture key', () => {
+  const publicKey = crypto.createPublicKey(fs.readFileSync(FIXTURE_PUBKEY));
+  const { receipts } = aer1.exportAer1({ entries: fixtureEntries() });
+  assert.equal(receipts.length, 3);
+  for (const receipt of receipts) {
+    const p = receipt.thumbgate_pairing;
+    assert.equal(crypto.verify(null, Buffer.from(p.ledger_entry_hash, 'utf8'), publicKey, Buffer.from(p.ed25519_signature, 'base64')), true);
+    const observed = JSON.parse(Buffer.from(receipt.canonical_bytes, 'base64').toString('utf8'));
+    assert.equal(observed.entry_hash, p.ledger_entry_hash);
+  }
+  assert.equal(receipts[1].thumbgate_pairing.ledger_prev_hash, receipts[0].thumbgate_pairing.ledger_entry_hash);
+});
+
+test('docs fixture: aer1-fixture-receipts.json is exactly what the exporter makes from the fixture ledger', () => {
+  const { receipts } = aer1.exportAer1({ entries: fixtureEntries() });
+  assert.equal(`${JSON.stringify(receipts, null, 2)}\n`, fs.readFileSync(FIXTURE_EXPORT, 'utf8'));
+});
+
+test('cli: receipts aer1 exports a file and --verify passes it, and fails a tampered one with a printed reason', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-'));
+  const out = path.join(dir, 'out.json');
+  const cli = path.join(ROOT, 'bin', 'cli.js');
+  execFileSync(process.execPath, [cli, 'receipts', 'aer1', '--file', FIXTURE_LEDGER, '--out', out], { stdio: 'pipe' });
+  const verified = execFileSync(process.execPath, [cli, 'receipts', 'aer1', '--verify', out], { encoding: 'utf8' });
+  assert.match(verified, /3 of 3 receipt\(s\) pass/);
+  const tampered = JSON.parse(fs.readFileSync(out, 'utf8'));
+  tampered[1].tool.version = '9.9.9';
+  fs.writeFileSync(out, JSON.stringify(tampered));
+  const bad = spawnSync(process.execPath, [cli, 'receipts', 'aer1', '--verify', out], { encoding: 'utf8' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /FAIL #2\n\s+metadata_hash does not match the recomputed metadata block/);
+});
