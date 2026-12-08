@@ -55,6 +55,21 @@ function readPilotRequests(feedbackDir) {
   }
 }
 
+// Requests received in the last `days`, counted by the page they came from. No names or emails leave this function.
+function summarizePilotRequests(requests = [], days = 30, now = Date.now()) {
+  const since = now - days * 86400000;
+  const bySource = {};
+  let count = 0;
+  for (const r of Array.isArray(requests) ? requests : []) {
+    const at = Date.parse(r && r.receivedAt);
+    if (!Number.isFinite(at) || at < since) continue;
+    count += 1;
+    const key = String((r && (r.source || r.page)) || 'website').slice(0, 40);
+    bySource[key] = (bySource[key] || 0) + 1;
+  }
+  return { count, bySource };
+}
+
 async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   const to = (ownerEmails || []).filter(Boolean)[0];
   if (!to) return { sent: false, reason: 'no_owner_address' };
@@ -77,4 +92,4 @@ async function notifyOwner(request, { sendEmail, ownerEmails } = {}) {
   }
 }
 
-module.exports = { TEAM_SIZES, AGENTS, FILE_NAME, validatePilotRequest, storePilotRequest, readPilotRequests, notifyOwner };
+module.exports = { TEAM_SIZES, AGENTS, FILE_NAME, validatePilotRequest, storePilotRequest, readPilotRequests, summarizePilotRequests, notifyOwner };
