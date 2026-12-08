@@ -5984,6 +5984,11 @@ function evaluateSecretGuard(input = {}) {
   try { // the code goes only to the person (systemMessage / Cursor user_message), never into the agent's reason
     const pending = tenantDataScope() ? null : require('./secret-approve-once').notePending(input.tool_name || input.toolName || 'unknown', input.tool_input || {}, scanResult.findings, { input });
     if (pending) Object.assign(result, { message: result.message + require('./secret-approve-once').agentHint(), personMessage: pending.personMessage });
+    else if (scanResult.findings.length && scanResult.findings.every((f) => f && f.id === 'generic_assignment')) {
+      // Field report, 8 Dec 2026: a harmless call was refused with only "no override". A name-next-to-a-value match is a
+      // look-alike, not a known key format; say so and how to word the call so it is not one (no code shown here).
+      result.message += ' This matched only the look-alike pattern (a name like token or password beside a long value), not a known key format: reword the call so the value is not inline (a variable, a file the command reads, a short placeholder) and retry.';
+    }
   } catch { /* the deny stands */ }
   return result;
 }
