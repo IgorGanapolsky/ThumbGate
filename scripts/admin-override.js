@@ -67,6 +67,23 @@ function readStore() {
   }
 }
 
+/** Run one read-modify-write of the grant store while holding a lock directory, so two processes cannot overwrite each other. */
+function withStoreLock(fn) {
+  const lock = `${grantStorePath()}.lock`;
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  const deadline = Date.now() + 3000;
+  let held = false;
+  while (!held) {
+    try { fs.mkdirSync(lock); held = true; } catch (err) {
+      if (!err || err.code !== 'EEXIST') throw err;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 10000) fs.rmdirSync(lock); } catch { /* gone already */ }
+      if (Date.now() > deadline) throw new Error('admin override store is busy, try again');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { return fn(); } finally { try { fs.rmdirSync(lock); } catch { /* already released */ } }
+}
+
 function writeStore(store) {
   const p = grantStorePath();
   fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -127,9 +144,11 @@ function grantOverride(params = {}) {
     selfProtect: isSelfProtectGate(gateId),
   };
 
-  const store = readStore();
-  store[gateId] = grant;
-  writeStore(store);
+  withStoreLock(() => {
+    const store = readStore();
+    store[gateId] = grant;
+    writeStore(store);
+  });
 
   // The receipt is the point. A grant that is not recorded did not happen.
   recordOverride({
@@ -179,16 +198,18 @@ function expireOverrides() {
   if (!stale.length) return 0;
   // Re-read right before writing and drop only the grants that are still expired, so a grant or revoke made by
   // another process since the first read is never overwritten by this sweep's older snapshot.
-  const store = readStore();
   const expired = [];
-  for (const [gateId] of stale) {
-    if (store[gateId] && isExpired(store[gateId])) {
-      expired.push({ gateId, grantedBy: store[gateId].grantedBy });
-      delete store[gateId];
+  withStoreLock(() => {
+    const store = readStore();
+    for (const [gateId] of stale) {
+      if (store[gateId] && isExpired(store[gateId])) {
+        expired.push({ gateId, grantedBy: store[gateId].grantedBy });
+        delete store[gateId];
+      }
     }
-  }
+    if (expired.length) writeStore(store);
+  });
   if (!expired.length) return 0;
-  writeStore(store);
   for (const e of expired) {
     try {
       // A lifecycle row, not an override: override counters (self-improve, assurance report) only count decision "override".
@@ -206,10 +227,14 @@ function expireOverrides() {
 
 /** Revoke a grant early. Recorded, because revocation is also an audit event. */
 function revokeOverride(gateId, revokedBy = 'operator') {
-  const store = readStore();
-  if (!store[gateId]) return { ok: false, error: 'no such grant' };
-  delete store[gateId];
-  writeStore(store);
+  const found = withStoreLock(() => {
+    const store = readStore();
+    if (!store[gateId]) return false;
+    delete store[gateId];
+    writeStore(store);
+    return true;
+  });
+  if (!found) return { ok: false, error: 'no such grant' };
   recordOverride({
     gateId,
     source: 'break-glass',
