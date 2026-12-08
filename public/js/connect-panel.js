@@ -317,7 +317,7 @@
         list.appendChild(item);
       });
       out.appendChild(list);
-      out.appendChild(el(doc, 'p', { 'class': 'tg-privacy', text: 'Built-in rules only. Rules you teach with a thumbs-down match the exact command, so a reworded command is not caught.' }));
+      out.appendChild(el(doc, 'p', { 'class': 'tg-privacy', text: 'Built-in rules only. Rules you teach with a thumbs-down match the command, so some reworded commands are not caught.' }));
       out.appendChild(installOffer(doc, win, 'preview_commands', sum.blocked));
       sendTelemetry(win, 'preview_completed', { blocked: sum.blocked, total: sum.total });
       gaEvent(win, sum.blocked ? 'tester_deny_shown' : 'tester_run', { blocked: sum.blocked, total: sum.total });

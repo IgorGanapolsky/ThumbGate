@@ -75,7 +75,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
 - Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
 - Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
-- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Not caught. A learned rule matches the command, not its purpose. Strict mode: Not caught.
+- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged. Strict mode: Warning for common rewordings, not caught for the rest.
 - Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
 
 - Claude Code: Denied and Warning, tested end to end

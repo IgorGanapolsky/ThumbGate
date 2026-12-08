@@ -73,7 +73,7 @@
   </div>
 
   <h2>What it does not catch</h2>
-  <p>A reworded delete is not caught: after a thumbs-down on <code>rm -rf ./src</code>, <code>python3 -c "shutil.rmtree('src')"</code> still runs. ThumbGate is a check before the command, not a sandbox.</p>
+  <p>A reworded delete is only partly caught: after a thumbs-down on <code>rm -rf ./src</code>, common rewordings such as <code>find ./src -delete</code> get a warning, not a denial. A path built at run time is not caught. ThumbGate is a check before the command, not a sandbox.</p>
 
   <p>Free keeps 3 learned rules active. <a href="/pricing" data-cta-id="learn_deleted_my_files_pricing">Pro keeps all of them</a>.</p>
 
