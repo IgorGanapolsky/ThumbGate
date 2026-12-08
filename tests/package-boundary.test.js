@@ -603,9 +603,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 815 -> 816 (2026-12-07): scripts/hold-record.js, the machine-readable hold line and `thumbgate holds --json`.
     // 816 -> 817 (2026-12-07): public/learn/anthropic-agent-playbook-where-gates-fit.html, learn page.
     // 817 -> 818 (2026-12-07): scripts/block-notify.js, `thumbgate blocks --notify`.
+    // 820 -> 821 (2026-12-08): scripts/runtime-copies.js (ThumbGate copies and version report).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
-    manifest.fileCount <= 820,
-    `npm package should stay <= 820 files, got ${manifest.fileCount}`
+    manifest.fileCount <= 821,
+    `npm package should stay <= 821 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1089,9 +1090,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.55 -> 12.57 MB (2026-12-08): paidPath and install-version summaries in activation-tracker.js and server.js (measured 12,552,932).
   // 12.53 -> 12.55 MB (2026-12-08): scripts/crypto-inventory.js and the CLI wiring for the report-only crypto-inventory scan (measured 12,536,856).
   // 12.57 -> 12.59 MB (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js for AI-assistant attribution.
+  // 12.60 -> 12.62 MB (2026-12-08): scripts/runtime-copies.js and doctor/feedback_stats wiring (~8 KB).
   // 12.59 -> 12.60 MB (2026-12-08): AEO schema, answer-first learn-page openers and the legacy-host redirect (about 3 KB of page markup and server code).
-  manifest.unpackedSize <= 12_600_000,
-  `npm package should stay <= 12.60 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 12_620_000,
+  `npm package should stay <= 12.62 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

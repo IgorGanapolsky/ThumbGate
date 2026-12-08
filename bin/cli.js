@@ -5744,10 +5744,15 @@ switch (COMMAND) {
     try {
       autoMode = require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).autoModeReport(CWD);
     } catch { /* auto-mode fit is advisory; doctor still reports the rest */ }
+    let runtime = null;
+    try {
+      runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
+    } catch { /* copies are advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode }, null, 2));
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, runtime }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);

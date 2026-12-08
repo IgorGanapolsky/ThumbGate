@@ -359,7 +359,7 @@ function refreshHookRuntime(options = {}) {
   }
 }
 
-function selfUpdate() {
+function selfUpdate(options = {}) {
   const current = getLocalVersion();
   console.log(`Attempting self-update for ThumbGate...`);
 
@@ -387,6 +387,15 @@ function selfUpdate() {
     }
     console.log(`⚠️  Global install skipped (${err.message}); the hooks are updated.`);
   }
+  // Converge check (field report, 8 Dec 2026: CLI 1.90.8, global 1.90.4, latest 1.91.0): name any copy still behind.
+  try {
+    const rc = require('./runtime-copies').runtimeReport({ latest: options.latest || null });
+    if (rc.stale.length) {
+      console.log(`⚠️  ${rc.stale.length} ThumbGate cop${rc.stale.length === 1 ? 'y is' : 'ies are'} still behind v${rc.newest}:`);
+      for (const c of rc.stale) console.log(`   - ${c.role} v${c.version} ${c.path || ''}`.trimEnd());
+      console.log('   A copy outside this npm prefix (another node install, a checkout) needs `npm install -g thumbgate@latest` run with that npm; an MCP server picks the update up when its agent restarts.');
+    }
+  } catch { /* the report is advisory */ }
   console.log('✨ Self-update complete! Run `thumbgate version` to verify.');
   return true;
 }
