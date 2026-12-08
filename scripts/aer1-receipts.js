@@ -413,7 +413,43 @@ function runAer1Cli(rest = []) {
   return result.skipped.length ? 1 : 0;
 }
 
+/**
+ * Live emitter for the PreToolUse hook. Opt-in through the AER-1 emit switch in the hook's environment. For one gate
+ * verdict it appends a signed ledger entry (scripts/action-receipts.js) and the AER-1 receipt made from that
+ * entry to aer1-receipts.jsonl beside the ledger. Never throws: a failure here must not change a verdict.
+ * Calls answered by the read-only fast path (Read, Grep, Glob, ls, cat, git log) never reach it.
+ * Returns the AER-1 receipt, or null when not enabled or not recordable.
+ */
+function emitAer1ForVerdict({ input, output, env = process.env } = {}) {
+  if (env.THUMBGATE_AER1_EMIT !== '1') return null;
+  try {
+    const { recordReceipt, getReceiptsPath } = require('./action-receipts');
+    const text = String(output || '');
+    const verdict = /"permissionDecision"\s*:\s*"(\w+)"/.exec(text);
+    let decision = verdict ? verdict[1] : 'allow';
+    if (decision === 'allow') {
+      try { if (require('./warn-budget').countWarnLines(text) > 0) decision = 'warn'; } catch { /* stays allow */ }
+    }
+    const gate = /\[GATE:([^\]\s]+)\]/.exec(text);
+    const entry = recordReceipt({
+      toolName: input && input.tool_name,
+      toolInput: input && input.tool_input,
+      decision,
+      ruleId: gate ? gate[1] : null,
+      principal: 'agent',
+    });
+    if (!entry || !entry.recorded) return null;
+    const receipt = buildAer1Receipt(entry, { omitInput: env.THUMBGATE_AER1_OMIT_INPUT === '1' });
+    const file = require('path').join(require('path').dirname(getReceiptsPath()), 'aer1-receipts.jsonl');
+    fs.appendFileSync(file, `${JSON.stringify(receipt)}\n`, { encoding: 'utf8', mode: 0o600 });
+    return receipt;
+  } catch {
+    return null;
+  }
+}
+
 module.exports = {
+  emitAer1ForVerdict,
   runAer1Cli,
   AER1_DRAFT,
   AER1_SCHEMA_VERSION,
