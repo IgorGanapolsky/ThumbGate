@@ -2214,6 +2214,9 @@ const PROP_DESCRIPTIONS = {
   sessionId: 'Identifier of the feedback session.',
   role: 'Who wrote this context: for example "user" or "assistant".',
   initialContext: 'Context to attach when the session opens.',
+  sourceCode: 'Design or UI source code to review for the suggested fix.',
+  visualFindings: 'Visual problems observed in the rendered result, one string each.',
+  inputPath: 'Path of a JSON file to read pairs from instead of the memory log.',
   cwd: 'Working directory (inside the workspace) whose ThumbGate data to use.',
   reviewOrigin: 'Where the review came from, for audit.',
   lessonId: 'Identifier of the lesson this applies to.',
@@ -2232,11 +2235,16 @@ const PROP_DESCRIPTIONS = {
 const EXTRA_PROPS = {
   capture_feedback: ['cwd', 'reviewOrigin', 'lessonId', 'lessonKey'],
   feedback_summary: ['cwd'], search_lessons: ['cwd'], feedback_stats: ['cwd'], parallel_workflow: ['cwd'],
+  suggest_fix: ['sourceCode', 'visualFindings'],
+  diagnose_failure: ['repoPath'],
+  export_dpo_pairs: ['inputPath', 'outputPath'],
   satisfy_gate: ['gateId', 'gate_id', 'cwd', 'actor', 'lessonId', 'lessonKey', 'appliedLessons'],
   workflow_sentinel: ['toolCall', 'toolUse', 'input', 'arguments', 'mcp', 'mcpToolCall'],
 };
-const EXTRA_TYPES = { appliedLessons: { type: 'array', items: { type: 'string' } }, toolCall: { type: 'object' }, toolUse: { type: 'object' }, mcp: { type: 'object' }, mcpToolCall: { type: 'object' }, input: {}, arguments: {} };
-const OPEN_WORLD_TOOLS = new Set(['report_product_issue', 'search_thumbgate']);
+const EXTRA_TYPES = { visualFindings: { type: 'array', items: { type: 'string' } }, appliedLessons: { type: 'array', items: { type: 'string' } }, toolCall: { type: 'object' }, toolUse: { type: 'object' }, mcp: { type: 'object' }, mcpToolCall: { type: 'object' }, input: {}, arguments: {} };
+// Tools that can reach outside this machine: ask_nemotron (send:true calls an inference
+// provider), webhook_deliver, report_product_issue and search_thumbgate.
+const OPEN_WORLD_TOOLS = new Set(['report_product_issue', 'search_thumbgate', 'ask_nemotron', 'webhook_deliver']);
 
 function hardenInputSchema(tool) {
   const src = tool.inputSchema || { type: 'object' };

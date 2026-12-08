@@ -963,12 +963,12 @@ async function callTool(name, args = {}, options = {}) {
   const { TOOLS } = require('../../scripts/tool-registry');
   const toolDef = TOOLS.find(t => t.name === name);
   if (toolDef && toolDef.inputSchema) {
-    // Callers (and attackers) may attach transport identity fields; handlers never
-    // read them (identity comes from `options`), so drop them instead of failing
-    // the now-closed schema. Declared properties are never touched.
-    args = stripUndeclaredIdentityArgs(toolDef.inputSchema, args);
+    // Callers (and attackers) may attach transport identity fields. Only the schema check
+    // ignores them (so a closed schema does not reject them); `args` itself is untouched, so
+    // session-handle authorization below still sees a forged mcp_h_ value and rejects it.
+    const validationArgs = stripUndeclaredIdentityArgs(toolDef.inputSchema, args);
     const { validateToolContract } = require('../../scripts/tool-contract-validator');
-    const validation = validateToolContract(toolDef.inputSchema, args);
+    const validation = validateToolContract(toolDef.inputSchema, validationArgs);
     if (!validation.valid) {
       const err = new Error(`Tool contract violation on '${name}': ${validation.errors.join('; ')}`);
       err.errorCategory = 'contract';
