@@ -1093,8 +1093,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.57 -> 12.59 MB (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js for AI-assistant attribution.
   // 12.59 -> 12.60 MB (2026-12-08): AEO schema, answer-first learn-page openers and the legacy-host redirect (about 3 KB of page markup and server code).
   // 12.60 -> 12.61 MB (2026-12-08): PreToolUse inputSchema check in tool-contract-validator.js (+5 KB, measured 12,604,467).
-  manifest.unpackedSize <= 12_610_000,
-  `npm package should stay <= 12.61 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.61 -> 12.62 MB (2026-12-08): scripts/runtime-copies.js and the doctor copies report (measured 12,614,398).
+  manifest.unpackedSize <= 12_620_000,
+  `npm package should stay <= 12.62 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
