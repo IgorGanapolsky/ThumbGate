@@ -99,15 +99,13 @@ test('summarizePaidPath reports first block to checkout to paid without made-up 
     { eventType: 'first_block', installId: 'b', clientType: 'cli', receivedAt: now },
     { eventType: 'pro_checkout_direct_stripe', installId: 'a', receivedAt: now },
   ];
-  const path = summarizePaidPath(entries, 1);
-  assert.equal(path.firstBlockInstalls, 2);
-  assert.equal(path.proCheckoutsStarted, 1);
-  assert.equal(path.paidOrders, 1);
-  assert.equal(path.firstBlockToPaidPct, 50);
-  assert.equal(path.checkoutStartToPaidPct, 100);
-  const empty = summarizePaidPath([], null);
-  assert.equal(empty.paidOrders, null);
-  assert.equal(empty.firstBlockToPaidPct, null);
+  const out = summarizePaidPath(entries, 3, false);
+  assert.equal(out.firstBlockInstalls, 2);
+  assert.equal(out.proCheckoutsStarted, 1);
+  assert.equal(out.paidOrdersAllProducts, 3);
+  assert.equal(out.paidOrdersComplete, false);
+  assert.equal(out.firstBlockToPaidPct, undefined);
+  assert.equal(summarizePaidPath([], null).paidOrdersAllProducts, null);
 });
 
 test('summarizeInstallVersions reports active installs within two minors of current', () => {

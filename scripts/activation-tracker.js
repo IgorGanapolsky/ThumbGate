@@ -591,10 +591,11 @@ function summarizeActivationFunnel(entries = []) {
  *  - firstBlockInstalls: installs whose first gate fire reached us.
  *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block).
  *  - proCheckoutsStarted: Pro Pay-button submissions (pro_checkout_direct_stripe), all sources.
- *  - paidOrders: Stripe-reconciled paid orders for the same window (null when unknown).
+ *  - paidOrdersAllProducts: Stripe-reconciled paid orders, any product (null when unknown);
+ *    paidOrdersComplete says whether reconciliation finished. No paid rate is computed from it.
  * Rates are null when the denominator is 0, never a made-up zero.
  */
-function summarizePaidPath(entries = [], paidOrders = null) {
+function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete = false) {
   const funnel = summarizeActivationFunnel(entries);
   let proCheckoutsStarted = 0;
   for (const e of Array.isArray(entries) ? entries : []) {
@@ -602,15 +603,16 @@ function summarizePaidPath(entries = [], paidOrders = null) {
     if ((e.eventType || e.event) === 'pro_checkout_direct_stripe') proCheckoutsStarted += 1;
   }
   const paid = Number.isFinite(paidOrders) ? paidOrders : null;
-  const rate = (num, den) => (den > 0 && num !== null ? Math.round((num / den) * 10000) / 100 : null);
+  const rate = (num, den) => (den > 0 ? Math.round((num / den) * 10000) / 100 : null);
+  // Paid orders count every external product, not only Pro, and can be a lower bound when Stripe
+  // reconciliation is partial. So they are separate fields and never divided into a rate.
   return {
     firstBlockInstalls: funnel.activatedInstalls,
     firstBlockCheckoutViews: funnel.firstBlockCheckoutViews,
     proCheckoutsStarted,
-    paidOrders: paid,
+    paidOrdersAllProducts: paid,
+    paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
     firstBlockToCheckoutViewPct: rate(funnel.firstBlockCheckoutViews, funnel.activatedInstalls),
-    firstBlockToPaidPct: rate(paid, funnel.activatedInstalls),
-    checkoutStartToPaidPct: rate(paid, proCheckoutsStarted),
   };
 }
 
