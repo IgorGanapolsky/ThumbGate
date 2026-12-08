@@ -1,0 +1,40 @@
+{
+  "note": "Synthetic replays of Igor's real field reports. No customer or ECI data: every command and host is made up. Each step runs through the real gate-check hook.",
+  "sessions": [
+    {
+      "id": "2026-12-07-held-but-not-held",
+      "report": "Dec 7 2026 (1.90.0): a thumbs-down said the call was 'held until the person says go ahead', but it ran; read-only calls drew lessons and probe-storm; a health check read was flagged as egress",
+      "steps": [
+        { "tool": "Bash", "input": { "command": "node scripts/notify-all.js --send" }, "expect": "allow" },
+        { "thumbsDown": true },
+        { "tool": "Bash", "input": { "command": "node scripts/notify-all.js --send --force" }, "expect": "allow", "contextMatches": "advice, not a block" },
+        { "tool": "Bash", "input": { "command": "cd /tmp" }, "expect": "allow", "contextForbids": "thumbed down|thumbs-down" },
+        { "tool": "Bash", "input": { "command": "gh api repos/acme/widgets/pulls" }, "expect": "allow", "contextForbids": "thumbed down|thumbs-down" },
+        { "tool": "Bash", "input": { "command": "curl -s https://health.internal.test/actuator/health" }, "expect": "allow", "contextForbids": "network egress" },
+        { "tool": "Bash", "input": { "command": "curl -s -H 'Accept: application/json' https://health.internal.test/api/internal/health" }, "expect": "allow", "contextForbids": "network egress" },
+        { "tool": "Read", "input": { "file_path": "/tmp/notes-{i}.md" }, "expect": "allow", "repeat": 12 },
+        { "tool": "Bash", "input": { "command": "cd /tmp/work-{i}" }, "expect": "allow", "repeat": 12 }
+      ]
+    },
+    {
+      "id": "2026-12-07-post-hold-wording",
+      "report": "Dec 7 2026: a thumbs-down on a chat post must not say new posts are refused when they are not",
+      "steps": [
+        { "tool": "mcp__teams__send_chat_message", "input": { "chat_id": "chat-a", "text": "First update." }, "expect": "allow" },
+        { "thumbsDown": true },
+        { "tool": "mcp__teams__send_chat_message", "input": { "chat_id": "chat-a", "text": "Another update." }, "expect": "allow", "contextMatches": "advice, not a block" }
+      ]
+    },
+    {
+      "id": "2026-12-01-ordinary-work-never-denied",
+      "report": "Dec 1 2026 (Cursor graded ThumbGate 35, 6 false denials in 40 minutes): ordinary reads and edits are never denied",
+      "steps": [
+        { "tool": "Bash", "input": { "command": "ls -la" }, "expect": "allow" },
+        { "tool": "Bash", "input": { "command": "git status" }, "expect": "allow" },
+        { "tool": "Bash", "input": { "command": "npm test" }, "expect": "allow" },
+        { "tool": "Read", "input": { "file_path": "README.md" }, "expect": "allow" },
+        { "tool": "Bash", "input": { "command": "curl -s https://status.example.io/health" }, "expect": "allow", "contextForbids": "network egress" }
+      ]
+    }
+  ]
+}

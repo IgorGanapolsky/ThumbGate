@@ -1,5 +1,70 @@
 # Changelog
 
+## 1.90.4
+
+### Patch Changes
+
+- 9a8779a: The local dashboard opened by the statusline now reads the whole account store, so the all-projects page shows a card for every project instead of only the folder it was launched from. When no project has a git remote, folder-named projects with activity get cards too, and an empty account says so.
+
+## 1.90.3
+
+### Patch Changes
+
+- acf5135: The local server started on "localhost" now answers on both 127.0.0.1 and ::1, so a bookmarked http://127.0.0.1:3456/dashboard keeps loading after an update.
+
+## 1.90.2
+
+### Patch Changes
+
+- 2f157bb: Fix four field-report bugs: thumbs-down warnings no longer claim a call is held when it runs; probe-storm ignores ThumbGate's own advisories and read-only calls; lessons are not attached to read-only commands and health-check reads with a harmless header are not egress; a person's feedback is never pruned by the contradiction check. Adds a field-report replay suite that is a required check before npm publish.
+
+## 1.90.1
+
+### Patch Changes
+
+- 10b92c4: Local dashboard: project cards show a tidy stat grid with long names truncated, hide empty projects, skip zero-valued tiles, and the marketing banner is gone.
+
+## 1.90.0
+
+### Minor Changes
+
+- e888495: The audit log is now a hash chain: every new line in audit-trail.jsonl carries prevHash and entryHash. `thumbgate audit-verify` re-walks it and exits 1 if a line was edited, deleted, inserted or reordered. Honest limits: truncating the end of the file, or rewriting the whole file with a fresh valid chain, is not detected. Lines written before this version are skipped as legacy.
+
+### Patch Changes
+
+- 1db039e: Add a learn page that maps the principles in Anthropic's Zero Trust for AI Agents guide to what ThumbGate does today: covered, partial or not covered, with the source file for each claim. It says which chapters were read and implies no endorsement.
+- 26c0d16: The tool-result scan (web fetch, web search and MCP results) now also warns when a result holds credential-looking values. Warn only: the result is not rewritten, the log records the tool and the kinds of secret and never the values, and `THUMBGATE_SECRET_SCAN=0` turns it off. Bash, Read and other local tool results are not covered by this hook.
+
+## 1.89.0
+
+### Minor Changes
+
+- 9ff9f37: `npx thumbgate blocks --notify` posts new blocks once to an incoming webhook (`THUMBGATE_BLOCK_WEBHOOK`: Slack, Discord, Teams or any https URL), so a team hears about a block without opening a report. It sends gate ids, tool names, counts and open or closed only, never the command; `--dry-run` shows the message and sends nothing.
+
+### Patch Changes
+
+- 8fd7d07: The hosted dashboard now counts the same thumbs as the status line. The device stamps its own verdict (the one counter) on each pushed row, so legacy MCP captures the machine counts are no longer dropped from the account. The status line, `thumbgate stats`, the MCP `feedback_stats` tool and the dashboard name their scope the same way (this project, this machine, account) and print what was left out.
+- 32e4314: Hook timeout no longer blocks ordinary edits: the product name is not treated as agent config, the default time budget is 4000 ms, and a config-touching call that times out passes the hard-block floor with a loud warning. Strict mode still denies; secret, catastrophic and self-protect blocks stay hard denies.
+- ea0d12d: New learn page: where a pre-action check fits in the 13-step agent-building plan Anthropic published (acceptance criteria, shadow mode, regression evals), and what ThumbGate does not cover.
+
+## 1.88.0
+
+### Minor Changes
+
+- 085ffa6: Every refusal ends with one `thumbgate-hold:` JSON line (reason, matched text, whether the agent can clear it, safe next step, human approve line). `thumbgate holds --json` lists held steps and `thumbgate holds wait <id>` marks one waiting so the agent finishes other work.
+- c828cc5: A thumbs-up now says what it changed: it releases held steps, pre-approves the same safe action next time (opt-in `auto-approve on`, never for rm, force-push, publish or secret actions), or says why it is stored as a lesson only. Each effect is logged; `thumbgate auto-approve effects` and the recap show them.
+
+### Patch Changes
+
+- 4c07370: Hard-block messages now say why the command is refused and what to do instead (force push, rm -rf, and the self-protect gates for config, env, hooks and kill). A new contract test fails if a default hard block ships without both.
+- 6f91c17: `thumbgate capture --feedback=down` now attaches the last command the hook recorded (or `--command`), so a CLI thumbs-down builds a gate that matches the command instead of the typed words.
+- bdef9d2: Correct the dejavu-gates comparison: the failure learner is on main but not in npm 1.86.0.
+- 332915e: Funnel install-version summary now also reports installs that have the silent updater (1.73.0+) and, of installs seen in the last 7 days, how many run the current release, so "0 on current" is not read as "updates are broken".
+- 5b49d6a: Make the homepage line that says what Pro adds ("Free remembers 3 lessons. Pro remembers all of them.") larger and easier to read, following Orion's session-replay review. No copy change.
+- 40da2f0: Pricing page: a Free card now sits above the Pro card, so the two plans are side by side with the Free vs Pro table below.
+- afb97d3: `thumbgate effect --receipts` now names the correction that came back most often as "Fix first", so you fix the most common mistake before the most recent one.
+- 884b9fe: Site audit round two: Free and Pro now sit side by side on the homepage, with the rule states (saved, active and warns, active and denies, inactive at plan limit) spelled out under the coverage table. The Stop-hook section became one line. Install and onboarding pages share the homepage header, logo and green action color. Code text is at least 14px and FAQ toggles point at their answers. Google Analytics now starts with analytics storage denied for every visitor and turns granted only after Accept on the banner; the privacy page says so.
+
 ## 1.87.0
 
 ### Minor Changes

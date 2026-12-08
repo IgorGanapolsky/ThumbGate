@@ -108,3 +108,21 @@ test('a person who retried the blocked call before overriding is measured from t
   assert.equal(report.totals.quickOverrides, 0);
   assert.equal(report.totals.medianOverrideSeconds, 34);
 });
+
+test('fix-first names the correction that came back most often, not the newest one', () => {
+  const report = buildCorrectionReceipts({
+    downs: [
+      { at: T0, tags: ['railway'], text: 'deploy hit the wrong service' },
+      { at: T0 + DAY, tags: ['railway'], text: 'deploy hit the wrong service' },
+      { at: T0 + 2 * DAY, tags: ['railway'], text: 'deploy hit the wrong service' },
+      { at: T0 + 5 * DAY, tags: ['git'], text: 'git reset' },
+      { at: T0 + 6 * DAY, tags: ['git'], text: 'git reset' },
+    ],
+    injections: [],
+    now: NOW,
+  });
+  assert.deepEqual(report.fixFirst.tags, ['railway']);
+  assert.equal(report.fixFirst.repeatsSince, 2);
+  assert.match(formatCorrectionReceipts(report), /Fix first: "deploy hit the wrong service" came back x2 \(most repeats, not most recent\)/);
+  assert.equal(buildCorrectionReceipts({ downs: [{ at: T0, tags: ['git'], text: 'git reset' }], injections: [], now: NOW }).fixFirst, null);
+});

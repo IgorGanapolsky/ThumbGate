@@ -1312,6 +1312,8 @@ function readProjectChatSettings(req, parsed) {
 function shouldPreferProjectScopedFeedback(req, parsed) {
   const explicitProject = getEffectiveRequestedProjectSelection(req, parsed);
   if (explicitProject) return true;
+  // A dashboard the statusline launched reads the whole account store; THUMBGATE_PROJECT_DIR then only names the folder it opened for.
+  if (process.env.THUMBGATE_ACCOUNT_DASHBOARD === '1' && process.env.THUMBGATE_FEEDBACK_DIR) return false;
   if (process.env.THUMBGATE_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR) return true;
   if (process.env.THUMBGATE_FEEDBACK_DIR) return false;
   return Boolean(readActiveProjectState({ env: process.env }));
@@ -5307,6 +5309,8 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/raw-logs-agent-memory', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-memory-tool-backend', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/approval-gates-agent-sdk-mastra', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/zero-trust-for-ai-agents-what-thumbgate-covers', changefreq: 'weekly', priority: '0.85' },
+    { path: '/learn/anthropic-agent-playbook-where-gates-fit', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/proof-scorecard-method', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/claude-code-auto-mode-default', changefreq: 'weekly', priority: '0.9' },
     { path: '/compare/claude-code-hooks', changefreq: 'weekly', priority: '0.85' },
@@ -14805,6 +14809,17 @@ function startServer({ port, host } = {}) {
       const actualPort = (address && typeof address === 'object' && address.port)
         ? address.port
         : listenPort;
+      // "localhost" resolves to ::1 or 127.0.0.1 depending on the machine, and a listener on one family refuses the
+      // other (a bookmarked http://127.0.0.1:3456/dashboard stopped loading when a runtime server bound only ::1).
+      // A second, plain TCP listener on the other loopback address hands its sockets to this same HTTP server, so both
+      // addresses share one request handler, one event bus and one graceful shutdown. Best effort.
+      if (listenHost.toLowerCase() === 'localhost' && address && typeof address === 'object') {
+        const mirror = require('node:net').createServer((socket) => server.emit('connection', socket));
+        mirror.on('error', () => {});
+        mirror.listen(actualPort, address.family === 'IPv6' ? '127.0.0.1' : '::1');
+        const closeServer = server.close.bind(server);
+        server.close = (callback) => { try { mirror.close(); } catch { /* already closed */ } return closeServer(callback); };
+      }
       resolve({
         server,
         host: listenHost,

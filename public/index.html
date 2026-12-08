@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.87.0">
+  <meta name="thumbgate-version" content="1.90.4">
   __GOOGLE_SITE_VERIFICATION_META__
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
@@ -178,6 +178,12 @@
     .settings-block { display: block; white-space: pre; font-size: 13px; }
     .hero-terminal pre[data-recorded-deny] { margin: 0; padding: 14px; font-size: 12.5px; line-height: 1.55; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
     .why-pro { max-width: 560px; margin: 0 auto 28px; }
+    .plan-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+    .plan-grid .plan-card, .plan-grid .why-pro { max-width: none; margin: 0; }
+    .plan-card ul.pro-charge { padding-left: 1.1em; }
+    code, kbd, samp { font-size: max(14px, .92em); }
+    .faq-q, .nav-links > a, .nav-links > button { min-height: 44px; }
+    @media (max-width: 820px) { .plan-grid { grid-template-columns: 1fr; } .nav-buy, .button { min-height: 44px; } }
     @media (max-width: 760px) { .loop-3 { grid-template-columns: 1fr; } }
     .hero-grid > * { min-width: 0; }
     .hero-visual { position: sticky; top: 24px; }
@@ -880,34 +886,44 @@ $ ... "terraform destroy" | thumbgate gate-check
 <p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other flagged actions only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
-      </div>
+
+        <p class="hero-note" id="proof-before-claim"><strong>Stop hook:</strong> a deploy claim with no health read after it is sent back once; it blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
+        <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>      </div>
     </section>
 
     <section id="offers">
       <div class="shell">
-        <aside id="why-pro" class="checkout-card why-pro" data-primary-checkout>
-          <div class="section-kicker">ThumbGate Pro</div>
-          <h2 class="section-title">Pro is about memory.</h2>
-          <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
-          <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
+        <h2 class="section-title">Free or Pro: what you get.</h2>
+        <div class="plan-grid">
+        <article id="free-plan" class="checkout-card plan-card" aria-labelledby="free-plan-title">
+          <div class="section-kicker">ThumbGate Free</div>
+          <h3 class="section-title" id="free-plan-title">Free keeps the checks.</h3>
+          <p><strong>$0, MIT, runs on your machine, no account.</strong></p>
+          <ul class="pro-charge">
+            <li>Every default Denied check: force-push, <code>rm -rf</code> on home, a SQL table drop, secrets sent out.</li>
+            <li>Learned rules from your thumbs-downs. The first 3 are active; a fourth is saved but inactive at the plan limit.</li>
+            <li>The local dashboard and 2 thumbs a day after a 7-day full Pro trial.</li>
+          </ul>
+          <a class="button button-primary" href="#install" data-cta-id="homepage_free_install" data-cta-placement="offers">Install free</a>
+        </article>
+          <aside id="why-pro" class="checkout-card why-pro plan-card" data-primary-checkout aria-labelledby="pro-plan-title">
+            <div class="section-kicker">ThumbGate Pro</div>
+            <h3 class="section-title" id="pro-plan-title">Pro is about memory.</h3>
+            <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
+            <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
 <li><strong>Monthly:</strong> $__PRO_PRICE_DOLLARS__ today without a promotion code, then $__PRO_PRICE_DOLLARS__ every month.</li>
 <li><strong>Monthly or yearly:</strong> __PRO_PRICE_LABEL__. Without a promotion, what you pay today is what renews. Cancel any time.</li>
 </ul>
 <!-- product-facts:pro-charge:end -->
-          <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
-          <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home">Team pilot: request only, 14 days</a></p>
-        </aside>
+            <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
+            <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home">Team pilot: request only, 14 days</a></p>
+          </aside>
+        </div>
       </div>
     </section>
 
-    <section id="proof-before-claim">
-      <div class="shell">
-        <div class="section-kicker">Claude Code · Stop hook</div>
-        <p class="section-lede"><strong>Also: "it's live" needs proof.</strong> When Claude Code runs a deploy and then says <em>deployed</em> or <em>live</em> without reading health or status afterwards, the Stop hook sends the reply back once. Words alone, quotes and "nothing was deployed" never trigger it. It blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
-      </div>
-    </section>
 
     <section id="faq">
       <div class="shell">
@@ -955,7 +971,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.87.0</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.90.4</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -1098,7 +1114,9 @@ $ ... "terraform destroy" | thumbgate gate-check
       });
     }
 
-    document.querySelectorAll('.faq-q').forEach(function (button) {
+    document.querySelectorAll('.faq-q').forEach(function (button, index) {
+      var panel = button.nextElementSibling;
+      if (panel) { panel.id = panel.id || 'faq-a-' + (index + 1); button.setAttribute('aria-controls', panel.id); }
       button.addEventListener('click', function () {
         const item = button.closest('.faq-item');
         const open = item.classList.toggle('open');

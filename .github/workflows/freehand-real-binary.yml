@@ -1,0 +1,54 @@
+name: Freehand real-binary hook check
+
+# Installs the real Freehand package, lets `thumbgate init --agent freehand` write its hook config into a temporary HOME,
+# and sends four payloads through Freehand's own hook runner: ordinary allowed; catastrophic, self-protect and secret
+# blocked. Nothing here executes those commands. It does not start Freehand's model loop.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/freehand-hook-gate.js'
+      - 'bin/cli.js'
+      - 'tests/fixtures/freehand-real-runner.py'
+      - '.github/workflows/freehand-real-binary.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freehand-real-binary-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freehand-real-binary:
+    name: Freehand real-binary hook check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.x'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install dependencies and Freehand 0.1.3
+        run: |
+          npm ci --ignore-scripts
+          python -m pip install --quiet freehand-ai==0.1.3
+      - name: Configure Freehand with thumbgate init in a temporary HOME
+        run: |
+          TMP_HOME="$(mktemp -d)"
+          BIN="$TMP_HOME/.thumbgate/runtime/node_modules/.bin"
+          mkdir -p "$BIN"
+          printf '#!/bin/sh\nexec node "%s/bin/cli.js" "$@"\n' "$GITHUB_WORKSPACE" > "$BIN/thumbgate"
+          chmod +x "$BIN/thumbgate"
+          HOME="$TMP_HOME" node bin/cli.js init --agent freehand
+          echo "TMP_HOME=$TMP_HOME" >> "$GITHUB_ENV"
+      - name: Run the payloads through Freehand's hook runner
+        run: HOME="$TMP_HOME" python -I tests/fixtures/freehand-real-runner.py

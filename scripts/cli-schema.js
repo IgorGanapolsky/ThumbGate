@@ -879,6 +879,15 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'audit-verify',
+    description: 'Check the audit log hash chain; exits 1 if a line was edited, deleted or reordered (tail truncation and a full rewrite are not detected)',
+    group: 'discovery',
+    flags: [
+      { name: 'file', type: 'string', description: 'Verify this audit-trail.jsonl instead of the project log' },
+      { name: 'json', type: 'boolean', description: 'Output as JSON' },
+    ],
+  },
+  {
     name: 'why-blocked',
     description: 'Explain the newest recorded block as a checkable trace (rule, matched text and span, checker verdict, next step); --verify re-checks a saved receipt',
     group: 'discovery',
