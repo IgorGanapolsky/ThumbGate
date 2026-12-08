@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.93.1
+
+### Patch Changes
+
+- 9c1954c: Declare npm dual-use content (`contentPolicy.class` and a `DISCLOSURE` file) so npm's publish-time scanner reviews the secret-detection patterns and attack-pattern gates as the safety tooling they are, and scan the tarball before every publish.
+
 ## 1.93.0
 
 ### Minor Changes
