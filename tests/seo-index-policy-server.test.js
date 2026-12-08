@@ -83,4 +83,8 @@ test('the old Railway host redirects pages to thumbgate.ai but still serves /hea
   assert.equal(page.location, 'https://thumbgate.ai/pricing?utm_source=x');
   const health = await rawRequest('GET', '/health', railway);
   assert.equal(health.status, 200);
+  const openapi = await rawRequest('GET', '/openapi.yaml', railway);
+  assert.equal(openapi.status, 200, 'hosted imports of the OpenAPI file keep working on the legacy host');
+  const learn = await rawRequest('GET', '/learn/claude-code-force-pushed-to-main', railway);
+  assert.equal(learn.status, 301);
 });
