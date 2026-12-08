@@ -4872,6 +4872,7 @@ async function handleWebhook(rawBody, signature) {
           sessionId: session.id,
           mode: session.mode || null,
           paymentStatus: session.payment_status || null,
+          seatCount: Number(session.metadata?.seatCount) > 0 ? Number(session.metadata.seatCount) : null,
           packId,
           offerKind: diagnosticOrder
             ? 'workflow_hardening_diagnostic'

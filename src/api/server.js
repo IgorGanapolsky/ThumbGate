@@ -7385,7 +7385,16 @@ function teamSeatsFor(owner) {
   if (!owner || !owner.customerId) return 5;
   const store = require('../../scripts/billing').loadKeyStore();
   const meta = Object.values(store.keys || {}).find((m) => m && m.active && m.customerId === owner.customerId && Number(m.seatCount) > 0);
-  return meta ? Number(meta.seatCount) : 5;
+  if (meta) return Number(meta.seatCount);
+  // The purchased seat count is on the checkout's revenue-ledger record (checkout metadata seatCount); the newest live one wins.
+  try {
+    const cancelled = store.canceledSubscriptions || {};
+    const bought = require('../../scripts/billing').loadRevenueLedger().filter((e) => e && e.customerId === owner.customerId
+      && String(e.planId || '').toLowerCase() === 'team' && Number(e.metadata && e.metadata.seatCount) > 0
+      && !(e.subscriptionId && cancelled[e.subscriptionId]));
+    if (bought.length) return Number(bought[bought.length - 1].metadata.seatCount);
+  } catch { /* fall through to the default */ }
+  return 5;
 }
 
 function renderTeamPage(summary, audit) {
