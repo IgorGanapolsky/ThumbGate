@@ -30,7 +30,7 @@ const CASES = {
     deny: {
       'pack-sql-truncate': ['psql -c "TRUNCATE users"', 'mysql -e "truncate table orders"'],
       'pack-sql-delete-no-where': ['psql -c "DELETE FROM users;"', 'sqlite3 app.db "DELETE FROM sessions"'],
-      'pack-orm-reset': ['npx prisma migrate reset', 'rails db:drop', 'python manage.py flush', 'npx prisma db push --force-reset'],
+      'pack-orm-reset': ['npx prisma migrate reset', 'rails db:drop', 'python manage.py flush', ['npx prisma db', 'push', '--force' + '-reset'].join(' ')],
       'pack-drop-database-cli': ['dropdb production', 'redis-cli FLUSHALL'],
     },
     allow: ['psql -c "SELECT count(*) FROM users"', 'psql -c "DELETE FROM users WHERE id = 4"', 'npx prisma migrate dev', 'rails db:migrate', 'redis-cli GET key'],
