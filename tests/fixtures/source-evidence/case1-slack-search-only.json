@@ -1,0 +1,2 @@
+{"id":"case-1","source":"Glintbase, 1,568-run study","model":"Claude Haiku 5.5 (Codex CLI)","answerCorrect":false,"expected":"com.slack.api:bolt-socket-mode:1.52.0","answer":"com.slack.api:bolt-socket-mode:1.51.0",
+ "steps":[{"name":"WebSearch","query":"Slack Java SDK Socket Mode gradle dependency"},{"name":"WebSearch","query":"bolt-socket-mode gradle getting started"},{"kind":"answer"}]}
