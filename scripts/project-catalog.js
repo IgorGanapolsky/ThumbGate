@@ -176,6 +176,7 @@ function readProjectRows(root, filename, options = {}) {
   try { skipKey = require('./feedback-store-registry').projectKeyFilter(); } catch { /* registry optional */ }
   const seen = new Set();
   const rows = [];
+  const sources = [];
   for (const file of signalPaths(root, filename)) {
     // One attribution view per file: it copies the account-wide id maps, so building it per row made a 5,000-lesson
     // read cost about 3.9 s on every prompt (the hook) instead of tens of milliseconds.
@@ -189,9 +190,11 @@ function readProjectRows(root, filename, options = {}) {
       if (options.dedupe !== false && key && seen.has(key)) continue;
       if (key) seen.add(key);
       rows.push(row);
+      sources.push(file);
     }
   }
-  return rows;
+  // One thumb, one row: the same thumb written to two logs counts once (field report, 9 Dec 2026).
+  return filename === 'feedback-log.jsonl' && options.dedupe !== false ? require('./feedback-actor').dedupeThumbRows(rows, { sources }) : rows;
 }
 function readProjectGates(root, options = {}) {
   const attribution = options.attribution || accountAttribution(root, options);
