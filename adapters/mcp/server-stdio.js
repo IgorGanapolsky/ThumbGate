@@ -1362,9 +1362,12 @@ async function callToolInner(name, args) {
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
+      // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
+      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
+        ...(checkCwd ? { cwd: checkCwd } : {}),
       });
       let decision = 'allow';
       let reason = '';
@@ -1637,13 +1640,21 @@ async function callToolInner(name, args) {
       }
       // Attribute the override to the MCP surface. Omitting this defaults the
       // audit record to 'cli', which would misreport every agent-driven unlock.
+      // The gate hook reads the satisfy under the session's folder, so that is the default here, not this server's own
+      // folder (9 Dec 2026 report: "satisfied": true here, then "not currently satisfied" at the next send).
+      const satisfyCwd = args.cwd ? resolveWorkspaceCwd(args.cwd) : (require('../../scripts/feedback-paths').sessionWorkingDir() || undefined);
       const entry = satisfyCondition(
         gateName,
         args.evidence || '',
         args.structuredReasoning || null,
-        { ...require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)), cwd: resolveWorkspaceCwd(args.cwd), source: 'mcp', actor: args.actor || 'agent' },
+        { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' },
       );
       const result = { satisfied: true, gate: gateName, ...entry };
+      // Where it was saved, so a later refusal that looked elsewhere can be matched to it.
+      try {
+        const where = require('../../scripts/gates-engine').satisfyLocation(gateName, { cwd: satisfyCwd });
+        result.savedFor = { projectKey: where.projectKey, cwd: where.cwd, stateFile: where.stateFile };
+      } catch { /* the satisfy is saved; the location is only a hint */ }
       if (args.lessonId || args.lessonKey || args.appliedLessons) {
         try {
           const { verifyLesson } = require("../../scripts/verified-lessons");

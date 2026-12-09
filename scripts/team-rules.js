@@ -766,5 +766,5 @@ module.exports = {
   containsHead, operatorGrant, createTeam, createInvite, joinTeam, leaveTeam, pushRules, pullRules, recordOverride, recordSecretBlock, setAlerts, verifyChain, validateAlertUrl, teamStatus, readAudit,
   _setAlertSender: (fn) => { alertSender = fn; },
   readLink, readPullState, applyPull, dropTeamGates, pullFromTeam, pushToTeam, shareableLocalGates, autoPullDue, teamLogin, teamCommand,
-  teamGateFrom, reportOverrideDetached, reportSecretBlockDetached, isPrivateAddress,
+  loadLocalGates, gatesPath, teamGateFrom, reportOverrideDetached, reportSecretBlockDetached, isPrivateAddress,
 };
