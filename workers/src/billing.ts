@@ -69,6 +69,13 @@ function extractRequestedEmail(payload: unknown): string | null {
   return null;
 }
 
+function extractRequestedCycle(payload: unknown): 'monthly' | 'annual' {
+  if (typeof payload !== 'object' || payload === null) return 'monthly';
+  const body = payload as Record<string, unknown>;
+  const raw = body.billingCycle ?? body.billing_cycle;
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'annual' ? 'annual' : 'monthly';
+}
+
 /**
  * POST /billing/checkout
  * Creates a Stripe Checkout session for the $19/mo Pro subscription.
@@ -115,6 +122,21 @@ export async function handleCheckout(
     });
   }
 
+  const requestedCycle = extractRequestedCycle(parsedBody);
+  let priceId = env.STRIPE_PRICE_ID;
+  if (requestedCycle === 'annual') {
+    // Never fall back to the monthly price for an annual click: that would charge $19/mo for a $149/yr button.
+    if (!env.STRIPE_PRICE_ID_PRO_ANNUAL) {
+      return problemResponse({
+        type: PROBLEM_TYPES.SERVICE_UNAVAILABLE,
+        title: 'Service Unavailable',
+        status: 503,
+        detail: 'Annual checkout is not configured. Set STRIPE_PRICE_ID_PRO_ANNUAL.',
+      });
+    }
+    priceId = env.STRIPE_PRICE_ID_PRO_ANNUAL;
+  }
+
   const stripe = stripeFactory(env);
   const url = new URL(request.url);
   const origin = url.origin;
@@ -123,7 +145,7 @@ export async function handleCheckout(
     mode: 'subscription',
     line_items: [
       {
-        price: env.STRIPE_PRICE_ID,
+        price: priceId,
         quantity: 1,
       },
     ],
