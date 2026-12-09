@@ -1734,8 +1734,9 @@ function captureFeedback(params, options = {}) {
       // its own key: a thumb on such a push that mentions "send" is about the push. Anything else, reads and unknown
       // scripts included, gives way to the latest send.
       const actedCommand = actedOn ? (inputOf(actedOn).command || '') : '';
-      const actedIsRisky = Boolean(actedOn) && (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(actedOn.tool || ''))
-        || /\bgit\s+(?:push|reset|clean|rebase)\b|\brm\s+-|\bnpm\s+publish\b|\bcurl\b[^\n|;&]*-X\s*(?:POST|PUT|PATCH|DELETE)|\b(?:terraform|kubectl|aws)\b[^\n]*\b(?:destroy|delete|rm)\b|\bDROP\s+TABLE\b/i.test(actedCommand));
+      const actedBare = actedCommand.replace(/'[^']*'|"[^"]*"/g, ' ');
+      const actedIsRisky = Boolean(actedOn) && !sendGate.isReadOnlyCall(actedOn.tool, inputOf(actedOn)) && (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(actedOn.tool || ''))
+        || /\bgit\s+(?:push|reset|clean|rebase|commit|tag)\b|\bgh\s+(?:pr\s+(?:merge|close)|release\s+create|workflow\s+run)\b|\bdocker\s+push\b|\b(?:vercel|railway|netlify)\s+(?:deploy|up)\b|\brm\s+-|\bnpm\s+publish\b|\bcurl\b[^\n|;&]*-X\s*(?:POST|PUT|PATCH|DELETE)|\b(?:terraform|kubectl|aws)\b[^\n]*\b(?:destroy|delete|rm)\b|\bDROP\s+TABLE\b/i.test(actedBare));
       if (!actedIsSend && !actedIsRisky) {
         const looked = incident || (options.hosted ? null : require('./transcript-incident').resolveIncident({
           sourceEvent: params.sourceEvent,
@@ -1852,7 +1853,8 @@ function captureFeedback(params, options = {}) {
       if (outboundAnchor === 'none') return {};
       if (outboundAnchor === 'attached') {
         const own = actedOn && typeof actedOn.command === 'string' ? actedOn.command : (actedOn && actedOn.toolInput && typeof actedOn.toolInput.command === 'string' ? actedOn.toolInput.command : '');
-        return own.trim() ? { failedCommand: own.trim().slice(0, 400) } : {};
+        const sent = own.trim() ? (require('./send-gate').sendPartOf(own) || own.trim()) : '';
+        return sent ? { failedCommand: sent.slice(0, 400) } : {};
       }
       return typeof params.failedCommand === 'string' && params.failedCommand.trim() ? { failedCommand: params.failedCommand.trim().slice(0, 400) } : {};
     })(),

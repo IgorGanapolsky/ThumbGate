@@ -359,7 +359,7 @@ function isReadOnlyCall(toolName, toolInput = {}) {
 // A thumbs-down about something sent belongs to the latest outbound action: a chat or PR post, a comment, an email.
 const ABOUT_SEND_RE = /\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?)\b/i;
 const GH_OUTBOUND_RE = /\bgh\s+(?:(?:-R|--repo)[=\s]+\S+\s+)?(?:pr\s+(?:comment|review|create|edit)|issue\s+(?:comment|create|edit))\b/;
-const GH_API_WRITE_RE = /\bgh\s+api\b(?![^\n;|&]*\bgraphql\b)[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\s|\s--(?:field|raw-field|input)\b)/i;
+const GH_API_WRITE_RE = /\bgh\s+api\b(?!\s+graphql\b)[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\S*|\s--(?:field|raw-field|input)\b)/i;
 
 /** Is a thumbs-down text about something that was sent (a post, message, comment, reply, email)? */
 function isAboutSend(text) {
@@ -380,15 +380,23 @@ function isOutboundCall(toolName, toolInput = {}) {
   // A search or read that only names a gh command (rg 'gh pr comment') is not a send.
   if (command && isReadOnlyCall(name, toolInput)) return false;
   if (!command) return false;
+  return sendPartOf(command) !== null;
+}
+
+/** The part of a (possibly chained) command that sends, or null. Keyed on, it files a thumb under `gh pr comment`, not `cd repo`. */
+function sendPartOf(command) {
   // Test each chained part on its own. Quoted text is an argument, not the command (git commit -m 'document gh pr
-  // comment usage' sends nothing), unless the part runs a shell string or a substitution (bash -c, eval, $( ), backticks).
-  return command.split(/&&|\|\||;|\n|\|/).some((part) => {
+  // comment usage' sends nothing), unless the part runs a shell string or substitution (bash -c, eval, $( ), backticks).
+  const joined = String(command || '').replace(/\\\r?\n/g, ' ');
+  const parts = joined.split(/&&|\|\||;|\n|\|/);
+  for (const part of parts) {
     const runsString = /\b(?:bash|sh|zsh)\s+-\w*c\b|\beval\b|\$\(|`/.test(part);
     const bare = runsString ? part : part.replace(/'[^']*'|"[^"]*"/g, ' ');
-    if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) return false;
-    if (/\bgh\s+api\s+graphql\b/.test(part) && /\bmutation\b/.test(part)) return true; // a mutation posts or votes
-    return GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare);
-  });
+    if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) continue;
+    if (/\bgh\s+api\s+graphql\b/.test(bare) && /\bmutation\b/.test(runsString ? part : part)) return part.trim();
+    if (GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare)) return part.trim();
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -672,6 +680,7 @@ module.exports = {
   chatKeyOf,
   textOf,
   findRawUrl,
+  sendPartOf,
   isReadOnlyCall,
   isAboutSend,
   isOutboundCall,

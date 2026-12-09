@@ -148,3 +148,22 @@ test('a thumb that mentions a send but sits on a non-read call keeps that call a
   assert.ok(ltc.actionKeyOf(row), 'keeps a key');
   assert.ok(r);
 });
+
+test('a chained send is keyed on the send, not on the read before it', () => {
+  const { sendPartOf } = require('../scripts/send-gate');
+  assert.equal(sendPartOf('cd repo && git status && gh pr comment 5 --body x'), 'gh pr comment 5 --body x');
+  assert.equal(ltc.actionKeyOf({ failedCommand: sendPartOf('cd repo && gh pr comment 5 --body x') }).startsWith('gh pr comment'), true);
+  assert.equal(sendPartOf('gh api repos/o/r/issues/1/comments \\\n  -f body=hi'), 'gh api repos/o/r/issues/1/comments    -f body=hi');
+  assert.ok(sendPartOf('gh api repos/o/r/issues/1/comments -fbody=hi'));
+  assert.equal(sendPartOf("rg 'git push' docs"), null);
+});
+
+test('a read that names a risky command in quotes does not keep its own key', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-quoted-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  captureFeedback({ signal: 'down', context: 'never post bot slop', whatWentWrong: 'posted a bad comment', lastAction: { tool: 'Bash', command: 'rg "git push" docs' }, tags: ['chat'] });
+  const rows = fs.readFileSync(path.join(dir, 'feedback-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(rows[rows.length - 1].outboundAnchor, 'none');
+});
