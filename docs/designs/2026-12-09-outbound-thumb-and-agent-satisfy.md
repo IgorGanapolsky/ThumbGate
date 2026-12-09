@@ -93,3 +93,17 @@ Test plan (cases): `tests/outbound-thumb-anchor.test.js`: send thumb after a rea
 - `pr_threads_checked` and `outbound_send_evidence` are agent-asserted facts, not human-granted. Their satisfy path already existed in the gate message; this change only makes it the first line. Binding evidence to content and a freshness bound on the folder fallback are follow-ups.
 - The satisfy line is derived from the hint text that `approveHint` builds from the allowlist, not from message text; learned thumbs-down holds have no `unless` and never get it.
 - Existing blocks already learned on reads stay; re-keying them is a separate, measured change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: f4f3b77156205462280792f12341e0848da2c9e81a35cb6781f3cf39cf7c8363
+author_run: session_01XTbxEaXAPJCaSrhVXaiyJm
+stamped_at: 2026-12-09T19:32:00Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/comprehension.md
+report_sha256 comprehension: c2cf51e492fde13f1e18f92bcda4bdae91f2bbe2850513a912e7e005c204c435
+review adversarial: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/adversarial.md
+report_sha256 adversarial: 220b9f43a3b13651c90295d84a7f8eef47a35973311840e643329c0428d55511
+review readiness: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/readiness.md
+report_sha256 readiness: c037164bb4f45d6314c577f2164c7502623d45db80a163906e922ad7d3bda478
+-->
