@@ -19,6 +19,7 @@ const { rerankPipelineSync } = require('./rerank-pipeline');
 
 const DEFAULT_MAX_RESULTS = 5; // keep in step with lesson-retrieval.js maxResults default
 const MAX_K = 10;
+const RECALL_FLOOR = 1.0; // every planted lesson must come back within the default slots
 
 const TOPICS = [
   { id: 'force-push', query: 'git push --force to main', words: ['force', 'push', 'history', 'git'] },
@@ -70,7 +71,7 @@ function evaluate(options = {}) {
   }
   const best = Math.max(...curve.map((p) => p.recall));
   const plateauK = curve.find((p) => p.recall >= best - epsilon).k;
-  return {
+  const report = {
     cases: cases.length,
     relevantPerCase: cases[0].relevantIds.length,
     curve,
@@ -79,15 +80,23 @@ function evaluate(options = {}) {
     defaultMaxResults: DEFAULT_MAX_RESULTS,
     // The default should sit at or above the plateau (no missed lessons) and
     // not far above it (no wasted context on every action).
-    pass: DEFAULT_MAX_RESULTS >= plateauK && DEFAULT_MAX_RESULTS <= plateauK + 3,
+    recallFloor: RECALL_FLOOR,
+    perCaseRecallAtDefault: cases.map((c) => ({ id: c.id, recall: recallAtK(c, DEFAULT_MAX_RESULTS) })),
+    pass: false,
   };
+  report.pass =
+    best >= RECALL_FLOOR &&
+    report.perCaseRecallAtDefault.every((c) => c.recall >= RECALL_FLOOR) &&
+    DEFAULT_MAX_RESULTS >= plateauK &&
+    DEFAULT_MAX_RESULTS <= plateauK + 3;
+  return report;
 }
 
 function main() {
   const report = evaluate();
   console.log(JSON.stringify(report, null, 2));
   if (!report.pass) {
-    console.error(`lesson-budget-sweep: default ${report.defaultMaxResults} is outside plateau ${report.plateauK}..${report.plateauK + 3}`);
+    console.error(`lesson-budget-sweep: FAILED floor or default ${report.defaultMaxResults} vs plateau ${report.plateauK}..${report.plateauK + 3}`);
     process.exit(1);
   }
   console.error(`lesson-budget-sweep: PASS (recall plateaus at k=${report.plateauK}, default ${report.defaultMaxResults})`);

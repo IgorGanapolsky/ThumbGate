@@ -18,3 +18,9 @@ test('default lesson slots sit at or just above the plateau', () => {
   assert.equal(r.pass, true);
   assert.ok(r.defaultMaxResults >= r.plateauK);
 });
+
+test('pass requires full recall, not just a plateau location', () => {
+  const r = evaluate();
+  assert.equal(r.recallFloor, 1);
+  assert.ok(r.perCaseRecallAtDefault.every((c) => c.recall >= r.recallFloor));
+});
