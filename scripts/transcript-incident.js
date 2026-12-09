@@ -70,13 +70,15 @@ function itemsOf(entries) {
     if (role !== 'user' && role !== 'assistant') continue;
     const blocks = blocksOf(entry);
     if (role === 'user' && blocks.some((b) => b.type === 'tool_result')) continue;
+    const id = (entry.message && entry.message.id) || entry.uuid || null;
+    const sid = entry.sessionId || null;
     for (const block of blocks) {
       if (block.type === 'text' && block.text && block.text.trim()) {
         // System-injected user text starts with a tag; it is not the person talking.
         if (role === 'user' && block.text.trimStart().startsWith('<')) continue;
-        items.push({ role, text: block.text.trim(), at: Date.parse(entry.timestamp) });
+        items.push({ role, text: block.text.trim(), at: Date.parse(entry.timestamp), id, sid });
       } else if (role === 'assistant' && block.type === 'tool_use') {
-        items.push({ role, tool: block.name || 'tool', input: block.input || {} });
+        items.push({ role, tool: block.name || 'tool', input: block.input || {}, id, sid });
       }
     }
   }
@@ -119,7 +121,13 @@ function incidentFrom(items) {
   const rest = before.slice(start + 1).slice(-8);
   const earlier = before.slice(0, start).slice(-Math.max(0, 9 - rest.length));
   const windowOf = (all, from) => [...all.slice(0, from).slice(-Math.max(0, 9 - all.slice(from + 1).slice(-8).length)), all[from], ...all.slice(from + 1).slice(-8)].map(asMessage);
+  // The agent reply being rated: the last thing it said in the current turn (after the current request), never an older
+  // turn's answer. Null when this turn has said nothing yet. And the session it belongs to.
+  const lastReply = usable.slice(start + 1).reverse().find((item) => item.role === 'assistant' && !item.tool && item.id);
+  const withSession = usable.find((item) => item.sid);
   return {
+    replyId: lastReply ? lastReply.id : null,
+    sessionId: withSession ? withSession.sid : null,
     lastAction: at > start ? actionOf(usable[at]) : null,
     // The agent wrote a reply after its last tool call: a thumb then rates that reply, not the call.
     repliedAfterAction: at > start && at < usable.length - 1,
@@ -190,11 +198,17 @@ function findByCall(call) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+// The transcript file is named for its session, so it names the session even when no entry does.
+function withSessionId(incident, file) {
+  if (incident && !incident.sessionId) incident.sessionId = path.basename(file, '.jsonl');
+  return incident;
+}
+
 function resolveIncident({ sourceEvent, mcpCall, sessionId, prompt, hash }) {
   try {
     if (sessionId) {
       const file = listTranscripts().find((candidate) => path.basename(candidate, '.jsonl') === sessionId);
-      return file ? incidentFrom(beforeCliCapture(itemsOf(readEntries(file)))) : null;
+      return file ? withSessionId(incidentFrom(beforeCliCapture(itemsOf(readEntries(file)))), file) : null;
     }
     if (mcpCall) {
       const items = findByCall(mcpCall);
@@ -205,7 +219,7 @@ function resolveIncident({ sourceEvent, mcpCall, sessionId, prompt, hash }) {
     if (!file) return null;
     const items = itemsOf(readEntries(file));
     const kept = sourceEvent.source === 'claude-history' ? atPrompt(items, prompt, sourceEvent.timestamp) : beforePrompt(items, prompt);
-    return kept ? incidentFrom(kept) : null;
+    return kept ? withSessionId(incidentFrom(kept), file) : null;
   } catch {
     return null; // capture must never fail because a transcript is odd
   }
