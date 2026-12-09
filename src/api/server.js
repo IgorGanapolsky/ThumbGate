@@ -5331,7 +5331,6 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/learn/dxc-frontier-code-assurance-ai-written-code', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/ai-infrastructure-report-control-for-agent-guardrails', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/ai-finops-agent-spend-guardrails', changefreq: 'weekly', priority: '0.85' },
-    { path: '/learn/claude-artifact-desktop-apps', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/mellum-instruct-no-thinking-routing', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/autonomous-ai-attacker-agent-guardrails', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/long-context-streamed-lesson-retrieval', changefreq: 'weekly', priority: '0.85' },
