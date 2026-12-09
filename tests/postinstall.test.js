@@ -84,3 +84,10 @@ describe('postinstall banner', () => {
     }
   });
 });
+
+describe('postinstall is banner only', () => {
+  it('does not load the runtime updater or spawn anything', () => {
+    const src = require('fs').readFileSync(POSTINSTALL, 'utf8');
+    assert.ok(!/runtime-auto-update|child_process|spawn|exec\(|execSync|fetch\(|https?\.request/.test(src.replace(/https?:\/\/[^\s'`]+/g, '')));
+  });
+});
