@@ -21,6 +21,9 @@ const path = require('node:path');
 
 const PROHIBITED_REAL_ESTATE_RE =
   /real.?estate|tax.?deed|197\.552|\bfolios?\b|miami-dade|broward|propstream|rexera|eliseai/i;
+// LinkedIn (via Metricool) cannot download SVG media: "Error downloading the
+// image: .../thumbgate-mark-inline-v3.svg" (2026-12-09). Use the .png twin.
+const SVG_MEDIA_URL_RE = /https?:\/\/[^\s)"']+\.svg(?:\?[^\s)"']*)?/i;
 const LIMITS = {
   threads:   { max: 500,  note: 'Meta/Threads API hard limit. Exceeding = publish failure (code:100 THApiException).' },
   x:         { max: 280,  note: 'Free X/Twitter. Premium lifts to 4000 but most audiences still read first-280 preview.' },
@@ -96,13 +99,15 @@ function evaluateBlock(block) {
   const len = charCount(block.body);
   const prohibitedMatch = PROHIBITED_REAL_ESTATE_RE.exec(block.body);
   const prohibitedTerm = prohibitedMatch ? prohibitedMatch[0] : null;
+  const svgMatch = SVG_MEDIA_URL_RE.exec(block.body);
+  const svgUrl = svgMatch ? svgMatch[0] : null;
   const results = [];
   for (const [platform, { max, note }] of Object.entries(LIMITS)) {
-    const ok = len <= max && !prohibitedTerm;
-    const blocking = FEED_POST_PLATFORMS.has(platform) || Boolean(prohibitedTerm);
-    const effectiveNote = prohibitedTerm
-      ? `prohibited real-estate/tax-deed term "${prohibitedTerm}"`
-      : note;
+    const ok = len <= max && !prohibitedTerm && !svgUrl;
+    const blocking = FEED_POST_PLATFORMS.has(platform) || Boolean(prohibitedTerm) || Boolean(svgUrl);
+    let effectiveNote = note;
+    if (prohibitedTerm) effectiveNote = `prohibited real-estate/tax-deed term "${prohibitedTerm}"`;
+    else if (svgUrl) effectiveNote = `SVG media URL ${svgUrl} (LinkedIn/Metricool reject SVG; use a PNG)`;
     results.push({
       platform,
       ok,
@@ -111,6 +116,7 @@ function evaluateBlock(block) {
       note: effectiveNote,
       over: Math.max(0, len - max),
       prohibitedTerm,
+      svgUrl,
       blocking,
     });
   }
@@ -130,7 +136,7 @@ function resultMarker(result) {
 function renderResult(result) {
   let tail = '';
   if (!result.ok) {
-    tail = result.prohibitedTerm
+    tail = result.prohibitedTerm || result.svgUrl
       ? `  — BLOCKED (${result.note})`
       : `  — OVER by ${result.over} (${result.note})`;
   }
@@ -178,6 +184,7 @@ module.exports = {
   LIMITS,
   FEED_POST_PLATFORMS,
   PROHIBITED_REAL_ESTATE_RE,
+  SVG_MEDIA_URL_RE,
   charCount,
   parseArgs,
   readSources,
