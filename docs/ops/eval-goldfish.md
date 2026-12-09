@@ -14,3 +14,7 @@ Latest audit (2026-12-09, reviewer `goldfish-opus-1`, author Sonnet): 60 cases, 
 ## Second model family
 
 Fresh sessions on one base model share blind spots, so `npm run eval:second-family` (weekly in `.github/workflows/eval-second-family.yml`, report only) has free NVIDIA Nemotron via OpenRouter label the same blind packet and prints agreement with the Anthropic reviewer (`evals/goldfish-labels.opus.json`) and with the engine. Dry run without a key.
+
+## Triage
+
+`evals/goldfish-label-triage.json` records a disposition for every disagreement (2026-12-09: 17 accepted by policy, 6 chmod +x "precision-followup", 0 gate fixes). A new disagreement without an entry fails the test.
