@@ -188,7 +188,7 @@ function faqEntries(facts, c) {
     },
     {
       q: 'Can my team share rules?',
-      a: `Not yet. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}. ${facts.teamOffer}`,
+      a: `Yes, for teams on a Team plan or pilot. ${facts.teamOffer} Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.`,
     },
   ];
 }

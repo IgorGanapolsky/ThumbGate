@@ -17,3 +17,8 @@ cannot verify it.
 
 The key proves the chain is intact and that the holder of this key signed it. It names ThumbGate only because this
 file lives in the ThumbGate repository.
+
+## AER-1 export
+
+`thumbgate receipts aer1` turns each ledger entry into an AER-1 receipt that pairs with its signed entry. See
+[aer1.md](aer1.md); `aer1-fixture-receipts.json` is the export of this fixture ledger.

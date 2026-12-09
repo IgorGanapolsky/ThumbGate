@@ -102,6 +102,10 @@ function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
     reason: reason || '',
     ttlMs: parseTtl(ttl),
   });
+  // A team rule overridden here is reported to the team's audit history (best effort, detached, never blocks).
+  if (result.ok && /^team-tr_[0-9a-f]{16}$/.test(id)) {
+    try { require('./team-rules').reportOverrideDetached(id.slice('team-'.length), reason); } catch { /* the override already stands */ }
+  }
   return result.ok ? { ok: true, kind: 'override', grant: result.grant } : result;
 }
 

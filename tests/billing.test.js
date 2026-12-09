@@ -497,13 +497,13 @@ describe('billing.js — funnel ledger', () => {
       },
     });
     assert.equal(team.metadata.priceId, billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY);
-    assert.equal(team.line_items[0].price_data.unit_amount, 4900);
+    assert.equal(team.line_items[0].price_data.unit_amount, 2400);
     assert.equal(team.line_items[0].price_data.recurring.interval, 'month');
-    assert.equal(team.line_items[0].quantity, 3);
+    assert.equal(team.line_items[0].quantity, 2);
     assert.equal(team.payment_method_collection, 'always');
-    assert.equal(Object.prototype.hasOwnProperty.call(team, 'subscription_data'), false);
+    assert.equal(team.subscription_data.trial_period_days, 14);
     assert.equal(team.metadata.planId, 'team');
-    assert.equal(team.metadata.seatCount, '3');
+    assert.equal(team.metadata.seatCount, '2');
 
     // Regression guard: each tier must ship its own product image so the
     // Stripe product catalog, checkout, and dashboard never render twins.
@@ -2189,4 +2189,67 @@ describe('billing.js — listStripeReconciledRevenueEvents edge cases', () => {
       process.env.STRIPE_PRICE_ID = '';
     }
   });
+});
+
+test('Team checkout takes the card up front and trials 14 days; the seat price is found or created by lookup key', async () => {
+  const billing = require('../scripts/billing');
+  const team = billing._buildCheckoutSessionPayload({
+    successUrl: 'https://example.com/success',
+    cancelUrl: 'https://example.com/cancel',
+    checkoutMetadata: { traceId: 't_team_trial', planId: 'team', seatCount: 5 },
+  });
+  assert.equal(team.payment_method_collection, 'always');
+  assert.equal(team.subscription_data.trial_period_days, 14);
+  assert.equal(team.line_items[0].quantity, 5);
+  const created = [];
+  const stripe = {
+    prices: {
+      list: async () => ({ data: [] }),
+      create: async (args) => { created.push(args); return { id: 'price_team_new' }; },
+    },
+    products: { list: async () => ({ data: [{ name: 'ThumbGate Team' }].map((p) => ({ ...p, id: 'prod_team' })) }) },
+  };
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
+  assert.equal(created[0].unit_amount, 2400);
+  assert.equal(created[0].lookup_key, 'thumbgate_team_seat_24_monthly');
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_team_new');
+  assert.equal(created.length, 1);
+});
+
+test('overlapping Team seat price lookups create the price once per process', async () => {
+  const billing = require('../scripts/billing');
+  billing._resetTeamSeatPriceCache();
+  let creates = 0;
+  const stripe = {
+    prices: {
+      list: async () => { await new Promise((r) => setImmediate(r)); return { data: [] }; },
+      create: async () => { creates += 1; await new Promise((r) => setImmediate(r)); return { id: 'price_team_once' }; },
+    },
+    products: { list: async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team' }] }) },
+  };
+  const ids = await Promise.all([billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe), billing._ensureTeamSeatPrice(stripe)]);
+  assert.deepEqual(ids, ['price_team_once', 'price_team_once', 'price_team_once']);
+  assert.equal(creates, 1);
+  billing._resetTeamSeatPriceCache();
+});
+
+test('Team seat price creation converges on the key holder and falls back to the created price', async () => {
+  const billing = require('../scripts/billing');
+  billing._resetTeamSeatPriceCache();
+  const right = (id) => ({ id, active: true, unit_amount: 2400, currency: 'usd', recurring: { interval: 'month', interval_count: 1 } });
+  let listCalls = 0;
+  const products = { list: async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team' }] }) };
+  const stripe = {
+    prices: {
+      list: async () => { listCalls += 1; return { data: listCalls === 1 ? [] : [right('price_winner')] }; },
+      create: async () => ({ id: 'price_loser' }),
+    },
+    products,
+  };
+  assert.equal(await billing._ensureTeamSeatPrice(stripe), 'price_winner');
+  billing._resetTeamSeatPriceCache();
+  let n = 0;
+  const failing = { prices: { list: async () => { n += 1; if (n === 1) return { data: [] }; throw new Error('read failed'); }, create: async () => ({ id: 'price_kept' }) }, products };
+  assert.equal(await billing._ensureTeamSeatPrice(failing), 'price_kept');
+  billing._resetTeamSeatPriceCache();
 });

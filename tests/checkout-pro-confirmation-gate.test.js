@@ -76,6 +76,22 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     }
   });
 
+  it('a Team link keeps the Team plan, seat count and trial through the confirmation page', async () => {
+    const res = await fetch(`${origin}/checkout/pro?plan_id=team&seat_count=4`, {
+      redirect: 'manual',
+      headers: { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT },
+    });
+    assert.equal(res.status, 200);
+    const body = await res.text();
+    assert.match(body, /Start ThumbGate Team, 14-day free trial/);
+    assert.match(body, /\$96/);
+    assert.match(body, /name="plan_id" value="team"/);
+    assert.match(body, /name="seat_count" value="4"/);
+    assert.doesNotMatch(body, /Pay \$19\/mo with Stripe/);
+    assert.match(body, /Your card is charged on day 14/);
+    assert.doesNotMatch(body, /Your Pro key appears/);
+  });
+
   it('real-browser GET without confirm renders the email-backed intent form', async () => {
     clearTelemetry();
     const res = await fetch(`${origin}/checkout/pro`, {
@@ -91,7 +107,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);
     assert.match(body, /Cancel anytime\. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days/);
-    assert.match(body, /href="\/pilot"/);
+    assert.match(body, /href="\/checkout\/pro\?plan_id=team/);
     assert.doesNotMatch(body, /bot-deflects/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
     assert.match(body, /<form action="\/go\/pro-direct" method="POST"[^>]*data-i="pro_checkout_direct_stripe"/);

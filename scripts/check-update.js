@@ -399,6 +399,17 @@ function selfUpdate(options = {}) {
       console.log(`⚠️  Could not check the other copies: ${err.message}`);
     }
   }
+  // Converge check (field report, 8 Dec 2026: CLI 1.90.8, global 1.90.4, latest 1.91.0): name any copy still behind.
+  try {
+    const rc = require('./runtime-copies').runtimeReport({ latest: options.latest || null, ownVersion: current });
+    if (rc.stale.length) {
+      console.log(`⚠️  ${rc.stale.length} ThumbGate cop${rc.stale.length === 1 ? 'y is' : 'ies are'} still behind v${rc.newest}:`);
+      for (const c of rc.stale) console.log(`   - ${c.role} v${c.version} ${c.path || ''}`.trimEnd());
+      const checkouts = rc.stale.filter((c) => c.path && fs.existsSync(path.join(c.path, '.git')));
+      if (checkouts.length) console.log('   A checkout is updated with `git pull` in that folder, not with npm.');
+      if (rc.stale.length > checkouts.length) console.log('   A copy outside this npm prefix (another node install) needs `npm install -g thumbgate@latest` run with that npm; an MCP server picks the update up when its agent restarts.');
+    }
+  } catch { /* the report is advisory */ }
   console.log('✨ Self-update complete! Run `thumbgate version` to verify.');
   return true;
 }

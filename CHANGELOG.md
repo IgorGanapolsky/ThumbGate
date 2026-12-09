@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.93.1
+
+### Patch Changes
+
+- 9c1954c: Declare npm dual-use content (`contentPolicy.class` and a `DISCLOSURE` file) so npm's publish-time scanner reviews the secret-detection patterns and attack-pattern gates as the safety tooling they are, and scan the tarball before every publish.
+
+## 1.93.0
+
+### Minor Changes
+
+- 1e7d4ba: Hook checks no longer slow down as ~/.thumbgate grows: they read only the end of each log, the learned policy retrains on a bounded window, and a gate's own condition is checked before an executable is hashed. New `thumbgate compact` archives the old part of oversized logs (nothing is deleted) and runs in the background once a store passes 256 MiB. `thumbgate doctor` and `feedback_stats` now show how many hook checks ran out of time and were allowed.
+
+### Patch Changes
+
+- 1bc2550: Pricing, guide, README, llm-context and product facts now say team-shared rules are live for a team owner on a Team plan or a 14-day pilot, with an owner-only audit history. Self-serve team checkout is still listed as not shipped.
+
+## 1.92.1
+
+### Patch Changes
+
+- 7517b47: A plan change never deletes learned rules. Free now stores every rule it learns (it used to rotate the oldest out past 10) and enforces the first 3; upgrading to Pro enforces all of them again with nothing to relearn. The file keeps a safety bound of 200 rules, and stale rules still expire after the rule TTL.
+- dc141ba: Five measured bars from the 8 Dec 2026 field report now gate npm publish: secret-guard precision and recall on a labelled set, approval rate from a person's thumbs only (with the guessed count reported), repeat rate per lesson, ThumbGate's own tokens per scripted session, and the running MCP server version equal to the packaged one.
+- da9e0b9: The secret guard no longer hard-denies harmless local calls. A look-alike match ("Likely secret assignment") inside a call that only reads or edits local files (grep, sed, cat, and an in-place `sed -i` substitution with no `e` or `w` flag) now warns like a local read does; a camelCase, PascalCase or SCREAMING_SNAKE identifier value is a name, not a secret; and a denied look-alike now says how to reword the call instead of a bare "no override". Real key formats, uploads, redirects, heredocs and anything that reaches the network stay denied. Field report, 8 Dec 2026.
+- 0f75250: Reminders and lessons are now shown once per session even when the host sends no session id. The warn and lesson budgets did nothing without an id, so such hosts got every warning on every tool call. ThumbGate now takes the id from the payload, then the host's env, then the folder (one session until 30 minutes of silence). A scripted 40-call session is a release gate on ThumbGate's own tokens. Field report, 8 Dec 2026.
+  
+  The risk model now flags a tag as high risk only when it is clearly riskier than the user's own average, so a user who thumbs-down most things no longer sees every action marked high risk (14 of 14 anti-babysitting lessons in the field report). A one-line note says when the history is too uniform to flag anything.
+
+## 1.92.0
+
+### Minor Changes
+
+- a9b6764: Doctor, `feedback_stats` and `self-update` now list every ThumbGate copy on the machine (the CLI on PATH, other CLIs, the global npm install, the hook runtime, pinned hooks, the MCP server that last started) and say when they run mixed versions. The MCP server records its own version at start so an agent can answer which copy is serving. Field report, 8 Dec 2026: CLI 1.90.8, global 1.90.4, latest 1.91.0, server version unknown.
+- abe287c: Team-shared rules. An owner on a Team plan or an operator-granted pilot creates a team (`thumbgate team create`), invites teammates with a single-use code, and shares learned rules (warn or deny) with `thumbgate team push --gate=<id>` or `--all`. Teammates' machines pull them into their own learned rules at session start or on any prompt, at most every 10 minutes, and edits and removals propagate. A rule that carries a secret is refused. Overrides of a team rule are reported, and the owner reads who added, changed, removed or overrode a rule with `thumbgate team audit` or at https://thumbgate.ai/team. Each team is isolated server-side and team tokens cannot touch the dashboard store.
+
+## 1.91.2
+
+### Patch Changes
+
+- 737ea75: Quickstart no longer says the agent "cannot repeat this mistake" or that rules sync across machines or a team (neither is shipped); it prints the rule's saved mode and the product-facts warn/deny wording. The walkthrough is tagged as a demo (`demo_done`) and no longer counts as a first block. The activation funnel now splits demo done, hook verified, real warn, real deny and returned on a later day. The Pro line shows only once learned rules pass the Free cap ("You have N useful checks; Free keeps 3 active"), not after a free built-in block. A drift test fails when CLI claims differ from product-facts.
+- 9256999: The PreToolUse hook now checks MCP tool-call arguments against the tool's inputSchema before the safety and learned-rule layers. It covers ThumbGate's own tools and any server listed in the optional THUMBGATE_MCP_SCHEMA_CACHE file, and skips silently otherwise. Mismatches warn with [GATE:schema]; with THUMBGATE_STRICT_ENFORCEMENT=1 they deny.
+
 ## 1.91.1
 
 ### Patch Changes

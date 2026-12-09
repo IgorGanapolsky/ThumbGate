@@ -7,14 +7,15 @@ const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
 
-// Free keeps at most this many learned rules on disk (and enforces the first FREE_TIER_MAX_GATES of them). Pro is not capped:
-// the site promises Pro keeps every learned rule active. Stale rules still expire after the rule TTL, which bounds the file.
-const MAX_AUTO_GATES = 10;
+// Learned rules are never deleted because of the plan. Free stores every rule it learns and enforces the first
+// FREE_TIER_MAX_GATES of them (gates-engine loadGates); Pro enforces all of them, so upgrading brings the rest back with
+// nothing to relearn. This is only a safety bound on the file, far above what one project learns; stale rules still
+// expire after the rule TTL.
+const MAX_AUTO_GATES = 200;
 
-// The most auto-promoted gates to keep for this caller. `options.isPro` (boolean or function) lets a test pick the tier.
-function autoGateLimit(options = {}) {
-  const pro = typeof options.isPro === 'function' ? options.isPro() : typeof options.isPro === 'boolean' ? options.isPro : require('./rate-limiter').isProTier();
-  return pro ? Infinity : MAX_AUTO_GATES;
+// The most auto-promoted gates to keep. The same for every plan; `options` is kept so callers need not change.
+function autoGateLimit(_options = {}) {
+  return MAX_AUTO_GATES;
 }
 // 1+ failure auto-promotes to a warning gate. Cold buyers expect "one 👎 → blocked next time"
 // — a 2-capture threshold made first-capture invisible and broke the activation loop. Block

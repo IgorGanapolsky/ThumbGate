@@ -272,7 +272,9 @@ test('promote: does not create duplicate gates', (t) => {
 
 // -- promote: max gate limit and rotation --
 
-test('promote: rotates oldest when exceeding MAX_AUTO_GATES', (t) => {
+const PAST_OLD_FREE_CAP = 11; // the old free limit was 10 stored rules; one more used to rotate the oldest out
+
+test('promote: a free install keeps every learned rule stored (none rotated out) and enforces the first 3', (t) => {
   const tmpDir = makeTmpDir();
   const logPath = path.join(tmpDir, 'feedback-log.jsonl');
   process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
@@ -281,21 +283,47 @@ test('promote: rotates oldest when exceeding MAX_AUTO_GATES', (t) => {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
 
-  // Create MAX_AUTO_GATES + 1 distinct executable patterns, each with 3 occurrences.
-  // Context must be matchable CLI (AGENT-259: pure prose no longer promotes).
-  for (let p = 0; p <= MAX_AUTO_GATES; p++) {
+  // Distinct executable patterns, each with 3 occurrences (AGENT-259: pure prose no longer promotes).
+  for (let p = 0; p < PAST_OLD_FREE_CAP; p++) {
     for (let i = 0; i < 3; i++) {
       appendJSONL(logPath, makeNegativeEntry([`pattern-${p}`], `npm test -- suite-${p}`, i));
     }
   }
 
   const result = promote(logPath, { isPro: false });
-  const data = loadAutoGates();
-  assert.ok(data.gates.length <= MAX_AUTO_GATES, `should not exceed ${MAX_AUTO_GATES} gates, got ${data.gates.length}`);
+  const stored = loadAutoGates().gates;
+  assert.equal(stored.length, PAST_OLD_FREE_CAP, 'all 11 learned rules stay stored on Free');
+  assert.equal(result.promotions.filter((p) => p.type === 'rotated').length, 0, 'nothing is rotated out on Free');
+});
 
-  // Should have at least one rotation event
-  const rotated = result.promotions.filter((p) => p.type === 'rotated');
-  assert.ok(rotated.length > 0, 'should have rotated at least one gate');
+test('a downgrade then an upgrade loses nothing: rules past the Free cap are stored, then enforced again under Pro', (t) => {
+  const tmpDir = makeTmpDir();
+  const logPath = path.join(tmpDir, 'feedback-log.jsonl');
+  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
+  const savedKey = process.env.THUMBGATE_API_KEY;
+  const savedNoTrial = process.env.THUMBGATE_NO_TRIAL;
+  t.after(() => {
+    delete process.env.THUMBGATE_FEEDBACK_DIR;
+    if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY; else process.env.THUMBGATE_API_KEY = savedKey;
+    if (savedNoTrial === undefined) delete process.env.THUMBGATE_NO_TRIAL; else process.env.THUMBGATE_NO_TRIAL = savedNoTrial;
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  });
+  process.env.THUMBGATE_NO_TRIAL = '1'; // a new install is on the 7-day Pro trial, which would enforce every rule
+  for (let p = 0; p < PAST_OLD_FREE_CAP; p++) {
+    for (let i = 0; i < 3; i++) appendJSONL(logPath, makeNegativeEntry([`dg-${p}`], `npm test -- dg-suite-${p}`, i));
+  }
+  delete process.env.THUMBGATE_API_KEY;
+  promote(logPath, { isPro: false }); // Free: stored, not deleted
+  const storedOnFree = loadAutoGates().gates.map((g) => g.id);
+  assert.equal(storedOnFree.length, PAST_OLD_FREE_CAP);
+
+  const { loadGatesConfig } = require('../scripts/gates-engine');
+  const freeEnforced = loadGatesConfig().gates.filter((g) => storedOnFree.includes(g.id)).length;
+  assert.ok(freeEnforced <= 3, `Free enforces at most 3 learned rules, got ${freeEnforced}`);
+
+  process.env.THUMBGATE_API_KEY = 'synthetic-pro-credential'; // upgrade
+  const proEnforced = new Set(loadGatesConfig().gates.map((g) => g.id));
+  assert.deepEqual(storedOnFree.filter((id) => !proEnforced.has(id)), [], 'every stored rule is enforced again after upgrading');
 });
 
 // -- promote: Pro is not capped, so "every learned rule stays active" is true --
@@ -317,11 +345,11 @@ test('promote: 11 learned rules under a Pro license are all kept and all enforce
     if (savedKey === undefined) delete process.env.THUMBGATE_API_KEY; else process.env.THUMBGATE_API_KEY = savedKey;
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   });
-  eachPatternThreeTimes(logPath, MAX_AUTO_GATES + 1);
+  eachPatternThreeTimes(logPath, PAST_OLD_FREE_CAP);
 
   const result = promote(logPath);
   const stored = loadAutoGates().gates;
-  assert.equal(stored.length, MAX_AUTO_GATES + 1, 'Pro keeps all 11 learned rules');
+  assert.equal(stored.length, PAST_OLD_FREE_CAP, 'Pro keeps all 11 learned rules');
   assert.equal(result.promotions.filter((p) => p.type === 'rotated').length, 0, 'nothing is rotated out under Pro');
 
   const { loadGatesConfig } = require('../scripts/gates-engine');
@@ -330,28 +358,16 @@ test('promote: 11 learned rules under a Pro license are all kept and all enforce
   assert.deepEqual(notEnforced.map((g) => g.id), [], 'every stored learned rule is enforced under Pro');
 });
 
-test('promote: the same 11 rules on the free tier keep 10 on disk', (t) => {
-  const tmpDir = makeTmpDir();
-  const logPath = path.join(tmpDir, 'feedback-log.jsonl');
-  process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
-  t.after(() => {
-    delete process.env.THUMBGATE_FEEDBACK_DIR;
-    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
-  });
-  eachPatternThreeTimes(logPath, MAX_AUTO_GATES + 1);
-  promote(logPath, { isPro: false });
-  assert.equal(loadAutoGates().gates.length, MAX_AUTO_GATES);
-});
-
 test('the home page promise matches the behaviour: Pro keeps every learned rule, free keeps the first three active', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.ok(html.includes('<strong>Every learned rule stays active.</strong> Free keeps your first 3.'));
   assert.equal(require('../scripts/rate-limiter').FREE_TIER_MAX_GATES, 3);
 });
 
-test('autoGateLimit: Pro has no limit, free keeps the cap', () => {
-  assert.equal(autoGateLimit({ isPro: true }), Infinity);
+test('autoGateLimit: the same safety bound for every plan, so a downgrade deletes nothing', () => {
+  assert.equal(autoGateLimit({ isPro: true }), MAX_AUTO_GATES);
   assert.equal(autoGateLimit({ isPro: () => false }), MAX_AUTO_GATES);
+  assert.ok(MAX_AUTO_GATES > 10);
 });
 
 // -- promote: below warn threshold does not create gate --

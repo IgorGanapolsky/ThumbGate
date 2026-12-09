@@ -350,7 +350,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.91.1' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.93.1' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1445,7 +1445,13 @@ async function callToolInner(name, args) {
       // The thumb totals are the status line's own count for this project (computeHumanCounts), never a second tally.
       const { applyHumanCounts } = require('../../scripts/statusline-human-counts');
       const cwd = resolveWorkspaceCwd(args.cwd);
-      return toTextResult({ ...withScope(applyHumanCounts(stats, cwd ? { cwd } : {}), 'project'), allProjects });
+      // Which ThumbGate copies exist and whether they agree; the serving server's own version is SERVER_INFO.version.
+      let runtime = null;
+      try {
+        const rc = require('../../scripts/runtime-copies').runtimeReport({ ownVersion: SERVER_INFO.version, mcpServer: { version: SERVER_INFO.version }, cacheOnly: true });
+        runtime = { serverVersion: SERVER_INFO.version, mixed: rc.mixed, versions: rc.versions, summary: rc.summary, copies: rc.copies };
+      } catch (_) { /* optional */ }
+      return toTextResult({ ...withScope(applyHumanCounts(stats, cwd ? { cwd } : {}), 'project'), allProjects, runtime });
     }
     case 'gold_gate_check': {
       const cudaGateBatch = require(path.join(__dirname, '..', '..', 'scripts', 'cuda-gate-batch'));
@@ -2111,6 +2117,8 @@ async function handleRequest(message) {
       capabilities: { tools: {} },
       serverInfo: SERVER_INFO,
     };
+    // Say which copy is serving, so `doctor` and feedback_stats can name it (field report, 8 Dec 2026).
+    try { require('../../scripts/runtime-copies').recordMcpServerVersion(SERVER_INFO.version); } catch { /* best effort */ }
     // Old hook runtimes never self-upgrade, so the (usually @latest) MCP server is the one
     // place that can notice the gap. It starts a detached background refresh (at most once a day,
     // THUMBGATE_NO_AUTO_UPDATE=1 opts out) and never waits for it. Best-effort.

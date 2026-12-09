@@ -3229,6 +3229,27 @@ function withLandingUtm(directFields, parsed, includeAttribution) {
 }
 
 function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
+  if (String(parsed?.searchParams?.get('plan_id') || '').trim().toLowerCase() === 'team') {
+    const offer = getCommercialOfferModule();
+    const seats = offer.normalizeSeatCount(parsed.searchParams.get('seat_count'));
+    const monthly = offer.TEAM_MONTHLY_PRICE_DOLLARS * seats;
+    const trialOn = process.env.THUMBGATE_TEAM_TRIAL !== '0';
+    return {
+      title: trialOn ? 'Start ThumbGate Team, 14-day free trial' : 'Start ThumbGate Team',
+      blurb: trialOn
+        ? 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged on day 14; cancel anytime before then.'
+        : 'Shared warn and deny rules on every teammate\'s machine, Slack and webhook alerts, and a hash-chained audit log. Your card is charged at checkout.',
+      price: `$${monthly}`,
+      unit: trialOn ? `/mo for ${seats} seats, after the trial` : `/mo for ${seats} seats`,
+      directAction: '/go/pro-direct',
+      directFields: withLandingUtm({
+        utm_source: 'website', utm_medium: 'checkout_interstitial', utm_campaign: 'team_trial', utm_content: 'skip_form',
+        cta_id: 'team_checkout_direct_stripe', cta_placement: 'checkout_interstitial',
+        plan_id: 'team', seat_count: String(seats),
+      }, parsed, includeAttribution),
+      ctaLabel: trialOn ? `Start 14-day free trial, then $${monthly}/mo →` : `Pay $${monthly}/mo with Stripe →`,
+    };
+  }
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
   if (requestedCycle === 'annual') {
     return {
@@ -3322,7 +3343,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
 <div class="price">${planView.price}<small>${planView.unit}</small></div>
-<p>Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.</p>
+<p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
@@ -3333,7 +3354,7 @@ ${hiddenInputs}
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
-<p class="choice-note">The free CLI keeps working either way. Buying for a team? See the <a href="/pilot" style="display:inline;color:#22d3ee">team pilot</a>. Pro is for one developer; hosted team sync and a hosted org dashboard are not generally available.</p>
+<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>
 <script>
@@ -3775,8 +3796,10 @@ async function tryCreateDirectProCheckoutRedirect({
   if (!parsed.searchParams.get('utm_campaign') && defaults.utm_campaign) bootstrapBody.utmCampaign = defaults.utm_campaign;
   if (!parsed.searchParams.get('cta_id') && target.ctaId) bootstrapBody.ctaId = target.ctaId;
   if (!parsed.searchParams.get('cta_placement') && target.ctaPlacement) bootstrapBody.ctaPlacement = target.ctaPlacement;
-  bootstrapBody.planId = 'pro';
-  bootstrapBody.billingCycle = billingCycle;
+  // The buyer chose Team on /pricing (plan_id=team): keep the plan and the seat count the bootstrap body already read.
+  const isTeamCheckout = bootstrapBody.planId === 'team';
+  bootstrapBody.planId = isTeamCheckout ? 'team' : 'pro';
+  bootstrapBody.billingCycle = isTeamCheckout ? 'monthly' : billingCycle;
   const analyticsMetadata = {
     ...buildCheckoutAttributionMetadata(bootstrapBody, req, traceId),
     entryRoute: `go:${target.slug}`,
@@ -3802,8 +3825,8 @@ async function tryCreateDirectProCheckoutRedirect({
       ...dynamicAttribution,
       traceId,
       stripeSessionId: sessionResult.sessionId || null,
-      planId: 'pro',
-      billingCycle,
+      planId: bootstrapBody.planId,
+      billingCycle: bootstrapBody.billingCycle,
     },
     req.headers,
     `tracked_link_redirect:${target.slug}`
@@ -7355,6 +7378,106 @@ function syncIdentityFromSession(entry) {
   return null;
 }
 
+// Who a signed-in session is for team rules: a paid customer, the owner, or any signed-in free account (a teammate).
+function teamIdentityFromSession(entry) {
+  if (!entry) return null;
+  const paid = syncIdentityFromSession(entry);
+  if (paid) return paid;
+  if (entry.subjectType === 'sso_free' && entry.ssoEmail) return { subjectType: 'sso_free', email: entry.ssoEmail };
+  return null;
+}
+
+// A Team plan on the owner's billing record, or the maintainer's own accounts. An operator-granted pilot is checked inside team-rules.
+function teamPlanAllows(owner) {
+  if (!owner) return false;
+  if (['admin', 'operator', 'dev_enterprise'].includes(owner.subjectType)) return true;
+  if (!owner.customerId) return false;
+  const billing = require('../../scripts/billing');
+  const store = billing.loadKeyStore();
+  const onKey = Object.values(store.keys || {}).some((meta) => meta && meta.active && meta.customerId === owner.customerId && (String(meta.plan || '').toLowerCase() === 'team' || String(meta.tier || '').toLowerCase() === 'team'));
+  if (onKey) return true;
+  // Key records do not always carry the purchased plan; the revenue ledger does (checkout metadata planId), and a cancelled subscription is on the key store.
+  const cancelled = store.canceledSubscriptions || {};
+  try {
+    return billing.loadRevenueLedger().some((e) => e && e.customerId === owner.customerId && String(e.planId || '').toLowerCase() === 'team'
+      && !(e.subscriptionId && cancelled[e.subscriptionId]));
+  } catch { return false; }
+}
+
+function teamSeatsFor(owner) {
+  if (!owner || !owner.customerId) return 5;
+  const store = require('../../scripts/billing').loadKeyStore();
+  const meta = Object.values(store.keys || {}).find((m) => m && m.active && m.customerId === owner.customerId && Number(m.seatCount) > 0);
+  if (meta) return Number(meta.seatCount);
+  // The purchased seat count is on the checkout's revenue-ledger record (checkout metadata seatCount); the newest live one wins.
+  try {
+    const cancelled = store.canceledSubscriptions || {};
+    const bought = require('../../scripts/billing').loadRevenueLedger().filter((e) => e && e.customerId === owner.customerId
+      && String(e.planId || '').toLowerCase() === 'team' && Number(e.metadata && e.metadata.seatCount) > 0
+      && !(e.subscriptionId && cancelled[e.subscriptionId]));
+    if (bought.length) return Number(bought[bought.length - 1].metadata.seatCount);
+  } catch { /* fall through to the default */ }
+  return 5;
+}
+
+function renderTeamPage(summary, audit) {
+  const esc = escapeHtml;
+  const t = summary.team;
+  const rows = (audit.entries || []).map((e) => `<tr><td>${esc(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.action)}</td><td>${esc(e.ruleId || '')}${e.from ? ` ${esc(e.from)} to ${esc(e.to)}` : ''}${e.reason ? ` (${esc(e.reason)})` : ''}</td></tr>`).join('');
+  const members = (summary.members || []).map((m) => `<li>${esc(m.label)} (${esc(m.role)})</li>`).join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>Team - ThumbGate</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0b1220;color:#e6edf7;margin:0;padding:24px}main{max-width:900px;margin:0 auto}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #243049;padding:6px 8px;text-align:left;font-size:14px}h1,h2{margin:.6em 0 .3em}</style></head><body><main><h1>${esc(t.name)}</h1><p>${t.members} members, ${t.rules} shared rules, revision ${t.rev}. Plan ${t.entitled ? 'active' : 'not active'}, ${t.seats} seats.</p><h2>Members</h2><ul>${members}</ul><h2>Audit history</h2><p>${audit.chain && audit.chain.ok ? `Hash chain verified: ${audit.chain.checked} entries. Head <code>${esc(audit.chain.head || 'none')}</code> (keep a copy to catch a rewritten tail).` : '<strong>Hash chain broken: this history was edited.</strong>'} Alerts: Slack ${t.alerts && t.alerts.slack ? 'on' : 'off'}, webhook ${t.alerts && t.alerts.webhook ? 'on' : 'off'} (set with <code>npx thumbgate team alerts</code>).</p><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Rule</th></tr></thead><tbody>${rows || '<tr><td colspan="4">No entries yet.</td></tr>'}</tbody></table></main></body></html>`;
+}
+
+async function handleTeamRoute(req, res, pathname, parsed, isHeadRequest) {
+  const sync = require('../../scripts/hosted-feedback-sync');
+  const team = require('../../scripts/team-rules');
+  const noStore = { 'Cache-Control': 'no-store' };
+  const storeDir = getFeedbackPaths().FEEDBACK_DIR;
+  const hooks = { planAllows: teamPlanAllows, seatsFor: teamSeatsFor };
+  const reply = (result, okStatus = 200) => { sendJson(res, result.ok ? okStatus : (result.status || 400), result.ok ? result : { ok: false, error: result.error, ...(result.max ? { max: result.max } : {}) }, noStore); return true; };
+  const sessionEntry = () => getPaidAuthSessionEntry(parseCookies(req.headers?.cookie || '')[PAID_AUTH_COOKIE_NAME]);
+
+  // The owner's page: sign in with the browser session; the audit history is for owners only.
+  if (req.method === 'GET' && pathname === '/team') {
+    const identity = teamIdentityFromSession(sessionEntry());
+    if (!identity) { res.writeHead(302, { ...noStore, Location: `/signin?next=${encodeURIComponent('/team')}` }); res.end(); return true; }
+    const summary = team.teamStatus(storeDir, identity, hooks);
+    if (!summary.team) { sendHtml(res, 200, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>You are not in a team. Run <code>npx thumbgate team create</code> or <code>team join</code> in your terminal.</p>', noStore, { headOnly: isHeadRequest }); return true; }
+    const audit = team.readAudit(storeDir, identity);
+    if (!audit.ok) { sendHtml(res, 403, '<!doctype html><title>Team - ThumbGate</title><body style="font:16px system-ui;padding:24px"><p>Only the team owner can see the audit history.</p>', noStore, { headOnly: isHeadRequest }); return true; }
+    sendHtml(res, 200, renderTeamPage(summary, audit), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
+    return true;
+  }
+
+  // An operator grants a Team pilot (the 14-day pilot is request only) to an owner by email or customer id.
+  if (req.method === 'POST' && pathname === '/v1/team/admin/grant') {
+    const role = resolveKeyRole(extractBearerToken(req));
+    if (role !== 'admin' && role !== 'operator') { sendJson(res, 403, { ok: false, error: 'operator only' }, noStore); return true; }
+    const body = await parseJsonBody(req, 4096).catch(() => null);
+    if (!body) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
+    return reply(team.operatorGrant(storeDir, { owner: { customerId: body.customerId || null, email: body.email || null }, seats: body.seats, days: body.days }));
+  }
+
+  const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
+  if (!device || device.identity.scope !== 'team') { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate team login' }, noStore); return true; }
+  const identity = device.identity;
+  const body = req.method === 'POST' ? await parseJsonBody(req, SYNC_MAX_BODY_BYTES).catch(() => null) : {};
+  if (body === null) { sendJson(res, 400, { ok: false, error: 'Invalid JSON body' }, noStore); return true; }
+
+  if (req.method === 'POST' && pathname === '/v1/team/create') return reply(team.createTeam(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/invite') return reply(team.createInvite(storeDir, identity, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/join') return reply(team.joinTeam(storeDir, identity, body.code, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/leave') return reply(team.leaveTeam(storeDir, identity, { removeKey: body.removeKey ? String(body.removeKey) : undefined }));
+  if (req.method === 'POST' && pathname === '/v1/team/override') return reply(team.recordOverride(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/alerts') return reply(team.setAlerts(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/secret-block') return reply(team.recordSecretBlock(storeDir, identity, body, hooks));
+  if (req.method === 'POST' && pathname === '/v1/team/rules') return reply(team.pushRules(storeDir, identity, body, hooks));
+  if (req.method === 'GET' && pathname === '/v1/team/rules') return reply(team.pullRules(storeDir, identity, parsed.searchParams.get('since'), hooks));
+  if (req.method === 'GET' && pathname === '/v1/team/status') return reply(team.teamStatus(storeDir, identity, hooks));
+  if (req.method === 'GET' && pathname === '/v1/team/audit') return reply(team.readAudit(storeDir, identity, { limit: parsed.searchParams.get('limit'), expectHead: parsed.searchParams.get('expect_head') || undefined }));
+  return false;
+}
+
 function syncFeedbackDirFor(identity) {
   const main = getFeedbackPaths();
   if (identity.subjectType === 'customer') {
@@ -7368,7 +7491,7 @@ function renderSyncLinkPage(code, state) {
   const codeJson = JSON.stringify(String(code)).replaceAll('<', String.raw`<`);
   const body = state === 'free'
     ? '<p>Syncing a machine needs the owner or a Pro account. This account is signed in but has no paid plan yet.</p>'
-    : `<p>Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.</p>
+    : `<p>${state === 'team' ? 'Approve linking this machine to your ThumbGate team. It can then share and receive team rules only; your feedback and logs stay on this machine. Unlink any time with <code>npx thumbgate team logout</code>.' : 'Approve linking a machine to this account. Its feedback, lessons, blocks and warnings will appear on your dashboard automatically. Unlink any time with <code>npx thumbgate sync logout</code>.'}</p>
 <p>Code shown in your terminal: <strong id="code">${safeCode}</strong></p>
 <button id="approve" type="button">Approve</button> <span id="result" role="status"></span>
 <script>
@@ -7395,12 +7518,14 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
       res.end();
       return true;
     }
-    sendHtml(res, 200, renderSyncLinkPage(code, syncIdentityFromSession(entry) ? 'ok' : 'free'), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
+    const teamLink = parsed.searchParams.get('scope') === 'team';
+    const linkState = teamLink ? (teamIdentityFromSession(entry) ? 'team' : 'free') : (syncIdentityFromSession(entry) ? 'ok' : 'free');
+    sendHtml(res, 200, renderSyncLinkPage(code, linkState), { ...noStore, 'X-Robots-Tag': 'noindex, nofollow' }, { headOnly: isHeadRequest });
     return true;
   }
   if (req.method === 'POST' && pathname === '/v1/sync/device/code') {
     const body = await parseJsonBody(req, 4096).catch(() => ({}));
-    const created = sync.createDeviceCode(storeDir, { label: body && body.label });
+    const created = sync.createDeviceCode(storeDir, { label: body && body.label, scope: body && body.scope });
     sendJson(res, created.ok ? 200 : 429, created.ok ? created : { error: created.error }, noStore);
     return true;
   }
@@ -7412,7 +7537,9 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   if (req.method === 'POST' && pathname === '/v1/sync/device/approve') {
     const entry = sessionEntry();
     if (!entry) { sendJson(res, 401, { ok: false, error: 'Sign in first' }, noStore); return true; }
-    const identity = syncIdentityFromSession(entry);
+    // A free signed-in account may link a machine to a team (scope "team", set when the code was created); it can never
+    // link one to the dashboard store, which approveDeviceCode refuses for this subject type.
+    const identity = syncIdentityFromSession(entry) || teamIdentityFromSession(entry);
     if (!identity) { sendJson(res, 403, { ok: false, error: 'Syncing needs the owner or a Pro account' }, noStore); return true; }
     const body = await parseJsonBody(req, 4096).catch(() => ({}));
     const approved = sync.approveDeviceCode(storeDir, body && body.userCode, identity);
@@ -7422,6 +7549,7 @@ async function handleSyncRoute(req, res, pathname, parsed, isHeadRequest) {
   if (pathname === '/v1/sync/ingest' || pathname === '/v1/sync/status' || pathname === '/v1/sync/purge') {
     const device = sync.resolveDeviceToken(storeDir, extractBearerToken(req));
     if (!device) { sendJson(res, 401, { ok: false, error: 'Run: npx thumbgate sync login' }, noStore); return true; }
+    if (device.identity.scope === 'team' || device.identity.subjectType === 'sso_free') { sendJson(res, 403, { ok: false, error: 'This link is for team rules only. Run: npx thumbgate sync login' }, noStore); return true; }
     const dir = syncFeedbackDirFor(device.identity);
     if (req.method === 'GET' && pathname === '/v1/sync/status') {
       sendJson(res, 200, { ok: true, label: device.label, counts: sync.countIngested(dir) }, noStore);
@@ -12419,6 +12547,7 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
     }
 
     if ((pathname === '/sync/link' || pathname.startsWith('/v1/sync/')) && await handleSyncRoute(req, res, pathname, parsed, isHeadRequest)) return;
+    if ((pathname === '/team' || pathname.startsWith('/v1/team/')) && await handleTeamRoute(req, res, pathname, parsed, isHeadRequest)) return;
 
     if (pathname === '/v1/auth/session') {
       await handlePaidAuthSessionRoute(req, res, expectedApiKey, expectedOperatorKey);
@@ -14899,6 +15028,10 @@ function startServer({ port, host } = {}) {
   }
   return new Promise((resolve) => {
     server.listen(listenPort, listenHost, () => {
+      // Create the Team $24 seat price at start, not on the first buyer's click (hosted only; tests never reach Stripe).
+      if (!process.env.NODE_TEST_CONTEXT && (process.env.RAILWAY_ENVIRONMENT_NAME === 'production' || process.env.THUMBGATE_TEAM_PRICE_WARMUP === '1')) {
+        require('../../scripts/billing').warmTeamSeatPrice().catch((err) => console.warn('[startup] Team seat price warmup failed:', err && err.message));
+      }
       const address = server.address();
       const actualPort = (address && typeof address === 'object' && address.port)
         ? address.port
@@ -14960,6 +15093,8 @@ module.exports = {
   createApiServer,
   startServer,
   __test__: {
+    teamSeatsFor,
+    teamPlanAllows,
     injectSiteFunnelScript,
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,

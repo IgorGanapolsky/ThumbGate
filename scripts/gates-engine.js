@@ -704,9 +704,10 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
     const ordered = [...autoGates.filter((g) => g && g.hardDeny === true), ...autoGates.filter((g) => !(g && g.hardDeny === true))];
+    // Rules a team owner shared (origin "team", written by `thumbgate team pull`) are not part of the personal cap.
     const limitedAutoGates = isProTier()
       ? ordered
-      : ordered.slice(0, FREE_TIER_MAX_GATES);
+      : [...ordered.filter((g) => g && g.origin === 'team'), ...ordered.filter((g) => !(g && g.origin === 'team')).slice(0, FREE_TIER_MAX_GATES)];
     // A typed thumbs-down from the person on one command (hardDeny) earns a real block by default, like a proven lesson
     // check (Igor, 1 Dec 2026: "the next run of that command must be denied"). Other learned gates still warn.
     // Keyed by tenant: gate ids come from the pattern and project, so two tenants can share one id (Codex, #5513).
@@ -1447,6 +1448,11 @@ function recordStat(gateId, action, gate, options = {}) {
   stats.byProject ||= {};
   const bucket = stats.byProject[options.projectKey] ||= { blocked: 0, warned: 0, passed: 0, byGate: {} };
   const metric = action === 'block' ? 'blocked' : action === 'warn' ? 'warned' : 'passed';
+  try {
+    const { recordActivationStage } = require('./activation-tracker');
+    recordActivationStage('hook_verified');
+    if (action === 'warn') recordActivationStage('real_warn');
+  } catch { /* stage ping is best-effort */ }
   bucket[metric]++;
   const gateBucket = bucket.byGate[gateId] ||= { blocked: 0, warned: 0, passed: 0 };
   gateBucket[metric]++;
@@ -3971,6 +3977,10 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
   }
 
   if (gate.executable_hash && toolInput.command) {
+    // The gate's own `when` clause is checked first: the caller drops the gate when it is false, and hashing the binary
+    // (123 MB for node) before that cost every `node ...` call a full read (field report, 8 Dec 2026). The verdict is
+    // the same, since both conditions have to hold for the gate to apply.
+    if (gate.when && options.constraints && !checkWhenClause(gate.when, options.constraints)) return { matched: false, matchText, affectedFiles };
     const actualHash = computeExecutableHash(toolInput.command);
     if (actualHash !== gate.executable_hash) return { matched: false, matchText, affectedFiles };
   }
@@ -5816,6 +5826,9 @@ function buildSecretGuardResult(scanResult, context = {}) {
     findings,
     onlyUnfinished ? 'Blocked because the commit could not be checked for secrets' : 'Blocked because the action appears to expose secret material'
   );
+  if (!onlyUnfinished && process.env.THUMBGATE_TEAM_SYNC !== '0') {
+    try { require('./team-rules').reportSecretBlockDetached(); } catch { /* a team report never changes the block */ }
+  }
   return {
     decision: 'deny',
     gate: 'secret-exfiltration',
@@ -5974,6 +5987,11 @@ function evaluateSecretGuard(input = {}) {
   try { // the code goes only to the person (systemMessage / Cursor user_message), never into the agent's reason
     const pending = tenantDataScope() ? null : require('./secret-approve-once').notePending(input.tool_name || input.toolName || 'unknown', input.tool_input || {}, scanResult.findings, { input });
     if (pending) Object.assign(result, { message: result.message + require('./secret-approve-once').agentHint(), personMessage: pending.personMessage });
+    else if (scanResult.findings.length && scanResult.findings.every((f) => f && f.id === 'generic_assignment')) {
+      // Field report, 8 Dec 2026: a harmless call was refused with only "no override". A name-next-to-a-value match is a
+      // look-alike, not a known key format; say so and how to word the call so it is not one (no code shown here).
+      result.message += ' This matched only the look-alike pattern (a name like token or password beside a long value), not a known key format: reword the call so the value is not inline (a variable, a file the command reads, a short placeholder) and retry.';
+    }
   } catch { /* the deny stands */ }
   return result;
 }
@@ -7065,14 +7083,14 @@ function buildRecentCorrectiveActionsContext(options = {}) {
   const memoryLogPath = path.join(feedbackDir, 'memory-log.jsonl');
   if (!fs.existsSync(memoryLogPath)) return null;
 
-  let raw;
+  // Only the tail: this runs on every tool call and the log grows without bound (field report, 8 Dec 2026: an 11 GB
+  // store made 1,310 checks time out). The newest entries are at the end.
+  let lines;
   try {
-    raw = fs.readFileSync(memoryLogPath, 'utf8');
+    lines = require('./tail-lines').tailLines(memoryLogPath, { maxBytes: 1024 * 1024 });
   } catch {
     return null;
   }
-
-  const lines = raw.split('\n').filter(Boolean);
   if (lines.length === 0) return null;
 
   const cutoff = Date.now() - maxAgeMs;

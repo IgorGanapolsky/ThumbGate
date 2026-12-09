@@ -136,5 +136,27 @@ test('team: active matching price is charged by id with the seat quantity; inact
   const ok = await open(fakeStripe({ price: good }), meta);
   assert.equal(ok.line_items[0].price, id);
   assert.equal(ok.line_items[0].quantity, 3);
-  await rejects(fakeStripe({ price: { ...good, active: false } }), meta, /STRIPE_PRICE_ID_TEAM_MONTHLY.*inactive/);
+});
+
+test('team: a configured price that fails validation falls back to the $24 lookup-key price; a transient lookup error still refuses', async () => {
+  const meta = { planId: 'team', seatCount: 4 };
+  const old = { id: billing.CONFIG.STRIPE_PRICE_ID_TEAM_MONTHLY, active: true, currency: 'usd', unit_amount: 4900, recurring: { interval: 'month' } };
+  const made = [];
+  const stripe = fakeStripe({ price: old });
+  stripe.products.list = async () => ({ data: [{ id: 'prod_team', name: 'ThumbGate Team', active: true }] });
+  stripe.prices.list = async () => ({ data: [] });
+  stripe.prices.create = async (args) => { made.push(args); return { id: 'price_team_24' }; };
+  const payload = await open(stripe, meta);
+  assert.equal(payload.line_items[0].price, 'price_team_24');
+  assert.equal(payload.line_items[0].quantity, 4);
+  assert.equal(payload.metadata.priceId, 'price_team_24');
+  assert.equal(payload.subscription_data.trial_period_days, 14);
+  assert.equal(payload.subscription_data.trial_settings.end_behavior.missing_payment_method, 'cancel');
+  assert.match(payload.custom_text.submit.message, /14-day free trial/);
+  assert.equal(made[0].unit_amount, 2400);
+  assert.equal(made[0].transfer_lookup_key, true);
+  // A Stripe error (not a mismatch) must not create anything.
+  const flaky = fakeStripe({ priceError: Object.assign(new Error('stripe is down'), { statusCode: 500 }) });
+  flaky.prices.create = async () => { throw new Error('must not be called'); };
+  await rejects(flaky, meta, /lookup failed/);
 });

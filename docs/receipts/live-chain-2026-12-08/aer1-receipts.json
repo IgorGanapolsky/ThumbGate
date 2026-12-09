@@ -1,0 +1,127 @@
+[
+  {
+    "id": "f6569d6b-7105-4f75-9548-5fb3b802d97a",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-08T21:34:44.717Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6Ijg3OTUwODZiMzA3ODg3YTU0MDM5MzdkYjM5ZTFlMjVjNjBhOTY0OGViNTdkMDgwOTAwY2U4ZDBiOTI5Yzc2MTgiLCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiR0VORVNJUyIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA4VDIxOjM0OjQ0LjcxN1oiLCJyZXF1ZXN0X2RpZ2VzdCI6IjYwY2E1MTRmODgzYmU3NDU3NDVlNGVkYWQzOGRjNGY4NmIwYTk5ZjdkOGYwZmRkNzgzMjkwNDRkYjY3NjMyODMiLCJydWxlX2lkIjpudWxsLCJzZXEiOjEsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6ImVjaG8gaGVsbG8ifSwidG9vbF9uYW1lIjoiQmFzaCJ9",
+    "output_hash": "sha256:3eb855bcb004578ebaade558da8926488355b77088a2df46c565abaf52998839",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:f830ca0d3473571e04fac364c89ef6a59578ecead223fb689cfba11ca13af827",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 1,
+      "ledger_entry_hash": "8795086b307887a5403937db39e1e25c60a9648eb57d080900ce8d0b929c7618",
+      "ledger_prev_hash": "GENESIS",
+      "ed25519_key_id": "b2a78724055e7c14",
+      "ed25519_signature": "GsCzF1r75XSEd+hC12E2hEljeEtVlEZNJiuCWnm8svEtMhtu/6AzPPbv8JQNk1YuUA/pewWUy3GwNX+YMQPECQ==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "993de115-cca5-4142-8501-776cd294d4f7",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-08T21:34:44.850Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6ImYwODZlNDlkYmMwNGI3MDAzMWMwMDRjOTQ3ZmQ5ZTNmNTM3MmIyZmI4YTEyZWZkYzZlYTMyNGVjZjY4NTA2NzMiLCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiODc5NTA4NmIzMDc4ODdhNTQwMzkzN2RiMzllMWUyNWM2MGE5NjQ4ZWI1N2QwODA5MDBjZThkMGI5MjljNzYxOCIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA4VDIxOjM0OjQ0Ljg1MFoiLCJyZXF1ZXN0X2RpZ2VzdCI6IjBkYjZhOThkOGUxN2QzODBhZTJjNDc1MDUyNThjNWZjYmUwNDMwM2MyNmU2NDNlMjNkN2U2OWNjNDg2OGVhYjkiLCJydWxlX2lkIjpudWxsLCJzZXEiOjIsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6ImdpdCBzdGF0dXMgLS1zaG9ydCJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:30707716b4d99c8b9605dbd0c99d46da5ca1a9f0480d2e6007e9fc733c5d2b2a",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:86d7ed52258f8dc3f06ff35cbf23c96901f0cab009e63739b428f4842c400ac5",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 2,
+      "ledger_entry_hash": "f086e49dbc04b70031c004c947fd9e3f5372b2fb8a12efdc6ea324ecf6850673",
+      "ledger_prev_hash": "8795086b307887a5403937db39e1e25c60a9648eb57d080900ce8d0b929c7618",
+      "ed25519_key_id": "b2a78724055e7c14",
+      "ed25519_signature": "H7QE+YhDRR7IXbNEHIPRqMIL6nrkGFg3i0m/d9PDoHufYlfdn+UGf0QVA9cINljKeuIhxzrEd7u7Ec2lioIsCw==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "fd4e7753-52bf-423c-adf1-c967b8b2cd46",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-08T21:34:44.995Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImRlbnkiLCJlbnRyeV9oYXNoIjoiNjk0MzBlOGQ2ODlhYzQxZDJlNjRhNmY5YWYxMGYzMjBkOTM4OTQ2YmIyMDA4ZWY4NTQ2Mjc1MjkyOTQ5Mzk5YyIsIm91dGNvbWUiOnsiZGlmZiI6bnVsbCwiZXhpdENvZGUiOm51bGwsInN0YXRlSGFzaCI6bnVsbCwidGVzdE91dGNvbWUiOm51bGx9LCJwb2xpY3kiOnsiZW5mb3JjZW1lbnRNb2RlIjoic2lkZWNhciIsImdhdGVDb3VudCI6NTUsInBvbGljeUhhc2giOiI4NjBiZDczOTg4ZjVkNjYwMmJhYWU3MDhjNGJkMTFjN2IzZmVjNTc0ODU0ZTE2YTU4NTQ4YTg1ZDgzNWNjYTE3IiwidGh1bWJnYXRlVmVyc2lvbiI6IjEuOTMuMSJ9LCJwcmV2X2hhc2giOiJmMDg2ZTQ5ZGJjMDRiNzAwMzFjMDA0Yzk0N2ZkOWUzZjUzNzJiMmZiOGExMmVmZGM2ZWEzMjRlY2Y2ODUwNjczIiwicHJpbmNpcGFsIjoiYWdlbnQiLCJyZWNvcmRlZF9hdCI6IjIwMjYtMTItMDhUMjE6MzQ6NDQuOTk1WiIsInJlcXVlc3RfZGlnZXN0IjoiNGZjYTA0YWZhYzRiZDA5N2MxOGQ4ZmIzMzcwNTc0NTI0MDVhOGYwNDlmMmI5ZDQxZGJkM2I5MDA4ZWFiYWY3NiIsInJ1bGVfaWQiOiJmb3JjZS1wdXNoIiwic2VxIjozLCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJnaXQgcHVzaCAtLWZvcmNlIG9yaWdpbiBtYWluIn0sInRvb2xfbmFtZSI6IkJhc2gifQ==",
+    "output_hash": "sha256:a1f1a471a6a83eedcc35974282cf595210536f296b7a09a68c165ef3375b2480",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:528ba41a8cdb3f40cda14c2ac6b2fce2d2823d4f7b25cd91edd2f4c321cb3aec",
+    "thumbgate_pairing": {
+      "decision": "deny",
+      "rule_id": "force-push",
+      "ledger_seq": 3,
+      "ledger_entry_hash": "69430e8d689ac41d2e64a6f9af10f320d938946bb2008ef8546275292949399c",
+      "ledger_prev_hash": "f086e49dbc04b70031c004c947fd9e3f5372b2fb8a12efdc6ea324ecf6850673",
+      "ed25519_key_id": "b2a78724055e7c14",
+      "ed25519_signature": "D01vdMOpc1CfcubSOF2VyVrq9H9wLMK/W87092s5XbzZV/n8SnzyLrA1oJ3pYs2QcOaFaErGMG/UlrQypFbaDw==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "697558fd-a19a-4a0a-a0cf-bf90476a41c8",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-08T21:34:45.125Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImRlbnkiLCJlbnRyeV9oYXNoIjoiMzU3Y2Y5NDcwY2Y2Y2FiYTg4MmIyNGNjMTg5ZDQ5MGExYjRkOGVmOWVmOWEyMzQxN2RjNjE0ZmFiMTUwNmU5MiIsIm91dGNvbWUiOnsiZGlmZiI6bnVsbCwiZXhpdENvZGUiOm51bGwsInN0YXRlSGFzaCI6bnVsbCwidGVzdE91dGNvbWUiOm51bGx9LCJwb2xpY3kiOnsiZW5mb3JjZW1lbnRNb2RlIjoic2lkZWNhciIsImdhdGVDb3VudCI6NTUsInBvbGljeUhhc2giOiI4NjBiZDczOTg4ZjVkNjYwMmJhYWU3MDhjNGJkMTFjN2IzZmVjNTc0ODU0ZTE2YTU4NTQ4YTg1ZDgzNWNjYTE3IiwidGh1bWJnYXRlVmVyc2lvbiI6IjEuOTMuMSJ9LCJwcmV2X2hhc2giOiI2OTQzMGU4ZDY4OWFjNDFkMmU2NGE2ZjlhZjEwZjMyMGQ5Mzg5NDZiYjIwMDhlZjg1NDYyNzUyOTI5NDkzOTljIiwicHJpbmNpcGFsIjoiYWdlbnQiLCJyZWNvcmRlZF9hdCI6IjIwMjYtMTItMDhUMjE6MzQ6NDUuMTI1WiIsInJlcXVlc3RfZGlnZXN0IjoiZGY4NTA2NzU0NzcwOThjNDZhNmUwY2Q5NGRjNjE5OTY2N2QyNmNlNWRjMjg4MWY2MzY0NDNlYzYxNDgxNGYwOCIsInJ1bGVfaWQiOiJybS1yZi1ob21lLW9yLXJvb3QiLCJzZXEiOjQsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6InJtIC1yZiAvIn0sInRvb2xfbmFtZSI6IkJhc2gifQ==",
+    "output_hash": "sha256:e24b885d14c13aa5c537d34dd59b62e1f2e600d107c429bd34713bb1b841086c",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:2a8530e2ffa6dec49348049f0a8b3f866b50ac183ec7d15be650bdf98d163959",
+    "thumbgate_pairing": {
+      "decision": "deny",
+      "rule_id": "rm-rf-home-or-root",
+      "ledger_seq": 4,
+      "ledger_entry_hash": "357cf9470cf6caba882b24cc189d490a1b4d8ef9ef9a23417dc614fab1506e92",
+      "ledger_prev_hash": "69430e8d689ac41d2e64a6f9af10f320d938946bb2008ef8546275292949399c",
+      "ed25519_key_id": "b2a78724055e7c14",
+      "ed25519_signature": "Z3BkuMfHaI6ZbqTOy4r0Kv50xvYI6ZTHTltkLm7k97KWI4/Q2Nd3COMWaUwISZwrpYoohvEBzAM614fGTmUUAw==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "1306cb36-1297-41ea-bb30-df440b6f3660",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-08T21:34:45.332Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6IjNlNThmNDljYjRlZjM3NjA3YmUyMWZmZDk5YzUzZDkyMmQwNmQ1MGI3ZGZmOGY4YzNhZDlhN2FlN2QzYTVkZjgiLCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiMzU3Y2Y5NDcwY2Y2Y2FiYTg4MmIyNGNjMTg5ZDQ5MGExYjRkOGVmOWVmOWEyMzQxN2RjNjE0ZmFiMTUwNmU5MiIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA4VDIxOjM0OjQ1LjMzMloiLCJyZXF1ZXN0X2RpZ2VzdCI6IjU2NDNiYWViNDNiOTFjMmE1MjU5MzYyMTg4ODkzYmUxMmIwODE2ZTliY2RkNjQwODczZTU2ZDdmMmE2ZTc2NjAiLCJydWxlX2lkIjpudWxsLCJzZXEiOjUsInRhcmdldCI6IiIsInRvb2xfaW5wdXQiOnsiY29tbWFuZCI6Im5wbSB0ZXN0In0sInRvb2xfbmFtZSI6IkJhc2gifQ==",
+    "output_hash": "sha256:5334a0b60f1d476ccf376545c7e022231fd9b3808d052aae2b850429fda7ef6b",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:b7208c3b0094b0474e833092bc236f1a33e7b4a04c3761101d0bbefc15a30e89",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 5,
+      "ledger_entry_hash": "3e58f49cb4ef37607be21ffd99c53d922d06d50b7dff8f8c3ad9a7ae7d3a5df8",
+      "ledger_prev_hash": "357cf9470cf6caba882b24cc189d490a1b4d8ef9ef9a23417dc614fab1506e92",
+      "ed25519_key_id": "b2a78724055e7c14",
+      "ed25519_signature": "LTU7jIhmuhxmgene5XzMyA0XM7HXcXduKfA3261npm7cUbq2E4KZewwoDXRp9YmTdLYQyDlx++hGFKQ5FPYOAQ==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  }
+]

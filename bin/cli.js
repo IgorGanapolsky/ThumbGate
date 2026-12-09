@@ -3867,6 +3867,8 @@ async function gateCheck() {
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
     if (timedOut) process.exit(0);
+    // Opt-in: record this verdict in the signed ledger and as an AER-1 receipt (scripts/aer1-receipts.js). After the verdict is out.
+    try { require(path.join(PKG_ROOT, 'scripts', 'aer1-receipts')).emitAer1ForVerdict({ input, output }); } catch (_) { /* receipts never block */ }
     // Bar 7 of the proof scorecard: time from process start to verdict, per tool call.
     try {
       const decision = /"permissionDecision"\s*:\s*"(\w+)"/.exec(String(output));
@@ -4182,6 +4184,7 @@ function hookAutoCapture() {
   }
   // A linked machine keeps the hosted dashboard current: every prompt checks whether a push is due (cheap file reads).
   try { maybeSpawnHostedPush(); } catch { /* sync never blocks a prompt */ }
+  try { maybeSpawnTeamPull(); } catch { /* team sync never blocks a prompt */ }
   // Merge the new thumb into the lesson wiki and refresh an exported skill, where the person turned the wiki on.
   if (result.feedbackResult && result.feedbackResult.accepted && !result.feedbackResult.duplicate) {
     try {
@@ -4233,6 +4236,16 @@ function maybeSpawnHostedPush() {
     stdio: 'ignore',
     env: process.env,
   });
+  child.unref();
+  return true;
+}
+
+// A machine linked to a team keeps its team rules current: detached, throttled to one pull per 10 minutes, off with THUMBGATE_TEAM_SYNC=0.
+function maybeSpawnTeamPull() {
+  const { autoPullDue } = require(path.join(PKG_ROOT, 'scripts', 'team-rules'));
+  if (!autoPullDue()) return false;
+  const { spawn } = require('child_process');
+  const child = spawn(process.execPath, [path.join(PKG_ROOT, 'bin', 'cli.js'), 'team', 'auto'], { cwd: process.cwd(), detached: true, stdio: 'ignore', env: process.env });
   child.unref();
   return true;
 }
@@ -5002,6 +5015,7 @@ const SUBCOMMAND_HELP = {
   'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
   'export-rules': 'Usage: npx thumbgate export-rules [--target=claude|agents|all] [--output=path] [--include-lessons] [--check] [--json]\n\nWrite this project\'s learned rules (auto-promoted gates, claim rules, prevention rules) into files cloud agents read from the repo: .claude/rules/thumbgate.md for Claude Code (default), a marked block in AGENTS.md for Codex, Cursor and others, or both. Hooks never run in cloud sessions, so this is how those agents follow the rules. Lesson text stays out unless --include-lessons. Every line is secret- and PII-redacted. --check exits 1 when a file is stale. Once exported, `thumbgate session-start` refreshes it.',
+  team: 'Usage: npx thumbgate team <login|create|invite|join|push|pull|status|audit|remove-member|leave|logout> [--json]\n\nTeam-shared rules on the hosted API. Needs a Team plan or an operator-granted pilot for the owner. login links this machine to a team account (approve the code in your signed-in browser). create <name> starts a team; invite prints a single-use code; join <code> adds this machine and pulls the team rules. push --gate=<id> (repeatable) or --all shares your learned rules (warn or deny); nothing is shared by default, and a rule with a secret in it is refused. pull writes the team rules into this machine\'s learned rules, so removals and edits reach every teammate; session start and prompt hooks pull on their own, at most every 10 minutes (THUMBGATE_TEAM_SYNC=0 turns that off). audit (owner only) lists who added, changed, removed or overrode a rule; the same list is at https://thumbgate.ai/team. leave drops the team rules from this machine.',
   'team-sync': 'Usage: npx thumbgate team-sync\n\nSynchronize prevention rules and context brain with your team\'s git repository (git pull --rebase & git push), then auto-rebuild the local brain.',
 };
 
@@ -5450,6 +5464,7 @@ switch (COMMAND) {
     try { require('../scripts/runtime-auto-update').scheduleLatestCheck(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedSync(); } catch (_) { /* best-effort */ }
     try { maybeSpawnHostedPush(); } catch (_) { /* best-effort */ }
+    try { maybeSpawnTeamPull(); } catch (_) { /* best-effort */ }
     sessionStart();
     break;
   case 'sync-hosted':
@@ -5458,6 +5473,10 @@ switch (COMMAND) {
     break;
   case 'sync':
     require(path.join(PKG_ROOT, 'scripts', 'hosted-feedback-sync')).syncCommand(process.argv.slice(3))
+      .then((code) => { process.exitCode = code; });
+    break;
+  case 'team':
+    require(path.join(PKG_ROOT, 'scripts', 'team-rules')).teamCommand(process.argv.slice(3))
       .then((code) => { process.exitCode = code; });
     break;
   case 'capture':
@@ -5536,6 +5555,10 @@ switch (COMMAND) {
   case 'forget':
     // Say "forget that": delete a lesson and everything built on it (scripts/lesson-forget.js). Interactive terminal only.
     require(path.join(PKG_ROOT, 'scripts', 'lesson-forget')).run(process.argv.slice(3), { cwd: CWD }).then((code) => { process.exitCode = code; });
+    break;
+  case 'compact':
+    // Archive the old part of oversized logs under ~/.thumbgate (scripts/store-retention.js). Dry run unless --apply.
+    require(path.join(PKG_ROOT, 'scripts', 'store-retention')).main(process.argv.slice(3)).then((code) => { process.exitCode = code; });
     break;
   case 'wiki':
   case 'lesson-wiki':
@@ -5748,10 +5771,16 @@ switch (COMMAND) {
     try {
       autoMode = require(path.join(PKG_ROOT, 'scripts', 'auto-mode-doctor')).autoModeReport(CWD);
     } catch { /* auto-mode fit is advisory; doctor still reports the rest */ }
+    let runtime = null;
+    try {
+      runtime = require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).runtimeReport({ ownVersion: require(path.join(PKG_ROOT, 'package.json')).version });
+    } catch { /* copies are advisory; doctor still reports the rest */ }
     if (args.json) {
-      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode }, null, 2));
+      // `runtime` is the readiness report's own key (isolation mode); the installed copies go under `installs`.
+      console.log(JSON.stringify({ ...report, wiring, holds, coexistence, autoMode, installs: runtime }, null, 2));
     } else {
       process.stdout.write(reportToText(report));
+      if (runtime) process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'runtime-copies')).formatRuntimeReport(runtime)}\n`);
       process.stdout.write(`\n${formatReport(wiring)}\n`);
       if (coexistence) {
         process.stdout.write(`\n${require(path.join(PKG_ROOT, 'scripts', 'hook-coexistence-doctor')).formatCoexistence(coexistence)}\n`);

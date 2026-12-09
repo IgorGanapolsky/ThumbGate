@@ -39,7 +39,7 @@ test('primary buyer pages state the hosted Enterprise availability boundary', ()
 });
 
 test('capability generators and runtime receipts preserve the same boundary', () => {
-  assert.match(read('src/api/server.js'), /hosted team sync and a hosted org dashboard are not generally available/i);
+  assert.match(read('src/api/server.js'), /a hosted org dashboard is not generally available/i);
   assert.match(read('scripts/seo-gsd.js'), /shared hosted lessons are not generally available/i);
   assert.match(read('bin/cli.js'), /hosted team sync and org dashboard are not GA/i);
   assert.match(read('public/llm-context.md'), /org-wide hosted rule library and hosted dashboard are not generally available/i);
