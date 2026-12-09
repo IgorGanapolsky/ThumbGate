@@ -612,8 +612,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 835 -> 836 (2026-12-09): src/api/markdown-pages.js, Markdown copies of marketing pages for agents.
     // 833 -> 834 (2026-12-09): scripts/block-proposals.js, required by capture (block proposal for a repeated lesson).
     // 832 -> 833 (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (public shell CLI).
-    manifest.fileCount <= 836,
-    `npm package should stay <= 836 files, got ${manifest.fileCount}`
+    // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
+    manifest.fileCount <= 837,
+    `npm package should stay <= 837 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
