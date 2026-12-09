@@ -1840,9 +1840,15 @@ function captureFeedback(params, options = {}) {
     ...(reflection && { reflection }),
     gateAction: params.gateAction || null,
     // The shell command the thumbs-down is about (recorded by the pre-action hook); auto-promotion groups on it.
-    ...(typeof params.failedCommand === 'string' && params.failedCommand.trim()
-      ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
-      : {}),
+    // With an outbound anchor the command is the send's (or none), never the read or test that ran after it.
+    ...(() => {
+      if (outboundAnchor === 'none') return {};
+      if (outboundAnchor === 'attached') {
+        const own = actedOn && typeof actedOn.command === 'string' ? actedOn.command : (actedOn && actedOn.toolInput && typeof actedOn.toolInput.command === 'string' ? actedOn.toolInput.command : '');
+        return own.trim() ? { failedCommand: own.trim().slice(0, 400) } : {};
+      }
+      return typeof params.failedCommand === 'string' && params.failedCommand.trim() ? { failedCommand: params.failedCommand.trim().slice(0, 400) } : {};
+    })(),
     ...(ratedTurn ? { ratedTurn } : {}),
     // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
     ...(() => {

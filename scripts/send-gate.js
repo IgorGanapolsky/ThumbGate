@@ -377,7 +377,13 @@ function isOutboundCall(toolName, toolInput = {}) {
   const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
   // A search or read that only names a gh command (rg 'gh pr comment') is not a send.
   if (command && isReadOnlyCall(name, toolInput)) return false;
-  return Boolean(command) && (GH_OUTBOUND_RE.test(command) || GH_API_WRITE_RE.test(command));
+  if (!command) return false;
+  // Quoted text is an argument, not the command: git commit -m 'document gh pr comment usage' sends nothing.
+  // A shell string run as a command (bash -c "gh pr comment ...") is still read.
+  const bare = /^\s*(?:bash|sh|zsh)\s+-\w*c\b|^\s*eval\b/.test(command) ? command : command.replace(/'[^']*'|"[^"]*"/g, ' ');
+  if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) return false;
+  if (/\bgh\s+api\s+graphql\b/.test(command) && /\bmutation\b/.test(command)) return true; // a mutation posts or votes
+  return GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare);
 }
 
 // ---------------------------------------------------------------------------

@@ -49,6 +49,8 @@ const { extractedCommand } = require('./clairic-lesson-extract');
  * backtest, so it can only block once 30 days of real calls back it.
  */
 function commandOf(down) {
+  // A thumb about a send with no send found is advice only: its stored command (a read or a test) is not what it is about.
+  if (down && down.outboundAnchor === 'none') return null;
   return sc.recordedCommand(down) || extractedCommand(down);
 }
 

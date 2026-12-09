@@ -110,3 +110,18 @@ test('a read-named script with an output option is not a read', () => {
   assert.equal(isReadOnlyCommand('python3 get_pr_status.py 9152 > out.txt'), false);
   assert.equal(isReadOnlyCommand('python3 get_pr_status.py 9152'), true);
 });
+
+test('quoted command names and explicit GET are not sends; a none row never builds a block', () => {
+  const { isOutboundCall } = require('../scripts/send-gate');
+  assert.equal(isOutboundCall('Bash', { command: "git commit -m 'document gh pr comment usage'" }), false);
+  assert.equal(isOutboundCall('Bash', { command: 'gh api --method GET search/issues -f q=thumbgate' }), false);
+  assert.equal(isOutboundCall('Bash', { command: 'gh pr comment 12 --body "hi there"' }), true);
+  assert.equal(ltc.commandOf({ outboundAnchor: 'none', failedCommand: 'npm test' }), null);
+  assert.equal(ltc.commandOf({ failedCommand: 'npm test' }), 'npm test');
+});
+
+test('a graphql mutation is a send; a graphql query is not', () => {
+  const { isOutboundCall } = require('../scripts/send-gate');
+  assert.equal(isOutboundCall('Bash', { command: "gh api graphql -f query='mutation { addComment(input:{}) { clientMutationId } }'" }), true);
+  assert.equal(isOutboundCall('Bash', { command: "gh api graphql -f query='{ viewer { login } }'" }), false);
+});
