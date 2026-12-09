@@ -1501,13 +1501,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
 }
 
 function sessionFolder() {
-  const fromEnv = process.env.CLAUDE_PROJECT_DIR;
-  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
-  try {
-    const state = require('./feedback-paths').readActiveProjectState({});
-    const dir = state && (state.sessionDir || state.projectDir);
-    return dir && fs.existsSync(dir) ? dir : null;
-  } catch { return null; }
+  return require('./feedback-paths').sessionWorkingDir();
 }
 
 function captureFeedback(params, options = {}) {
