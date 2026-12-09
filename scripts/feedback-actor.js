@@ -30,7 +30,7 @@ function actorForShell({ env = process.env, stdin = process.stdin, stdout = proc
  * The person's own thumb of the same sign, in the same project, a few minutes ago. An agent logging the same event
  * again would count it twice, so the caller records nothing and points at the original.
  */
-function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS } = {}) {
+function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS, candidate = null } = {}) {
   const lines = tailLines(feedbackLogPath, { maxBytes: 256 * 1024 });
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     let row;
@@ -42,6 +42,8 @@ function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(
     if (row.actor === 'agent') continue;
     const rowProject = row.scope && row.scope.projectId;
     if (projectId && rowProject && rowProject !== projectId) continue;
+    // With the new row in hand, the two must be the same event (session, reply, words), not just the same sign and project.
+    if (candidate && !sameThumb(candidate, row, { windowMs })) continue;
     return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)) };
   }
   return null;
@@ -120,7 +122,10 @@ function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) 
   // The person's thumb and an agent logging it again in the same session, moments apart.
   if (isPersonsRow(a) !== isPersonsRow(b)) {
     const [wa, wb] = [thumbText(a), thumbText(b)];
-    return Boolean(a.sessionId && a.sessionId === b.sessionId) && gap <= MIXED_ORIGIN_WINDOW_MS && (wa === wb || wa.includes(wb) || wb.includes(wa) || wa.length < 12 || wb.length < 12);
+    // Same session: close in time, and the agent's words repeat the person's (or one is a bare thumb).
+    if (a.sessionId && a.sessionId === b.sessionId) return gap <= MIXED_ORIGIN_WINDOW_MS && (wa === wb || wa.includes(wb) || wb.includes(wa) || wa.length < 12 || wb.length < 12);
+    // A row that names no session can only be matched by identical words.
+    return (!a.sessionId || !b.sessionId) && wa === wb && wa.length >= 12;
   }
   if (!crossLog) return false;
   const words = thumbText(a);

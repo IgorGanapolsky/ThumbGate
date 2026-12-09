@@ -54,3 +54,17 @@ test('through the real MCP tool, an agent thumb lands as automated + agent and a
     assert.equal(person.replyId, 'msg_78');
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }
 });
+
+test('an unrelated agent correction right after the person\'s thumb is stored, not dropped as a duplicate', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'giver-dupe-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  process.env.THUMBGATE_NO_TELEMETRY = '1';
+  try {
+    const { callTool } = require('../adapters/mcp/server-stdio');
+    await callTool('capture_feedback', { signal: 'down', context: 'ran the migration against the wrong database', whatWentWrong: 'wrong database', whatToChange: 'confirm the target first', reviewOrigin: 'human', tags: ['user-prompt-thumbs'], sessionId: 'sess-A', replyId: 'msg_A' });
+    const second = await callTool('capture_feedback', { signal: 'down', context: 'claimed the deploy was live without checking production', whatWentWrong: 'unchecked deploy claim', whatToChange: 'curl the health endpoint first', sessionId: 'sess-B', replyId: 'msg_B' });
+    assert.doesNotMatch(JSON.stringify(second), /not counted twice/);
+    const rows = fs.readFileSync(path.join(dir, 'feedback-log.jsonl'), 'utf8').trim().split('\n').filter(Boolean);
+    assert.equal(rows.length, 2);
+  } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }
+});
