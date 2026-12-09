@@ -3353,7 +3353,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days of the first charge (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 <p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/">← Back to thumbgate.ai</a></p>
 </main>

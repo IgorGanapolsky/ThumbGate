@@ -310,6 +310,8 @@ function renderPage(results) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Which agents ThumbGate hard-stops, and which only warn - ThumbGate</title>
 <meta name="description" content="Per agent: does ThumbGate hard-stop a bad call, does the hook fail open or closed, and the test that shows it. Generated from real hook runs.">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
 <link rel="canonical" href="https://thumbgate.ai/learn/enforcement-matrix">
 <script type="application/ld+json">
 ${JSON.stringify(jsonLd(results), null, 2)}
