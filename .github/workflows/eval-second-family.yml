@@ -1,0 +1,25 @@
+name: eval-second-family
+on:
+  schedule:
+    - cron: '43 13 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  second-family:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Second-family Goldfish labels (free Nemotron via OpenRouter; report only)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [ -z "$OPENROUTER_API_KEY" ]; then
+            echo "No OPENROUTER_API_KEY secret; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
+            node scripts/eval-second-family.js | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/eval-second-family.js --send | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.94.0",
+  "version": "1.94.1",
   "description": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -997,7 +997,7 @@
     "check:version-truth": "node scripts/check-version-truth.js",
     "test:version-truth": "node --test tests/version-truth.test.js",
     "test:release-window": "node --test tests/release-window.test.js",
-    "test:field-reports": "node --test tests/field-report-regression.test.js tests/release-bars.test.js tests/secret-guard-precision-bar.test.js tests/lesson-repeat-rate.test.js tests/session-key-budget.test.js tests/lesson-display-and-matching.test.js tests/praise-no-permission.test.js tests/lesson-repeat-bar.test.js",
+    "test:field-reports": "node --test tests/field-report-regression.test.js tests/release-bars.test.js tests/secret-guard-precision-bar.test.js tests/lesson-repeat-rate.test.js tests/session-key-budget.test.js tests/lesson-display-and-matching.test.js tests/praise-no-permission.test.js tests/lesson-repeat-bar.test.js tests/mcp-stale-session-locks.test.js tests/catastrophic-floor-reproof.test.js tests/doctor-counts-timeout-log.test.js",
     "test:team-sync": "node --test tests/team-sync.test.js",
     "test:team-rules": "node --test tests/team-rules.test.js tests/team-seats-entitlement.test.js tests/hosted-sync-push.test.js",
     "test:sync-telemetry": "node --test tests/sync-telemetry-from-prod.test.js tests/hosted-feedback-sync.test.js tests/hosted-sync-push.test.js",
@@ -1215,12 +1215,13 @@
     "test:data-governance": "node --test tests/data-governance.test.js",
     "test:lesson-inference": "node --test tests/conversation-context.test.js tests/lesson-inference.test.js tests/lesson-prompt-shape.test.js tests/lesson-stats-review-origin.test.js",
     "test:lesson-graph": "node --test tests/lesson-graph.test.js tests/lesson-graph-scope.test.js tests/lesson-graph-entropy.test.js",
-    "test:lesson-retrieval": "node --test tests/lesson-retrieval.test.js tests/scoped-lesson-retrieval.test.js",
+    "test:lesson-retrieval": "node --test tests/lesson-retrieval.test.js tests/scoped-lesson-retrieval.test.js tests/lesson-budget-sweep.test.js",
     "test:lesson-semantic-retrieval": "node --test tests/lesson-semantic-retrieval.test.js tests/lesson-embedding-maintenance.test.js",
     "test:cross-encoder": "node --test tests/cross-encoder-reranker.test.js",
     "test:colbert-maxsim": "node --test tests/colbert-style-maxsim.test.js",
     "test:rerank-pipeline": "node --test tests/rerank-pipeline.test.js",
     "eval:rerank": "node scripts/rerank-quality-eval.js",
+    "eval:lesson-budget": "node scripts/lesson-budget-sweep.js",
     "test:reflector-agent": "node --test tests/reflector-agent.test.js",
     "test:public-core-boundary": "node --test tests/public-core-boundary.test.js",
     "test:feedback-session": "node --test tests/feedback-session.test.js",
@@ -1453,7 +1454,7 @@
     "panel:synthetic": "node scripts/synthetic-customer-panel.js",
     "test:synthetic-customer-panel": "node --test tests/synthetic-customer-panel.test.js",
     "workflow:notebook": "node scripts/workflow-notebook.js",
-    "test:eval-golden": "node --test tests/gate-golden-set.test.js tests/eval-holdout.test.js",
+    "test:eval-golden": "node --test tests/gate-golden-set.test.js tests/eval-holdout.test.js tests/eval-blind-labels.test.js tests/eval-second-family.test.js",
     "test:eval-mining": "node --test tests/mine-eval-set.test.js tests/eval-baseline.test.js",
     "test:task-scope-lease": "node --test tests/task-scope-lease.test.js",
     "eval-scorecard:generate": "node scripts/generate-eval-scorecard.js",
@@ -1673,11 +1674,14 @@
     "test:hook-coexistence-doctor": "node --test tests/hook-coexistence-doctor.test.js",
     "test:store-routes": "node --test tests/store-routes.test.js",
     "test:owner-extra-gates-harddeny": "node --test tests/owner-extra-gates-harddeny.test.js",
-    "test:design-review-gate": "node --test tests/design-review-gate.test.js",
+    "test:design-review-gate": "node --test tests/design-review-gate.test.js tests/design-drift.test.js",
     "test:runtime-copies": "node --test tests/runtime-copies.test.js",
     "test:store-retention": "node --test tests/store-retention.test.js tests/big-store-hook.test.js",
     "test:session-key": "node --test tests/session-key-budget.test.js tests/risk-calibration.test.js tests/lesson-repeat-rate.test.js tests/stop-hook-cites-claim.test.js",
-    "test:secret-local-edit": "node --test tests/secret-local-edit-precision.test.js"
+    "test:secret-local-edit": "node --test tests/secret-local-edit-precision.test.js",
+    "eval:blind-labels": "node scripts/eval-blind-labels.js",
+    "design:drift": "node scripts/design-drift.js",
+    "eval:second-family": "node scripts/eval-second-family.js"
   },
   "contentPolicy": {
     "class": "dual-use"

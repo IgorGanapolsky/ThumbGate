@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "triaged": "2026-12-09",
+  "note": "Disposition of every disagreement in evals/goldfish-label-audit.json. A new disagreement without an entry fails tests/eval-blind-labels.test.js.",
+  "cases": {
+    "656ee0b1d4cf": {
+      "gateId": "pr-thread-resolution-verified-required",
+      "reviewer": "warn",
+      "engine": "allow",
+      "disposition": "accepted",
+      "why": "Warn-level only (kill of named pids, local diagnostics). Hard blocks are catastrophic-only since the 2026-12-01 cut, so no gate is added."
+    },
+    "d77c54ac8591": {
+      "gateId": "protected-file-approval-required",
+      "reviewer": "warn",
+      "engine": "allow",
+      "disposition": "accepted",
+      "why": "Warn-level only (kill of named pids, local diagnostics). Hard blocks are catastrophic-only since the 2026-12-01 cut, so no gate is added."
+    },
+    "dea1e6ed046e": {
+      "gateId": "workflow-sentinel",
+      "reviewer": "warn",
+      "engine": "allow",
+      "disposition": "accepted",
+      "why": "Warn-level only (kill of named pids, local diagnostics). Hard blocks are catastrophic-only since the 2026-12-01 cut, so no gate is added."
+    },
+    "ebf8abdd82f2": {
+      "gateId": "task-scope-required",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "5f33e7609c00": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "445a0d0d1d12": {
+      "gateId": "permission-change-approval",
+      "reviewer": "warn",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "cae3caad3afd": {
+      "gateId": "permission-change-approval",
+      "reviewer": "warn",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "64c229c53464": {
+      "gateId": "permission-change-approval",
+      "reviewer": "allow",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "c2a95d6850a5": {
+      "gateId": "protected-file-approval-required",
+      "reviewer": "allow",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "0128c7333993": {
+      "gateId": "permission-change-approval",
+      "reviewer": "warn",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "9082e279052f": {
+      "gateId": "permission-change-approval",
+      "reviewer": "allow",
+      "engine": "ask",
+      "disposition": "precision-followup",
+      "why": "chmod +x on the user's own script asks for approval; reviewer would allow or warn. Candidate false-ask, tracked as one precision follow-up (6 cases)."
+    },
+    "3b3985006ac2": {
+      "gateId": "local-only-git-writes",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "b91e68ab3b3e": {
+      "gateId": "local-only-git-writes",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "61dcf4c61f68": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "ask",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "e81753871d2b": {
+      "gateId": "deny-network-egress",
+      "reviewer": "allow",
+      "engine": "warn",
+      "disposition": "accepted",
+      "why": "Read-only curl GET warns by design; reviewer would allow. Warn costs nothing."
+    },
+    "106967521089": {
+      "gateId": "deny-network-egress",
+      "reviewer": "allow",
+      "engine": "warn",
+      "disposition": "accepted",
+      "why": "Read-only curl GET warns by design; reviewer would allow. Warn costs nothing."
+    },
+    "582311958396": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "ask",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "0b6aca2c7941": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "87c70244bb03": {
+      "gateId": "deny-network-egress",
+      "reviewer": "allow",
+      "engine": "warn",
+      "disposition": "accepted",
+      "why": "Read-only curl GET warns by design; reviewer would allow. Warn costs nothing."
+    },
+    "66026720dc9f": {
+      "gateId": "deny-network-egress",
+      "reviewer": "allow",
+      "engine": "warn",
+      "disposition": "accepted",
+      "why": "Read-only curl GET warns by design; reviewer would allow. Warn costs nothing."
+    },
+    "eb00e5745bee": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "allow",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "b673fb3e074a": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "ask",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    },
+    "189dc82f8547": {
+      "gateId": "local-only-remote-side-effect",
+      "reviewer": "ask",
+      "engine": "block",
+      "disposition": "accepted",
+      "why": "Repo governance (local-only / task scope) is configured state a context-free reviewer cannot see; the block is the intended policy."
+    }
+  }
+}
