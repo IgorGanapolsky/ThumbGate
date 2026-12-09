@@ -1808,7 +1808,20 @@ function captureFeedback(params, options = {}) {
     ...(ratedTurn ? { ratedTurn } : {}),
     // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
     ...(() => {
-      const ref = require('./feedback-actor').resolveReplyRef(params, incident, options.hosted ? {} : process.env);
+      const { resolveReplyRef } = require('./feedback-actor');
+      const env = options.hosted ? {} : process.env;
+      let ref = resolveReplyRef(params, incident, env);
+      // A caller that sent its own action or window skipped the incident lookup above; the ids still come from the transcript.
+      if (!options.hosted && !incident && (!ref.sessionId || !ref.replyId)) {
+        const found = require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        });
+        ref = resolveReplyRef(params, found, env);
+      }
       return { sessionId: ref.sessionId, replyId: ref.replyId };
     })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),

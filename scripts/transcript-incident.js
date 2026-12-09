@@ -121,8 +121,9 @@ function incidentFrom(items) {
   const rest = before.slice(start + 1).slice(-8);
   const earlier = before.slice(0, start).slice(-Math.max(0, 9 - rest.length));
   const windowOf = (all, from) => [...all.slice(0, from).slice(-Math.max(0, 9 - all.slice(from + 1).slice(-8).length)), all[from], ...all.slice(from + 1).slice(-8)].map(asMessage);
-  // The agent reply being rated (the last thing it said before the thumb), and the session it belongs to.
-  const lastReply = [...usable].reverse().find((item) => item.role === 'assistant' && !item.tool && item.id);
+  // The agent reply being rated: the last thing it said in the current turn (after the current request), never an older
+  // turn's answer. Null when this turn has said nothing yet. And the session it belongs to.
+  const lastReply = usable.slice(start + 1).reverse().find((item) => item.role === 'assistant' && !item.tool && item.id);
   const withSession = usable.find((item) => item.sid);
   return {
     replyId: lastReply ? lastReply.id : null,

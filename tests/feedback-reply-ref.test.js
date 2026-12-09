@@ -66,3 +66,40 @@ test('captureFeedback stores sessionId and replyId on the row', () => {
     assert.equal(result.feedbackEvent.replyId, 'msg_reply_9');
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }
 });
+
+test('an old answer is never the reply of a newer request that only ran tools', () => {
+  const { incidentFrom, itemsOf } = require('../scripts/transcript-incident');
+  const entries = [
+    { type: 'user', uuid: 'u1', message: { role: 'user', content: 'first request' } },
+    { type: 'assistant', uuid: 'a1', message: { id: 'msg_old', role: 'assistant', content: [{ type: 'text', text: 'old answer' }] } },
+    { type: 'user', uuid: 'u2', message: { role: 'user', content: 'second request' } },
+    { type: 'assistant', uuid: 'a2', message: { id: 'msg_tool', role: 'assistant', content: [{ type: 'tool_use', name: 'Bash', input: { command: 'rm -rf build' } }] } },
+  ];
+  const incident = incidentFrom(itemsOf(entries));
+  assert.equal(incident.replyId, null);
+});
+
+test('the ids are found from the transcript even when the caller sent its own action', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+  const sessionId = 'sess-444';
+  const rows = [
+    { type: 'user', sessionId, uuid: 'u1', message: { role: 'user', content: 'ship it' } },
+    { type: 'assistant', sessionId, uuid: 'a1', message: { id: 'msg_ship', role: 'assistant', content: [{ type: 'text', text: 'Shipped.' }] } },
+    { type: 'assistant', sessionId, uuid: 'a2', message: { id: 'msg_call', role: 'assistant', content: [{ type: 'tool_use', name: 'mcp__thumbgate__capture_feedback', input: { signal: 'down', context: 'claimed shipped without checking' } }] } },
+  ];
+  fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-fb-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
+  process.env.THUMBGATE_TRANSCRIPTS_DIR = path.dirname(dir);
+  try {
+    fs.mkdirSync(path.join(path.dirname(dir), 'proj'), { recursive: true });
+    fs.copyFileSync(path.join(dir, `${sessionId}.jsonl`), path.join(path.dirname(dir), 'proj', `${sessionId}.jsonl`));
+    const { captureFeedback } = require('../scripts/feedback-loop');
+    const result = captureFeedback({
+      signal: 'down', context: 'claimed shipped without checking', whatWentWrong: 'claimed shipped without checking', whatToChange: 'check production first',
+      lastAction: { tool: 'Bash', command: 'git push' }, transcriptSessionId: sessionId, reviewOrigin: 'human',
+    });
+    assert.equal(result.feedbackEvent.sessionId, sessionId);
+    assert.equal(result.feedbackEvent.replyId, 'msg_ship');
+  } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; delete process.env.THUMBGATE_TRANSCRIPTS_DIR; }
+});
