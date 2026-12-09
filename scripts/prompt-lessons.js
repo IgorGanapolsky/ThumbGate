@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 
 const MAX_PROMPT_LESSONS = 3;
 const MAX_LESSON_CHARS = 220;
+const RELATIVE_CUTOFF = 0.5;
 const INJECTION_LOG = 'lesson-injections.jsonl';
 // Opt-in holdout (after Gao & Bi, "What Is a Theory Worth to an LLM Solver?", arXiv 2611.34751, Meta, Nov 2026):
 // the paper only trusts a theory's value when it is measured against a no-theory arm on the same problems. Here,
@@ -34,6 +35,22 @@ const STOP_WORDS = new Set([
   'thumbgate', 'claude', 'agent', 'agents', 'lesson', 'lessons',
 ]);
 
+// What the person is asking, not what they pasted. A grading prompt that quotes a long report (with "Teams" and
+// "deploys" in it) pulled in lessons about those topics (field report, 9 Dec 2026). Pasted blocks, code fences, quoted
+// lines and links carry other people's words; a long prompt keeps its opening and its closing, where the ask is.
+const TASK_HEAD_CHARS = 700;
+const TASK_TAIL_CHARS = 300;
+function taskText(prompt) {
+  let text = String(prompt || '')
+    .replace(/<pasted_content\b[^>]*>[\s\S]*?<\/pasted_content[^>]*>/gi, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^[ \t]*>.*$/gm, ' ')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .trim();
+  if (text.length > TASK_HEAD_CHARS + TASK_TAIL_CHARS) text = `${text.slice(0, TASK_HEAD_CHARS)}\n${text.slice(-TASK_TAIL_CHARS)}`;
+  return text;
+}
+
 function promptTerms(prompt) {
   const seen = new Set();
   for (const word of String(prompt || '').toLowerCase().split(/[^a-z0-9]+/)) {
@@ -51,21 +68,39 @@ function lessonTags(lesson) {
   return (Array.isArray(lesson.tags) ? lesson.tags : []).map((tag) => String(tag).toLowerCase());
 }
 
-// A tag hit counts double: a lesson tagged "dotloop" is about dotloop even when its sentence is short.
-function scorePromptLesson(lesson, terms) {
+// A tag hit counts double: a lesson tagged "dotloop" is about dotloop even when its sentence is short. Only a tag that
+// names a topic counts: "verify" or "deploy" tags sit on lessons about everything.
+// `weights` (term -> 0.25..1) lowers a word that a large share of the stored lessons contain, since a word in most
+// lessons says little about which of them fits this task. Absent on a small store, where every word is rare enough.
+function scorePromptLesson(lesson, terms, weights = null) {
+  const { specificTags } = require('./lesson-effect');
   const text = lessonText(lesson).toLowerCase();
-  const tags = lessonTags(lesson);
+  const tags = specificTags(lesson.tags);
   let score = 0;
   let tagHit = false;
   for (const term of terms) {
-    if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2; tagHit = true; }
+    const weight = weights && weights.get(term) ? weights.get(term) : 1;
+    if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2 * weight; tagHit = true; }
     // A long word (an identifier like "stockservice") says more than a short common one ("review", "ready").
-    else if (hasWord(text, term)) score += term.length >= 8 ? 2 : 1;
+    else if (hasWord(text, term)) score += (term.length >= 8 ? 2 : 1) * weight;
   }
   // 9 Dec 2026 field report: a Jira lesson and a file lesson were pasted into unrelated work because each shared two
   // ordinary words ("review", "ready") with the prompt. Without a tag hit, a match now needs three words' worth:
   // three ordinary shared words, or one long identifier plus one more.
   return tagHit || score >= 3 ? score : 0;
+}
+
+const IDF_MIN_LESSONS = 20;
+function termWeights(lessons, terms) {
+  const pool = (Array.isArray(lessons) ? lessons : []).filter((lesson) => lesson && !lesson.pruned && !lesson.demoted);
+  if (pool.length < IDF_MIN_LESSONS) return null;
+  const texts = pool.map((lesson) => lessonText(lesson).toLowerCase());
+  const weights = new Map();
+  for (const term of terms) {
+    const share = texts.filter((text) => hasWord(text, term)).length / pool.length;
+    weights.set(term, share > 0.3 ? 0.25 : share > 0.1 ? 0.5 : 1);
+  }
+  return weights;
 }
 
 // Whole words, so "app" does not match "apply" and "log" does not match "login".
@@ -132,19 +167,23 @@ function conflictsWith(row, kept) {
 
 function selectPromptLessons(lessons, prompt, { limit = MAX_PROMPT_LESSONS } = {}) {
   const { isRawTranscriptFragment } = require('./lesson-hook-relevance');
-  const terms = promptTerms(prompt);
+  const terms = promptTerms(taskText(prompt));
   if (terms.length === 0) return [];
+  const weights = termWeights(lessons, terms);
   const kept = [];
   const ranked = (Array.isArray(lessons) ? lessons : [])
     .filter((lesson) => lesson && !lesson.pruned && !lesson.demoted)
     .map((lesson, index) => ({ lesson, index, text: lessonText(lesson).replace(/\s+/g, ' '), score: 0 }))
     .filter((row) => row.text && !isRawTranscriptFragment(row.text))
-    .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms) }))
+    .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms, weights) }))
     .filter((row) => row.score > 0)
     .map((row) => ({ ...row, seen: Math.max(1, Number(row.lesson.occurrences) || 1), signal: lessonSignal(row.lesson), command: lessonCommand(row.lesson), words: wordSet(row.text) }))
     .sort((a, b) => b.score - a.score || b.seen - a.seen || b.index - a.index);
+  // Fewer, closer lessons: one that matches far less than the best match is a different task's lesson.
+  const best = ranked.length ? ranked[0].score : 0;
   for (const row of ranked) {
     if (kept.length >= limit) break;
+    if (row.score < best * RELATIVE_CUTOFF) continue;
     if (kept.some((k) => k.text === row.text || conflictsWith(row, k))) continue;
     kept.push(row);
   }
@@ -274,4 +313,4 @@ if (require.main === module) {
   } catch { /* a lesson lookup never blocks a prompt */ }
 }
 
-module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, MAX_DOSE, DEFAULT_DOSES, INJECTION_LOG, holdoutRate, isHeldOut, doseArms, doseFor, promptTerms, scorePromptLesson, selectPromptLessons, lessonSignal, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
+module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, MAX_DOSE, DEFAULT_DOSES, INJECTION_LOG, holdoutRate, isHeldOut, doseArms, doseFor, promptTerms, taskText, termWeights, scorePromptLesson, selectPromptLessons, lessonSignal, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
