@@ -11,7 +11,7 @@ const share = require('../scripts/rule-share');
 const team = require('../scripts/team-rules');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
-const gate = (over = {}) => ({ id: 'g1', pattern: 'git push --force', action: 'block', message: 'Never force-push', active: true, ...over });
+const gate = (over = {}) => ({ id: 'g1', pattern: 'deploy --prod', action: 'block', message: 'No production deploys from a laptop', active: true, ...over });
 
 function machine(gates) {
   const feedbackDir = tmp('tg-share-fb-');
