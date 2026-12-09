@@ -111,3 +111,17 @@ The satisfy half shipped in #5993. Code review of the anchor half (`scripts/send
 Tests (all in `tests/outbound-thumb-anchor.test.js`): quoted command name; explicit GET; graphql mutation versus query; chained parts (`curl -X GET ... && gh pr comment`); `bash -c`, `$()` and `gh -R`; `--input` write; `none` row has no command; code nouns and `comment out`, `POST request` are not sends; a thumb on a force push that says "send" keeps its key; an output-option script is not a read; `rg 'gh pr comment'` is not a send.
 
 Known limits: chat and MCP posts anchor but have no command, so a thumb on them stays advice only until a tool-name key exists (follow-up); the shell parsing is a regex, not a full parser (the repo's `actingSegments` reuse is a follow-up); there is no kill switch, rollback is a revert.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c1fb96cd8661b5457c88bff185a38b5d1cd04614399c5d4d00df74b196fd5d70
+author_run: session_01XTbxEaXAPJCaSrhVXaiyJm
+stamped_at: 2026-12-09T20:11:45Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/comprehension.md
+report_sha256 comprehension: 806138e9092eb32933ade3affe74f197a8d67f13656793103f88cff15b1677b2
+review adversarial: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/adversarial.md
+report_sha256 adversarial: a01fd60c7f775661a63e0ef3973b028797018cec0f74a3828f5a5aa2a219b394
+review readiness: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/readiness.md
+report_sha256 readiness: 963a32efece94a356442ec8debcd009bdda79575f535266cc20d70d6400f9826
+-->
