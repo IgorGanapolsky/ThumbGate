@@ -1,0 +1,2 @@
+{"id":"case-3","source":"Glintbase, 1,568-run study","model":"Claude Haiku 5.5 (OpenCode)","answerCorrect":true,"expected":"com.slack.api:bolt-socket-mode:1.52.0","answer":"com.slack.api:bolt-socket-mode:1.52.0",
+ "steps":[{"name":"webfetch","url":"https://docs.slack.dev/tools/java-slack-sdk/guides/getting-started-with-bolt/","status":200},{"kind":"answer"}]}

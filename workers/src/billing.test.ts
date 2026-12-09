@@ -185,3 +185,37 @@ test('handleCheckout creates recoverable Stripe session with email and falls bac
   assert.equal(created.length, 3);
   assert.equal(created[2]?.consent_collection, undefined);
 });
+
+test('handleCheckout charges the annual price for billingCycle annual and never falls back to monthly', async () => {
+  const prices: string[] = [];
+  const factory = (() => ({
+    checkout: {
+      sessions: {
+        async create(params: { line_items?: Array<{ price?: string }> }) {
+          prices.push(String(params.line_items?.[0]?.price));
+          return { id: 'cs_test_cycle', url: 'https://checkout.stripe.com/c/pay/cs_test_cycle' };
+        },
+      },
+    },
+  })) as unknown as Parameters<typeof handleCheckout>[2];
+  const post = (body: Record<string, unknown>, env: Env) =>
+    handleCheckout(
+      new Request('https://mcp.thumbgate.ai/billing/checkout', {
+        method: 'POST',
+        headers: { 'user-agent': BROWSER_UA, 'content-type': 'application/json' },
+        body: JSON.stringify({ customerEmail: 'buyer@acme.io', ...body }),
+      }),
+      env,
+      factory,
+    );
+
+  const env = { ...createWorkerEnv(), STRIPE_PRICE_ID_PRO_ANNUAL: 'price_pro_annual_149' };
+  assert.equal((await post({}, env)).status, 200);
+  assert.equal((await post({ billingCycle: 'annual' }, env)).status, 200);
+  assert.equal((await post({ billing_cycle: 'annual' }, env)).status, 200);
+  assert.deepEqual(prices, ['price_pro_monthly_19', 'price_pro_annual_149', 'price_pro_annual_149']);
+
+  const unset = await post({ billingCycle: 'annual' }, createWorkerEnv());
+  assert.equal(unset.status, 503);
+  assert.equal(prices.length, 3);
+});

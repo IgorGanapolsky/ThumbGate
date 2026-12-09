@@ -6,6 +6,8 @@ export interface Env {
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_PRICE_ID: string;
+  /** Active $149/yr Pro price; annual checkout is refused when unset. */
+  STRIPE_PRICE_ID_PRO_ANNUAL?: string;
   FREE_DAILY_LIMIT: string;
   SANDBOX_SHARED_SECRET: string;
 }
