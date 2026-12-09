@@ -13,6 +13,7 @@ const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
 const { applySecurityHeaders } = require('./security-headers');
+const { negotiateMarkdown, markdownAlternateHeaders } = require('./markdown-pages');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const pkg = require('../../package.json');
@@ -8229,6 +8230,23 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (!isProjectSelectionAllowed(req, parsed)) {
       sendJson(res, 403, { error: 'project selection is only available on localhost requests' });
       return;
+    }
+    if (isGetLikeRequest) {
+      // Markdown copies for agents: render the same template the HTML route serves, then convert.
+      const markdownReply = negotiateMarkdown({
+        pathname,
+        accept: req.headers.accept,
+        renderHtml: (file) => loadPublicMarketingTemplateHtml(file, hostedConfig, { privacyOptOut: true, requestHost: getRequestHostHeader(req) }),
+      });
+      if (markdownReply) {
+        sendText(res, markdownReply.statusCode, markdownReply.body, markdownReply.headers, { headOnly: isHeadRequest });
+        return;
+      }
+      const alternate = markdownAlternateHeaders(pathname);
+      if (alternate) {
+        res.setHeader('Vary', alternate.Vary);
+        res.setHeader('Link', alternate.Link);
+      }
     }
     let requestFeedbackPaths = getRequestFeedbackPaths(req, parsed);
     let requestFeedbackDir = requestFeedbackPaths.FEEDBACK_DIR;
