@@ -1363,7 +1363,7 @@ async function callToolInner(name, args) {
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
       // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
-      const checkCwd = args.cwd ? resolveWorkspaceCwd(args.cwd) : (require('../../scripts/feedback-paths').sessionWorkingDir() || undefined);
+      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
