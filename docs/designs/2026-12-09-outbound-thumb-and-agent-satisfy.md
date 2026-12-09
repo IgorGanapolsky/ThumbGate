@@ -10,7 +10,7 @@ Date: 2026-12-09. Status: proposed.
 - Hold: the machine-readable last line of a refusal (`thumbgate-hold:` JSON, `scripts/hold-record.js`); `agentCanClear` and `clearWith` say whether and how an agent can proceed.
 - Raw URL: a bare `https://...` in an outgoing message; the send gate wants a label (`[label](url)`) so the recipient sees words, not a link dump.
 - Transcript item: one line of the session transcript file (a message or a tool call), looked up by session id at capture time.
-- Evidence: Igor's field report of 2026-12-09 (Claude Enterprise), relayed in the project chat.
+- Field report: Igor's report of 2026-12-09 (Claude Enterprise), relayed in the project chat.
 
 ## Goals and non-goals
 
@@ -55,12 +55,32 @@ A field report from Igor's Claude Enterprise sessions found three faults that ma
 6. `server-stdio.js` `satisfy_gate` uses the session folder default (only an explicit `cwd` goes through `resolveWorkspaceCwd`) and returns `savedFor`. Evidence paths in the hint are absolute, so the default folder change does not change which file is hashed.
 7. Verify with the three new test files plus `tests/deny-approve-hint.test.js`, `tests/thumbs-down-enforcement.test.js` and the package-boundary tests.
 
+## Exact specification
+
+Phasing (each phase builds and tests alone): PR A, anchor (`send-gate.js`, `transcript-incident.js`, `lesson-to-check.js`, `feedback-loop.js`, `read-only-calls.js`); PR B, satisfy (`gates-engine.js`, `hold-record.js`, `feedback-paths.js`, `server-stdio.js`); PR C, raw URL (`send-gate.js`). They touch different functions and merge in any order.
+
+`isAboutSend(text)`: remove, case-insensitively, the phrases `(commit|code|error|log|warning|status|exception|flash|toast|inline)\s+(message|messages|comment|comments)`; then true when the remainder matches `/\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?|wrote|written)\b/i`. So "I don't like this comment" counts as about a send; "remove that code comment" does not.
+
+`isOutboundCall(toolName, toolInput)`: true when (a) `classifyTool` returns `post` or `edit` (the chat and PR post and edit tools already listed in `scripts/send-gate.js`); or (b) the lower-cased tool name contains `mail` and its last name segment equals send, reply or forward (split on `_ . -`) and does not contain `draft`; or (c) `toolInput.command` matches `gh (pr (comment|review|create|edit)|issue (comment|create|edit))`; or (d) it matches `gh api` followed by `-X|--method POST|PATCH|PUT` or a ` -f ` / ` -F ` flag, and the command has no `graphql` word after `gh api`.
+
+Anchor lookup: `latestOutbound(usable)` walks the transcript items (messages and tool calls, after removing ThumbGate's own tools) from the newest backwards, the newest 40 inclusive, and returns the first item for which `isOutboundCall(item.tool, item.input)` is true, as the same `{tool, command, input}` action shape the incident already uses; else null. It is exposed as `incident.outboundAction`.
+
+Stored fields on the feedback event: `outboundAnchor` is `'attached'` (the event's `lastAction` is the outbound action, and its action key is derived from that action as for any other call) or `'none'` (no `lastAction`; `actionKeyOf` returns null; the reply says "This lesson is advice only: it is about something you sent, but no post, message, comment or email was close by to attach it to, so it blocks nothing."). The field is absent for thumbs not about a send.
+
+`satisfyLocation(conditionId, options, toolInput)` returns `{stateFile, projectKey, projectName, cwd, elsewhere}`. It computes the project key the same way the gate does (`gateExecution`), reads `satisfiedByProject` from the same `gate-state.json`, and lists every other key that holds an unexpired (under 5 minutes) entry for the same condition as `elsewhere: [{projectKey, ageSeconds}]`.
+
+Refusal strings (tests match on them): after "Bypassable via satisfy_gate("<condition>") — not currently satisfied." append " Looked in <stateFile> for project <key> (<cwd>)." and, when `elsewhere` is not empty, " A satisfy of it was saved under a different project: <key> (<n>s ago). It was run from another folder; run it again from this session's folder (<cwd>)." The hint for an allowlisted condition is: "Satisfy: save the proof to a file, run npx thumbgate satisfy --gate <condition> --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. `thumbgate unblock` cannot lift this gate." `hold-record.holdFromDeny` matches `^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)` on the hint line; a match sets `agentCanClear` true and `clearWith` to the captured command, and `safeNextStep` to "Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three." The hint is built only by `approveHint` from the allowlist, never from message text. Gates not on the allowlist keep the existing "Approve: npx thumbgate unblock" or "No override" text; `isNeverUnblockable(id)` and `unblock.refusalFor(id)` in `scripts/gates-engine.js` and `scripts/unblock.js` still decide that.
+
+Raw URL: in `findRawUrl`, before the bare-URL match, replace each `<a ... href="http(s)://..." ...>label</a>` (single or double quotes, any attribute order) with a space when the label, trimmed, is non-empty and does not itself start with `http://` or `https://`; otherwise leave the anchor text in place so its URL is still found. Nested tags inside a label are not parsed: a label containing `<` ends the match and the URL stays raw.
+
+Test plan (cases): `tests/outbound-thumb-anchor.test.js`: send thumb after a read attaches to the earlier post; no outbound call gives `none`, advice-only text and null key; non-send thumb on `cat` keeps its key; commit message, code comment and error message are not about a send; `gh api graphql` is not outbound while `gh api -X POST` is; a thumb about a post does not block `git status`. `tests/satisfy-agent-path.test.js`: the allowlisted gate leads with Satisfy and parses to `agentCanClear` with the command; `gh-pr-create-restricted`, `gh-pr-merge-restricted` and `deny-network-egress` never get a satisfy command; a satisfy saved under another key is named with its age; no note when the keys match; the MCP default folder is the session folder. `tests/raw-url-anchor.test.js`: labelled anchor passes; empty and URL-only labels stay raw; a bare URL beside an anchor is caught; markdown and Slack forms unchanged. Package-boundary: `tests/package-boundary.test.js`.
+
 ## Risks and unproven goals
 
 - Unproven: that the keyword list in `isAboutSend` catches every phrasing. A miss falls back to today's behaviour, so it is not worse than before.
 - Unproven on a real install: the hook and MCP server see the same CLAUDE_PROJECT_DIR. When it is unset both fall back to the active project state, and the refusal prints both keys when they differ.
 - No gate is loosened: the satisfy condition and its evidence check are unchanged. The anchor change keeps every existing action key except for send thumbs with no send, which counted nowhere useful. The raw-URL change does accept a labelled anchor, a deliberate and tested narrowing of one refusal (PR 5994); a label of any wording passes, as it does for `[label](url)`.
-- False positives: `isAboutSend` can still match a feedback sentence that mentions a post. It then anchors to the latest outbound call within 40 transcript items, which may be older than the complaint. Rollback: set no flag; revert the PR. Already stored events are untouched.
+- False positives: `isAboutSend` can still match a feedback sentence that mentions a post. It then anchors to the latest outbound call within 40 transcript items, which may be older than the complaint. Rollback: there is no feature flag; revert the PR. Already stored events are untouched.
 - `sessionWorkingDir()` falls back to the active project state, which can be stale; the refusal prints both project keys when they differ so a mismatch is visible. A stricter freshness bound is a follow-up.
 
 ## Accepted trade-offs
