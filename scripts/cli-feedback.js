@@ -138,6 +138,10 @@ function formatCliOutput(result) {
     lines.push(`${R}Feedback not accepted: ${feedbackResult?.reason || 'unknown'}${RST}`);
   }
 
+  // A lesson that came back and still blocks nothing: the proposed block, waiting for the person's yes.
+  const proposal = result.feedbackResult && result.feedbackResult.synthesis && result.feedbackResult.synthesis.blockProposal;
+  if (proposal && proposal.message) lines.push('', `${Y}${BD}🛑 ${proposal.message}${RST}`);
+
   // Explicit-directive offer (e.g. "never …" → offer immediate force-gate).
   if (result.forceGateHint?.message) {
     const color = result.forceGateHint.kind === 'force-gate-offer' ? Y : D;
