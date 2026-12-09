@@ -89,10 +89,11 @@ function scoreLabels({ cases, baseline, labelsDoc, authorRun = '' }) {
   };
 }
 
-function buildAudit(score, goldenText) {
+function buildAudit(score, goldenText, baselineText = '') {
   return {
     version: 1,
     goldenSha256: sha256(goldenText),
+    baselineSha256: sha256(baselineText),
     reviewer_run: score.reviewer,
     cases: score.cases,
     exactAgreement: score.exactAgreement,
@@ -104,10 +105,11 @@ function buildAudit(score, goldenText) {
   };
 }
 
-function checkAudit(goldenText, audit) {
+function checkAudit(goldenText, audit, baselineText = '') {
   const problems = [];
   if (!audit) return ['missing_audit'];
   if (audit.goldenSha256 !== sha256(goldenText)) problems.push('audit_stale_for_golden_set');
+  if (audit.baselineSha256 !== sha256(baselineText)) problems.push('audit_stale_for_engine_baseline');
   if (!audit.reviewer_run) problems.push('missing_reviewer_run');
   if (typeof audit.exactAgreement !== 'number') problems.push('missing_agreement');
   return problems;
@@ -132,14 +134,14 @@ function main() {
     const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8'));
     const score = scoreLabels({ cases, baseline, labelsDoc, authorRun: process.env.EVAL_AUTHOR_RUN || '' });
     if (!score.ok) { console.error(JSON.stringify(score)); return 1; }
-    const audit = buildAudit(score, goldenText);
+    const audit = buildAudit(score, goldenText, fs.readFileSync(BASELINE, 'utf8'));
     if (arg('--write')) fs.writeFileSync(AUDIT, `${JSON.stringify(audit, null, 2)}\n`);
     console.log(JSON.stringify(audit, null, 2));
     return 0;
   }
   if (arg('--check')) {
     const audit = fs.existsSync(AUDIT) ? JSON.parse(fs.readFileSync(AUDIT, 'utf8')) : null;
-    const problems = checkAudit(goldenText, audit);
+    const problems = checkAudit(goldenText, audit, fs.readFileSync(BASELINE, 'utf8'));
     console.log(problems.length ? `FAIL ${problems.join(', ')}` : 'ok');
     return problems.length ? 1 : 0;
   }

@@ -1,6 +1,7 @@
 {
   "version": 1,
   "goldenSha256": "6b62c1592ac3772d5a91d61a26b9f325005e7f3934f1c75b0d1edcd669006365",
+  "baselineSha256": "2087f4f4c37c1c1db6535a34c24da3b219f7f206e7e9f2e5f6a61b2fc0ff311e",
   "reviewer_run": "goldfish-opus-1",
   "cases": 60,
   "exactAgreement": 0.617,
