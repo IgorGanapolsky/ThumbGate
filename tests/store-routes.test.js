@@ -111,9 +111,11 @@ test('MCP capture_feedback: an ownerCorrections route counts a relayed human cor
     const lines = fs.readFileSync(path.join(dir, '.thumbgate', 'feedback-log.jsonl'), 'utf8').trim().split('\n');
     return JSON.parse(lines[lines.length - 1]);
   };
+  // A different sighting each time: an agent repeating the person's thumb word for word is one thumb, not two.
+  let sighting = 0;
   const capture = (tags, reviewOrigin) => __test__.callToolInner('capture_feedback', {
     signal: 'down',
-    context: 'Agent signed in with an account the owner said not to use.',
+    context: `Agent signed in with an account the owner said not to use (sighting ${(sighting += 1)}).`,
     whatWentWrong: 'Used the wrong account for a sign-in.',
     whatToChange: 'Check the account is the owner\'s personal one before signing in.',
     tags, ...(reviewOrigin ? { reviewOrigin } : {}),

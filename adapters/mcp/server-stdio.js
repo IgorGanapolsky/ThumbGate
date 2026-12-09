@@ -1212,6 +1212,9 @@ async function callToolInner(name, args) {
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
+      const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
+        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+      const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1225,8 +1228,10 @@ async function callToolInner(name, args) {
         // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
         // those carry an owner-relayed tag so they stay auditable.
         ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
-        reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
-          : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated'),
+        reviewOrigin: mcpOrigin,
+        // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
+        // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
+        ...mcpGiver,
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }

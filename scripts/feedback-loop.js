@@ -1534,9 +1534,14 @@ function captureFeedback(params, options = {}) {
   // An agent logging a thumb the person already gave (same sign, same project, within minutes) would count it twice.
   if (params.actor === 'agent') {
     try {
-      const dupe = require('./feedback-actor').findNearDuplicate(FEEDBACK_LOG_PATH, {
+      const actorMod = require('./feedback-actor');
+      const projectId = (params.scope && params.scope.projectId) || resolveProjectFromCwd(params.cwd || options.cwd || process.cwd()) || null;
+      const ref = actorMod.resolveReplyRef(params, null, options.hosted ? {} : process.env);
+      const dupe = actorMod.findNearDuplicate(FEEDBACK_LOG_PATH, {
         signal,
-        projectId: (params.scope && params.scope.projectId) || resolveProjectFromCwd(params.cwd || options.cwd || process.cwd()) || null,
+        projectId,
+        // The same event, not just the same sign: an unrelated agent correction after a person's thumb is its own thumb.
+        candidate: { signal, context: params.context || '', reviewOrigin: 'automated', actor: 'agent', sessionId: ref.sessionId, replyId: ref.replyId, scope: { projectId }, timestamp: new Date().toISOString() },
       });
       if (dupe) {
         return {

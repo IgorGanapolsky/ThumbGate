@@ -500,6 +500,7 @@ const COMPARE_PAGE_PATH = path.resolve(__dirname, '../../public/compare.html');
 const LEARN_PAGE_PATH = path.resolve(__dirname, '../../public/learn.html');
 const NUMBERS_PAGE_PATH = path.resolve(__dirname, '../../public/numbers.html');
 const ARCHITECTURE_PAGE_PATH = path.resolve(__dirname, '../../public/architecture.html');
+const HOW_IT_WORKS_PAGE_PATH = path.resolve(__dirname, '../../public/how-it-works.html');
 const WHITEPAPER_PAGE_PATH = path.resolve(__dirname, '../../public/whitepaper.html');
 const EVAL_SCORECARD_PAGE_PATH = path.resolve(__dirname, '../../public/eval-scorecard.html');
 const EVALUATIONS_PAGE_PATH = path.resolve(__dirname, '../../public/evaluations.html');
@@ -5311,6 +5312,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/ai-malpractice-prevention', changefreq: 'weekly', priority: '0.9' },
     { path: '/whitepaper', changefreq: 'weekly', priority: '0.9' },
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
+    { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
@@ -8087,7 +8089,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // instead of thumbgate.ai (2026-12-08). Only public marketing pages move: /health, /openapi.yaml (hosted imports
     // advertise whichever host asked), OAuth callbacks, /mcp and the like keep being served on that host.
     const requestHost = String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0];
-    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
+    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|how-it-works|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
       && (requestHost === 'www.thumbgate.ai' || (requestHost === 'thumbgate-production.up.railway.app' && legacyHostPage))) {
       res.writeHead(301, {
@@ -9747,6 +9749,23 @@ async function addContext(){
         'X-Content-Type-Options': 'nosniff',
       });
       res.end();
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/how-it-works' || pathname === '/how-it-works.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: () => fs.readFileSync(HOW_IT_WORKS_PAGE_PATH, 'utf-8'),
+          extraTelemetry: { pageType: 'how-it-works' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'How it works page not found' });
+      }
       return;
     }
 

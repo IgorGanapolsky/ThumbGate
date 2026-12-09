@@ -1984,6 +1984,13 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   const hostMatrixBody = await (await fetch(apiUrl('/host-matrix.html'))).text();
   assert.match(hostMatrixBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/host-matrix">/);
   assert.match(hostMatrixBody, /<meta name="description" content="[^"]{80,170}">/);
+  // The engineer-facing explainer (hooks, MCP, data, where it runs) is what a company's engineers are sent to.
+  assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/how-it-works<\/loc>/);
+  const howItWorksBody = await (await fetch(apiUrl('/how-it-works'))).text();
+  assert.match(howItWorksBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/how-it-works">/);
+  assert.match(howItWorksBody, /<meta name="description" content="[^"]{80,170}">/);
+  assert.match(howItWorksBody, /npx thumbgate serve/);
+  assert.doesNotMatch(howItWorksBody, /ThumbGate Desktop|desktop app/i);
   assert.doesNotMatch(sitemapBody, /<loc>[^<]*\/(?:diagnostic|workflow-hardening-sprint)<\/loc>/);
   assert.match(sitemapBody, /<changefreq>weekly<\/changefreq>/);
   assert.match(sitemapBody, /<priority>0\.9<\/priority>/);
