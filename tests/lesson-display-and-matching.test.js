@@ -42,3 +42,12 @@ test('a conversation with no assistant text yields no lesson, never "Assistant d
   const ok = inferLessonFromConversation([{ role: 'user', content: 'close the tab' }, { role: 'assistant', content: 'Closed it.' }], 'positive');
   assert.match(ok.lesson, /Closed it/);
 });
+
+test('two ordinary shared words are not a match (9 Dec 2026: a Jira lesson pasted into unrelated work)', () => {
+  const jira = { id: 'j', title: 'MISTAKE: moved the Jira story to Ready for Review before tests passed', content: 'Do not move a Jira story to Ready for Review before the tests pass.', tags: ['negative'] };
+  assert.deepEqual(selectPromptLessons([jira], 'is the review of this session ready to ship'), []);
+  assert.equal(selectPromptLessons([jira], 'move the Jira story to Ready for Review').length, 1);
+  const stock = { id: 's', title: 'MISTAKE: edited the StockService file blind', content: 'Read the StockService file before editing it.', tags: ['negative'] };
+  assert.equal(selectPromptLessons([stock], 'fix the StockService file').length, 1);
+  assert.deepEqual(selectPromptLessons([stock], 'open the file and read it'), []);
+});
