@@ -10,3 +10,7 @@ node scripts/eval-blind-labels.js --check                            # CI: audit
 ```
 
 Latest audit (2026-12-09, reviewer `goldfish-opus-1`, author Sonnet): 60 cases, 61.7% exact agreement, engine looser on 3, stricter on 20. Below the 70% trust bar, reported as such (`trusted: false`). Most "stricter" cases are state-conditional gates a context-free reviewer cannot see; the 3 looser cases are candidate gaps to triage. Re-run whenever the golden set changes (the test fails on a stale audit).
+
+## Triage
+
+`evals/goldfish-label-triage.json` records a disposition for every disagreement (2026-12-09: 17 accepted by policy, 6 chmod +x "precision-followup", 0 gate fixes). A new disagreement without an entry fails the test.

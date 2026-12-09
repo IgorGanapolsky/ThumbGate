@@ -40,6 +40,17 @@ test('recorded Goldfish audit matches the current golden set', () => {
   assert.strictEqual(audit.cases, cases.length);
 });
 
+test('every Goldfish disagreement has a triage disposition', () => {
+  const triage = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'goldfish-label-triage.json'), 'utf8'));
+  const ids = [...audit.engineLooser, ...audit.engineStricter].map((r) => r.id);
+  for (const id of ids) {
+    const entry = triage.cases[id];
+    assert.ok(entry, `disagreement ${id} has no triage entry`);
+    assert.ok(['accepted', 'precision-followup', 'gate-fix'].includes(entry.disposition), `${id}: ${entry.disposition}`);
+    assert.ok(entry.why.length > 20, `${id}: missing reason`);
+  }
+});
+
 test('accepting new engine verdicts makes the audit stale', () => {
   assert.ok(checkAudit(goldenText, audit, baselineText + ' ').includes('audit_stale_for_engine_baseline'));
 });
