@@ -60,6 +60,7 @@ function processInlineFeedback({ signal, context, chatHistory, whatWentWrong, wh
       failedCommand: isDown ? failedCommand : undefined,
       ratedTurn,
       reviewOrigin: 'human',
+      actor: 'human',
     });
   } catch (err) {
     feedbackResult = { accepted: false, reason: err.message };

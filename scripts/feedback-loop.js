@@ -1531,6 +1531,23 @@ function captureFeedback(params, options = {}) {
     };
   }
 
+  // An agent logging a thumb the person already gave (same sign, same project, within minutes) would count it twice.
+  if (params.actor === 'agent') {
+    try {
+      const dupe = require('./feedback-actor').findNearDuplicate(FEEDBACK_LOG_PATH, {
+        signal,
+        projectId: (params.scope && params.scope.projectId) || resolveProjectFromCwd(params.cwd || options.cwd || process.cwd()) || null,
+      });
+      if (dupe) {
+        return {
+          accepted: false,
+          duplicateOf: dupe.id,
+          reason: `Already recorded as the person's own thumb ${dupe.minutesAgo} min ago (${dupe.id}); not counted twice.`,
+        };
+      }
+    } catch { /* the check never blocks a capture */ }
+  }
+
   // The prompt hook matches words anywhere in a message; only a real thumbs-down or correction may create a mistake.
   // Exact tag: `auto-capture-fallback` is history sync, which has already recognised the correction.
   if (signal === 'negative' && String(params.tags || '').split(',').map((tag) => tag.trim()).includes('auto-capture')) {
@@ -1790,6 +1807,9 @@ function captureFeedback(params, options = {}) {
       : {}),
     ...(ratedTurn ? { ratedTurn } : {}),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
+    // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
+    ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
+    ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'
       ? {
@@ -3056,6 +3076,7 @@ function feedbackSummary(recentN = 20, options = {}) {
     `- Negative: ${negative}`,
     `- Approval: ${pct}%`,
     `- Overall approval: ${Math.round(analysis.approvalRate * 100)}%`,
+    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`,
   ];
 
   if (analysis.delegation) {
