@@ -13,6 +13,7 @@ const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
 const { applySecurityHeaders } = require('./security-headers');
+const { negotiateMarkdown, markdownAlternateHeaders } = require('./markdown-pages');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const pkg = require('../../package.json');
@@ -8099,6 +8100,18 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       });
       res.end();
       return;
+    }
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const markdownReply = negotiateMarkdown({ pathname, accept: req.headers.accept });
+      if (markdownReply) {
+        sendText(res, markdownReply.statusCode, markdownReply.body, markdownReply.headers, { headOnly: req.method === 'HEAD' });
+        return;
+      }
+      const alternate = markdownAlternateHeaders(pathname);
+      if (alternate) {
+        res.setHeader('Vary', alternate.Vary);
+        res.setHeader('Link', alternate.Link);
+      }
     }
     const retiredOfferPages = new Set([
       '/diagnostic', '/workflow-diagnostic', '/sprint', '/workflow-hardening',
