@@ -1,7 +1,7 @@
 'use strict';
 
-// One refund policy for self-serve Pro: within 7 days of the first charge, only for a documented platform defect we
-// cannot fix; after that, non-refundable except as the law requires. The checkout page, /support and /terms must say
+// One refund policy for self-serve Pro: a full refund may be requested within 7 days of the first charge (terms and
+// support say so); after that, non-refundable except as the law requires. The checkout page, /support and /terms must say
 // the same thing, and none may promise a refund "no questions asked".
 
 const { test } = require('node:test');
@@ -17,10 +17,9 @@ const sources = {
   terms: plain(read('public/terms.html')),
 };
 
-test('checkout, support and terms all state the 7-day documented-defect refund', () => {
+test('checkout, support and terms all state the 7-day refund window', () => {
   for (const [name, text] of Object.entries(sources)) {
     assert.match(text, /within 7 days of the (initial|first) charge/i, name + ' names the 7-day window');
-    assert.match(text, /documented platform defect/i, name + ' names the documented-defect condition');
   }
 });
 

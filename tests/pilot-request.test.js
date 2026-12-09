@@ -51,7 +51,7 @@ test('store and read round-trip one line per request', () => {
 test('the home page and the pricing page link to /pilot, and the form posts to the intake route', () => {
   const root = path.resolve(__dirname, '..', 'public');
   assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Team pilot: request only, 14 days</);
-  assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot[^"]*"[^>]*>Request a 14-day team pilot</);
+  assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot[^"]*"[^>]*>Request a 14-day pilot</);
   const page = fs.readFileSync(path.join(root, 'pilot.html'), 'utf8');
   assert.match(page, /action="\/v1\/intake\/pilot-request"/);
   assert.match(page, /Request-only\./, 'the pilot page is request-only');

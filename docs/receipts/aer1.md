@@ -25,6 +25,18 @@ Grep, Glob, `ls`, `cat`, `git log`) are not emitted.
 
 A real run, with a standalone checker: [live-chain-2026-12-08](live-chain-2026-12-08/README.md).
 
+## Which agent made the call (optional, unverified)
+
+Borrowed in shape from the Workload Authorization Grant draft
+([draft-carleton-workload-authz-grant](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/)):
+one identity per agent instead of a shared key, and a short-lived assertion with issuer, subject and expiry. ThumbGate
+is not an authorization server, does not verify a grant, and has no agreement with or endorsement from the authors.
+When the hook's environment carries `THUMBGATE_AGENT_ID` and/or `THUMBGATE_WORKLOAD_GRANT` (a compact JWT from
+your identity provider), or the hook payload has a `session_id`, each live receipt gets
+`thumbgate_pairing.agent_identity` with `verified: false`, the ids, and the grant's `iss`, `sub`, `jti`, `exp`, `iat`
+plus `expired_at_decision`. The assertion is a bearer credential and is never written; unreadable grants are dropped.
+The member sits outside the AER-1 core and outside the signed ledger entry, so it is a lead for an auditor, not proof.
+
 ## What each member holds
 
 | AER-1 member | What ThumbGate writes |

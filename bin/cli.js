@@ -5441,7 +5441,16 @@ switch (COMMAND) {
     statuslineRender();
     break;
   case 'hook-auto-capture':
-    hookAutoCapture();
+    // The host kills a hook after 30 s. The capture runs in a child under a time budget (scripts/capture-budget.js);
+    // the child (THUMBGATE_CAPTURE_CHILD=1) is the capture itself. THUMBGATE_CAPTURE_INLINE=1 runs it in this process.
+    if (process.env.THUMBGATE_CAPTURE_CHILD === '1' || process.env.THUMBGATE_CAPTURE_INLINE === '1') {
+      hookAutoCapture();
+    } else {
+      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
+        // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
+        process.stdout.write(captured.output, () => process.exit(0));
+      });
+    }
     break;
   case 'claim-stop-check':
     claimStopCheckCmd();
