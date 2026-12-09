@@ -120,6 +120,8 @@ function incidentFrom(items) {
   const earlier = before.slice(0, start).slice(-Math.max(0, 9 - rest.length));
   return {
     lastAction: at > start ? actionOf(usable[at]) : null,
+    // The agent wrote a reply after its last tool call: a thumb then rates that reply, not the call.
+    repliedAfterAction: at > start && at < usable.length - 1,
     conversationWindow: [...earlier, request, ...rest].map(asMessage),
   };
 }
