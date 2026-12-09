@@ -177,7 +177,8 @@ function keyForFeedback(entry) {
   const tool = action.tool || (entry.metadata && entry.metadata.tool) || '';
   if (!tool || tool === 'unknown') return null;
   // Praise for a reply says nothing about the tool call made before it, so it never makes a permission.
-  if (entry.ratedTurn) return null;
+  // A thumbs-down with a rated turn still counts, so it can revoke an approval.
+  if (entry.ratedTurn && signalOf(entry) === 'up') return null;
   // Only an exact shell command can become an approval. A bare tool name (a tab close, a file write) never does:
   // "great job" must not pre-approve whatever tool ran last.
   if (!/^(?:Bash|Shell|run_shell_command|exec_command)$/i.test(tool)) return null;

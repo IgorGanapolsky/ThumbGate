@@ -1777,7 +1777,7 @@ function captureFeedback(params, options = {}) {
         content: (m.content || '').slice(0, 500),
         timestamp: m.timestamp || null,
       }))
-      : incident ? incident.conversationWindow
+      : incident ? (praisedReply && incident.repliedWindow ? incident.repliedWindow : incident.conversationWindow)
         : (Array.isArray(distillation.conversationWindow) && distillation.conversationWindow.length > 0
           ? distillation.conversationWindow
           : null),

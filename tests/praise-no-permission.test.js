@@ -20,3 +20,26 @@ test('a tool call that is the last step is not flagged: a thumb on it still rate
   assert.equal(incident.repliedAfterAction, false);
   assert.equal(incident.lastAction.tool, 'Bash');
 });
+
+test('the praised reply and its request are kept when the tool call is not credited', () => {
+  const incident = incidentFrom(itemsOf([user('close the tab and tell me what you found'), ran('mcp__browser__tabs_close', { tabId: 7 }), said('Closed it. The sign-in page was fine.')]));
+  const text = incident.repliedWindow.map((m) => m.content).join('\n');
+  assert.match(text, /close the tab and tell me/);
+  assert.match(text, /sign-in page was fine/);
+  assert.equal(incidentFrom(itemsOf([user('ls'), ran('Bash', { command: 'ls' })])).repliedWindow, null);
+});
+
+test('a thumbs-down that carries a rated turn still revokes an earlier approval', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const auto = require('../scripts/thumbs-up-auto-approve');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-revoke-'));
+  auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} });
+  const row = (signal, extra = {}) => ({ signal, reviewOrigin: 'human', lastAction: { tool: 'Bash', command: 'git status' }, ...extra });
+  const write = (rows) => fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  write([row('positive')]);
+  assert.ok(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), 'a plain 👍 on the command approves it');
+  write([row('positive'), row('negative', { ratedTurn: { request: 'status?', reply: 'it is clean' } })]);
+  assert.equal(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), null, 'the 👎 revokes');
+});

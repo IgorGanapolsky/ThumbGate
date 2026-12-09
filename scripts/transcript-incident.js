@@ -118,10 +118,13 @@ function incidentFrom(items) {
   const request = before[start];
   const rest = before.slice(start + 1).slice(-8);
   const earlier = before.slice(0, start).slice(-Math.max(0, 9 - rest.length));
+  const windowOf = (all, from) => [...all.slice(0, from).slice(-Math.max(0, 9 - all.slice(from + 1).slice(-8).length)), all[from], ...all.slice(from + 1).slice(-8)].map(asMessage);
   return {
     lastAction: at > start ? actionOf(usable[at]) : null,
     // The agent wrote a reply after its last tool call: a thumb then rates that reply, not the call.
     repliedAfterAction: at > start && at < usable.length - 1,
+    // The same turns with the tool call and the reply kept: what a thumbs-up on that reply praises.
+    repliedWindow: at > start && at < usable.length - 1 ? windowOf(usable, start) : null,
     conversationWindow: [...earlier, request, ...rest].map(asMessage),
   };
 }
