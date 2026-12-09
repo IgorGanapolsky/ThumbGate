@@ -273,7 +273,11 @@ function observationBytes(entry, options = {}) {
     outcome: entry.outcome || null,
     policy: entry.policy || null,
     prev_hash: entry.prevHash || null,
+    // Restated so the committed bytes carry the schema version and provenance class themselves
+    // (Zambo kit checks 9a/9c). The outer members stay authoritative; verifyAer1Receipt checks they agree.
+    issuer_claims: { provenance_class: EXPORT_PROVENANCE },
     principal: entry.principal || null,
+    receipt_schema_version: AER1_SCHEMA_VERSION,
     recorded_at: entry.recordedAt,
     request_digest: entry.requestDigest || null,
     rule_id: entry.ruleId || null,

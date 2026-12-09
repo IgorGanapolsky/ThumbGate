@@ -34,7 +34,7 @@ A real run, with a standalone checker: [live-chain-2026-12-08](live-chain-2026-1
 | `created_at` | The ledger entry's `recordedAt`. Entries without a valid RFC 3339 time are skipped, not guessed. |
 | `tool` | `name` is the called tool (for example `Bash`). `scope` is the ledger principal (`agent`). `version` is `"unknown"`: ThumbGate does not know the called tool's version and does not invent one. |
 | `provenance_class` | `OBSERVED VIA GATEWAY`. ThumbGate's PreToolUse hook observed the call and decided. It did not run the tool, so it never uses the "executed by" class. |
-| `canonical_bytes` / `output_hash` | The canonical JSON (sorted keys, no whitespace) of the gate observation: decision, rule id, tool name, tool input as received, request digest, `entry_hash`, `prev_hash`, `seq`, policy stamp. SHA-256 of those bytes is the output commitment. |
+| `canonical_bytes` / `output_hash` | The canonical JSON (sorted keys, no whitespace) of the gate observation: decision, rule id, tool name, tool input as received, request digest, `entry_hash`, `prev_hash`, `seq`, policy stamp, plus the schema version and provenance class restated (`receipt_schema_version`, `issuer_claims.provenance_class`) so a checker that wants them inside the signed bytes finds them there. SHA-256 of those bytes is the output commitment. |
 | `metadata_hash` | Section 3.1 metadata binding over id, time, tool, provenance and output hash. |
 | `verification_status` | `"verified"`, set only after the exporter's own core check passes. |
 | `thumbgate_pairing` | Outside the AER-1 core and outside `metadata_hash`: `decision`, `rule_id`, `ledger_seq`, `ledger_entry_hash`, `ledger_prev_hash`, `ed25519_key_id`, `ed25519_signature`. This is how a receipt is paired with its signed ledger entry. |
@@ -58,9 +58,9 @@ a key made for the fixture. `aer1-fixture-receipts.json` is the export of that l
   "tool": { "name": "Bash", "version": "unknown", "scope": "agent" },
   "provenance_class": "OBSERVED VIA GATEWAY",
   "canonical_bytes": "(base64 of the bytes below)",
-  "output_hash": "sha256:9b9a8b1b0fc4d3d0fc445720b1f7f1aa6ed3edc0421947cd9a76c6de8dd4e2ac",
+  "output_hash": "sha256:060dbe7f6602db7fa880dc029138dbb44bb649927ba245b515f3940fc3ea6f04",
   "verification_status": "verified",
-  "metadata_hash": "sha256:7af3d5f4fc81749b2670cb3da291d6ef6f3d57e1fa40cd02fed4b9b9d49dbcdf",
+  "metadata_hash": "sha256:559d1ea4469e7ac84e657622d6b4bce95e8cf7c29cbf5a4e5c4060729a5a403e",
   "thumbgate_pairing": {
     "decision": "deny",
     "rule_id": "no-force-push",
@@ -77,7 +77,7 @@ a key made for the fixture. `aer1-fixture-receipts.json` is the export of that l
 The committed bytes (base64-decode `canonical_bytes`):
 
 ```json
-{"decision":"deny","entry_hash":"204916471ca69ed03f039b72559287fa6383ebaa9934bb58656cbc8bb8e008df","outcome":{"diff":null,"exitCode":null,"stateHash":null,"testOutcome":null},"policy":{"note":"aer1-fixture"},"prev_hash":"0baf5988fa7ecc0368c6314d285b121ccfcc3a88dff943ab26f0919d57386350","principal":"agent","recorded_at":"2026-12-07T21:00:01.000Z","request_digest":"8f65e45ba88f791c174f33992e3b189de2336cfe2c6bbd8811c7222773c3ebca","rule_id":"no-force-push","seq":2,"target":"","tool_input":{"command":"echo 1"},"tool_name":"Bash"}
+{"decision":"deny","entry_hash":"204916471ca69ed03f039b72559287fa6383ebaa9934bb58656cbc8bb8e008df","issuer_claims":{"provenance_class":"OBSERVED VIA GATEWAY"},"outcome":{"diff":null,"exitCode":null,"stateHash":null,"testOutcome":null},"policy":{"note":"aer1-fixture"},"prev_hash":"0baf5988fa7ecc0368c6314d285b121ccfcc3a88dff943ab26f0919d57386350","principal":"agent","receipt_schema_version":"0.4","recorded_at":"2026-12-07T21:00:01.000Z","request_digest":"8f65e45ba88f791c174f33992e3b189de2336cfe2c6bbd8811c7222773c3ebca","rule_id":"no-force-push","seq":2,"target":"","tool_input":{"command":"echo 1"},"tool_name":"Bash"}
 ```
 
 Two independent checks, each under its own rules, and they meet at `entry_hash`:
