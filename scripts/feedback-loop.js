@@ -1455,7 +1455,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const sc = require('./proof-scorecard');
     const key = ltc.actionKeyOf(feedbackEvent);
     if (!key && feedbackEvent.outboundAnchor === 'none') {
-      return { blocking: false, repeats: 0, note: 'This lesson is advice only: it is about something you sent, but no post, message, comment or email was close by to attach it to, so it blocks nothing. Say which one it was, or thumb it down right after the next one.' };
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. It is about something you sent, but no post, message, comment or email was close by to attach it to. Say which one it was, or thumb it down right after the next one.' };
     }
     if (!key && ltc.isReadOnlyDown(feedbackEvent)) {
       return { blocking: false, repeats: 0, note: 'This lesson is advice only: the call it was filed under only reads, and a read never earns a block.' };

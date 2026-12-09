@@ -67,6 +67,9 @@ function isReadNamedScript(command) {
   const m = /^\s*(?:python3?|node|bash|sh|ruby)\s+(?:-\w+\s+)*(\S+)/.exec(text);
   if (!m) return false;
   const name = m[1].split('/').pop().replace(/\.[a-z]+$/i, '');
+  // An option that names an output file makes a read-named script write (docs-drift-check.js --report=README.md).
+  const rest = text.slice(text.indexOf(m[1]) + m[1].length);
+  if (/(?:^|\s)-{1,2}(?:o|out|output|report|write|save|fix|file|dest|to)(?:[=\s]|$)|>/i.test(rest)) return false;
   return READ_NAME.test(name) && !WRITE_NAME.test(name);
 }
 

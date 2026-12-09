@@ -375,6 +375,8 @@ function isOutboundCall(toolName, toolInput = {}) {
   const base = baseToolName(name);
   if (/mail/.test(name.toLowerCase()) && /(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base) && !/draft/.test(base)) return true;
   const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
+  // A search or read that only names a gh command (rg 'gh pr comment') is not a send.
+  if (command && isReadOnlyCall(name, toolInput)) return false;
   return Boolean(command) && (GH_OUTBOUND_RE.test(command) || GH_API_WRITE_RE.test(command));
 }
 

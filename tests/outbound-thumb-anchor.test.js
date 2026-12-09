@@ -50,7 +50,7 @@ test('with no outbound action near, the lesson is advice only and says so', () =
   const result = capture([READ_SCRIPT, { tool: 'Bash', input: { command: 'git log --oneline' } }]);
   assert.equal(result.feedbackEvent.lastAction, null);
   assert.equal(result.feedbackEvent.outboundAnchor, 'none');
-  assert.match(JSON.stringify(result), /advice only: it is about something you sent/);
+  assert.match(JSON.stringify(result), /advice only: it blocks nothing until a gate is built from it. It is about something you sent/);
 });
 
 test('a thumbs-down that is not about something sent still attaches to the last call', () => {
@@ -98,4 +98,15 @@ test('a gh api graphql query is a read, not a send', () => {
   const { isOutboundCall } = require('../scripts/send-gate');
   assert.equal(isOutboundCall('Bash', { command: 'gh api graphql -f query=\'{ viewer { login } }\'' }), false);
   assert.equal(isOutboundCall('Bash', { command: 'gh api -X POST repos/o/r/issues/1/comments -f body=hi' }), true);
+});
+
+test('a search that names a gh command is not a send', () => {
+  const { isOutboundCall } = require('../scripts/send-gate');
+  assert.equal(isOutboundCall('Bash', { command: "rg 'gh pr comment' scripts" }), false);
+});
+
+test('a read-named script with an output option is not a read', () => {
+  assert.equal(isReadOnlyCommand('node scripts/docs-drift-check.js --report=README.md'), false);
+  assert.equal(isReadOnlyCommand('python3 get_pr_status.py 9152 > out.txt'), false);
+  assert.equal(isReadOnlyCommand('python3 get_pr_status.py 9152'), true);
 });
