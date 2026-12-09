@@ -180,4 +180,30 @@ function findTwinAcrossStores(event, { feedbackDir, windowMs = THUMB_WINDOW_MS }
   return null;
 }
 
-module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+/**
+ * Who gave a thumb that arrived through the MCP tool. The tool is called by an agent, so the row is an agent's unless it
+ * carries the person's own proof (the prompt hook's tag, or the owner's relay route), which the caller already turned
+ * into reviewOrigin 'human'. Imported rows carry no giver. Same fields the CLI stores (see actorForShell).
+ */
+function actorForMcp({ reviewOrigin, args = {}, env = process.env } = {}) {
+  if (reviewOrigin === 'human') return { actor: 'human' };
+  if (reviewOrigin === 'imported') return {};
+  let agentIdentity = null;
+  try {
+    const sessionId = cleanId(args.sessionId) || cleanId((env || {}).CLAUDE_CODE_SESSION_ID) || cleanId((env || {}).CLAUDE_SESSION_ID) || '';
+    agentIdentity = require('./aer1-receipts').agentIdentityFrom({ session_id: sessionId }, env);
+  } catch { /* identity is optional */ }
+  return { actor: 'agent', ...(agentIdentity ? { agentIdentity } : {}) };
+}
+
+/** 'human' | 'agent' | 'imported' | 'unverified': who gave a row, from its actor, else (older rows) its review origin. */
+function thumbGiver(entry) {
+  if (!entry) return 'unverified';
+  if (entry.actor === 'human' || entry.actor === 'agent') return entry.actor;
+  const origin = String(entry.reviewOrigin || '').toLowerCase();
+  if (origin === 'human') return 'human';
+  if (origin === 'automated') return 'agent';
+  return origin === 'imported' ? 'imported' : 'unverified';
+}
+
+module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
