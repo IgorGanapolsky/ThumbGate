@@ -10,6 +10,7 @@ const GOLDEN = path.join(__dirname, '..', 'evals', 'gate-decisions.golden.jsonl'
 const goldenText = fs.readFileSync(GOLDEN, 'utf8');
 const cases = goldenText.split('\n').filter(Boolean).map((l) => JSON.parse(l));
 const baseline = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'gate-decisions.baseline.json'), 'utf8'));
+const baselineText = fs.readFileSync(path.join(__dirname, '..', 'evals', 'gate-decisions.baseline.json'), 'utf8');
 const audit = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'evals', 'goldfish-label-audit.json'), 'utf8'));
 
 test('blind packet carries no engine verdicts and has unique ids', () => {
@@ -35,7 +36,7 @@ test('scoring separates looser and stricter engine verdicts', () => {
 });
 
 test('recorded Goldfish audit matches the current golden set', () => {
-  assert.deepStrictEqual(checkAudit(goldenText, audit), [], 'golden set changed: re-run the blind label audit (docs/ops/eval-goldfish.md)');
+  assert.deepStrictEqual(checkAudit(goldenText, audit, baselineText), [], 'golden set changed: re-run the blind label audit (docs/ops/eval-goldfish.md)');
   assert.strictEqual(audit.cases, cases.length);
 });
 
@@ -48,4 +49,8 @@ test('every Goldfish disagreement has a triage disposition', () => {
     assert.ok(['accepted', 'precision-followup', 'gate-fix'].includes(entry.disposition), `${id}: ${entry.disposition}`);
     assert.ok(entry.why.length > 20, `${id}: missing reason`);
   }
+});
+
+test('accepting new engine verdicts makes the audit stale', () => {
+  assert.ok(checkAudit(goldenText, audit, baselineText + ' ').includes('audit_stale_for_engine_baseline'));
 });
