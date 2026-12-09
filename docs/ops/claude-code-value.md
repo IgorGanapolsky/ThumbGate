@@ -19,3 +19,15 @@ Every hook that prints context, or calls an LLM, on every prompt or turn spends 
 
 - A hook that injects context must not inject the same block twice in a session (`scripts/egm-task-wrapper.js` dedupes per session).
 - A Stop hook must not call an LLM unless its input changed (`scripts/meta-agent-loop.js` fingerprints the feedback log).
+
+## Code Mode (experimental, off by default): verdict 2026-12-09
+
+Source: official docs, https://code.claude.com/docs/en/code-mode (Claude Code v2.1.323+). Claude writes one JavaScript snippet that chains several tool calls and returns only the part it needs, so fewer tool results land in context. Enable with `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the shell or in **user** `~/.claude/settings.json` `env`. Claude Code ignores it in a project's settings, so this repo cannot turn it on for anyone.
+
+Savings are only claimed by one XDA test (Opus 5.5, Pro plan): 30% cheaper on a 27-call connector job (the "1.4x"), 18% cheaper on 18 calls, but 10% MORE expensive on a code-search task. Few runs, one author, not reproduced by us. Anthropic publishes no savings number.
+
+Where it fits: interactive terminal sessions with many MCP or connector calls. It does not run in cloud sessions, the Desktop app or VS Code, so our scheduled tasks and project threads cannot use it. Leave it off for ordinary code work.
+
+ThumbGate caveat (this product is PreToolUse hooks): calls made from code still hit `PreToolUse` hooks under their normal names, but a hook that times out refuses the call unless it sets `"onFailure": "continue"`, and the classifier in auto mode reviews the code, not each call. Gate rules that match command text may see `cd 'app' && git push`. Test one gate in a Code Mode session before relying on it.
+
+Igor's machines (not the ECI Mac): to try it, add `"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"` to `~/.claude/settings.json` `env`, compare `/usage` on one MCP-heavy job with and without, keep it only if it is cheaper. Resume Code Mode sessions only with the variable still set.
