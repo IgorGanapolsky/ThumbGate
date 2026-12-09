@@ -524,7 +524,7 @@ function computeLessonRepeat({ stores, downs, now = Date.now() }) {
   const { readInjections, computeLessonEffect } = require('./lesson-effect');
   const injections = readInjections(stores);
   const thumbs = (downs || []).map((d) => ({ at: d.at, tags: d.tags, text: String(d.context || d.whatWentWrong || '') }));
-  const window = (from, to) => computeLessonEffect(injections.filter((i) => i.at > from && i.at <= to), thumbs.filter((t) => t.at > from));
+  const window = (from, to) => computeLessonEffect(injections.filter((i) => i.at > from && i.at <= to), thumbs.filter((t) => t.at > from && t.at <= to));
   const last = window(now - 30 * DAY, now);
   const prior = window(now - 60 * DAY, now - 30 * DAY);
   return { shown: last.injections, repeats: last.repeatMisses, per100: last.repeatMissesPer100, priorShown: prior.injections, priorPer100: prior.repeatMissesPer100 };

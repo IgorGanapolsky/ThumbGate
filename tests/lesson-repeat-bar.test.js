@@ -54,3 +54,10 @@ test('no lessons shown in 30 days is unmeasured, never a pass', () => {
   assert.equal(verdict.measured, false);
   assert.equal(verdict.met, false);
 });
+
+test('a repeat is credited to one month only, even when the lesson was shown on both sides of the boundary', () => {
+  const dir = store([{ at: NOW - 31 * DAY, id: 'x' }, { at: NOW - 29 * DAY, id: 'x' }]);
+  const m = sc.computeLessonRepeat({ stores: [dir], downs: [down(NOW - 28 * DAY)], now: NOW });
+  assert.equal(m.repeats, 1, 'the newer showing in the last month takes it');
+  assert.equal(m.priorPer100, 0, 'the earlier month is not charged for it');
+});
