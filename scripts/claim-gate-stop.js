@@ -32,7 +32,7 @@ const path = require('node:path');
 const STATE_CLAIM_PATTERNS = [
   // A report that a PR is done, approved or ready is a claim about review state: threads and policies change after a push.
   { kind: 'pr-done', re: /\b(?:PR|pull\s+request)\s*#?\d*\b[^.!?\n]{0,70}?\b(?:is|are|was|now)\s+(?:now\s+|fully\s+|all\s+)?(?:done|finished|complete(?:d)?|approved|ready(?:\s+(?:for\s+review|to\s+merge))?|good\s+to\s+go|all\s+green)\b/i,
-    message: 'A PR done, approved or ready report needs a read of that PR this turn that shows its review threads and policy checks (gh pr view --json reviewDecision,reviewThreads,statusCheckRollup, or the pulls/N/ccr/review_threads API). Open threads or a rejected policy other than the build mean it is not done.' },
+    message: 'A PR done, approved or ready report needs a read of that PR this turn that shows its review threads and policy checks (`gh pr view N --json reviewDecision,statusCheckRollup` plus the review threads, for example `gh api repos/OWNER/REPO/pulls/N/ccr/review_threads` or a GraphQL reviewThreads query). Open threads or a rejected policy other than the build mean it is not done.' },
   { kind: 'absence', re: /\b(?:nothing|no\s*one|nobody|none)\s+(?:is\s+|are\s+)?(?:watch\w*|runn\w*|open\w*|monitor\w*|listen\w*|show\w*|sent|pending|waiting|there|here|exist\w*|came|arrived)\b/i },
   { kind: 'no-reply', re: /\b(?:hasn'?t|has\s+not|haven'?t|have\s+not|still\s+hasn'?t|yet\s+to)\s+(?:replied|responded|answered|arrived|come\s+back|reached|opened|sent|run)\b/i },
   { kind: 'no-thing', re: /\bno\s+(?:\w+\s+){0,3}?(?:tab|window|session|reply|response|watcher|job|process|link|message|email|agent|app)s?\s+(?:is\s+|are\s+)?(?:open|running|exists?|found|there|yet|came|arrived|connected)\b/i },
@@ -61,7 +61,9 @@ const HEDGE_RE = /\b(?:if|whether|would|could|should|might|may|unless|can'?t\s+t
 // Tool calls that do not look at the outside world, so they do not count as a check.
 const STALE_PRONE_KINDS = new Set(['absence', 'no-reply', 'no-thing']);
 // A call that reads a PR's review and policy state. Any other tool call does not cover a PR "done" report.
-const PR_POLICY_READ_RE = /\bgh\s+pr\s+(?:view|checks|status)\b|\bgh\s+api\b[^\n]*\bpulls\/\d+(?:\/(?:ccr|reviews|comments|commits))?\b|check-runs|review_threads|reviewThreads|statusCheckRollup|mergeStateStatus|reviewDecision/i;
+const PR_POLICY_READ_RE = /\bgh\s+pr\s+checks\b|\bgh\s+pr\s+(?:view|status)\b[^\n]*(?:reviewDecision|statusCheckRollup|mergeStateStatus|reviewThreads)|\bgh\s+api\b[^\n]*(?:pulls\/\d+\/(?:ccr\/review_threads|reviews|comments)|check-runs|reviewThreads)/i;
+// The PR numbers a sentence or a read names (#9152, PR 9152, pulls/9152, `gh pr view 9152`).
+const prNumbers = (text) => new Set((String(text || '').match(/(?:\bPR\s*#?|#|pulls\/|\bgh\s+pr\s+(?:view|checks|status)\s+)(\d{1,7})\b/gi) || []).map((m) => m.replace(/\D+/g, '')));
 // A tool call that only reads a health page or an old log looks at the outside world but not at the claim.
 // "/health returned 200" does not show a signed-in session works; a log file is yesterday's state, not now.
 const HEALTH_CALL_RE = /(?:curl|wget|fetch|http|get)\b.*\/(?:health|healthz|status|ping|ready|readyz|live|livez)\b/i;
@@ -174,9 +176,15 @@ function evaluateDraft(text, options = {}) {
   const noted = learnedBlocks ? [] : learned;
   // A PR "done" report is covered only by a read of that PR's review and policy state this turn, not by any tool call.
   // Without per-call detail (toolNames only) the read cannot be told apart, so the ordinary rule applies.
-  const prRead = toolCalls ? toolCalls.some((call) => PR_POLICY_READ_RE.test(String((call && call.summary) || ''))) : checked;
+  const prReads = toolCalls ? toolCalls.filter((call) => PR_POLICY_READ_RE.test(String((call && call.summary) || ''))) : null;
+  // A claim that names a PR is covered only by a read that names the same PR; a claim with no number by any PR read.
+  const prCovered = (claim) => {
+    if (!prReads) return checked;
+    const wanted = prNumbers(claim.sentence);
+    return prReads.some((call) => wanted.size === 0 || [...prNumbers(call.summary)].some((n) => wanted.has(n)));
+  };
   const claims = [...findStateClaims(text), ...(learnedBlocks ? learned : [])]
-    .filter((c) => c.kind === 'pr-done' ? !prRead : (!checked || STALE_PRONE_KINDS.has(c.kind) || (c.kind === 'learned' && c.requiresEvidence && !evidenceInReply)));
+    .filter((c) => c.kind === 'pr-done' ? !prCovered(c) : (!checked || STALE_PRONE_KINDS.has(c.kind) || (c.kind === 'learned' && c.requiresEvidence && !evidenceInReply)));
   if (claims.length === 0) return { block: false, claims, noted, lessons: [], reason: null, checked };
 
   // One line, and only the rule that fired: retrieved lessons were noise on screen.

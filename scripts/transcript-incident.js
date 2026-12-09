@@ -105,6 +105,19 @@ function correctionIn(text) {
   return found.length ? redactSecrets(found.join('; ')).slice(0, 400) : null;
 }
 
+// The latest thing the agent sent (a chat or PR post, a comment, an email) among the recent calls, or null. A thumbs-down
+// about a post belongs here, not to whatever read or script ran after it.
+const OUTBOUND_LOOKBACK = 40;
+function latestOutbound(usable) {
+  let sendGate;
+  try { sendGate = require('./send-gate'); } catch { return null; }
+  for (let i = usable.length - 1; i >= 0 && i >= usable.length - OUTBOUND_LOOKBACK; i -= 1) {
+    const item = usable[i];
+    if (item.tool && sendGate.isOutboundCall(item.tool, item.input || {})) return actionOf(item);
+  }
+  return null;
+}
+
 // `items` ends just before the thumbs-down. Returns { lastAction, conversationWindow } or null.
 function incidentFrom(items) {
   const usable = items.filter((item) => !(item.tool && OWN_TOOLS.test(item.tool)));
@@ -129,6 +142,7 @@ function incidentFrom(items) {
     replyId: lastReply ? lastReply.id : null,
     sessionId: withSession ? withSession.sid : null,
     lastAction: at > start ? actionOf(usable[at]) : null,
+    outboundAction: latestOutbound(usable),
     // The agent wrote a reply after its last tool call: a thumb then rates that reply, not the call.
     repliedAfterAction: at > start && at < usable.length - 1,
     // The same turns with the tool call and the reply kept: what a thumbs-up on that reply praises.

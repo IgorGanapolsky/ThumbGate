@@ -12,7 +12,7 @@ const REPORTS = [
   'The pull request is finished, all green.',
   'PR 9152 is ready for review.',
 ];
-const READ = { name: 'Bash', summary: 'gh pr view 9152 --json reviewDecision,reviewThreads,statusCheckRollup' };
+const READ = { name: 'Bash', summary: 'gh pr view 9152 --json reviewDecision,statusCheckRollup' };
 const OTHER = { name: 'Bash', summary: 'npm test' };
 
 test('a PR done report is a claim of its own kind', () => {
@@ -34,11 +34,23 @@ test('with no PR policy read this turn the report is held, even after other tool
 });
 
 test('a same-turn read of the PR lets the report through', () => {
-  for (const call of [READ, { name: 'Bash', summary: 'gh api repos/o/r/pulls/9152/ccr/review_threads' }, { name: 'Bash', summary: 'gh api repos/o/r/commits/abc/check-runs' }]) {
+  for (const call of [READ, { name: 'Bash', summary: 'gh api repos/o/r/pulls/9152/ccr/review_threads' }, { name: 'Bash', summary: 'gh pr checks 9152' }]) {
     assert.equal(evaluateDraft('PR 9152 is done.', { toolCalls: [call] }).block, false, call.summary);
   }
 });
 
 test('other claims keep the ordinary rule: any tool call covers them', () => {
   assert.equal(evaluateDraft('The WhatsApp tab is closed right now.', { toolCalls: [OTHER] }).block, false);
+});
+
+test('the read must name the same PR as the report', () => {
+  assert.equal(evaluateDraft('PR 9152 is done.', { toolCalls: [{ name: 'Bash', summary: 'gh pr view 123 --json reviewDecision,statusCheckRollup' }] }).block, true);
+  assert.equal(evaluateDraft('PR 9152 is done.', { toolCalls: [READ] }).block, false);
+  assert.equal(evaluateDraft('The pull request is finished.', { toolCalls: [READ] }).block, false, 'a report with no number is covered by any PR read');
+});
+
+test('a keyword is not a read: cat of a file or a title-only view does not cover the report', () => {
+  for (const summary of ['cat /tmp/review_threads.json', 'gh pr view 9152 --json title', 'echo reviewThreads statusCheckRollup']) {
+    assert.equal(evaluateDraft('PR 9152 is done.', { toolCalls: [{ name: 'Bash', summary }] }).block, true, summary);
+  }
 });

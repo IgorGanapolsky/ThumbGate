@@ -7,6 +7,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// Own home and feedback folder: other test files run in parallel and share the real ones.
+const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'satisfy-home-'));
+Object.assign(process.env, { HOME: isolated, USERPROFILE: isolated, THUMBGATE_FEEDBACK_DIR: isolated, THUMBGATE_NO_TELEMETRY: '1' });
 const engine = require('../scripts/gates-engine');
 const holdRecord = require('../scripts/hold-record');
 
