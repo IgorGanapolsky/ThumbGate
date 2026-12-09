@@ -23,6 +23,8 @@ test('a shell that is not the person\'s terminal is an agent, with its identity'
   assert.equal(agent.agentIdentity.verified, false);
   assert.equal(actorForShell({ env: { CLAUDECODE: '1' }, stdin: tty, stdout: tty }).actor, 'agent');
   assert.equal(actorForShell({ env: {}, stdin: tty, stdout: tty }).actor, 'human');
+  // A script the person runs has no terminal; it can declare itself.
+  assert.equal(actorForShell({ env: { THUMBGATE_CAPTURE_ACTOR: 'human' }, stdin: pipe, stdout: pipe }).actor, 'human');
 });
 
 function freshStore() {

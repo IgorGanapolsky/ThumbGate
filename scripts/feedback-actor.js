@@ -12,6 +12,10 @@ const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 
 /** { actor: 'human' | 'agent', agentIdentity } for the process that runs `thumbgate capture`. */
 function actorForShell({ env = process.env, stdin = process.stdin, stdout = process.stdout } = {}) {
+  // A declaration, not proof: a script the person runs (CI, a journey test) has no terminal, so it can say who it is.
+  // Friction and an honest default, like the terminal check below; an agent that sets it is mislabelling itself.
+  const declared = String((env || {}).THUMBGATE_CAPTURE_ACTOR || '').trim().toLowerCase();
+  if (declared === 'human') return { actor: 'human', agentIdentity: null };
   const { shellCallerLooksLikeAgent } = require('./person-approval');
   if (!shellCallerLooksLikeAgent(env, stdin, stdout)) return { actor: 'human', agentIdentity: null };
   let agentIdentity = null;

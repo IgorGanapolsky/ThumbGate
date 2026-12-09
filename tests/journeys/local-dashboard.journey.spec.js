@@ -60,6 +60,8 @@ async function startUserDashboard({ pro }) {
     USERPROFILE: home,
     PORT: String(port),
     THUMBGATE_DASHBOARD_NO_OPEN: '1',
+    // The spec plays a person at a terminal, but a test has no TTY, so it says who it is (scripts/feedback-actor.js).
+    THUMBGATE_CAPTURE_ACTOR: 'human',
     THUMBGATE_NO_TELEMETRY: '1',
     DO_NOT_TRACK: '1',
   };
