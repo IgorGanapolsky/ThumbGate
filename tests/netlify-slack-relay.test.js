@@ -76,3 +76,12 @@ test('reads are form-encoded and membership pages are followed', async () => {
     delete process.env.SLACK_BOT_TOKEN;
   }
 });
+
+test('relay text points every agent at the shared Drive coordination log', async () => {
+  const { relayText } = await import(modUrl);
+  const text = relayText(['U9']);
+  assert.match(text, /^<@U9> /);
+  assert.match(text, /1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDtHY38C6exW8b4/);
+  assert.match(text, /STARTED/);
+  assert.match(text, /RESULT/);
+});
