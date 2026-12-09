@@ -29,6 +29,9 @@ const STOP_WORDS = new Set([
   'from', 'have', 'here', 'into', 'just', 'like', 'make', 'more', 'need', 'only', 'other', 'over', 'please', 'should',
   'some', 'that', 'them', 'then', 'there', 'these', 'they', 'this', 'those', 'through', 'want', 'what', 'when', 'where',
   'which', 'will', 'with', 'would', 'your', 'thumbs', 'thumb', 'down', 'work', 'thing',
+  // 9 Dec 2026 field report: a status-line lesson was shown because both it and the prompt said "ThumbGate". The
+  // project's own name appears in nearly every lesson and prompt here, so it says nothing about the topic.
+  'thumbgate', 'claude', 'agent', 'agents', 'lesson', 'lessons',
 ]);
 
 function promptTerms(prompt) {
@@ -56,10 +59,15 @@ function scorePromptLesson(lesson, terms) {
   let tagHit = false;
   for (const term of terms) {
     if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2; tagHit = true; }
-    else if (text.includes(term)) score += 1;
+    else if (hasWord(text, term)) score += 1;
   }
   // One stray shared word is not a match; a tag hit or two shared words is.
   return tagHit || score >= 2 ? score : 0;
+}
+
+// Whole words, so "app" does not match "apply" and "log" does not match "login".
+function hasWord(text, term) {
+  return new RegExp(`(?:^|[^a-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`).test(text);
 }
 
 function wordSet(text) {
@@ -73,8 +81,18 @@ function overlap(a, b) {
   return shared / (a.size + b.size - shared);
 }
 
+// Which way a lesson points. A promoted memory row has no `signal`: it says SUCCESS or MISTAKE in its title, positive
+// or negative in its tags, and learning or error as its category. Reading only `signal` printed every thumbs-up
+// memory as "Avoid" (9 Dec 2026 field report).
 function lessonSignal(lesson) {
-  return /up|positive/i.test(String(lesson.signal || lesson.feedback || '')) ? 'up' : 'down';
+  const said = String(lesson.signal || lesson.feedback || '');
+  if (said) return /up|positive/i.test(said) ? 'up' : 'down';
+  const tags = lessonTags(lesson);
+  if (tags.includes('positive')) return 'up';
+  if (tags.includes('negative')) return 'down';
+  if (/^\s*SUCCESS\b/i.test(String(lesson.title || ''))) return 'up';
+  if (/^\s*(?:MISTAKE|FAILURE)\b/i.test(String(lesson.title || ''))) return 'down';
+  return String(lesson.category || '').toLowerCase() === 'learning' ? 'up' : 'down';
 }
 
 function lessonCommand(lesson) {
@@ -253,4 +271,4 @@ if (require.main === module) {
   } catch { /* a lesson lookup never blocks a prompt */ }
 }
 
-module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, MAX_DOSE, DEFAULT_DOSES, INJECTION_LOG, holdoutRate, isHeldOut, doseArms, doseFor, promptTerms, scorePromptLesson, selectPromptLessons, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
+module.exports = { MAX_PROMPT_LESSONS, MAX_HOLDOUT, MAX_DOSE, DEFAULT_DOSES, INJECTION_LOG, holdoutRate, isHeldOut, doseArms, doseFor, promptTerms, scorePromptLesson, selectPromptLessons, lessonSignal, lessonScope, formatPromptReminder, logInjections, readPromptInput, run };
