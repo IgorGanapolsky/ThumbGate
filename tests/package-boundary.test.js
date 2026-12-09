@@ -607,6 +607,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 821 -> 822 (2026-12-08): scripts/claims.js (CLI warn/deny and Free/Pro words, drift-tested against product-facts).
     // 822 -> 823 (2026-12-08): scripts/team-rules.js (team-shared rules).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
+    // 835 -> 836 (2026-12-09): scripts/rule-share.js.
     // 834 -> 835 (2026-12-09): public/how-it-works.html, the engineer explainer.
     // 835 -> 836 (2026-12-09): src/api/markdown-pages.js, Markdown copies of marketing pages for agents.
     // 833 -> 834 (2026-12-09): scripts/block-proposals.js, required by capture (block proposal for a repeated lesson).
