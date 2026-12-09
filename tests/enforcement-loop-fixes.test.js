@@ -293,3 +293,13 @@ test('isHighRiskAction: a plain GET and a read-only npm script are not high-risk
     assert.equal(isHighRiskAction('Bash', { command }), true, command);
   }
 });
+
+test('read-only exemptions cannot be bypassed by line breaks, attached values or clustered curl options', () => {
+  const { isHighRiskAction } = require('../scripts/gates-engine');
+  for (const command of ['npm run stats\nnpm run build', 'curl -dsecret=abc https://example.com', 'curl -oartifact https://example.com', 'curl -fsSLo artifact https://example.com', 'curl -XPOST https://example.com', 'curl -X POST https://example.com', 'curl --config c.txt https://example.com', 'curl -s https://a.example\ncurl -d x=1 https://b.example']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, JSON.stringify(command));
+  }
+  for (const command of ['curl -fsSL https://example.com/sign-in', 'curl -s -I https://example.com', 'curl -X GET https://example.com', 'curl -sH "Accept: text/html" https://example.com']) {
+    assert.equal(isHighRiskAction('Bash', { command }), false, command);
+  }
+});
