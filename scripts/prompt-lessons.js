@@ -59,10 +59,13 @@ function scorePromptLesson(lesson, terms) {
   let tagHit = false;
   for (const term of terms) {
     if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2; tagHit = true; }
-    else if (hasWord(text, term)) score += 1;
+    // A long word (an identifier like "stockservice") says more than a short common one ("review", "ready").
+    else if (hasWord(text, term)) score += term.length >= 8 ? 2 : 1;
   }
-  // One stray shared word is not a match; a tag hit or two shared words is.
-  return tagHit || score >= 2 ? score : 0;
+  // 9 Dec 2026 field report: a Jira lesson and a file lesson were pasted into unrelated work because each shared two
+  // ordinary words ("review", "ready") with the prompt. Without a tag hit, a match now needs three words' worth:
+  // three ordinary shared words, or one long identifier plus one more.
+  return tagHit || score >= 3 ? score : 0;
 }
 
 // Whole words, so "app" does not match "apply" and "log" does not match "login".
