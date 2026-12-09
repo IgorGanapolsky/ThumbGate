@@ -10,7 +10,10 @@
 import { verifySlackSignature } from './slack-feedback.mjs';
 
 const MAX_MENTIONS_ALREADY = 3;
-const ASK = 'Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can\'t" without trying another free route.';
+const DOC = 'https://docs.google.com/document/d/1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDtHY38C6exW8b4/edit';
+const ASK = `Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can't" without trying another free route. Coordinate: read the shared Drive log ${DOC} (newest entries at the bottom), append one STARTED line for the part you take so nobody doubles up, then append a RESULT line with a receipt when done.`;
+// Apps that never answer in Slack are never mentioned (Igor 2026-12-09: ChatGPT app removed).
+const DEFAULT_SKIP = ['ChatGPT'];
 
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -97,7 +100,7 @@ export default async (req, context) => {
   if (req.headers.get('x-slack-retry-num')) return new Response('', { status: 200 });
   const event = relayableMessage(payload.event, list(process.env.SLACK_RELAY_CHANNELS));
   if (!event || !token) return new Response('', { status: 200 });
-  const work = relay(event, token, list(process.env.SLACK_RELAY_SKIP)).catch((err) => console.error(`slack-relay: ${err && err.message}`));
+  const work = relay(event, token, [...DEFAULT_SKIP, ...list(process.env.SLACK_RELAY_SKIP)]).catch((err) => console.error(`slack-relay: ${err && err.message}`));
   if (context && typeof context.waitUntil === 'function') context.waitUntil(work);
   else await work;
   return new Response('', { status: 200 });
