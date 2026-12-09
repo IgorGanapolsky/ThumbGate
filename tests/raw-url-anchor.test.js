@@ -24,3 +24,9 @@ test('existing labelled forms and bare URLs behave as before', () => {
   assert.equal(findRawUrl('<https://a.io|x>'), null);
   assert.equal(findRawUrl('go to https://a.io now'), 'https://a.io');
 });
+
+test('a label made only of whitespace entities is empty', () => {
+  assert.ok(findRawUrl('<a href="https://a.io">&nbsp;</a>'));
+  assert.ok(findRawUrl('<a href="https://a.io"> &#160; </a>'));
+  assert.equal(findRawUrl('<a href="https://a.io">docs&nbsp;page</a>'), null);
+});

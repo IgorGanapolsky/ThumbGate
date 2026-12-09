@@ -105,7 +105,7 @@ function findRawUrl(text) {
     .replace(/\[[^\]]*\]\(\s*https?:\/\/[^)\s]+\s*\)/gi, ' ')
     .replace(/<https?:\/\/[^>\s]+(?:\|[^>]*)?>/gi, ' ')
     // <a href="https://x">label</a>: the label is the link text. An empty or URL-only label is still a raw URL.
-    .replace(/<a\s[^>]*?href\s*=\s*["']?https?:\/\/[^"'\s>]+["']?[^>]*>\s*([^<]*?)\s*<\/a\s*>/gi, (all, label) => (label && !/^https?:\/\//i.test(label) ? ' ' : all));
+    .replace(/<a\s[^>]*?href\s*=\s*["']?https?:\/\/[^"'\s>]+["']?[^>]*>\s*([^<]*?)\s*<\/a\s*>/gi, (all, label) => { const visible = String(label || '').replace(/&(?:nbsp|ensp|emsp|thinsp|zwnj|zwj|shy);?|&#(?:x0*a0|0*160|x200b|8203);?|[\s\u00a0\u200b-\u200d\u2060\ufeff]/gi, ''); return visible && !/^https?:\/\//i.test(visible) ? ' ' : all; });
   const m = stripped.match(/https?:\/\/[^\s)>\]]+/i);
   return m ? m[0] : null;
 }
