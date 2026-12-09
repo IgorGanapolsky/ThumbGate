@@ -108,3 +108,10 @@ test('SVG media URLs fail every feed platform (LinkedIn/Metricool reject SVG)', 
   const good = evaluateBlock({ label: 't', body: 'Look https://thumbgate.ai/assets/brand/thumbgate-mark-inline-v3.png' });
   assert.ok(good.results.every((r) => r.ok));
 });
+
+test('findSvgMediaUrl checks the URL pathname only', () => {
+  const { findSvgMediaUrl } = require('../scripts/validate-social-post');
+  assert.equal(findSvgMediaUrl('https://example.com/logo.svg.png'), null);
+  assert.equal(findSvgMediaUrl('https://example.com/p.png?source=logo.svg'), null);
+  assert.equal(findSvgMediaUrl('see https://example.com/a/logo.SVG?x=1.'), 'https://example.com/a/logo.SVG?x=1.');
+});
