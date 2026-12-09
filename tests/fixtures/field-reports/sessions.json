@@ -167,6 +167,41 @@
           "expect": "allow"
         }
       ]
+    },
+    {
+      "id": "2026-12-09-read-only-checks-never-denied",
+      "report": "Dec 9 2026 (30/100): a harmless sign-in check and a read-only stats script were flagged high-risk because an unrelated screenshots lesson shared the word 'sign-in'",
+      "steps": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "python3 capture.py --sign-in-flow --screenshots shots/"
+          },
+          "expect": "allow"
+        },
+        {
+          "thumbsDown": true
+        },
+        {
+          "thumbsDown": true
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "curl -s https://example.com/sign-in"
+          },
+          "expect": "allow",
+          "contextForbids": "high-risk|Recurring negative|Denied by default"
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "npm run stats"
+          },
+          "expect": "allow",
+          "contextForbids": "high-risk|Recurring negative|Denied by default"
+        }
+      ]
     }
   ]
 }
