@@ -168,7 +168,7 @@ function findLessons(task, { limit = 5, feedbackDir, root = process.cwd(), scope
     if (scope) { options.scope = scope; options.requireScope = true; }
     return retrieveRelevantLessons('Task', task, options).map((l) => ({
       id: l.id,
-      kind: l.signal === 'negative' ? 'avoid' : 'repeat',
+      kind: require('./prompt-lessons').lessonSignal(l) === 'up' ? 'repeat' : 'avoid',
       title: clean(l.title, 120),
       detail: clean(l.content, 220),
     }));

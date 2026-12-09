@@ -1384,6 +1384,8 @@ function inferLessonFromConversation(conversationWindow, signal) {
 
   const userIntent = lastUserMsg.slice(0, 200);
   const assistantAction = lastAssistantMsg.slice(0, 200);
+  // "Assistant did: (nothing) → User rejected this" teaches nothing (9 Dec 2026 field report): no lesson without both sides.
+  if (!userIntent.trim() || !assistantAction.trim()) return null;
 
   const lesson = signal === 'negative'
     ? `User asked: "${userIntent}" → Assistant did: "${assistantAction}" → User rejected this`
