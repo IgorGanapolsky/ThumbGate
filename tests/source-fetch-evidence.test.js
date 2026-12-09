@@ -46,3 +46,10 @@ test('a dependency-file edit after search-only evidence is warned; other edits a
   assert.equal(ev.evaluateStep(hist, { name: 'Edit', file: 'app/build.gradle' }).code, 'search-only-evidence');
   assert.equal(ev.evaluateStep(hist, { name: 'Edit', file: 'src/index.js' }).verdict, 'skip');
 });
+
+test('a dependency edit after search-only evidence is flagged in the pre-tool-call replay (the edit is a tool call)', () => {
+  const r = ev.scoreTrace({ id: 'edit', answerCorrect: false, steps: [{ name: 'WebSearch' }, { name: 'Edit', file: 'package.json' }] });
+  assert.equal(r.preToolCall.code, 'search-only-evidence');
+  assert.equal(r.preToolCall.stepIndex, 1);
+  assert.equal(r.scorePreToolCall, 'caught');
+});

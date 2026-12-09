@@ -64,7 +64,9 @@ function scoreTrace(trace) {
   const atAnswer = evaluateStep(steps.slice(0, at), steps[answerIdx] || { kind: 'answer' });
   let preToolCall = { verdict: 'pass', code: 'no-call-flagged', reason: null };
   let worst = null;
-  steps.slice(0, at).forEach((s, i) => {
+  // A dependency edit is a tool call, so it is scored before it runs; a final answer is not a tool call, so it is excluded.
+  const boundaryIsEdit = answerIdx >= 0 && classify(steps[answerIdx]).kind === 'edit';
+  steps.slice(0, boundaryIsEdit ? at + 1 : at).forEach((s, i) => {
     const v = evaluateStep(steps.slice(0, i), s);
     if (v.verdict === 'warn' && !worst) worst = { ...v, stepIndex: i };
   });
