@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * One plain upgrade line on a real block, but only once the install has more learned rules than Free keeps
- * active (the cap is actually hit), then at most once per 7 days. A free built-in block alone never shows it.
+ * One plain upgrade line on a real block: once the install has more learned rules than Free keeps active
+ * (the cap is hit), or, under the cap, once ThumbGate has stopped 2 calls on the machine (value proven,
+ * the line then leads with that count). At most once per 7 days. A single free built-in block alone never shows it.
  *
  * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
  *
@@ -34,6 +35,8 @@ function upsellUrl(gateId) {
   return safeGate && STOPPED_PHRASES[safeGate] ? `${PRICING_URL}&utm_content=${safeGate}` : PRICING_URL;
 }
 const STATE_FILE = 'first-block-upsell.json';
+// An install under the learned-rule cap hears the line once ThumbGate has stopped this many calls (value proven).
+const PROOF_BLOCKS = 2;
 const CI_VARS = ['CI', 'GITHUB_ACTIONS', 'TRAVIS', 'CIRCLECI', 'JENKINS_URL', 'GITLAB_CI', 'CODEBUILD_BUILD_ID'];
 
 const STOPPED_PHRASES = {
@@ -67,24 +70,28 @@ function freeCap() {
 }
 
 // Shown only once the learned-rule cap is actually hit: "You have N useful checks; Free keeps 3 active."
-function buildLine(gateId, kind = 'deny', count = learnedRuleCount()) {
+function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen = 0) {
   const verb = kind === 'warn' ? 'flagged' : 'stopped';
   const cap = freeCap();
   const have = Number.isInteger(count) && count > cap
     ? `You have ${count} useful checks; Free keeps ${cap} active. Pro keeps all ${count} active`
     : `Free keeps ${cap} learned checks active. Pro keeps every one active`;
-  return `ThumbGate just ${verb} ${stoppedPhrase(gateId)}. ${have} - ${upsellUrl(gateId)}`;
+  // Proof of value first: an install that has been protected more than once hears the count, not just the cap.
+  const lead = blocksSeen >= PROOF_BLOCKS
+    ? `ThumbGate has now stopped ${blocksSeen} risky tool calls on this machine, latest ${stoppedPhrase(gateId)}.`
+    : `ThumbGate just ${verb} ${stoppedPhrase(gateId)}.`;
+  return `${lead} ${have} - ${upsellUrl(gateId)}`;
 }
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
 // the first block almost always lands inside it, and that is exactly when this line should show.
 function defaultExempt(env, count = learnedRuleCount()) {
-  if (count <= freeCap()) return 'under-cap';
   if (env.THUMBGATE_API_KEY) return 'paid';
   if (env.THUMBGATE_NO_RATE_LIMIT === '1') return 'paid';
   try { if (require('./pro-local-dashboard').isCreatorDev()) return 'creator'; } catch { /* unavailable */ }
   try { if (require('./license').isProLicensed()) return 'paid'; } catch { /* unavailable */ }
   try { if (require('./cli-telemetry').classifyInstall() === 'owner') return 'owner'; } catch { /* unavailable */ }
+  if (count <= freeCap()) return 'under-cap';
   return null;
 }
 
@@ -116,9 +123,11 @@ function defaultTrack(eventType, metadata, env) {
   try { require('./cli-telemetry').trackEventDetached(eventType, metadata); } catch { /* best-effort */ }
 }
 
-function shown(gate, shownCount, track, env, kind) {
-  try { track('first_block_upsell_shown', { gateId: gate ? String(gate).slice(0, 120) : null, shownCount, kind }, env); } catch { /* best-effort */ }
-  return { show: true, line: buildLine(gate, kind) };
+function shown(gate, shownCount, track, env, kind, blocksSeen = 0) {
+  const meta = { gateId: gate ? String(gate).slice(0, 120) : null, shownCount, kind };
+  if (blocksSeen >= PROOF_BLOCKS) { meta.path = 'proof_of_value'; meta.blocksSeen = blocksSeen; }
+  try { track('first_block_upsell_shown', meta, env); } catch { /* best-effort */ }
+  return { show: true, line: buildLine(gate, kind, learnedRuleCount(), blocksSeen) };
 }
 
 function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
@@ -127,13 +136,16 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
     if (CI_VARS.some((name) => env[name])) return { show: false, reason: 'ci' };
     if (env.THUMBGATE_SANDBOX_EVAL === '1') return { show: false, reason: 'sandbox' };
     const exemptReason = exempt(env);
-    if (exemptReason) return { show: false, reason: exemptReason };
+    const proofPath = exemptReason === 'under-cap' && kind === 'deny';
+    if (exemptReason && !proofPath) return { show: false, reason: exemptReason };
 
     const dir = resolveStateDir(env, stateDir);
     if (!dir) return { show: false, reason: 'no-state-dir' };
     const file = path.join(dir, STATE_FILE);
     const record = { firstShownAt: new Date(now).toISOString(), lastShownAt: now, shownCount: 1 };
     const state = readState(file);
+
+    if (proofPath) return proofOfValue({ gate, kind, env, now, dir, file, state, track });
 
     if (state === null) {
       // First ever: claim with an exclusive create so two parallel hooks cannot both show it.
@@ -159,6 +171,7 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
       firstShownAt: state.firstShownAt || record.firstShownAt,
       lastShownAt: now,
       shownCount: (Number(state.shownCount) || 0) + 1,
+      blocksSeen: Number(state.blocksSeen) || 0,
     };
     const tmp = `${file}.${process.pid}.tmp`;
     try {
@@ -171,6 +184,29 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
   } catch {
     return { show: false, reason: 'error' };
   }
+}
+
+// Under the learned-rule cap the cap line means nothing, so stay quiet on the first stop, count every real
+// stop in the same state file, and speak once (then every 7 days) when ThumbGate has stopped PROOF_BLOCKS calls.
+function proofOfValue({ gate, kind, env, now, dir, file, state, track }) {
+  if (state && state.corrupt) return { show: false, reason: 'state-corrupt' };
+  const blocksSeen = (state && Number(state.blocksSeen) || 0) + 1;
+  const last = state ? Number(state.lastShownAt) : NaN;
+  const due = blocksSeen >= PROOF_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
+  const next = {
+    firstShownAt: (state && state.firstShownAt) || (due ? new Date(now).toISOString() : null),
+    lastShownAt: due ? now : (state ? state.lastShownAt : null),
+    shownCount: (state && Number(state.shownCount) || 0) + (due ? 1 : 0),
+    blocksSeen,
+  };
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next));
+    fs.renameSync(tmp, file);
+  } catch { return { show: false, reason: 'state-unwritable' }; }
+  if (!due) return { show: false, reason: 'under-cap' };
+  return shown(gate, next.shownCount, track, env, kind, blocksSeen);
 }
 
 function gateIdFromReason(reason) {
@@ -345,6 +381,7 @@ async function maybeAskProValue({
 
 module.exports = {
   COOLDOWN_MS,
+  PROOF_BLOCKS,
   PRICING_URL,
   STATE_FILE,
   upsellUrl,
