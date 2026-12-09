@@ -515,6 +515,21 @@ function computeApproval(thumbs, now = Date.now()) {
   return { last30Pct: rate(last), last30N: last.length, prior30Pct: rate(prior), prior30N: prior.length, lifetimePct: rate(thumbs), lifetimeN: thumbs.length };
 }
 
+// ---------------------------------------------------------------- bar 10: repeats per 100 lessons shown
+
+// Field report 9 Dec 2026: the up-thumb share fell from 59% to 11% and the same mistake came back about 22 times per
+// 100 lessons shown, with no bar that said so. This one reads the lesson showing log against the person's thumbs-downs
+// (the same count `thumbgate stats` prints) for the last 30 days and the 30 before.
+function computeLessonRepeat({ stores, downs, now = Date.now() }) {
+  const { readInjections, computeLessonEffect } = require('./lesson-effect');
+  const injections = readInjections(stores);
+  const thumbs = (downs || []).map((d) => ({ at: d.at, tags: d.tags, text: String(d.context || d.whatWentWrong || '') }));
+  const window = (from, to) => computeLessonEffect(injections.filter((i) => i.at > from && i.at <= to), thumbs.filter((t) => t.at > from && t.at <= to));
+  const last = window(now - 30 * DAY, now);
+  const prior = window(now - 60 * DAY, now - 30 * DAY);
+  return { shown: last.injections, repeats: last.repeatMisses, per100: last.repeatMissesPer100, priorShown: prior.injections, priorPer100: prior.repeatMissesPer100 };
+}
+
 // ---------------------------------------------------------------- bar 7: hook time
 
 function percentile(values, p) {
@@ -605,7 +620,7 @@ function computeWarnNoise(audit) {
 // ---------------------------------------------------------------- scoring
 
 const BARS = [
-  { n: 1, key: 'repeatRate', points: 25, dimension: 'treatment', evidence: 'feedback-log.jsonl thumbs-downs replayed against Bash calls in ~/.claude/projects transcripts and audit-trail.jsonl denies (60 days)', bar: 'Thumbed-down mistakes come back within 30 days < 5% of the time' },
+  { n: 1, key: 'repeatRate', points: 20, dimension: 'treatment', evidence: 'feedback-log.jsonl thumbs-downs replayed against Bash calls in ~/.claude/projects transcripts and audit-trail.jsonl denies (60 days)', bar: 'Thumbed-down mistakes come back within 30 days < 5% of the time' },
   { n: 2, key: 'lessonChecks', points: 20, dimension: 'identification', evidence: 'feedback-log.jsonl thumbs-downs matched to blocking gate patterns and lesson-tests.jsonl links', bar: 'Every thumbs-down has a check or test that catches it' },
   { n: 3, key: 'falseBlocks', points: 10, dimension: 'analysis', evidence: 'audit-trail.jsonl blocks followed by an override within an hour (30 days)', bar: 'Under 2% of blocks overridden, each one named' },
   { n: 4, key: 'golden', points: 10, dimension: 'identification', evidence: 'golden-examples.jsonl and golden-eval-results.jsonl', bar: 'Thumbs-ups are golden examples new work is checked against' },
@@ -614,11 +629,12 @@ const BARS = [
   { n: 7, key: 'hookTime', points: 5, dimension: 'treatment', evidence: '~/.thumbgate/hook-timing.jsonl (or audit-trail latencyMs)', bar: 'Hooks add under 200 ms per tool call (p95)' },
   { n: 8, key: 'contradictions', points: 5, dimension: 'governance', evidence: 'thumbgate stats trend fields', bar: 'No contradictory stats' },
   { n: 9, key: 'warnNoise', points: 5, dimension: 'analysis', evidence: 'warn-budget shown-warnings log, else audit-trail.jsonl warn fires per session', bar: 'Under 10 warnings per session' },
+  { n: 10, key: 'lessonRepeat', points: 5, dimension: 'treatment', evidence: 'lesson-injections.jsonl showings, last 30 days vs the 30 before, against the person\'s thumbs-downs', bar: 'Under 10 repeats per 100 lessons shown, and not rising month over month' },
 ];
 
 // The card's own method version, so a reader can tell which rules a score was graded under
 // (SaferAI dates and versions its methodology). Bump it whenever a bar, weight or step changes.
-const METHOD_VERSION = '1.1.0';
+const METHOD_VERSION = '1.2.0';
 
 // SaferAI groups its 65 criteria under four risk-management dimensions. Each bar sits under one.
 const DIMENSIONS = {
@@ -656,6 +672,7 @@ function progressFor(key, m, verdict) {
     case 'golden': f = m.evals ? m.passPct / 100 : 0.1; break;
     case 'counter': f = ratio(Math.min(m.statusLineTotal, m.allProjectsTotal), Math.max(m.statusLineTotal, m.allProjectsTotal)); break;
     case 'approval': f = ratio(m.last30Pct, m.prior30Pct); break;
+    case 'lessonRepeat': f = ratio(10, Math.max(10, m.per100 || 0)); break;
     case 'hookTime': f = ratio(200, m.p95); break;
     case 'contradictions': f = 0; break;
     case 'warnNoise': f = ratio(10, m.medianPerSession); break;
@@ -699,6 +716,10 @@ const NEXT_STEPS = {
   contradictions: {
     unmeasured: 'Run `npx thumbgate stats` once so feedback stats exist on this machine.',
     failing: 'Open an issue at github.com/IgorGanapolsky/ThumbGate/issues: two trend fields disagree, which is a ThumbGate bug.',
+  },
+  lessonRepeat: {
+    unmeasured: 'Keep working with the prompt hook installed; this bar needs lessons shown in the last 30 days.',
+    failing: 'Open `npx thumbgate lessons` to see which lessons keep coming back, then retire them or turn them into checks.',
   },
   warnNoise: {
     unmeasured: 'Run a session with the hook installed; this bar reads warnings per session from the audit trail.',
@@ -745,6 +766,12 @@ function judge(key, m) {
     case 'approval':
       if (m.last30Pct == null || m.prior30Pct == null) return { met: false, measured: false, reading: `last 30 d ${m.last30Pct ?? '–'}% (${m.last30N}), prior 30 d ${m.prior30Pct ?? '–'}% (${m.prior30N})` };
       return { met: m.last30Pct > m.prior30Pct, measured: true, reading: `last 30 d ${m.last30Pct}% (${m.last30N}) vs prior 30 d ${m.prior30Pct}% (${m.prior30N}); lifetime ${m.lifetimePct}%` };
+    case 'lessonRepeat': {
+      if (!m.shown) return { met: false, measured: false, reading: 'No lessons shown in the last 30 days' };
+      const trend = m.priorPer100 == null ? 'no earlier month to compare' : `${m.priorPer100} per 100 the month before (${m.priorShown} shown)`;
+      const worse = m.priorPer100 != null && m.per100 > m.priorPer100;
+      return { met: m.per100 < 10 && !worse, measured: true, reading: `${m.repeats} repeats over ${m.shown} lessons shown, ${m.per100} per 100; ${trend}` };
+    }
     case 'hookTime':
       if (!m.samples) return { met: false, measured: false, reading: 'No hook timing recorded' };
       return { met: m.p95 < 200, measured: true, reading: `p95 ${m.p95} ms, p50 ${m.p50} ms over ${m.samples} calls (${m.source})` };
@@ -777,6 +804,7 @@ function buildScorecard({ env = process.env, now = Date.now(), stores, feedbackS
     approval: computeApproval(thumbs, now),
     hookTime: computeHookTime({ env, audit: audit30, since }),
     contradictions: findTrendContradictions(feedbackStats === undefined ? liveFeedbackStats() : feedbackStats),
+    lessonRepeat: computeLessonRepeat({ stores: dirs, downs, now }),
     warnNoise: computeShownWarnings({ env, since }) || { ...computeWarnNoise(audit30), source: 'audit-trail (every fire, before the warn budget)' },
   };
   const bars = BARS.map((b) => {
@@ -846,7 +874,7 @@ function lastWeek(env = process.env, now = Date.now()) {
 }
 
 function formatScorecard(card, previous = null) {
-  const lines = [`ThumbGate proof scorecard: ${card.score}/100 (${card.measuredBars}/9 bars measured), progress ${card.progress}% (method ${card.methodVersion})`, ''];
+  const lines = [`ThumbGate proof scorecard: ${card.score}/100 (${card.measuredBars}/${card.bars.length} bars measured), progress ${card.progress}% (method ${card.methodVersion})`, ''];
   for (const b of card.bars) {
     const mark = b.met ? 'PASS' : b.measured ? 'FAIL' : 'NOT MEASURED';
     lines.push(`${String(b.n).padStart(2)}. [${mark}] ${b.score}/${b.points}  ${b.bar}`);
@@ -909,6 +937,6 @@ module.exports = {
   BARS, NEXT_STEPS, SCOPE_NOTE, nextStepFor, METHOD_VERSION, DIMENSIONS, PROGRESS_STEPS, toStep, progressFor, WINDOW_DAYS, HOOK_TIMING_LOG, HISTORY_LOG, GOLDEN_LOG, GOLDEN_EVAL_LOG, LESSON_CHECKS_LOG,
   listStores, loadThumbs, loadAudit, loadTranscriptCommands, recordedCommand, commandKey, commandMatchesKey, specificTags,
   computeRepeatRate, computeLessonChecks, loadGatePatterns, computeFalseBlocks, computeGolden, computeCounter,
-  computeApproval, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,
+  computeApproval, computeLessonRepeat, computeHookTime, findTrendContradictions, computeWarnNoise, computeShownWarnings, judge, buildScorecard,
   formatScorecard, recordHistory, lastWeek, headline, recordHookTiming, percentile, main,
 };
