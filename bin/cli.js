@@ -5460,6 +5460,8 @@ switch (COMMAND) {
     // The host kills a hook after 30 s. The capture runs in a child under a time budget (scripts/capture-budget.js);
     // the child (THUMBGATE_CAPTURE_CHILD=1) is the capture itself. THUMBGATE_CAPTURE_INLINE=1 runs it in this process.
     if (process.env.THUMBGATE_CAPTURE_CHILD === '1' || process.env.THUMBGATE_CAPTURE_INLINE === '1') {
+      // The hook parent leaves as soon as it has answered, so the limit on a slow capture has to live here.
+      if (process.env.THUMBGATE_CAPTURE_CHILD === '1') setTimeout(() => process.exit(0), 5 * 60 * 1000).unref();
       hookAutoCapture();
     } else {
       require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
