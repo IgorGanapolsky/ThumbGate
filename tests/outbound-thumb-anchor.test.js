@@ -93,3 +93,9 @@ test('nouns for things in code are not about a send', () => {
   for (const t of ['bad commit message', 'remove that code comment', 'the error message is wrong']) assert.equal(isAboutSend(t), false, t);
   for (const t of ['never post bot slop', 'that message was wrong', 'the comment on the PR']) assert.equal(isAboutSend(t), true, t);
 });
+
+test('a gh api graphql query is a read, not a send', () => {
+  const { isOutboundCall } = require('../scripts/send-gate');
+  assert.equal(isOutboundCall('Bash', { command: 'gh api graphql -f query=\'{ viewer { login } }\'' }), false);
+  assert.equal(isOutboundCall('Bash', { command: 'gh api -X POST repos/o/r/issues/1/comments -f body=hi' }), true);
+});
