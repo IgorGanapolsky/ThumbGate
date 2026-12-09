@@ -68,3 +68,8 @@ A field report from Igor's Claude Enterprise sessions found three faults that ma
 - A thumbs-down about a send with no outbound call within 40 transcript items is advice only for now, and the person is told so.
 - The satisfy proof file is checked for existence and hash, not content (unchanged); binding it to the outgoing text is a follow-up.
 - The refusal prints the state file path and project key; the path is local to the user's own machine.
+- A send thumb with no outbound call drops its old key rather than keeping it: the old key (for example `npm test`) is the wrong action, and keeping it recreates the original bug. The person is told it is advice only. Mitigation for false matches: `isAboutSend` ignores code nouns, and `gh api graphql` is a read.
+- The 40-item window has no turn bound; a bound by turns since the last user message is a follow-up.
+- `pr_threads_checked` and `outbound_send_evidence` are agent-asserted facts, not human-granted. Their satisfy path already existed in the gate message; this change only makes it the first line. Binding evidence to content and a freshness bound on the folder fallback are follow-ups.
+- The satisfy line is derived from the hint text that `approveHint` builds from the allowlist, not from message text; learned thumbs-down holds have no `unless` and never get it.
+- Existing blocks already learned on reads stay; re-keying them is a separate, measured change.
