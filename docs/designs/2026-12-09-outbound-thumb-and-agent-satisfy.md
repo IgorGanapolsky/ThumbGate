@@ -94,16 +94,14 @@ Test plan (cases): `tests/outbound-thumb-anchor.test.js`: send thumb after a rea
 - The satisfy line is derived from the hint text that `approveHint` builds from the allowlist, not from message text; learned thumbs-down holds have no `unless` and never get it.
 - Existing blocks already learned on reads stay; re-keying them is a separate, measured change.
 
-<!-- design-review
-verdict: GO
-doc_sha256: f4f3b77156205462280792f12341e0848da2c9e81a35cb6781f3cf39cf7c8363
-author_run: session_01XTbxEaXAPJCaSrhVXaiyJm
-stamped_at: 2026-12-09T19:32:00Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/comprehension.md
-report_sha256 comprehension: c2cf51e492fde13f1e18f92bcda4bdae91f2bbe2850513a912e7e005c204c435
-review adversarial: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/adversarial.md
-report_sha256 adversarial: 220b9f43a3b13651c90295d84a7f8eef47a35973311840e643329c0428d55511
-review readiness: docs/designs/reviews/2026-12-09-outbound-thumb-and-agent-satisfy/readiness.md
-report_sha256 readiness: c037164bb4f45d6314c577f2164c7502623d45db80a163906e922ad7d3bda478
--->
+
+## Revision for the anchor PR (items 1 and the read rule)
+
+The satisfy half of this design shipped in #5993. This revision covers the anchor half (`scripts/send-gate.js`, `scripts/lesson-to-check.js`, `scripts/feedback-loop.js`, `scripts/transcript-incident.js`, `scripts/read-only-calls.js`) after code review found four gaps, now part of the specification:
+
+1. `isOutboundCall` matches executed commands only: quoted text is removed first (so `git commit -m 'document gh pr comment usage'` is not a send), except a shell string run as a command (`bash -c`, `eval`). A call already classified read-only is never outbound (`rg 'gh pr comment' scripts`). An explicit `--method GET` or `-X GET` is a read even with `-f`. A `gh api graphql` call is a read unless it contains `mutation`, which posts or votes and is a send.
+2. A row with `outboundAnchor: 'none'` builds no block: `lesson-to-check.commandOf` returns null for it, so check creation and `repeatCount` both skip it, whatever command was stored.
+3. A row with `outboundAnchor: 'attached'` stores the send's own command as `failedCommand`; with `none` no `failedCommand` is stored. Rows not about a send keep every field.
+4. A read-named script (`get_*`, `*_status`, `list_*`) is a read only when its arguments hold no output option (`--report`, `--out`, `--output`, `-o`, `--write`, `--save`, `--fix`, `--file`, `--dest`, `--to`) and no `>` redirect.
+
+Test cases added in `tests/outbound-thumb-anchor.test.js`: quoted command name, explicit GET, graphql mutation versus query, `none` row has no command, output-option script is not a read, `rg 'gh pr comment'` is not a send. Not changed: the satisfy behaviour, the allowlist, the stamp semantics.
