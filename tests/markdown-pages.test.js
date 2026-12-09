@@ -101,3 +101,33 @@ test('server answers Markdown for agents and keeps HTML for browsers', async () 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('htmlToMarkdown keeps escaped angle brackets in inline code and prose', () => {
+  const md = htmlToMarkdown('<body><p>Run <code>npx thumbgate unblock &lt;gate-id&gt; --reason x</code> and see &lt;repo&gt;/docs.</p><li>team join <code>&lt;code&gt;</code></li></body>');
+  assert.match(md, /`npx thumbgate unblock <gate-id> --reason x`/);
+  assert.match(md, /<repo>\/docs/);
+  assert.match(md, /- team join `<code>`/);
+});
+
+test('server renders template values before converting pricing to Markdown', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-md-pricing-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = root;
+  process.env._TEST_API_KEYS_PATH = path.join(root, 'api-keys.json');
+  process.env.THUMBGATE_API_KEY = 'md-pages-test-key';
+  const { createApiServer } = require('../src/api/server');
+  const server = createApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/pricing.md`);
+    const body = await res.text();
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(body, /__[A-Z_]+__/);
+    assert.match(body, /\$19/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

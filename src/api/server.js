@@ -8101,18 +8101,6 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       res.end();
       return;
     }
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      const markdownReply = negotiateMarkdown({ pathname, accept: req.headers.accept });
-      if (markdownReply) {
-        sendText(res, markdownReply.statusCode, markdownReply.body, markdownReply.headers, { headOnly: req.method === 'HEAD' });
-        return;
-      }
-      const alternate = markdownAlternateHeaders(pathname);
-      if (alternate) {
-        res.setHeader('Vary', alternate.Vary);
-        res.setHeader('Link', alternate.Link);
-      }
-    }
     const retiredOfferPages = new Set([
       '/diagnostic', '/workflow-diagnostic', '/sprint', '/workflow-hardening',
       '/workflow-hardening-sprint', '/workflow-sprint',
@@ -8242,6 +8230,23 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (!isProjectSelectionAllowed(req, parsed)) {
       sendJson(res, 403, { error: 'project selection is only available on localhost requests' });
       return;
+    }
+    if (isGetLikeRequest) {
+      // Markdown copies for agents: render the same template the HTML route serves, then convert.
+      const markdownReply = negotiateMarkdown({
+        pathname,
+        accept: req.headers.accept,
+        renderHtml: (file) => loadPublicMarketingTemplateHtml(file, hostedConfig, { privacyOptOut: true, requestHost: getRequestHostHeader(req) }),
+      });
+      if (markdownReply) {
+        sendText(res, markdownReply.statusCode, markdownReply.body, markdownReply.headers, { headOnly: isHeadRequest });
+        return;
+      }
+      const alternate = markdownAlternateHeaders(pathname);
+      if (alternate) {
+        res.setHeader('Vary', alternate.Vary);
+        res.setHeader('Link', alternate.Link);
+      }
     }
     let requestFeedbackPaths = getRequestFeedbackPaths(req, parsed);
     let requestFeedbackDir = requestFeedbackPaths.FEEDBACK_DIR;

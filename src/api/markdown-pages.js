@@ -65,18 +65,23 @@ function stripTags(html) {
   return decodeEntities(html.replace(/<[^>]*>/g, ''));
 }
 
+function stripRaw(html) {
+  return html.replace(/<[^>]*>/g, '');
+}
+
+// Entities stay encoded until the very end, so `&lt;gate-id&gt;` in prose or code is never mistaken for a tag.
 function inline(html) {
   return html
     .replace(/<a\b[^>]*?href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
-      const label = stripTags(inline(inner)).replace(/\s+/g, ' ').trim();
+      const label = stripRaw(inline(inner)).replace(/\s+/g, ' ').trim();
       if (!label) return '';
       if (!href || href.startsWith('#') || /^javascript:/i.test(href)) return label;
       const abs = href.startsWith('/') ? `${ORIGIN}${href}` : href;
       return `[${label}](${abs})`;
     })
-    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => `**${stripTags(inner).trim()}**`)
-    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => `*${stripTags(inner).trim()}*`)
-    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (m, inner) => `\`${stripTags(inner).replace(/`/g, "'")}\``)
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => `**${stripRaw(inner).trim()}**`)
+    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (m, t, inner) => `*${stripRaw(inner).trim()}*`)
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (m, inner) => `\`${stripRaw(inner).replace(/`/g, "'")}\``)
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<img\b[^>]*?alt="([^"]+)"[^>]*>/gi, '$1');
 }
@@ -95,16 +100,16 @@ function htmlToMarkdown(html, { canonical } = {}) {
     return `\n\n@@PRE${blocks.length - 1}@@\n\n`;
   });
   body = body.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (m, level, inner) => {
-    const text = stripTags(inline(inner)).replace(/\s+/g, ' ').trim();
+    const text = stripRaw(inline(inner)).replace(/\s+/g, ' ').trim();
     return text ? `\n\n${'#'.repeat(Number(level))} ${text}\n\n` : '';
   });
   body = body.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (m, inner) => {
-    const text = decodeEntities(inline(inner).replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+    const text = stripRaw(inline(inner)).replace(/\s+/g, ' ').trim();
     return text ? `\n- ${text}` : '';
   });
   body = body.replace(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi, (m, inner) => {
     const cells = [...inner.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)]
-      .map((c) => decodeEntities(inline(c[1]).replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim().replace(/\|/g, '/'));
+      .map((c) => stripRaw(inline(c[1])).replace(/\s+/g, ' ').trim().replace(/\|/g, '/'));
     return cells.length ? `\n| ${cells.join(' | ')} |` : '';
   });
   body = body.replace(/<\/(p|div|section|article|main|figure|figcaption|ul|ol|table|details|summary|blockquote)>/gi, '\n\n');
@@ -126,24 +131,26 @@ function htmlToMarkdown(html, { canonical } = {}) {
 
 const cache = new Map();
 
-function renderMarkdownPage(file, canonical) {
-  const stat = fs.statSync(file);
-  const key = `${file}:${stat.mtimeMs}`;
-  const hit = cache.get(file);
-  if (hit && hit.key === key) return hit.markdown;
-  const markdown = htmlToMarkdown(fs.readFileSync(file, 'utf8'), { canonical });
-  cache.set(file, { key, markdown });
+// Cached by the rendered HTML itself, so config-dependent values (prices, origin) never go stale.
+function renderMarkdownPage(file, canonical, renderHtml) {
+  const html = renderHtml ? renderHtml(file) : fs.readFileSync(file, 'utf8');
+  const key = `${canonical}\n${html}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const markdown = htmlToMarkdown(html, { canonical });
+  if (cache.size >= 40) cache.delete(cache.keys().next().value);
+  cache.set(key, markdown);
   return markdown;
 }
 
 // Returns { statusCode, headers, body } when the request should be answered with Markdown, else null.
-function negotiateMarkdown({ pathname, accept }) {
+function negotiateMarkdown({ pathname, accept, renderHtml }) {
   const wantsMdPath = /\.md$/.test(pathname) && pathname !== '/llm-context.md' && pathname !== '/setup-prompt.md';
   if (!wantsMdPath && !prefersMarkdown(accept)) return null;
   const page = resolveMarkdownPageFile(pathname);
   if (!page) return null;
   const canonical = `${ORIGIN}/${page.slug}`;
-  const markdown = renderMarkdownPage(page.file, canonical);
+  const markdown = renderMarkdownPage(page.file, canonical, renderHtml);
   return {
     statusCode: 200,
     headers: {
