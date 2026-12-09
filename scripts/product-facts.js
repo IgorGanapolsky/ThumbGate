@@ -30,7 +30,9 @@ const SURFACES = {
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   // Static guides are not server templates, so their prices are written in as numbers.
   'public/guides/thumbgate-questions-answered.html': ['faq-jsonld', 'faq', 'terms', 'capability-table'],
-  'README.md': ['facts-md'],
+  'README.md': ['listing-coverage', 'facts-md'],
+  'docs/mcp-hub-submission.md': ['listing-coverage'],
+  'plugins/vscode-extension/README.md': ['listing-coverage'],
   'public/llm-context.md': ['facts-md'],
   '.well-known/llms.txt': ['facts-txt'],
 };
@@ -95,7 +97,7 @@ function renderCapabilityTable(facts, only = null) {
   });
   return [
     '<table class="compare">',
-    `<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on ${escapeHtml(facts.verifiedOn)}. The page footer shows the current release.</caption>`,
+    `<caption>Claude Code hook coverage verified on ${escapeHtml(facts.verifiedOn)} with npm release ${escapeHtml(facts.publishedVersion)}.</caption>`,
     '<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>',
     '<tbody>',
     ...rows,
@@ -120,7 +122,7 @@ function renderPlans(facts, c) {
   const row = (label, free, pro) => `<tr><th>${label}</th><td>${free}</td><td>${pro}</td></tr>`;
   return [
     '<table class="compare">',
-    `<caption>Free and Pro, from the license checks in the code (verified ${escapeHtml(facts.verifiedOn)})</caption>`,
+    `<caption>Free and Pro, from the license checks in the code (verified ${escapeHtml(facts.pricingVerifiedOn)})</caption>`,
     '<thead><tr><th>Feature</th><th>Free</th><th>Pro</th></tr></thead>',
     '<tbody>',
     ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
@@ -325,6 +327,7 @@ function renderBlock(name, facts, c) {
     case 'telemetry-short': return `<p class="hero-note">${escapeHtml(facts.telemetryShort)} <a href="/guide#telemetry">What is sent</a>.</p>`;
     case 'telemetry': return `<p class="hero-note">${escapeHtml(facts.telemetry)}</p>`;
     case 'facts-md': return renderFactsMarkdown(facts, c);
+    case 'listing-coverage': return `${facts.listingCoverage} MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).`;
     case 'facts-txt': return renderFactsText(facts, c);
     default: throw new Error(`unknown product-facts block: ${name}`);
   }

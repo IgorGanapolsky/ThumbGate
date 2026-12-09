@@ -1,8 +1,10 @@
 {
-  "$comment": "The one source of truth for what ThumbGate does, what it costs and what is not shipped. scripts/product-facts.js renders the blocks between <!-- product-facts:NAME:start/end --> markers in the homepage, pricing and guide, and `--check` fails when any of them differ or when a public page makes a banned claim. Prices come from scripts/commercial-offer.js and free-tier limits from scripts/rate-limiter.js, so they are never typed twice. Every verdict below was checked by running bin/cli.js gate-check through the Claude Code PreToolUse path in a clean home folder on the date in verifiedOn. Change a row only after re-running that check.",
+  "$comment": "The source for public product facts. scripts/product-facts.js renders marked blocks and checks for drift. Prices come from scripts/commercial-offer.js and free-tier limits from scripts/rate-limiter.js. The capability table records the npm release checked with Claude Code hook payloads on verifiedOn. The plans table has its own pricingVerifiedOn date.",
   "version": 1,
-  "verifiedOn": "2026-12-01",
-  "publishedVersion": "1.64.0",
+  "verifiedOn": "2026-12-09",
+  "pricingVerifiedOn": "2026-12-01",
+  "publishedVersion": "1.93.0",
+  "listingCoverage": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
@@ -75,7 +77,7 @@
     },
     {
       "id": "backtested-check",
-      "situation": "A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)",
+      "situation": "A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls",
       "default": "Denied",
       "strict": "Denied",
       "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
@@ -102,9 +104,9 @@
     },
     {
       "id": "reworded",
-      "situation": "The same action, reworded (for example <code>python3 -c \"shutil.rmtree(...)\"</code> after a thumbs-down on <code>rm -rf</code>)",
-      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.",
-      "strict": "Warning for common rewordings, not caught for the rest",
+      "situation": "The same action, reworded (for example <code>redis-cli flushall</code> after a thumbs-down on <code>redis-cli FLUSHALL</code>)",
+      "default": "Warning from learned checks on 14 of 20 benchmark rewordings. Some rewordings get through.",
+      "strict": "Warning or Denied. Learned checks flagged 14 of 20 benchmark rewordings and denied 2 of those 14.",
       "plan": "Free",
       "status": "Known limit",
       "since": ""
