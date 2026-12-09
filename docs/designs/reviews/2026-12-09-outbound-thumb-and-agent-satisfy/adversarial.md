@@ -2,19 +2,18 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-09-outbound-thumb-and-agent-satisfy.md
-doc_sha256: 4921df1138d1d4a9f53bf44839b9027f09ce4f171d9efb757b142d5a32e388cf
-reviewer_run: ad4c653b577fa0758
+doc_sha256: 05c898546827a6a7f17c0093487f17f408f3aa18c5adc074903272be601510bb
+reviewer_run: a7dc6bf27470c7656
 verdict: GO
 blockers: 0
 ---
 
-First round (run a68cfbf2995652c32, NO-GO, 2 Blockers): B1, the Satisfy line would be shown for human-granted conditions; B2, the read-only null key would loosen checks already learned. Both were fixed in the doc and code: an explicit allowlist `AGENT_SATISFIABLE` (outbound_send_evidence, pr_threads_checked) with a test that pr_create, pr_merge and egress gates never get a satisfy command; and the null key now applies only to `outboundAnchor: none`, so other thumbs keep their key. Also fixed: `gh api graphql` is a read, and commit message, code comment and error message are not about a send.
+Round 3, GO with no Blocker; it read the implementation. Earlier round (run a1549d18b3e8fa8b8) was NO-GO on one Blocker: send-ish words on a non-read call such as a force push dropped that call's key. That was fixed before this round by keeping any risky call's own key (`actedIsRisky`).
 
-Re-review (this report), GO with no Blocker. The reviewer could not read the branches (no shell), so code claims are unverified by it. Its Majors and how they were handled:
+Majors in this round and how they were handled in code and in the final doc:
+1. A chained send keyed on its first read: fixed. `sendPartOf` returns the sending part and that part is stored as `failedCommand` (test added).
+2. Re-anchoring loosened keys for writes outside the risky list: the list now includes `git commit|tag`, `gh pr merge|close`, `gh release create`, `gh workflow run`, `docker push` and deploys; the doc states the rule.
+3. The risky regex matched quoted text in reads: it now runs on the command with quotes removed and never for a read (test added).
+4. False negatives in `isOutboundCall`: backslash-newline continuations are joined; `-fbody=x` forms match; the graphql exclusion is now `gh api graphql` only. Known limits (heredoc apostrophes, webhook posts) are in the doc.
 
-1. Keyword-only match strips the key of a non-send thumb: recorded under Accepted trade-offs (the old key is the wrong action; the person is told it is advice only).
-2. `isOutboundCall` too broad: `gh api graphql` excluded; turn-bounded window is a recorded follow-up.
-3. Agents can self-satisfy and proof content is unchecked: recorded; the two conditions are agent-asserted facts and the satisfy path already existed in the gate message; binding evidence to content is a follow-up.
-4. Stale cross-project fallback: recorded; both keys are printed; a freshness bound is a follow-up.
-5. Learned holds: they have no `unless`, so never get the line; `agentCanClear` for the Satisfy line is derived only from `approveHint`'s allowlist.
-6. Existing wrong blocks remain: recorded as a separate, measured change.
+Nits recorded: the hosted-mode caveat and the incident-after-last-user-message caveat are in the Glossary; chat and MCP posts staying advice only is under Goals.
