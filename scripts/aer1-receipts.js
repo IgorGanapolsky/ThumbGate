@@ -425,7 +425,7 @@ function runAer1Cli(rest = []) {
  * grant when an operator or platform supplies them. The assertion itself is a bearer credential and is
  * never stored: only iss, sub, jti, exp and iat are kept, and only when they have the expected shape.
  */
-function agentIdentityFrom(input, env = process.env) {
+function agentIdentityFrom(input, env = process.env, now = Date.now()) {
   const identity = { verified: false };
   const text = (v, max) => (typeof v === 'string' && v && !CONTROL_RE.test(v) ? v.slice(0, max) : null);
   const sessionId = text(input && input.session_id, 128);
@@ -447,7 +447,7 @@ function agentIdentityFrom(input, env = process.env) {
           if (Number.isInteger(claims[key]) && claims[key] > 0) grant[key] = claims[key];
         }
         if (Object.keys(grant).length) {
-          if (grant.exp !== undefined) grant.expired_at_decision = grant.exp * 1000 <= Date.now();
+          if (grant.exp !== undefined) grant.expired_at_decision = grant.exp * 1000 <= now;
           identity.grant = grant;
         }
       }
@@ -465,6 +465,8 @@ function agentIdentityFrom(input, env = process.env) {
  */
 function emitAer1ForVerdict({ input, output, env = process.env } = {}) {
   if (env.THUMBGATE_AER1_EMIT !== '1') return null;
+  // The decision time is taken before any receipt I/O, so a wait on the ledger lock cannot flip an expiry flag.
+  const decidedAt = Date.now();
   try {
     const { recordReceipt, getReceiptsPath } = require('./action-receipts');
     const text = String(output || '');
@@ -484,7 +486,7 @@ function emitAer1ForVerdict({ input, output, env = process.env } = {}) {
     if (!entry || !entry.recorded) return null;
     const receipt = buildAer1Receipt(entry, { omitInput: env.THUMBGATE_AER1_OMIT_INPUT === '1' });
     // Outside the AER-1 core and outside metadata_hash, and not covered by the signed ledger entry.
-    const identity = agentIdentityFrom(input, env);
+    const identity = agentIdentityFrom(input, env, decidedAt);
     if (identity) receipt.thumbgate_pairing.agent_identity = identity;
     const file = require('path').join(require('path').dirname(getReceiptsPath()), 'aer1-receipts.jsonl');
     fs.appendFileSync(file, `${JSON.stringify(receipt)}\n`, { encoding: 'utf8', mode: 0o600 });

@@ -337,9 +337,16 @@ test('identity: the live emitter adds agent_identity to the pairing and the rece
   const script = `
     const a = require(${JSON.stringify(path.join(ROOT, 'scripts', 'aer1-receipts.js'))});
     console.log(JSON.stringify(a.emitAer1ForVerdict({ input: { session_id: 'sess-9', tool_name: 'Bash', tool_input: { command: 'ls' } }, output: '{}' })));`;
-  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { ...process.env, THUMBGATE_AER1_EMIT: '1', THUMBGATE_AGENT_ID: 'agent-a', THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_RECEIPT_ED25519_KEY: path.join(dir, 'none.pem') } });
+  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { ...process.env, THUMBGATE_AER1_EMIT: '1', THUMBGATE_AGENT_ID: 'agent-a', THUMBGATE_WORKLOAD_GRANT: '', THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_RECEIPT_ED25519_KEY: path.join(dir, 'none.pem') } });
   assert.equal(run.status, 0, run.stderr);
   const receipt = JSON.parse(run.stdout);
   assert.deepEqual(receipt.thumbgate_pairing.agent_identity, { verified: false, session_id: 'sess-9', agent_id: 'agent-a' });
   assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+});
+
+test('identity: expiry is judged at the decision time passed in, not at call time', () => {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = `h.${b64({ sub: 'a', exp: 2000 })}.s`;
+  assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 1999_999).grant.expired_at_decision, false);
+  assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: jwt }, 2_000_000).grant.expired_at_decision, true);
 });
