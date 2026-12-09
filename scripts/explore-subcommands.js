@@ -266,7 +266,7 @@ function exploreGateFirings(options = {}) {
 }
 
 // Desktop snapshot (`thumbgate desktop-snapshot --json`): one read-only JSON
-// document for desktop/menu bar apps (adapters/claude-desktop-app/). Kept in
+// document for local dashboards and scripts. Kept in
 // this file to reuse the loaders above without adding a file to the bundle.
 const DESKTOP_SNAPSHOT_SCHEMA = 'thumbgate.desktop-snapshot/v1';
 const DEFAULT_LIMIT = 10;
