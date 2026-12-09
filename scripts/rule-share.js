@@ -78,7 +78,8 @@ function exportRules({ cwd = process.cwd(), feedbackDir, signedBy, why = '', now
   if (!who) throw new Error('A person must sign off a shared rule: pass --signed-by "Your Name".');
   const dir = path.join(cwd, DIR_NAME);
   const out = { written: [], unchanged: [], skipped: [] };
-  for (const g of team().shareableLocalGates({ feedbackDir })) {
+  // Gates imported from the repo already have their file; exporting their display message would rewrite it.
+  for (const g of team().shareableLocalGates({ feedbackDir }).filter((x) => x.origin !== 'repo')) {
     const valid = team().validateRuleInput({ pattern: g.pattern, message: g.message, mode: g.action === 'block' ? 'deny' : 'warn' });
     if (!valid.ok) { out.skipped.push({ id: g.id, error: valid.error }); continue; }
     const reason = String(why || g.why || '').trim().slice(0, MAX_WHY);
@@ -112,7 +113,13 @@ function importRules({ cwd = process.cwd(), feedbackDir, check = false } = {}) {
   const seen = new Set();
   for (const f of files) {
     const verdict = f.error ? { ok: false, error: f.error } : verifyRuleFile(f.data);
-    if (!verdict.ok) { result.rejected.push({ file: f.name, error: verdict.error }); continue; }
+    if (!verdict.ok) {
+      result.rejected.push({ file: f.name, error: verdict.error });
+      // A bad edit must not switch off the last good version: keep that gate until the file is deleted.
+      const stem = f.name.replace(/\.json$/, '');
+      if (current.has(stem) && !seen.has(stem)) { seen.add(stem); keep.push(current.get(stem)); }
+      continue;
+    }
     const rule = verdict.rule;
     if (f.name !== `${rule.id}.json` || seen.has(rule.id)) { result.rejected.push({ file: f.name, error: 'file_name_does_not_match_id' }); continue; }
     seen.add(rule.id);

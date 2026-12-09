@@ -84,6 +84,23 @@ test('tampered, unsigned, secret-bearing and invalid-regex files are rejected an
   assert.equal(res.ok, false);
 });
 
+test('a bad edit keeps the last good gate enforced; imported gates are not re-exported', () => {
+  const repo = tmp('tg-share-repo-');
+  share.exportRules({ cwd: repo, feedbackDir: machine([gate()]), signedBy: 'Dana', why: 'Because' });
+  const mate = machine([]);
+  share.importRules({ cwd: repo, feedbackDir: mate });
+  const dir = path.join(repo, 'thumbgate-rules');
+  const name = fs.readdirSync(dir)[0];
+  const good = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+  fs.writeFileSync(path.join(dir, name), JSON.stringify({ ...good, message: 'edited' }));
+  const res = share.importRules({ cwd: repo, feedbackDir: mate });
+  assert.equal(res.rejected.length, 1);
+  assert.equal(res.retired.length, 0);
+  assert.equal(readGates(mate).filter((g) => g.origin === 'repo').length, 1, 'last good gate stays');
+  const again = share.exportRules({ cwd: tmp('tg-share-repo-'), feedbackDir: mate, signedBy: 'Lee' });
+  assert.equal(again.written.length, 0, 'repo-origin gates are not exported again');
+});
+
 test('deleting the file retires the rule on the next import; check reports drift without writing', () => {
   const repo = tmp('tg-share-repo-');
   share.exportRules({ cwd: repo, feedbackDir: machine([gate()]), signedBy: 'Dana' });
