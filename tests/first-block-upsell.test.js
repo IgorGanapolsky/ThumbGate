@@ -253,3 +253,17 @@ test('under the rule cap, warnings never count and a paid install stays exempt',
   assert.equal(maybeUpsell({ gate: 'force-push', env: { THUMBGATE_API_KEY: 'x' }, now: T0 + 11, stateDir, exempt: undefined }).show, false);
   assert.equal(fs.existsSync(path.join(stateDir, STATE_FILE)), false, 'no state written for exempt or warn');
 });
+
+test('under the rule cap, a held lock (parallel hook) stays quiet instead of double-counting', () => {
+  const stateDir = freshDir();
+  const lock = path.join(stateDir, `${STATE_FILE}.lock`);
+  fs.writeFileSync(lock, '');
+  const r = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
+  assert.deepEqual({ show: r.show, reason: r.reason }, { show: false, reason: 'locked' });
+  assert.equal(fs.existsSync(path.join(stateDir, STATE_FILE)), false);
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(lock, old, old);
+  const again = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
+  assert.equal(again.reason, 'under-cap');
+  assert.equal(fs.existsSync(lock), false, 'lock released');
+});

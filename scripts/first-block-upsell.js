@@ -145,7 +145,7 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
     const record = { firstShownAt: new Date(now).toISOString(), lastShownAt: now, shownCount: 1 };
     const state = readState(file);
 
-    if (proofPath) return proofOfValue({ gate, kind, env, now, dir, file, state, track });
+    if (proofPath) return proofOfValue({ gate, kind, env, now, dir, file, track });
 
     if (state === null) {
       // First ever: claim with an exclusive create so two parallel hooks cannot both show it.
@@ -188,25 +188,37 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
 
 // Under the learned-rule cap the cap line means nothing, so stay quiet on the first stop, count every real
 // stop in the same state file, and speak once (then every 7 days) when ThumbGate has stopped PROOF_BLOCKS calls.
-function proofOfValue({ gate, kind, env, now, dir, file, state, track }) {
-  if (state && state.corrupt) return { show: false, reason: 'state-corrupt' };
-  const blocksSeen = (state && Number(state.blocksSeen) || 0) + 1;
-  const last = state ? Number(state.lastShownAt) : NaN;
-  const due = blocksSeen >= PROOF_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
-  const next = {
-    firstShownAt: (state && state.firstShownAt) || (due ? new Date(now).toISOString() : null),
-    lastShownAt: due ? now : (state ? state.lastShownAt : null),
-    shownCount: (state && Number(state.shownCount) || 0) + (due ? 1 : 0),
-    blocksSeen,
-  };
+function proofOfValue({ gate, kind, env, now, dir, file, track }) {
+  // Parallel hooks must not both read the same count, so the read-modify-write runs under an exclusive lock
+  // file; a hook that cannot take it stays quiet (its stop is simply not counted).
+  const lock = `${file}.lock`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next));
-    fs.renameSync(tmp, file);
-  } catch { return { show: false, reason: 'state-unwritable' }; }
-  if (!due) return { show: false, reason: 'under-cap' };
-  return shown(gate, next.shownCount, track, env, kind, blocksSeen);
+    try { if (now - fs.statSync(lock).mtimeMs > 5000) fs.unlinkSync(lock); } catch { /* no lock yet */ }
+    fs.closeSync(fs.openSync(lock, 'wx'));
+  } catch { return { show: false, reason: 'locked' }; }
+  try {
+    const state = readState(file);
+    if (state && state.corrupt) return { show: false, reason: 'state-corrupt' };
+    const blocksSeen = (state && Number(state.blocksSeen) || 0) + 1;
+    const last = state ? Number(state.lastShownAt) : NaN;
+    const due = blocksSeen >= PROOF_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
+    const next = {
+      firstShownAt: (state && state.firstShownAt) || (due ? new Date(now).toISOString() : null),
+      lastShownAt: due ? now : (state ? state.lastShownAt : null),
+      shownCount: (state && Number(state.shownCount) || 0) + (due ? 1 : 0),
+      blocksSeen,
+    };
+    try {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next));
+      fs.renameSync(tmp, file);
+    } catch { return { show: false, reason: 'state-unwritable' }; }
+    if (!due) return { show: false, reason: 'under-cap' };
+    return shown(gate, next.shownCount, track, env, kind, blocksSeen);
+  } finally {
+    try { fs.unlinkSync(lock); } catch { /* already gone */ }
+  }
 }
 
 function gateIdFromReason(reason) {
