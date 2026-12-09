@@ -2147,6 +2147,11 @@ function captureFeedback(params, options = {}) {
         appendJSONL(MEMORY_LOG_PATH, memoryRecord);
       }
       synthesisResult = { action: identical ? 'merged' : 'kept-distinct', existingId: similar.match.id, similarity: similar.similarity, occurrences: merged.occurrences };
+      // A lesson seen again that nothing blocks: propose the block for the person's yes (never creates it).
+      try {
+        const proposal = require('./block-proposals').proposeBlock({ lesson: { ...merged, id: merged.id || similar.match.id }, feedbackEvent, feedbackDir: FEEDBACK_DIR });
+        if (proposal) synthesisResult.blockProposal = proposal;
+      } catch { /* a proposal never blocks a capture */ }
 
       // Auto-promote if threshold reached, but only after the rule
       // validator (scripts/rule-validator.js) confirms the proposed trigger
