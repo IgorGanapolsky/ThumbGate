@@ -58,13 +58,13 @@ All MCP-compatible CLIs use the same `.mcp.json` config:
 
 ## Claude Desktop
 
-Install the Claude Desktop extension:
+Claude Desktop has no PreToolUse hook, so ThumbGate runs there as a local MCP server (advisory: Claude calls `gate_check`). Add this to `claude_desktop_config.json` and restart the app:
 
-```bash
-npx thumbgate init --claude-desktop
+```json
+{"mcpServers":{"thumbgate":{"command":"npx","args":["-y","thumbgate","serve"]}}}
 ```
 
-Or grab the packaged `.mcpb` bundle from GitHub Releases.
+Or grab the packaged `.mcpb` bundle from GitHub Releases. For hard blocks use Claude Code or Cursor.
 
 ## Verifying Installation
 
