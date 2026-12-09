@@ -5446,9 +5446,10 @@ switch (COMMAND) {
     if (process.env.THUMBGATE_CAPTURE_CHILD === '1' || process.env.THUMBGATE_CAPTURE_INLINE === '1') {
       hookAutoCapture();
     } else {
-      const captured = require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() });
-      // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
-      process.stdout.write(captured.output, () => process.exit(0));
+      require(path.join(PKG_ROOT, 'scripts', 'capture-budget')).runCapture({ cli: __filename, stdin: readStdinText() }).then((captured) => {
+        // Leave at once: the answer is ready, and nothing after it may hold the prompt past the host's limit.
+        process.stdout.write(captured.output, () => process.exit(0));
+      });
     }
     break;
   case 'claim-stop-check':

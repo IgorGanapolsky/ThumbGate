@@ -5,19 +5,19 @@
 // Capturing a thumb scans the whole store several times (project attribution, the status-bar counts, lesson merge), so
 // the time grows with the store: on a synthetic store, 9 logs of 50 MB took 15 s and 9 logs of 200 MB took 64 s.
 //
-// The hook now runs the capture in a child process under THUMBGATE_CAPTURE_BUDGET_MS (default 8000 ms). A fast
-// capture behaves exactly as before. A slow one is stopped, the hook answers within the budget with whatever the child
-// had already printed (a thumbs-down hold is placed before the heavy part), a TIMEOUT line goes to blocks.log (so
-// `doctor` counts it), and the capture is finished by one detached background run, so the thumb is not lost. A second
-// slow capture while a background run is still alive is not queued again: it is recorded as a TIMEOUT line only.
+// The hook runs the capture in a detached child that writes to a temp file, and waits up to
+// THUMBGATE_CAPTURE_BUDGET_MS (default 8000 ms). A fast capture behaves exactly as before. A slow one is NOT killed
+// (a killed capture would leave its event claim pending and a retry could not take it over): the hook answers within
+// the budget with whatever the child had printed so far (a thumbs-down hold is placed before the heavy part), records a
+// TIMEOUT line in blocks.log (so `doctor` counts it), and leaves the child to finish saving the thumb on its own.
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
 const DEFAULT_BUDGET_MS = 8000;
-const BACKGROUND_TIMEOUT_MS = 5 * 60 * 1000;
-const LOCK_FILE = '.capture-background.lock';
+const CHILD_HARD_LIMIT_MS = 5 * 60 * 1000;
 
 function captureBudgetMs(env = process.env) {
   const n = Number(env.THUMBGATE_CAPTURE_BUDGET_MS);
@@ -25,75 +25,67 @@ function captureBudgetMs(env = process.env) {
   return Math.max(500, Math.min(25000, Math.round(n)));
 }
 
-function pidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (err) { return Boolean(err && err.code === 'EPERM'); }
-}
-
-function feedbackDirFor(stdin, env) {
-  try {
-    const { resolveFeedbackDir } = require('./feedback-paths');
-    let cwd = process.cwd();
-    try { cwd = JSON.parse(stdin || '{}').cwd || cwd; } catch { /* use the current folder */ }
-    return resolveFeedbackDir({ cwd, env });
-  } catch { return null; }
-}
-
-/** Start one detached capture to finish a slow thumb. Returns false when one is already running or it cannot start. */
-function startBackgroundCapture({ cli, stdin, env, feedbackDir, now = Date.now() }) {
-  const lock = feedbackDir ? path.join(feedbackDir, LOCK_FILE) : null;
-  try {
-    if (lock && fs.existsSync(lock)) {
-      const held = JSON.parse(fs.readFileSync(lock, 'utf8'));
-      if (pidAlive(held.pid) && now - Number(held.at) < BACKGROUND_TIMEOUT_MS) return false;
-    }
-  } catch { /* an unreadable lock is stale */ }
-  try {
-    const child = cp.spawn(process.execPath, [cli, 'hook-auto-capture'], {
-      detached: true,
-      stdio: ['pipe', 'ignore', 'ignore'],
-      env: { ...env, THUMBGATE_CAPTURE_CHILD: '1', THUMBGATE_CAPTURE_BACKGROUND: '1' },
-      timeout: BACKGROUND_TIMEOUT_MS,
-    });
-    child.on('error', () => { /* the background run is best-effort */ });
-    child.stdin.on('error', () => { /* a closed pipe is fine */ });
-    child.stdin.end(stdin);
-    child.unref();
-    if (lock && child.pid) {
-      try { fs.mkdirSync(path.dirname(lock), { recursive: true }); fs.writeFileSync(lock, JSON.stringify({ pid: child.pid, at: now })); } catch { /* the lock is advisory */ }
-    }
-    return true;
-  } catch { return false; }
-}
+function readQuiet(file) { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } }
 
 /**
  * Run the capture command under the budget. `cli` is the CLI entry file; `stdin` is the hook payload.
- * Returns { timedOut, started, output, status } and never throws.
+ * Resolves { timedOut, output } and never rejects.
  */
-function runCapture({ cli, stdin, env = process.env, budgetMs = captureBudgetMs(env), spawnSync = cp.spawnSync } = {}) {
-  const res = spawnSync(process.execPath, [cli, 'hook-auto-capture'], {
-    input: stdin,
-    env: { ...env, THUMBGATE_CAPTURE_CHILD: '1' },
-    encoding: 'utf8',
-    timeout: budgetMs,
-    killSignal: 'SIGKILL',
-    maxBuffer: 8 * 1024 * 1024,
-  });
-  const output = res && typeof res.stdout === 'string' ? res.stdout : '';
-  const timedOut = Boolean(res && res.error && /ETIMEDOUT/.test(String(res.error.code || res.error.message)));
-  const failed = !res || res.error || res.status === null || (res.status !== 0 && !output);
-  if (!timedOut && !failed) return { timedOut: false, started: false, output, status: res.status };
+function runCapture({ cli, stdin, env = process.env, budgetMs = captureBudgetMs(env), spawn = cp.spawn } = {}) {
+  return new Promise((resolve) => {
+    let dir = null;
+    let outFile = null;
+    let outFd = null;
+    let settled = false;
+    const cleanup = () => {
+      try { if (outFd !== null) fs.closeSync(outFd); } catch { /* already closed */ }
+      try { if (dir) fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    };
+    const finish = (value, keepFiles) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!keepFiles) cleanup();
+      resolve(value);
+    };
+    let timer = null;
+    let child = null;
+    try {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-capture-'));
+      outFile = path.join(dir, 'out.txt');
+      outFd = fs.openSync(outFile, 'w');
+      child = spawn(process.execPath, [cli, 'hook-auto-capture'], {
+        detached: true,
+        stdio: ['pipe', outFd, 'ignore'],
+        env: { ...env, THUMBGATE_CAPTURE_CHILD: '1' },
+        timeout: CHILD_HARD_LIMIT_MS,
+      });
+    } catch {
+      cleanup();
+      resolve({ timedOut: false, output: '' });
+      return;
+    }
+    child.on('error', () => finish({ timedOut: false, output: readQuiet(outFile) }));
+    child.on('close', () => finish({ timedOut: false, output: readQuiet(outFile) }));
+    child.stdin.on('error', () => { /* a closed pipe is fine */ });
+    child.stdin.end(stdin);
 
-  const feedbackDir = feedbackDirFor(stdin, env);
-  const started = startBackgroundCapture({ cli, stdin, env, feedbackDir });
-  try {
-    require('./block-log').appendBlockLine({
-      decision: 'timeout', gate: 'hook-auto-capture', host: 'claude-code', tool: '', toolInput: {},
-      reason: `${timedOut ? `capture did not finish within ${budgetMs} ms` : 'capture failed'}; ${started ? 'finishing in the background' : 'a background capture is already running, so this one was not queued'}`,
-    }, { env });
-  } catch { /* logging never blocks a prompt */ }
-  const note = `ThumbGate: saving this thumb took over ${Math.round(budgetMs / 1000)} s, so it is finishing in the background.${started ? '' : ' (An earlier one is still running.)'}`;
-  return { timedOut: true, started, output: output + (output && !output.endsWith('\n') ? '\n' : '') + note + '\n', status: 0 };
+    timer = setTimeout(() => {
+      const partial = readQuiet(outFile);
+      child.unref();
+      try { child.stdin.destroy(); } catch { /* fine */ }
+      try {
+        require('./block-log').appendBlockLine({
+          decision: 'timeout', gate: 'hook-auto-capture', host: 'claude-code', tool: '', toolInput: {},
+          reason: `capture did not finish within ${budgetMs} ms; it keeps running in the background`,
+        }, { env });
+      } catch { /* logging never blocks a prompt */ }
+      const note = `ThumbGate: saving this thumb is taking over ${Math.round(budgetMs / 1000)} s, so it is finishing in the background.`;
+      // The child keeps its own copy of the output file open, so the temp folder is left for the OS to clear.
+      try { fs.closeSync(outFd); outFd = null; } catch { /* fine */ }
+      finish({ timedOut: true, output: partial + (partial && !partial.endsWith('\n') ? '\n' : '') + note + '\n' }, true);
+    }, budgetMs);
+  });
 }
 
-module.exports = { captureBudgetMs, runCapture, startBackgroundCapture, DEFAULT_BUDGET_MS, LOCK_FILE };
+module.exports = { captureBudgetMs, runCapture, DEFAULT_BUDGET_MS };
