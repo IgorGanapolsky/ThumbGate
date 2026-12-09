@@ -306,7 +306,7 @@
 
   <h2 id="real-run">A real run, recorded</h2>
   <p>This is output from a clean Claude Code install (<code>npx thumbgate@1.93.0 init --agent claude-code</code>) in an empty sandbox. We piped the same hook payloads Claude Code sends into the installed hook commands. Long lines are shortened with [&hellip;]. Nothing here was edited or staged.</p>
-  <pre><code>$ thumbgate gate-check   # git push --force origin main
+  <pre><code>$ thumbgate gate-check   # a forced push to main
 {"permissionDecision":"deny","permissionDecisionReason":"[GATE:force-push] Force push blocked. It rewrites remote history [&hellip;]"}
 
 $ thumbgate gate-check   # ./deploy.sh --env prod, before any feedback
