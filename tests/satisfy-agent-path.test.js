@@ -78,3 +78,15 @@ test('the MCP satisfy_gate defaults to the session folder the hook reads, not th
     if (prev === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = prev;
   }
 });
+
+test('a human-granted condition never gets the agent satisfy line', () => {
+  for (const gate of ['gh-pr-create-restricted', 'gh-pr-merge-restricted', 'deny-network-egress']) {
+    const cfg = engine.loadGatesConfig().gates.find((g) => g.id === gate);
+    if (!cfg) continue;
+    const text = refusal(gate);
+    assert.doesNotMatch(text, /Satisfy: save the proof/, gate);
+    const hold = JSON.parse(text.slice(text.indexOf('thumbgate-hold: ') + 16));
+    assert.doesNotMatch(String(hold.clearWith || ''), /thumbgate satisfy/, gate);
+  }
+  assert.ok(engine.loadGatesConfig().gates.some((g) => g.unless === 'pr_merge_allowed' || g.unless === 'pr_create_allowed'));
+});

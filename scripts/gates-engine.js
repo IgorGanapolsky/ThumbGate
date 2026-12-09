@@ -6963,11 +6963,15 @@ function satisfyPathOf(id) {
 // One line under every refusal: what to run to approve it, or that nothing can (a hang with no reason is the failure).
 // "Ask the person" appears only when no agent path exists at all (9 Dec 2026 report: it told an agent to hand the work
 // to the person while the same message said the gate could be satisfied).
+// Only conditions an agent can prove with a fact (a saved send proof, a thread check) lead with the satisfy line.
+// Human-granted ones (pr_create_allowed, pr_merge_allowed, egress_approved, break-glass) keep their old hint.
+const AGENT_SATISFIABLE = new Set(['outbound_send_evidence', 'pr_threads_checked']);
+
 function approveHint(gate) {
   const id = String(gate || '');
   if (!id) return '';
   const condition = satisfyPathOf(id);
-  if (condition) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
+  if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
   if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
