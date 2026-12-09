@@ -1454,6 +1454,12 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const ltc = require('./lesson-to-check');
     const sc = require('./proof-scorecard');
     const key = ltc.actionKeyOf(feedbackEvent);
+    if (!key && feedbackEvent.outboundAnchor === 'none') {
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. It is about something you sent, but no post, message, comment or email was close by to attach it to. Say which one it was, or thumb it down right after the next one.' };
+    }
+    if (!key && ltc.isReadOnlyDown(feedbackEvent)) {
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: the call it was filed under only reads, and a read never earns a block.' };
+    }
     if (!key) {
       return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. No command or file was recorded with it, so no block can match it yet.' };
     }
@@ -1501,13 +1507,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
 }
 
 function sessionFolder() {
-  const fromEnv = process.env.CLAUDE_PROJECT_DIR;
-  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
-  try {
-    const state = require('./feedback-paths').readActiveProjectState({});
-    const dir = state && (state.sessionDir || state.projectDir);
-    return dir && fs.existsSync(dir) ? dir : null;
-  } catch { return null; }
+  return require('./feedback-paths').sessionWorkingDir();
 }
 
 function captureFeedback(params, options = {}) {
@@ -1712,7 +1712,47 @@ function captureFeedback(params, options = {}) {
   });
   // A thumbs-up on a reply is praise for the reply; the tool call before it (a tab close) did not earn it.
   const praisedReply = Boolean(incident && incident.repliedAfterAction && signal === 'positive');
-  const actedOn = praisedReply ? params.lastAction : (incident && incident.lastAction ? incident.lastAction : params.lastAction);
+  let actedOn = praisedReply ? params.lastAction : (incident && incident.lastAction ? incident.lastAction : params.lastAction);
+  // A thumbs-down about something sent (a post, message, comment, reply) is about the latest outbound action, never the
+  // last tool call: that is often a read or a script that ran after it (9 Dec 2026 field report). With no outbound
+  // action near, the lesson is stored as advice only and says so.
+  let outboundAnchor = null;
+  if (signal === 'negative') {
+    const sendGate = require('./send-gate');
+    const talk = [submittedContext, params.context, params.whatWentWrong, params.whatToChange].filter(Boolean).join(' ');
+    if (sendGate.isAboutSend(talk)) {
+      const inputOf = (a) => {
+        if (!a) return {};
+        if (a.toolInput && typeof a.toolInput === 'object') return a.toolInput;
+        if (typeof a.command === 'string') return { command: a.command };
+        if (a.input && typeof a.input === 'object') return a.input;
+        if (typeof a.input === 'string') { try { return JSON.parse(a.input); } catch { return {}; } }
+        return {};
+      };
+      const actedIsSend = Boolean(actedOn && sendGate.isOutboundCall(actedOn.tool, inputOf(actedOn)));
+      // A call that changes something outside the chat (a remote push, a delete, a publish, a file write, a POST) keeps
+      // its own key: a thumb on such a push that mentions "send" is about the push. Anything else, reads and unknown
+      // scripts included, gives way to the latest send.
+      const actedCommand = actedOn ? (inputOf(actedOn).command || '') : '';
+      const actedBare = actedCommand.replace(/'[^']*'|"[^"]*"/g, ' ');
+      const actedIsRisky = Boolean(actedOn) && !sendGate.isReadOnlyCall(actedOn.tool, inputOf(actedOn)) && (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(actedOn.tool || ''))
+        || /\bgit\s+(?:push|reset|clean|rebase|commit|tag)\b|\bgh\s+(?:pr\s+(?:merge|close)|release\s+create|workflow\s+run)\b|\bdocker\s+push\b|\b(?:vercel|railway|netlify)\s+(?:deploy|up)\b|\brm\s+-|\bnpm\s+publish\b|\bcurl\b[^\n|;&]*-X\s*(?:POST|PUT|PATCH|DELETE)|\b(?:terraform|kubectl|aws)\b[^\n]*\b(?:destroy|delete|rm)\b|\bDROP\s+TABLE\b/i.test(actedBare));
+      if (!actedIsSend && !actedIsRisky) {
+        const looked = incident || (options.hosted ? null : require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        }));
+        const outbound = looked && looked.outboundAction ? looked.outboundAction : null;
+        actedOn = outbound;
+        outboundAnchor = outbound ? 'attached' : 'none';
+      } else if (actedIsSend) {
+        outboundAnchor = 'attached';
+      }
+    }
+  }
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
@@ -1763,6 +1803,7 @@ function captureFeedback(params, options = {}) {
     metadata,
     relatedFeedbackId: params.relatedFeedbackId || null,
     lastAction,
+    ...(outboundAnchor ? { outboundAnchor } : {}),
     whatWentWrong,
     whatToChange,
     whatWorked,
@@ -1807,9 +1848,16 @@ function captureFeedback(params, options = {}) {
     ...(reflection && { reflection }),
     gateAction: params.gateAction || null,
     // The shell command the thumbs-down is about (recorded by the pre-action hook); auto-promotion groups on it.
-    ...(typeof params.failedCommand === 'string' && params.failedCommand.trim()
-      ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
-      : {}),
+    // With an outbound anchor the command is the send's (or none), never the read or test that ran after it.
+    ...(() => {
+      if (outboundAnchor === 'none') return {};
+      if (outboundAnchor === 'attached') {
+        const own = actedOn && typeof actedOn.command === 'string' ? actedOn.command : (actedOn && actedOn.toolInput && typeof actedOn.toolInput.command === 'string' ? actedOn.toolInput.command : '');
+        const sent = own.trim() ? (require('./send-gate').sendPartOf(own) || own.trim()) : '';
+        return sent ? { failedCommand: sent.slice(0, 400) } : {};
+      }
+      return typeof params.failedCommand === 'string' && params.failedCommand.trim() ? { failedCommand: params.failedCommand.trim().slice(0, 400) } : {};
+    })(),
     ...(ratedTurn ? { ratedTurn } : {}),
     // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
     ...(() => {

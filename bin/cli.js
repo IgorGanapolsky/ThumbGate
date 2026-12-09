@@ -5919,6 +5919,9 @@ switch (COMMAND) {
   case 'cloud-rules':
     exportRulesCmd();
     break;
+  case 'share-rules':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-share')).shareRulesCommand(process.argv.slice(3), { cwd: CWD });
+    break;
   case 'rule-audit':
     ruleAuditCmd();
     break;
