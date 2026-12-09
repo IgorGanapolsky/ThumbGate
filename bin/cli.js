@@ -1598,6 +1598,9 @@ function capture() {
     }
   }
 
+  // Who is running this: the person in their own terminal, or an agent in a shell step. An agent's thumb is stored as
+  // an automated row with its identity, so it is never mistaken for (or counted twice with) the person's.
+  const who = require(path.join(PKG_ROOT, 'scripts', 'feedback-actor')).actorForShell();
   const result = captureFeedback({
     cwd: CWD,
     signal: normalized,
@@ -1609,7 +1612,9 @@ function capture() {
     tags: args.tags,
     gateAction: gateAction || undefined,
     failedCommand,
-    reviewOrigin: 'human',
+    reviewOrigin: who.actor === 'agent' ? 'automated' : 'human',
+    actor: who.actor,
+    agentIdentity: who.agentIdentity || undefined,
     // Run from inside Claude Code, this names the session whose last command or reply is being judged.
     transcriptSessionId: process.env.CLAUDE_CODE_SESSION_ID || undefined,
   });
@@ -1625,6 +1630,7 @@ function capture() {
         feedbackId: ev.id,
         memoryId: mem.id,
         actionType: ev.actionType,
+        source: who.actor,
         ...(result.goldfish && { goldfish: result.goldfish }),
       }, null, 2));
       return;
@@ -1633,6 +1639,7 @@ function capture() {
     console.log(`\nFeedback Captured [${normalized.toUpperCase()}]`);
     console.log('─'.repeat(50));
     console.log(`  Feedback ID : ${ev.id}`);
+    console.log(`  Source      : ${who.actor === 'agent' ? 'agent (logged by an agent, not counted as your thumb)' : 'you'}`);
     console.log(`  Signal      : ${ev.signal} (${ev.actionType})`);
     console.log(`  Memory ID   : ${mem.id}`);
     console.log(`  Storage     : JSONL log + LanceDB vector index`);
@@ -1662,6 +1669,15 @@ function capture() {
       // Receipt is a conversion aid, not part of feedback persistence.
     }
     proNudge();
+  } else if (result.duplicateOf) {
+    // Not a failure: the person's own thumb for this event is already in the log.
+    if (args.json) {
+      console.log(JSON.stringify({ ok: true, duplicate: true, duplicateOf: result.duplicateOf, signal: normalized, reason: result.reason }, null, 2));
+      return;
+    }
+    console.log(`\nFeedback already recorded [${normalized.toUpperCase()}]`);
+    console.log('─'.repeat(50));
+    console.log(`  ${result.reason}\n`);
   } else {
     if (args.json) {
       console.log(JSON.stringify({

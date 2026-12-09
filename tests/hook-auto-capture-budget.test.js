@@ -50,6 +50,14 @@ test('a slow capture answers within the budget with its partial output, logs TIM
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('the modules the hook loads by a built path ship in the npm package', () => {
+  // bin/cli.js loads these through path.join, which the static dependency check cannot see.
+  const files = require('../package.json').files;
+  for (const f of ['scripts/capture-budget.js', 'scripts/feedback-actor.js', 'scripts/tail-lines.js']) {
+    assert.ok(files.includes(f), `${f} must be listed in package.json files`);
+  }
+});
+
 test('the budget is clamped and defaults well under 30 s', () => {
   assert.equal(captureBudgetMs({}), 8000);
   assert.equal(captureBudgetMs({ THUMBGATE_CAPTURE_BUDGET_MS: '99999999' }), 25000);
