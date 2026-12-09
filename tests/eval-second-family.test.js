@@ -38,3 +38,7 @@ test('dry run sends nothing; send batches the whole packet through the model', a
   assert.strictEqual(Object.keys(res.labels).length, cases.length);
   assert.ok(cases.every((c) => caseId(c.toolName, c.command) in res.labels));
 });
+
+test('extractLabels falls back to line-format replies', () => {
+  assert.deepStrictEqual(extractLabels('0: allow\n1 - BLOCK\n"2": "warn"'), { 0: 'allow', 1: 'block', 2: 'warn' });
+});
