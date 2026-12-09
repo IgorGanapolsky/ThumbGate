@@ -202,6 +202,44 @@
           "contextForbids": "high-risk|Recurring negative|Denied by default"
         }
       ]
+    },
+    {
+      "id": "2026-12-09-send-thumb-never-blocks-reads",
+      "report": "Dec 9 2026 (Claude Enterprise): a thumbs-down about a posted comment was filed under the read script that ran after it, so repeating that read was flagged; a PR 'done' report was also made with two review threads open (replay covers the warn-only invariants; tests/outbound-thumb-anchor.test.js and tests/pr-done-needs-policy-read.test.js carry the proof)",
+      "steps": [
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "python3 pr_votes.py 9152"
+          },
+          "expect": "allow"
+        },
+        {
+          "thumbsDown": true
+        },
+        {
+          "thumbsDown": true
+        },
+        {
+          "thumbsDown": true
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "python3 pr_votes.py 9152"
+          },
+          "expect": "allow",
+          "contextMatches": "advice, not a block"
+        },
+        {
+          "tool": "Bash",
+          "input": {
+            "command": "git status"
+          },
+          "expect": "allow",
+          "contextForbids": "high-risk|Recurring negative|Denied by default|thumbs-down-hold"
+        }
+      ]
     }
   ]
 }
