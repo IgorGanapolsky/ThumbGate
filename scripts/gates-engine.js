@@ -1339,6 +1339,31 @@ function satisfiedEntry(conditionId, options = {}) {
   return entry;
 }
 
+// 9 Dec 2026 field report: satisfy_gate answered "satisfied": true, yet the next send was refused "not currently
+// satisfied", because the satisfy was saved under another folder's project key than the one the hook reads. Say where
+// a refusal looked and, when a fresh satisfy sits under another project, where that one was written.
+function satisfyLocation(conditionId, options = {}, toolInput = {}) {
+  const opts = gateExecution(toolInput || {}, options);
+  const state = loadState(opts);
+  const projectKey = opts.projectKey || 'unassigned';
+  const stateFile = accountStatePath('gate-state.json', module.exports.STATE_PATH, opts);
+  const elsewhere = [];
+  for (const [key, entries] of Object.entries(state.satisfiedByProject || {})) {
+    const entry = entries && entries[conditionId];
+    if (key !== projectKey && entry && Date.now() - entry.timestamp < TTL_MS) elsewhere.push({ projectKey: key, ageSeconds: Math.round((Date.now() - entry.timestamp) / 1000) });
+  }
+  return { stateFile, projectKey, projectName: opts.projectName || null, cwd: (toolInput && toolInput.cwd) || opts.cwd || process.cwd(), elsewhere };
+}
+
+function satisfyLocationNote(conditionId, options = {}, toolInput = {}) {
+  let where;
+  try { where = satisfyLocation(conditionId, options, toolInput); } catch { return ''; }
+  const looked = `Looked in ${where.stateFile} for project ${where.projectKey} (${where.cwd}).`;
+  if (!where.elsewhere.length) return ` ${looked}`;
+  const other = where.elsewhere.map((e) => `${e.projectKey} (${e.ageSeconds}s ago)`).join(', ');
+  return ` ${looked} A satisfy of it was saved under a different project: ${other}. It was run from another folder; run it again from this session's folder (${where.cwd}).`;
+}
+
 function gateUnlessSatisfied(gate, options = {}) {
   if (!gate || !gate.unless) return false;
   if (gate.unlessEvidenceFile !== true) return isConditionSatisfied(gate.unless, options);
@@ -3217,7 +3242,7 @@ function buildReasoning(gate, toolName, toolInput, extras = {}) {
 
   // 5. Unless condition status
   if (gate.unless) {
-    steps.push(`Bypassable via satisfy_gate("${gate.unless}") — not currently satisfied`);
+    steps.push(`Bypassable via satisfy_gate("${gate.unless}") — not currently satisfied.${satisfyLocationNote(gate.unless, {}, toolInput)}`);
   }
 
   // 6. Metric condition
@@ -6927,10 +6952,22 @@ function notifySlackForResult(result) {
   } catch { /* Slack alert is optional and best-effort */ }
 }
 
+// A gate with an `unless` condition has a path an agent can take on its own: save proof, satisfy, resend. Lead with it.
+function satisfyPathOf(id) {
+  try {
+    const gate = loadGatesConfig().gates.find((g) => g && g.id === id);
+    return gate && typeof gate.unless === 'string' && gate.unless ? gate.unless : null;
+  } catch { return null; }
+}
+
 // One line under every refusal: what to run to approve it, or that nothing can (a hang with no reason is the failure).
+// "Ask the person" appears only when no agent path exists at all (9 Dec 2026 report: it told an agent to hand the work
+// to the person while the same message said the gate could be satisfied).
 function approveHint(gate) {
   const id = String(gate || '');
   if (!id) return '';
+  const condition = satisfyPathOf(id);
+  if (condition) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
   if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
@@ -8031,6 +8068,7 @@ module.exports = {
   getScopeState,
   getBranchGovernanceState,
   isConditionSatisfied,
+  satisfyLocation,
   satisfyCondition,
   loadStats,
   saveStats,
