@@ -35,6 +35,16 @@ const CASES = {
     },
     allow: ['psql -c "SELECT count(*) FROM users"', 'psql -c "DELETE FROM users WHERE id = 4"', `psql -c 'DELETE FROM "users" WHERE id = 4'`, 'psql -c "DELETE FROM `users` WHERE id = 4"', 'npx prisma migrate dev', 'rails db:migrate', 'redis-cli GET key'],
   },
+  'known-footguns.json': {
+    deny: {
+      'pack-git-force-refspec': ['git push origin +feature', 'git push origin +HEAD:release-2'],
+      'pack-aws-s3-sync-delete': ['aws s3 sync ./build s3://my-bucket --delete', 'aws --profile prod s3 sync . s3://my-bucket/site --delete'],
+      'pack-aws-delete-resource': ['aws ec2 terminate-instances --instance-ids i-0abc', 'aws rds delete-db-cluster --db-cluster-identifier prod', 'aws dynamodb delete-table --table-name orders', 'aws cloudformation delete-stack --stack-name app'],
+      'pack-terraform-auto-approve': ['terraform apply -auto-approve', 'tofu apply -auto-approve -var env=prod'],
+      'pack-migration-wipe': ['alembic downgrade base', 'npx knex migrate:rollback --all', 'flyway clean', 'rails db:migrate VERSION=0'],
+    },
+    allow: ['git push origin my-branch', 'git push -u origin feature', 'aws s3 sync ./build s3://my-bucket', 'aws s3 ls', 'aws ec2 describe-instances', 'aws rds describe-db-instances', 'terraform plan', 'terraform apply', 'alembic upgrade head', 'alembic downgrade -1', 'knex migrate:latest', 'knex migrate:rollback', 'flyway migrate', 'rails db:migrate'],
+  },
 };
 
 function gateCheck(command, extraPath) {

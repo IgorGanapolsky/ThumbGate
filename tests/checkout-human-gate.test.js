@@ -67,12 +67,12 @@ describe('token', () => {
     assert.equal(svc.verify(token, ctx).reason, 'expired');
   });
 
-  it('refuses a token used from another IP or another user agent', () => {
+  it('accepts a token from another IP (network change) but refuses another user agent', () => {
     const now = makeClock();
     const svc = gate.createTokenService({ secret: SIGNING_A, now });
     const ctx = { ipKey: '203.0.113.7', userAgent: BROWSER_UA };
     const token = svc.issue({ ...ctx, buttonId: 'a', landingPage: '/' });
-    assert.equal(svc.verify(token, { ...ctx, ipKey: '198.51.100.9' }).reason, 'ip_mismatch');
+    assert.equal(svc.verify(token, { ...ctx, ipKey: '198.51.100.9' }, { consume: false }).ok, true, 'IPv4/IPv6 or wifi/cell switch must not strand the buyer');
     assert.equal(svc.verify(token, { ...ctx, userAgent: 'curl/8.4.0' }).reason, 'ua_mismatch');
     assert.equal(svc.verify(token, ctx).ok, true, 'a refused attempt must not consume the token');
   });

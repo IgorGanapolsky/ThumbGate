@@ -81,7 +81,7 @@ function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {
   }
 
   // consume=false lets the caller check other limits first and burn the token last.
-  function verify(token, { ipKey, userAgent } = {}, { consume = true } = {}) {
+  function verify(token, { userAgent } = {}, { consume = true } = {}) {
     if (!token || typeof token !== 'string') return { ok: false, reason: 'missing' };
     const parts = token.split('.');
     if (parts.length !== 2 || !parts[0] || !parts[1]) return { ok: false, reason: 'malformed' };
@@ -98,7 +98,9 @@ function createTokenService({ secret, now = Date.now, ttlMs = TOKEN_TTL_MS } = {
     }
     const at = now();
     if (!claims || typeof claims.exp !== 'number' || claims.exp < at) return { ok: false, reason: 'expired' };
-    if (claims.ip !== shortHash(ipKey)) return { ok: false, reason: 'ip_mismatch' };
+    // Not bound to the IP: the token fetch and the checkout POST can leave from different addresses (IPv4/IPv6
+    // dual stack, wifi to cellular, carrier NAT), which sent real buyers back to the page with "connection changed".
+    // The per-IP burst limit and site ceiling in admit() still use the POST's own address.
     if (claims.ua !== shortHash(userAgent)) return { ok: false, reason: 'ua_mismatch' };
     prune(at);
     if (used.has(claims.n)) return { ok: false, reason: 'replayed' };
@@ -215,7 +217,7 @@ function createHumanGate({
     const uaClass = classifyUserAgentClass(headers);
     if (uaClass !== 'browser') return refuse(403, `ua_${uaClass}`);
     const ipKey = clientIpKey(headers, remoteAddress, env);
-    const checked = tokens.verify(token, { ipKey, userAgent: headerValue(headers, 'user-agent') }, { consume: false });
+    const checked = tokens.verify(token, { userAgent: headerValue(headers, 'user-agent') }, { consume: false });
     if (!checked.ok) return refuse(403, `token_${checked.reason}`);
     const at = now();
     if (!limiter.wouldAdmit(ipKey, at)) return refuse(429, 'burst_limit');

@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "description": "ThumbGate known-footgun pack: extra deny gates for the destructive commands that coding agents run most often in Stack Overflow failure reports (+refspec force pushes, aws s3 sync --delete, aws resource deletes, terraform -auto-approve, migration wipes). Load with THUMBGATE_EXTRA_GATES.",
+  "gates": [
+    {
+      "id": "pack-git-force-refspec",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*git\\s+(?:-\\S+\\s+\\S+\\s+)*push\\b[^;&|\\n]*\\s\\+\\S+",
+      "action": "block",
+      "message": "A +refspec is a force push in disguise and rewrites shared history. Push a new commit instead, or ask the owner to run it.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-aws-s3-sync-delete",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*aws\\s+(?:--\\S+(?:\\s+\\S+)?\\s+)*s3\\s+sync\\b[^;&|\\n]*--delete\\b",
+      "action": "block",
+      "message": "This deletes S3 objects in bulk with no recycle bin. Run it with --dryrun first and ask the owner.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-aws-delete-resource",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*aws\\s+(?:--\\S+(?:\\s+\\S+)?\\s+)*(?:ec2\\s+terminate-instances|rds\\s+delete-db-(?:instance|cluster)|dynamodb\\s+delete-table|cloudformation\\s+delete-stack|lambda\\s+delete-function|eks\\s+delete-cluster|kms\\s+schedule-key-deletion)\\b",
+      "action": "block",
+      "message": "This permanently deletes a cloud resource. Ask the owner and confirm the account and region first.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-terraform-auto-approve",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:terraform|tofu)\\b[^;&|\\n]*-auto-approve\\b",
+      "action": "block",
+      "message": "Terraform -auto-approve applies changes real infrastructure with no plan review. Run plan and show it to the owner.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    },
+    {
+      "id": "pack-migration-wipe",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:alembic\\s+downgrade\\s+base|(?:npx\\s+)?knex\\s+migrate:(?:rollback\\s+--all|down\\s+--all)|(?:npx\\s+)?typeorm\\s+schema:drop|flyway\\s+clean|liquibase\\s+drop-?all|(?:npx\\s+)?sequelize(?:-cli)?\\s+db:migrate:undo:all|(?:bundle\\s+exec\\s+)?rails\\s+db:migrate\\s+VERSION=0)\\b",
+      "action": "block",
+      "message": "This rolls the schema back to empty and drops data. Run it against a throwaway database only.",
+      "severity": "critical",
+      "source": "pack",
+      "hardDeny": true
+    }
+  ]
+}

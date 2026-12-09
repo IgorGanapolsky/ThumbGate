@@ -101,3 +101,17 @@ test('CLI exits 1 when a feed platform would reject the draft', () => {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /platform limit\(s\) exceeded/);
 });
+
+test('SVG media URLs fail every feed platform (LinkedIn/Metricool reject SVG)', () => {
+  const bad = evaluateBlock({ label: 't', body: 'Look https://thumbgate.ai/assets/brand/thumbgate-mark-inline-v3.svg' });
+  assert.ok(bad.results.some((r) => r.platform === 'linkedin' && !r.ok && r.svgUrl));
+  const good = evaluateBlock({ label: 't', body: 'Look https://thumbgate.ai/assets/brand/thumbgate-mark-inline-v3.png' });
+  assert.ok(good.results.every((r) => r.ok));
+});
+
+test('findSvgMediaUrl checks the URL pathname only', () => {
+  const { findSvgMediaUrl } = require('../scripts/validate-social-post');
+  assert.equal(findSvgMediaUrl('https://example.com/logo.svg.png'), null);
+  assert.equal(findSvgMediaUrl('https://example.com/p.png?source=logo.svg'), null);
+  assert.equal(findSvgMediaUrl('see https://example.com/a/logo.SVG?x=1.'), 'https://example.com/a/logo.SVG?x=1.');
+});
