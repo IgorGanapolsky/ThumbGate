@@ -11,6 +11,7 @@ const {
   PRICING_URL,
   STATE_FILE,
   buildLine,
+  PROOF_BLOCKS,
   maybeUpsell,
   attachUpsell,
   withFirstBlockUpsell,
@@ -220,4 +221,49 @@ test('a free built-in block on an install under the rule cap never shows the lin
   assert.equal(defaultExempt({}, 0), 'under-cap');
   assert.equal(defaultExempt({}, 3), 'under-cap');
   assert.notEqual(defaultExempt({}, 4), 'under-cap');
+});
+
+test('under the rule cap, the line waits for the second real stop and leads with the count', () => {
+  const stateDir = freshDir();
+  const calls = [];
+  const track = (eventType, metadata) => calls.push({ eventType, metadata });
+  const underCap = () => 'under-cap';
+  const first = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: underCap, track });
+  assert.deepEqual({ show: first.show, reason: first.reason }, { show: false, reason: 'under-cap' });
+  const second = maybeUpsell({ gate: 'git-reset-hard', env: {}, now: T0 + 1000, stateDir, exempt: underCap, track });
+  assert.equal(second.show, true);
+  assert.match(second.line, /^ThumbGate has now stopped 2 risky tool calls on this machine, latest a hard reset that would discard your work\. Free keeps /);
+  assert.ok(second.line.includes('utm_content=git-reset-hard'));
+  assert.deepEqual(calls, [{ eventType: 'first_block_upsell_shown', metadata: { gateId: 'git-reset-hard', shownCount: 1, kind: 'deny', path: 'proof_of_value', blocksSeen: 2 } }]);
+  const third = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 2000, stateDir, exempt: underCap, track });
+  assert.equal(third.show, false, 'cooldown after showing');
+  const later = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 8 * DAY, stateDir, exempt: underCap, track });
+  assert.equal(later.show, true);
+  assert.match(later.line, /stopped 4 risky tool calls/);
+  assert.equal(PROOF_BLOCKS, 2);
+});
+
+test('under the rule cap, warnings never count and a paid install stays exempt', () => {
+  const stateDir = freshDir();
+  const underCap = () => 'under-cap';
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(maybeUpsell({ gate: 'force-push', kind: 'warn', env: {}, now: T0 + i, stateDir, exempt: underCap }).show, false);
+  }
+  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 10, stateDir, exempt: () => 'paid' }).show, false);
+  assert.equal(maybeUpsell({ gate: 'force-push', env: { THUMBGATE_API_KEY: 'x' }, now: T0 + 11, stateDir, exempt: undefined }).show, false);
+  assert.equal(fs.existsSync(path.join(stateDir, STATE_FILE)), false, 'no state written for exempt or warn');
+});
+
+test('under the rule cap, a held lock (parallel hook) stays quiet instead of double-counting', () => {
+  const stateDir = freshDir();
+  const lock = path.join(stateDir, `${STATE_FILE}.lock`);
+  fs.writeFileSync(lock, '');
+  const r = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
+  assert.deepEqual({ show: r.show, reason: r.reason }, { show: false, reason: 'locked' });
+  assert.equal(fs.existsSync(path.join(stateDir, STATE_FILE)), false);
+  const old = new Date(Date.now() - 60000);
+  fs.utimesSync(lock, old, old);
+  const again = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
+  assert.equal(again.reason, 'under-cap');
+  assert.equal(fs.existsSync(lock), false, 'lock released');
 });
