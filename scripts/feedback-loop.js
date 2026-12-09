@@ -1806,6 +1806,24 @@ function captureFeedback(params, options = {}) {
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
     ...(ratedTurn ? { ratedTurn } : {}),
+    // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
+    ...(() => {
+      const { resolveReplyRef } = require('./feedback-actor');
+      const env = options.hosted ? {} : process.env;
+      let ref = resolveReplyRef(params, incident, env);
+      // A caller that sent its own action or window skipped the incident lookup above; the ids still come from the transcript.
+      if (!options.hosted && !incident && (!ref.sessionId || !ref.replyId)) {
+        const found = require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        });
+        ref = resolveReplyRef(params, found, env);
+      }
+      return { sessionId: ref.sessionId, replyId: ref.replyId };
+    })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
     ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),

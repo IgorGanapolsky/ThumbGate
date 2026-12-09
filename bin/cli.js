@@ -4176,7 +4176,10 @@ function hookAutoCapture() {
     whatWorked: signal === 'up' ? (approved ? approved.whatWorked : (!genericFeedback ? prompt : undefined)) : undefined,
     failedCommand,
     sourceEvent,
-    ratedTurn: rated ? { request: rated.request, reply: rated.reply } : undefined,
+    ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
+    // Which session and reply this thumb is about, so nobody has to match it to a reply by time.
+    sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || (rated && rated.sessionId) || undefined,
+    replyId: (rated && rated.replyId) || undefined,
   });
   if (!result.feedbackResult || !result.feedbackResult.duplicate) {
     recordConversationEntry({
