@@ -15,10 +15,14 @@ function isReadOnlyScriptRun(command) {
     && !CHAINING.test(text) && !/--(?:write|fix|force|apply)\b/.test(text);
 }
 
-// Long options that send a body, change the method, upload, or write or read a file or config.
-const CURL_SIDE_EFFECT_LONG = /^--(?:data|json|form|upload-file|output|remote-name|remote-header-name|post|request|config|dump-header|cookie-jar|trace|stderr|create-dirs|next|continue-at|write-out|netrc-file|libcurl)/i;
-// Short options whose letter, alone or inside a cluster (-fsSLo) or with an attached value (-dsecret=1), writes or sends.
-const CURL_SIDE_EFFECT_SHORT = /[dFTDoOcKX]/;
+// Long options that send a body, change the method, upload, or write or read a file or config. --request is handled
+// separately so that GET and HEAD stay allowed.
+const CURL_SIDE_EFFECT_LONG = /^--(?:data|json|form|upload-file|output|remote-name|remote-header-name|post|config|dump-header|cookie-jar|trace|stderr|create-dirs|next|continue-at|write-out|netrc-file|libcurl)/i;
+// Short options that write or send, alone or inside a cluster (-fsSLo): data, form, upload, dump, output, cookie jar.
+const CURL_SIDE_EFFECT_SHORT = new Set(['d', 'F', 'T', 'D', 'o', 'O', 'c', 'K']);
+// Short options that take a value: the rest of the token (-HContent-Type:x) or the next token is that value, not more flags.
+const CURL_VALUE_SHORT = new Set(['H', 'u', 'A', 'e', 'b', 'm', 'x', 'U', 'E', 'r', 'C', 'y', 'Y', 'z', 't', 'P', 'Q', 'w']);
+const SAFE_METHOD = /^(?:GET|HEAD)$/i;
 
 function isPlainGetRequest(command) {
   const text = String(command || '');
@@ -27,10 +31,26 @@ function isPlainGetRequest(command) {
   for (let i = 0; i < tokens.length; i += 1) {
     const t = tokens[i];
     if (t.startsWith('--')) {
-      if (CURL_SIDE_EFFECT_LONG.test(t)) return false;
+      if (/^--request(?:=|$)/i.test(t)) {
+        const value = t.includes('=') ? t.slice(t.indexOf('=') + 1) : tokens[i + 1] || '';
+        if (!SAFE_METHOD.test(value)) return false;
+        if (!t.includes('=')) i += 1;
+      } else if (CURL_SIDE_EFFECT_LONG.test(t)) return false;
     } else if (t.startsWith('-') && t.length > 1) {
-      if (/^-X(?:GET|HEAD)$/i.test(t) || (t === '-X' && /^(?:GET|HEAD)$/i.test(tokens[i + 1] || ''))) { if (t === '-X') i += 1; continue; }
-      if (CURL_SIDE_EFFECT_SHORT.test(t)) return false;
+      for (let j = 1; j < t.length; j += 1) {
+        const c = t[j];
+        if (c === 'X') {
+          const value = t.slice(j + 1) || tokens[i + 1] || '';
+          if (!SAFE_METHOD.test(value)) return false;
+          if (j === t.length - 1) i += 1;
+          break;
+        }
+        if (CURL_SIDE_EFFECT_SHORT.has(c)) return false;
+        if (CURL_VALUE_SHORT.has(c)) {
+          if (j === t.length - 1) i += 1; // value is the next token
+          break; // otherwise the rest of this token is the value
+        }
+      }
     }
   }
   return true;

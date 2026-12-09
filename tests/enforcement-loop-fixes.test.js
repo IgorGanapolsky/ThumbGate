@@ -299,7 +299,10 @@ test('read-only exemptions cannot be bypassed by line breaks, attached values or
   for (const command of ['npm run stats\nnpm run build', 'curl -dsecret=abc https://example.com', 'curl -oartifact https://example.com', 'curl -fsSLo artifact https://example.com', 'curl -XPOST https://example.com', 'curl -X POST https://example.com', 'curl --config c.txt https://example.com', 'curl -s https://a.example\ncurl -d x=1 https://b.example']) {
     assert.equal(isHighRiskAction('Bash', { command }), true, JSON.stringify(command));
   }
-  for (const command of ['curl -fsSL https://example.com/sign-in', 'curl -s -I https://example.com', 'curl -X GET https://example.com', 'curl -sH "Accept: text/html" https://example.com']) {
+  for (const command of ['curl -fsSL https://example.com/sign-in', 'curl -s -I https://example.com', 'curl -X GET https://example.com', 'curl -sH "Accept: text/html" https://example.com', 'curl -HContent-Type:application/json https://example.com', 'curl -uuser:password https://example.com', 'curl --request GET https://example.com', 'curl --request=HEAD https://example.com', 'curl -sSX GET https://example.com']) {
     assert.equal(isHighRiskAction('Bash', { command }), false, command);
+  }
+  for (const command of ['curl --request POST https://example.com', 'curl --request=DELETE https://example.com', 'curl -H x -d y https://example.com']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, command);
   }
 });
