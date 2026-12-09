@@ -3010,22 +3010,22 @@ const PAGE_BLUEPRINTS = [
     path: '/guides/claude-desktop',
     pageType: 'integration',
     pillar: 'agent-workflows',
-    title: 'ThumbGate for Claude Desktop | Install the Plugin in 60 Seconds',
+    title: 'ThumbGate for Claude Desktop | Add the MCP Server',
     heroTitle: 'ThumbGate for Claude Desktop',
-    heroSummary: 'Install ThumbGate as a Claude Desktop plugin and get pre-action checks running in under a minute. No build step, no cloud account, no config files.',
+    heroSummary: 'Add ThumbGate to Claude Desktop as a local MCP server. Claude can check an action with gate_check and save your thumbs as lessons. Here it advises; hard blocks need Claude Code or Cursor.',
     takeaways: [
-      'One command installs ThumbGate into Claude Desktop with zero config.',
+      'Claude Desktop connects to ThumbGate as a local MCP server: add one config block and restart the app.',
       'The packaged .mcpb bundle is available on GitHub Releases for drag-and-drop install.',
+      'In Claude Desktop ThumbGate is advisory: Claude can call gate_check, but no hook can stop a tool call there. Hard blocks need Claude Code or Cursor.',
       'All feedback, rules, and gates stay local on your machine.',
     ],
     sections: [
       {
-        heading: 'Install with one command',
+        heading: 'Add it to Claude Desktop',
         paragraphs: [
-          'Run this in your terminal and Claude Desktop picks up ThumbGate automatically:',
-          'npx thumbgate init --claude-desktop',
-          'Or add the MCP server directly:',
-          'claude mcp add thumbgate -- npx -y thumbgate serve',
+          'Open Settings, Developer, Edit Config in Claude Desktop. Add this to claude_desktop_config.json, then restart the app:',
+          '{"mcpServers":{"thumbgate":{"command":"npx","args":["-y","thumbgate","serve"]}}}',
+          'It needs Node and, the first time, access to the npm registry.',
         ],
       },
       {
@@ -3035,24 +3035,24 @@ const PAGE_BLUEPRINTS = [
         ],
         bullets: [
           'Download from: github.com/IgorGanapolsky/ThumbGate/releases',
-          'Works with Claude Desktop on macOS, Windows, and Linux.',
+          'Works with Claude Desktop on macOS and Windows.',
           'All data stays local. No cloud account needed.',
         ],
       },
       {
         heading: 'What you get',
         bullets: [
-          'Thumbs-up/down feedback capture inside Claude Desktop.',
-          'Prevention rules auto-generated from repeated failures.',
-          'Pre-action checks that block known-bad patterns before execution.',
-          'Full-text search across your lesson history.',
-          'Health checks and system diagnostics.',
+          'Thumbs-up/down capture through the capture_feedback tool.',
+          'gate_check, a tool Claude can call to check a proposed action against your rules.',
+          'search_lessons across what you have taught it.',
+          'Lessons and rules stored as plain files in .thumbgate/ on your machine.',
+          'No hook in Claude Desktop, so ThumbGate cannot stop a call there. For a hard block use Claude Code or Cursor.',
         ],
       },
       {
         heading: 'Verify it works',
         paragraphs: [
-          'After install, run npx thumbgate doctor to confirm all subsystems are healthy. You should see 4/4 HEALTHY.',
+          'Start a new chat and ask Claude which ThumbGate tools it has. You should see gate_check, capture_feedback and search_lessons.',
         ],
       },
     ],
@@ -3067,7 +3067,7 @@ const PAGE_BLUEPRINTS = [
       },
       {
         question: 'Does this work with Claude Code too?',
-        answer: 'Yes. The same npx thumbgate init command works for both Claude Desktop and Claude Code. Use --claude-desktop for the Desktop-specific setup.',
+        answer: 'Yes. Run npx thumbgate init --agent claude-code to wire the PreToolUse hook in Claude Code, which can deny a call before it runs. Claude Desktop has no such hook.',
       },
     ],
     relatedPaths: ['/guides/claude-code-feedback', '/guides/pre-action-checks'],

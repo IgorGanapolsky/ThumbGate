@@ -96,6 +96,7 @@
     <a href="#mcp">MCP setup</a>
     <a href="#data">Where data lives</a>
     <a href="#where">Where it runs</a>
+    <a href="#embed">Inside your product</a>
     <a href="#hosted">Local vs hosted</a>
     <a href="#teams">Teams</a>
     <a href="#limits">Limits</a>
@@ -291,6 +292,16 @@
     </tbody>
   </table></div>
   <p>Machine-wide install (the default) puts Claude Code hooks in <code>~/.claude/settings.json</code> so they run in every repo on that machine. <code>init --project</code> keeps them to one repo.</p>
+
+  <h2 id="embed">Inside your own product, not a terminal</h2>
+  <p>If your users work in your app and the agent runs on your side, nobody needs a terminal. The agent runs in your service, and ThumbGate runs next to it. Two adapters wire the same checks into an agent you build:</p>
+  <ul>
+    <li><strong>Claude Agent SDK.</strong> <code>npm install thumbgate @anthropic-ai/claude-agent-sdk</code>, then pass <code>hooks: thumbgateHooks()</code> in the <code>query</code> options. <code>PreToolUse</code> runs the same check as the Claude Code hook, and a deny stops the call. A Python version (<code>thumbgate_hooks()</code>) needs Node 18 or later on the PATH. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Adapter guide</a>.</li>
+    <li><strong>Mastra.</strong> Add <code>new ThumbGateProcessor()</code> to the agent's <code>outputProcessors</code>. It checks each tool call before Mastra runs it and replaces secrets in tool results. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/mastra/README.md">Adapter guide</a>.</li>
+    <li><strong>Any other agent runtime.</strong> Run <code>npx thumbgate serve</code> as an MCP server the agent can call, or call <code>thumbgate gate-check</code> from your own tool-call wrapper.</li>
+  </ul>
+  <p>Thumbs from your own UI: your app records a thumbs-down with the <code>capture_feedback</code> MCP tool or the CLI, for example <code>npx thumbgate capture --feedback=down --context="agent broke deploy" --json</code>. The lesson is stored in the ThumbGate folder of the project the process runs in.</p>
+  <div class="note">Limits: a ThumbGate crash lets the call through unless you set <code>THUMBGATE_SDK_FAIL_CLOSED=1</code>. Scrubbing a secret from a tool result happens after the tool ran, so it changes what the model reads, not what the tool did. One rule store per project may not fit a multi-user app, and we have not tested that setup, so talk to us before you rely on it.</div>
 
   <h2 id="hosted">Local dashboard vs hosted dashboard</h2>
   <div class="grid">
