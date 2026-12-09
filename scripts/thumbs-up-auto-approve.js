@@ -176,12 +176,15 @@ function keyForFeedback(entry) {
   if (!action || typeof action !== 'object') return null;
   const tool = action.tool || (entry.metadata && entry.metadata.tool) || '';
   if (!tool || tool === 'unknown') return null;
-  if (/^(?:Bash|Shell|run_shell_command|exec_command)$/i.test(tool)) {
-    if (typeof action.command !== 'string' || isNeverAutoCommand(action.command)) return null;
-    const key = commandKey(action.command);
-    return key ? `Bash:${key}` : null;
-  }
-  return `tool:${tool}`;
+  // Praise for a reply says nothing about the tool call made before it, so it never makes a permission.
+  // A thumbs-down with a rated turn still counts, so it can revoke an approval.
+  if (entry.ratedTurn && signalOf(entry) === 'up') return null;
+  // Only an exact shell command can become an approval. A bare tool name (a tab close, a file write) never does:
+  // "great job" must not pre-approve whatever tool ran last.
+  if (!/^(?:Bash|Shell|run_shell_command|exec_command)$/i.test(tool)) return null;
+  if (typeof action.command !== 'string' || isNeverAutoCommand(action.command)) return null;
+  const key = commandKey(action.command);
+  return key ? `Bash:${key}` : null;
 }
 
 function signalOf(entry) {
@@ -288,13 +291,14 @@ function explainLatestThumbsUp(options = {}) {
   const isCommand = key.startsWith('Bash:');
   const need = isCommand ? conf.minCommand : conf.minTool;
   const row = learnedPatterns(options).get(key) || { up: 0 };
+  // Praise never offers or counts toward a permission; approvals exist only when the person turned them on.
   if (!conf.enabled) {
-    return { kind: 'offer', label, sentence: `Faster approvals are off, so \`${label}\` will still ask next time. Run \`npx thumbgate auto-approve on\` and ${need === 1 ? 'this 👍' : `${need} 👍`} pre-approves it.` };
+    return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
   }
   if (row.last === 'up' && row.up >= need) {
     return { kind: 'pre-approved', label, sentence: `\`${label}\` is pre-approved next time (👍 ${row.up}x). Revoke with a 👎 or \`npx thumbgate auto-approve off\`.` };
   }
-  return { kind: 'counting', label, sentence: `\`${label}\` needs ${Math.max(1, need - row.up)} more 👍 before it is pre-approved (${row.up} of ${need}).` };
+  return { kind: 'lesson-only', label, sentence: 'Stored as a lesson. A 👍 never grants permission.' };
 }
 
 function approvalFor(toolName, toolInput, options = {}) {
