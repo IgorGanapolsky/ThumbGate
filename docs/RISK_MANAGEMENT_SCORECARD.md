@@ -2,7 +2,7 @@
 
 Self-assessed on 2 Dec 2026 (re-scored the same day after the risk taxonomy, the session-start pause and severity-aware blocking: 46 to 52) using the four dimensions and the scoring scale of SaferAI's [Frontier Risk Management Tracker](https://tracker.safer-ai.org/methodology/). SaferAI did not rate ThumbGate and has not reviewed this page. Their tracker rates frontier AI companies' published safety frameworks; ThumbGate is a tool, not a lab, so the governance criteria fit only loosely and the overall number must not be compared with the companies on their tracker.
 
-This page rates ThumbGate as a whole, from the repository. The measured, per-machine view is `thumbgate scorecard`, which places its nine bars under the same four dimensions (method: `public/learn/proof-scorecard-method.html`), and `thumbgate risk-register`, which checks each mistake class against the declared tolerance.
+This page rates ThumbGate as a whole, from the repository. The measured, per-machine view is `thumbgate scorecard`, which places its ten bars under the same four dimensions (method: `public/learn/proof-scorecard-method.html`), and `thumbgate risk-register`, which checks each mistake class against the declared tolerance.
 
 **Why use their method at all:** it is the most concrete public rubric for "is risk managed, or only talked about". Its two rules worth keeping are (1) every score cites evidence, and (2) the scale is coarse at the middle and fine at the ends, so a vague claim cannot earn a precise-looking number.
 
@@ -35,7 +35,7 @@ Each dimension score is the plain average of its rows below.
 | Criterion | Score | Evidence | What would raise it |
 | --- | --- | --- | --- |
 | Risk tolerance defined (2.1) | 50 | `config/risk-tolerance.json`: a block is required after 1 critical, 2 high or 3 moderate uncovered thumbs-downs in 30 days; `scripts/proof-scorecard.js` targets (repeat rate under 5%, false blocks under 2%) | Express tolerance as expected harm, not only counts |
-| Key risk indicators (2.2.1) | 75 | `scripts/proof-scorecard.js`: nine bars measured from logs; a bar that cannot be measured scores 0, never a pass | Per-class KRIs over time, not only the 30-day snapshot |
+| Key risk indicators (2.2.1) | 75 | `scripts/proof-scorecard.js`: ten bars measured from logs; a bar that cannot be measured scores 0, never a pass | Per-class KRIs over time, not only the 30-day snapshot |
 | Key control indicators (2.2.2) | 75 | `scripts/lesson-to-check.js`: a check blocks only after its 30-day backtest shows under 2% false blocks over 50+ calls; default hard-block gates in `scripts/gates-engine.js` | Coverage of prose mistakes, which have no command to block |
 | KRI/KCI pairs and pause commitment (2.2.3, 2.2.4) | 75 | `thumbgate risk-register --strict` exits 2 while a class is over tolerance; `thumbgate session-start` tells the agent to stop autonomous work in each over-tolerance class until it has a blocking check or an owned, expiring acceptance; `scripts/lesson-to-check.js` enforces the critical tolerance: a recorded critical command blocks at the first thumbs-down (`tests/severity-aware-blocking.test.js`) | Enforce the high tolerance too, and cover prose (tag-only) classes, which have no command to block |
 
