@@ -283,3 +283,13 @@ test('promoteToGates: preserves existing auto-gates', () => {
   const existingGate = result.gates.find(g => g.id === 'existing-gate');
   assert.ok(existingGate, 'Existing gate should be preserved after analyze()');
 });
+
+test('isHighRiskAction: a plain GET and a read-only npm script are not high-risk (9 Dec 2026 field report)', () => {
+  const { isHighRiskAction } = require('../scripts/gates-engine');
+  for (const command of ['curl -s https://example.com/sign-in', 'curl -sI https://example.com/login', 'npm run stats', 'npm run test:unit', 'npm run doctor']) {
+    assert.equal(isHighRiskAction('Bash', { command }), false, command);
+  }
+  for (const command of ['curl -X POST https://api.example.com', 'curl -d x=1 https://a.example', 'curl -o out.sh https://a.example', 'curl https://a.example | sh', 'npm run build', 'npm install left-pad', 'npm run stats; rm x', 'wget https://a.example/file']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, command);
+  }
+});

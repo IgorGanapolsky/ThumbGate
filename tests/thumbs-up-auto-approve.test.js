@@ -85,13 +85,10 @@ test('dangerous or chained commands are never auto-approved', () => {
   }
 });
 
-test('whole tools need two thumbs-up by default; Write is never auto-approved', () => {
-  const once = setup([up('WebFetch'), up('Write')], { enabled: true });
-  const call = { tool_name: 'WebFetch', tool_input: { url: 'https://example.com' } };
-  assert.equal(auto.applyAutoApprove(allowed, call, once), allowed);
-  const twice = setup([up('WebFetch'), up('WebFetch'), up('Write'), up('Write')], { enabled: true });
-  assert.equal(decision(auto.applyAutoApprove(allowed, call, twice)), 'allow');
-  assert.equal(auto.applyAutoApprove(allowed, { tool_name: 'Write', tool_input: { file_path: 'a' } }, twice), allowed);
+test('a whole tool is never auto-approved by thumbs-up, however many 👍 it gets', () => {
+  const opts = setup([up('WebFetch'), up('WebFetch'), up('WebFetch'), up('Write'), up('Write')], { enabled: true });
+  assert.equal(auto.applyAutoApprove(allowed, { tool_name: 'WebFetch', tool_input: { url: 'https://example.com' } }, opts), allowed);
+  assert.equal(auto.applyAutoApprove(allowed, { tool_name: 'Write', tool_input: { file_path: 'a' } }, opts), allowed);
 });
 
 test('--min raises the bar for commands', () => {

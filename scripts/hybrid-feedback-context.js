@@ -710,8 +710,14 @@ function buildMatchHaystack(input) {
 // Deliberately NOT keyed on length: ordinary English words ("deployment", "permission",
 // "everything") are long but common, and letting one of them carry a block on its own would
 // over-block. Those still require a second corroborating hit.
+//
+// 9 Dec 2026 field report: a harmless "sign-in" check was flagged because an old lesson said "sign-in". Hyphenated
+// English ("sign-in", "read-only", "set-up", "up-to-date") is prose, not an identifier, so it needs a second hit
+// too. Every other compound ("force-push", "generated-cache") still counts on its own.
+const COMMON_HYPHENATED = /^(?:sign-in|sign-up|log-in|log-out|read-only|write-only|set-up|check-in|check-out|follow-up|up-to-date|long-term|short-term|real-time|built-in|opt-in|opt-out|stand-alone|run-time|up-front|so-called|well-known|non-empty|pre-approve|pre-approved|auto-approve|thumbs-up|thumbs-down)$/i;
 function isSpecificKeyword(word) {
-  return /[-_]/.test(word);
+  if (!/[-_]/.test(word)) return false;
+  return !COMMON_HYPHENATED.test(word);
 }
 
 // Whole-word matching: a bare includes() let "app" hit "apps/", "application" and "happen".
