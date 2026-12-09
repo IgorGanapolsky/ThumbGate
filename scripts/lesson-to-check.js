@@ -234,7 +234,9 @@ function isReadOnlyDown(down) {
 }
 
 function actionKeyOf(down) {
-  if (isReadOnlyDown(down)) return null;
+  // A thumbs-down about a send that found no outbound action counts nowhere. Other downs keep their key, so checks
+  // already built from them are not loosened.
+  if (down && down.outboundAnchor === 'none') return null;
   const command = commandOf(down);
   const key = command ? sc.commandKey(command) : null;
   if (key) return key;

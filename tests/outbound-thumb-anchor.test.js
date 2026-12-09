@@ -76,14 +76,20 @@ test('talk about sending is recognised, other talk is not', () => {
   assert.ok(!sendGate.isAboutSend('the build broke the bundle'));
 });
 
-test('a read never earns a block: reads, GETs and read-named scripts have no key', () => {
+test('a send thumb with no outbound action keys nowhere; other downs keep their key (no retroactive loosening)', () => {
   for (const command of ['cat package.json', 'git log --oneline', 'curl -s https://thumbgate.ai/health', 'python3 get_pr_status.py 9152', 'npm run stats']) {
     assert.equal(isReadOnlyCommand(command), true, command);
-    assert.equal(ltc.actionKeyOf({ lastAction: { tool: 'Bash', command } }), null, command);
+    assert.equal(ltc.actionKeyOf({ outboundAnchor: 'none', lastAction: { tool: 'Bash', command } }), null, command);
+    assert.ok(ltc.actionKeyOf({ lastAction: { tool: 'Bash', command } }), `${command} keeps the key it had`);
   }
   for (const command of ['python3 post_review.py 9152', 'rm -rf build', 'curl -X POST https://x.test/y', 'npm publish --access public']) {
     assert.equal(isReadOnlyCommand(command), false, command);
   }
-  assert.equal(ltc.actionKeyOf({ lastAction: { tool: 'Read', file: '/tmp/some/file.txt', input: JSON.stringify({ file_path: '/tmp/some/file.txt' }) } }), null);
   assert.ok(ltc.actionKeyOf({ lastAction: { tool: 'Bash', command: 'npm publish --access public' } }));
+});
+
+test('nouns for things in code are not about a send', () => {
+  const { isAboutSend } = require('../scripts/send-gate');
+  for (const t of ['bad commit message', 'remove that code comment', 'the error message is wrong']) assert.equal(isAboutSend(t), false, t);
+  for (const t of ['never post bot slop', 'that message was wrong', 'the comment on the PR']) assert.equal(isAboutSend(t), true, t);
 });

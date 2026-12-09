@@ -363,7 +363,9 @@ const GH_API_WRITE_RE = /\bgh\s+api\b[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--met
 
 /** Is a thumbs-down text about something that was sent (a post, message, comment, reply, email)? */
 function isAboutSend(text) {
-  return ABOUT_SEND_RE.test(String(text || ''));
+  // "commit message", "code comment", "error message" name a thing in code, not something sent to people.
+  const cleaned = String(text || '').replace(/\b(?:commit|code|error|log|warning|status|exception|flash|toast|inline)\s+(?:messages?|comments?)\b/gi, ' ');
+  return ABOUT_SEND_RE.test(cleaned);
 }
 
 /** A call that puts text in front of other people: a chat or PR post or edit, a sent email, a gh comment or review. */
