@@ -99,11 +99,13 @@ function textOf(toolInput = {}) {
   return '';
 }
 
-/** A bare link: http(s) not inside [label](url), <url|label> or <url>. */
+/** A bare link: http(s) not inside [label](url), <url|label>, <url> or an HTML anchor with a visible label. */
 function findRawUrl(text) {
   const stripped = String(text || '')
     .replace(/\[[^\]]*\]\(\s*https?:\/\/[^)\s]+\s*\)/gi, ' ')
-    .replace(/<https?:\/\/[^>\s]+(?:\|[^>]*)?>/gi, ' ');
+    .replace(/<https?:\/\/[^>\s]+(?:\|[^>]*)?>/gi, ' ')
+    // <a href="https://x">label</a>: the label is the link text. An empty or URL-only label is still a raw URL.
+    .replace(/<a\s[^>]*?href\s*=\s*["']?https?:\/\/[^"'\s>]+["']?[^>]*>\s*([^<]*?)\s*<\/a\s*>/gi, (all, label) => (label && !/^https?:\/\//i.test(label) ? ' ' : all));
   const m = stripped.match(/https?:\/\/[^\s)>\]]+/i);
   return m ? m[0] : null;
 }
