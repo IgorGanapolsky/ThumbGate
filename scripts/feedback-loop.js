@@ -1384,6 +1384,8 @@ function inferLessonFromConversation(conversationWindow, signal) {
 
   const userIntent = lastUserMsg.slice(0, 200);
   const assistantAction = lastAssistantMsg.slice(0, 200);
+  // "Assistant did: (nothing) → User rejected this" teaches nothing (9 Dec 2026 field report): no lesson without both sides.
+  if (!userIntent.trim() || !assistantAction.trim()) return null;
 
   const lesson = signal === 'negative'
     ? `User asked: "${userIntent}" → Assistant did: "${assistantAction}" → User rejected this`
@@ -1686,7 +1688,9 @@ function captureFeedback(params, options = {}) {
     prompt: submittedContext,
     hash: hashFeedbackSourcePart,
   });
-  const actedOn = incident && incident.lastAction ? incident.lastAction : params.lastAction;
+  // A thumbs-up on a reply is praise for the reply; the tool call before it (a tab close) did not earn it.
+  const praisedReply = Boolean(incident && incident.repliedAfterAction && signal === 'positive');
+  const actedOn = praisedReply ? params.lastAction : (incident && incident.lastAction ? incident.lastAction : params.lastAction);
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
@@ -1773,7 +1777,7 @@ function captureFeedback(params, options = {}) {
         content: (m.content || '').slice(0, 500),
         timestamp: m.timestamp || null,
       }))
-      : incident ? incident.conversationWindow
+      : incident ? (praisedReply && incident.repliedWindow ? incident.repliedWindow : incident.conversationWindow)
         : (Array.isArray(distillation.conversationWindow) && distillation.conversationWindow.length > 0
           ? distillation.conversationWindow
           : null),

@@ -12,7 +12,7 @@ const { redactSecrets } = require('./secret-redaction');
 const TAIL_BYTES = 2 * 1024 * 1024;
 const RECENT_MS = 10 * 60 * 1000;
 const OWN_TOOLS = /thumbgate|capture_feedback|^ToolSearch$/i;
-const THUMB = /👎|thumbs?[\s_-]*down|^\s*(?:bad|wrong)\b/i;
+const THUMB = /👎|👍|thumbs?[\s_-]*(?:down|up)|^\s*(?:bad|wrong)\b/i;
 const CLI_CAPTURE = /(?:thumbgate|cli\.js)\S*["']?\s+(?:capture|feedback)\b/;
 
 function transcriptRoot() {
@@ -118,8 +118,13 @@ function incidentFrom(items) {
   const request = before[start];
   const rest = before.slice(start + 1).slice(-8);
   const earlier = before.slice(0, start).slice(-Math.max(0, 9 - rest.length));
+  const windowOf = (all, from) => [...all.slice(0, from).slice(-Math.max(0, 9 - all.slice(from + 1).slice(-8).length)), all[from], ...all.slice(from + 1).slice(-8)].map(asMessage);
   return {
     lastAction: at > start ? actionOf(usable[at]) : null,
+    // The agent wrote a reply after its last tool call: a thumb then rates that reply, not the call.
+    repliedAfterAction: at > start && at < usable.length - 1,
+    // The same turns with the tool call and the reply kept: what a thumbs-up on that reply praises.
+    repliedWindow: at > start && at < usable.length - 1 ? windowOf(usable, start) : null,
     conversationWindow: [...earlier, request, ...rest].map(asMessage),
   };
 }
@@ -206,4 +211,4 @@ function resolveIncident({ sourceEvent, mcpCall, sessionId, prompt, hash }) {
   }
 }
 
-module.exports = { resolveIncident, incidentFrom, itemsOf, correctionIn };
+module.exports = { resolveIncident, incidentFrom, itemsOf, correctionIn, beforePrompt };

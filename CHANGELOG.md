@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.94.0
+
+### Minor Changes
+
+- a394993: Add an opt-in live AER-1 emitter to the PreToolUse hook (`THUMBGATE_AER1_EMIT=1`): every gate verdict is recorded in the signed ledger and as an AER-1 receipt. Includes a real five-call live chain and a standalone checker in `docs/receipts/`.
+- 3e77058: Add `thumbgate receipts aer1` to export gate decisions (allow, warn, deny) as AER-1 receipts (draft-zambo-aer1-26), with a core-tier `--verify`, a conformance test against the published corpus, and a worked pairing example in `docs/receipts/aer1.md`.
+- 2db195a: `thumbgate scorecard` has a tenth bar: repeats per 100 lessons shown. It is met only under 10 per 100 and not rising against the month before, so "do the lessons help?" is a number you can read instead of a feeling. Bar 1 (repeat rate) goes from 25 to 20 points to make room; the scorecard method is now 1.2.0.
+- b19b25c: Team is now self-serve: $24 per user per month, pick a seat count (two minimum) at checkout, no request-only pilot gate. The pricing page sells it directly and the Team page shows the owner audit log.
+
+### Patch Changes
+
+- 4169ac4: AER-1 receipts now restate the schema version and provenance class inside the signed committed bytes, so chains verify under checkers that require both there (Zambo kit checks 9a/9c) as well as under draft-zambo-aer1-26 as written. The standalone verifier still accepts earlier chains.
+- 44f343b: Harden the standalone AER-1 verifier: authenticate every ledger entry, reject duplicated receipts and uncovered ledger entries, and bind all committed observation fields to the signed entry.
+- 3a0bf41: Homepage hero now shows the thumbs-down flow as three plain steps (agent about to wipe prod, your thumbs-down with a reason, the next attempt flagged with your note) and has even spacing. The raw hook output moved to the coverage section.
+- 546b60c: Lessons fit the task and read the right way. A thumbs-up memory (a SUCCESS entry tagged positive) is shown as "Keep doing" instead of "Avoid", in the prompt reminder and in `thumbgate brief`. A lesson no longer matches a prompt only because both mention ThumbGate, and prompt words match whole words ("log" no longer matches "login"). A conversation with no assistant text no longer produces an "Assistant did: (nothing)" lesson.
+- 4135a9a: A 👍 never creates, offers or counts toward a permission. Only an exact shell command can be learned as pre-approved (and only when the person turned faster approvals on), never a whole tool such as a tab close or a file write, and never a thumb given to a reply. A 👍 on a reply is now filed under the reply, not under the tool call that ran before it.
+- a58b943: Fewer off-topic lessons at the top of a prompt. A lesson with no matching tag now needs three words' worth of overlap with the prompt (three ordinary words, or one long identifier plus one more) instead of two ordinary words such as "review" and "ready".
+- 140a1d9: The read-only exemptions added for plain `curl` GETs and read-named npm scripts are stricter: a line break, a clustered or attached curl option (`-fsSLo file`, `-dsecret=1`, `-XPOST`) or a config file no longer counts as a plain read.
+- f12b168: Harmless read-only checks are no longer denied through an unrelated lesson. A plain `curl` GET (a sign-in check) and read-named npm scripts (`stats`, `status`, `doctor`, `test`) are not treated as high-risk, and ordinary hyphenated words such as "sign-in" or "read-only" no longer match a lesson on their own: they need a second shared word, like any other plain word.
+- 55192f4: The hosted server creates the $24 Team seat price at start, and the Team confirmation page describes Team instead of Pro.
+
 ## 1.93.1
 
 ### Patch Changes

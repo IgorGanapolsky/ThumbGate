@@ -278,3 +278,11 @@ test('evaluatePretoolFromState still blocks a real recurring pattern', () => {
   const verdict = evaluatePretoolFromState(state, 'Bash', envelope('git push --force main'));
   assert.equal(verdict.mode, 'block');
 });
+
+test('specificity: hyphenated English is prose, so it needs a second hit (9 Dec 2026 field report: "sign-in")', () => {
+  for (const word of ['sign-in', 'read-only', 'set-up', 'up-to-date', 'follow-up']) {
+    assert.equal(isSpecificKeyword(word), false, `"${word}" is not an identifier`);
+  }
+  assert.equal(hasTwoKeywordHits('curl https://example.com/sign-in', ['sign-in'], undefined), false);
+  assert.equal(hasTwoKeywordHits('curl https://example.com/sign-in status', ['sign-in', 'status'], undefined), true);
+});

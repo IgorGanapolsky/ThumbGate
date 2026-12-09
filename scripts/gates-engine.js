@@ -178,6 +178,7 @@ const DEFAULT_PROTECTED_FILE_GLOBS = [
   'config/gates/**',
 ];
 const EDIT_LIKE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const readOnlyCalls = require('./read-only-calls');
 const HIGH_RISK_BASH_PATTERN = /\b(?:git\s+(?:add|commit|push)|gh\s+pr\s+(?:create|merge)|npm\s+publish|yarn\s+publish|pnpm\s+publish|rm\s+-rf)\b/i;
 const REMOTE_SIDE_EFFECT_BASH_PATTERN = /\b(?:git\s+push\b|gh\s+pr\s+(?:create|merge|close|reopen|ready|edit)\b|gh\s+release\s+(?:create|delete|edit|upload)\b|npm\s+publish\b|yarn\s+publish\b|pnpm\s+publish\b)\b/i;
 const MAX_COMMAND_SCAN_CHARS = 20000;
@@ -2217,8 +2218,10 @@ function isHighRiskAction(toolName, toolInput = {}, affectedFiles = []) {
   // Excludes pure read/analysis commands (node --test, cat, ls, echo, etc.)
   // to avoid false positives on benign operations.
   if (/\b(sed|awk|mv|cp|chmod|chown|truncate|tee|patch)\b/.test(command)) return true;
-  if (/\b(npm\s+(?:run|exec|install)|yarn|pnpm)\b/.test(command)) return true;
-  if (/\b(curl|wget)\b/.test(command)) return true;
+  // A script named for reading (stats, status, list, doctor, check...) is not a side effect, and a plain GET
+  // (a sign-in check) sends nothing. 9 Dec 2026 field report: both were denied through an unrelated lesson.
+  if (/\b(npm\s+(?:run|exec|install)|yarn|pnpm)\b/.test(command) && !readOnlyCalls.isReadOnlyScriptRun(command)) return true;
+  if (/\b(curl|wget)\b/.test(command) && !readOnlyCalls.isPlainGetRequest(command)) return true;
   return false;
 }
 

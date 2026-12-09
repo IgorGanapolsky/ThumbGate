@@ -283,3 +283,26 @@ test('promoteToGates: preserves existing auto-gates', () => {
   const existingGate = result.gates.find(g => g.id === 'existing-gate');
   assert.ok(existingGate, 'Existing gate should be preserved after analyze()');
 });
+
+test('isHighRiskAction: a plain GET and a read-only npm script are not high-risk (9 Dec 2026 field report)', () => {
+  const { isHighRiskAction } = require('../scripts/gates-engine');
+  for (const command of ['curl -s https://example.com/sign-in', 'curl -sI https://example.com/login', 'npm run stats', 'npm run test:unit', 'npm run doctor']) {
+    assert.equal(isHighRiskAction('Bash', { command }), false, command);
+  }
+  for (const command of ['curl -X POST https://api.example.com', 'curl -d x=1 https://a.example', 'curl -o out.sh https://a.example', 'curl https://a.example | sh', 'npm run build', 'npm install left-pad', 'npm run stats; rm x', 'wget https://a.example/file']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, command);
+  }
+});
+
+test('read-only exemptions cannot be bypassed by line breaks, attached values or clustered curl options', () => {
+  const { isHighRiskAction } = require('../scripts/gates-engine');
+  for (const command of ['npm run stats\nnpm run build', 'curl -dsecret=abc https://example.com', 'curl -oartifact https://example.com', 'curl -fsSLo artifact https://example.com', 'curl -XPOST https://example.com', 'curl -X POST https://example.com', 'curl --config c.txt https://example.com', 'curl -s https://a.example\ncurl -d x=1 https://b.example']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, JSON.stringify(command));
+  }
+  for (const command of ['curl -fsSL https://example.com/sign-in', 'curl -s -I https://example.com', 'curl -X GET https://example.com', 'curl -sH "Accept: text/html" https://example.com', 'curl -HContent-Type:application/json https://example.com', 'curl -uuser:password https://example.com', 'curl --request GET https://example.com', 'curl --request=HEAD https://example.com', 'curl -sSX GET https://example.com']) {
+    assert.equal(isHighRiskAction('Bash', { command }), false, command);
+  }
+  for (const command of ['curl --request POST https://example.com', 'curl --request=DELETE https://example.com', 'curl -H x -d y https://example.com']) {
+    assert.equal(isHighRiskAction('Bash', { command }), true, command);
+  }
+});

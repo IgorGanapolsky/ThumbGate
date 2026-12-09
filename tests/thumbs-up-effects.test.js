@@ -1,6 +1,6 @@
 'use strict';
 
-// A 👍 says what it changed (7 Dec 2026): offer / counting / pre-approved / lesson-only, logged and shown in the recap.
+// A 👍 says what it changed (7 Dec 2026): pre-approved (only when the person enabled it) or lesson-only. 9 Dec 2026: never an offer, logged and shown in the recap.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -34,10 +34,9 @@ const explain = (dir) => auto.explainLatestThumbsUp({ feedbackDir: dir, cwd: dir
 test('with faster approvals off, the 👍 says what to run to make it pre-approve', () => withDir((dir) => {
   log(dir, [up('git status')]);
   const e = explain(dir);
-  assert.equal(e.kind, 'offer');
-  assert.equal(e.label, 'git status');
-  assert.match(e.sentence, /still ask next time/);
-  assert.match(e.sentence, /npx thumbgate auto-approve on/);
+  assert.equal(e.kind, 'lesson-only');
+  assert.match(e.sentence, /never grants permission/);
+  assert.doesNotMatch(e.sentence, /auto-approve on|pre-approves it/, 'praise never offers a permission');
 }));
 
 test('with faster approvals on, a 👍 on a safe command pre-approves it next time (same predicate as approvalFor)', () => withDir((dir) => {
@@ -47,10 +46,11 @@ test('with faster approvals on, a 👍 on a safe command pre-approves it next ti
   assert.ok(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), 'the live gate agrees');
 }));
 
-test('a command that needs more 👍 says how many, counting a sibling command with the same pattern', () => withDir((dir) => {
+test('a command that needs more 👍 never offers a count, then pre-approves once enabled with enough, counting a sibling command with the same pattern', () => withDir((dir) => {
   auto.runCli(['on', '--min', '2'], { feedbackDir: dir, log: () => {} });
   log(dir, [up('npm test a')]);
-  assert.match(explain(dir).sentence, /needs 1 more/);
+  assert.equal(explain(dir).kind, 'lesson-only');
+  assert.doesNotMatch(explain(dir).sentence, /needs 1 more|before it is pre-approved/, 'praise is never counted toward a permission');
   log(dir, [up('npm test a'), up('npm test b')]);
   const e = explain(dir);
   assert.equal(e.kind, 'pre-approved');
@@ -96,3 +96,14 @@ test('the recap shows what the 👍 changed', () => {
   base.thumbsUpEffects = { total: 3, counts: { 'released-hold': 1, 'pre-approved': 2 } };
   assert.match(recap.formatRecapMarkdown(base), /What the 👍 changed: released-hold 1, pre-approved 2/);
 });
+
+test('a 👍 on a reply (ratedTurn) or on a non-shell tool never becomes an approval key, even with the feature on', () => withDir((dir) => {
+  auto.runCli(['on', '--min', '1'], { feedbackDir: dir, log: () => {} });
+  const praised = { ...up('git status'), ratedTurn: { request: 'close the tab', reply: 'Done, tab closed.' } };
+  log(dir, [praised, praised]);
+  assert.equal(explain(dir).kind, 'lesson-only');
+  assert.equal(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), null);
+  const tab = up(undefined, 'mcp__browser__tabs_close');
+  log(dir, [tab, tab, tab]);
+  assert.equal(auto.approvalFor('mcp__browser__tabs_close', {}, { feedbackDir: dir, cwd: dir }), null);
+}));

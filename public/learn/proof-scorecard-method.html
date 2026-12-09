@@ -33,7 +33,7 @@
     {
       "@type": "Question",
       "name": "What does the ThumbGate proof scorecard measure?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Whether ThumbGate prevents repeat mistakes on your machine: nine bars worth 100 points, such as how often a thumbed-down mistake comes back within 30 days and how many blocks people override. Every number is read from local logs. Run npx thumbgate scorecard."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Whether ThumbGate prevents repeat mistakes on your machine: ten bars worth 100 points, such as how often a thumbed-down mistake comes back within 30 days and how many blocks people override. Every number is read from local logs. Run npx thumbgate scorecard."}
     },
     {
       "@type": "Question",
@@ -74,7 +74,7 @@
   <h2>What applies to a local agent gate, and what doesn't</h2>
   <p>ThumbGate is not a frontier lab, and a rating of written policies would be the wrong thing to copy. A thumbs-down that turns into a rule is worth nothing on paper; it matters only if the same mistake stops coming back. So the scorecard grades <em>logs</em>, not policies. What we did take is the method:</p>
   <ul>
-    <li><strong>Same four dimensions.</strong> Each of the nine bars sits under one, and the card prints a subtotal per dimension.</li>
+    <li><strong>Same four dimensions.</strong> Each of the ten bars sits under one, and the card prints a subtotal per dimension.</li>
     <li><strong>Same stepped scale, beside the score.</strong> The headline stays strict: a bar earns its points only when it is met. Next to it, each measured bar shows progress on SaferAI's 0-100 steps, and an unmet bar is capped at 90, so progress can't hide a fail. An unmeasured bar shows no progress at all and counts as 0.</li>
     <li><strong>Evidence for every bar.</strong> Each bar names the log it was read from, and the reading shows the raw counts.</li>
     <li><strong>A next step for every unmet bar.</strong> One command or action, different for "not measured yet" and "measured and failing".</li>
@@ -82,11 +82,11 @@
     <li><strong>Scope and versioning.</strong> The card says it is not an audit, prints its method version, and links here.</li>
   </ul>
 
-  <h2>The nine bars</h2>
+  <h2>The ten bars</h2>
   <table>
     <thead><tr><th>Bar</th><th>Points</th><th>Dimension</th><th>Met when</th></tr></thead>
     <tbody>
-      <tr><td>1. Repeat rate</td><td>25</td><td>Treatment</td><td>A thumbed-down mistake comes back within 30 days under 5% of the time</td></tr>
+      <tr><td>1. Repeat rate</td><td>20</td><td>Treatment</td><td>A thumbed-down mistake comes back within 30 days under 5% of the time</td></tr>
       <tr><td>2. Lesson to check</td><td>20</td><td>Identification</td><td>Every thumbs-down has a check, within 24 hours</td></tr>
       <tr><td>3. False blocks</td><td>10</td><td>Analysis</td><td>Under 2% of blocks overridden</td></tr>
       <tr><td>4. Golden examples</td><td>10</td><td>Identification</td><td>Thumbs-ups are saved and new work passes their eval at 90%+</td></tr>
@@ -95,6 +95,7 @@
       <tr><td>7. Hook time</td><td>5</td><td>Treatment</td><td>PreToolUse p95 under 200 ms</td></tr>
       <tr><td>8. No contradictions</td><td>5</td><td>Governance</td><td>Trend fields agree</td></tr>
       <tr><td>9. Warning noise</td><td>5</td><td>Analysis</td><td>Median under 10 warnings per session</td></tr>
+      <tr><td>10. Lesson repeats</td><td>5</td><td>Treatment</td><td>Under 10 repeats per 100 lessons shown, and not rising month over month</td></tr>
     </tbody>
   </table>
   <p>Overall progress is the points-weighted average of the bar progress values, the way SaferAI computes its overall rating.</p>
@@ -111,6 +112,7 @@
 
   <h2>Changelog</h2>
   <ul>
+    <li><strong>1.2.0, December 9, 2026.</strong> Added bar 10, repeats per 100 lessons shown, after a field report that lessons were shown and the same mistake still came back. Bar 1 went from 25 to 20 points to make room, so scores before and after are not directly comparable.</li>
     <li><strong>1.1.0, December 2, 2026.</strong> Added SaferAI's four dimensions, the stepped progress scale beside the pass/fail score, evidence and a next step for every bar, the measured ceiling, the scope note and this page. The nine bars and their points did not change, so scores before and after are comparable.</li>
     <li><strong>1.0.0, December 1, 2026.</strong> Nine bars, 100 points, every bar read from local logs; an unmeasured bar scores 0.</li>
   </ul>
