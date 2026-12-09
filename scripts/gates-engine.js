@@ -2900,7 +2900,7 @@ function evaluateCatastrophicDeclarativeGate(config, constraints, toolName, tool
       gate: gate.id,
       message: buildGateMessage(gate, matchDetails),
       severity: gate.severity,
-      reasoning: buildReasoning(gate, toolName, toolInput, matchDetails),
+      reasoning: buildReasoning(gate, toolName, toolInput, { ...matchDetails, _execution: options }),
     };
   }
 
@@ -3242,7 +3242,7 @@ function buildReasoning(gate, toolName, toolInput, extras = {}) {
 
   // 5. Unless condition status
   if (gate.unless) {
-    steps.push(`Bypassable via satisfy_gate("${gate.unless}") — not currently satisfied.${satisfyLocationNote(gate.unless, {}, toolInput)}`);
+    steps.push(`Bypassable via satisfy_gate("${gate.unless}") — not currently satisfied.${satisfyLocationNote(gate.unless, (extras && extras._execution) || {}, toolInput)}`);
   }
 
   // 6. Metric condition
@@ -5636,7 +5636,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
     }
 
     const message = buildGateMessage(gate, matchDetails);
-    const reasoning = buildReasoning(gate, toolName, toolInput, matchDetails);
+    const reasoning = buildReasoning(gate, toolName, toolInput, { ...matchDetails, _execution: execution });
 
     if (gate.action === 'block') {
       const adminOverride = evaluateAdminOverride(gate, toolName, toolInput, execution);

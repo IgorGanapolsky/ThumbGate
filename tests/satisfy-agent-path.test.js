@@ -90,3 +90,12 @@ test('a human-granted condition never gets the agent satisfy line', () => {
   }
   assert.ok(engine.loadGatesConfig().gates.some((g) => g.unless === 'pr_merge_allowed' || g.unless === 'pr_create_allowed'));
 });
+
+test('the refusal looks where the hook evaluated: an options cwd wins over the server folder', () => {
+  withState(() => {
+    const session = fs.mkdtempSync(path.join(os.tmpdir(), 'satisfy-hookcwd-'));
+    const result = engine.evaluateGates('Bash', { command: 'gh pr create --title a --body b' }, undefined, { cwd: session });
+    const line = result.reasoning.find((r) => /Bypassable via satisfy_gate/.test(r));
+    assert.ok(line.includes(`(${session})`), line);
+  });
+});
