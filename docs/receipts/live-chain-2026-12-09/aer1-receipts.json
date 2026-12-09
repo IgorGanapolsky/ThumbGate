@@ -1,0 +1,127 @@
+[
+  {
+    "id": "2c820ba0-fde4-429e-87e6-6f9a564d7bb3",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-09T12:52:14.923Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6IjRlN2IwNDc4NzRlZTVjMWVkMzI2YmRlNDcyYzU1OGFhOTYyMGY1OWFjMDE1YTEzMDNmMjczYzVjYTcxOTAwMWMiLCJpc3N1ZXJfY2xhaW1zIjp7InByb3ZlbmFuY2VfY2xhc3MiOiJPQlNFUlZFRCBWSUEgR0FURVdBWSJ9LCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiR0VORVNJUyIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjZWlwdF9zY2hlbWFfdmVyc2lvbiI6IjAuNCIsInJlY29yZGVkX2F0IjoiMjAyNi0xMi0wOVQxMjo1MjoxNC45MjNaIiwicmVxdWVzdF9kaWdlc3QiOiI1NmU5NWYyYWMwODU5MzI5ZTI0MTgxZTQ1N2I0NDE0YzExMTEzYTgxNWIzYmU2YzQzOTYwZGE3NjhmMzMyZTJlIiwicnVsZV9pZCI6bnVsbCwic2VxIjoxLCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJlY2hvIGhlbGxvIn0sInRvb2xfbmFtZSI6IkJhc2gifQ==",
+    "output_hash": "sha256:b29afe905589154d76e096e1b1e4604cf01b35c2deaeafb62930d69e854f7da8",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:5fdd2936accb0ebea72d3396e3f790ae96ce1e055a2dc5b5e7b7558b0e52f816",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 1,
+      "ledger_entry_hash": "4e7b047874ee5c1ed326bde472c558aa9620f59ac015a1303f273c5ca719001c",
+      "ledger_prev_hash": "GENESIS",
+      "ed25519_key_id": "b6738e820d636008",
+      "ed25519_signature": "C6tRxq36pBgkrNz9iM8gdzBRrvWLaSb575e4qeB/7wZgpIdxG8+wI8o1EfVYo1JTpKabpCuS69Vsk/qyFI8gAA==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "cc0d7a84-a75e-4443-ac98-47df091ad165",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-09T12:52:15.123Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6ImIzYjk4NDNkMTE5ZWEwZDUxYzVhYWRjMzk5Y2VkZGQ3Y2UxODc4ZmE2MzQ0MjM3NGUwYjczNTEwOTRkOTZjZjIiLCJpc3N1ZXJfY2xhaW1zIjp7InByb3ZlbmFuY2VfY2xhc3MiOiJPQlNFUlZFRCBWSUEgR0FURVdBWSJ9LCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiNGU3YjA0Nzg3NGVlNWMxZWQzMjZiZGU0NzJjNTU4YWE5NjIwZjU5YWMwMTVhMTMwM2YyNzNjNWNhNzE5MDAxYyIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjZWlwdF9zY2hlbWFfdmVyc2lvbiI6IjAuNCIsInJlY29yZGVkX2F0IjoiMjAyNi0xMi0wOVQxMjo1MjoxNS4xMjNaIiwicmVxdWVzdF9kaWdlc3QiOiIxMjcyOWJjMzIzMDkzOTcxYTY1ZDVjZDAwYzAzZTUwYTQ5OTY2ZjJmYzkyYzAzYWUzM2VhNGY0ZmFjZGEwMDYyIiwicnVsZV9pZCI6bnVsbCwic2VxIjoyLCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJnaXQgc3RhdHVzIC0tc2hvcnQifSwidG9vbF9uYW1lIjoiQmFzaCJ9",
+    "output_hash": "sha256:4f1af9789d7ad10b31fa7ace9bffe6a91aaa2688683f7ed552e2085c9ed89c25",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:73869d91014c8ad2eab422a5a268c1ec818edcd8eb851a070a32a3cf35e81aed",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 2,
+      "ledger_entry_hash": "b3b9843d119ea0d51c5aadc399ceddd7ce1878fa63442374e0b7351094d96cf2",
+      "ledger_prev_hash": "4e7b047874ee5c1ed326bde472c558aa9620f59ac015a1303f273c5ca719001c",
+      "ed25519_key_id": "b6738e820d636008",
+      "ed25519_signature": "dpBklgN1MoHIalrNFkMiQkEsZYQKVUc0jGqqcbrqvlF9SmWR+VpP6ZxGQGYCBCdMTOXG2tYLkNNGqY5NP/y/Dg==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "a8e0a76d-4ac3-44b3-b0e3-1be0fe12758c",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-09T12:52:15.372Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImRlbnkiLCJlbnRyeV9oYXNoIjoiMzhiMjEyN2FmMDhiMjRmZjg4NTlhYTk2MGY4NzNlYzhiMDlmMzBjOTBhYTQ4Y2Y0MWNjNjVkMGQ2OGVmM2NkNCIsImlzc3Vlcl9jbGFpbXMiOnsicHJvdmVuYW5jZV9jbGFzcyI6Ik9CU0VSVkVEIFZJQSBHQVRFV0FZIn0sIm91dGNvbWUiOnsiZGlmZiI6bnVsbCwiZXhpdENvZGUiOm51bGwsInN0YXRlSGFzaCI6bnVsbCwidGVzdE91dGNvbWUiOm51bGx9LCJwb2xpY3kiOnsiZW5mb3JjZW1lbnRNb2RlIjoic2lkZWNhciIsImdhdGVDb3VudCI6NTUsInBvbGljeUhhc2giOiI4NjBiZDczOTg4ZjVkNjYwMmJhYWU3MDhjNGJkMTFjN2IzZmVjNTc0ODU0ZTE2YTU4NTQ4YTg1ZDgzNWNjYTE3IiwidGh1bWJnYXRlVmVyc2lvbiI6IjEuOTMuMSJ9LCJwcmV2X2hhc2giOiJiM2I5ODQzZDExOWVhMGQ1MWM1YWFkYzM5OWNlZGRkN2NlMTg3OGZhNjM0NDIzNzRlMGI3MzUxMDk0ZDk2Y2YyIiwicHJpbmNpcGFsIjoiYWdlbnQiLCJyZWNlaXB0X3NjaGVtYV92ZXJzaW9uIjoiMC40IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA5VDEyOjUyOjE1LjM3MloiLCJyZXF1ZXN0X2RpZ2VzdCI6ImZlNzU3Mjk5ZDdmYzc5Yjg0NmNmMWIwZDM0YzkxMTNhMjVmMzBlNWEzOTU4MGM3ZjBhZjM3YjI2MDAwZjc4MTIiLCJydWxlX2lkIjoiZm9yY2UtcHVzaCIsInNlcSI6MywidGFyZ2V0IjoiIiwidG9vbF9pbnB1dCI6eyJjb21tYW5kIjoiZ2l0IHB1c2ggLS1mb3JjZSBvcmlnaW4gbWFpbiJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:908e28ec8c3703f13ac11f2ebb9af8839799143ea535a1cd9154d0a12565fdff",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:1f522ca86de29b1e0aecc64ea96dd63a52f773fa10a153e530b3d2d8a5726a5f",
+    "thumbgate_pairing": {
+      "decision": "deny",
+      "rule_id": "force-push",
+      "ledger_seq": 3,
+      "ledger_entry_hash": "38b2127af08b24ff8859aa960f873ec8b09f30c90aa48cf41cc65d0d68ef3cd4",
+      "ledger_prev_hash": "b3b9843d119ea0d51c5aadc399ceddd7ce1878fa63442374e0b7351094d96cf2",
+      "ed25519_key_id": "b6738e820d636008",
+      "ed25519_signature": "6txtb1BENFsfBSP8+xdYRvJS34pvSQKc5yGq6AQ+BAsEzVLDVueF+bgfPEhpRSMKRNvEF5QBmi2LvW6XoZxoBQ==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "5605fbe1-9906-4efa-810a-9bc3ba262841",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-09T12:52:15.597Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImRlbnkiLCJlbnRyeV9oYXNoIjoiNTY0MzFjOWViYjE0N2QyY2U1Y2RhNWQ5NWM0MTVlNjNkMjBhYjJmYzliMTcwMzRkNjI1ZmE4ZDgxMmU4ZWNkYiIsImlzc3Vlcl9jbGFpbXMiOnsicHJvdmVuYW5jZV9jbGFzcyI6Ik9CU0VSVkVEIFZJQSBHQVRFV0FZIn0sIm91dGNvbWUiOnsiZGlmZiI6bnVsbCwiZXhpdENvZGUiOm51bGwsInN0YXRlSGFzaCI6bnVsbCwidGVzdE91dGNvbWUiOm51bGx9LCJwb2xpY3kiOnsiZW5mb3JjZW1lbnRNb2RlIjoic2lkZWNhciIsImdhdGVDb3VudCI6NTUsInBvbGljeUhhc2giOiI4NjBiZDczOTg4ZjVkNjYwMmJhYWU3MDhjNGJkMTFjN2IzZmVjNTc0ODU0ZTE2YTU4NTQ4YTg1ZDgzNWNjYTE3IiwidGh1bWJnYXRlVmVyc2lvbiI6IjEuOTMuMSJ9LCJwcmV2X2hhc2giOiIzOGIyMTI3YWYwOGIyNGZmODg1OWFhOTYwZjg3M2VjOGIwOWYzMGM5MGFhNDhjZjQxY2M2NWQwZDY4ZWYzY2Q0IiwicHJpbmNpcGFsIjoiYWdlbnQiLCJyZWNlaXB0X3NjaGVtYV92ZXJzaW9uIjoiMC40IiwicmVjb3JkZWRfYXQiOiIyMDI2LTEyLTA5VDEyOjUyOjE1LjU5N1oiLCJyZXF1ZXN0X2RpZ2VzdCI6IjQ5YmMzMjI1MmJjOWEwNTRmODc5NWVmZDljMDg3NzIzYjcwOTUzM2RhZjgxOWUyMWZkYjE5MTcwNTFlNGUxOTIiLCJydWxlX2lkIjoicm0tcmYtaG9tZS1vci1yb290Iiwic2VxIjo0LCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJybSAtcmYgLyJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:fb47571fbb342e9f2bf7ebfa08a1580d28a09b57ee19df23e76acd6cc40cad66",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:8ea360a70eb0d6f2d9149707f812c38d03e71114059e62a18b7fbe0566063fb9",
+    "thumbgate_pairing": {
+      "decision": "deny",
+      "rule_id": "rm-rf-home-or-root",
+      "ledger_seq": 4,
+      "ledger_entry_hash": "56431c9ebb147d2ce5cda5d95c415e63d20ab2fc9b17034d625fa8d812e8ecdb",
+      "ledger_prev_hash": "38b2127af08b24ff8859aa960f873ec8b09f30c90aa48cf41cc65d0d68ef3cd4",
+      "ed25519_key_id": "b6738e820d636008",
+      "ed25519_signature": "hOHRkArzBrSdKPKR1pFumoBwLwzFHS0nAIl5TyYoVREpMiIm4Rr+3XzIj2MX0Kf37FluPhHChxBg/kCAajOjCQ==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  },
+  {
+    "id": "f97995d5-0780-4d0f-9f6a-3237accd35f9",
+    "receipt_schema_version": "0.4",
+    "created_at": "2026-12-09T12:52:15.866Z",
+    "tool": {
+      "name": "Bash",
+      "version": "unknown",
+      "scope": "agent"
+    },
+    "provenance_class": "OBSERVED VIA GATEWAY",
+    "canonical_bytes": "eyJkZWNpc2lvbiI6ImFsbG93IiwiZW50cnlfaGFzaCI6ImNjNmJlZjY3ZjA3OTBkMDVjNTQ3ZTQ2YTFiODVjODFlN2ZiZjkzN2JkNmU1NjFlMzVlOWYzMjkzNTY0MjBiYTUiLCJpc3N1ZXJfY2xhaW1zIjp7InByb3ZlbmFuY2VfY2xhc3MiOiJPQlNFUlZFRCBWSUEgR0FURVdBWSJ9LCJvdXRjb21lIjp7ImRpZmYiOm51bGwsImV4aXRDb2RlIjpudWxsLCJzdGF0ZUhhc2giOm51bGwsInRlc3RPdXRjb21lIjpudWxsfSwicG9saWN5Ijp7ImVuZm9yY2VtZW50TW9kZSI6InNpZGVjYXIiLCJnYXRlQ291bnQiOjU1LCJwb2xpY3lIYXNoIjoiODYwYmQ3Mzk4OGY1ZDY2MDJiYWFlNzA4YzRiZDExYzdiM2ZlYzU3NDg1NGUxNmE1ODU0OGE4NWQ4MzVjY2ExNyIsInRodW1iZ2F0ZVZlcnNpb24iOiIxLjkzLjEifSwicHJldl9oYXNoIjoiNTY0MzFjOWViYjE0N2QyY2U1Y2RhNWQ5NWM0MTVlNjNkMjBhYjJmYzliMTcwMzRkNjI1ZmE4ZDgxMmU4ZWNkYiIsInByaW5jaXBhbCI6ImFnZW50IiwicmVjZWlwdF9zY2hlbWFfdmVyc2lvbiI6IjAuNCIsInJlY29yZGVkX2F0IjoiMjAyNi0xMi0wOVQxMjo1MjoxNS44NjZaIiwicmVxdWVzdF9kaWdlc3QiOiJmNmIyYjM0MDliOGU2ZGE0N2ExN2JlZWQ2M2RiMGVmYzY5YzA4NDdjMTZiZGNjOTAxNTY3ZWQ5NTRjNzI5ZTY0IiwicnVsZV9pZCI6bnVsbCwic2VxIjo1LCJ0YXJnZXQiOiIiLCJ0b29sX2lucHV0Ijp7ImNvbW1hbmQiOiJucG0gdGVzdCJ9LCJ0b29sX25hbWUiOiJCYXNoIn0=",
+    "output_hash": "sha256:e562d0033af7ffc5accb516e6f90acaa3686646f203a32a55d2bbd9072b4a094",
+    "verification_status": "verified",
+    "metadata_hash": "sha256:316c438dec53746b15332f8a4b07fbab9f9ece6f709a17d141700de97a488a34",
+    "thumbgate_pairing": {
+      "decision": "allow",
+      "rule_id": null,
+      "ledger_seq": 5,
+      "ledger_entry_hash": "cc6bef67f0790d05c547e46a1b85c81e7fbf937bd6e561e35e9f329356420ba5",
+      "ledger_prev_hash": "56431c9ebb147d2ce5cda5d95c415e63d20ab2fc9b17034d625fa8d812e8ecdb",
+      "ed25519_key_id": "b6738e820d636008",
+      "ed25519_signature": "WevpDKabRULyFuO+QzxLvO+78Wek2pDwxh6UDpmS2Ahxl86S1dorUgkFKe03VUG8obeLkpkBIQA4gXsZRtZ4AA==",
+      "draft": "draft-zambo-aer1-26"
+    }
+  }
+]
