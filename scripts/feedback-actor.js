@@ -77,9 +77,12 @@ function cleanId(value) {
  */
 function resolveReplyRef(params = {}, incident = null, env = process.env) {
   const rated = params.ratedTurn && typeof params.ratedTurn === 'object' ? params.ratedTurn : {};
-  const sessionId = cleanId(params.sessionId) || cleanId(rated.sessionId) || cleanId(params.transcriptSessionId)
-    || cleanId(incident && incident.sessionId) || cleanId((env || {}).CLAUDE_CODE_SESSION_ID) || cleanId((env || {}).CLAUDE_SESSION_ID);
-  const replyId = cleanId(params.replyId) || cleanId(rated.replyId) || cleanId(incident && incident.replyId);
+  const named = cleanId(params.sessionId) || cleanId(rated.sessionId) || cleanId(params.transcriptSessionId);
+  const fromIncident = cleanId(incident && incident.sessionId);
+  const sessionId = named || fromIncident || cleanId((env || {}).CLAUDE_CODE_SESSION_ID) || cleanId((env || {}).CLAUDE_SESSION_ID);
+  // An incident's reply belongs to the incident's session: never pair it with a different session the caller named.
+  const incidentReply = incident && (!named || !fromIncident || named === fromIncident) ? cleanId(incident.replyId) : null;
+  const replyId = cleanId(params.replyId) || cleanId(rated.replyId) || incidentReply;
   return { sessionId, replyId };
 }
 

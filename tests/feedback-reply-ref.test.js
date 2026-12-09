@@ -103,3 +103,31 @@ test('the ids are found from the transcript even when the caller sent its own ac
     assert.equal(result.feedbackEvent.replyId, 'msg_ship');
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; delete process.env.THUMBGATE_TRANSCRIPTS_DIR; }
 });
+
+test('explicit ids beat the rated turn, which beats the incident, which beats the environment', () => {
+  const incident = { sessionId: 'sess-inc', replyId: 'msg_inc' };
+  const env = { CLAUDE_CODE_SESSION_ID: 'sess-env' };
+  const all = { sessionId: 'sess-arg', replyId: 'msg_arg', ratedTurn: { sessionId: 'sess-rated', replyId: 'msg_rated' }, transcriptSessionId: 'sess-tr' };
+  assert.deepEqual(resolveReplyRef(all, incident, env), { sessionId: 'sess-arg', replyId: 'msg_arg' });
+  assert.deepEqual(resolveReplyRef({ ...all, sessionId: undefined, replyId: undefined }, incident, env), { sessionId: 'sess-rated', replyId: 'msg_rated' });
+  assert.deepEqual(resolveReplyRef({ transcriptSessionId: 'sess-inc' }, incident, env), { sessionId: 'sess-inc', replyId: 'msg_inc' });
+  assert.deepEqual(resolveReplyRef({}, incident, env), { sessionId: 'sess-inc', replyId: 'msg_inc' });
+});
+
+test('a reply from one session is never paired with a session the caller named', () => {
+  assert.deepEqual(resolveReplyRef({ sessionId: 'sess-A' }, { sessionId: 'sess-B', replyId: 'msg_B' }, {}), { sessionId: 'sess-A', replyId: null });
+});
+
+test('history sync names the reply a thumbs-up praised, skipping the acknowledgment', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reply-ref-'));
+  const rows = [
+    { type: 'user', sessionId: 's5', timestamp: '2026-12-09T10:00:00Z', message: { role: 'user', content: 'fix the upload bug' } },
+    { type: 'assistant', sessionId: 's5', timestamp: '2026-12-09T10:00:05Z', message: { id: 'msg_fix', role: 'assistant', content: [{ type: 'text', text: 'Fixed the upload bug and added a test.' }] } },
+    { type: 'user', sessionId: 's5', timestamp: '2026-12-09T10:01:00Z', message: { role: 'user', content: 'thanks' } },
+    { type: 'assistant', sessionId: 's5', timestamp: '2026-12-09T10:01:02Z', message: { id: 'msg_ack', role: 'assistant', content: [{ type: 'text', text: 'You are welcome.' }] } },
+  ];
+  const file = path.join(dir, 's5.jsonl');
+  fs.writeFileSync(file, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const praised = ratedTurn(file, { signal: 'up', before: Date.parse('2026-12-09T10:02:00Z') });
+  assert.equal(praised.replyId, 'msg_fix');
+});
