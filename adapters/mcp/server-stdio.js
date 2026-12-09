@@ -350,7 +350,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.94.0' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.94.1' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -2216,11 +2216,29 @@ function writeNdjsonResponse(id, payload, error = null) {
  * its owner is orphaned. Live owners coexist through per-session locks; only a
  * lock whose PID is no longer running is reclaimed.
  */
+// A session that was killed (not exited) leaves its `.mcp-server-<pid>.lock` behind. Field report, 9 Dec 2026: 240 of
+// them. Delete the ones whose process is gone; a live owner's lock is never touched. Returns how many were removed.
+function sweepDeadSessionLocks(feedbackDir) {
+  let removed = 0;
+  let names = [];
+  try { names = fs.readdirSync(feedbackDir); } catch { return 0; }
+  for (const name of names) {
+    const m = /^\.mcp-server-(\d+)\.lock$/.exec(name);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    if (pid === process.pid) continue;
+    try { process.kill(pid, 0); continue; } catch (err) { if (err && err.code === 'EPERM') continue; }
+    try { fs.unlinkSync(path.join(feedbackDir, name)); removed += 1; } catch { /* already gone */ }
+  }
+  return removed;
+}
+
 function acquireLock() {
   const feedbackDir = getFeedbackPaths().FEEDBACK_DIR;
   const lockFile = path.join(feedbackDir, '.mcp-server.lock');
   try {
     fs.mkdirSync(feedbackDir, { recursive: true });
+    sweepDeadSessionLocks(feedbackDir);
     if (fs.existsSync(lockFile)) {
       const lockData = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
       let isRunning = false;
@@ -2380,6 +2398,7 @@ module.exports = {
   startStdioServer,
   registerSessionIdentity,
   acquireLock,
+  sweepDeadSessionLocks,
   toCaptureFeedbackTextResult,
   formatCorrectiveActionsReminder,
   buildSuggestFixResponse,

@@ -106,7 +106,25 @@ function recordFailOpen(gate, blockFile, now = new Date()) {
 /** Hook checks that ran out of time and were allowed, by gate, over the last `days` days. */
 function readFailOpenCounts({ env = process.env, days = 7, now = new Date() } = {}) {
   let data = {};
-  try { data = JSON.parse(fs.readFileSync(failOpenPath(blockLogPath(env)), 'utf8')) || {}; } catch { return { total: 0, days, byGate: {}, byDay: {} }; }
+  try { data = JSON.parse(fs.readFileSync(failOpenPath(blockLogPath(env)), 'utf8')) || {}; } catch { data = {}; }
+  // The counter file only started recording in 1.93, but every time-budget fallback also leaves a TIMEOUT line in
+  // blocks.log. Field report, 9 Dec 2026: doctor said "no hook check ran out of time" next to 1,482 TIMEOUT lines.
+  // Per day and gate, trust whichever of the two counted more.
+  const fromLog = {};
+  for (const file of [blockLogPath(env), `${blockLogPath(env)}.1`]) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
+      const m = /^(\d{4}-\d{2}-\d{2})T\S+\s+TIMEOUT\s+(\S+)/.exec(line);
+      if (!m) continue;
+      fromLog[m[1]] = fromLog[m[1]] || {};
+      fromLog[m[1]][m[2]] = (fromLog[m[1]][m[2]] || 0) + 1;
+    }
+  }
+  for (const [day, gates] of Object.entries(fromLog)) {
+    data[day] = data[day] || {};
+    for (const [gate, n] of Object.entries(gates)) data[day][gate] = Math.max(data[day][gate] || 0, n);
+  }
   const cutoff = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
   const byGate = {}; const byDay = {}; let total = 0;
   for (const [day, gates] of Object.entries(data)) {

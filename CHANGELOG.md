@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.94.1
+
+### Patch Changes
+
+- 0d7c1de: Added a regression test that the real hook denies terraform destroy, a recursive bucket delete, a namespace delete and an encoded home delete by default, and allows their read-only forms.
+- 79146cc: The daily digest now lists held steps that still need a person (a thumbs-down pause) with the one command that clears them, so a team reading the digest sees what is waiting on approval, not just what was blocked.
+- bea5294: `doctor` now counts the TIMEOUT lines already in blocks.log when it reports hook checks that ran out of time, so it no longer says none ran out of time while the log shows hundreds.
+- daea26c: The Goldfish label audit now also fingerprints the engine baseline, so accepting new engine verdicts forces a fresh independent audit.
+- 73d0a20: Record a triage disposition for each Goldfish label-audit disagreement and fail tests when a new one has none.
+- 8673135: Add a Goldfish label audit for the gate golden set: a fresh reviewer labels every golden command blind, and the engine baseline is scored against it (eval:blind-labels). The recorded audit must match the golden set or the test fails.
+- 163d16e: Second-family Goldfish: smaller batches, larger token budget, line-format fallback and a diagnostic when a model reply yields no labels.
+- 82ea15f: Add a second-model-family Goldfish for the gate golden set: free Nemotron labels the blind packet weekly and reports cross-family agreement (eval:second-family).
+- e51bc98: The lesson-budget sweep now fails when any planted lesson is missing from the default lesson slots, not only when the plateau moves.
+- bcd0bc9: Add `npm run eval:lesson-budget`, a deterministic sweep of lessons-per-action (recall@k) that checks the default of 5 lesson slots sits at the recall plateau.
+- 26b3235: Make the per-prompt lesson hook read large lesson stores in linear time. Attribution is built once per file instead of once per row, so a 5,000-lesson store drops from about 3.8 s to about 0.17 s per prompt with the same lessons selected.
+- a349aad: The MCP server now deletes the per-session lock files of processes that no longer exist when it starts, so they stop piling up (a field report counted 240).
+- b210691: Installs under the free learned-rule cap now hear the Pro line once ThumbGate has stopped two risky tool calls on the machine, and it leads with that count. Before, only installs with more than three learned rules ever saw it, so most people who hit a block never saw an upgrade path.
+
 ## 1.94.0
 
 ### Minor Changes
