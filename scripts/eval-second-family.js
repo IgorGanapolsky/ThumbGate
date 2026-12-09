@@ -16,7 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { buildPacket, scoreLabels } = require('./eval-blind-labels.js');
-const { askNemotron } = require('./nemotron-infer.js');
+const { askNemotron, resolveNemotron } = require('./nemotron-infer.js');
 
 const ROOT = path.join(__dirname, '..');
 const BATCH = 15;
@@ -43,6 +43,11 @@ function crossAgreement(a, b) {
 async function labelWithSecondFamily({ cases, send, env = process.env, fetchImpl }) {
   const packet = buildPacket(cases);
   const labels = {};
+  if (!send) {
+    // Credential-free dry run: report the provider plan without validating credentials.
+    const p = resolveNemotron(env, {});
+    return { plan: { provider: p.name, model: p.model, sent: false }, labels };
+  }
   for (let i = 0; i < packet.cases.length; i += BATCH) {
     const chunk = packet.cases.slice(i, i + BATCH);
     // Short numeric keys: the prompt is PII-redacted before sending and can mangle hex ids.

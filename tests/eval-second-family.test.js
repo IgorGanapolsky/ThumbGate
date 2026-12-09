@@ -17,6 +17,11 @@ test('crossAgreement compares only shared ids', () => {
   assert.deepStrictEqual(crossAgreement({ a: 'allow', b: 'warn' }, { a: 'allow', b: 'block', c: 'ask' }), { compared: 2, exactAgreement: 0.5 });
 });
 
+test('credential-free dry run reports provider none instead of throwing', async () => {
+  const dry = await labelWithSecondFamily({ cases, send: false, env: {}, fetchImpl: () => { throw new Error('must not call'); } });
+  assert.deepStrictEqual(dry.plan, { provider: 'none', model: '', sent: false });
+});
+
 test('dry run sends nothing; send batches the whole packet through the model', async () => {
   const env = { OPENROUTER_API_KEY: 'test' };
   const dry = await labelWithSecondFamily({ cases, send: false, env, fetchImpl: () => { throw new Error('must not call'); } });
