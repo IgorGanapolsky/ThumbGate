@@ -453,6 +453,7 @@
     "scripts/brief.js",
     "scripts/block-log.js",
     "scripts/read-only-fast-path.js",
+    "scripts/read-only-calls.js",
     "scripts/clairic-lesson-extract.js",
     "scripts/pilot-request.js",
     "scripts/checkout-price-guard.js",
