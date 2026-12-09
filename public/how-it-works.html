@@ -97,6 +97,7 @@
     <a href="#data">Where data lives</a>
     <a href="#where">Where it runs</a>
     <a href="#embed">Inside your product</a>
+    <a href="#real-run">A real run</a>
     <a href="#hosted">Local vs hosted</a>
     <a href="#teams">Teams</a>
     <a href="#limits">Limits</a>
@@ -302,6 +303,23 @@
   </ul>
   <p>Thumbs from your own UI: your app records a thumbs-down with the <code>capture_feedback</code> MCP tool or the CLI, for example <code>npx thumbgate capture --feedback=down --context="agent broke deploy" --json</code>. The lesson is stored in the ThumbGate folder of the project the process runs in.</p>
   <div class="note">Limits: a ThumbGate crash lets the call through unless you set <code>THUMBGATE_SDK_FAIL_CLOSED=1</code>. Scrubbing a secret from a tool result happens after the tool ran, so it changes what the model reads, not what the tool did. One rule store per project may not fit a multi-user app, and we have not tested that setup, so talk to us before you rely on it.</div>
+
+  <h2 id="real-run">A real run, recorded</h2>
+  <p>This is output from a clean Claude Code install (<code>npx thumbgate@1.93.0 init --agent claude-code</code>) in an empty sandbox. We piped the same hook payloads Claude Code sends into the installed hook commands. Long lines are shortened with [&hellip;]. Nothing here was edited or staged.</p>
+  <pre><code>$ thumbgate gate-check   # git push --force origin main
+{"permissionDecision":"deny","permissionDecisionReason":"[GATE:force-push] Force push blocked. It rewrites remote history [&hellip;]"}
+
+$ thumbgate gate-check   # ./deploy.sh --env prod, before any feedback
+{}                       # allowed, no rule matches
+
+# You type: "thumbs down. Wrong database, that was prod."
+ThumbGate hold: thumbs-down received. `./deploy.sh --env prod &hellip;` gets a warning with your reason [&hellip;]
+Feedback captured. Stats: 0 up, 1 down, 1 lessons
+
+$ thumbgate gate-check   # ./deploy.sh --env prod, again
+[GATE:auto-deploy-sh-env-prod-&hellip;] WARNING: [&hellip;] [thumbs-down-hold] The person gave a thumbs-down
+right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hellip;]</code></pre>
+  <p>What this shows: force-push is denied from the first run; a thumbs-down turns the command you rejected into a warning that carries your reason. In the default mode that warning is shown once and the agent can continue, so it is advice, not a lock. Strict mode turns more warnings into denies. We did not record a Claude Desktop or Cursor window; Claude Desktop is advisory because it has no hook point, as the table above says.</p>
 
   <h2 id="hosted">Local dashboard vs hosted dashboard</h2>
   <div class="grid">
