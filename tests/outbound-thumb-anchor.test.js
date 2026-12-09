@@ -125,3 +125,26 @@ test('a graphql mutation is a send; a graphql query is not', () => {
   assert.equal(isOutboundCall('Bash', { command: "gh api graphql -f query='mutation { addComment(input:{}) { clientMutationId } }'" }), true);
   assert.equal(isOutboundCall('Bash', { command: "gh api graphql -f query='{ viewer { login } }'" }), false);
 });
+
+test('chained commands are judged part by part; shell strings and substitutions still count', () => {
+  const { isOutboundCall, isAboutSend } = require('../scripts/send-gate');
+  assert.equal(isOutboundCall('Bash', { command: 'curl -X GET https://x.test && gh pr comment 1 --body hi' }), true);
+  assert.equal(isOutboundCall('Bash', { command: 'cd repo && bash -c "gh pr comment 1 --body hi"' }), true);
+  assert.equal(isOutboundCall('Bash', { command: 'x="$(gh pr comment 1 --body hi)"' }), true);
+  assert.equal(isOutboundCall('Bash', { command: 'gh -R o/r pr comment 1 --body hi' }), true);
+  assert.equal(isOutboundCall('Bash', { command: 'gh api repos/o/r/issues/1/comments --input body.json' }), true);
+  for (const t of ['comment out the test', 'the POST request failed', 'post-install script', 'you wrote over my file']) assert.equal(isAboutSend(t), false, t);
+});
+
+test('a thumb that mentions a send but sits on a non-read call keeps that call and its key', () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-keep-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = dir;
+  const { captureFeedback } = require('../scripts/feedback-loop');
+  const r = captureFeedback({ signal: 'down', context: 'never send force pushes without asking', whatWentWrong: 'force push sent without asking', lastAction: { tool: 'Bash', command: 'git push --force origin main' }, tags: ['git'] });
+  const rows = fs.readFileSync(path.join(dir, 'feedback-log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const row = rows[rows.length - 1];
+  assert.notEqual(row.outboundAnchor, 'none');
+  assert.ok(ltc.actionKeyOf(row), 'keeps a key');
+  assert.ok(r);
+});

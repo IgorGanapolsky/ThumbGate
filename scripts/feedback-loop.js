@@ -1729,7 +1729,14 @@ function captureFeedback(params, options = {}) {
         if (typeof a.input === 'string') { try { return JSON.parse(a.input); } catch { return {}; } }
         return {};
       };
-      if (!(actedOn && sendGate.isOutboundCall(actedOn.tool, inputOf(actedOn)))) {
+      const actedIsSend = Boolean(actedOn && sendGate.isOutboundCall(actedOn.tool, inputOf(actedOn)));
+      // A call that changes something outside the chat (a remote push, a delete, a publish, a file write, a POST) keeps
+      // its own key: a thumb on such a push that mentions "send" is about the push. Anything else, reads and unknown
+      // scripts included, gives way to the latest send.
+      const actedCommand = actedOn ? (inputOf(actedOn).command || '') : '';
+      const actedIsRisky = Boolean(actedOn) && (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(actedOn.tool || ''))
+        || /\bgit\s+(?:push|reset|clean|rebase)\b|\brm\s+-|\bnpm\s+publish\b|\bcurl\b[^\n|;&]*-X\s*(?:POST|PUT|PATCH|DELETE)|\b(?:terraform|kubectl|aws)\b[^\n]*\b(?:destroy|delete|rm)\b|\bDROP\s+TABLE\b/i.test(actedCommand));
+      if (!actedIsSend && !actedIsRisky) {
         const looked = incident || (options.hosted ? null : require('./transcript-incident').resolveIncident({
           sourceEvent: params.sourceEvent,
           mcpCall: params.matchTranscriptCall,
@@ -1740,7 +1747,7 @@ function captureFeedback(params, options = {}) {
         const outbound = looked && looked.outboundAction ? looked.outboundAction : null;
         actedOn = outbound;
         outboundAnchor = outbound ? 'attached' : 'none';
-      } else {
+      } else if (actedIsSend) {
         outboundAnchor = 'attached';
       }
     }

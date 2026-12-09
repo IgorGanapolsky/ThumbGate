@@ -357,14 +357,16 @@ function isReadOnlyCall(toolName, toolInput = {}) {
 // 9 Dec 2026 field report: "never post bot slop!" was filed under the last tool call, a script that only read a PR's
 // votes, so two more unrelated thumbs-downs would have blocked a harmless read while the posts went through unchecked.
 // A thumbs-down about something sent belongs to the latest outbound action: a chat or PR post, a comment, an email.
-const ABOUT_SEND_RE = /\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?|wrote|written)\b/i;
-const GH_OUTBOUND_RE = /\bgh\s+(?:pr\s+(?:comment|review|create|edit)|issue\s+(?:comment|create|edit))\b/;
-const GH_API_WRITE_RE = /\bgh\s+api\b(?![^\n;|&]*\bgraphql\b)[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\s)/i;
+const ABOUT_SEND_RE = /\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?)\b/i;
+const GH_OUTBOUND_RE = /\bgh\s+(?:(?:-R|--repo)[=\s]+\S+\s+)?(?:pr\s+(?:comment|review|create|edit)|issue\s+(?:comment|create|edit))\b/;
+const GH_API_WRITE_RE = /\bgh\s+api\b(?![^\n;|&]*\bgraphql\b)[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\s|\s--(?:field|raw-field|input)\b)/i;
 
 /** Is a thumbs-down text about something that was sent (a post, message, comment, reply, email)? */
 function isAboutSend(text) {
   // "commit message", "code comment", "error message" name a thing in code, not something sent to people.
-  const cleaned = String(text || '').replace(/\b(?:commit|code|error|log|warning|status|exception|flash|toast|inline)\s+(?:messages?|comments?)\b/gi, ' ');
+  const cleaned = String(text || '')
+    .replace(/\b(?:commit|code|error|log|warning|status|exception|flash|toast|inline)\s+(?:messages?|comments?)\b/gi, ' ')
+    .replace(/\bcomment(?:ed|ing)?\s+out\b|\bpost[- ](?:install|merge|commit|build|request|processing)\b|\b(?:http\s+)?post\s+(?:request|endpoint|body)\b/gi, ' ');
   return ABOUT_SEND_RE.test(cleaned);
 }
 
@@ -378,12 +380,15 @@ function isOutboundCall(toolName, toolInput = {}) {
   // A search or read that only names a gh command (rg 'gh pr comment') is not a send.
   if (command && isReadOnlyCall(name, toolInput)) return false;
   if (!command) return false;
-  // Quoted text is an argument, not the command: git commit -m 'document gh pr comment usage' sends nothing.
-  // A shell string run as a command (bash -c "gh pr comment ...") is still read.
-  const bare = /^\s*(?:bash|sh|zsh)\s+-\w*c\b|^\s*eval\b/.test(command) ? command : command.replace(/'[^']*'|"[^"]*"/g, ' ');
-  if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) return false;
-  if (/\bgh\s+api\s+graphql\b/.test(command) && /\bmutation\b/.test(command)) return true; // a mutation posts or votes
-  return GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare);
+  // Test each chained part on its own. Quoted text is an argument, not the command (git commit -m 'document gh pr
+  // comment usage' sends nothing), unless the part runs a shell string or a substitution (bash -c, eval, $( ), backticks).
+  return command.split(/&&|\|\||;|\n|\|/).some((part) => {
+    const runsString = /\b(?:bash|sh|zsh)\s+-\w*c\b|\beval\b|\$\(|`/.test(part);
+    const bare = runsString ? part : part.replace(/'[^']*'|"[^"]*"/g, ' ');
+    if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) return false;
+    if (/\bgh\s+api\s+graphql\b/.test(part) && /\bmutation\b/.test(part)) return true; // a mutation posts or votes
+    return GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare);
+  });
 }
 
 // ---------------------------------------------------------------------------
