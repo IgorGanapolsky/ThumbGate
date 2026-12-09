@@ -43,3 +43,10 @@ test('a thumbs-down that carries a rated turn still revokes an earlier approval'
   write([row('positive'), row('negative', { ratedTurn: { request: 'status?', reply: 'it is clean' } })]);
   assert.equal(auto.approvalFor('Bash', { command: 'git status' }, { feedbackDir: dir, cwd: dir }), null, 'the 👎 revokes');
 });
+
+test('a transcript that ends with the 👍 prompt is cut before it, so the praised reply is found', () => {
+  const { beforePrompt } = require('../scripts/transcript-incident');
+  const items = itemsOf([user('close the tab'), ran('mcp__browser__tabs_close', { tabId: 7 }), said('Closed it.'), user('👍 great job')]);
+  const incident = incidentFrom(beforePrompt(items, '👍 great job'));
+  assert.equal(incident.repliedAfterAction, true);
+});

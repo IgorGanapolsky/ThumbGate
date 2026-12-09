@@ -12,7 +12,7 @@ const { redactSecrets } = require('./secret-redaction');
 const TAIL_BYTES = 2 * 1024 * 1024;
 const RECENT_MS = 10 * 60 * 1000;
 const OWN_TOOLS = /thumbgate|capture_feedback|^ToolSearch$/i;
-const THUMB = /👎|thumbs?[\s_-]*down|^\s*(?:bad|wrong)\b/i;
+const THUMB = /👎|👍|thumbs?[\s_-]*(?:down|up)|^\s*(?:bad|wrong)\b/i;
 const CLI_CAPTURE = /(?:thumbgate|cli\.js)\S*["']?\s+(?:capture|feedback)\b/;
 
 function transcriptRoot() {
@@ -211,4 +211,4 @@ function resolveIncident({ sourceEvent, mcpCall, sessionId, prompt, hash }) {
   }
 }
 
-module.exports = { resolveIncident, incidentFrom, itemsOf, correctionIn };
+module.exports = { resolveIncident, incidentFrom, itemsOf, correctionIn, beforePrompt };
