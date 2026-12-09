@@ -54,8 +54,9 @@ function readLessonsInFile(memoryLogPath, projectKey) {
   if (!fs.existsSync(memoryLogPath) || fs.lstatSync(memoryLogPath).isSymbolicLink()) return [];
   const attribution = accountAttribution(path.dirname(memoryLogPath));
   const rows = [];
+  const fileAttribution = attributionForFile(attribution, memoryLogPath); // once per file, not per row (copies the id maps)
   for (const record of iterateRows(memoryLogPath)) {
-    const row = { ...record, ...projectForRecord(record, attributionForFile(attribution, memoryLogPath)) };
+    const row = { ...record, ...projectForRecord(record, fileAttribution) };
     if (row.projectKey === projectKey) rows.push(row);
   }
   return rows;

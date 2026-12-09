@@ -177,8 +177,11 @@ function readProjectRows(root, filename, options = {}) {
   const seen = new Set();
   const rows = [];
   for (const file of signalPaths(root, filename)) {
+    // One attribution view per file: it copies the account-wide id maps, so building it per row made a 5,000-lesson
+    // read cost about 3.9 s on every prompt (the hook) instead of tens of milliseconds.
+    const fileAttribution = attributionForFile(attribution, file);
     for (const record of iterateRows(file)) {
-      const row = { ...record, ...projectForRecord(record, attributionForFile(attribution, file)) };
+      const row = { ...record, ...projectForRecord(record, fileAttribution) };
       if (row.projectKey && skipKey(row.projectKey)) continue;
       if (!matchesProject(row, options.projectKey)) continue;
       const id = row.id || row.feedbackId;

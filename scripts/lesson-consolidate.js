@@ -187,10 +187,13 @@ function run({ cwd = process.cwd(), apply = false, json = false, allProjects = f
     const { projectForRecord } = require('./project-identity');
     const attribution = catalog.accountAttribution(dir, {});
     const now = new Date();
-    const results = catalog.signalPaths(dir, 'memory-log.jsonl').map((file) => applyPlan(file, plan.changes, {
-      now,
-      match: (row) => projectKey === null || projectForRecord(row, catalog.attributionForFile(attribution, file)).projectKey === projectKey,
-    }));
+    const results = catalog.signalPaths(dir, 'memory-log.jsonl').map((file) => {
+      const fileAttribution = catalog.attributionForFile(attribution, file); // once per file, not per row
+      return applyPlan(file, plan.changes, {
+        now,
+        match: (row) => projectKey === null || projectForRecord(row, fileAttribution).projectKey === projectKey,
+      });
+    });
     applied = {
       demoted: results.reduce((n, r) => n + r.demoted, 0),
       backups: results.filter((r) => r.backup).map((r) => ({ file: r.file, backup: r.backup })),
