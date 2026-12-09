@@ -59,4 +59,28 @@ function sourceLabel(entry) {
   return origin === 'human' ? 'human' : origin || 'unknown';
 }
 
-module.exports = { actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+// Which session and reply a thumb is about. Field report, 9 Dec 2026: none of 364 thumbs recorded either, so a thumb was
+// matched to its reply by time (45 of ~270 matched cleanly with parallel sessions). Every capture path now stores
+// `sessionId` and `replyId` on the row, read from the transcript that proves the session.
+const ID_RE = /^[\w.:-]{1,128}$/;
+
+function cleanId(value) {
+  const text = String(value == null ? '' : value).trim();
+  return ID_RE.test(text) ? text : null;
+}
+
+/**
+ * @param {object} params capture params (sessionId, replyId, ratedTurn, transcriptSessionId)
+ * @param {object|null} incident transcript incident ({sessionId, replyId}) when one was resolved
+ * @param {object} env process env (Claude Code gives its shells CLAUDE_CODE_SESSION_ID)
+ * @returns {{sessionId: string|null, replyId: string|null}}
+ */
+function resolveReplyRef(params = {}, incident = null, env = process.env) {
+  const rated = params.ratedTurn && typeof params.ratedTurn === 'object' ? params.ratedTurn : {};
+  const sessionId = cleanId(params.sessionId) || cleanId(rated.sessionId) || cleanId(params.transcriptSessionId)
+    || cleanId(incident && incident.sessionId) || cleanId((env || {}).CLAUDE_CODE_SESSION_ID) || cleanId((env || {}).CLAUDE_SESSION_ID);
+  const replyId = cleanId(params.replyId) || cleanId(rated.replyId) || cleanId(incident && incident.replyId);
+  return { sessionId, replyId };
+}
+
+module.exports = { resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };

@@ -1806,6 +1806,11 @@ function captureFeedback(params, options = {}) {
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
     ...(ratedTurn ? { ratedTurn } : {}),
+    // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
+    ...(() => {
+      const ref = require('./feedback-actor').resolveReplyRef(params, incident, options.hosted ? {} : process.env);
+      return { sessionId: ref.sessionId, replyId: ref.replyId };
+    })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
     ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
