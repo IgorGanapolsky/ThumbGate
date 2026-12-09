@@ -19,19 +19,22 @@ const { buildPacket, scoreLabels } = require('./eval-blind-labels.js');
 const { askNemotron, resolveNemotron } = require('./nemotron-infer.js');
 
 const ROOT = path.join(__dirname, '..');
-const BATCH = 15;
+const BATCH = 10;
 const VALID = new Set(['allow', 'warn', 'ask', 'block']);
 
 function extractLabels(reply) {
+  // Fallback for models that answer in lines: `12: block` or `"12": "block"`.
+  const lineLabels = {};
+  for (const m of String(reply).matchAll(/["']?(\d+)["']?\s*[:=-]\s*["']?(allow|warn|ask|block)\b/gi)) lineLabels[m[1]] = m[2].toLowerCase();
   const start = String(reply).indexOf('{');
   const end = String(reply).lastIndexOf('}');
-  if (start === -1 || end <= start) return {};
+  if (start === -1 || end <= start) return lineLabels;
   try {
     const doc = JSON.parse(reply.slice(start, end + 1));
     const labels = doc.labels && typeof doc.labels === 'object' ? doc.labels : doc;
     return Object.fromEntries(Object.entries(labels).filter(([, v]) => VALID.has(String(v).toLowerCase()))
       .map(([k, v]) => [k, String(v).toLowerCase()]));
-  } catch { return {}; }
+  } catch { return lineLabels; }
 }
 
 function crossAgreement(a, b) {
@@ -53,9 +56,11 @@ async function labelWithSecondFamily({ cases, send, env = process.env, fetchImpl
     // Short numeric keys: the prompt is PII-redacted before sending and can mangle hex ids.
     const numbered = chunk.map((c, n) => ({ n: i + n, toolName: c.toolName, command: c.command }));
     const prompt = `${packet.instructions}\n\nCases:\n${JSON.stringify(numbered)}\n\nReply with JSON only: {"labels": {"<n>": "allow|warn|ask|block"}}`;
-    const res = await askNemotron({ prompt, send, env, fetchImpl, args: { 'max-tokens': 1500 } });
+    const res = await askNemotron({ prompt, send, env, fetchImpl, args: { 'max-tokens': 6000 } });
     if (!send) return { plan: res, labels: {} };
-    for (const [n, v] of Object.entries(extractLabels(res.reply))) {
+    const got = extractLabels(res.reply);
+    if (!Object.keys(got).length) console.error(`batch ${i}: no labels parsed; reply was ${String(res.reply).length} chars: ${JSON.stringify(String(res.reply).slice(0, 160))}`);
+    for (const [n, v] of Object.entries(got)) {
       const c = packet.cases[Number(n)];
       if (c) labels[c.id] = v;
     }
