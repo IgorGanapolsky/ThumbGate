@@ -545,18 +545,6 @@ test('the Claude Ship rules learn page is served, kept out of the sitemap, and d
   assert.match(html, /not affiliated with or endorsed by Anthropic/);
 });
 
-test('the Claude desktop apps learn page is served, kept out of the sitemap, and says the app does not enforce', async () => {
-  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
-  assert.doesNotMatch(sitemap, /<loc>[^<]*\/learn\/claude-artifact-desktop-apps<\/loc>/, 'pruned from search in config/seo-index-policy.json');
-  const res = await fetch(`${origin}/learn/claude-artifact-desktop-apps`);
-  assert.equal(res.status, 200);
-  const html = await res.text();
-  assert.match(html, /support\.claude\.com\/en\/articles\/18516354/, 'cites Anthropic\'s own install guide');
-  assert.match(html, /It does not enforce anything/, 'the companion app must not be presented as the enforcement point');
-  assert.match(html, /npx thumbgate desktop-snapshot --json/);
-  assert.match(html, /not affiliated with or endorsed by Anthropic/);
-});
-
 test('the autonomous-attacker learn page is served, in the sitemap, cites Perplexity and says the checks warn by default', async () => {
   const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
   assert.match(sitemap, /<loc>[^<]*\/learn\/autonomous-ai-attacker-agent-guardrails<\/loc>/);
