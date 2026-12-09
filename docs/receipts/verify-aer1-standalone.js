@@ -85,6 +85,10 @@ function checkReceipt(r, ledgerByHash, publicKey) {
     request_digest: entry.requestDigest || null, rule_id: entry.ruleId || null, seq: entry.seq === undefined ? null : entry.seq,
     target: entry.target || '', tool_name: entry.toolName,
   };
+  // Chains made since the Dec 9 patch restate the schema version and provenance class inside the signed bytes;
+  // when present they must equal the outer members. Older chains without them still verify.
+  if ('receipt_schema_version' in observed) expected.receipt_schema_version = r.receipt_schema_version;
+  if ('issuer_claims' in observed) expected.issuer_claims = { provenance_class: r.provenance_class };
   if ('tool_input' in observed) expected.tool_input = entry.toolInput === undefined ? null : entry.toolInput;
   if (canonicalJson(observed) !== canonicalJson(expected)) bad('committed bytes differ from the observation rebuilt from the signed ledger entry');
   if (r.created_at !== entry.recordedAt) bad('created_at differs from the ledger recordedAt');
