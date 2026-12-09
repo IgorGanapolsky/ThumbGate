@@ -2,6 +2,20 @@
 
 Date: 2026-12-09. Status: proposed.
 
+## Glossary
+
+- Gate: a rule in `config/gates/default.json` that refuses a tool call before it runs. `unless` names a condition that lifts it.
+- Condition and proof: `npx thumbgate satisfy --gate <condition> --evidence <file>` records that the condition holds for 5 minutes (TTL) under a project key. The gate then lets the call through.
+- Action key: what a thumbs-down counts under (a command's first words, or a tool target). Three thumbs-down under one key become a block; fewer are advice only.
+- Hold: the machine-readable last line of a refusal (`thumbgate-hold:` JSON, `scripts/hold-record.js`); `agentCanClear` and `clearWith` say whether and how an agent can proceed.
+- Raw URL: a bare `https://...` in an outgoing message; the send gate wants a label (`[label](url)`) so the recipient sees words, not a link dump.
+- Transcript item: one line of the session transcript file (a message or a tool call), looked up by session id at capture time.
+- Evidence: Igor's field report of 2026-12-09 (Claude Enterprise), relayed in the project chat.
+
+## Goals and non-goals
+
+Goals: a thumb about a send lands on the send; a refusal an agent can resolve says how; the tool and the hook agree on the folder. Non-goals: loosening any human-granted gate, re-keying existing learned checks, the done-report gate (separate design).
+
 ## Problem
 
 A field report from Igor's Claude Enterprise sessions found three faults that make the send gates feel arbitrary.
@@ -12,10 +26,10 @@ A field report from Igor's Claude Enterprise sessions found three faults that ma
 
 ## Plan
 
-1. Outbound anchor (feedback capture). When the feedback text is about a send (words such as post, message, comment, email, reply), the event is filed under the latest outbound call found in the transcript (a chat or PR post tool, a mail send, or a `gh` write). With none within 40 transcript items, the event is stored with `outboundAnchor: none` and the reply says it is advice only. A call that only reads (`isReadOnlyCommand`) never yields an action key, so it never counts toward three.
+1. Outbound anchor (feedback capture). When the feedback text is about a send (words such as post, message, comment, email, reply), the event is filed under the latest outbound call found in the transcript (a chat or PR post tool, a mail send, or a `gh` write). With none within 40 transcript items, the event is stored with `outboundAnchor: none` and the reply says it is advice only. A send thumb with no outbound call has no action key (`outboundAnchor: none` returns null from `actionKeyOf`). Thumbs that are not about a send keep the key they had, including on reads, so checks already built are not loosened. `isAboutSend` ignores nouns for things in code (commit message, code comment, error message).
 2. One state folder. `satisfy_gate` takes its working folder from the explicit `cwd` argument, else `feedback-paths.sessionWorkingDir()` (CLAUDE_PROJECT_DIR when it exists, else the active project state). It returns `savedFor: {projectKey, cwd, stateFile}`. The refusal reasoning appends "Looked in <file> for project <key>" and, when a satisfy of the same condition is saved under a different key within the 5 minute TTL, names that key and says to rerun from this folder.
-3. Agent path first. `approveHint(gate)` returns a `Satisfy:` line first for any gate with `unless`. `thumbgate unblock` cannot lift such a gate, so that line states it. `hold-record` parses the line and sets `agentCanClear` true with the satisfy command as `clearWith`. Gates without `unless` keep today's text.
-4. Raw URL check (small, same files). An HTML anchor with a visible label counts as a labelled link; an empty or URL-only label does not.
+3. Agent path first. `approveHint(gate)` returns a `Satisfy:` line first only for conditions in an explicit allowlist, `AGENT_SATISFIABLE = {outbound_send_evidence, pr_threads_checked}`, which an agent can prove with a fact. Human-granted conditions (`pr_create_allowed`, `pr_merge_allowed`, `egress_approved`, `skill_verified`, break-glass) keep their existing hint and never get an agent satisfy line; a test pins this. The never-unblockable check still decides the "no override" text for gates without an allowlisted condition. `thumbgate unblock` cannot lift `outbound-message-as-user`, so that line states it (text only; unblock itself is unchanged). `hold-record` parses the line and sets `agentCanClear` true with the satisfy command as `clearWith`. Gates without `unless` keep today's text.
+4. Raw URL check (own PR, same file `scripts/send-gate.js`). Problem: the report found the raw-URL refusal fired on `<a href>label</a>`, which renders as a labelled link on HTML surfaces. An HTML anchor with a visible label counts as a labelled link; an empty or URL-only label does not.
 
 ## Alternatives
 
@@ -36,17 +50,21 @@ A field report from Igor's Claude Enterprise sessions found three faults that ma
 1. `send-gate.js` exports `isAboutSend(text)` and `isOutboundCall(toolName, toolInput)`. `isOutboundCall` is true for a tool `classifyTool` marks post or edit, a mail tool whose name has send, reply or forward without draft, and a Bash command that matches `gh pr|issue comment|review|create|edit` or `gh api` with a write method or `-f`/`-F`.
 2. `transcript-incident.js` `latestOutbound(items)` scans back 40 items with `isOutboundCall` and `incidentFrom` exposes `outboundAction`.
 3. `feedback-loop.js` on a negative signal whose text passes `isAboutSend`: if the acted-on call is not outbound, use `incident.outboundAction` or null; record `outboundAnchor` attached or none. `repeatEnforcementFor` returns advice-only text for `none` and for a read-only down.
-4. `lesson-to-check.js` `actionKeyOf` returns null first when `isReadOnlyDown(down)`.
+4. `lesson-to-check.js` `actionKeyOf` returns null when `down.outboundAnchor === 'none'`; `isReadOnlyDown` only picks the reply wording.
 5. `gates-engine.js` adds `satisfyLocation` and `satisfyLocationNote`, reorders `approveHint`. `hold-record.js` parses the Satisfy line.
-6. `server-stdio.js` `satisfy_gate` uses the session folder default and returns `savedFor`.
+6. `server-stdio.js` `satisfy_gate` uses the session folder default (only an explicit `cwd` goes through `resolveWorkspaceCwd`) and returns `savedFor`. Evidence paths in the hint are absolute, so the default folder change does not change which file is hashed.
 7. Verify with the three new test files plus `tests/deny-approve-hint.test.js`, `tests/thumbs-down-enforcement.test.js` and the package-boundary tests.
 
 ## Risks and unproven goals
 
 - Unproven: that the keyword list in `isAboutSend` catches every phrasing. A miss falls back to today's behaviour, so it is not worse than before.
 - Unproven on a real install: the hook and MCP server see the same CLAUDE_PROJECT_DIR. When it is unset both fall back to the active project state, and the refusal prints both keys when they differ.
-- Not a security change: no gate is loosened. The only text change on a refusal is which steps lead.
+- No gate is loosened: the satisfy condition and its evidence check are unchanged. The anchor change keeps every existing action key except for send thumbs with no send, which counted nowhere useful. The raw-URL change does accept a labelled anchor, a deliberate and tested narrowing of one refusal (PR 5994); a label of any wording passes, as it does for `[label](url)`.
+- False positives: `isAboutSend` can still match a feedback sentence that mentions a post. It then anchors to the latest outbound call within 40 transcript items, which may be older than the complaint. Rollback: set no flag; revert the PR. Already stored events are untouched.
+- `sessionWorkingDir()` falls back to the active project state, which can be stale; the refusal prints both project keys when they differ so a mismatch is visible. A stricter freshness bound is a follow-up.
 
 ## Accepted trade-offs
 
 - A thumbs-down about a send with no outbound call within 40 transcript items is advice only for now, and the person is told so.
+- The satisfy proof file is checked for existence and hash, not content (unchanged); binding it to the outgoing text is a follow-up.
+- The refusal prints the state file path and project key; the path is local to the user's own machine.
