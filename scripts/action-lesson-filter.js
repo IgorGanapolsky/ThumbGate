@@ -25,9 +25,43 @@ function isReadCall(toolName, toolInput) {
   try { return require('./send-gate').isReadOnlyCall(toolName, toolInput || {}); } catch { return false; }
 }
 
+// Action type first (field report 2026-12-09): a lesson about a send, a PR vote, a push or a file edit shows only
+// before a call of that type, and nothing about a send shows before a read. A lesson with no clear type, or a call
+// with no known type, falls through to the word-overlap rule below.
+const PUSH_WORDS = /\b(?:git\s+push|force[- ]?push|pushed|pushing)\b/i;
+const VOTE_WORDS = /\b(?:approv(?:e|ed|al|ing)|merge[dg]?|merging|gh\s+pr\s+merge)\b/i;
+const EDIT_WORDS = /\b(?:overwr(?:ote|ite)|writ(?:e|ing)\s+(?:a\s+)?file|edit(?:ed|ing)?\s+(?:the\s+|a\s+)?(?:files?|code|config|source))\b/i;
+
+function callType(toolName, toolInput) {
+  try {
+    const sg = require('./send-gate');
+    if (sg.isOutboundCall(toolName, toolInput || {})) return 'send';
+    const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
+    if (/\bgit\s+push\b/.test(command)) return 'push';
+    if (/\bgh\s+pr\s+(?:merge|review\b.*--approve)/.test(command)) return 'vote';
+    if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(String(toolName || ''))) return 'edit';
+    if (sg.isReadOnlyCall(toolName, toolInput || {})) return 'read';
+  } catch { /* unknown */ }
+  return null;
+}
+
+/** The one action type a lesson is clearly about, or null when it names none or several. */
+function lessonType(text, tags) {
+  const body = `${text || ''} ${(Array.isArray(tags) ? tags : []).join(' ')}`;
+  const found = [];
+  try { if (require('./send-gate').isAboutSend(body)) found.push('send'); } catch { /* none */ }
+  if (PUSH_WORDS.test(body)) found.push('push');
+  if (VOTE_WORDS.test(body)) found.push('vote');
+  if (EDIT_WORDS.test(body)) found.push('edit');
+  return found.length === 1 ? found[0] : null;
+}
+
 /** Does this lesson text (plus tags) fit the tool call? With no tool call, everything fits (old callers). */
 function fitsAction(text, { toolName, toolInput, tags } = {}) {
   if (!toolName) return true;
+  const lt = lessonType(text, tags);
+  const ct = callType(toolName, toolInput);
+  if (lt && ct && lt !== ct) return false;
   const { lessonSharesAction } = require('./lesson-hook-relevance');
   return lessonSharesAction({ title: String(text || ''), tags: Array.isArray(tags) ? tags : [] }, {
     toolName,
@@ -109,5 +143,5 @@ function exampleLine(lesson, actionContext) {
 }
 
 module.exports = {
-  MAX_LESSONS_PER_CALL, actionContextOf, fitsAction, countLessons, capLessonBlocks, MAX_EXAMPLE_CHARS, lessonAction, exampleLine,
+  MAX_LESSONS_PER_CALL, callType, lessonType, actionContextOf, fitsAction, countLessons, capLessonBlocks, MAX_EXAMPLE_CHARS, lessonAction, exampleLine,
 };
