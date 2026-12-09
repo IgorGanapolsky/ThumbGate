@@ -1099,8 +1099,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.63 -> 12.70 MB (2026-12-08): scripts/team-rules.js and its server and CLI wiring (about 45 KB).
   // 12.70 -> 12.74 MB (2026-12-08): Team trial, hosted alerts, hash-chained audit log and seat enforcement (about 20 KB).
   // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
-  manifest.unpackedSize <= 12_760_000,
-  `npm package should stay <= 12.76 MB unpacked, got ${manifest.unpackedSize}`
+  // 12.76 -> 12.78 MB (2026-12-09): agent identity on live AER-1 receipts (about 2 KB of code).
+  manifest.unpackedSize <= 12_780_000,
+  `npm package should stay <= 12.78 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
