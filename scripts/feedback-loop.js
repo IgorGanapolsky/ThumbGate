@@ -1865,6 +1865,23 @@ function captureFeedback(params, options = {}) {
   }
   const historyEntries = readJSONL(FEEDBACK_LOG_PATH).slice(-SEQUENCE_WINDOW);
 
+  // The same thumb already sits in one of this machine's logs (the person's row and an agent's, or two stores):
+  // keep the one row, never count it twice.
+  try {
+    const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
+    if (twin) {
+      return {
+        accepted: true,
+        duplicate: true,
+        status: 'duplicate',
+        reason: 'thumb_already_recorded',
+        message: `This thumb is already recorded (${twin.id}); no counters or lessons were changed.`,
+        feedbackEvent: { id: twin.id },
+        memoryRecord: null,
+      };
+    }
+  } catch { /* the check never blocks a capture */ }
+
   const summary = loadSummary(options);
   // Only count real user feedback in the summary, not audit-trail gate events
   const isAuditEntry = Array.isArray(tags) && tags.includes(AUDIT_TRAIL_TAG);

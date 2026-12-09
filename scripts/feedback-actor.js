@@ -86,4 +86,98 @@ function resolveReplyRef(params = {}, incident = null, env = process.env) {
   return { sessionId, replyId };
 }
 
-module.exports = { resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+
+// One thumb, one row. Field report, 9 Dec 2026: the same thumb often landed in two of the three logs a minute apart
+// (the person's own row and an agent re-logging it), so every tool that counted thumbs had to remove the duplicate.
+// `sameThumb` is the one definition of "the same thumb"; the store's read path and the capture's write path share it.
+const THUMB_WINDOW_MS = 10 * 60 * 1000;
+const MIXED_ORIGIN_WINDOW_MS = 2 * 60 * 1000;
+const SOURCE_REPEAT_GAP_MS = 30 * 1000;
+
+const thumbText = (row) => String((row && (row.submittedContext || row.context)) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const isPersonsRow = (row) => String((row && row.reviewOrigin) || '').toLowerCase() === 'human' && (row && row.actor) !== 'agent';
+// When the thumb was given: the prompt's own time when the hook or history sync recorded it, else when the row was written.
+const rowTime = (row) => {
+  const given = row && row.sourceEvent ? Date.parse(row.sourceEvent.timestamp || '') : NaN;
+  return Number.isFinite(given) ? given : Date.parse((row && row.timestamp) || '');
+};
+
+// `crossLog`: the rows come from two different logs. Matching words alone is only proof then: inside one log, the capture
+// already refuses a repeat, so two identical sentences there are two thumbs the person typed.
+function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) {
+  if (!a || !b || a === b || a.signal !== b.signal) return false;
+  const gap = Math.abs(rowTime(a) - rowTime(b));
+  // One source event: a prompt id names it for good; a content key (same words, same session) only inside the capture's
+  // own repeat window, because the same words typed minutes later are a new thumb.
+  const keyA = a.sourceEvent && a.sourceEvent.key;
+  if (keyA && keyA === (b.sourceEvent && b.sourceEvent.key) && (a.sourceEvent.promptIdHash || gap <= SOURCE_REPEAT_GAP_MS)) return true;
+  if (!Number.isFinite(gap) || gap > windowMs) return false;
+  // Compare projects only within one naming scheme: a row's resolved key, or its scope's project id.
+  if (a.projectKey && b.projectKey ? a.projectKey !== b.projectKey : (a.scope && b.scope && a.scope.projectId && b.scope.projectId && a.scope.projectId !== b.scope.projectId)) return false;
+  // Two sessions, or two replies, are two thumbs even when the words match.
+  if (a.sessionId && b.sessionId && a.sessionId !== b.sessionId) return false;
+  if (a.replyId && b.replyId) return a.replyId === b.replyId;
+  // The person's thumb and an agent logging it again in the same session, moments apart.
+  if (isPersonsRow(a) !== isPersonsRow(b)) {
+    const [wa, wb] = [thumbText(a), thumbText(b)];
+    return Boolean(a.sessionId && a.sessionId === b.sessionId) && gap <= MIXED_ORIGIN_WINDOW_MS && (wa === wb || wa.includes(wb) || wb.includes(wa) || wa.length < 12 || wb.length < 12);
+  }
+  if (!crossLog) return false;
+  const words = thumbText(a);
+  return words.length >= 12 && words === thumbText(b);
+}
+
+/** Each thumb once, order kept: of two rows for one thumb the person's survives, else the earlier one. */
+function dedupeThumbRows(rows, options = {}) {
+  const sources = Array.isArray(options.sources) ? options.sources : null;
+  if (!Array.isArray(rows) || rows.length < 2) return rows;
+  const windowMs = options.windowMs || THUMB_WINDOW_MS;
+  const order = rows.map((row, index) => ({ row, index, at: rowTime(row), source: sources ? sources[index] : null }));
+  order.sort((x, y) => (Number.isFinite(x.at) ? x.at : Infinity) - (Number.isFinite(y.at) ? y.at : Infinity) || x.index - y.index);
+  const dropped = new Set();
+  let live = [];
+  const seenKeys = new Map();
+  for (const item of order) {
+    const key = item.row && item.row.sourceEvent && item.row.sourceEvent.key;
+    let twin = key && seenKeys.get(`${item.row.signal}|${key}`);
+    if (twin && !sameThumb(item.row, twin.row, { windowMs })) twin = null;
+    if (!twin) {
+      live = live.filter((other) => !Number.isFinite(item.at) || !Number.isFinite(other.at) || item.at - other.at <= windowMs);
+      twin = live.find((other) => !dropped.has(other.index) && sameThumb(item.row, other.row, { windowMs, crossLog: Boolean(sources) && item.source !== other.source }));
+    }
+    if (twin && !dropped.has(twin.index)) {
+      if (isPersonsRow(item.row) && !isPersonsRow(twin.row)) { dropped.add(twin.index); live.push(item); if (key) seenKeys.set(`${item.row.signal}|${key}`, item); } else dropped.add(item.index);
+      continue;
+    }
+    live.push(item);
+    if (key) seenKeys.set(`${item.row.signal}|${key}`, item);
+  }
+  return dropped.size ? rows.filter((_, index) => !dropped.has(index)) : rows;
+}
+
+/** A row in any of this machine's feedback logs that is the same thumb as `event`, from each log's recent tail. */
+function findTwinAcrossStores(event, { feedbackDir, windowMs = THUMB_WINDOW_MS } = {}) {
+  const files = new Set();
+  try {
+    const { listFeedbackArtifactPaths } = require('./feedback-paths');
+    for (const file of listFeedbackArtifactPaths('feedback-log.jsonl', feedbackDir ? { feedbackDir } : {})) files.add(file);
+  } catch { /* fall back to the active store */ }
+  if (feedbackDir) {
+    try { for (const file of require('./project-catalog').signalPaths(feedbackDir, 'feedback-log.jsonl')) files.add(file); } catch { /* skip */ }
+  }
+  if (feedbackDir) files.add(require('node:path').join(feedbackDir, 'feedback-log.jsonl'));
+  const activeFile = feedbackDir ? require('node:path').join(feedbackDir, 'feedback-log.jsonl') : null;
+  for (const file of files) {
+    const lines = tailLines(file, { maxBytes: 64 * 1024 });
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      let row;
+      try { row = JSON.parse(lines[i]); } catch { continue; }
+      const at = rowTime(row);
+      if (Number.isFinite(at) && rowTime(event) - at > windowMs) break;
+      if (row.id !== event.id && sameThumb(event, row, { windowMs, crossLog: file !== activeFile })) return row;
+    }
+  }
+  return null;
+}
+
+module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
