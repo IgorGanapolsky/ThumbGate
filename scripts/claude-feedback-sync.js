@@ -327,13 +327,24 @@ function syncClaudeHistoryFeedback(options = {}) {
           );
         } catch { /* the thumbs-up is still logged */ }
       }
+      // The reply a thumbs-up praised (the same cutoff, skipping acknowledgments), so the stored reference names it.
+      let praisedReplyId;
+      if (candidate.signal === 'up') {
+        try {
+          const { findTranscript, ratedTurn } = require('./thumbs-up-pattern');
+          const praised = ratedTurn(findTranscript({ sessionId: candidate.sessionId, projectDir: candidate.projectDir, home: options.home }), { before: candidate.timestampMs, signal: 'up' });
+          praisedReplyId = (praised && praised.replyId) || undefined;
+        } catch { /* the reference stays empty */ }
+      }
       const captureResult = captureFeedback({
         signal: candidate.signal,
         context: candidate.promptText, // kept as typed: the dedupe against hook captures matches on it
         whatWentWrong: candidate.signal === 'down' ? candidate.promptText : undefined,
         whatWorked: candidate.signal === 'up' ? (approved ? approved.whatWorked : candidate.promptText) : undefined,
         failedCommand,
-        ratedTurn: rated ? { request: rated.request, reply: rated.reply } : undefined,
+        ratedTurn: rated ? { request: rated.request, reply: rated.reply, replyId: rated.replyId || undefined } : undefined,
+        sessionId: candidate.sessionId || undefined,
+        replyId: (rated && rated.replyId) || praisedReplyId || undefined,
         tags: ['claude-history-sync', 'auto-capture-fallback'],
         sourceEvent,
         reviewOrigin: 'human',

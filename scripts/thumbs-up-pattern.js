@@ -88,6 +88,8 @@ function ratedTurn(transcriptPath, { before = null, signal = 'up' } = {}) {
     reply: oneLine(turn.text[turn.text.length - 1] || '', 220),
     tools,
     calls: turn.calls,
+    replyId: turn.replyId || null,
+    sessionId: turn.sessionId || null,
   };
 }
 

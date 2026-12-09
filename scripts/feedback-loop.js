@@ -1806,6 +1806,24 @@ function captureFeedback(params, options = {}) {
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
     ...(ratedTurn ? { ratedTurn } : {}),
+    // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
+    ...(() => {
+      const { resolveReplyRef } = require('./feedback-actor');
+      const env = options.hosted ? {} : process.env;
+      let ref = resolveReplyRef(params, incident, env);
+      // A caller that sent its own action or window skipped the incident lookup above; the ids still come from the transcript.
+      if (!options.hosted && !incident && (!ref.sessionId || !ref.replyId)) {
+        const found = require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        });
+        ref = resolveReplyRef(params, found, env);
+      }
+      return { sessionId: ref.sessionId, replyId: ref.replyId };
+    })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
     // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
     ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
@@ -1846,6 +1864,23 @@ function captureFeedback(params, options = {}) {
     };
   }
   const historyEntries = readJSONL(FEEDBACK_LOG_PATH).slice(-SEQUENCE_WINDOW);
+
+  // The same thumb already sits in one of this machine's logs (the person's row and an agent's, or two stores):
+  // keep the one row, never count it twice.
+  try {
+    const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
+    if (twin) {
+      return {
+        accepted: true,
+        duplicate: true,
+        status: 'duplicate',
+        reason: 'thumb_already_recorded',
+        message: `This thumb is already recorded (${twin.id}); no counters or lessons were changed.`,
+        feedbackEvent: { id: twin.id },
+        memoryRecord: null,
+      };
+    }
+  } catch { /* the check never blocks a capture */ }
 
   const summary = loadSummary(options);
   // Only count real user feedback in the summary, not audit-trail gate events
