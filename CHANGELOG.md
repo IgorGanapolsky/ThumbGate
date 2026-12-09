@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.94.2
+
+### Patch Changes
+
+- 142f088: Live AER-1 receipts can now name the agent that made the call. When the hook has a session id, `THUMBGATE_AGENT_ID` or a `THUMBGATE_WORKLOAD_GRANT` JWT, the receipt pairing carries an unverified `agent_identity` (ids plus the grant's issuer, subject, id and expiry). The grant itself is never stored.
+- 158f70b: Mark who gave a thumb. A thumb an agent logs with `thumbgate capture` (a shell with no terminal, or an agent runtime marker) is now stored as an agent row (`actor: agent`, `reviewOrigin: automated`, with its unverified agent identity) instead of looking like the person's own, and the capture output and `capture --summary` show the source. An agent logging the same sign in the same project within 10 minutes of the person's own thumb is not stored again, so one event is not counted twice. Also list `scripts/capture-budget.js` in the npm package files, which the hook time budget needs. Field report, 9 Dec 2026.
+- fa74b10: One-click checkout no longer sends buyers back to the page with "Your connection changed". The checkout click token is no longer tied to the IP address that fetched it, so IPv4/IPv6 and wifi/cellular switches between the click and the Stripe redirect no longer refuse the click. Browser-class user agent, single use, 2-minute expiry, per-IP burst limit and the site ceiling all still apply.
+- 997c30c: Keep the UserPromptSubmit capture hook under the host's 30 s limit. `hook-auto-capture` now runs under a time budget (`THUMBGATE_CAPTURE_BUDGET_MS`, default 8 s): a slow capture on a large store answers in time, logs a TIMEOUT line that `doctor` counts, and keeps running in the background to finish saving the thumb. On a synthetic 9-log store of 50 MB each it took 15 s before and 8 s now; at 200 MB each, 64 s before and about 8 s now. Field report, 9 Dec 2026.
+- b28efe6: Add the known-footguns rule pack: extra deny gates for `+refspec` force pushes, `aws s3 sync --delete`, destructive aws-cli resource deletes, `terraform apply -auto-approve` and migration wipes, each proven by tests/rule-packs.test.js.
+- 871b573: Add og:image and twitter:image to every public page that lacked them, so social link cards (LinkedIn via Metricool) stop scraping the SVG header logo.
+- 000e7f9: Remove every claim of a "ThumbGate Desktop" Mac app. ThumbGate is a CLI plus hooks for coding agents. The artifact adapter, its learn page, the learn index card and the sitemap entry are gone. A partner introduction repeated the claim to a third party. The read-only `thumbgate desktop-snapshot` command stays.
+
 ## 1.94.1
 
 ### Patch Changes

@@ -2903,7 +2903,9 @@ describe('bin/cli.js', () => {
       .split(/\r?\n/)
       .map((line) => JSON.parse(line));
     assert.equal(feedbackRows[0].context, 'skipped verification proof');
-    assert.equal(feedbackRows[0].reviewOrigin, 'human');
+    // The test runs the CLI without a terminal, so it is an agent's call: stored as an agent row, not the person's.
+    assert.equal(feedbackRows[0].reviewOrigin, 'automated');
+    assert.equal(feedbackRows[0].actor, 'agent');
     fs.rmSync(isolatedDir, { recursive: true, force: true });
     fs.rmSync(feedbackDir, { recursive: true, force: true });
   });

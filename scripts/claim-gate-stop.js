@@ -210,7 +210,12 @@ function collectTurns(entries) {
     const content = (entry.message && entry.message.content) || [];
     if (!Array.isArray(content)) continue;
     const t = textOf(entry.message);
-    if (t) current.text.push(t);
+    if (t) {
+      current.text.push(t);
+      // Which reply this is, so a thumb can name it instead of being matched by time (field report, 9 Dec 2026).
+      current.replyId = (entry.message && entry.message.id) || entry.uuid || current.replyId || null;
+    }
+    if (entry.sessionId && !current.sessionId) current.sessionId = entry.sessionId;
     for (const block of content) {
       if (!block || block.type !== 'tool_use') continue;
       current.tools.push(block.name || 'tool');

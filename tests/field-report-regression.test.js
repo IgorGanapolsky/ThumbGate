@@ -128,7 +128,7 @@ test('invariant 3: a person\'s feedback is never silently pruned, whatever its o
   const script = `
     const fs = require('fs'), path = require('path');
     const fl = require(${JSON.stringify(path.join(ROOT, 'scripts', 'feedback-loop.js'))});
-    const cap = (o) => fl.captureFeedback({ signal: 'negative', context: 'repo_grep call about widget export flow', whatWentWrong: 'ran widget export without checking', whatToChange: 'check widget export first', tags: ['widget-export', 'verify'], reviewOrigin: o });
+    const cap = (o) => fl.captureFeedback({ signal: 'negative', context: 'repo_grep call about widget export flow', whatWentWrong: 'ran widget export without checking', whatToChange: 'check widget export first', tags: ['widget-export', 'verify'], reviewOrigin: o, sessionId: 'session-' + o });
     cap('human');
     const f = path.join(process.env.THUMBGATE_FEEDBACK_DIR, 'memory-log.jsonl');
     const rows = fs.readFileSync(f, 'utf8').trim().split('\\n').map(JSON.parse);

@@ -1531,6 +1531,23 @@ function captureFeedback(params, options = {}) {
     };
   }
 
+  // An agent logging a thumb the person already gave (same sign, same project, within minutes) would count it twice.
+  if (params.actor === 'agent') {
+    try {
+      const dupe = require('./feedback-actor').findNearDuplicate(FEEDBACK_LOG_PATH, {
+        signal,
+        projectId: (params.scope && params.scope.projectId) || resolveProjectFromCwd(params.cwd || options.cwd || process.cwd()) || null,
+      });
+      if (dupe) {
+        return {
+          accepted: false,
+          duplicateOf: dupe.id,
+          reason: `Already recorded as the person's own thumb ${dupe.minutesAgo} min ago (${dupe.id}); not counted twice.`,
+        };
+      }
+    } catch { /* the check never blocks a capture */ }
+  }
+
   // The prompt hook matches words anywhere in a message; only a real thumbs-down or correction may create a mistake.
   // Exact tag: `auto-capture-fallback` is history sync, which has already recognised the correction.
   if (signal === 'negative' && String(params.tags || '').split(',').map((tag) => tag.trim()).includes('auto-capture')) {
@@ -1789,7 +1806,28 @@ function captureFeedback(params, options = {}) {
       ? { failedCommand: params.failedCommand.trim().slice(0, 400) }
       : {}),
     ...(ratedTurn ? { ratedTurn } : {}),
+    // Which session and reply the thumb is about (null when no transcript or caller named them). Never a guess by time.
+    ...(() => {
+      const { resolveReplyRef } = require('./feedback-actor');
+      const env = options.hosted ? {} : process.env;
+      let ref = resolveReplyRef(params, incident, env);
+      // A caller that sent its own action or window skipped the incident lookup above; the ids still come from the transcript.
+      if (!options.hosted && !incident && (!ref.sessionId || !ref.replyId)) {
+        const found = require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        });
+        ref = resolveReplyRef(params, found, env);
+      }
+      return { sessionId: ref.sessionId, replyId: ref.replyId };
+    })(),
     reviewOrigin: normalizeReviewOrigin(params.reviewOrigin),
+    // Who gave it: 'human' (the person) or 'agent' (an agent logging a thumb). Absent on older rows.
+    ...(params.actor === 'agent' || params.actor === 'human' ? { actor: params.actor } : {}),
+    ...(params.actor === 'agent' && params.agentIdentity && typeof params.agentIdentity === 'object' ? { agentIdentity: params.agentIdentity } : {}),
     sourceEvent: publicFeedbackSourceMetadata(params.sourceEvent),
     memorySource: params.memorySource && typeof params.memorySource === 'object'
       ? {
@@ -1826,6 +1864,23 @@ function captureFeedback(params, options = {}) {
     };
   }
   const historyEntries = readJSONL(FEEDBACK_LOG_PATH).slice(-SEQUENCE_WINDOW);
+
+  // The same thumb already sits in one of this machine's logs (the person's row and an agent's, or two stores):
+  // keep the one row, never count it twice.
+  try {
+    const twin = require('./feedback-actor').findTwinAcrossStores(feedbackEvent, { feedbackDir: FEEDBACK_DIR });
+    if (twin) {
+      return {
+        accepted: true,
+        duplicate: true,
+        status: 'duplicate',
+        reason: 'thumb_already_recorded',
+        message: `This thumb is already recorded (${twin.id}); no counters or lessons were changed.`,
+        feedbackEvent: { id: twin.id },
+        memoryRecord: null,
+      };
+    }
+  } catch { /* the check never blocks a capture */ }
 
   const summary = loadSummary(options);
   // Only count real user feedback in the summary, not audit-trail gate events
@@ -3056,6 +3111,7 @@ function feedbackSummary(recentN = 20, options = {}) {
     `- Negative: ${negative}`,
     `- Approval: ${pct}%`,
     `- Overall approval: ${Math.round(analysis.approvalRate * 100)}%`,
+    `- Source: ${recent.filter((e) => e.actor === 'agent').length} by agents, ${recent.filter((e) => e.actor !== 'agent').length} by the person or older rows`,
   ];
 
   if (analysis.delegation) {
