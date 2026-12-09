@@ -309,3 +309,37 @@ function aer1Canonical(value) {
   if (Array.isArray(value)) return `[${value.map(aer1Canonical).join(',')}]`;
   return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${aer1Canonical(value[k])}`).join(',')}}`;
 }
+
+test('identity: a grant is recorded as unverified claims only, and the assertion itself is never stored', () => {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const secretSig = 'SECRET-SIGNATURE-PART';
+  const jwt = `${b64({ typ: 'oauth-wag+jwt', alg: 'ES256' })}.${b64({ iss: 'https://idp.example', sub: 'agent-7', jti: 'j1', exp: 4102444800, iat: 1, extra: 'x' })}.${secretSig}`;
+  const id = aer1.agentIdentityFrom({ session_id: 's-1' }, { THUMBGATE_AGENT_ID: 'build-agent', THUMBGATE_WORKLOAD_GRANT: jwt });
+  assert.equal(id.verified, false);
+  assert.equal(id.session_id, 's-1');
+  assert.equal(id.agent_id, 'build-agent');
+  assert.deepEqual(id.grant, { iss: 'https://idp.example', sub: 'agent-7', jti: 'j1', exp: 4102444800, iat: 1, expired_at_decision: false });
+  assert.ok(!JSON.stringify(id).includes(secretSig));
+  assert.ok(!JSON.stringify(id).includes('extra'));
+});
+
+test('identity: an expired grant is flagged, junk is dropped, and no identity means no member', () => {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const expired = `h.${b64({ sub: 'a', exp: 1000 })}.s`;
+  assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: expired }).grant.expired_at_decision, true);
+  assert.equal(aer1.agentIdentityFrom({}, { THUMBGATE_WORKLOAD_GRANT: 'not-a-jwt' }), null);
+  assert.equal(aer1.agentIdentityFrom({ session_id: 'bad\nid' }, {}), null);
+  assert.equal(aer1.agentIdentityFrom({}, {}), null);
+});
+
+test('identity: the live emitter adds agent_identity to the pairing and the receipt still verifies', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer1-ident-'));
+  const script = `
+    const a = require(${JSON.stringify(path.join(ROOT, 'scripts', 'aer1-receipts.js'))});
+    console.log(JSON.stringify(a.emitAer1ForVerdict({ input: { session_id: 'sess-9', tool_name: 'Bash', tool_input: { command: 'ls' } }, output: '{}' })));`;
+  const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { ...process.env, THUMBGATE_AER1_EMIT: '1', THUMBGATE_AGENT_ID: 'agent-a', THUMBGATE_FEEDBACK_DIR: dir, THUMBGATE_RECEIPT_ED25519_KEY: path.join(dir, 'none.pem') } });
+  assert.equal(run.status, 0, run.stderr);
+  const receipt = JSON.parse(run.stdout);
+  assert.deepEqual(receipt.thumbgate_pairing.agent_identity, { verified: false, session_id: 'sess-9', agent_id: 'agent-a' });
+  assert.equal(aer1.verifyAer1Receipt(receipt).ok, true);
+});

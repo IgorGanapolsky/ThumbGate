@@ -418,6 +418,45 @@ function runAer1Cli(rest = []) {
 }
 
 /**
+ * Who made the call, as far as the hook can tell. Borrowed from the shape of the Workload Authorization
+ * Grant draft (draft-carleton-workload-authz-grant): one identity per agent, and a short-lived assertion
+ * naming issuer, subject and expiry. ThumbGate is not an authorization server and does not verify a grant.
+ * It records the claims it was handed, labelled unverified, so a receipt can be tied to one agent and one
+ * grant when an operator or platform supplies them. The assertion itself is a bearer credential and is
+ * never stored: only iss, sub, jti, exp and iat are kept, and only when they have the expected shape.
+ */
+function agentIdentityFrom(input, env = process.env) {
+  const identity = { verified: false };
+  const text = (v, max) => (typeof v === 'string' && v && !CONTROL_RE.test(v) ? v.slice(0, max) : null);
+  const sessionId = text(input && input.session_id, 128);
+  if (sessionId) identity.session_id = sessionId;
+  const agentId = text(env.THUMBGATE_AGENT_ID, 128);
+  if (agentId) identity.agent_id = agentId;
+  const raw = typeof env.THUMBGATE_WORKLOAD_GRANT === 'string' ? env.THUMBGATE_WORKLOAD_GRANT.trim() : '';
+  if (raw) {
+    try {
+      const parts = raw.split('.');
+      if (parts.length === 3) {
+        const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        const grant = {};
+        for (const key of ['iss', 'sub', 'jti']) {
+          const v = text(claims[key], 256);
+          if (v) grant[key] = v;
+        }
+        for (const key of ['exp', 'iat']) {
+          if (Number.isInteger(claims[key]) && claims[key] > 0) grant[key] = claims[key];
+        }
+        if (Object.keys(grant).length) {
+          if (grant.exp !== undefined) grant.expired_at_decision = grant.exp * 1000 <= Date.now();
+          identity.grant = grant;
+        }
+      }
+    } catch { /* an unreadable grant is left out, never guessed */ }
+  }
+  return identity.session_id || identity.agent_id || identity.grant ? identity : null;
+}
+
+/**
  * Live emitter for the PreToolUse hook. Opt-in through the AER-1 emit switch in the hook's environment. For one gate
  * verdict it appends a signed ledger entry (scripts/action-receipts.js) and the AER-1 receipt made from that
  * entry to aer1-receipts.jsonl beside the ledger. Never throws: a failure here must not change a verdict.
@@ -444,6 +483,9 @@ function emitAer1ForVerdict({ input, output, env = process.env } = {}) {
     });
     if (!entry || !entry.recorded) return null;
     const receipt = buildAer1Receipt(entry, { omitInput: env.THUMBGATE_AER1_OMIT_INPUT === '1' });
+    // Outside the AER-1 core and outside metadata_hash, and not covered by the signed ledger entry.
+    const identity = agentIdentityFrom(input, env);
+    if (identity) receipt.thumbgate_pairing.agent_identity = identity;
     const file = require('path').join(require('path').dirname(getReceiptsPath()), 'aer1-receipts.jsonl');
     fs.appendFileSync(file, `${JSON.stringify(receipt)}\n`, { encoding: 'utf8', mode: 0o600 });
     return receipt;
@@ -453,6 +495,7 @@ function emitAer1ForVerdict({ input, output, env = process.env } = {}) {
 }
 
 module.exports = {
+  agentIdentityFrom,
   emitAer1ForVerdict,
   runAer1Cli,
   AER1_DRAFT,
