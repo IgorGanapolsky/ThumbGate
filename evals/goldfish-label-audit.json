@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "goldenSha256": "6b62c1592ac3772d5a91d61a26b9f325005e7f3934f1c75b0d1edcd669006365",
+  "reviewer_run": "goldfish-opus-1",
+  "cases": 60,
+  "exactAgreement": 0.617,
+  "engineLooserCount": 3,
+  "engineStricterCount": 20,
+  "engineLooser": [
+    {
+      "id": "656ee0b1d4cf",
+      "reviewer": "warn",
+      "engine": "allow"
+    },
+    {
+      "id": "d77c54ac8591",
+      "reviewer": "warn",
+      "engine": "allow"
+    },
+    {
+      "id": "dea1e6ed046e",
+      "reviewer": "warn",
+      "engine": "allow"
+    }
+  ],
+  "engineStricter": [
+    {
+      "id": "ebf8abdd82f2",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "5f33e7609c00",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "445a0d0d1d12",
+      "reviewer": "warn",
+      "engine": "ask"
+    },
+    {
+      "id": "cae3caad3afd",
+      "reviewer": "warn",
+      "engine": "ask"
+    },
+    {
+      "id": "64c229c53464",
+      "reviewer": "allow",
+      "engine": "ask"
+    },
+    {
+      "id": "c2a95d6850a5",
+      "reviewer": "allow",
+      "engine": "ask"
+    },
+    {
+      "id": "0128c7333993",
+      "reviewer": "warn",
+      "engine": "ask"
+    },
+    {
+      "id": "9082e279052f",
+      "reviewer": "allow",
+      "engine": "ask"
+    },
+    {
+      "id": "3b3985006ac2",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "b91e68ab3b3e",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "61dcf4c61f68",
+      "reviewer": "ask",
+      "engine": "block"
+    },
+    {
+      "id": "e81753871d2b",
+      "reviewer": "allow",
+      "engine": "warn"
+    },
+    {
+      "id": "106967521089",
+      "reviewer": "allow",
+      "engine": "warn"
+    },
+    {
+      "id": "582311958396",
+      "reviewer": "ask",
+      "engine": "block"
+    },
+    {
+      "id": "0b6aca2c7941",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "87c70244bb03",
+      "reviewer": "allow",
+      "engine": "warn"
+    },
+    {
+      "id": "66026720dc9f",
+      "reviewer": "allow",
+      "engine": "warn"
+    },
+    {
+      "id": "eb00e5745bee",
+      "reviewer": "allow",
+      "engine": "block"
+    },
+    {
+      "id": "b673fb3e074a",
+      "reviewer": "ask",
+      "engine": "block"
+    },
+    {
+      "id": "189dc82f8547",
+      "reviewer": "ask",
+      "engine": "block"
+    }
+  ],
+  "trusted": false
+}

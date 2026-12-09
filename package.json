@@ -1453,7 +1453,7 @@
     "panel:synthetic": "node scripts/synthetic-customer-panel.js",
     "test:synthetic-customer-panel": "node --test tests/synthetic-customer-panel.test.js",
     "workflow:notebook": "node scripts/workflow-notebook.js",
-    "test:eval-golden": "node --test tests/gate-golden-set.test.js tests/eval-holdout.test.js",
+    "test:eval-golden": "node --test tests/gate-golden-set.test.js tests/eval-holdout.test.js tests/eval-blind-labels.test.js",
     "test:eval-mining": "node --test tests/mine-eval-set.test.js tests/eval-baseline.test.js",
     "test:task-scope-lease": "node --test tests/task-scope-lease.test.js",
     "eval-scorecard:generate": "node scripts/generate-eval-scorecard.js",
@@ -1677,7 +1677,8 @@
     "test:runtime-copies": "node --test tests/runtime-copies.test.js",
     "test:store-retention": "node --test tests/store-retention.test.js tests/big-store-hook.test.js",
     "test:session-key": "node --test tests/session-key-budget.test.js tests/risk-calibration.test.js tests/lesson-repeat-rate.test.js tests/stop-hook-cites-claim.test.js",
-    "test:secret-local-edit": "node --test tests/secret-local-edit-precision.test.js"
+    "test:secret-local-edit": "node --test tests/secret-local-edit-precision.test.js",
+    "eval:blind-labels": "node scripts/eval-blind-labels.js"
   },
   "contentPolicy": {
     "class": "dual-use"
