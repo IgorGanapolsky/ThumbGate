@@ -11,6 +11,11 @@ const REPEAT_PROPOSE_MIN = 2;
 const FILE = 'block-proposals.json';
 const KEEP = 100;
 
+// One literal argument for a POSIX shell: nothing inside single quotes is expanded, so a $(...) in the command stays text.
+function shellQuote(text) {
+  return `'${String(text).replace(/'/g, `'\\''`)}'`;
+}
+
 function read(feedbackDir) {
   try {
     const data = JSON.parse(fs.readFileSync(path.join(feedbackDir, FILE), 'utf8'));
@@ -54,10 +59,12 @@ function gateIsBlocking(feedbackDir, context) {
  */
 function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) {
   const occurrences = Number(lesson && lesson.occurrences) || 1;
-  if (!lesson || !lesson.id || !feedbackEvent || occurrences < REPEAT_PROPOSE_MIN) return null;
+  // Only a mistake can be blocked: two thumbs-up on `npm test` are praise for it, not a reason to forbid it.
+  const negative = feedbackEvent && /^(?:negative|down|thumbs_down)/i.test(String(feedbackEvent.signal || ''));
+  if (!lesson || !lesson.id || !feedbackEvent || !negative || occurrences < REPEAT_PROPOSE_MIN) return null;
   const data = read(feedbackDir);
   const open = data.proposals.find((p) => p.lessonId === lesson.id && p.status !== 'declined');
-  if (open) {
+  if (open && open.status !== 'needs-action') {
     if (open.occurrences !== occurrences) { open.occurrences = occurrences; open.lastSeenAt = now.toISOString(); write(feedbackDir, data); }
     return open;
   }
@@ -82,7 +89,7 @@ function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) 
   } else {
     const gates = require('./auto-promote-gates');
     const pattern = gates.contextToPattern(action.context) || null;
-    const approveCommand = `npx thumbgate force-gate ${JSON.stringify(action.context)}`;
+    const approveCommand = `npx thumbgate force-gate ${shellQuote(action.context)}`;
     proposal = {
       ...base,
       status: 'proposed',
@@ -93,7 +100,8 @@ function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) 
       message: `This lesson has now come up ${occurrences} times and still only advises. Proposed block on ${JSON.stringify(action.context.slice(0, 80))}. To turn it on, the person says yes and the agent runs: ${approveCommand}`,
     };
   }
-  data.proposals.unshift(proposal);
+  // A lesson that was waiting for an action keeps its id and its first-seen time once an action arrives.
+  if (open) { proposal.id = open.id; proposal.createdAt = open.createdAt; data.proposals[data.proposals.indexOf(open)] = proposal; } else data.proposals.unshift(proposal);
   write(feedbackDir, data);
   return proposal;
 }

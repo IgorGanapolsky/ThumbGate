@@ -21,9 +21,31 @@ test('a lesson seen twice with a recorded command gets a block proposal with the
   const proposal = proposeBlock({ lesson: { id: 'l1', title: 'MISTAKE: terraform destroy on production', occurrences: 2 }, feedbackEvent: event(), feedbackDir });
   assert.equal(proposal.status, 'proposed');
   assert.equal(proposal.kind, 'command');
-  assert.match(proposal.approveCommand, /^npx thumbgate force-gate "terraform destroy -auto-approve"$/);
+  assert.equal(proposal.approveCommand, "npx thumbgate force-gate 'terraform destroy -auto-approve'");
   assert.match(proposal.message, /come up 2 times/);
   assert.equal(listProposals(feedbackDir, { status: 'proposed' }).length, 1);
+});
+
+test('the yes-command is one literal shell argument: a substitution in the command stays text', () => {
+  const proposal = proposeBlock({ lesson: { id: 'l9', occurrences: 2 }, feedbackEvent: event({ failedCommand: "echo $(printf REVIEW_SUBSTITUTION) 'quoted'" }), feedbackDir: dir() });
+  assert.equal(proposal.approveCommand, "npx thumbgate force-gate 'echo $(printf REVIEW_SUBSTITUTION) '\\''quoted'\\'''");
+  const { spawnSync } = require('node:child_process');
+  const echoed = spawnSync('sh', ['-c', proposal.approveCommand.replace(/^npx thumbgate force-gate /, 'printf %s ')], { encoding: 'utf8' });
+  assert.equal(echoed.stdout, "echo $(printf REVIEW_SUBSTITUTION) 'quoted'");
+});
+
+test('praise is never proposed as a block', () => {
+  assert.equal(proposeBlock({ lesson: { id: 'l8', occurrences: 3 }, feedbackEvent: event({ signal: 'positive', failedCommand: 'npm test' }), feedbackDir: dir() }), null);
+});
+
+test('a lesson waiting for an action is upgraded when the next sighting names one', () => {
+  const feedbackDir = dir();
+  const waiting = proposeBlock({ lesson: { id: 'l7', occurrences: 2 }, feedbackEvent: event({ failedCommand: undefined, context: 'the reply was too long and vague', whatWentWrong: 'the reply was too long and vague' }), feedbackDir });
+  assert.equal(waiting.status, 'needs-action');
+  const upgraded = proposeBlock({ lesson: { id: 'l7', occurrences: 3 }, feedbackEvent: event(), feedbackDir });
+  assert.equal(upgraded.status, 'proposed');
+  assert.equal(upgraded.id, waiting.id);
+  assert.equal(listProposals(feedbackDir).length, 1);
 });
 
 test('the same lesson is proposed once; a later sighting only updates the count', () => {
@@ -70,6 +92,6 @@ test('through capture, the second thumbs-down on the same lesson carries the pro
     assert.ok(proposal, 'the second sighting carries a proposal');
     assert.equal(proposal.status, 'proposed');
     const { formatCliOutput } = require('../scripts/cli-feedback');
-    assert.match(formatCliOutput({ feedbackResult: second, stats: null }), /force-gate "terraform destroy -auto-approve"/);
+    assert.match(formatCliOutput({ feedbackResult: second, stats: null }), /force-gate 'terraform destroy -auto-approve'/);
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }
 });
