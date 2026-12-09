@@ -354,6 +354,28 @@ function isReadOnlyCall(toolName, toolInput = {}) {
   return READ_NAME_RE.test(base) && !WRITE_WORD_RE.test(base);
 }
 
+// 9 Dec 2026 field report: "never post bot slop!" was filed under the last tool call, a script that only read a PR's
+// votes, so two more unrelated thumbs-downs would have blocked a harmless read while the posts went through unchecked.
+// A thumbs-down about something sent belongs to the latest outbound action: a chat or PR post, a comment, an email.
+const ABOUT_SEND_RE = /\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?|wrote|written)\b/i;
+const GH_OUTBOUND_RE = /\bgh\s+(?:pr\s+(?:comment|review|create|edit)|issue\s+(?:comment|create|edit))\b/;
+const GH_API_WRITE_RE = /\bgh\s+api\b[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\s)/i;
+
+/** Is a thumbs-down text about something that was sent (a post, message, comment, reply, email)? */
+function isAboutSend(text) {
+  return ABOUT_SEND_RE.test(String(text || ''));
+}
+
+/** A call that puts text in front of other people: a chat or PR post or edit, a sent email, a gh comment or review. */
+function isOutboundCall(toolName, toolInput = {}) {
+  const name = String(toolName || '');
+  if (classifyTool(name)) return true;
+  const base = baseToolName(name);
+  if (/mail/.test(name.toLowerCase()) && /(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base) && !/draft/.test(base)) return true;
+  const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
+  return Boolean(command) && (GH_OUTBOUND_RE.test(command) || GH_API_WRITE_RE.test(command));
+}
+
 // ---------------------------------------------------------------------------
 // History: the newest records, plus each session's latest action, so reads cannot push out what a hold lands on.
 function trimActions(actions, now) {
@@ -636,6 +658,8 @@ module.exports = {
   textOf,
   findRawUrl,
   isReadOnlyCall,
+  isAboutSend,
+  isOutboundCall,
   isReleasePrompt,
   placeHold,
   releaseHolds,

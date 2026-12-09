@@ -220,7 +220,21 @@ function toolTargetOf(down) {
 }
 
 /** The key a thumbs-down counts under: its command key, else its tool target, else null (prose only). */
+/** A read never earns a block: a thumbs-down filed under `cat`, a GET or a read script would block a harmless call. */
+function isReadOnlyDown(down) {
+  const command = commandOf(down);
+  if (command) {
+    try { return require('./read-only-calls').isReadOnlyCommand(command); } catch { return false; }
+  }
+  const la = down && down.lastAction && typeof down.lastAction === 'object' ? down.lastAction : null;
+  if (!la || typeof la.tool !== 'string' || !la.tool || la.tool === 'unknown') return false;
+  let input = la.toolInput && typeof la.toolInput === 'object' ? la.toolInput : null;
+  if (!input && typeof la.input === 'string') { try { input = JSON.parse(la.input); } catch { input = null; } }
+  try { return require('./send-gate').isReadOnlyCall(la.tool, input || {}); } catch { return false; }
+}
+
 function actionKeyOf(down) {
+  if (isReadOnlyDown(down)) return null;
   const command = commandOf(down);
   const key = command ? sc.commandKey(command) : null;
   if (key) return key;
@@ -523,6 +537,7 @@ function gatesFromChecks(feedbackDir) {
 }
 
 module.exports = {
+  isReadOnlyDown,
   FILE, FALSE_POSITIVE_LOG, REPEAT_BLOCK_MIN, repeatCount, actionKeyOf, toolTargetOf, measuredNoisy, loadFalsePositives, MAX_FALSE_PCT, commandOf, MIN_SCANNED_CALLS, MAX_PATTERN_WORDS, draftPattern, revisionCandidates, checkId, backtest,
   decide, revise, loadChecks, saveChecks, overridesSince, runLessonToCheck, gatesFromChecks, directCommand, blockThreshold, blockThresholdFor,
   siblingEvidenceAgainst, qualifyingCount, FALSE_POSITIVE_MEMORY_DAYS,

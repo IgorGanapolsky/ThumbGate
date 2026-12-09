@@ -1,0 +1,89 @@
+'use strict';
+
+// Field report, 9 Dec 2026 ("never post bot slop!"): a thumbs-down about posts was filed under the last tool call, a
+// script that only read a PR's votes. It must attach to the latest outbound action, store as advice only when none is
+// near, and a read must never count toward a block.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const sendGate = require('../scripts/send-gate');
+const { isReadOnlyCommand } = require('../scripts/read-only-calls');
+const ltc = require('../scripts/lesson-to-check');
+
+function session(steps) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'outbound-anchor-'));
+  const sessionId = `sess-${path.basename(root)}`;
+  fs.mkdirSync(path.join(root, 'proj'));
+  const rows = [{ type: 'user', sessionId, uuid: 'u1', message: { role: 'user', content: 'review PR 9152 and comment' } }];
+  steps.forEach((step, i) => rows.push({ type: 'assistant', sessionId, uuid: `a${i}`, message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'tool_use', name: step.tool, input: step.input }] } }));
+  fs.writeFileSync(path.join(root, 'proj', `${sessionId}.jsonl`), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  return { root, sessionId };
+}
+
+function capture(steps, text = 'never post bot slop!', change = 'post two or three short plain sentences') {
+  const { root, sessionId } = session(steps);
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'outbound-anchor-fb-'));
+  process.env.THUMBGATE_FEEDBACK_DIR = feedbackDir;
+  process.env.THUMBGATE_TRANSCRIPTS_DIR = root;
+  try {
+    const { captureFeedback } = require('../scripts/feedback-loop');
+    return captureFeedback({
+      signal: 'down', context: text, whatWentWrong: text, whatToChange: change,
+      transcriptSessionId: sessionId, reviewOrigin: 'human', actor: 'human',
+    });
+  } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; delete process.env.THUMBGATE_TRANSCRIPTS_DIR; }
+}
+
+const POST = { tool: 'Bash', input: { command: 'gh pr comment 9152 --body "LGTM overall, a few notes"' } };
+const READ_SCRIPT = { tool: 'Bash', input: { command: 'python3 pr_votes.py 9152' } };
+
+test('a thumbs-down about a post attaches to the post, not to the read that ran after it', () => {
+  const result = capture([POST, READ_SCRIPT]);
+  const action = result.feedbackEvent.lastAction;
+  assert.match(action.command, /^gh pr comment 9152/);
+  assert.equal(result.feedbackEvent.outboundAnchor, 'attached');
+});
+
+test('with no outbound action near, the lesson is advice only and says so', () => {
+  const result = capture([READ_SCRIPT, { tool: 'Bash', input: { command: 'git log --oneline' } }]);
+  assert.equal(result.feedbackEvent.lastAction, null);
+  assert.equal(result.feedbackEvent.outboundAnchor, 'none');
+  assert.match(JSON.stringify(result), /advice only: it is about something you sent/);
+});
+
+test('a thumbs-down that is not about something sent still attaches to the last call', () => {
+  const result = capture([POST, { tool: 'Bash', input: { command: 'npm run build' } }], 'the build broke the bundle', 'run the build before pushing');
+  assert.match(result.feedbackEvent.lastAction.command, /^npm run build/);
+  assert.equal(result.feedbackEvent.outboundAnchor, undefined);
+});
+
+test('outbound calls: chat posts, sent mail and gh writes, but not reads or drafts', () => {
+  assert.ok(sendGate.isOutboundCall('mcp__Slack__slack_send_message', { text: 'hi' }));
+  assert.ok(sendGate.isOutboundCall('mcp__Gmail__send_message', { to: 'a@b.c' }));
+  assert.ok(sendGate.isOutboundCall('Bash', { command: 'gh api repos/o/r/pulls/1/reviews -X POST -f body=ok' }));
+  assert.ok(sendGate.isOutboundCall('Bash', { command: 'gh pr review 9 --approve' }));
+  assert.ok(!sendGate.isOutboundCall('Bash', { command: 'gh pr view 9152 --json reviews' }));
+  assert.ok(!sendGate.isOutboundCall('Bash', { command: 'gh api repos/o/r/pulls/1/reviews' }));
+  assert.ok(!sendGate.isOutboundCall('mcp__Gmail__create_draft', { to: 'a@b.c' }));
+  assert.ok(!sendGate.isOutboundCall('Read', { file_path: '/tmp/x' }));
+});
+
+test('talk about sending is recognised, other talk is not', () => {
+  assert.ok(sendGate.isAboutSend('never post bot slop!'));
+  assert.ok(sendGate.isAboutSend('that comment was too long'));
+  assert.ok(!sendGate.isAboutSend('the build broke the bundle'));
+});
+
+test('a read never earns a block: reads, GETs and read-named scripts have no key', () => {
+  for (const command of ['cat package.json', 'git log --oneline', 'curl -s https://thumbgate.ai/health', 'python3 get_pr_status.py 9152', 'npm run stats']) {
+    assert.equal(isReadOnlyCommand(command), true, command);
+    assert.equal(ltc.actionKeyOf({ lastAction: { tool: 'Bash', command } }), null, command);
+  }
+  for (const command of ['python3 post_review.py 9152', 'rm -rf build', 'curl -X POST https://x.test/y', 'npm publish --access public']) {
+    assert.equal(isReadOnlyCommand(command), false, command);
+  }
+  assert.equal(ltc.actionKeyOf({ lastAction: { tool: 'Read', file: '/tmp/some/file.txt', input: JSON.stringify({ file_path: '/tmp/some/file.txt' }) } }), null);
+  assert.ok(ltc.actionKeyOf({ lastAction: { tool: 'Bash', command: 'npm publish --access public' } }));
+});

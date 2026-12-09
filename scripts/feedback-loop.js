@@ -1454,6 +1454,12 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
     const ltc = require('./lesson-to-check');
     const sc = require('./proof-scorecard');
     const key = ltc.actionKeyOf(feedbackEvent);
+    if (!key && feedbackEvent.outboundAnchor === 'none') {
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: it is about something you sent, but no post, message, comment or email was close by to attach it to, so it blocks nothing. Say which one it was, or thumb it down right after the next one.' };
+    }
+    if (!key && ltc.isReadOnlyDown(feedbackEvent)) {
+      return { blocking: false, repeats: 0, note: 'This lesson is advice only: the call it was filed under only reads, and a read never earns a block.' };
+    }
     if (!key) {
       return { blocking: false, repeats: 0, note: 'This lesson is advice only: it blocks nothing until a gate is built from it. No command or file was recorded with it, so no block can match it yet.' };
     }
@@ -1712,7 +1718,39 @@ function captureFeedback(params, options = {}) {
   });
   // A thumbs-up on a reply is praise for the reply; the tool call before it (a tab close) did not earn it.
   const praisedReply = Boolean(incident && incident.repliedAfterAction && signal === 'positive');
-  const actedOn = praisedReply ? params.lastAction : (incident && incident.lastAction ? incident.lastAction : params.lastAction);
+  let actedOn = praisedReply ? params.lastAction : (incident && incident.lastAction ? incident.lastAction : params.lastAction);
+  // A thumbs-down about something sent (a post, message, comment, reply) is about the latest outbound action, never the
+  // last tool call: that is often a read or a script that ran after it (9 Dec 2026 field report). With no outbound
+  // action near, the lesson is stored as advice only and says so.
+  let outboundAnchor = null;
+  if (signal === 'negative') {
+    const sendGate = require('./send-gate');
+    const talk = [submittedContext, params.context, params.whatWentWrong, params.whatToChange].filter(Boolean).join(' ');
+    if (sendGate.isAboutSend(talk)) {
+      const inputOf = (a) => {
+        if (!a) return {};
+        if (a.toolInput && typeof a.toolInput === 'object') return a.toolInput;
+        if (typeof a.command === 'string') return { command: a.command };
+        if (a.input && typeof a.input === 'object') return a.input;
+        if (typeof a.input === 'string') { try { return JSON.parse(a.input); } catch { return {}; } }
+        return {};
+      };
+      if (!(actedOn && sendGate.isOutboundCall(actedOn.tool, inputOf(actedOn)))) {
+        const looked = incident || (options.hosted ? null : require('./transcript-incident').resolveIncident({
+          sourceEvent: params.sourceEvent,
+          mcpCall: params.matchTranscriptCall,
+          sessionId: params.transcriptSessionId,
+          prompt: submittedContext,
+          hash: hashFeedbackSourcePart,
+        }));
+        const outbound = looked && looked.outboundAction ? looked.outboundAction : null;
+        actedOn = outbound;
+        outboundAnchor = outbound ? 'attached' : 'none';
+      } else {
+        outboundAnchor = 'attached';
+      }
+    }
+  }
   // The person's own correction beats a sentence distilled from older history.
   if (incident && signal === 'negative' && !params.whatToChange) {
     whatToChange = require('./transcript-incident').correctionIn(submittedContext) || whatToChange;
@@ -1763,6 +1801,7 @@ function captureFeedback(params, options = {}) {
     metadata,
     relatedFeedbackId: params.relatedFeedbackId || null,
     lastAction,
+    ...(outboundAnchor ? { outboundAnchor } : {}),
     whatWentWrong,
     whatToChange,
     whatWorked,

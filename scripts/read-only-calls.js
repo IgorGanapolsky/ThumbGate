@@ -56,4 +56,26 @@ function isPlainGetRequest(command) {
   return true;
 }
 
-module.exports = { isReadOnlyScriptRun, isPlainGetRequest };
+// A script run through an interpreter whose own name says it only reads (`python3 pr_status.py`, `node list-votes.js`)
+// and holds no write verb. The name is the only evidence there is, so anything else stays an unknown action.
+const READ_NAME = /(?:^|[^a-z])(?:get|list|read|show|view|fetch|check|status|stats?|dump|query|inspect|describe|search)(?:[^a-z]|$)/i;
+const WRITE_NAME = /(?:^|[^a-z])(?:post|send|write|create|update|delete|remove|set|push|merge|approve|vote|reply|comment|submit|upload|publish|apply|fix|save)(?:[^a-z]|$)/i;
+
+function isReadNamedScript(command) {
+  const text = String(command || '');
+  if (CHAINING.test(text)) return false;
+  const m = /^\s*(?:python3?|node|bash|sh|ruby)\s+(?:-\w+\s+)*(\S+)/.exec(text);
+  if (!m) return false;
+  const name = m[1].split('/').pop().replace(/\.[a-z]+$/i, '');
+  return READ_NAME.test(name) && !WRITE_NAME.test(name);
+}
+
+/** Every kind of call this file knows to be read-only: a plain read command, a read script, a GET. */
+function isReadOnlyCommand(command) {
+  if (!String(command || '').trim()) return false;
+  let shellRead = false;
+  try { shellRead = require('./send-gate').isReadOnlyCall('Bash', { command }); } catch { shellRead = false; }
+  return shellRead || isReadOnlyScriptRun(command) || isPlainGetRequest(command) || isReadNamedScript(command);
+}
+
+module.exports = { isReadOnlyScriptRun, isPlainGetRequest, isReadNamedScript, isReadOnlyCommand };
