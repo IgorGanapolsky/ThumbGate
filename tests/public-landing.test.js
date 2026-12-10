@@ -691,8 +691,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
   assert.match(hero, /Built for Claude Code · checks every action before it runs/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE are denied from the first run\./i);
-  assert.match(hero, /the same command, and some rewordings, are flagged before they run/i);
+  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE are denied\./i);
+  assert.match(hero, /it, and some rewordings, are flagged before they run/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
