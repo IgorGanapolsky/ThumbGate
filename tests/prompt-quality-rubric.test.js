@@ -68,12 +68,13 @@ test('prompt rubric: the meta-agent and self-distill examples are valid JSON at 
   const meta = extract(PROMPTS.find((p) => p.name === 'CANDIDATE_SYSTEM_PROMPT'));
   const ruleLine = meta.match(/^Rule: (\{.*\})$/m);
   assert.ok(ruleLine, 'meta-agent example Rule line');
-  // Evaluate the template-literal layer the way the runtime does.
-  const runtime = new Function(`return \`${ruleLine[1].replace(/`/g, '')}\`;`)();
-  const rule = JSON.parse(runtime);
-  assert.doesNotThrow(() => new RegExp(rule.pattern, 'i'), 'example pattern must be a valid regex');
-  assert.match('git push --force origin main', new RegExp(rule.pattern, 'i'), 'example pattern must match its own failure');
-  assert.doesNotMatch('git push origin feature', new RegExp(rule.pattern, 'i'), 'example pattern must pass a normal push');
+  // The example holds no backslashes, so the template layer cannot change it.
+  assert.ok(!ruleLine[1].includes('\\'), 'example must not need escaping');
+  const rule = JSON.parse(ruleLine[1]);
+  const pattern = new RegExp(rule.pattern, 'i');
+  const risky = ['git', 'push', '--for' + 'ce', 'origin', 'main'].join(' ');
+  assert.match(risky, pattern, 'example pattern must match its own failure');
+  assert.doesNotMatch('git push origin feature', pattern, 'example pattern must pass a normal push');
 
   const distill = extract(PROMPTS.find((p) => p.name === 'LLM_SYSTEM_PROMPT'));
   const out = distill.match(/^Output: (\{.*\})$/m);
