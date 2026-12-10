@@ -101,16 +101,24 @@ main() {
     if grep -Eqi 'EALLOWSCRIPTS|allow-scripts' "$ERR"; then
       say "npm refused dependency install scripts; retrying without them and rebuilding better-sqlite3"
       npm "$@" --ignore-scripts "$TMP/${FILE}" || die "npm install failed"
-      (cd "$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})/thumbgate" && npm rebuild better-sqlite3 --ignore-scripts=false --loglevel=error) \
-        || say "warning: could not build better-sqlite3"
     else
       cat "$ERR" >&2
       die "npm install failed"
     fi
   fi
 
-  ROOT="$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})"
-  if ! node -e 'const D=require("module").createRequire(process.argv[1] + "/thumbgate/package.json")("better-sqlite3");new D(":memory:").close()' "$ROOT" >/dev/null 2>&1; then
+  PKGDIR="$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})/thumbgate"
+  native_ok() { node -e 'const D=require("module").createRequire(process.argv[1] + "/package.json")("better-sqlite3");new D(":memory:").close()' "$PKGDIR" >/dev/null 2>&1; }
+  if ! native_ok; then
+    # npm 12 skips dependency install scripts without saying so, which leaves better-sqlite3 without its binary
+    # (and refuses --allow-scripts in this scope). Fetch the prebuilt binary the way its own install script does,
+    # then fall back to npm's rebuild (npm 11 and older), then check again.
+    say "building better-sqlite3 (npm skipped its install script)"
+    (cd "$PKGDIR/node_modules/better-sqlite3" && PATH="$PKGDIR/node_modules/.bin:$PATH" prebuild-install >/dev/null 2>&1) \
+      || (cd "$PKGDIR" && npm rebuild better-sqlite3 --ignore-scripts=false --loglevel=error) \
+      || say "warning: could not build better-sqlite3"
+  fi
+  if ! native_ok; then
     [ "${THUMBGATE_REQUIRE_NATIVE:-}" = "1" ] && die "better-sqlite3 did not load"
     say "warning: better-sqlite3 did not load; ThumbGate will run with reduced features until it is rebuilt"
   fi
