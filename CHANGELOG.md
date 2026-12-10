@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.95.0
+
+### Minor Changes
+
+- 36e7cd0: Audit rows now carry the ThumbGate version and the agent model when the host declares one (`THUMBGATE_AGENT_MODEL`, `ANTHROPIC_MODEL` or an adapter field; otherwise null). New `thumbgate audit-export` prints the audit log as JSON lines (rule, reason, verdict, override, model, version, hash-chain fields) for a SIEM or an auditor.
+- 7a838ea: Add `thumbgate rule-preview --pattern "<regex>"`: replays a pattern over your audit trail and reports how many past calls it would have hit and how many you had allowed, so you can see a rule's effect before relying on it. Read-only. Idea taken from Cerbos' practice of checking a policy change against real requests before switching over.
+- 13d37ba: New `thumbgate share-rules` command shares prevention rules through the team's own git repo, with no hosted service. `export --signed-by "Name"` writes one file per rule into `thumbgate-rules/` (pattern, mode, message, reason, a fingerprint per version, who signed it off, and which version it replaced). `import` enforces every valid file on a teammate's machine, and rejects files that were edited after sign-off, are unsigned, carry a secret, or hold an invalid regex. Deleting a file retires the rule on the next import. Idea borrowed from ServiceNow's Craft Sharing Protocol.
+- 2d5a6d7: Add a source-fetch evidence check that warns when an answer or dependency edit follows a failed fetch or search-only evidence, with replays of three real Glintbase traces, and a /learn case study crediting Glintbase.
+
+### Patch Changes
+
+- b8ea056: `thumbgate export-rules` now ends the agent-readable rules file with a short factual "About ThumbGate" note (what it is, that it is not a sandbox, what to do when a `[GATE:<id>]` stops the agent). Agents that read the project learn what the gate is and how an override works. Only projects that already ran `export-rules` get it.
+- afc8c5b: The raw-URL send check now treats an HTML anchor with a visible label (`<a href="...">label</a>`) as a labelled link. An empty or URL-only label is still a raw URL.
+- dbdd4c2: Raise the package file ceiling from 836 to 837: two merged changes each raised 835 to 836, and main holds both new files.
+- e2eeda5: The built-in Claude client now follows Anthropic's claude-api skill. Default models are `claude-haiku-5-5` (fast), `claude-sonnet-5-5` (smart) and a new `claude-opus-5-5` (deep). It no longer sends `temperature` or a forced `tool_choice` to models that reject them, supports `effort`, streams large `max_tokens` requests, treats a `refusal` stop as a traced null result, and adds `countClaudeTokens`. Claude 5.5 prices and model candidates are added.
+- 4d5d149: Link the public Notion changelog and the "Tell us about your agent setup" lead form from the thumbgate.ai homepage footer.
+- 793166e: New /learn/free-agent-risk-report page: publishes the existing free `thumbgate security-central` posture score as a lead magnet (modelled on Profound's free AEO report), with an example output and honest limits.
+- cfcd175: Add a second install route that does not use the npm registry: `curl -fsSL https://thumbgate.ai/install.sh | sh` installs the newest release tarball from GitHub after checking its SHA-256, and the install page says plainly that the npm copy is delayed while npm reviews our publisher.
+- a39887c: Homepage hero: the "Free remembers 3 lessons. Pro remembers all of them." line is larger and bolder, with more space before the explanation (Orion redesign 58a3af66, adapted to the current hero).
+- b4d9808: Fix sideways scroll on the mobile homepage caused by a long command in the hero.
+- 9acd542: Link /how-it-works from the homepage nav, hero and footer, add a section on running ThumbGate inside your own product, and correct the Claude Desktop guide: it no longer shows a flag that does not exist and says plainly that Claude Desktop can only advise, not block.
+- ff78b2d: Add the /how-it-works page: how the hooks, the MCP server and the local gate fit together, where the data lives, and where ThumbGate runs.
+- 13ee21a: Add a recorded real-run transcript to the How it works page.
+- eb0ce17: Fix `install.sh` under npm 12: npm 12 skips dependency install scripts without an error, which left `better-sqlite3` without its binary. The installer now checks that the native module opens a database and fetches the prebuilt binary when it does not.
+- 8bb9d3b: Fix a clipped footnote in the source-fetch case-study diagram.
+- 2f2e11a: Add two learn pages from the December InfoQ coverage: a measured replay benchmark of learned rules (with misses and what is not measured) and where a developer-side gate sits next to an enterprise MCP gateway. README gains a short section on release gates around a non-deterministic agent.
+- f1c38a2: Add the learn page "Seven agent-control ideas from InfoQ, checked against ThumbGate", marking each idea covered, partial or not covered.
+- 5f7693a: Lessons shown before a tool call now match on action type first. A lesson about a send, a push, a PR vote or a file edit shows only before a call of that type, and nothing about a send shows before a read. At most two lessons still show per call.
+- 6a5093c: Serve Markdown copies of the public marketing pages for agents: add .md to a page URL (for example /how-it-works.md) or send Accept: text/markdown. HTML pages now point to their Markdown copy with a Link header and Vary: Accept. The idea comes from Glintbase's agent-readiness checks.
+- ef6c123: New /learn/nist-si-rmf-agent-controls page: an informal mapping of NIST's draft SI RMF 2.0 agentic-system language to what ThumbGate does today, with the gaps listed. It claims alignment with specific draft items, not compliance.
+- 1971fb8: postinstall is now banner only: it no longer starts the background runtime updater on global installs. `thumbgate init` and the daily silent self-update still refresh the runtime.
+- 2d98c2c: The claim gate now holds a report that a PR is done, approved or ready unless the same turn read that PR's review threads and policy checks (`gh pr view`, the pulls API, check runs). Any other tool call no longer covers it.
+- ec4f7e8: New /learn/pre-action-enforcement-manifesto page naming the category (advice is read, enforcement is run), with honest limits. From the Profound category-manifesto idea.
+- e0d0336: A refusal for a gate an agent can satisfy (such as outbound-message-as-user) now leads with the agent path: save the proof to a file, run `thumbgate satisfy`, resend. It no longer says to ask the person. The refusal also prints which state file and project it looked in, and flags a satisfy saved under a different project. The MCP `satisfy_gate` now defaults to the session folder the hook reads and returns where it saved.
+- eb70fde: New /learn/rule-packs page publishing the three tested rule packs (what each denies, how to load them, limits). From the Profound agent-templates idea.
+- f1c38a2: `thumbgate rule-preview` now reports a status of verified, not_verified or inconclusive, and `--check` exits 2 unless the status is verified so CI can gate on it. An empty history or calls the audit trail cut short count as inconclusive, never as a pass. Idea taken from AWS Greenlight's three-state policy checks (InfoQ, Dec 2026).
+- ff78b2d: A thumb captured through the MCP tool is now labelled the same way the CLI labels it: an agent's thumb is stored as automated with an agent actor and identity, the person's own hook-tagged thumb as human, so the person's thumb count is no longer off in either direction.
+- 551413d: A thumbs-down about something sent ("never post bot slop!") now attaches to the latest outbound action (chat or PR post, comment, email), not to the last tool call. With no outbound action near, the lesson is stored as advice only and the reply says so. A read (a plain read command, a GET, a read-named script) never counts toward a block.
+- e2eeda5: Docs: adds `docs/agents/anthropic-use-case-guides.md`, a record of which ideas from Anthropic's five use-case guides apply to ThumbGate and what is not built.
+- 5165137: New /learn/what-is-thumbgate answer page from the Profound AEO report (defines ThumbGate, says it is not a thumbnail tool, answers the warning-first, rewording, host-bypass and free-tier questions) plus Organization alternateName and disambiguatingDescription on the homepage.
+
 ## 1.94.3
 
 ### Patch Changes
