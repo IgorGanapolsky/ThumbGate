@@ -20,6 +20,16 @@ node brand-kit/render.js <cover|flow|meme|quote|chart> spec.json out.png
 Examples with the Dec 10 "check before asking" post are in `examples/`.
 Palette: bg #080b10, green #56e39f, cyan #38d7ff, alert #ff6b6b. Font: Inter.
 
+## Attaching on a signed-in site (verified 2026-12-10)
+
+X, TikTok, Bluesky and Substack block `fetch` to GitHub raw, and the clipboard/OS dialog routes fail. What works:
+
+1. `node brand-kit/render.js <template> spec.json frag.json --fragment` (a ~5 KB JSON of self-contained HTML).
+2. In the signed-in tab, run `page-attach.js` then `await tgAttach(frag, 'name.png')` through javascript_tool. It rasterises in-page (SVG foreignObject to canvas to PNG) and sets the file input. No network.
+3. Per site: X reply/compose has a file input, so `tgAttach` works as is. Bluesky has no input until you click the image icon (native dialog, avoid): dispatch a `paste` ClipboardEvent with the File on the composer's contenteditable instead (it can attach twice, remove the duplicate). Substack: paste event on `.ProseMirror` after a real click puts the caret at the end of the paragraph; the social preview image goes in Post settings > Social preview > Edit (file input appears), and the cover is 1200x630 (`"h":630` in the cover spec).
+4. Add alt text on every image. Confirm the post shows the image before reporting it.
+5. X cannot edit a live post: reply under it with the visual and the CTA instead of deleting.
+
 ## Rules
 
 1. A visual must carry information the prose cannot: a diagram of the rule, a chart of real data, or a meme of a real failure from our own use. No stock photos, no generic AI art.

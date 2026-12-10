@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // ThumbGate brand kit renderer. Usage:
 //   node brand-kit/render.js <template> <spec.json> <out.png>
+//   node brand-kit/render.js <template> <spec.json> <out.json> --fragment   (for in-page attach, see page-attach.js)
 // Templates: cover | flow | meme | quote | chart
 // Charts take ONLY real numbers you pass in the spec; cite the source in spec.source.
 'use strict';
@@ -13,13 +14,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const mark = fs.readFileSync(path.join(__dirname, '..', 'public/assets/brand/thumbgate-mark.svg'), 'utf8');
 const markUri = 'data:image/svg+xml;base64,' + Buffer.from(mark).toString('base64');
 
-const base = (w, h, body, extra = '') => `<!doctype html><meta charset="utf-8"><style>
-*{box-sizing:border-box;margin:0}body{width:${w}px;height:${h}px;background:${C.bg};color:${C.ink};font-family:Inter,'Helvetica Neue',Arial,sans-serif;position:relative;overflow:hidden}
-.glow{position:absolute;inset:0;background:radial-gradient(900px 500px at 85% -10%,rgba(56,215,255,.16),transparent),radial-gradient(700px 400px at -5% 110%,rgba(86,227,159,.13),transparent)}
-.brand{position:absolute;left:56px;bottom:40px;display:flex;align-items:center;gap:12px;font-weight:700;font-size:26px;letter-spacing:.2px}
-.brand img{width:40px;height:40px}.url{position:absolute;right:56px;bottom:46px;color:${C.green};font-weight:700;font-size:24px}
+// Returns an XHTML-safe fragment (self-contained: inline <style>, data-URI logo) so it can be
+// rendered by Playwright here OR rasterised inside any page via SVG foreignObject (see page-attach.js).
+const base = (w, h, body, extra = '') => `<div class="tgroot" style="width:${w}px;height:${h}px"><style>
+.tgroot{box-sizing:border-box;position:relative;overflow:hidden;background:${C.bg};color:${C.ink};font-family:Inter,'Helvetica Neue',Arial,sans-serif}
+.tgroot *{box-sizing:border-box;margin:0}
+.tgroot .glow{position:absolute;left:0;top:0;right:0;bottom:0;background:radial-gradient(900px 500px at 85% -10%,rgba(56,215,255,.16),transparent),radial-gradient(700px 400px at -5% 110%,rgba(86,227,159,.13),transparent)}
+.tgroot .brand{position:absolute;left:56px;bottom:40px;display:flex;align-items:center;font-weight:700;font-size:26px;letter-spacing:.2px}
+.tgroot .brand img{width:40px;height:40px;margin-right:12px}.tgroot .url{position:absolute;right:56px;bottom:46px;color:${C.green};font-weight:700;font-size:24px}
 ${extra}</style><div class="glow"></div>${body}
-<div class="brand"><img src="${markUri}">ThumbGate</div><div class="url">thumbgate.ai</div>`;
+<div class="brand"><img src="${markUri}"/>ThumbGate</div><div class="url">thumbgate.ai</div></div>`;
 
 const T = {
   cover: (s) => ({ w: 1200, h: s.h || 800, html: base(1200, s.h || 800, `
@@ -75,6 +79,7 @@ const T = {
   const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
   if (tpl === 'chart' && !spec.source) { console.error('chart spec needs "source" (real data only)'); process.exit(2); }
   const { w, h, html } = T[tpl](spec);
+  if (process.argv[5] === '--fragment') { fs.writeFileSync(out, JSON.stringify({ w, h, html })); console.log('wrote fragment', out); return; }
   const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-  await p.setContent(html); await p.waitForTimeout(150); await p.screenshot({ path: out }); await b.close(); console.log('wrote', out);
+  await p.setContent('<!doctype html><meta charset="utf-8"><body style="margin:0">' + html); await p.waitForTimeout(150); await p.screenshot({ path: out }); await b.close(); console.log('wrote', out);
 })();
