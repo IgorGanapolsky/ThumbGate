@@ -4,7 +4,7 @@ Date: 2026-12-10. Status: proposed (research facts verified 2026-12-10). Owner: 
 
 ## Problem
 
-npm's publish-time scanner rejected `thumbgate@1.92.1` on 2026-12-08 and suspended the trusted publisher "ThumbGate GHA publish-npm". Every later publish fails with E404 on the PUT. npm still serves 1.93.0 as `latest` while production runs 1.94.3. Appeals are open (npm Support ticket #5125089, GitHub Support ticket #5123798) with no reply yet. Users install with `npx thumbgate`, so releases such as rule-preview (PR 6008) and the share-rules CSP fix (PR 5996) never reach them, and the install page tells them `thumbgate@1.94.3` is live on npm, which is false.
+npm's publish-time scanner rejected version 1.92.1 on 2026-12-08 and suspended the trusted publisher "ThumbGate GHA publish-npm". Every later publish fails with E404 on the PUT. npm still serves 1.93.0 as `latest` while production runs 1.94.3. Appeals are open (npm Support ticket #5125089, GitHub Support ticket #5123798) with no reply yet. Users install with `npx thumbgate`, so releases such as rule-preview (PR 6008) and the share-rules CSP fix (PR 5996) never reach them, and the install page tells them `thumbgate@1.94.3` is live on npm, which is false.
 
 Constraints: no paid tools; no second npm account, no new npm package name and no manual `npm publish` while suspended (it would route around npm's decision, and a community precedent shows an interactive publish got an account suspended); honest wording on every surface.
 
