@@ -110,7 +110,7 @@ main() {
   fi
 
   ROOT="$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})"
-  if ! node -e 'require("module").createRequire(process.argv[1] + "/thumbgate/package.json")("better-sqlite3")' "$ROOT" >/dev/null 2>&1; then
+  if ! node -e 'const D=require("module").createRequire(process.argv[1] + "/thumbgate/package.json")("better-sqlite3");new D(":memory:").close()' "$ROOT" >/dev/null 2>&1; then
     [ "${THUMBGATE_REQUIRE_NATIVE:-}" = "1" ] && die "better-sqlite3 did not load"
     say "warning: better-sqlite3 did not load; ThumbGate will run with reduced features until it is rebuilt"
   fi
