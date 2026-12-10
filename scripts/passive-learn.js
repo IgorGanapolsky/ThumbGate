@@ -564,6 +564,12 @@ function main(argv = []) {
     if (!quiet) console.log('ThumbGate foresight: stored signals for this project were deleted.');
     return 0;
   }
+  if (argv.includes('--eval')) {
+    const evalMod = require('./passive-learn-eval');
+    const report = evalMod.evaluateStore(dir);
+    console.log(json ? JSON.stringify(report, null, 2) : evalMod.formatReport(report));
+    return 0;
+  }
   let scan = null;
   if (argv.includes('--scan')) scan = scanProject({ cwd: process.cwd(), feedbackDir });
   if (quiet) return 0;
