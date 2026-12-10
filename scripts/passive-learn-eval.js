@@ -16,15 +16,16 @@ const NEXT_SESSIONS = 3;
 function lcg(seed = 12345) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // sessions: [{ id, at, fingerprints: [..] }] in time order. rows are derived per session.
-function rowsOf(sessions, upto) {
+// A session's outcomes exist only once it ends (end = its last signal), so overlapping sessions cannot see each other's future.
+function priorTo(sessions, i) { return sessions.slice(0, i).filter((s) => (s.end == null ? s.at : s.end) <= sessions[i].at); }
+function rowsOf(sessions, i) {
   const rows = [];
-  for (let i = 0; i < upto; i += 1) for (const fp of sessions[i].fingerprints) rows.push({ kind: kindOf(fp), fingerprint: fp, sessionId: sessions[i].id, at: sessions[i].at });
+  for (const s of priorTo(sessions, i)) for (const fp of s.fingerprints) rows.push({ kind: kindOf(fp), fingerprint: fp, sessionId: s.id, at: s.at });
   return rows;
 }
-
 // Returns ranked candidate entries ({fingerprint, lastSeen}); scoreArm applies the same retirement the session-start hook applies.
 function briefingFor(arm, sessions, i, params) {
-  const prior = sessions.slice(0, i);
+  const prior = priorTo(sessions, i);
   const now = sessions[i].at;
   const list = prior.map((s) => ({ sessionId: s.id, at: s.at }));
   let rows = rowsOf(sessions, i);
@@ -59,7 +60,7 @@ function scoreArm(arm, sessions, params, { from = 1, universe = () => true } = {
     }
     if (!inScore) continue;
     const earlier = new Set();
-    for (let j = 0; j < i; j += 1) for (const fp of sessions[j].fingerprints) earlier.add(canon(fp));
+    for (const sj of priorTo(sessions, i)) for (const fp of sj.fingerprints) earlier.add(canon(fp));
     const brief = new Set(shownNow.map((e) => canon(e.fingerprint)));
     const here = new Set(sessions[i].fingerprints.map(canon));
     for (const fp of here) {
@@ -71,7 +72,8 @@ function scoreArm(arm, sessions, params, { from = 1, universe = () => true } = {
     }
     const next = new Set();
     for (let j = i; j < Math.min(sessions.length, i + NEXT_SESSIONS); j += 1) for (const fp of sessions[j].fingerprints) next.add(canon(fp));
-    for (const fp of brief) { briefed += 1; if (next.has(fp)) briefedRecurred += 1; }
+    // Briefings with a shortened follow-up window (the last sessions) are right-censored and left out of precision.
+    if (i + NEXT_SESSIONS <= sessions.length) for (const fp of brief) { briefed += 1; if (next.has(fp)) briefedRecurred += 1; }
   }
   let repeats = 0; let flagged = 0;
   for (const v of perFp.values()) { repeats += v.repeats; flagged += v.flagged; }
@@ -138,10 +140,12 @@ function evaluateStore(dir) {
   const state = (() => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')); } catch { return { sessions: [] }; } })();
   const rows = readJsonl(path.join(dir, 'signals.jsonl'));
   const byId = new Map();
-  for (const s of state.sessions || []) byId.set(s.sessionId, { id: s.sessionId, at: s.at, fingerprints: [] });
+  for (const s of state.sessions || []) byId.set(s.sessionId, { id: s.sessionId, at: s.at, end: s.at, fingerprints: [] });
   for (const r of rows) {
-    if (!byId.has(r.sessionId)) byId.set(r.sessionId, { id: r.sessionId, at: r.at, fingerprints: [] });
-    byId.get(r.sessionId).fingerprints.push(r.fingerprint);
+    if (!byId.has(r.sessionId)) byId.set(r.sessionId, { id: r.sessionId, at: r.at, end: r.at, fingerprints: [] });
+    const cur = byId.get(r.sessionId);
+    cur.fingerprints.push(r.fingerprint);
+    if (r.at > cur.end) cur.end = r.at;
   }
   return evaluate([...byId.values()]);
 }

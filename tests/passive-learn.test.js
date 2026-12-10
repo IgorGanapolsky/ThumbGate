@@ -392,6 +392,18 @@ test('evaluate replays retirement: shown 5 times with no recurrence it is retire
   assert.strictEqual(sc.flagged, 1, 'only session 11 is flagged: session 1 is too early, session 10 hit a retired entry');
 });
 
+test('evaluate: overlapping sessions cannot see each other\'s future, and censored briefings stay out of precision', () => {
+  const rep = 'fail:git.push:permission'; const M = 60 * 1000;
+  // three sessions start 1 minute apart, each fails 10+ minutes later: none can be flagged at startup
+  const overlap = [0, 1, 2].map((k) => ({ id: `o${k}`, at: NOW + k * M, end: NOW + (10 + k) * M, fingerprints: [rep] }));
+  const r = ev.scoreArm('all', overlap, { halfLifeDays: 14, minSessions: 2 }, { from: 1 });
+  assert.strictEqual(r.flagged, 0);
+  // briefed counts only briefings with a full 3-session follow-up
+  const seq = mkSessions([[rep], [rep], [rep], [], [], []]);
+  const s2 = ev.scoreArm('all', seq, { halfLifeDays: 14, minSessions: 2 }, { from: 1 });
+  assert.strictEqual(s2.briefed, 2, 'briefings at sessions 2 and 3 have full windows; 4 and 5 are censored');
+});
+
 test('evaluateStore reads the stored signals and sessions', () => {
   const p = makeProject();
   writeSession(p, 's1', NOW - 3 * DAY, pushFail); writeSession(p, 's2', NOW - 2 * DAY, pushFail);
