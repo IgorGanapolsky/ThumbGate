@@ -1,6 +1,6 @@
 # Passive learning and foresight: learn from every session, warn before the repeat
 
-Status: revision 2, after round 1 of the Elephant-Goldfish review (`.claude/skills/design-review/SKILL.md`: an author, the "Elephant", and fresh reviewers, the "Goldfish"). Round 1: comprehension GO with 6 Majors; adversarial NO-GO with 2 Blockers (backtest design, injection and privacy channel) and 7 Majors. All are resolved below. Author: Claude (Elephant).
+Status: revision 3. Review history (`.claude/skills/design-review/SKILL.md`: an author, the "Elephant", and fresh reviewers, the "Goldfish"). Round 1: comprehension GO with 6 Majors; adversarial NO-GO with 2 Blockers (backtest design, injection and privacy channel) and 7 Majors, resolved in revision 2. Round 2: adversarial GO with 7 Majors (lesson-injection path, isolation reasoning, unexported symbols, correction-word channel, transcript shapes, backtest bias, per-project state), resolved in revision 3. Author: Claude (Elephant).
 
 Direction from the owner and CEO (Igor Ganapolsky), 10 Dec 2026: ThumbGate must not depend on a person pressing a thumb. It should learn from what happens in every agent session, predict risky actions, suggest a next step, improve itself, and ship ready-made rule presets mapped to industry security standards that stay current through continuous research. Thumbs stay as one signal among many.
 
@@ -18,11 +18,11 @@ Constraints: no model call near the hot path and no change to the gate's p95 lat
 
 Pillar 1, passive learning and foresight (this change):
 1. Capture mistakes from session outcomes with no thumb.
-2. Turn a mistake seen in 2 or more separate sessions into an advisory lesson automatically.
+2. Turn a mistake seen in 2 or more separate sessions into an advisory foresight entry automatically (no gate, no write to the lesson or feedback logs).
 3. At session start, show at most 3 short foresight lines with a suggested first step.
 4. Measure it with a backtest that is fair to simple baselines.
 
-Pillar 2, standards presets and continuous research (designed here, built in a later change that gets its own review because it edits gate configuration): see "Pillar 2".
+Pillar 2, standards presets and continuous research (designed here at outline level, built later under its own review and cost estimate because it edits gate configuration): see "Pillar 2".
 
 Non-goals now: auto-created or auto-tightened gates (those stay with `thumbgate improve`); any model call; touching the PreToolUse path; transcripts of other projects; cross-machine sync of signals; any claim of fewer mistakes (see "Backtest" and "Claims").
 
@@ -32,18 +32,18 @@ New module `scripts/passive-learn.js`, new backtest `scripts/passive-learn-eval.
 
 ### 1. What is stored: classes and counts, never free text
 
-No transcript text, tool output, file content or summary is stored or injected. A signal row is `{ kind, fingerprint, sessionId, at }` and nothing else. A fingerprint is built only from these bounded parts: kind, a command class, an error class, a folder or tool name, and (for corrections) up to 3 lowercase words. Each part is validated against `^[a-z0-9._-]{1,24}$` and dropped (the signal is skipped) if it does not match. The words in a correction fingerprint come only from messages the person typed (a transcript `user` event whose content is a string, never a `tool_result`), so a web page or command output cannot reach them. Lesson text and briefing lines are fixed templates filled with those parts and counts. A test feeds a hostile `tool_result` (instruction-shaped text, secrets, newlines) and asserts it never appears in signals, lessons or the briefing.
+No transcript text, tool output, file content or summary is stored or injected. A signal row is `{ kind, fingerprint, sessionId, at }` and nothing else. A fingerprint is built only from these bounded parts: kind, a command class, an error class, a folder or tool name, and (for corrections) up to 3 lowercase words. Each part is validated against `^[a-z0-9._-]{1,24}$` and dropped (the signal is skipped) if it does not match. The words in a correction fingerprint come only from messages the person typed: a transcript `user` event whose content is a string, not a `tool_result`, not `isSidechain` (subagent prompts the agent wrote), not `isMeta`, and not containing `<system-reminder` or `<command-` (hook reminders and slash-command expansions). A word must match `^[a-z]{4,16}$` (no digits, so no tokens, hashes or ids) and the joined words must pass `containsSecret` (`scripts/secret-redaction.js`) as false. Pasted web or document text typed into a message can still carry a cue and words; the 400-character limit, the cue requirement and the 3-word cap bound that, and it only ever reaches the same person's own briefing as three plain words. Lesson text and briefing lines are fixed templates filled with those parts and counts. A test feeds a hostile `tool_result` (instruction-shaped text, secrets, newlines) and asserts it never appears in signals, lessons or the briefing.
 
 ### 2. Signals (deterministic, no model)
 
 | kind | Trigger | Fingerprint |
 | --- | --- | --- |
-| `tool-failure` | Bash `tool_result` with `is_error: true`, or a structured non-zero exit; never matched from prose text of a successful result | `fail:<command class>:<error class>`; error class is `test`, `build`, `missing`, `permission`, `other` from the first line of output matched against fixed patterns |
+| `tool-failure` | Bash `tool_result` with `is_error: true` (Claude Code reports a non-zero exit this way, with the exit code in the text); never matched from the text of a result without `is_error` | `fail:<command class>:<error class>`; error class is `test`, `build`, `missing`, `permission`, `other` from the first line of output matched against fixed patterns |
 | `rejected` | A `tool_result` whose text equals one of the fixed phrases Claude Code writes when a person declines or interrupts a call (`REJECTION_PHRASES`, a constant covered by a test) | `rejected:<tool name>:<command class or top folder>` |
-| `revert` | Bash `git revert`, `git reset --hard`, or `git checkout -- <path>` (not `git restore --staged`, not `git checkout -b`) within 20 tool calls after an Edit or Write in the same session | `revert:<first two path segments of the last edited file>` |
-| `correction` | A person-typed message under 400 characters that starts with a cue: `stop`, `don't`, `do not`, `wrong`, `undo`, `revert`, `i said`, `i told you`, `that's not` (the bare words `no` and `again` are excluded: too common) | `correct:<w1>.<w2>.<w3>`: the first 3 distinct words of 4+ letters not in `TEXT_STOP` (`scripts/lesson-effect.js`), sorted. Two corrections count as the same mistake when they share 2 or more words |
-| `override` | An `audit-trail.jsonl` row with `override.gateId` and `override.source` in the person-made set (reuses the rule of `humanOverridesByGate` in `scripts/self-improve.js`; agent `satisfy_gate` and routine `thumbgate unblock` by the agent never count) | `override:<gateId>` |
-| `thumb` | Existing negative rows of `feedback-log.jsonl` | `thumb:<first specific tag>` using `specificTags` of `scripts/lesson-effect.js`; a row with no specific tag is skipped |
+| `revert` (known noisy: agent cleanup also reverts; counted only when the same path was edited, and reported separately in the backtest) | Bash `git revert`, `git reset --hard`, or `git checkout -- <path>` (not `git restore --staged`, not `git checkout -b`) within 20 tool calls after an Edit or Write in the same session | `revert:<first two path segments of the last edited file>` |
+| `correction` | A person-typed message under 400 characters that starts with a cue: `stop`, `don't`, `do not`, `wrong`, `undo`, `revert`, `i said`, `i told you`, `that's not` (the bare words `no` and `again` are excluded: too common) | `correct:<w1>.<w2>.<w3>`: the first 3 distinct words of 4+ letters not in `TEXT_STOP` (`scripts/lesson-effect.js`, exported by this change), sorted. Two corrections count as the same mistake when they share 2 or more words |
+| `override` | An `audit-trail.jsonl` row with `override.gateId` and `override.source` in the person-made set (`self-improve.js` exports a new `isHumanOverride(row)` that holds the person-made source set it already uses in `humanOverridesByGate`, so both share one definition; agent `satisfy_gate` and `thumbgate unblock` run by the agent never count; audit rows without a `sessionId` are skipped, which drops overrides made outside a session and is reported in `--json`) | `override:<gateId>` |
+| `thumb` | Existing negative rows of `feedback-log.jsonl` | `thumb:<first specific tag>` using `specificTags` of `scripts/lesson-effect.js` (already exported); a row with no specific tag is skipped |
 
 Command class is the first word, plus the second word when the first is one of `git npm pnpm yarn gh docker cargo go make node npx pip python pytest`; leading `VAR=value` words and `cd x &&` prefixes are skipped. Tool results are matched to their command through `tool_use_id`.
 
@@ -51,11 +51,13 @@ Red tests are normal in test-first work, so error class `test` is recorded and r
 
 ### 3. Scope, reading and safety of the scan
 
+- Per-project files. The feedback folder is shared by every project on the machine, so all passive files live in `<feedback folder>/passive/<key>/` where `<key>` is the first 12 hex characters of the SHA-256 of the repository root path. Cache, state, lock, signals and ledger are therefore never shared between projects; a two-project test asserts project A's lines never appear in project B and that B's scan never rewrites A's files.
+
 - Project scope. The Claude Code project folder name is the working directory with every non-alphanumeric character turned into `-`. The scan reads only that folder and keeps a file only if the `cwd` field of its first events lies inside the repository root (this also covers worktrees, and guards against a wrong folder name). `audit-trail.jsonl` and `feedback-log.jsonl` rows are kept only when their recorded project matches (`eventProject` in `scripts/audit-trail.js`). Rows with no session id are skipped, not bucketed.
 - Incremental reader. `parseSessionJSONL` reads a whole file, so it is not reused for scanning. A new reader keeps a byte offset per file in `passive-scan-state.json`, reads at most 8 MB per file per scan with `fs.read`, stops at the last complete line, and resets the offset if the file shrinks. The scan stops between chunks when 2 s are used or 50 files are done and continues next time. A file modified in the last 2 minutes is skipped (a live session must not count toward its own "2 sessions").
-- Concurrency. A scan takes `passive-learn.lock` (create-exclusive, ignored when older than 10 minutes). State and cache files are written to a temporary file and renamed. Lesson promotion checks the ledger inside the lock, so two sessions cannot both promote.
+- Concurrency. A scan takes `passive-learn.lock` (create-exclusive, ignored when older than 10 minutes). State and cache files are written to a temporary file and renamed. Entry creation checks existing entries inside the lock, so two sessions cannot both add one.
 - Retention. Signals older than 90 days are dropped on each scan. The files live in the feedback folder under names the export and sync code does not list (`hosted-feedback-sync`, `cloud-rules-export`, `lesson-wiki` read explicit files; a test asserts none of them names a `passive-*` file).
-- Reset. `thumbgate foresight --reset` deletes the signal, state, cache and ledger files and removes lessons tagged `passive`.
+- Reset. `thumbgate foresight --reset` deletes the project's `passive/<key>/` folder.
 
 ### 4. Prediction
 
@@ -65,21 +67,23 @@ A fingerprint qualifies when it occurs in at least 2 distinct sessions within th
 
 Suggestions are advice text from a per-kind table in the module; nothing is executed. The `override` template is "gate <id> was overridden by a person N times; review whether the rule is too strict".
 
-### 5. Lessons
+### 5. Foresight entries, not lessons (this change)
 
-A qualifying fingerprint (error class not `test`) with no ledger entry becomes a lesson through `createLesson` (`scripts/lesson-inference.js`): `signal: negative`, confidence 60, fixed-template text, tags `passive`, `auto-learned` and the kind, `metadata: { source: 'passive-learn', reviewOrigin: 'automated', cohort: 'passive' }`. `createLesson` gains an option `updateRecent: false` so an automatic lesson never replaces the lesson the status bar shows (default unchanged). At most 3 new lessons per scan and 10 active passive lessons; the oldest unused one is retired when the cap is hit, and a lesson whose fingerprint has not recurred for 30 days is retired by the next scan. Because `reviewOrigin` is not `human`, `auto-promote-gates` (counts only human entries) and `thumbgate improve` ignore these lessons; a test asserts that. No gate is created. The existing repeat-miss metric counts only a person's later thumbs-downs, so automatic lessons cannot raise its numerator; they do enter its injection denominator, so the report splits the cohort by the `passive` tag. A test checks that a promoted lesson is returned by the same retrieval call the injection hook uses.
+Round 2 found that `createLesson` writes only to `lessons.jsonl` and `recent-lesson.json`; the injection hook (`scripts/prompt-lessons.js`) reads `memory-log.jsonl`, and `auto-promote-gates.js` reads `feedback-log.jsonl` where every row counts toward warn and block thresholds, human or not. Writing automatic rows into either file would change gate behaviour. So this change creates no lessons and writes to neither file. A qualifying fingerprint (error class not `test`) becomes a foresight entry in its own cache (`foresight.json`) with the fixed template, shown by section 6. Entries retire when the fingerprint has not recurred for 30 days, or after being shown in 5 sessions without recurring. No gate is created and no existing store is written, so existing metrics and the status bar are untouched.
+
+Follow-up, not built here: feed qualifying entries into `memory-log.jsonl` with `reviewOrigin: automated` once a test shows `auto-promote-gates` and the lesson-effect denominators ignore that origin. A test in this change already asserts that passive rows fed to `auto-promote-gates` create no gate, so the follow-up starts from a guard.
 
 ### 6. Session start
 
-In `sessionStart()` of `bin/cli.js`: (a) read `passive-foresight.json` (one small file, no transcript) and add up to 3 lines to the reminder block; (b) if the last scan finished more than 1 hour ago (`finishedAt` in `passive-scan-state.json`; absent means never, which starts the first scan and shows no lines), start `thumbgate foresight --scan` detached, like `selfImprove.startCycleInBackground`. Both in try/catch; `THUMBGATE_FORESIGHT=0` turns both off. A test fails if the briefing path opens a transcript, and another asserts the cache read stays under 20 ms on a 100-entry cache.
+In `sessionStart()` of `bin/cli.js`: (a) read `passive-foresight.json` (one small file, no transcript) and add up to 3 lines to the reminder block; (b) if the last scan finished more than 1 hour ago (`finishedAt` in `passive-scan-state.json`; absent means never, which starts the first scan and shows no lines), start `thumbgate foresight --scan` detached, like `selfImprove.startCycleInBackground`. Both in try/catch; `THUMBGATE_FORESIGHT=0` turns both off. A test fails if the synchronous briefing path opens a transcript (the detached scan does), and another asserts the cache read stays under 20 ms on a 100-entry cache; the added `sessionStart()` time with the spawn is measured once and written in the PR.
 
 ### 7. Backtest (what it can and cannot show)
 
-`passive-learn-eval.js` replays the project's sessions in time order and reports, per arm, `flagged` (repeat events the briefing named before they recurred) and `repeats`, with counts and 95% Wilson intervals:
-- One shared definition of a repeat: a fingerprint in session i that also occurred in an earlier session. All arms are scored against the same repeat set.
+`passive-learn-eval.js` replays the project's sessions in time order and reports, per arm, `flagged` (repeat events the briefing named before they recurred) and `repeats`, with counts and a 95% cluster bootstrap interval (resampling fingerprints, because repeats cluster by fingerprint and session):
+- Repeat definition: a fingerprint in session i that also occurred in an earlier session. Each arm is scored on its own signal universe (thumbs-only on thumb repeats, all-signals on all repeats) and the report also shows a union view where every arm is scored on the all-signals repeat set; the thumbs-only arm loses the union view by construction and the report says so. The comparison to read is `flagged` of `repeats` inside each universe against the frequency baseline.
 - Arms: (a) all signals with the full qualify rule, (b) thumbs only, (c) a frequency-only baseline (the 3 most frequent fingerprints in the prior 30 days, no recency or kind logic), (d) all signals without the `tool-failure` kind.
 - Held-out split: the half-life, window and qualify count are chosen on the first half of sessions and scored on the second half only. Precision is reported as `briefed fingerprints that recurred in the next 3 sessions / briefed`.
-- No numbers are reported below 8 sessions or 10 repeats ("not enough history").
+- Below 20 sessions or 30 repeats no interval or comparison is reported, only descriptive counts ("not enough history"). The first run on this repository is descriptive, not a comparison. The qualify rule needs 2 earlier sessions, so arm (a) is partly flagged because a fingerprint was already frequent; the frequency baseline (c) is the check on that.
 - Limits stated in the report: transcripts were recorded while earlier briefings or lessons may already have changed behaviour; a flagged repeat is not a prevented repeat. The fixture test pins the arithmetic and the split on invented data; it does not assert which arm wins.
 
 ### 8. Claims
@@ -112,18 +116,19 @@ Idea: ship ready-made presets of warn-only rules mapped to well-known security f
 
 - Coarse fingerprints can merge unlike mistakes; the effect is an unhelpful line, never a block. Mitigation: 2-session rule, 3-line cap, per-kind counts in `--json`, precision in the backtest.
 - Nagging: a line that is shown and ignored for 5 sessions is dropped from the briefing (tracked in the cache).
-- Metric pollution: auto lessons are tagged and reported as their own cohort.
 - Claude Code changes its transcript format: the per-kind counts expose zero-signal kinds; the scan never throws into the session.
 - Poisoned input: nothing free-text is stored or injected (section 1).
+- Lesson-store and gate isolation: this change writes to neither (section 5).
 - Disk: signals capped by 90-day retention; transcript reads capped at 8 MB per file per scan.
 
 ## Files
 
 - `scripts/passive-learn.js` (new): reader, signals, prediction, promotion, briefing lines, command entry.
 - `scripts/passive-learn-eval.js` (new): backtest.
-- `scripts/lesson-inference.js` (edit): `createLesson` option `updateRecent` (default true).
+- `scripts/lesson-effect.js` (edit): export `TEXT_STOP` (no behaviour change).
+- `scripts/self-improve.js` (edit): export `isHumanOverride(row)` and use it inside `humanOverridesByGate` (same behaviour; existing tests cover it).
 - `bin/cli.js` (edit): `foresight` command, help text, session-start briefing and detached scan.
-- `tests/passive-learn.test.js` (new): signals, hostile-input, scope, concurrency, promotion cap and retirement, human-only isolation, retrieval, session-start latency and no-transcript-read, backtest arithmetic.
+- `tests/passive-learn.test.js` (new): signals, hostile-input, scope, concurrency, retirement, rows fed to `auto-promote-gates` create no gate, per-project isolation, hostile sidechain/meta/system-reminder events, session-start latency and no-transcript-read, backtest arithmetic.
 - `package.json` (edit): `test:passive-learn` script, added to the test chain.
 - `config/product-facts.json` and `public/pricing.html` (edit, copy only, after the code ships): the capability sentence from section 8.
 - Pillar 2 files (`config/standards/*.json`, preset command) are not part of this change.
@@ -132,13 +137,13 @@ None of `scripts/gates-engine.js`, `scripts/gate-*.js`, `hooks/**` or `config/ga
 
 ## Detailed Implementation Plan
 
-1. `passive-learn.js` exports `readNewLines(file, state)`, `extractSignals(events, { sessionId })`, `scanProject({ cwd, feedbackDir, claudeProjectsDir, now, budgetMs })`, `buildForesight(rows, { now })`, `promoteLessons(foresight, { feedbackDir })`, `foresightLines(feedbackDir)`, `main(argv)`. The transcript root is `THUMBGATE_CLAUDE_PROJECTS_DIR` or `~/.claude/projects`.
+1. `passive-learn.js` exports `readNewLines(file, state)`, `extractSignals(events, { sessionId })`, `scanProject({ cwd, feedbackDir, claudeProjectsDir, now, budgetMs })`, `buildForesight(rows, { now })`, `retireEntries(foresight, { now })`, `foresightLines(feedbackDir)`, `main(argv)`. The transcript root is `THUMBGATE_CLAUDE_PROJECTS_DIR` or `~/.claude/projects`.
 2. Write tests first, one per table row, with fixtures in the Claude Code event shapes (`type: user|assistant`, `message.content` blocks `tool_use` and `tool_result` with `tool_use_id`, `is_error`, `cwd`, `sessionId`, `timestamp`).
 3. Idempotence: a row key is `sessionId|kind|fingerprint`, loaded into a set under the lock before append; offsets only advance after rows are written.
 4. Failure handling: malformed lines skipped; any exception leaves the previous cache untouched; session-start paths always exit 0.
-5. Verify before coding the promotion path that `createLesson` entries with `feedbackId: null` reach the injection retrieval; if not, route through the function that does and note it in the PR.
+5. Verify the transcript event shapes against real Claude Code transcripts on the owner's Mac (key names only, project folder only) and record the Claude Code version in the test fixtures' header; fixtures are hand-sanitized copies of those shapes.
 6. Backtest: `evaluate(sessions, opts)` pure function; the command builds sessions from stored signals; run it on this repository's real transcripts on the owner's Mac (project folder only) and report the numbers with the minimums above.
-7. Rollout: on by default (advisory text only); `THUMBGATE_FORESIGHT=0` off; `--reset` removes stored data and passive lessons.
+7. Rollout: on by default (advisory text only); `THUMBGATE_FORESIGHT=0` off; `--reset` deletes the project's `passive/<key>/` folder.
 
 ## Accepted trade-offs
 
