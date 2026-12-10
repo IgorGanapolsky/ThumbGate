@@ -4,10 +4,22 @@
 const { runStep } = require('./durability/step');
 const { redactSecrets } = require('./secret-redaction');
 
+// Model IDs follow Anthropic's claude-api skill (Dec 2026): exact IDs, no date
+// suffix. Haiku 5.5 for cheap/high-volume work, Sonnet 5.5 for everyday
+// reasoning, Opus 5.5 when correctness matters more than cost.
 const MODELS = {
-  FAST: 'claude-haiku-4-5-20251001',
-  SMART: 'claude-sonnet-4-6',
+  FAST: 'claude-haiku-5-5',
+  SMART: 'claude-sonnet-5-5',
+  DEEP: 'claude-opus-5-5',
 };
+
+// Claude 5.x (and Opus 4.7/4.8) reject non-default sampling params with a 400.
+const NO_SAMPLING_PARAMS_RE = /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-opus-4-[78]/;
+// Fable/Mythos 5.x, Opus 5.5 and Sonnet 5.5 reject forced tool_choice any/tool.
+const NO_FORCED_TOOL_CHOICE_RE = /^claude-(?:fable|mythos)-5|^claude-opus-5-5|^claude-sonnet-5-5/;
+// Above this max_tokens the SDK needs streaming to avoid HTTP timeouts.
+const STREAM_ABOVE_MAX_TOKENS = 16000;
+const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 const DEFAULT_MODEL = MODELS.FAST;
 const DEFAULT_MAX_TOKENS = 1024;
@@ -138,6 +150,7 @@ function buildClaudeRequest({
   toolChoice,
   metadata,
   temperature,
+  effort,
 } = {}) {
   const cacheOptions = normalizeCacheOptions(cache);
   const request = {
@@ -154,9 +167,20 @@ function buildClaudeRequest({
   const normalizedTools = applyCacheToTools(tools, cacheOptions);
   if (normalizedTools) request.tools = normalizedTools;
 
-  if (toolChoice) request.tool_choice = toolChoice;
+  const requestModel = request.model;
+  if (toolChoice) {
+    const forced = toolChoice.type === 'any' || toolChoice.type === 'tool';
+    request.tool_choice = forced && NO_FORCED_TOOL_CHOICE_RE.test(requestModel)
+      ? { type: 'auto' }
+      : toolChoice;
+  }
   if (metadata && typeof metadata === 'object') request.metadata = metadata;
-  if (Number.isFinite(temperature)) request.temperature = temperature;
+  if (Number.isFinite(temperature) && !NO_SAMPLING_PARAMS_RE.test(requestModel)) {
+    request.temperature = temperature;
+  }
+  if (typeof effort === 'string' && EFFORT_LEVELS.has(effort) && /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/.test(requestModel)) {
+    request.output_config = { effort };
+  }
 
   if (cacheOptions && cacheOptions.mode === 'request') {
     request.cache_control = cacheOptions.control;
@@ -563,7 +587,29 @@ async function callClaudeInternal(options = {}) {
     const response = await runStep('llm.callClaude', {
       retries: 2,
       logger: (msg) => console.warn(msg),
-    }, async () => client.messages.create(buildClaudeRequest(options)));
+    }, async () => {
+      const request = buildClaudeRequest(options);
+      if (request.max_tokens > STREAM_ABOVE_MAX_TOKENS && typeof client.messages.stream === 'function') {
+        return client.messages.stream(request).finalMessage();
+      }
+      return client.messages.create(request);
+    });
+
+    if (response?.stop_reason === 'refusal') {
+      // Safety classifiers can decline with HTTP 200. Surface it as its own
+      // outcome so callers fall back instead of parsing an empty answer.
+      await emitLlmTrace(options, {
+        provider: 'anthropic',
+        model: response.model || model,
+        outcome: 'refusal',
+        latencyMs: Date.now() - startedAt,
+        usage: response.usage || null,
+        stopReason: 'refusal',
+        requestId: response.id || null,
+        errorCode: response.stop_details?.category || 'refusal',
+      });
+      return null;
+    }
 
     const text = stripCodeFences(extractTextContent(response));
     const result = {
@@ -629,6 +675,26 @@ async function callClaudeJson(options = {}) {
   return parsed;
 }
 
+// Count input tokens for a request without running it (POST /v1/messages/count_tokens).
+// Use before expensive calls to enforce a per-call budget. Returns null when no
+// client is available or the call fails; never throws.
+async function countClaudeTokens(options = {}) {
+  const client = getClient();
+  if (!client || typeof client.messages.countTokens !== 'function') return null;
+  try {
+    const { model, system, messages, tools } = buildClaudeRequest(options);
+    const result = await client.messages.countTokens({
+      model,
+      messages,
+      ...(system ? { system } : {}),
+      ...(tools ? { tools } : {}),
+    });
+    return Number.isFinite(result?.input_tokens) ? result.input_tokens : null;
+  } catch {
+    return null;
+  }
+}
+
 async function callZaiJson(options = {}) {
   const result = await callZaiInternal(options);
   if (!result) return null;
@@ -660,6 +726,7 @@ module.exports = {
   buildGatewayMessages,
   callClaude,
   callClaudeJson,
+  countClaudeTokens,
   callZaiJson,
   getZaiApiKey,
   getZaiBaseUrl,
