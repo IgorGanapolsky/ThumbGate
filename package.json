@@ -555,6 +555,7 @@
     "scripts/task-outcomes.js",
     "scripts/team-rules.js",
     "scripts/rule-share.js",
+    "scripts/rule-preview.js",
     "scripts/telemetry-analytics.js",
     "scripts/temporal-decay-weighting.js",
     "scripts/test-all.js",

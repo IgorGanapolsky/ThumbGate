@@ -33,3 +33,13 @@ test('cli prints a report and exits 0; exits 1 without a pattern', () => {
   assert.match(out.join('\n'), /Would match/);
   assert.strictEqual(runCli([], { entries, error: () => {} }), 1);
 });
+
+test('a warned call counts as let through, and cut-short rows withhold the safe verdict', () => {
+  const warned = previewRule({ pattern: 'npm publish', entries: [row('npm publish', 'warn')], now });
+  assert.strictEqual(warned.alreadyAllowed, 1);
+  assert.strictEqual(warned.alreadyRefused, 0);
+  const long = row(`${'a'.repeat(200)}...`, 'allow');
+  const r = previewRule({ pattern: 'npm publish', entries: [long, { toolName: 'Edit', decision: 'allow', timestamp: new Date(now).toISOString(), toolInput: { file_path: 'x', new_string: '[redacted:40 chars]' } }], now });
+  assert.strictEqual(r.incomplete, 2);
+  assert.match(r.verdict, /not proof it is safe/);
+});
