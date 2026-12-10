@@ -64,7 +64,7 @@ Goals: latest version installable today without the npm registry; honest pages; 
 
 ## Files
 
-- `.github/workflows/publish-github-tarball.yml` (new): `build` (read-only token) packs, scans and smoke-installs under npm 11 and 12; `publish` (`contents: write`) attaches the files. Runs only on `main` in `IgorGanapolsky/ThumbGate`.
+- `.github/workflows/publish-github-tarball.yml` (new): jobs `pack`, `test` (read-only token), `publish` (`contents: write`) and `live`, as described in Plan. Runs only on `main` in `IgorGanapolsky/ThumbGate`.
 - `public/install.sh` (new): the installer.
 - `src/api/server.js`: adds a GET/HEAD route for `/install.sh`.
 - `public/install.html`: new card and status rows; removes "canonical runtime install" and the npm version pill.
