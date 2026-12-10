@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>What is ThumbGate? A pre-action firewall for AI coding agents (not a thumbnail tool)</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="ThumbGate is an open-source (MIT) local PreToolUse firewall for AI coding agents such as Claude Code. A thumbs-down becomes a rule that flags the next matching command; catastrophic commands are denied by default. Not a YouTube thumbnail tool. Limits listed.">
+<meta name="keywords" content="what is ThumbGate, ThumbGate AI agent firewall, PreToolUse hook, Claude Code guardrails, stop AI agent repeating mistakes">
+<meta property="og:title" content="What is ThumbGate? A pre-action firewall for AI coding agents">
+<meta property="og:description" content="Open-source local PreToolUse firewall for Claude Code and similar agents. What it denies, what only warns, what it does not catch.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/what-is-thumbgate">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/what-is-thumbgate">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "What is ThumbGate? A pre-action firewall for AI coding agents",
+  "description": "Plain-language definition of ThumbGate, what it is not, and its stated limits.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-10",
+  "dateModified": "2026-12-10",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/what-is-thumbgate"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is ThumbGate?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ThumbGate is an open-source (MIT) local PreToolUse firewall for AI coding agents such as Claude Code. A thumbs-down on a command becomes a rule: the next matching command is flagged with your reason before it runs. Force-push, recursive delete of a home folder, dropping non-test database tables and credentials sent off the machine are denied from the first run."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate a YouTube thumbnail tool?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. ThumbGate has nothing to do with video thumbnails or thumbnail design. The name refers to a thumbs-up or thumbs-down on an AI coding agent's action."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does a thumbs-down block the command?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "By default a thumbs-down creates a Warning: the agent is shown your reason and the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it, or use strict mode (THUMBGATE_STRICT_ENFORCEMENT=1). Catastrophic commands are Denied without any setup."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate not catch?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It does not catch every reworded command, it is not a sandbox and does not contain damage from commands it allows, it does not retrain the model, and it only fires where the agent host actually runs its hooks."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.92rem; }
+  th { color: var(--cyan); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / What is ThumbGate</div>
+  <h1>What is ThumbGate?</h1>
+  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers who use Claude Code, Cursor and similar agents</p>
+  <div class="tldr"><strong>Short answer:</strong> ThumbGate is an open-source (MIT) local PreToolUse firewall for AI coding agents. You give a bad command a thumbs-down once; the next matching command is flagged with your reason before it runs. Catastrophic commands are denied from the first run. It is not a video thumbnail tool, not a sandbox and not a model.</div>
+  <h2>What it does</h2>
+  <p>ThumbGate installs as a hook that runs before each tool call your agent makes (Claude Code's PreToolUse hook; Cursor shell commands are also supported). The hook checks the command against rules in plain local files. A rule match, not a model, decides the verdict: allow, Warning or Denied. Install with <code>npx thumbgate init</code>; no account is needed for the free CLI.</p>
+  <h2>What it is not</h2>
+  <ul>
+    <li><strong>Not a thumbnail or design tool.</strong> The name comes from thumbs-up and thumbs-down feedback on an agent's actions.</li>
+    <li><strong>Not a sandbox.</strong> Damage from a command it allows is not contained.</li>
+    <li><strong>Not model training.</strong> It does not retrain or fine-tune the model.</li>
+  </ul>
+  <h2>Limits people ask about</h2>
+  <table>
+    <thead><tr><th>Question</th><th>Honest answer</th></tr></thead>
+    <tbody>
+      <tr><td>Are new rules warning-first?</td><td>Yes. A rule learned from a thumbs-down warns by default: the agent sees your reason and the command can still run. Set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> to deny it, or turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). Catastrophic commands and secret leaks are denied by default.</td></tr>
+      <tr><td>Can a reworded command slip through?</td><td>Some rewordings are flagged, not all. A path built at run time, an unreadable script or another tool can get past a rule. Treat the gate as a floor and pair it with OS permissions and isolation.</td></tr>
+      <tr><td>What if the host skips hooks?</td><td>ThumbGate only fires where the agent host runs its hooks. If a mode or tool does not run them, or the client is MCP-only, the check is advisory and a stop is not guaranteed.</td></tr>
+      <tr><td>What does the free tier limit?</td><td>The free CLI keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Every default Denied check stays free. Pro adds unlimited learned rules, recall and exports.</td></tr>
+    </tbody>
+  </table>
+  <p>The full verdict table (what is denied, what warns, per agent) is on <a href="/guides/thumbgate-questions-answered">ThumbGate Questions Answered</a>. For security reviewers, see the <a href="/learn/nist-si-rmf-agent-controls">NIST SI RMF 2.0 mapping</a> and the <a href="/guides/pre-action-checks">pre-action checks guide</a>.</p>
+  <h2>FAQ</h2>
+  <details class="faq-item" open>
+    <summary>What is ThumbGate?</summary>
+    <p>ThumbGate is an open-source (MIT) local PreToolUse firewall for AI coding agents such as Claude Code. A thumbs-down on a command becomes a rule: the next matching command is flagged with your reason before it runs. Force-push, recursive delete of a home folder, dropping non-test database tables and credentials sent off the machine are denied from the first run.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Is ThumbGate a YouTube thumbnail tool?</summary>
+    <p>No. ThumbGate has nothing to do with video thumbnails or thumbnail design. The name refers to a thumbs-up or thumbs-down on an AI coding agent's action.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Does a thumbs-down block the command?</summary>
+    <p>By default a thumbs-down creates a Warning: the agent is shown your reason and the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it, or use strict mode (THUMBGATE_STRICT_ENFORCEMENT=1). Catastrophic commands are Denied without any setup.</p>
+  </details>
+  <details class="faq-item">
+    <summary>What does ThumbGate not catch?</summary>
+    <p>It does not catch every reworded command, it is not a sandbox and does not contain damage from commands it allows, it does not retrain the model, and it only fires where the agent host actually runs its hooks.</p>
+  </details>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try the gate on your own agent</h2>
+    <p>Local rules, MIT license, no account for the free CLI.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+  <div class="related">
+    <h3>Related articles</h3>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP Pre-Action Checks Explained &rarr;</a>
+    <a href="/guides/claude-code-hooks">Claude Code hooks &rarr;</a>
+    <a href="/learn/nist-si-rmf-agent-controls">NIST SI RMF 2.0 and agent controls &rarr;</a>
+  </div>
+</div>
+<div class="sticky-cta">
+  <span style="color:var(--muted)">Try it now:</span>
+  <code>npx thumbgate init</code>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+</div>
+</body>
+</html>
