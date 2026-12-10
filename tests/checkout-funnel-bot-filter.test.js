@@ -50,7 +50,7 @@ test('success visit counts only when Stripe reports the session_id paid', async 
   );
   assert.deepEqual(
     await verifyPaidCheckoutSession('cs_live_abcdefgh12345678', { stripeClient: stripeWith(null, new Error('socket hang up')) }),
-    { verified: false, reason: 'lookup_failed' },
+    { verified: false, reason: 'verification_error' },
   );
 });
 
