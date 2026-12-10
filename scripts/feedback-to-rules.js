@@ -290,7 +290,7 @@ async function analyzeWithLLM(entries) {
 
   const parsed = await callClaudeJson({
     systemPrompt: LLM_RULES_SYSTEM_PROMPT,
-    userPrompt: `Analyze these ${negativeEntries.length} negative feedback entries and generate prevention rules:\n\n${batch}`,
+    userPrompt: `Analyze these ${negativeEntries.length} negative feedback entries and generate prevention rules.\n\n<failure_entries>\n${batch}\n</failure_entries>`,
     model: MODELS.SMART,
     maxTokens: 2048,
     cache: true,

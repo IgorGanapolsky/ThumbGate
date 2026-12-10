@@ -197,9 +197,9 @@ async function generateCandidatesViaLLM(failures, successDef, blockPatterns) {
     .join('\n');
 
   const userPrompt = [
-    `## Success Definition\n${successDef || '(not specified)'}`,
-    `## Known Block Patterns from gate-program.md\n${blockPatterns.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none)'}`,
-    `## Recent Failures (${failures.length} total, showing up to 20)\n${failureBatch || '(none)'}`,
+    `<success_definition>\n${successDef || '(not specified)'}\n</success_definition>`,
+    `<known_block_patterns source="gate-program.md">\n${blockPatterns.map((p, i) => `${i + 1}. ${p}`).join('\n') || '(none)'}\n</known_block_patterns>`,
+    `<recent_failures total="${failures.length}" shown_up_to="20">\n${failureBatch || '(none)'}\n</recent_failures>`,
     `Generate ${CANDIDATES_PER_RUN} candidate prevention rules that would catch these failures.`,
   ].join('\n\n');
 
