@@ -3,6 +3,11 @@ name: Publish GitHub tarball
 # A second way to get ThumbGate that does not depend on the npm registry: the packed tarball, its SHA-256 and a
 # latest.txt pointer, attached to the long-lived `channel-github` release. public/install.sh reads them.
 # Design: docs/designs/2026-12-10-github-tarball-channel.md
+#
+# Two jobs on purpose. `build` runs dependency code (npm install of the tarball) with a read-only token and no
+# stored credentials. `publish` holds the write token and runs no dependency code: it only re-checks the SHA-256
+# and uploads. Published versions are immutable: a version already on the channel with different content is left
+# alone (bump the version to ship new content).
 
 on:
   push:
@@ -14,20 +19,23 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-github-tarball
   cancel-in-progress: false
 
 jobs:
-  tarball:
-    if: github.repository == 'IgorGanapolsky/ThumbGate'
+  build:
+    if: github.repository == 'IgorGanapolsky/ThumbGate' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -48,28 +56,90 @@ jobs:
           (cd out && sha256sum "thumbgate-${version}.tgz" | cut -d' ' -f1 > "thumbgate-${version}.tgz.sha256")
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - name: Scan the tarball like npm's publish-time scanner
+      # A regression guard against the patterns npm's scanner flagged before. It reads the working tree, not
+      # the tarball, and passed the release npm rejected, so it is not evidence of safety on its own.
+      - name: Regression-scan the package contents
         run: node scripts/check-package-scan.js
 
-      - name: Install it the way a user would, then run it
+      - name: Install it the way a user would (npm 11), then run it
         env:
           VERSION: ${{ steps.pack.outputs.version }}
         run: |
           set -euo pipefail
+          npm -v
           cd out
-          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix" sh ../public/install.sh
-          test "$("$RUNNER_TEMP/prefix/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix11" sh ../public/install.sh
+          test "$("$RUNNER_TEMP/prefix11/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+
+      - name: Install it again under npm 12 (git and script defaults changed there)
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@12 --loglevel=error
+          npm -v
+          cd out
+          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix12" sh ../public/install.sh
+          test "$("$RUNNER_TEMP/prefix12/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: thumbgate-tarball
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: thumbgate-tarball
+          path: out
 
       - name: Attach to the channel-github release
         env:
-          VERSION: ${{ steps.pack.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
+          cd out
+          want="$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")"
+          got="$(sha256sum "thumbgate-${VERSION}.tgz" | cut -d' ' -f1)"
+          [ "$want" = "$got" ] || { echo "::error::artifact SHA-256 changed between jobs"; exit 1; }
+
           if ! gh release view channel-github >/dev/null 2>&1; then
             gh release create channel-github --prerelease --latest=false \
               --title "ThumbGate GitHub tarball channel" \
               --notes "Packed ThumbGate tarballs, SHA-256 files and latest.txt for public/install.sh. Not a version tag; versioned releases are v*."
           fi
-          cd out
-          printf '%s %s\n' "$VERSION" "$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")" > latest.txt
-          gh release upload channel-github "thumbgate-${VERSION}.tgz" "thumbgate-${VERSION}.tgz.sha256" latest.txt --clobber
+
+          # Immutable versions: never replace a published tarball with different content.
+          published="$(gh release view channel-github --json assets --jq ".assets[].name" | grep -Fx "thumbgate-${VERSION}.tgz.sha256" || true)"
+          if [ -n "$published" ]; then
+            gh release download channel-github --pattern "thumbgate-${VERSION}.tgz.sha256" --dir existing --clobber
+            if [ "$(cut -d' ' -f1 existing/thumbgate-${VERSION}.tgz.sha256)" != "$want" ]; then
+              echo "::notice::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
+              exit 0
+            fi
+          else
+            gh release upload channel-github "thumbgate-${VERSION}.tgz" "thumbgate-${VERSION}.tgz.sha256"
+          fi
+
+          # latest.txt moves only forward, and only after the tarball and its checksum are up.
+          current=""
+          if gh release download channel-github --pattern latest.txt --dir existing --clobber 2>/dev/null; then
+            current="$(cut -d' ' -f1 existing/latest.txt | head -n 1)"
+          fi
+          newest="$(printf '%s\n%s\n' "${current:-0.0.0}" "$VERSION" | sort -V | tail -n 1)"
+          if [ "$newest" = "$VERSION" ]; then
+            printf '%s %s\n' "$VERSION" "$want" > latest.txt
+            gh release upload channel-github latest.txt --clobber
+          else
+            echo "::notice::latest.txt stays at ${current} (this run is ${VERSION})"
+          fi
