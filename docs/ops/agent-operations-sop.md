@@ -33,3 +33,17 @@ Set by Igor on 2026-12-04. Applies to every Claude thread, scheduled task and ou
 - Cheap research: research tasks name trusted domains and a date window, and agents report the short passage that answers, with its link, not whole pages.
 - Resume, don't restart: before a long browser step, log the tab URL and step. After a crash, reopen it and continue; never redo finished steps or re-send messages.
 - Hands-on offer: welcome emails ask readers to reply with the mistake their agent keeps repeating. Each reply is a `revenue` lead and gets the gate written for it the same day.
+
+## Teammate protocol (shared channel, from Perplexity Multiplayer Teammates)
+
+Borrowed from Perplexity's "Multiplayer Teammates" (a shared channel where humans and agents share context, assign roles and get work done) and Anthropic's "Building effective human-agent teams".
+
+1. The channel is the workspace. One append-only status log is the source of truth; any shared doc is a mirror written from it, so no agent needs write access to the doc.
+2. One line format: `CLAIM <agent> <task-id> <deliverable> due <time>`, then `RESULT <agent> <task-id> <URL or id>`, or `STUCK <agent> <task-id> <what I tried>`.
+3. Claim before starting. First claim on a task wins; a second agent takes the next unclaimed item.
+4. Peer handoff: `HANDOFF <from> -> <to> <deliverable> due <time> context <link>`. The receiver replies with a CLAIM; no claim by the next sweep means the sweep re-sends by a route that works.
+5. Doer-verifier: a second agent checks every outward artifact (link opens, not a duplicate) and logs `VERIFIED`. Unverified results count half.
+6. Each agent has a job description: source, output, trigger, audience. Anything outside it is a handoff.
+7. Humans last and batched: one message with the recommended default already running.
+8. Self-logged mistakes: `MISTAKE <agent> <what> <fix>`; each becomes a ThumbGate thumbs-down so it turns into a prevention rule.
+9. Isolation stays: each agent keeps its own browser and credentials.

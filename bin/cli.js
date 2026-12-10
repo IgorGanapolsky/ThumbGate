@@ -4729,7 +4729,8 @@ function help() {
     console.log('  security-central                                  Free Agent Security Central posture report');
     console.log('  break-glass --reason="..."                       Short TTL recovery if gates over-fire');
     console.log('  unblock [gate] [--reason="..."] [--ttl=1h]       See what blocks you; override one non-catastrophic gate');
-    console.log('  brain [--write]                                   Build the agent-readable context brain (lessons + rules + gates)');
+    console.log('  rule-preview --pattern="<regex>" [--tool=Bash]   Replay a pattern over your history before you rely on it');
+    console.log('  brain [--write]                                 Build the agent-readable context brain (lessons + rules + gates)');
     console.log('  upgrade                                           Your free limits, what Pro adds, and how to get it');
     console.log('  pro                                               ThumbGate Pro (license, recall, exports)');
     console.log('  diagnostic                                        Request a 14-day team pilot');
@@ -5003,6 +5004,7 @@ const SUBCOMMAND_HELP = {
   'hermes-gate': 'Usage: npx thumbgate hermes-gate\n\nNous Research Hermes Agent pre_tool_call shell hook: reads Hermes tool-call JSON from stdin, runs the ThumbGate gate pipeline (strict by default), and outputs {"decision":"block","reason":...} to veto or {} to allow. Gates terminal/patch/skill_manage etc. See adapters/hermes/config.yaml.',
   blocks: 'Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]] | --log [--limit=50]\n\n--notify posts blocks not yet sent to the incoming webhook in THUMBGATE_BLOCK_WEBHOOK (Slack, Discord, Teams or any https URL): gate ids, tool names, counts and open or closed only, never the command. --dry-run shows the message and sends nothing. --notify reads the current store only (--all is ignored with it). --log prints ~/.thumbgate/blocks.log: one line per block, timeout fallback and Stop-hook nudge, saying what was blocked and why. Every block in the window from the append-only audit trail, with what happened next: held, overridden, or re-run and allowed. Overridden and re-run-allowed blocks count as false blocks; the routine-work line leaves out catastrophic gates. --all reads every ThumbGate store on this machine.',
   unblock: 'Usage: npx thumbgate unblock [gate] [--reason="why"] [--ttl=1h] [--revoke=gate] [--json]\n\nWith no gate: shows what is refusing calls and the exact command to clear it. With a gate: a time-boxed, audited override that turns that one gate into a warning (max 24h). `unblock holds` releases thumbs-down holds. Catastrophic, secret and self-protect gates are never unblocked.',
+  'rule-preview': 'Usage: npx thumbgate rule-preview --pattern="<regex>" [--tool=Bash] [--field=command] [--days=30] [--json] [--check]\n\nReplays a pattern over the audit trail and says how many past calls it would have hit and how many of those you had allowed. Status is verified, not_verified or inconclusive; --check exits 2 unless verified, for CI. Read-only: it creates no rule.',
   'break-glass': 'Usage: npx thumbgate break-glass --reason="why" [--ttl=5m] [--json]\n\nShort-lived recovery path for over-firing gates. Allows hook settings edits and satisfies PR-create/thread-check gates without disabling core destructive-action protections.\n\nBreak glass is the person\'s to open: type `break glass: <reason>` in your Claude Code chat, or run this command in your own terminal. It refuses a caller that is not a terminal or that runs inside an agent runtime.',
   serve:         'Usage: npx thumbgate serve\n\nStart the MCP stdio server. This is for agent runtimes, not the local HTTP dashboard.',
   mcp:           'Usage: npx thumbgate mcp\n\nAlias for `thumbgate serve`.',
@@ -5030,6 +5032,7 @@ const SUBCOMMAND_HELP = {
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
   'audit-verify': 'Usage: npx thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
+  'audit-export': 'Usage: npx thumbgate audit-export [--since <ISO date>] [--verdict allow|deny|warn|ask|override] [--limit <n>] [--file <audit-trail.jsonl>]\n\nPrints one JSON line per gate decision to stdout: tool, rule (gateId), reason, verdict, override record, session, host, model and thumbgateVersion when declared, and the hash-chain fields that `audit-verify` checks. Pipe it into a log shipper or a SIEM. Read only.',
   'prove-blocks': 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\nRe-checks every recorded block with a small checker that does not share the gate engine\'s code. A block counts as proven only when its rule\'s pattern, recompiled, matches the recorded command at the stated span. Lists blocks that cannot be re-derived and proven blocks whose match runs across two separate commands (likely false blocks). Report only. --strict exits 1 when a pattern block cannot be re-derived.',
   'nemotron': 'Usage: npx thumbgate nemotron "<prompt>" [--send] [--model=id] [--base-url=url] [--max-tokens=1024] [--json]\n\nOne chat call to an NVIDIA Nemotron model so an agent can use it for cheap inference. Dry run by default; nothing leaves the machine without --send, and secrets are redacted first. Provider order: a custom endpoint (THUMBGATE_NEMOTRON_BASE_URL and THUMBGATE_NEMOTRON_API_KEY) first, then NVIDIA_API_KEY (build.nvidia.com), then OPENROUTER_API_KEY (free Nemotron models).',
   'rule-audit': 'Usage: npx thumbgate rule-audit [--send] [--config-gates] [--chunk-tokens=8000] [--max-tokens=17000] [--model=id] [--base-url=url] [--max-findings=25] [--timeout=1800] [--no-lessons] [--json]\n\nOne long-context pass over every rule this project has learned (gates, claim rules, prevention rules, lessons) to find rules that conflict, can never fire, or duplicate each other. Report only: no rule is changed. Dry run by default; nothing leaves the machine without --send. Every line is secret- and PII-redacted first, and findings that name rule ids not in the input are dropped. Uses SubQ Savant (4M-token context) when SUBQ_API_KEY is set, Nemotron on build.nvidia.com when NVIDIA_API_KEY is set, or any OpenAI-compatible endpoint via THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL.',
@@ -5623,6 +5626,15 @@ switch (COMMAND) {
     // Walk the audit-trail hash chain; exit 1 when a line was edited, deleted or reordered.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'audit-trail')).auditVerifyMain(process.argv.slice(3));
     break;
+  case 'audit-export': {
+    // One JSON line per gate decision (rule, reason, verdict, override, model, version) for a SIEM or an auditor.
+    const { exportAuditLines, readAuditLog, getAuditLogPath } = require(path.join(PKG_ROOT, 'scripts', 'audit-trail'));
+    const argv = process.argv.slice(3);
+    const flag = (name) => { const at = argv.indexOf(name); return at !== -1 && argv[at + 1] && !argv[at + 1].startsWith('--') ? argv[at + 1] : null; };
+    const rows = exportAuditLines(readAuditLog(flag('--file') || getAuditLogPath()), { since: flag('--since'), verdict: flag('--verdict'), limit: Number(flag('--limit')) || 0 });
+    if (rows.length) process.stdout.write(`${rows.join('\n')}\n`);
+    break;
+  }
   case 'why-blocked':
   case 'why':
     // Explain the newest block as a checkable trace; --verify re-checks a saved receipt. Report only.
@@ -6452,6 +6464,9 @@ switch (COMMAND) {
     break;
   case 'unblock':
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'unblock')).runCli(process.argv.slice(3), { cwd: CWD });
+    break;
+  case 'rule-preview':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'rule-preview')).runCli(process.argv.slice(3));
     break;
   case 'uninstall': {
     const { uninstall, formatReport } = require(path.join(PKG_ROOT, 'scripts', 'uninstall'));

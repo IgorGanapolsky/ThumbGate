@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seven agent-control ideas from InfoQ, checked against ThumbGate — ThumbGate</title>
+<meta name="description" content="Greenlight's three-state policy checks, the zero-trust talk, Cloudflare's stakes drift and MCPCon's tool annotations, each marked covered, partial or not covered by a pre-action gate.">
+<meta property="og:title" content="Seven agent-control ideas from InfoQ, checked against ThumbGate">
+<meta property="og:description" content="What recent InfoQ pieces say about controlling AI agents, and which of it a pre-action gate does today, partly, or not at all.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/infoq-agent-guardrail-ideas-checked">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/infoq-agent-guardrail-ideas-checked">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Seven agent-control ideas from InfoQ, checked against ThumbGate","description":"Ideas from recent InfoQ coverage of agent security, each marked covered, partial or not covered by a pre-action gate.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/infoq-agent-guardrail-ideas-checked"}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+table.scores { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1rem 0; }
+table.scores th, table.scores td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.scores th { background: var(--bg-card); }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / InfoQ agent-control ideas, checked</div>
+  <h1>Seven agent-control ideas from InfoQ, checked against ThumbGate</h1>
+  <p class="short-answer"><strong>Short answer:</strong> This is my read of the public InfoQ pages on AWS Greenlight, a zero-trust agents talk, Cloudflare's auto router and the AGNTCon + MCPCon recap. Five of the seven ideas are things a pre-action gate can do, and ThumbGate does three of them today and one in part. Two it does not do at all: identity-bound short-lived tokens, and carrying a risk label across a long session. The table says which is which.</p>
+
+  <svg viewBox="0 0 680 250" role="img" aria-labelledby="t1 d1" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;background:#111113;border:1px solid #222225;border-radius:10px">
+<title id="t1">Where ThumbGate sits between the agent and its tools</title>
+<desc id="d1">The agent proposes a tool call. The gate checks it against rules outside the model, writes an audit line with the rule set hash, then allows, warns or denies. Two InfoQ ideas sit outside the gate: token identity and session risk labels.</desc>
+<g font-family="-apple-system,Segoe UI,sans-serif" font-size="12" fill="#e8e8ec">
+<text x="16" y="24" font-size="14" font-weight="700" fill="#22d3ee">The enforcement point InfoQ keeps describing</text>
+<rect x="16" y="50" width="120" height="44" rx="8" fill="#1a1a1e" stroke="#8b8b94"/><text x="76" y="76" text-anchor="middle">Agent proposes</text>
+<rect x="190" y="50" width="170" height="44" rx="8" fill="#12303a" stroke="#22d3ee"/><text x="275" y="70" text-anchor="middle">Gate (rules, not model)</text><text x="275" y="86" text-anchor="middle" fill="#8b8b94" font-size="11">PreToolUse hook</text>
+<rect x="414" y="50" width="120" height="44" rx="8" fill="#1b2a1f" stroke="#34d399"/><text x="474" y="76" text-anchor="middle">Allow / warn / deny</text>
+<rect x="560" y="50" width="104" height="44" rx="8" fill="#1a1a1e" stroke="#8b8b94"/><text x="612" y="76" text-anchor="middle">Tool runs</text>
+<text x="140" y="76" fill="#8b8b94">&#8594;</text><text x="364" y="76" fill="#8b8b94">&#8594;</text><text x="538" y="76" fill="#8b8b94">&#8594;</text>
+<rect x="190" y="120" width="344" height="40" rx="8" fill="#1a1a1e" stroke="#34d399"/><text x="362" y="144" text-anchor="middle">Audit line: session, agent, rule-set hash, hash chain</text>
+<rect x="16" y="190" width="300" height="40" rx="8" fill="#3a1618" stroke="#f87171" stroke-dasharray="4 3"/><text x="166" y="214" text-anchor="middle">Not covered: per-agent tokens and identity</text>
+<rect x="340" y="190" width="324" height="40" rx="8" fill="#3a1618" stroke="#f87171" stroke-dasharray="4 3"/><text x="502" y="214" text-anchor="middle">Not covered: risk label that persists across turns</text>
+</g></svg>
+
+  <h2>The seven ideas</h2>
+  <table class="scores">
+    <tr><th>Idea</th><th>Where it came from</th><th>ThumbGate today</th></tr>
+    <tr><td>1. Enforce outside the model: "the prompt is not the boundary".</td><td>Zero-trust agents talk; AWS Greenlight enforces on a gateway.</td><td><strong>Covered.</strong> The check is a PreToolUse hook running deterministic rules. A rule match decides every block, not a model.</td></tr>
+    <tr><td>2. Check a policy change against recorded calls before it goes live, with three results: verified, not verified, inconclusive.</td><td>AWS Greenlight.</td><td><strong>Covered, new this week.</strong> <code>thumbgate rule-preview</code> replays a pattern over your audit trail and now reports those three states. Empty history, or calls the trail cut short, are inconclusive and never a pass. <code>--check</code> exits 2 unless verified, so CI can gate on it.</td></tr>
+    <tr><td>3. Record which policy version was active for each action.</td><td>Zero-trust agents talk.</td><td><strong>Covered.</strong> Each audit line carries a 12-character hash of the gate config in force, plus the session and agent id, and the lines are hash-chained. <code>thumbgate audit-verify</code> walks the chain.</td></tr>
+    <tr><td>4. Annotate every tool as read-only or destructive so hosts can confirm the risky ones.</td><td>MCPCon recap: OpenAI rejects servers whose tools lack annotations.</td><td><strong>Covered.</strong> Every ThumbGate MCP tool carries read-only and destructive hints; a tool with no hint is treated as destructive, not read-only.</td></tr>
+    <tr><td>5. Rules that look at earlier calls in the same session, not only the current call.</td><td>AWS Greenlight's temporal conditions.</td><td><strong>Partial.</strong> Thumbs-down holds and lessons persist across a session. There is no general "never X after Y" rule language yet.</td></tr>
+    <tr><td>6. Keep a risk label alive across turns, so a short "go ahead" does not reset the stakes.</td><td>Cloudflare auto router: only recent turns are scored, so early risk is lost.</td><td><strong>Not covered.</strong> ThumbGate checks each proposed call on its own text. A risky context set up ten turns ago is not carried forward.</td></tr>
+    <tr><td>7. Give each agent its own identity and short-lived scoped tokens; revoke on demand.</td><td>Zero-trust agents talk; MCP auth roadmap.</td><td><strong>Not covered.</strong> ThumbGate records an agent id but does not issue or revoke credentials. That belongs to your identity provider.</td></tr>
+  </table>
+
+  <h2>Why the misses are worth saying out loud</h2>
+  <p>Cloudflare's own write-up names the stakes-drift failure mode, and the Greenlight coverage points out that a pass shows a call sequence would not be stopped, not that it will not happen. A gate is one layer. We would rather you know which two of these seven you still need another tool for.</p>
+
+  <h2>Try the new check</h2>
+  <pre><code>npx thumbgate rule-preview --pattern "npm publish" --tool Bash --check
+# Status: verified | not_verified | inconclusive</code></pre>
+  <p>Read-only: it creates no rule. It reads the audit trail on your machine.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Turn the next correction into a rule</h2>
+    <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_infoq_ideas_pro">See Pro pricing</a>.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref infoq-ideas</div>
+  </div>
+
+  <p>Sources, all InfoQ: the AWS Greenlight news item (Dec 2026), the zero-trust agents presentation, the Cloudflare auto router news item and the AGNTCon + MCPCon 2026 recap. I summarized them from the public pages; none of the authors reviewed this, and it does not imply their endorsement.</p>
+
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/zero-trust-for-ai-agents-what-thumbgate-covers">Zero Trust for AI agents: what ThumbGate covers &rarr;</a>
+    <a href="/learn/agent-answered-without-opening-the-docs">Three agent runs, one question &rarr;</a>
+  </div>
+</div>
+</body>
+</html>

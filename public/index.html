@@ -29,6 +29,8 @@
     "url": "__APP_ORIGIN__",
     "logo": "__APP_ORIGIN__/assets/brand/thumbgate-logo-1200x360.png",
     "description": "Local pre-action checks for AI coding agents: thumbs-down feedback becomes rules that run before the next matching command.",
+    "alternateName": ["ThumbGate.ai", "ThumbGate pre-action firewall"],
+    "disambiguatingDescription": "An open-source firewall for AI coding agents, not a YouTube thumbnail tool.",
     "sameAs": ["https://github.com/IgorGanapolsky/ThumbGate", "https://www.npmjs.com/package/thumbgate"]
   }
   </script>
@@ -626,13 +628,15 @@
       color: #c8d2df;
       font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
+    pre.cc-cmd { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
     .hero-proof strong { font-weight: 700; }
-    .hero-benefit { margin: 0 0 16px; font-size: clamp(17px, 1.8vw, 20px); color: var(--text); }
+    .hero-benefit { margin: 0 0 16px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 700; color: var(--text); }
+    .hero-benefit + .hero-lede { margin-top: 24px; }
     .loop-step .thumb-icon {
       display: inline-flex;
       gap: 6px;
@@ -937,6 +941,15 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
+    <section id="rule-builder">
+      <div class="shell">
+        <div class="section-kicker">Try it, free</div>
+        <p class="section-title" role="heading" aria-level="3">Build a rule in your browser, then remix it on Claude.</p>
+        <p>The Gate Rule Builder is a free Claude artifact. Write a pre-action rule, test its regex on sample commands, and copy the JSON ThumbGate reads. It is public by link, and you can make your own copy in Claude.</p>
+        <p><a class="nav-buy" href="https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs" target="_blank" rel="noopener" data-cta-id="rule_builder_open">Open the Gate Rule Builder</a> <a href="https://claude.ai/u/thumbgate" target="_blank" rel="noopener" data-cta-id="explore_profile_open">ThumbGate on Claude</a></p>
+      </div>
+    </section>
+
     <section id="faq">
       <div class="shell">
         <div class="section-kicker">Before you buy</div>
@@ -1000,6 +1013,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <a href="/legal">Legal</a>
         <a href="/support">Support</a>
         <a href="/learn">Browse the guide library</a>
+        <a href="https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs" target="_blank" rel="noopener">Gate Rule Builder (Claude artifact)</a>
         <a href="/reports/2026-11">Nov 2026 agent report</a>
         <a href="https://salt-ferret-370.notion.site/PUBLIC-CHANGELOG-431b463a9d44814a9fd7da3076dbf2d3" target="_blank" rel="noopener">Changelog</a>
         <a href="https://salt-ferret-370.notion.site/431b463a9d44800c9296e5e5a0f0c395" target="_blank" rel="noopener">Tell us about your agent setup</a>

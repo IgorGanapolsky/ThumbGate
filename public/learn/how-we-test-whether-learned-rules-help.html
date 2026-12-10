@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How we test whether learned rules help, with the misses — ThumbGate</title>
+<meta name="description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.">
+<meta property="og:title" content="How we test whether learned rules help, with the misses">
+<meta property="og:description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"How we test whether learned rules help, with the misses","description":"A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help"}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+table.scores { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1rem 0; }
+table.scores th, table.scores td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.scores th { background: var(--bg-card); }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Testing learned rules</div>
+  <h1>How we test whether learned rules help, with the misses</h1>
+  <p class="short-answer"><strong>Short answer:</strong> On our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 reworded ones, with 0 false alarms on controls and 3 of 20 on near-miss commands. One gate check costs a median 59 ms as a fresh process and 13 ms warm in our container. We did not measure task completion, so we make no claim about it.</p>
+  <p>Uber's engineers describe testing an agent skill by running the same prompts with and without it, then comparing. We did the nearest thing we can run today for a learned rule: replay a real thumbs-down, then see whether the rule notices the same command, a reworded one, and a near-miss that should be left alone. The script is <code>scripts/repeat-mistake-benchmark.js</code>. It runs the real hooks in a throwaway home folder and does not call a model.</p>
+  <table class="scores">
+    <tr><th>Measure</th><th>Result (10 scenarios)</th></tr>
+    <tr><td>Exact repeat of the command you thumbed down</td><td>Noticed 10 of 10</td></tr>
+    <tr><td>Reworded repeat (20 rewordings)</td><td>Noticed 14 of 20; 2 more were caught by a shipped check instead; 4 slipped through</td></tr>
+    <tr><td>Control commands that should be left alone</td><td>0 false alarms</td></tr>
+    <tr><td>Near-miss commands (same program, different target; 20 of them)</td><td>3 false alarms (3 of 20)</td></tr>
+    <tr><td>Refused outright</td><td>0 of 10. Learned rules warn; they do not deny by default.</td></tr>
+  </table>
+  <p>The baseline arm is "no learned rule": by construction these commands were chosen so no built-in check already warns on them, so without the rule nothing is noticed. That makes the baseline trivially zero, which is a weakness of this design, not a result.</p>
+  <h2>What this does not show</h2>
+  <ul>
+    <li><strong>Task completion.</strong> We did not measure whether agents finish their work as often with learned rules on. That needs live agent runs, and the arms "auto memory only" and "auto memory + CLAUDE.md" are also unmeasured. Until we run them we do not claim rules leave completion unchanged.</li>
+    <li><strong>Sample size.</strong> Ten scenarios, written by us. It is a regression check on the rule matcher, not a study of real-world false-positive rates.</li>
+    <li><strong>Misses.</strong> Rewordings that change the program (for example <code>pm2 kill</code> for <code>pm2 delete all</code>) are not matched.</li>
+  </ul>
+  <h2>What one gate check costs</h2>
+  <p>Measured with the latency bench (30 runs) on Node 22.23.5, linux-x64, in a cloud container. The warm figures are from one long-lived process.</p>
+  <table class="scores">
+    <tr><th>Path</th><th>p50</th><th>p95</th><th>max</th></tr>
+    <tr><td>Node startup alone</td><td>26.9 ms</td><td>30.3 ms</td><td>36.2 ms</td></tr>
+    <tr><td>gate-check, fresh process per call</td><td>58.9 ms</td><td>180.5 ms</td><td>189.6 ms</td></tr>
+    <tr><td>gate-check, warm process</td><td>13.2 ms</td><td>26.5 ms</td><td>35.2 ms</td></tr>
+  </table>
+  <p>The first call in each case is slower (102.6 ms cold, 143.6 ms warm). These are a rule match with no model call, which is why the cost is tens of milliseconds and not hundreds. Google's Gemini Decisions API reports a median of 150-250 ms end to end for a model-scored decision. That is a different job on different hardware, so we do not rank one against the other. It is the same idea: decide without generating text. Numbers on your machine will differ; the script prints yours.</p>
+  <p>Sources: Uber's skill-testing write-up and Google's Decisions API announcement, as summarized by InfoQ in December 2026. I read the InfoQ summaries, not the originals; neither party reviewed this.</p>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it on your own agent</h2>
+    <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_how_we_test_whether_learned_ru_pro">See Pro pricing</a>.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref how-we-test-whether-lear</div>
+  </div>
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/infoq-agent-guardrail-ideas-checked">Seven agent-control ideas from InfoQ, checked &rarr;</a>
+    <a href="/learn/zero-trust-for-ai-agents-what-thumbgate-covers">Zero Trust for AI agents: what ThumbGate covers &rarr;</a>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIST SI RMF 2.0 draft: where agent controls fit (GOVERN, MAP, MEASURE, MANAGE) - ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="An informal mapping of NIST's draft SI RMF 2.0 (SP 2400-101) agentic-system language to what a pre-action gate for AI coding agents does today, with the gaps listed. Aligned with the draft, not a compliance claim.">
+<meta name="keywords" content="NIST SI RMF 2.0, SP 2400-101, agentic AI risk management, AI agent audit log, least privilege AI agents, PreToolUse, ThumbGate">
+<meta property="og:title" content="NIST SI RMF 2.0 draft: where agent controls fit">
+<meta property="og:description" content="Which GOVERN, MAP, MEASURE and MANAGE items a PreToolUse gate for AI coding agents helps with today, and which it does not.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/nist-si-rmf-agent-controls">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/nist-si-rmf-agent-controls">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "NIST SI RMF 2.0 draft: where agent controls fit",
+  "description": "An informal mapping of NIST's draft Super Intelligence Risk Management Framework 2.0 (SP 2400-101) agentic-system language to what a pre-action gate for AI coding agents does today, with the gaps listed.",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" },
+  "publisher": { "@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai" },
+  "datePublished": "2026-12-10",
+  "dateModified": "2026-12-10",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/nist-si-rmf-agent-controls",
+  "citation": [
+    "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf",
+    "https://www.nist.gov/news-events/news/2026/12/nist-drafts-updated-super-intelligence-risk-management-framework-seeks"
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is ThumbGate compliant with NIST SI RMF 2.0?",
+      "acceptedAnswer": { "@type": "Answer", "text": "No claim of compliance is made. The framework is voluntary, the document is an initial public draft, and NIST does not certify products. This page maps what ThumbGate does today to specific draft items so a team can judge how much of an item it covers. It is our own reading, not a NIST position." }
+    },
+    {
+      "@type": "Question",
+      "name": "What does the draft say about agentic systems?",
+      "acceptedAnswer": { "@type": "Answer", "text": "Section 3.3 says agentic SI systems may be designed with clear scope constraints, traceable logging, and comprehensive permission controls (for example identity management and least-privilege design) to prevent unauthorized decision-making. It is the one place the draft addresses agentic systems directly, and it does not define log contents or retention." }
+    },
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate not cover?",
+      "acceptedAnswer": { "@type": "Answer", "text": "It does not manage identities or grant permissions, it is not a sandbox, it does not measure model accuracy or systematic error, and it does not handle supplier risk or model decommissioning. Enforcement is tested end to end for Claude Code and Cursor shell commands; other hosts are advisory or untested." }
+    }
+  ]
+}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.92rem; }
+  th { color: var(--cyan); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / NIST SI RMF 2.0 and agent controls</div>
+  <h1>NIST SI RMF 2.0 draft: where agent controls fit</h1>
+  <p style="color:var(--muted);">5 min read &middot; Updated December 10, 2026 &middot; For security and compliance leads reading the draft</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> NIST released the initial public draft of the Super Intelligence Risk Management Framework 2.0 (SP 2400-101) on December 9, 2026. It is voluntary, and comments are open until February 8, 2027. Its one direct statement on agentic systems (Section 3.3) asks for scope constraints, traceable logging and permission controls. A PreToolUse gate like ThumbGate helps with parts of that, and this page lists which parts and which gaps remain. This is an informal mapping, not a compliance claim.</div>
+
+  <h2>What the draft says about agents</h2>
+  <p>The draft keeps the four functions (GOVERN, MAP, MEASURE, MANAGE). Section 3.3 says agentic SI systems "may be designed with clear scope constraints, traceable logging, and comprehensive permission controls (e.g., identity management, least-privilege design)". Elsewhere it asks for human-in-the-loop protocols (MAP 2.2), human oversight processes (MAP 3.5), tracked and measured override of outputs (MEASURE 3.3) and post-deployment monitoring including appeal and override (MANAGE 4.1). Read the <a href="https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.2400-101.ipd.pdf" target="_blank" rel="noopener">draft</a> and <a href="https://www.nist.gov/news-events/news/2026/12/nist-drafts-updated-super-intelligence-risk-management-framework-seeks" target="_blank" rel="noopener">NIST's announcement</a> for the exact text.</p>
+
+  <h2>Mapping to what ThumbGate does today</h2>
+  <table>
+    <thead>
+      <tr><th>Draft item</th><th>What ThumbGate does</th><th>Coverage</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Sec. 3.3</strong> scope constraints</td>
+        <td>Rules run before each tool call. Catastrophic classes (force-push, recursive delete of a home directory, dropping non-test database tables, sending credentials off the machine) are denied from the first run. Other matches warn, or deny in strict mode. A per-task scope can be set through the <code>set_task_scope</code> tool.</td>
+        <td>Partial. Covers actions a rule matches, not everything an agent could do.</td>
+      </tr>
+      <tr>
+        <td><strong>Sec. 3.3</strong> permission controls, least privilege</td>
+        <td>Denies or flags the actions above before they run, and records which agent acted when it is declared. It does not manage identities, issue credentials or set OS permissions.</td>
+        <td>Partial. Pair with OS-level least privilege and container isolation. A gate is a floor, not a sandbox.</td>
+      </tr>
+      <tr>
+        <td><strong>Sec. 3.3</strong> traceable logging</td>
+        <td>Every gate decision is written to a local hash-chained JSONL audit trail: tool, rule id, reason, verdict, session, host, gate catalog hash, and, in the next release, the model and ThumbGate version when declared. <code>thumbgate audit-verify</code> detects an edited, deleted or reordered line. From a repository checkout, <code>node scripts/audit-trail.js --export</code> prints the rows as JSON lines for a SIEM; a <code>thumbgate audit-export</code> command is coming in the next release.</td>
+        <td>Provides a log. Truncating the end of the file, or rewriting it with a fresh chain, is not detected. No OpenTelemetry export yet.</td>
+      </tr>
+      <tr>
+        <td><strong>MAP 2.2, MAP 3.5</strong> human-in-the-loop and oversight</td>
+        <td>A thumbs-down becomes a rule that flags the next matching command with your reason (denied in strict mode). Some actions return an "ask" verdict that waits for a person.</td>
+        <td>Partial. Oversight of tool calls, not of model outputs.</td>
+      </tr>
+      <tr>
+        <td><strong>MEASURE 2.4</strong> monitoring in production</td>
+        <td>Audit rows and <code>thumbgate stats</code> show allow, warn and deny counts over time.</td>
+        <td>Partial. Behaviour of tool calls only.</td>
+      </tr>
+      <tr>
+        <td><strong>MEASURE 2.6</strong> failing safely</td>
+        <td>On Claude Code, input the hook cannot read is denied. Cursor fails open, except that commands that look catastrophic are still denied. Other hosts are untested.</td>
+        <td>Partial. See the host table in the repository docs.</td>
+      </tr>
+      <tr>
+        <td><strong>MEASURE 3.3, MANAGE 4.1</strong> override tracked and measured</td>
+        <td>Overrides are typed audit rows (decision "override") with a reason and an expiry. Catastrophic, credential and self-protect rules refuse override.</td>
+        <td>Provides override records and counts. No appeal workflow beyond that.</td>
+      </tr>
+      <tr>
+        <td><strong>GOVERN 1.4</strong> documentation</td>
+        <td>Rules are plain files you can read, review and version. Each block names the rule that fired.</td>
+        <td>Partial.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>What it does not cover</h2>
+  <p>ThumbGate does not measure model accuracy or systematic error, track which pre-trained model version changed upstream, manage supplier risk, or decommission a model. It decides allow, warn or deny with a rule match, not a model, so it also does not catch failures no rule describes. Enforcement is tested end to end for Claude Code and Cursor shell commands; other hosts are advisory or untested.</p>
+
+  <h2>Our comment to NIST</h2>
+  <p>We sent NIST a public comment on December 10, 2026 suggesting the framework say where an agent control sits (before the tool call), treat human corrections as reusable rules, and define a minimum for traceable logging. Comments are open to everyone until February 8, 2027 at siframework@nist.gov.</p>
+
+  <h2>FAQ</h2>
+  <details class="faq-item" open>
+    <summary>Is ThumbGate compliant with NIST SI RMF 2.0?</summary>
+    <p>No claim of compliance is made. The framework is voluntary, the document is an initial public draft, and NIST does not certify products. This page is our own reading of how ThumbGate lines up with specific draft items.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Can I use the audit export today?</summary>
+    <p>From a repository checkout, yes: <code>node scripts/audit-trail.js --export</code> accepts <code>--since</code>, <code>--verdict</code> and <code>--limit</code>. The installed-package command <code>thumbgate audit-export</code> is not released yet, so it is not available from npm today.</p>
+  </details>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try the gate on your own agent</h2>
+    <p>Local rules, a hash-chained audit trail, no account needed for the free CLI.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+
+  <div class="related">
+    <h3>Related articles</h3>
+    <a href="/learn/regulated-agent-execution-boundary">Regulated Agent Execution Boundary &rarr;</a>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP Pre-Action Checks Explained &rarr;</a>
+    <a href="/learn/agent-identity-connector-governance">Agent Identity and Connector Governance &rarr;</a>
+  </div>
+</div>
+
+<div class="sticky-cta">
+  <span style="color:var(--muted)">Try it now:</span>
+  <code>npx thumbgate init</code>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+</div>
+</body>
+</html>
