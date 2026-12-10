@@ -793,7 +793,7 @@ function formatCorrectionReceipts(report) {
 module.exports = {
   buildCorrectionReceipts, formatCorrectionReceipts, RECEIPT_WINDOW_MS,
   ineffectiveLessons, deadLessons, decisionCounts, readDecisions, formatDecisions,
-  INJECTION_LOG, GENERIC_TAGS, MIN_ARM, TEXT_STOP, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
+  INJECTION_LOG, GENERIC_TAGS, MIN_ARM, specificTags, textTerms, readInjections, computeLessonEffect, lessonWorth,
   computeBlockOverrides, gateVerdicts, GATE_VERDICT_DEFAULTS, buildEffectReport, formatEffectReport, DEFAULT_WINDOW_MS, readJsonl,
   computeLessonLift, formatLessonLift, LIFT_DEFAULTS, lessonDose, formatLessonDose,
 };

@@ -40,17 +40,12 @@ function selfTuneMode(env = process.env, argv = []) {
 // Overrides a person made. satisfy_gate over MCP is the agent unlocking its own block, so it never
 // counts toward loosening a gate.
 const HUMAN_OVERRIDE_SOURCES = new Set(['cli', 'break-glass', 'api']);
-// True when the audit record is an override a person made (see HUMAN_OVERRIDE_SOURCES above).
-function isHumanOverride(rec) {
-  const o = (rec && rec.override) || {};
-  return Boolean(o.gateId) && HUMAN_OVERRIDE_SOURCES.has(o.source);
-}
 function humanOverridesByGate(records = []) {
   const byGate = {};
   for (const rec of records) {
-    if (!isHumanOverride(rec)) continue;
-    const gateId = rec.override.gateId;
-    byGate[gateId] = (byGate[gateId] || 0) + 1;
+    const o = (rec && rec.override) || {};
+    if (!o.gateId || !HUMAN_OVERRIDE_SOURCES.has(o.source)) continue;
+    byGate[o.gateId] = (byGate[o.gateId] || 0) + 1;
   }
   return byGate;
 }
@@ -304,7 +299,6 @@ module.exports = {
   dashboardPanel,
   sessionReminder,
   startCycleInBackground,
-  isHumanOverride,
   runSelfImprovement,
   formatReport,
   improveCmd,
