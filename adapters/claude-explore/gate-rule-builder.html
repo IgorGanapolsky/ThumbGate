@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThumbGate Gate Rule Builder</title>
+<meta name="claude:search" content="A form that builds a pre-action rule for an AI coding agent: pick a tool, write a regex, choose warn or block, and test it against sample commands live. It outputs a gate in the JSON format ThumbGate reads. Dark, compact tool page. Also known as a guardrail rule generator or command blocklist builder.">
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#2a2f3a;--tx:#e8eaf0;--mut:#9aa3b2;--acc:#3ddc97;--bad:#ff6b6b;--warn:#ffcf5c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif;padding:20px}
+main{max-width:860px;margin:0 auto}h1{font-size:22px;margin:0 0 4px}p.lead{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px;text-transform:uppercase;letter-spacing:.04em}
+input,select,textarea{width:100%;background:#0c0e12;color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:9px;font:14px ui-monospace,monospace}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}@media(max-width:640px){.row{grid-template-columns:1fr}}
+button{background:var(--acc);color:#06210f;border:0;border-radius:6px;padding:9px 14px;font-weight:600;cursor:pointer}
+button.sec{background:transparent;color:var(--tx);border:1px solid var(--line)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}.hit{color:var(--bad)}.pass{color:var(--acc)}.err{color:var(--warn)}
+pre{background:#0c0e12;border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;font:13px ui-monospace,monospace;margin:0}
+.test li{font:13px ui-monospace,monospace;margin:3px 0}ul{padding-left:18px;margin:6px 0}
+footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<h1>ThumbGate Gate Rule Builder</h1>
+<p class="lead">Turn "the agent must never do that again" into a pre-action rule. Build it, test it on sample commands, copy the JSON.</p>
+
+<div class="card">
+  <label>Start from an example</label>
+  <div class="presets" id="presets"></div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <div><label>Rule id</label><input id="id" value="no-force-push-main"></div>
+    <div><label>Action</label><select id="action"><option value="warn">warn (agent is told, call proceeds)</option><option value="block">block (call refused)</option></select></div>
+    <div><label>Severity</label><select id="severity"><option>low</option><option selected>medium</option><option>high</option><option>critical</option></select></div>
+  </div>
+  <label>Tools it applies to (comma separated)</label><input id="tools" value="Bash">
+  <label>Pattern (JavaScript regex, matched against the tool input)</label><input id="pattern" value="git\s+push\s+.*(--force|-f)\b.*\bmain\b">
+  <label>Message the agent sees</label><textarea id="message" rows="2">Force-pushing main rewrites shared history. Push a branch and open a PR instead.</textarea>
+</div>
+
+<div class="card">
+  <label>Try it: one sample command per line</label>
+  <textarea id="samples" rows="5">git push --force origin main
+git push origin feature/login
+git push -f origin main
+git status</textarea>
+  <ul class="test" id="results"></ul>
+</div>
+
+<div class="card">
+  <label>Gate JSON</label>
+  <pre id="out"></pre>
+  <p style="margin:10px 0 0"><button id="copy">Copy JSON</button> <span id="copied" class="pass"></span></p>
+  <p class="lead" style="margin-top:10px">To use it: wrap it as <code>{"version":1,"gates":[ ...this gate... ]}</code>, save it as <code>~/.config/thumbgate/extra-gates.json</code>, and replay it on your own history first with <code>npx thumbgate rule-preview --pattern "&lt;your pattern&gt;"</code>. The tester above is a quick check, not a substitute for that replay.</p>
+</div>
+
+<footer>Built for <a href="https://thumbgate.ai">ThumbGate</a>, an open-source pre-action check for AI coding agents (early stage). Remix this page: ask Claude to add your own example rules.</footer>
+</main>
+<script>
+var P=[
+ {n:"Force push to main",id:"no-force-push-main",a:"block",s:"high",t:"Bash",p:"git\\s+push\\s+.*(--force|-f)\\b.*\\bmain\\b",m:"Force-pushing main rewrites shared history. Push a branch and open a PR instead.",x:"git push --force origin main\ngit push origin feature/login\ngit push -f origin main\ngit status"},
+ {n:"npm publish",id:"confirm-npm-publish",a:"warn",s:"high",t:"Bash",p:"npm\\s+publish",m:"Publishing is public and hard to undo. Confirm the version and the 2FA step first.",x:"npm publish\nnpm publish --dry-run\nnpm pack\nnpm test"},
+ {n:"Destructive SQL",id:"warn-destructive-sql",a:"warn",s:"critical",t:"Bash",p:"\\b(drop\\s+table|truncate\\s+table|delete\\s+from\\s+\\w+\\s*;)",m:"Destructive SQL on a database. Check the target is not production.",x:"psql -c \"DROP TABLE users;\"\npsql -c \"SELECT * FROM users\"\nmysql -e \"TRUNCATE TABLE logs\""},
+ {n:"Edit env files",id:"warn-edit-env",a:"warn",s:"medium",t:"Edit,Write",p:"(^|/)\\.env(\\.|$)",m:"This file holds secrets. Do not write real values into it from the agent.",x:".env\nconfig/.env.production\nsrc/environment.ts"}
+];
+function $(i){return document.getElementById(i)}
+function gate(){return{id:$("id").value.trim(),layer:"PreAction",pattern:$("pattern").value,toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:$("action").value,severity:$("severity").value,message:$("message").value}}
+function render(){
+ var g=gate(),re=null,res=$("results");res.innerHTML="";
+ try{re=new RegExp(g.pattern,"i")}catch(e){var li=document.createElement("li");li.className="err";li.textContent="Not a valid regex: "+e.message;res.appendChild(li)}
+ if(re){$("samples").value.split("\n").filter(function(s){return s.trim()}).forEach(function(s){var li=document.createElement("li"),h=re.test(s);li.className=h?"hit":"pass";li.textContent=(h?"MATCH ("+g.action+")  ":"passes        ")+s;res.appendChild(li)})}
+ $("out").textContent=JSON.stringify(g,null,2);
+}
+var pr=$("presets");
+P.forEach(function(p){var b=document.createElement("button");b.className="sec";b.textContent=p.n;b.onclick=function(){$("id").value=p.id;$("action").value=p.a;$("severity").value=p.s;$("tools").value=p.t;$("pattern").value=p.p;$("message").value=p.m;$("samples").value=p.x;render()};pr.appendChild(b)});
+["id","action","severity","tools","pattern","message","samples"].forEach(function(i){$(i).addEventListener("input",render)});
+$("copy").onclick=function(){try{navigator.clipboard.writeText($("out").textContent).then(function(){$("copied").textContent="Copied"},function(){$("copied").textContent="Select the JSON and copy it by hand"})}catch(e){$("copied").textContent="Select the JSON and copy it by hand"}};
+render();
+</script>
+</body>
+</html>
