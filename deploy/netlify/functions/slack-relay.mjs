@@ -6,6 +6,7 @@
 // Needs SLACK_SIGNING_SECRET and SLACK_BOT_TOKEN (bot scopes: channels:history, channels:read, users:read, chat:write).
 // Some agents (Dot) ignore mentions written by an app. SLACK_USER_TOKEN (user scope chat:write) plus SLACK_RELAY_AS_USER (comma-separated app names or ids)
 // makes the relay post a second reply mentioning just those apps as the person, so they answer too.
+// SLACK_RELAY_SOLO / SLACK_RELAY_DM (comma-separated app names): own single-mention reply / direct message per agent.
 // SLACK_RELAY_CHANNELS (comma-separated channel ids) limits the channels; SLACK_RELAY_SKIP (comma-separated app names or ids) leaves apps out.
 import { verifySlackSignature } from './slack-feedback.mjs';
 
@@ -14,6 +15,9 @@ const DOC = 'https://docs.google.com/document/d/1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDt
 const ASK = `Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can't" without trying another free route. Coordinate: read the shared Drive log ${DOC} (newest entries at the bottom), append one STARTED line for the part you take so nobody doubles up, then append a RESULT line with a receipt when done.`;
 // Apps that never answer in Slack are never mentioned (Igor 2026-12-09: ChatGPT app removed).
 const DEFAULT_SKIP = ['ChatGPT'];
+// Agents that a group mention does not wake: Pally gets its own reply, Dot and Kiwi also get a DM (Igor 2026-12-10). Env vars override.
+const DEFAULT_SOLO = ['Pally', 'Kiwi', 'Instinct'];
+const DEFAULT_DM = ['iganapolsky-dot', 'Kiwi'];
 
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -69,14 +73,40 @@ async function channelApps(token, channel, skip, selfId) {
   return apps;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isPicked = (app, names) => app.names.some((n) => names.includes(n));
+
+// Agents named in SLACK_RELAY_SOLO get their own reply that mentions only them (a group mention does not wake Pally).
+// Agents named in SLACK_RELAY_DM also get a direct message with a link to the post (Dot answers only DMs and hand-typed mentions).
+// Each send is isolated so one failing agent never stops the rest.
 async function relay(event, token, skip) {
   const auth = await slack('auth.test', token, {});
   const apps = await channelApps(token, event.channel, skip, auth.user_id);
   if (!apps.length) return;
-  await slack('chat.postMessage', token, { channel: event.channel, thread_ts: event.ts, text: relayText(apps.map((a) => a.id)), unfurl_links: false }, { json: true });
+  const solo = (process.env.SLACK_RELAY_SOLO === undefined ? DEFAULT_SOLO : list(process.env.SLACK_RELAY_SOLO)).map((n) => n.toLowerCase());
+  const dm = (process.env.SLACK_RELAY_DM === undefined ? DEFAULT_DM : list(process.env.SLACK_RELAY_DM)).map((n) => n.toLowerCase());
+  const soloApps = apps.filter((a) => isPicked(a, solo));
+  const groupApps = apps.filter((a) => !soloApps.includes(a));
+  const post = (channel, text, extra = {}) => slack('chat.postMessage', token, { channel, text, unfurl_links: false, ...extra }, { json: true });
+  if (groupApps.length) await post(event.channel, relayText(groupApps.map((a) => a.id)), { thread_ts: event.ts });
+  for (const app of soloApps) {
+    await sleep(1100); // Slack allows about one message a second per channel
+    await post(event.channel, relayText([app.id]), { thread_ts: event.ts }).catch((err) => console.error(`slack-relay solo ${app.id}: ${err.message}`));
+  }
+  // Slack refuses bot-to-bot DMs (cannot_dm_bot), so DMs go out as the person and only when SLACK_USER_TOKEN is set.
+  const dmToken = process.env.SLACK_USER_TOKEN;
+  for (const app of dmToken ? apps.filter((a) => isPicked(a, dm)) : []) {
+    try {
+      const opened = await slack('conversations.open', dmToken, { users: app.id });
+      const link = await slack('chat.getPermalink', token, { channel: event.channel, message_ts: event.ts }).then((r) => r.permalink).catch(() => '');
+      await slack('chat.postMessage', dmToken, { channel: opened.channel.id, text: `${link ? `${link}\n` : ''}${ASK}`, unfurl_links: false }, { json: true });
+    } catch (err) {
+      console.error(`slack-relay dm ${app.id}: ${err.message}`);
+    }
+  }
   const asUser = list(process.env.SLACK_RELAY_AS_USER).map((n) => n.toLowerCase());
   const userToken = process.env.SLACK_USER_TOKEN;
-  const picked = userToken ? apps.filter((a) => a.names.some((n) => asUser.includes(n))) : [];
+  const picked = userToken ? apps.filter((a) => isPicked(a, asUser)) : [];
   if (picked.length) {
     await slack('chat.postMessage', userToken, { channel: event.channel, thread_ts: event.ts, text: relayText(picked.map((a) => a.id)), unfurl_links: false }, { json: true });
   }
