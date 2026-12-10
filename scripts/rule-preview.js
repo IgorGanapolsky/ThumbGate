@@ -30,6 +30,8 @@ function textOf(entry, field) {
 
 function isIncomplete(entry, field, text) {
   if (/\.\.\.$/.test(text) && text.length >= 200) return true;
+  // Secrets are stored as embedded [REDACTED:<kind>] markers, so a pattern aimed at the secret cannot match.
+  if (/\[REDACTED:[^\]]*\]/i.test(text)) return true;
   const input = entry && entry.toolInput && typeof entry.toolInput === 'object' ? entry.toolInput : {};
   if (field) return /^\[redacted:/.test(String(input[field] || ''));
   return Object.values(input).some((v) => typeof v === 'string' && /^\[redacted:\d+ chars\]$/.test(v));
@@ -65,6 +67,10 @@ function previewRule({ pattern, tool, field, days = 30, entries, now = Date.now(
         ? `Nothing in the recorded text matched, but ${result.incomplete} call(s) were cut short or hidden in the audit trail, so this is not proof it is safe.`
         : 'Safe to turn on: nothing you already did would have been hit.')
       : `Would have hit ${result.alreadyAllowed} call(s) you let through. Read the examples; narrow the pattern if any were fine.`;
+  // Three states, as in AWS Greenlight's policy checks: "inconclusive" is not a pass.
+  result.status = result.scanned === 0 || (result.alreadyAllowed === 0 && result.incomplete > 0)
+    ? 'inconclusive'
+    : result.alreadyAllowed === 0 ? 'verified' : 'not_verified';
   return result;
 }
 
@@ -73,7 +79,7 @@ function format(r) {
     `  Calls checked      : ${r.scanned}`, `  Would match        : ${r.matched}`,
     `  ...you had allowed : ${r.alreadyAllowed}`, `  ...already refused : ${r.alreadyRefused}`, `  Cut short or hidden: ${r.incomplete}`];
   for (const ex of r.examples) lines.push(`    ${ex.at} ${ex.tool}: ${ex.text}`);
-  lines.push(r.verdict);
+  lines.push(`  Status             : ${r.status}`, r.verdict);
   return lines.join('\n');
 }
 
@@ -89,7 +95,8 @@ function runCli(argv = [], opts = {}) {
   const r = previewRule({ pattern: args.pattern === true ? '' : args.pattern, tool: args.tool, field: args.field, days: args.days === undefined ? 30 : args.days, entries });
   if (!r.ok) { error(r.error); return 1; }
   log(args.json ? JSON.stringify(r, null, 2) : format(r));
-  return 0;
+  // --check is for CI: only "verified" passes, so an inconclusive preview fails the step.
+  return args.check && r.status !== 'verified' ? 2 : 0;
 }
 
 module.exports = { previewRule, compilePattern, format, runCli };

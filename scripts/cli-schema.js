@@ -898,6 +898,17 @@ const CLI_COMMANDS = [
     ],
   },
   {
+    name: 'audit-export',
+    description: 'Print the audit log as JSON lines (one per gate decision: rule, reason, verdict, override, model, ThumbGate version) for a SIEM or an auditor',
+    group: 'discovery',
+    flags: [
+      { name: 'since', type: 'string', description: 'Only decisions at or after this ISO date' },
+      { name: 'verdict', type: 'string', description: 'Only allow, deny, warn, ask or override decisions' },
+      { name: 'limit', type: 'number', description: 'Only the newest N rows' },
+      { name: 'file', type: 'string', description: 'Export this audit-trail.jsonl instead of the project log' },
+    ],
+  },
+  {
     name: 'why-blocked',
     description: 'Explain the newest recorded block as a checkable trace (rule, matched text and span, checker verdict, next step); --verify re-checks a saved receipt',
     group: 'discovery',
