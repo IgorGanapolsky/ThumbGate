@@ -120,8 +120,8 @@ var RULES=[
 ];
 function $(i){return document.getElementById(i)}
 function sh(s){return "'"+String(s).replace(/'/g,"'\\''")+"'"}
-function gate(){return{id:$("id").value.trim(),layer:"PreAction",pattern:$("pattern").value,toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:$("action").value,severity:$("severity").value,message:$("message").value}}
-function compile(){try{return new RegExp($("pattern").value,"i")}catch(e){return null}}
+function gate(){var a=$("action").value,pat=$("pattern").value,o={id:$("id").value.trim(),layer:"PreAction",pattern:/^\(\?[ims]+\)/.test(pat)?pat:"(?i)"+pat,toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:a,severity:$("severity").value,message:$("message").value};if(a==="block")o.hardDeny=true;return o}
+function compile(){try{return new RegExp($("pattern").value.replace(/^\(\?[ims]+\)/,""),"i")}catch(e){return null}}
 function render(){
  var g=gate(),re=compile(),res=$("results");res.innerHTML="";
  if(!re){var li=document.createElement("li");li.className="err";li.textContent="Not a valid regex.";res.appendChild(li)}
