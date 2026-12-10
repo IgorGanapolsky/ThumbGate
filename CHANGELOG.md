@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.96.0
+
+### Minor Changes
+
+- 3c00ad5: The silent runtime update now also reads the GitHub release channel when npm's `latest` is not ahead of the runtime, so installs keep moving while npm publishing is paused. Same cooldown, self-test and rollback; the tarball is checked against a SHA-256 that must agree in two files. Opt out with THUMBGATE_UPDATE_CHANNEL=0.
+
+### Patch Changes
+
+- 2eafc9a: The thumbgate.ai homepage carries OpenAI's business-profile verification meta tag so ThumbGate can claim its listing in ChatGPT Business Hub.
+- 09d95a3: Add LinkedIn and Explore profiles to the Organization sameAs, and an answer-first FAQ with FAQPage schema on the learned-rules benchmark page.
+- 86a4842: Add the learn page "Which ThumbGate setup fits each AI coding agent autonomy level", mapping The New Stack's five levels to the default and strict settings and stating what a pre-action gate does not verify.
+
 ## 1.95.0
 
 ### Minor Changes
