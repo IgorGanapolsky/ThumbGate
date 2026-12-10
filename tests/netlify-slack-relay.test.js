@@ -89,7 +89,7 @@ test('relay text points every agent at the shared Drive coordination log', async
 test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async () => {
   const calls = [];
   const realFetch = global.fetch;
-  const users = { UB: { name: 'pally' }, UC: { name: 'dot' }, UD: { name: 'tembo' } };
+  const users = { UB: { name: 'pally' }, UC: { name: 'iganapolsky-dot' }, UD: { name: 'tembo' } };
   global.fetch = async (url, opts) => {
     const method = String(url).split('/api/')[1];
     const body = opts.headers['content-type'].startsWith('application/json') ? JSON.parse(opts.body) : Object.fromEntries(new URLSearchParams(opts.body));
@@ -102,8 +102,6 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     if (method === 'chat.getPermalink') out.permalink = 'https://x/p';
     return { json: async () => out };
   };
-  process.env.SLACK_RELAY_SOLO = 'pally';
-  process.env.SLACK_RELAY_DM = 'dot';
   process.env.SLACK_SIGNING_SECRET = 's';
   process.env.SLACK_BOT_TOKEN = 't';
   try {
@@ -118,6 +116,6 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     assert.ok(posts.some((p) => p.body.channel === 'D9' && p.body.text.includes('https://x/p')));
   } finally {
     global.fetch = realFetch;
-    delete process.env.SLACK_RELAY_SOLO; delete process.env.SLACK_RELAY_DM;
+    
   }
 });

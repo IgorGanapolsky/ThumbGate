@@ -15,6 +15,9 @@ const DOC = 'https://docs.google.com/document/d/1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDt
 const ASK = `Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can't" without trying another free route. Coordinate: read the shared Drive log ${DOC} (newest entries at the bottom), append one STARTED line for the part you take so nobody doubles up, then append a RESULT line with a receipt when done.`;
 // Apps that never answer in Slack are never mentioned (Igor 2026-12-09: ChatGPT app removed).
 const DEFAULT_SKIP = ['ChatGPT'];
+// Agents that a group mention does not wake: Pally gets its own reply, Dot and Kiwi also get a DM (Igor 2026-12-10). Env vars override.
+const DEFAULT_SOLO = ['Pally', 'Kiwi', 'Instinct'];
+const DEFAULT_DM = ['iganapolsky-dot', 'Kiwi'];
 
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -79,8 +82,8 @@ async function relay(event, token, skip) {
   const auth = await slack('auth.test', token, {});
   const apps = await channelApps(token, event.channel, skip, auth.user_id);
   if (!apps.length) return;
-  const solo = list(process.env.SLACK_RELAY_SOLO).map((n) => n.toLowerCase());
-  const dm = list(process.env.SLACK_RELAY_DM).map((n) => n.toLowerCase());
+  const solo = (process.env.SLACK_RELAY_SOLO === undefined ? DEFAULT_SOLO : list(process.env.SLACK_RELAY_SOLO)).map((n) => n.toLowerCase());
+  const dm = (process.env.SLACK_RELAY_DM === undefined ? DEFAULT_DM : list(process.env.SLACK_RELAY_DM)).map((n) => n.toLowerCase());
   const soloApps = apps.filter((a) => isPicked(a, solo));
   const groupApps = apps.filter((a) => !soloApps.includes(a));
   const post = (channel, text, extra = {}) => slack('chat.postMessage', token, { channel, text, unfurl_links: false, ...extra }, { json: true });
