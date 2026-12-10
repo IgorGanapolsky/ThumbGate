@@ -698,6 +698,7 @@
     "scripts/auto-context-packs.js",
     "scripts/billing-setup.js",
     "scripts/check-update.js",
+    "scripts/install-drift.js",
     "scripts/runtime-auto-update.js",
     "scripts/runtime-delegate.js",
     "scripts/conversion-rate-stats.js",
