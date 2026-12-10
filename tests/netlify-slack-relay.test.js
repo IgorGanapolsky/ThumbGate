@@ -102,6 +102,7 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     if (method === 'chat.getPermalink') out.permalink = 'https://x/p';
     return { json: async () => out };
   };
+  process.env.SLACK_USER_TOKEN = 'u';
   process.env.SLACK_SIGNING_SECRET = 's';
   process.env.SLACK_BOT_TOKEN = 't';
   try {
@@ -116,6 +117,6 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     assert.ok(posts.some((p) => p.body.channel === 'D9' && p.body.text.includes('https://x/p')));
   } finally {
     global.fetch = realFetch;
-    
+    delete process.env.SLACK_USER_TOKEN;
   }
 });
