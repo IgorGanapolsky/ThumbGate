@@ -163,7 +163,7 @@ function renderPage(data) {
     '@context': 'https://schema.org', '@type': 'Article', headline: h1, description, url,
     datePublished: data.window.through, dateModified: data.window.through,
     author: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
-    publisher: { '@type': 'Organization', name: 'ThumbGate', url: 'https://thumbgate.ai' },
+    publisher: { '@type': 'Organization', '@id': 'https://thumbgate.ai/#org', name: 'ThumbGate', url: 'https://thumbgate.ai' },
     mainEntityOfPage: url,
   };
   const dataset = {
