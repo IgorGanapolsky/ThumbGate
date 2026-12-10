@@ -205,7 +205,7 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 **Rules:**
 - **Partial = partial.** Mid-flight deploy, pending CI, or remaining active burners are not "complete."
 - **TRUE/FALSE ledger first** when the CEO asks "are you sure?" or after any overclaim correction.
-- **NEVER** dress partial progress as a closed crisis. Feedback: `fb_1785435078277_umex12`.
+- Report partial progress as partial, because a closed-crisis claim hides what is still open. Feedback: `fb_1785435078277_umex12`.
 
 ## Operational Standards
 
@@ -256,5 +256,5 @@ These sections moved to [docs/agents/agents-reference.md](docs/agents/agents-ref
 
 ## HARD — ZERO OUTBOUND SPEND: THEY PAY US (added 2026-10-22)
 
-Igor / ThumbGate **NEVER** spends money (`$0` outbound cash spend, forever). Never offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$499` Managed Workflow / Partner Integration Diagnostic** or **`$19/mo` Pro**, or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
+Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$499` Managed Workflow / Partner Integration Diagnostic** or **`$19/mo` Pro**, or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
 
