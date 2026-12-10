@@ -1108,10 +1108,12 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.76 -> 12.77 MB (2026-12-09): package.json scripts for eval:blind-labels and design:drift (about 200 bytes; the scripts themselves are not packed).
   // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
   // 12.90 -> 13.00 MB (2026-12-09): thumb session/reply ids and cross-log thumb dedupe (about 10 KB), and room for the next field-report fixes.
+  // 13.03 -> 13.04 MB (2026-12-10): Claude 5.x request rules, refusal handling and countClaudeTokens in scripts/llm-client.js plus Claude 5.5 model candidates (about 4 KB).
+  // 13.01 -> 13.03 MB (2026-12-10): public/install.sh (about 6 KB) and the learn pages merged from main.
   // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
-  manifest.unpackedSize <= 13_010_000,
-  `npm package should stay <= 13.01 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 13_040_000,
+  `npm package should stay <= 13.04 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

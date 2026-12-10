@@ -20,7 +20,7 @@
 
 [![Listed on ValtersIT IT Projects](https://www.valtersit.com/it-projects/badge.svg)](https://www.valtersit.com/it-projects/)
 
-> **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
+> **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Two shorter demos: [which rule stops this command](https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo) and [turn a thumbs-down into a rule](https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx). Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
 
 ## What it does
 
@@ -62,6 +62,15 @@ You need Node.js 18 or newer. Run these two commands in the project where your a
 npx thumbgate init      # finds your agent (Claude Code, Cursor, Codex, ...) and installs the hooks
 npx thumbgate doctor    # checks that the hooks are really wired
 ```
+
+**If `npx thumbgate` gives you an older version:** npm is reviewing our publishing account, so new releases are not reaching the registry right now. Install the newest build from its GitHub release instead. It checks the tarball's SHA-256 before installing, and ThumbGate's own dependencies still come from npm:
+
+```bash
+curl -fsSL https://thumbgate.ai/install.sh | sh   # or: THUMBGATE_VERSION=x.y.z to pin
+thumbgate init
+```
+
+Without the script, `npx github:IgorGanapolsky/ThumbGate#vX.Y.Z` also works on npm 10 and 11; npm 12 blocks Git installs unless you pass `--allow-git=all`.
 
 **What success looks like:** `doctor` prints `Overall: READY` and exits with code 0. If it says something is missing, it lists what to fix; run `init` again or pick your agent from the [table below](#install-for-your-agent).
 

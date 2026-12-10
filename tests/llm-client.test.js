@@ -183,3 +183,87 @@ test('callClaude with a gemini model resolves via callGeminiInternal', async () 
   // proving that the Gemini/Vertex execution path was correctly traversed.
   assert.equal(result, null);
 });
+
+test('MODELS use exact Claude 5.5 IDs with no date suffix', () => {
+  const { MODELS } = require('../scripts/llm-client');
+  assert.equal(MODELS.FAST, 'claude-haiku-5-5');
+  assert.equal(MODELS.SMART, 'claude-sonnet-5-5');
+  assert.equal(MODELS.DEEP, 'claude-opus-5-5');
+  for (const id of Object.values(MODELS)) assert.doesNotMatch(id, /-\d{8}$/);
+});
+
+test('buildClaudeRequest omits temperature on Claude 5.x models (API rejects it)', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  const modern = buildClaudeRequest({ userPrompt: 'hi', temperature: 0 });
+  assert.equal(modern.model, 'claude-haiku-5-5');
+  assert.equal('temperature' in modern, false);
+  const legacy = buildClaudeRequest({ userPrompt: 'hi', temperature: 0, model: 'claude-sonnet-4-6' });
+  assert.equal(legacy.temperature, 0);
+});
+
+test('buildClaudeRequest downgrades forced tool_choice on models that reject it', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  const forced = { type: 'tool', name: 'emit' };
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', model: 'claude-opus-5-5', toolChoice: forced }).tool_choice, { type: 'auto' });
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-4-6', toolChoice: forced }).tool_choice, forced);
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', model: 'claude-opus-5-5', toolChoice: { type: 'none' } }).tool_choice, { type: 'none' });
+});
+
+test('buildClaudeRequest sends effort inside output_config, ignores bad levels', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'low' }).output_config, { effort: 'low' });
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'turbo' }).output_config, { effort: 'low' }); // Haiku 5.x default
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-5-5', effort: 'turbo' }).output_config, undefined);
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-haiku-4-5', effort: 'low' }).output_config, undefined);
+});
+
+test('callClaude returns null and traces a refusal stop_reason', async () => {
+  const llm = require('../scripts/llm-client');
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  const traces = [];
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  Module._load = function (request, ...rest) {
+    if (request === '@anthropic-ai/sdk') {
+      return class FakeAnthropic {
+        constructor() {
+          this.messages = {
+            create: async () => ({ id: 'msg_1', model: 'claude-haiku-5-5', stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'cyber' }, content: [], usage: {} }),
+          };
+        }
+      };
+    }
+    return origLoad.call(this, request, ...rest);
+  };
+  try {
+    delete require.cache[require.resolve('../scripts/llm-client')];
+    const fresh = require('../scripts/llm-client');
+    const out = await fresh.callClaude({ userPrompt: 'x', onTrace: (t) => traces.push(t) });
+    assert.equal(out, null);
+    assert.equal(traces[0].outcome, 'refusal');
+    assert.equal(traces[0].errorCode, 'cyber');
+  } finally {
+    Module._load = origLoad;
+    if (prevKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = prevKey;
+    delete require.cache[require.resolve('../scripts/llm-client')];
+    void llm;
+  }
+});
+
+test('countClaudeTokens returns null without a client', async () => {
+  const prevKey = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  delete require.cache[require.resolve('../scripts/llm-client')];
+  const { countClaudeTokens } = require('../scripts/llm-client');
+  assert.equal(await countClaudeTokens({ userPrompt: 'x' }), null);
+  if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+});
+
+test('buildClaudeRequest gives thinking headroom to short-output Claude 5.x calls', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', maxTokens: 512 }).max_tokens, 1024);
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', maxTokens: 2048 }).max_tokens, 2048);
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-4-6', maxTokens: 512 }).max_tokens, 512);
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'high' }).output_config, { effort: 'high' });
+});
