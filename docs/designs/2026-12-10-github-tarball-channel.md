@@ -17,7 +17,7 @@ Constraints: no paid tools; no second npm account, no new npm package name and n
 | Install from a release tarball URL (`npm i -g <https url>`) | Yes on npm 10/11 | No | npm 12 also sets `--allow-remote` to `none`. A local file path is not blocked (`--allow-file` is unchanged), so download first, then install the file. |
 | JSR | `npx jsr` / `deno` only | No | Rejected: JSR publishes TypeScript/ESM modules to its own registry; ThumbGate is a Node CLI with native dependencies. |
 | Homebrew tap | `brew install` | No | Good later (formula with a tarball URL and SHA-256), macOS/Linux only, can live in this repo with `brew tap IgorGanapolsky/thumbgate <repo url>`. Not verifiable from this sandbox, so not claimed. |
-| curl install script on thumbgate.ai | Replaces `npx` with a global install | No | Chosen. Works on npm 10, 11 and 12 because it installs a local file. |
+| curl install script on thumbgate.ai | Replaces `npx` with a global install | No | Chosen. Installs a local file, which npm 12 does not block; CI installs it under npm 11 and 12 on Node 24. npm 10 and Node 18/20 are not tested in CI (the installer asks for Node 18.18+). |
 | Claude Code plugin marketplace | Plugin path, not the CLI | No | Already shipped separately (`publish-claude-plugin.yml`); it does not replace the CLI. |
 | New scoped npm package or second account | n/a | n/a | Prohibited by constraint. |
 
@@ -33,12 +33,12 @@ Constraints: no paid tools; no second npm account, no new npm package name and n
 - Wait for npm. Rejected as the only plan: replies have taken 8+ days in a recorded precedent (GitHub community discussion 213536, per project notes), and nothing reaches users meanwhile. The appeals stay open in parallel.
 - `npx github:` as the main route. Rejected because npm 12 blocks Git specs by default, the install runs `prepare` and builds from a checkout, and it tracks a branch or tag with no checksum.
 - Attach the tarball to each `v*` release. Rejected: those releases are created by `publish-npm.yml` and the plugin workflows, which race over the same tag, and the tag is not created while a version bump is pending.
-- Sign with a GitHub artifact attestation (`actions/attest-build-provenance`, GitHub-owned, checkable with `gh attestation verify`). Deferred, not rejected: it needs a pinned commit SHA for the action, and the repository-scoped session that wrote this change cannot read that repository to pin it. The concrete obstacle is only that lookup; the follow-up PR by 2026-12-17 adds it to the `build` job with `id-token: write` and `attestations: write` there only.
+- Sign with a GitHub artifact attestation (`actions/attest-build-provenance`, GitHub-owned, checkable with `gh attestation verify`). Deferred, not rejected: it needs a pinned commit SHA for the action, and the repository-scoped session that wrote this change cannot read that repository to pin it. The concrete obstacle is only that lookup; the follow-up PR by 2026-12-17 adds it to the `pack` job with `id-token: write` and `attestations: write` there only.
 - Use a GitHub environment with required reviewers for the `publish` job (a repository setting that makes a named person approve each run before it can write). Deferred: it would put a person back in the path of every release; the ship policy (`docs/ops/ship-pipeline.md`, `config/ship-policy.json`) lets routine releases merge without one. Recorded under Trust and honesty.
 
 ## Goals and non-goals
 
-Goals: latest version installable today without the npm registry; honest pages; same-day rollback; works on npm 10, 11 and 12. Non-goals: replacing npm as the main channel once the publisher is reinstated; code signing; Windows-native support; self-update changes (follow-up PR).
+Goals: latest version installable today without the npm registry; honest pages; same-day rollback; works on npm 11 and 12 (both run in CI). Non-goals: replacing npm as the main channel once the publisher is reinstated; code signing; Windows-native support; self-update changes (follow-up PR).
 
 ## Trust and honesty
 
@@ -53,10 +53,11 @@ Goals: latest version installable today without the npm registry; honest pages; 
 - Single-vendor dependence on GitHub: if the repository or the release is suspended, the channel stops. Mitigation: npm once reinstated, and a Homebrew tap if we build one (not built, not claimed).
 - Hosting the content npm flagged: the 1.92.1 diff held no malicious code (project notes, 2026-12-08) and 1.93.0 passed the scan, so we treat the rejection as a false positive; the appeals say so. If GitHub or npm rule otherwise, the channel is removed the same day and the pages revert.
 - If npm reinstates the publisher: `install.sh` stays as an alternate route, and the install page wording goes back to "npm is current" in a PR the same day.
-- Bad release: delete the tarball, its `.sha256` and repoint `latest.txt` to the previous version with `gh release upload channel-github latest.txt --clobber` 
-  1. Add the version to `config/channel-withdrawn.txt` in a PR (so a later push cannot republish it; `pack` skips withdrawn versions).
-  2. Repoint the pointer: `gh release upload channel-github latest.txt --clobber` with the previous `X.Y.Z <sha256>` line, run by the agent with the owner's `gh` credentials under the autonomy directive in `CLAUDE.md`; no other human is needed, so same-day rollback does not wait on anyone.
-  3. Delete the bad `.tgz` and `.sha256` assets (`gh release delete-asset`). Re-running the workflow cannot restore them.. Pruning is not automated; whoever prunes by hand must never delete the version `latest.txt` points to. Users already installed are not touched; the self-update follow-up adds the withdraw path.
+- Bad release. Order matters, because any workflow run that starts before the withdrawal is on `main` can re-ship the version:
+  1. Put the version in `config/channel-withdrawn.txt` and get it onto `main` first (a PR through the ship gate, or a direct push for an emergency). Confirm with `git show origin/main:config/channel-withdrawn.txt`. `pack` skips withdrawn versions, and `publish` re-reads the file from `main` at run time, so a run already in flight also stops.
+  2. Repoint the pointer to the previous release: `gh release upload channel-github latest.txt --clobber` with that release's `X.Y.Z <sha256>` line. The agent runs this with the owner's `gh` credentials under the autonomy directive in `CLAUDE.md`; no other person is needed, so same-day rollback does not wait on anyone.
+  3. Delete the bad `.tgz` and `.sha256` assets (`gh release delete-asset`). After step 1, re-running the workflow cannot restore them.
+  Users already installed are not touched; the self-update follow-up adds the withdraw path. Pruning is not automated; whoever prunes by hand must never delete the version `latest.txt` points to.
 - Immutable versions: `publish` never replaces a published tarball whose content differs; a pinned `THUMBGATE_VERSION=x.y.z` always means the same bytes. `latest.txt` moves only forward by `sort -V`.
 - Upgrade interplay: `npm update -g thumbgate` or the existing silent self-update resolve against the registry's stale `latest`, so a user on this channel can be moved back to an older version until the self-update follow-up lands. The install page says to re-run the installer to update.
 - Brief 404 window: `gh release upload --clobber` deletes and re-uploads `latest.txt`, so for a moment an unpinned install fails closed with "could not read latest.txt".
@@ -75,7 +76,7 @@ Goals: latest version installable today without the npm registry; honest pages; 
 
 ## Detailed Implementation Plan
 
-1. Workflow trigger: `push` to `main` touching `package.json`, `public/install.sh` or the workflow, plus `workflow_dispatch`; both guarded by `github.ref == 'refs/heads/main'`. A concurrency group serializes runs without cancelling. Source changes without a version bump do not refresh the channel; ship them by bumping the version, as with npm.
+1. Workflow triggers: `push` to `main` touching `package.json`, `public/install.sh`, `config/channel-withdrawn.txt` or the workflow, a daily schedule, and `workflow_dispatch`, all guarded by `github.ref == 'refs/heads/main'`. A concurrency group runs one at a time; GitHub keeps only the newest pending run, which is fine because every run builds from `main`. `pack` skips (so no later job runs) when the channel already carries the version (tarball, checksum and a pointer at or past it), which also stops a push that only edits `public/install.sh` from rebuilding.
 2. Trigger scope and freshness: pushes that do not touch the listed paths do not refresh the channel, so freshness depends on the version-bump cadence, as with npm. A merge made with the default token does not start `push` workflows (ship-gate merges with a personal token when one is configured, otherwise the default token), so a daily scheduled run compares `latest.txt` with `package.json` on `main` and builds only when the channel is behind.
 3. `publish` details: create the `channel-github` prerelease if missing; if both the tarball and its `.sha256` are already on it, compare the tarball's digest and, on a difference, leave it alone with a warning (bump the version to ship new content); otherwise upload the tarball first and the checksum second, then confirm both assets are listed; only then write `latest.txt` if its version is not older than the current pointer (`sort -V`). A half-finished upload is repaired by the next run and never advances the pointer.
 4. Installer inputs: `THUMBGATE_VERSION` must match `^[0-9]+\.[0-9]+\.[0-9]+$` before it is used in a URL. `THUMBGATE_BASE_URL`, `THUMBGATE_PREFIX`, `THUMBGATE_DRY_RUN` exist for mirrors and tests.
@@ -85,5 +86,7 @@ Goals: latest version installable today without the npm registry; honest pages; 
 ## Accepted trade-offs
 
 - Users get a global install, not `npx`. `thumbgate init` replaces `npx thumbgate init` on this route.
-- A tampered release (compromised credential with push access to `main`) could ship a matching tarball and checksum. The follow-up attestation and an environment gate are the mitigations; the wording does not overclaim.
+- A tampered release (compromised credential with push access to `main`) could ship a matching tarball and checksum. An attestation would prove only "built by this workflow from this repository", so it does not stop that; only a person approving each publish does. Accepted for now because the ship policy already lets routine changes reach `main` without a person, and the exposure is no larger than the npm route had. Follow-up with an owner (Claude, for Igor) and a date (2026-12-17): add a GitHub environment on `publish` with a short wait timer, and attestations on `pack`.
+- Never create or recreate the `channel-github` release by hand with a personal token: `publish-claude-plugin.yml` and other workflows start on `release` events, which the default token does not trigger but a personal token does. If it must be recreated, do it with the default token inside the workflow.
+- The first publish of a version can leave only the tarball on the release if the second upload fails; the installer needs the checksum, so that state is inert and the next run (daily at the latest) repairs it. If `latest.txt` is missing, unpinned installs fail closed until then.
 - `channel-github` accumulates tarballs (about 3.9 MB each). Pruning to the newest 20 is a follow-up once it matters.

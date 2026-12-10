@@ -59,23 +59,23 @@ jobs:
         id: pack
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
           printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version '$version' is not x.y.z; the channel only carries stable versions"; exit 1; }
           skip() { { echo "needed=false"; echo "version=${version}"; echo "sha="; } >> "$GITHUB_OUTPUT"; exit 0; }
-          if grep -Fxq "$version" config/channel-withdrawn.txt; then
+          if tr -d '\r' < config/channel-withdrawn.txt | grep -Fxq "$version"; then
             echo "::warning::thumbgate ${version} is withdrawn from the channel; bump the version"
             skip
           fi
-          # Scheduled runs only act when the channel is behind main.
-          if [ "$EVENT" = "schedule" ]; then
-            current="$(gh release download channel-github --pattern latest.txt --output - 2>/dev/null | cut -d' ' -f1 | head -n 1 || true)"
-            if [ "$current" = "$version" ]; then
-              echo "channel already at ${version}"
-              skip
-            fi
+          # Nothing to do when the channel already carries this version (tarball, checksum and pointer).
+          assets="$(gh release view channel-github --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          current="$(gh release download channel-github --pattern latest.txt --output - 2>/dev/null | cut -d' ' -f1 | head -n 1 || true)"
+          if printf '%s\n' "$assets" | grep -Fxq "thumbgate-${version}.tgz" \
+            && printf '%s\n' "$assets" | grep -Fxq "thumbgate-${version}.tgz.sha256" \
+            && [ -n "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n 1)" = "$current" ]; then
+            echo "channel already carries ${version} (pointer at ${current})"
+            skip
           fi
           mkdir -p out
           npm pack --ignore-scripts --pack-destination out >/dev/null
@@ -164,6 +164,13 @@ jobs:
           set -euo pipefail
           cd out
           [ "$(sha256sum "thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" = "$WANT" ] || { echo "::error::artifact does not match the SHA-256 fixed by the pack job"; exit 1; }
+          [ "$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")" = "$WANT" ] || { echo "::error::checksum file does not match the SHA-256 fixed by the pack job"; exit 1; }
+
+          # Withdrawal is read from main now, not from this run's checkout, so a rollback merged while this run was in flight still wins.
+          if gh api "repos/${GH_REPO}/contents/config/channel-withdrawn.txt?ref=main" --jq .content | base64 -d | tr -d '\r' | grep -Fxq "$VERSION"; then
+            echo "::error::thumbgate ${VERSION} is withdrawn on main; not publishing"
+            exit 1
+          fi
 
           if ! gh release view channel-github >/dev/null 2>&1; then
             gh release create channel-github --prerelease --latest=false \
@@ -180,8 +187,13 @@ jobs:
             # Immutable versions: never replace a published tarball with different content.
             gh release download channel-github --pattern "thumbgate-${VERSION}.tgz" --dir existing --clobber
             if [ "$(sha256sum "existing/thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" != "$WANT" ]; then
-              echo "::warning::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
-              exit 0
+              echo "::error::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
+              exit 1
+            fi
+            # Same tarball: make sure its checksum file is right too, repair it if not.
+            gh release download channel-github --pattern "thumbgate-${VERSION}.tgz.sha256" --dir existing --clobber
+            if [ "$(cut -d' ' -f1 "existing/thumbgate-${VERSION}.tgz.sha256")" != "$WANT" ]; then
+              gh release upload channel-github "thumbgate-${VERSION}.tgz.sha256" --clobber
             fi
           else
             # Tarball first, checksum second: a half-finished upload is repaired by the next run, never trusted.

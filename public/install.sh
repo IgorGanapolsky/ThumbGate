@@ -36,9 +36,9 @@ main() {
     https://*|file://*) ;;
     *) die "THUMBGATE_BASE_URL must start with https:// or file://" ;;
   esac
-  # Default downloads are HTTPS only, redirects included. file:// works only when a test or mirror sets a base URL.
+  # Downloads are HTTPS only, redirects included. Only a file:// base URL (tests, mirrors) turns that off.
   PROTO="--proto =https --proto-redir =https --tlsv1.2"
-  [ -n "${THUMBGATE_BASE_URL:-}" ] && PROTO=""
+  case "${THUMBGATE_BASE_URL:-}" in file://*) PROTO="" ;; esac
   if command -v curl >/dev/null 2>&1; then
     # shellcheck disable=SC2086
     fetch() { curl -fsSL --retry 3 --connect-timeout 15 $PROTO -o "$2" "$1"; }
@@ -68,6 +68,7 @@ main() {
     VERSION="$(cut -d' ' -f1 "$TMP/latest.txt" | head -n 1)"
     POINTER_SHA="$(cut -d' ' -f2 "$TMP/latest.txt" | head -n 1 | tr 'A-F' 'a-f')"
   fi
+  case "$VERSION" in *[!0-9.]*|"") die "unexpected version '$VERSION'" ;; esac
   printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "unexpected version '$VERSION'"
 
   FILE="thumbgate-${VERSION}.tgz"
