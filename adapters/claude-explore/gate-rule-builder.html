@@ -119,8 +119,10 @@ var RULES=[
 ];
 function $(i){return document.getElementById(i)}
 function sh(s){return "'"+String(s).replace(/'/g,"'\\''")+"'"}
-function gate(){var a=$("action").value,pat=$("pattern").value,o={id:$("id").value.trim(),layer:"PreAction",pattern:/^\(\?[ims]+\)/.test(pat)?pat:"(?i)"+pat,toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:a,severity:$("severity").value,message:$("message").value};if(a==="block")o.hardDeny=true;return o}
-function compile(){try{return new RegExp($("pattern").value.replace(/^\(\?[ims]+\)/,""),"i")}catch(e){return null}}
+function parts(p){var m=/^\(\?([ims]+)\)/.exec(p),f=m?m[1]:"";if(f.indexOf("i")<0)f+="i";return{f:Array.from(new Set(f.split(""))).join(""),r:m?p.slice(m[0].length):p}}
+function norm(p){var q=parts(p);return"(?"+q.f+")"+q.r}
+function gate(){var a=$("action").value,pat=$("pattern").value,o={id:$("id").value.trim(),layer:"PreAction",pattern:norm(pat),toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:a,severity:$("severity").value,message:$("message").value};if(a==="block")o.hardDeny=true;return o}
+function compile(){try{var q=parts($("pattern").value);return new RegExp(q.r,q.f)}catch(e){return null}}
 function render(){
  var g=gate(),re=compile(),res=$("results");res.innerHTML="";
  if(!re){var li=document.createElement("li");li.className="err";li.textContent="Not a valid regex.";res.appendChild(li)}

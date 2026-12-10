@@ -70,7 +70,7 @@ var n=0;
 function words(c){return c.trim().split(/\s+/).slice(0,3).join(" ")}
 function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
 function draw(){var c=$("cmd").value,w=$("why").value;
- $("real").textContent="npx thumbgate capture --feedback=down --context="+sh(w);
+ $("real").textContent="npx thumbgate capture --feedback=down --command="+sh(c)+" --context="+sh(w);
  if(n===0){$("stage").textContent="Nothing yet.";$("out").textContent="The agent has not been marked wrong.";return}
  var m=words(c);
  if(n<3){$("stage").textContent="Thumbs-down "+n+" of 3: the command is held";$("out").innerHTML="Agent tries <b>"+c.replace(/</g,"&lt;")+"</b> again.<br><span class=\"err\">ThumbGate: thumbs-down received. Held until you say go ahead. Your reason: "+w.replace(/</g,"&lt;")+"</span>"}
