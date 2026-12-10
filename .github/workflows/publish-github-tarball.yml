@@ -64,7 +64,7 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version '$version' is not x.y.z; the channel only carries stable versions"; exit 1; }
           skip() { { echo "needed=false"; echo "version=${version}"; echo "sha="; } >> "$GITHUB_OUTPUT"; exit 0; }
-          if tr -d '\r' < config/channel-withdrawn.txt | grep -Fxq "$version"; then
+          if tr -d '\r ' < config/channel-withdrawn.txt | grep -Fxq "$version"; then
             echo "::warning::thumbgate ${version} is withdrawn from the channel; bump the version"
             skip
           fi
@@ -166,8 +166,12 @@ jobs:
           [ "$(sha256sum "thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" = "$WANT" ] || { echo "::error::artifact does not match the SHA-256 fixed by the pack job"; exit 1; }
           [ "$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")" = "$WANT" ] || { echo "::error::checksum file does not match the SHA-256 fixed by the pack job"; exit 1; }
 
-          # Withdrawal is read from main now, not from this run's checkout, so a rollback merged while this run was in flight still wins.
-          if gh api "repos/${GH_REPO}/contents/config/channel-withdrawn.txt?ref=main" --jq .content | base64 -d | tr -d '\r' | grep -Fxq "$VERSION"; then
+          # Withdrawal is read from main now, not from this run's checkout, so a rollback merged while this run was in
+          # flight still wins. Fail closed: if the list cannot be read, do not publish.
+          list="$(gh api "repos/${GH_REPO}/contents/config/channel-withdrawn.txt?ref=main" --jq .content | base64 -d)" \
+            || { echo "::error::cannot read the withdrawal list from main; not publishing"; exit 1; }
+          [ -n "$list" ] || { echo "::error::withdrawal list from main is empty; not publishing"; exit 1; }
+          if printf '%s\n' "$list" | tr -d '\r ' | grep -Fxq "$VERSION"; then
             echo "::error::thumbgate ${VERSION} is withdrawn on main; not publishing"
             exit 1
           fi
@@ -183,21 +187,28 @@ jobs:
           printf '%s\n' "$assets" | grep -Fxq "thumbgate-${VERSION}.tgz" && has_tgz=true
           printf '%s\n' "$assets" | grep -Fxq "thumbgate-${VERSION}.tgz.sha256" && has_sha=true
 
-          if [ "$has_tgz" = true ] && [ "$has_sha" = true ]; then
-            # Immutable versions: never replace a published tarball with different content.
+          # The sha the pointer will carry: ours when we publish, or the already-published one.
+          PUB="$WANT"
+          if [ "$has_tgz" = true ]; then
+            # Immutable versions: a published tarball is never replaced, only its checksum file is repaired.
             gh release download channel-github --pattern "thumbgate-${VERSION}.tgz" --dir existing --clobber
-            if [ "$(sha256sum "existing/thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" != "$WANT" ]; then
-              echo "::error::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
-              exit 1
+            have="$(sha256sum "existing/thumbgate-${VERSION}.tgz" | cut -d' ' -f1)"
+            if [ "$have" != "$WANT" ]; then
+              echo "::warning::thumbgate ${VERSION} is already on the channel with different content (built from an earlier commit). Keeping the published tarball; bump the version to ship the new content."
+              PUB="$have"
             fi
-            # Same tarball: make sure its checksum file is right too, repair it if not.
-            gh release download channel-github --pattern "thumbgate-${VERSION}.tgz.sha256" --dir existing --clobber
-            if [ "$(cut -d' ' -f1 "existing/thumbgate-${VERSION}.tgz.sha256")" != "$WANT" ]; then
-              gh release upload channel-github "thumbgate-${VERSION}.tgz.sha256" --clobber
+            published_ok=false
+            if [ "$has_sha" = true ]; then
+              gh release download channel-github --pattern "thumbgate-${VERSION}.tgz.sha256" --dir existing --clobber
+              [ "$(cut -d' ' -f1 "existing/thumbgate-${VERSION}.tgz.sha256")" = "$PUB" ] && published_ok=true
+            fi
+            if [ "$published_ok" != true ]; then
+              printf '%s\n' "$PUB" > "existing/thumbgate-${VERSION}.tgz.sha256"
+              gh release upload channel-github "existing/thumbgate-${VERSION}.tgz.sha256" --clobber
             fi
           else
             # Tarball first, checksum second: a half-finished upload is repaired by the next run, never trusted.
-            gh release upload channel-github "thumbgate-${VERSION}.tgz" --clobber
+            gh release upload channel-github "thumbgate-${VERSION}.tgz"
             gh release upload channel-github "thumbgate-${VERSION}.tgz.sha256" --clobber
           fi
           gh release view channel-github --json assets --jq '.assets[].name' | grep -Fxq "thumbgate-${VERSION}.tgz"
@@ -210,7 +221,7 @@ jobs:
           fi
           newest="$(printf '%s\n%s\n' "${current:-0.0.0}" "$VERSION" | sort -V | tail -n 1)"
           if [ "$newest" = "$VERSION" ]; then
-            printf '%s %s\n' "$VERSION" "$WANT" > latest.txt
+            printf '%s %s\n' "$VERSION" "$PUB" > latest.txt
             gh release upload channel-github latest.txt --clobber
           else
             echo "::notice::latest.txt stays at ${current} (this run is ${VERSION})"
@@ -233,5 +244,9 @@ jobs:
           VERSION: ${{ needs.pack.outputs.version }}
         run: |
           set -euo pipefail
-          THUMBGATE_DRY_RUN=1 sh public/install.sh
-          THUMBGATE_DRY_RUN=1 THUMBGATE_VERSION="$VERSION" sh public/install.sh
+          # GitHub's asset CDN can serve the old latest.txt for a moment after an upload, so retry.
+          for i in 1 2 3 4; do
+            if THUMBGATE_DRY_RUN=1 sh public/install.sh && THUMBGATE_DRY_RUN=1 THUMBGATE_VERSION="$VERSION" sh public/install.sh; then exit 0; fi
+            sleep 20
+          done
+          exit 1

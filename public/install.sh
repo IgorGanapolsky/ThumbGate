@@ -56,6 +56,7 @@ main() {
   }
 
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/thumbgate-install.XXXXXX")"
+  case "$TMP" in /*) ;; *) TMP="$PWD/$TMP" ;; esac  # npm reads a relative path as a GitHub user/repo
   trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
