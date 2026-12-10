@@ -102,3 +102,17 @@ One change, in this order inside the PR: installer and tests, workflow, site and
 - Never create or recreate the `channel-github` release by hand with a personal token: `publish-claude-plugin.yml` and other workflows start on `release` events, which the default token does not trigger but a personal token does. If it must be recreated, do it with the default token inside the workflow.
 - The first publish of a version can leave only the tarball on the release if the second upload fails; the installer needs the checksum, so that state is inert and the next run (daily at the latest) repairs it. If `latest.txt` is missing, unpinned installs fail closed until then.
 - `channel-github` accumulates tarballs (about 3.9 MB each). Pruning to the newest 20 is a follow-up once it matters.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 3f6a7e0c620d0f62c58b07b13725f2a8d179277b1e1beef82d307ebee2701f2d
+author_run: 01XTbxEXdW3UjzW1gR9uvD4L
+stamped_at: 2026-12-10T19:10:04Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-10-github-tarball-channel/comprehension.md
+report_sha256 comprehension: 864f6fcd46936df5be1ed434fcc3ce3576fab40eadc9280a134a6d2ddbbbc2a6
+review adversarial: docs/designs/reviews/2026-12-10-github-tarball-channel/adversarial.md
+report_sha256 adversarial: 3d6b466127082239d4677cd22aefbaf3bc32d4e521cc43e055a1d593b4750675
+review readiness: docs/designs/reviews/2026-12-10-github-tarball-channel/readiness.md
+report_sha256 readiness: 2d1bf01969d2eec3b3e656a3e074e2f52622dec96c63d262ad77dd300e246298
+-->

@@ -122,3 +122,12 @@ test('any other npm failure is reported and not retried', () => {
   assert.match(r.stderr, /EACCES/);
   assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter((c) => c.startsWith('install')).length, 1);
 });
+
+test('the tarball workflow keeps its four jobs and only publish can write', () => {
+  const yaml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'publish-github-tarball.yml'), 'utf8');
+  for (const job of ['pack', 'test', 'publish', 'live']) assert.match(yaml, new RegExp(`^  ${job}:$`, 'm'), `job ${job}`);
+  assert.match(yaml, /^  publish:\n    needs: \[pack, test\]/m);
+  assert.match(yaml, /^  live:\n    needs: \[pack, publish\]/m);
+  assert.equal((yaml.match(/contents: write/g) || []).length, 1, 'only one job holds contents: write');
+  assert.match(yaml, /^  publish:[\s\S]*?permissions:\n      contents: write/m);
+});
