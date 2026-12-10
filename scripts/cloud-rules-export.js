@@ -116,6 +116,8 @@ function renderMarkdown(model, { heading = '#' } = {}) {
     }
     out.push('');
   }
+  out.push('About ThumbGate: an open-source (MIT) local PreToolUse firewall for AI coding agents. A thumbs-down becomes a rule; catastrophic commands are denied from the first run. It is not a sandbox. If a hook stops you with `[GATE:<id>]`, tell the user which rule fired; for a non-catastrophic gate the user can run `npx thumbgate unblock <id> --reason "<why>" --ttl 1h`. More: https://thumbgate.ai/learn/what-is-thumbgate');
+  out.push('');
   out.push(`_${model.gates.length} gates, ${model.claims.length} claim rules, ${model.prevention.length} learned rules. Refresh with \`npx thumbgate export-rules\`._`);
   return `${out.join('\n')}\n`;
 }

@@ -33,6 +33,10 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
 <h1>ThumbGate Gate Rule Builder</h1>
 <p class="lead">Describe a mistake your AI coding agent made. Get a pre-action rule that stops it before the command runs, see it block, and apply it with one line.</p>
 
+<div class="card"><h2>How it plugs in, and why not write hooks by hand</h2>
+<p style="margin:0 0 8px">ThumbGate is a Claude Code PreToolUse hook plus a CLI and an MCP server, with adapters for Cursor, Codex and Gemini CLI. Claude Code hooks are the mechanism; ThumbGate is a ready set of rules on top, so you skip writing and testing each script yourself. A thumbs-down also becomes a rule without you editing anything (<a href="https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx" target="_blank" rel="noopener">try the loop</a>).</p>
+<p class="note" style="margin:0">Real output from the README: <code>{"permissionDecision":"deny","permissionDecisionReason":"[GATE:thumbs-down-hold] The person gave a thumbs-down right after npm run deploy:staging ..."}</code> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub repo (34 stars on 10 Dec 2026)</a></p></div>
+
 <div class="card" id="aiCard" style="display:none">
   <h2>1. Describe it in plain English</h2>
   <textarea id="plain" rows="2" placeholder="e.g. my agent ran DELETE FROM users without a WHERE clause"></textarea>
@@ -49,7 +53,7 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
   <h2>Rule</h2>
   <div class="row">
     <div><label>Rule id</label><input id="id"></div>
-    <div><label>Action</label><select id="action"><option value="warn">warn (agent is told, call proceeds)</option><option value="block">block (call refused)</option></select></div>
+    <div><label>Action</label><select id="action"><option value="warn">Warn (allow with notice)</option><option value="block">Block (refuse the call)</option></select></div>
     <div><label>Severity</label><select id="severity"><option>low</option><option>medium</option><option>high</option><option>critical</option></select></div>
   </div>
   <label>Tools (comma separated)</label><input id="tools">
@@ -87,12 +91,7 @@ footer{color:var(--mut);font-size:13px;margin-top:18px}a{color:var(--acc)}.note{
   <p class="note">Needs a ThumbGate release that reads <code>~/.config/thumbgate/extra-gates.json</code> (version 1.94 or later; the npm latest may still be older). If the verify line does not deny, your installed version does not read it yet. Check with <code>npx thumbgate --version</code>. To replay a pattern on your own history first: <code>npx thumbgate rule-preview --pattern "&lt;pattern&gt;"</code>.</p>
 </div>
 
-<div class="card cta">
-  <h2>Not using ThumbGate yet?</h2>
-  <p style="margin:0 0 10px">ThumbGate checks every tool call your coding agent is about to make, and a thumbs-down turns into a rule like these. Open source, free local gates, early stage.</p>
-  <p style="margin:0"><a class="btn" href="https://thumbgate.ai" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <code>npx thumbgate init</code></p>
-</div>
-
+<div class="card cta"><h2>Use it on your own agent</h2><p style="margin:0 0 10px">ThumbGate checks each tool call your coding agent is about to make (a Claude Code PreToolUse hook, plus a CLI and an MCP server; adapters for Cursor, Codex and Gemini CLI). Open source, free local gates.</p><pre>npx thumbgate init</pre><p style="margin:10px 0 0"><a class="btn" href="https://thumbgate.ai/?utm_source=claude_profile&utm_medium=artifact&utm_campaign=rule_builder" target="_blank" rel="noopener">See thumbgate.ai</a> &nbsp; <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a></p><p class="note" style="margin:10px 0 0">More demos: <a href="https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo" target="_blank" rel="noopener">which rule stops this command</a> · <a href="https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx" target="_blank" rel="noopener">thumbs-down to rule</a></p></div>
 <footer>Make your own copy of this page in Claude and add your own incident rules. Source: <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/adapters/claude-explore">github.com/IgorGanapolsky/ThumbGate</a>. Rules marked "ships by default" mirror a built-in gate, written more simply here.</footer>
 </main>
 <script>
@@ -120,8 +119,10 @@ var RULES=[
 ];
 function $(i){return document.getElementById(i)}
 function sh(s){return "'"+String(s).replace(/'/g,"'\\''")+"'"}
-function gate(){return{id:$("id").value.trim(),layer:"PreAction",pattern:$("pattern").value,toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:$("action").value,severity:$("severity").value,message:$("message").value}}
-function compile(){try{return new RegExp($("pattern").value,"i")}catch(e){return null}}
+function parts(p){var m=/^\(\?([ims]+)\)/.exec(p),f=m?m[1]:"";if(f.indexOf("i")<0)f+="i";return{f:Array.from(new Set(f.split(""))).join(""),r:m?p.slice(m[0].length):p}}
+function norm(p){var q=parts(p);return"(?"+q.f+")"+q.r}
+function gate(){var a=$("action").value,pat=$("pattern").value,o={id:$("id").value.trim(),layer:"PreAction",pattern:norm(pat),toolNames:$("tools").value.split(",").map(function(s){return s.trim()}).filter(Boolean),action:a,severity:$("severity").value,message:$("message").value};if(a==="block")o.hardDeny=true;return o}
+function compile(){try{var q=parts($("pattern").value);return new RegExp(q.r,q.f)}catch(e){return null}}
 function render(){
  var g=gate(),re=compile(),res=$("results");res.innerHTML="";
  if(!re){var li=document.createElement("li");li.className="err";li.textContent="Not a valid regex.";res.appendChild(li)}

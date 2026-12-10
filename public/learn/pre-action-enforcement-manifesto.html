@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pre-action enforcement: why advice to a coding agent is not a control</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="A short manifesto for pre-action enforcement of AI coding agents: rules that run before the tool call, decided by a rule match, with honest limits. Why prompts and memory alone repeat mistakes.">
+<meta name="keywords" content="pre-action enforcement, AI coding agent guardrails, PreToolUse hook, agent memory vs enforcement, Claude Code safety">
+<meta property="og:title" content="Pre-action enforcement: why advice to a coding agent is not a control">
+<meta property="og:description" content="Advice is read, enforcement is run. What pre-action enforcement is, what it is not, and where it fits.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/pre-action-enforcement-manifesto">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/pre-action-enforcement-manifesto">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Pre-action enforcement: why advice to a coding agent is not a control",
+  "description": "Why advice to a coding agent is not a control, and what pre-action enforcement is and is not.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-10",
+  "dateModified": "2026-12-10",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/pre-action-enforcement-manifesto"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is pre-action enforcement?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Pre-action enforcement checks an AI coding agent's tool call against rules before the call runs, and allows, warns or denies it. The decision comes from a rule match, not from the model."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Why is a prompt rule or agent memory not enough?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "A prompt rule or remembered lesson is advice the agent may skip, forget or reason around. A hook that runs before the tool call does not depend on the agent choosing to comply, on hosts that run hooks."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What are the limits of pre-action enforcement?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It only covers actions a rule matches, it is not a sandbox, it does not catch every reworded command, and it fires only where the host runs its hooks. Pair it with OS permissions and isolation."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.92rem; }
+  th { color: var(--cyan); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Pre-action enforcement</div>
+  <h1>Pre-action enforcement: why advice to a coding agent is not a control</h1>
+  <p style="color:var(--muted);">4 min read &middot; Updated December 10, 2026 &middot; For developers and teams running coding agents</p>
+  <div class="tldr"><strong>The idea:</strong> advice is read, enforcement is run. A rule in a prompt or a remembered lesson asks the agent to behave. A pre-action check runs before the tool call and decides, with a rule match, whether it goes ahead. ThumbGate is one implementation of that second thing.</div>
+  <h2>Three claims</h2>
+  <h3>1. A correction should not have to be repeated</h3>
+  <p>When you tell an agent that a command was wrong, that correction should outlive the chat. Stored as a rule, it can flag the next matching command with your reason before it runs. Stored only as advice in context, it competes with everything else the agent is reading.</p>
+  <h3>2. The decision should not be made by the thing being checked</h3>
+  <p>If the same model that proposed a command also decides whether it is allowed, one misreading fails both. A rule match is a separate decision path: it allows, warns or denies the same way each time.</p>
+  <h3>3. Honesty about limits is part of the control</h3>
+  <p>A gate that overstates what it covers teaches people to rely on it in the wrong places. Pre-action enforcement covers actions a rule matches. It does not contain damage from allowed commands, it does not catch every reworded command, and it fires only on hosts that run its hooks. Those limits belong on the same page as the claims.</p>
+  <h2>What it is not</h2>
+  <ul>
+    <li><strong>Not a sandbox.</strong> Use OS permissions and isolation for containment.</li>
+    <li><strong>Not agent memory.</strong> Memory recalls; enforcement runs before the call. They work together, see <a href="/learn/feedback-loop-vs-decision-layer">feedback loop vs decision layer</a>.</li>
+    <li><strong>Not model training.</strong> Nothing here changes the model.</li>
+  </ul>
+  <h2>Where to start</h2>
+  <p>Wire the hook with <code>npx thumbgate init</code>, give one bad command a thumbs-down, and watch the next one get flagged. The definition and stated limits are on <a href="/learn/what-is-thumbgate">What is ThumbGate</a>; the verdict table is on <a href="/guides/thumbgate-questions-answered">Questions Answered</a>.</p>
+  <h2>FAQ</h2>
+  <details class="faq-item" open>
+    <summary>What is pre-action enforcement?</summary>
+    <p>Pre-action enforcement checks an AI coding agent's tool call against rules before the call runs, and allows, warns or denies it. The decision comes from a rule match, not from the model.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Why is a prompt rule or agent memory not enough?</summary>
+    <p>A prompt rule or remembered lesson is advice the agent may skip, forget or reason around. A hook that runs before the tool call does not depend on the agent choosing to comply, on hosts that run hooks.</p>
+  </details>
+  <details class="faq-item">
+    <summary>What are the limits of pre-action enforcement?</summary>
+    <p>It only covers actions a rule matches, it is not a sandbox, it does not catch every reworded command, and it fires only where the host runs its hooks. Pair it with OS permissions and isolation.</p>
+  </details>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try pre-action enforcement</h2>
+    <p>Local rules, MIT license, no account for the free CLI.</p>
+    <div class="cta-install">$ npx thumbgate init</div>
+  </div>
+  <div class="related">
+    <h3>Related articles</h3>
+    <a href="/learn/what-is-thumbgate">What is ThumbGate? &rarr;</a>
+    <a href="/learn/free-agent-risk-report">Free agent risk report &rarr;</a>
+    <a href="/guides/pretooluse-hooks-vs-advisory-prompt-rules">PreToolUse hooks vs advisory prompt rules &rarr;</a>
+  </div>
+</div>
+<div class="sticky-cta">
+  <span style="color:var(--muted)">Try it now:</span>
+  <code>npx thumbgate init</code>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+</div>
+</body>
+</html>
