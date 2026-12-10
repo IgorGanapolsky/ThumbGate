@@ -328,6 +328,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 - Browser automation safety guide: https://thumbgate.ai/guides/browser-automation-safety
 - Native messaging host security guide: https://thumbgate.ai/guides/native-messaging-host-security
 - Agentic enterprise context brain guide: https://thumbgate.ai/learn/agentic-enterprise-context-brain
+- Free agent risk report (npx thumbgate security-central, local 0-100 posture score): https://thumbgate.ai/learn/free-agent-risk-report
 - Deterministic agent workflows guide: https://thumbgate.ai/learn/deterministic-agent-workflows
 - Codex role plugin governance guide: https://thumbgate.ai/learn/codex-role-plugins-need-governance
 - Agentic OS team governance guide: https://thumbgate.ai/learn/agentic-os-team-governance
