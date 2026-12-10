@@ -59,6 +59,15 @@ npx thumbgate init      # finds your agent (Claude Code, Cursor, Codex, ...) and
 npx thumbgate doctor    # checks that the hooks are really wired
 ```
 
+**If `npx thumbgate` gives you an older version:** npm is reviewing our publishing account, so new releases are not reaching the registry right now. Install the newest build from its GitHub release instead. It checks the tarball's SHA-256 before installing, and ThumbGate's own dependencies still come from npm:
+
+```bash
+curl -fsSL https://thumbgate.ai/install.sh | sh   # or: THUMBGATE_VERSION=x.y.z to pin
+thumbgate init
+```
+
+Without the script, `npx github:IgorGanapolsky/ThumbGate#vX.Y.Z` also works on npm 10 and 11; npm 12 blocks Git installs unless you pass `--allow-git=all`.
+
 **What success looks like:** `doctor` prints `Overall: READY` and exits with code 0. If it says something is missing, it lists what to fix; run `init` again or pick your agent from the [table below](#install-for-your-agent).
 
 That's it. The built-in checks are now active. Your agent can keep working as usual; ThumbGate only speaks up when a tool call matches a check.

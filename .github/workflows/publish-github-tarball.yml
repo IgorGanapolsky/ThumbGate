@@ -1,0 +1,75 @@
+name: Publish GitHub tarball
+
+# A second way to get ThumbGate that does not depend on the npm registry: the packed tarball, its SHA-256 and a
+# latest.txt pointer, attached to the long-lived `channel-github` release. public/install.sh reads them.
+# Design: docs/designs/2026-12-10-github-tarball-channel.md
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'public/install.sh'
+      - '.github/workflows/publish-github-tarball.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-github-tarball
+  cancel-in-progress: false
+
+jobs:
+  tarball:
+    if: github.repository == 'IgorGanapolsky/ThumbGate'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+
+      - name: Check version files agree
+        run: node scripts/sync-version.js --check
+
+      - name: Pack the tarball
+        id: pack
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          mkdir -p out
+          npm pack --ignore-scripts --pack-destination out >/dev/null
+          test -f "out/thumbgate-${version}.tgz"
+          (cd out && sha256sum "thumbgate-${version}.tgz" | cut -d' ' -f1 > "thumbgate-${version}.tgz.sha256")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Scan the tarball like npm's publish-time scanner
+        run: node scripts/check-package-scan.js
+
+      - name: Install it the way a user would, then run it
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd out
+          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix" sh ../public/install.sh
+          test "$("$RUNNER_TEMP/prefix/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+
+      - name: Attach to the channel-github release
+        env:
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh release view channel-github >/dev/null 2>&1; then
+            gh release create channel-github --prerelease --latest=false \
+              --title "ThumbGate GitHub tarball channel" \
+              --notes "Packed ThumbGate tarballs, SHA-256 files and latest.txt for public/install.sh. Not a version tag; versioned releases are v*."
+          fi
+          cd out
+          printf '%s %s\n' "$VERSION" "$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")" > latest.txt
+          gh release upload channel-github "thumbgate-${VERSION}.tgz" "thumbgate-${VERSION}.tgz.sha256" latest.txt --clobber
