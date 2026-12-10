@@ -8,7 +8,7 @@
   "positioning": {
     "headline": "The guardrail and learning layer for Claude Code.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code",
-    "lede": "Force-push, rm -rf ~ and DROP TABLE are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Coming: learning without a thumb.",
+    "lede": "Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Coming: learning without a thumb.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
