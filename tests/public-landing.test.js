@@ -689,9 +689,9 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
   assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /Built for Claude Code · checks every action before it runs/);
+  assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE are denied\./i);
+  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
   assert.match(hero, /it, and some rewordings, are flagged before they run/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
@@ -1071,7 +1071,7 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh \| sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>curl -fsSL -o thumbgate-install\.sh https:\/\/thumbgate\.ai\/install\.sh &amp;&amp; sh thumbgate-install\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
