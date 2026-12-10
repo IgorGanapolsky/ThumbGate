@@ -175,7 +175,7 @@ Given recent failure events and a domain success definition, write candidate pre
 
 <example>
 Failure: "agent overwrote a teammate's commits on main with a forced push"
-Rule: {"pattern":"push\\s+.*(--force|-f)\\b.*\\b(main|master)","action":"block","message":"Forced pushes to main rewrite shared history; open a PR instead","severity":"critical","rationale":"Matches the forced-push failure and leaves normal pushes alone"}
+Rule: {"pattern":"push.*(--force|-f).*(main|master)","action":"block","message":"Forced pushes to main rewrite shared history; open a PR instead","severity":"critical","rationale":"Matches the forced-push failure and leaves normal pushes alone"}
 </example>
 
 <output_format>
