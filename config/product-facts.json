@@ -6,11 +6,11 @@
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "Thumbs-down a bad command once. Next time it's flagged before it runs.",
-    "title": "ThumbGate — Corrections become checks before the next command",
-    "lede": "A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode.",
-    "description": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
-    "packageDescription": "ThumbGate Pre-Action Checks turn thumbs-downs on agent commands into checks before the next run, and deny catastrophic commands and secret leaks by default."
+    "headline": "The guardrail and learning layer for Claude Code.",
+    "title": "ThumbGate — The guardrail and learning layer for Claude Code",
+    "lede": "Force-push, rm -rf ~ and DROP TABLE are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Coming: learning without a thumb.",
+    "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
+    "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
   "terms": [
     {"id": "warning", "term": "Warning", "meaning": "The agent sees the check and your reason. The command can still run."},

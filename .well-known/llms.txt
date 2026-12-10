@@ -1,4 +1,4 @@
-# ThumbGate — Thumbs-down a bad command once. Next time it's flagged before it runs.
+# ThumbGate — The guardrail and learning layer for Claude Code.
 # https://thumbgate.ai
 # https://github.com/IgorGanapolsky/ThumbGate
 # https://www.npmjs.com/package/thumbgate
