@@ -966,7 +966,7 @@
     "test:spec-gate": "node --test tests/spec-gate.test.js tests/spec-template.test.js",
     "test:dashboard-insights": "node --test tests/dashboard-insights.test.js",
     "test:telemetry-tracked-link-slug": "node --test tests/telemetry-tracked-link-slug.test.js",
-    "test:prompt-eval": "node --test tests/prompt-eval.test.js tests/verified-agent-outcomes.test.js tests/task-outcome-api.test.js",
+    "test:prompt-eval": "node --test tests/prompt-eval.test.js tests/prompt-quality-rubric.test.js tests/verified-agent-outcomes.test.js tests/task-outcome-api.test.js",
     "test:verified-agent-outcomes": "node --test tests/verified-agent-outcomes.test.js tests/task-outcome-api.test.js",
     "eval:feedback": "node scripts/prompt-eval.js --from-feedback",
     "eval:feedback-quality": "python3 scripts/feedback_quality_eval.py",
