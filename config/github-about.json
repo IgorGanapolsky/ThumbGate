@@ -4,6 +4,11 @@
   "homepageUrl": "https://thumbgate.ai",
   "githubDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
   "topics": [
+    "claude-code",
+    "claude-code-plugin",
+    "claude-code-hooks",
+    "pretooluse",
+    "anthropic",
     "thumbgate",
     "pre-action-checks",
     "mcp",
@@ -14,18 +19,8 @@
     "ai-safety",
     "developer-tools",
     "feedback-loop",
-    "claude-code",
-    "cursor",
-    "codex",
-    "gemini",
-    "amp",
-    "opencode",
     "thompson-sampling",
-    "self-improving-agents",
-    "claude-code-hooks",
-    "claude-code-plugin",
-    "anthropic",
-    "pretooluse"
+    "self-improving-agents"
   ],
   "metaDescription": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule."
 }
