@@ -20,6 +20,8 @@
 // - the staged install must pass a self-test (version + a real gate-check in a throwaway HOME)
 //   before the swap and again after it; a failed post-swap test restores the previous runtime,
 //   which is kept at runtime.prev;
+// - when npm's `latest` is not ahead of the runtime, the GitHub release channel is a second source (scripts/channel-update.js,
+//   same cooldown, self-test and rollback; checksum-checked, no npm provenance; THUMBGATE_UPDATE_CHANNEL=0 opts out);
 // - after an update the next session start prints one line: "ThumbGate updated to vX (was vY)."
 
 const fs = require('fs');
@@ -27,6 +29,7 @@ const path = require('path');
 const https = require('https');
 const { spawn, spawnSync, execFileSync } = require('child_process');
 const { runtimeDir, readRuntimeVersion, isOlder } = require('./check-update');
+const channelUpdate = require('./channel-update');
 
 const STATE_FILE = 'runtime-auto-update.json';
 const RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -306,6 +309,36 @@ function newestFirst(a, b) {
 }
 
 /**
+ * npm's `latest` is not ahead of the runtime: look at the GitHub release channel. A channel version newer than both
+ * the runtime and npm's `latest` installs after the same local cooldown (counted from first sight, since the channel
+ * carries no publish time), through the same staged install, self-test and rollback. Never deprecated-checked on npm
+ * (the channel has no `npm deprecate`); a bad channel version is withdrawn by moving latest.txt back.
+ */
+async function viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh }) {
+  const none = { updated: false, reason: 'current' };
+  if (!askChannel) return none;
+  let offer = null;
+  try { offer = await askChannel(); } catch { return none; }
+  if (!offer || !VERSION_RE.test(String(offer.version)) || !/^[0-9a-f]{64}$/.test(String(offer.sha256))) return none;
+  if (!isOlder(current, offer.version) || !isOlder(latest, offer.version)) return none;
+  const state = readState(file);
+  const seen = {};
+  for (const [v, at] of Object.entries(state.channelSeen || {})) {
+    if (VERSION_RE.test(v) && isOlder(current, v) && Number(at) > 0) seen[v] = Number(at);
+  }
+  if (!seen[offer.version]) seen[offer.version] = now;
+  const age = minAgeMs === undefined ? minReleaseAgeMs(env) : minAgeMs;
+  const kept = Object.keys(seen).sort(newestFirst).slice(0, 10);
+  writeState(file, { ...state, channelSeen: Object.fromEntries(kept.map((v) => [v, seen[v]])) });
+  if (now - seen[offer.version] < age) return { updated: false, reason: 'cooling-down', pending: offer.version, source: 'channel' };
+  const last = readState(file);
+  if (refreshInProgress(last, now)) return { updated: false, reason: 'refresh-in-progress' };
+  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: offer.version })) return { updated: false, reason: 'state-unwritable' };
+  await refresh([dir, offer.version, 'channel', `--channel=${offer.sha256}`]);
+  return { updated: true, from: current, to: offer.version, source: 'channel' };
+}
+
+/**
  * Child side of scheduleLatestCheck. Picks what to install and hands it to `refresh`:
  * - `latest` newer than the runtime, with npm provenance and not deprecated, once this machine has
  *   seen it for the minimum release age (the newest such version wins, so a fast release train
@@ -313,13 +346,16 @@ function newestFirst(a, b) {
  * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
-async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt } = {}) {
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt, channel } = {}) {
   // The shim and older runtimes start this child directly, so the off switches are enforced here too.
   if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
     ? (spec) => (spec === 'latest' ? { version: latestVersion(), deprecated: false, provenance: true } : { version: spec, deprecated: false, provenance: true })
     : defaultLookup);
   const file = path.join(path.dirname(dir), STATE_FILE);
+  // The GitHub release channel is a second source, asked only when npm is not ahead of the runtime. Tests that inject
+  // `lookup` or `latestVersion` stay off the network unless they pass `channel`.
+  const askChannel = channel !== undefined ? channel : ((lookup || latestVersion || probe) ? null : () => channelUpdate.channelLatest({ env }));
   // Quiet path: when the runtime is already on the version we last saw as latest and the registry says that document
   // has not changed, stop here. No npm child process starts for a public version read (field report, 7 Dec 2026).
   let etag = null;
@@ -328,6 +364,12 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
     const quiet = await (probe || quietLatestProbe)(file, readRuntimeVersion(dir));
     if (quiet && quiet.unchanged) {
       writeState(file, { ...readState(file), latestSeenAt: now });
+      // npm's `latest` is still what this runtime runs, so only the release channel can offer something newer.
+      const ours = readRuntimeVersion(dir);
+      if (ours && askChannel) {
+        const viaOther = await viaChannel(dir, file, ours, ours, askChannel, { now, env, minAgeMs, refresh });
+        if (viaOther.reason !== 'current') return viaOther;
+      }
       return { updated: false, reason: 'unchanged' };
     }
     etag = quiet && quiet.etag ? quiet.etag : null;
@@ -345,11 +387,12 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
   let target = null;
   let rollback = false;
   if (!isOlder(current, latest)) {
-    if (current === latest || info.deprecated) return { updated: false, reason: 'current' };
+    if (info.deprecated) return { updated: false, reason: 'current' };
+    if (current === latest) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh });
     // The runtime is ahead of `latest`: only move back when its own version was pulled (deprecated).
     let mine = null;
     try { mine = look(current); } catch { /* offline: stay */ }
-    if (!mine || !mine.deprecated) return { updated: false, reason: 'current' };
+    if (!mine || !mine.deprecated) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh });
     target = latest;
     rollback = true;
   } else {
@@ -391,22 +434,22 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
 // `--location=project --global=false`: a refresh started from `npm i -g` inherits npm_config_global=true
 // (and npm_config_location=global on npm 9+), which would
 // put the package under <prefix>/lib/node_modules instead of <prefix>/node_modules.
-function defaultInstallArgs(prefix, version, { ignoreScripts = false } = {}) {
+function defaultInstallArgs(prefix, version, { ignoreScripts = false, spec = null } = {}) {
   const args = ['install', '--prefix', prefix, '--location=project', '--global=false', '--no-save', '--omit=dev', '--no-audit', '--no-fund', '--loglevel=error'];
   if (ignoreScripts) args.push('--ignore-scripts');
-  args.push(`thumbgate@${version}`);
+  args.push(spec || `thumbgate@${version}`);
   return args;
 }
 
 // npm 12 refuses dependency install scripts that no allowScripts entry approves (EALLOWSCRIPTS under
 // strict-allow-scripts), and some machines set ignore-scripts policies of their own. ThumbGate's hooks
 // don't need any install script, so a second try skips them; the self-test decides if the result works.
-function defaultInstall(prefix, version, runner = npmArgsRunner) {
+function defaultInstall(prefix, version, runner = npmArgsRunner, spec = null) {
   const opts = { stdio: 'ignore', timeout: INSTALL_TIMEOUT_MS, windowsHide: true };
   try {
-    runner(defaultInstallArgs(prefix, version), opts);
+    runner(defaultInstallArgs(prefix, version, { spec }), opts);
   } catch {
-    runner(defaultInstallArgs(prefix, version, { ignoreScripts: true }), opts);
+    runner(defaultInstallArgs(prefix, version, { ignoreScripts: true, spec }), opts);
     // Skipping scripts leaves better-sqlite3 without its binary (onnxruntime-node ships its CPU binaries in the
     // package). Try to build it; if that is refused too, the native self-test decides.
     try {
@@ -585,13 +628,29 @@ async function runChild(argv) {
   const [dir, version, source] = argv;
   if (!dir || !VERSION_RE.test(String(version || ''))) return;
   const allowDowngrade = argv.includes('--allow-downgrade');
-  const result = refreshRuntime(dir, version, { allowDowngrade });
+  const channelArg = argv.find((a) => typeof a === 'string' && a.startsWith('--channel='));
+  let result;
+  if (channelArg) {
+    // Channel update: fetch and verify the tarball first (async), then run the same staged install as npm.
+    const tmp = fs.mkdtempSync(path.join(path.dirname(dir), '.channel-'));
+    try {
+      const tgz = await channelUpdate.downloadVerified(tmp, version, channelArg.slice('--channel='.length));
+      result = refreshRuntime(dir, version, { allowDowngrade, install: (staging, v) => defaultInstall(staging, v, npmArgsRunner, tgz) });
+    } catch (err) {
+      result = { ok: false, before: readRuntimeVersion(dir), reason: err && err.message === 'sha256-mismatch' ? 'sha256-mismatch' : 'download-failed' };
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+    }
+  } else {
+    result = refreshRuntime(dir, version, { allowDowngrade });
+  }
   const file = path.join(path.dirname(dir), STATE_FILE);
   const state = readState(file);
   const next = { ...state, finishedAt: Date.now(), ok: result.ok, reason: result.reason || null, after: result.after || null };
   if (result.ok && result.after && result.after !== result.before) {
     next.notice = { from: result.before || null, to: result.after, at: Date.now() };
     if (next.seen) delete next.seen[result.after];
+    if (next.channelSeen) delete next.channelSeen[result.after];
   }
   writeState(file, next);
   // This child exits as soon as the work is done, so wait for the ping (about 3s at most).
