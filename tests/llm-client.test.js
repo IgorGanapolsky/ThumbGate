@@ -212,7 +212,8 @@ test('buildClaudeRequest downgrades forced tool_choice on models that reject it'
 test('buildClaudeRequest sends effort inside output_config, ignores bad levels', () => {
   const { buildClaudeRequest } = require('../scripts/llm-client');
   assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'low' }).output_config, { effort: 'low' });
-  assert.equal(buildClaudeRequest({ userPrompt: 'x', effort: 'turbo' }).output_config, undefined);
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'turbo' }).output_config, { effort: 'low' }); // Haiku 5.x default
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-5-5', effort: 'turbo' }).output_config, undefined);
   assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-haiku-4-5', effort: 'low' }).output_config, undefined);
 });
 
@@ -257,4 +258,12 @@ test('countClaudeTokens returns null without a client', async () => {
   const { countClaudeTokens } = require('../scripts/llm-client');
   assert.equal(await countClaudeTokens({ userPrompt: 'x' }), null);
   if (prevKey !== undefined) process.env.ANTHROPIC_API_KEY = prevKey;
+});
+
+test('buildClaudeRequest gives thinking headroom to short-output Claude 5.x calls', () => {
+  const { buildClaudeRequest } = require('../scripts/llm-client');
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', maxTokens: 512 }).max_tokens, 1024);
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', maxTokens: 2048 }).max_tokens, 2048);
+  assert.equal(buildClaudeRequest({ userPrompt: 'x', model: 'claude-sonnet-4-6', maxTokens: 512 }).max_tokens, 512);
+  assert.deepEqual(buildClaudeRequest({ userPrompt: 'x', effort: 'high' }).output_config, { effort: 'high' });
 });

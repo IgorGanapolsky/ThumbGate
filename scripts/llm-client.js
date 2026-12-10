@@ -20,6 +20,12 @@ const NO_FORCED_TOOL_CHOICE_RE = /^claude-(?:fable|mythos)-5|^claude-opus-5-5|^c
 // Above this max_tokens the SDK needs streaming to avoid HTTP timeouts.
 const STREAM_ABOVE_MAX_TOKENS = 16000;
 const EFFORT_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+// Claude 5.x thinks by default and thinking tokens share max_tokens. Short
+// extraction calls (512-token budgets) could stop before any JSON, so give
+// them headroom and default Haiku 5.x to low effort unless the caller chose.
+const THINKING_DEFAULT_RE = /^claude-(?:haiku|sonnet|opus|fable|mythos)-5/;
+const THINKING_HEADROOM_MIN_TOKENS = 1024;
+const HAIKU_5_RE = /^claude-haiku-5/;
 
 const DEFAULT_MODEL = MODELS.FAST;
 const DEFAULT_MAX_TOKENS = 1024;
@@ -180,6 +186,11 @@ function buildClaudeRequest({
   }
   if (typeof effort === 'string' && EFFORT_LEVELS.has(effort) && /^claude-(?:haiku|sonnet|opus|fable|mythos)-5|^claude-opus-4-[678]|^claude-sonnet-4-6/.test(requestModel)) {
     request.output_config = { effort };
+  } else if (HAIKU_5_RE.test(requestModel)) {
+    request.output_config = { effort: 'low' };
+  }
+  if (THINKING_DEFAULT_RE.test(requestModel) && request.max_tokens < THINKING_HEADROOM_MIN_TOKENS) {
+    request.max_tokens = THINKING_HEADROOM_MIN_TOKENS;
   }
 
   if (cacheOptions && cacheOptions.mode === 'request') {
