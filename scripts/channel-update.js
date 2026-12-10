@@ -36,7 +36,9 @@ function getBuffer(url, { get = https.get, hops = 4 } = {}) {
     const req = get(url, { timeout: TIMEOUT_MS }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops > 0) {
         res.resume();
-        return getBuffer(new URL(res.headers.location, url).toString(), { get, hops: hops - 1 }).then(resolve, reject);
+        let next;
+        try { next = new URL(res.headers.location, url).toString(); } catch { return reject(new Error('bad-redirect')); }
+        return getBuffer(next, { get, hops: hops - 1 }).then(resolve, reject);
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error(`http-${res.statusCode}`)); }
       const chunks = [];
@@ -72,6 +74,17 @@ async function channelLatest({ env = process.env, fetchBuffer = getBuffer } = {}
   }
 }
 
+/** The SHA-256 published for one version (the `.sha256` file), or null. */
+async function channelSha(version, { env = process.env, fetchBuffer = getBuffer } = {}) {
+  if (channelDisabled(env) || !VERSION_RE.test(String(version))) return null;
+  try {
+    const sha = (await fetchBuffer(`${baseUrl(env)}/thumbgate-${version}.tgz.sha256`)).toString('utf8').trim().split(/\s+/)[0];
+    return SHA_RE.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Download thumbgate-<version>.tgz, check it against `sha256`, and return the local path (inside `dir`).
  * Throws when the bytes do not match, so nothing unchecked is ever installed.
@@ -87,4 +100,4 @@ async function downloadVerified(dir, version, sha256, { env = process.env, fetch
   return file;
 }
 
-module.exports = { channelDisabled, channelLatest, downloadVerified, getBuffer, DEFAULT_BASE };
+module.exports = { channelDisabled, channelLatest, channelSha, downloadVerified, getBuffer, DEFAULT_BASE };

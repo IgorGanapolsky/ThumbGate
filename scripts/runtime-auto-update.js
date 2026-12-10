@@ -191,7 +191,9 @@ function scheduleLatestCheck({ env = process.env, now = Date.now(), dir, spawnFn
     if (!spawnFn && (env.NODE_TEST_CONTEXT || process.env.NODE_TEST_CONTEXT)) return { started: false, reason: 'test' };
     const file = path.join(path.dirname(target), STATE_FILE);
     const state = readState(file);
-    const pending = state.seen && Object.keys(state.seen).length > 0;
+    const ours = readRuntimeVersion(target);
+    const channelPending = Boolean(ours && state.channelSeen && Object.keys(state.channelSeen).some((v) => VERSION_RE.test(v) && isOlder(ours, v)));
+    const pending = (state.seen && Object.keys(state.seen).length > 0) || channelPending;
     const interval = pending ? Math.min(PENDING_RECHECK_MS, LATEST_CHECK_INTERVAL_MS) : LATEST_CHECK_INTERVAL_MS;
     if (now - (Number(state.latestCheckedAt) || 0) < interval) return { started: false, reason: 'recently-checked' };
     if (!writeState(file, { ...state, latestCheckedAt: now })) return { started: false, reason: 'state-unwritable' };
@@ -314,7 +316,7 @@ function newestFirst(a, b) {
  * carries no publish time), through the same staged install, self-test and rollback. Never deprecated-checked on npm
  * (the channel has no `npm deprecate`); a bad channel version is withdrawn by moving latest.txt back.
  */
-async function viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh }) {
+async function viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh, askSha }) {
   const none = { updated: false, reason: 'current' };
   if (!askChannel) return none;
   let offer = null;
@@ -324,18 +326,27 @@ async function viaChannel(dir, file, current, latest, askChannel, { now, env, mi
   const state = readState(file);
   const seen = {};
   for (const [v, at] of Object.entries(state.channelSeen || {})) {
-    if (VERSION_RE.test(v) && isOlder(current, v) && Number(at) > 0) seen[v] = Number(at);
+    if (VERSION_RE.test(v) && isOlder(current, v) && isOlder(latest, v) && Number(at) > 0) seen[v] = Number(at);
   }
   if (!seen[offer.version]) seen[offer.version] = now;
   const age = minAgeMs === undefined ? minReleaseAgeMs(env) : minAgeMs;
   const kept = Object.keys(seen).sort(newestFirst).slice(0, 10);
   writeState(file, { ...state, channelSeen: Object.fromEntries(kept.map((v) => [v, seen[v]])) });
-  if (now - seen[offer.version] < age) return { updated: false, reason: 'cooling-down', pending: offer.version, source: 'channel' };
+  // The newest version that has waited out the cooldown installs, so a release train cannot restart the wait forever.
+  // An older matured version needs its own checksum; a withdrawn one has no assets left and simply fails to download.
+  const ready = Object.keys(seen).filter((v) => now - seen[v] >= age).sort(newestFirst);
+  if (!ready.length) return { updated: false, reason: 'cooling-down', pending: offer.version, source: 'channel' };
+  const target = ready[0];
+  let sha = offer.sha256;
+  if (target !== offer.version) {
+    try { sha = askSha ? await askSha(target) : null; } catch { sha = null; }
+    if (!/^[0-9a-f]{64}$/.test(String(sha || ''))) return { updated: false, reason: 'cooling-down', pending: offer.version, source: 'channel' };
+  }
   const last = readState(file);
   if (refreshInProgress(last, now)) return { updated: false, reason: 'refresh-in-progress' };
-  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: offer.version })) return { updated: false, reason: 'state-unwritable' };
-  await refresh([dir, offer.version, 'channel', `--channel=${offer.sha256}`]);
-  return { updated: true, from: current, to: offer.version, source: 'channel' };
+  if (!writeState(file, { ...last, startedAt: now, finishedAt: 0, from: current, to: target })) return { updated: false, reason: 'state-unwritable' };
+  await refresh([dir, target, 'channel', `--channel=${sha}`]);
+  return { updated: true, from: current, to: target, source: 'channel' };
 }
 
 /**
@@ -346,7 +357,7 @@ async function viaChannel(dir, file, current, latest, askChannel, { now, env, mi
  * - or, when the runtime's own version was deprecated, `latest` right away even if older (rollback).
  * `latestVersion` (string-returning) is the older test seam; `lookup` returns {version, deprecated, provenance}.
  */
-async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt, channel } = {}) {
+async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now = Date.now(), env = process.env, minAgeMs, probe, publishedAt, channel, channelSha } = {}) {
   // The shim and older runtimes start this child directly, so the off switches are enforced here too.
   if (autoUpdateDisabledReason(env) === 'opted-out') return { updated: false, reason: 'opted-out' };
   const look = lookup || (latestVersion
@@ -356,6 +367,7 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
   // The GitHub release channel is a second source, asked only when npm is not ahead of the runtime. Tests that inject
   // `lookup` or `latestVersion` stay off the network unless they pass `channel`.
   const askChannel = channel !== undefined ? channel : ((lookup || latestVersion || probe) ? null : () => channelUpdate.channelLatest({ env }));
+  const askSha = channelSha !== undefined ? channelSha : ((lookup || latestVersion || probe) ? null : (v) => channelUpdate.channelSha(v, { env }));
   // Quiet path: when the runtime is already on the version we last saw as latest and the registry says that document
   // has not changed, stop here. No npm child process starts for a public version read (field report, 7 Dec 2026).
   let etag = null;
@@ -366,8 +378,9 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
       writeState(file, { ...readState(file), latestSeenAt: now });
       // npm's `latest` is still what this runtime runs, so only the release channel can offer something newer.
       const ours = readRuntimeVersion(dir);
-      if (ours && askChannel) {
-        const viaOther = await viaChannel(dir, file, ours, ours, askChannel, { now, env, minAgeMs, refresh });
+      // A deprecated npm `latest` is the kill switch; the full lookup recorded it, so the quiet path honours it too.
+      if (ours && askChannel && !readState(file).latestDeprecated) {
+        const viaOther = await viaChannel(dir, file, ours, ours, askChannel, { now, env, minAgeMs, refresh, askSha });
         if (viaOther.reason !== 'current') return viaOther;
       }
       return { updated: false, reason: 'unchanged' };
@@ -380,7 +393,7 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
   const latest = info && info.version;
   if (!VERSION_RE.test(String(latest || ''))) return { updated: false, reason: 'bad-version' };
   // Remember npm's answer so the status line can say "→ x.y.z available" without a network call.
-  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, ...(etag && publicVersion === latest ? { latestEtag: etag } : { latestEtag: null }) });
+  writeState(file, { ...readState(file), latestVersion: latest, latestSeenAt: now, latestDeprecated: Boolean(info.deprecated), ...(etag && publicVersion === latest ? { latestEtag: etag } : { latestEtag: null }) });
   const current = readRuntimeVersion(dir);
   if (!current) return { updated: false, reason: 'current' };
 
@@ -388,11 +401,11 @@ async function checkLatest(dir, { latestVersion, lookup, refresh = runChild, now
   let rollback = false;
   if (!isOlder(current, latest)) {
     if (info.deprecated) return { updated: false, reason: 'current' };
-    if (current === latest) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh });
+    if (current === latest) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh, askSha });
     // The runtime is ahead of `latest`: only move back when its own version was pulled (deprecated).
     let mine = null;
     try { mine = look(current); } catch { /* offline: stay */ }
-    if (!mine || !mine.deprecated) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh });
+    if (!mine || !mine.deprecated) return viaChannel(dir, file, current, latest, askChannel, { now, env, minAgeMs, refresh, askSha });
     target = latest;
     rollback = true;
   } else {
