@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Free AI agent risk report: one command, a 0-100 posture score for your coding agent setup</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Run npx thumbgate security-central for a free, local report on how well your Claude Code or Cursor setup is guarded: hooks wired, which risky actions are blocked versus only warned, MCP wiring, audit evidence. Nothing leaves your machine.">
+<meta name="keywords" content="AI agent risk report, AI coding agent security audit, Claude Code security check, agent guardrails score, security-central">
+<meta property="og:title" content="Free AI agent risk report from the command line">
+<meta property="og:description" content="A 0-100 posture score, findings and fixes for your coding agent setup. Local, free, no account.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/free-agent-risk-report">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/free-agent-risk-report">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Free AI agent risk report from the command line",
+  "description": "What npx thumbgate security-central reports, what the score means, and what it does not.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-10",
+  "dateModified": "2026-12-10",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/free-agent-risk-report"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What is the free agent risk report?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It is the output of `npx thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does the report send my code or commands anywhere?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. It reads local ThumbGate configuration and audit files in your project and prints to your terminal. Nothing is uploaded."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is the score a security audit or certification?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. It is a posture check of your ThumbGate and hook configuration against ThumbGate's own checks. It does not scan your code, prove compliance or replace a human review."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What do I do with a low score?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Follow the remediation lines in the report, for example wiring the MCP entry or enabling block-level gates for deploys. If you want a person to map your riskiest workflow and write the first rules from your real failures, request the team pilot."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.92rem; }
+  th { color: var(--cyan); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Free agent risk report</div>
+  <h1>Free AI agent risk report</h1>
+  <p style="color:var(--muted);">2 min read &middot; Updated December 10, 2026 &middot; For developers and security leads running Claude Code, Cursor or similar agents</p>
+  <div class="tldr"><strong>Run it now:</strong> <code>npx thumbgate init &amp;&amp; npx thumbgate security-central</code>. You get a 0-100 posture score for your coding agent setup, the findings behind it and the fix for each. It runs locally, needs no account and sends nothing anywhere.</div>
+  <h2>What the report checks</h2>
+  <ul>
+    <li><strong>Config drift:</strong> whether the PreToolUse hooks are wired for your agent.</li>
+    <li><strong>Privileged coverage:</strong> how many high-risk actions (secret exfiltration, force-push, spend, production deploy, destructive deletes) have a gate that actually blocks, versus one that only warns or logs.</li>
+    <li><strong>Policy mix:</strong> how many rules block, warn, were written by hand or learned from your thumbs-downs.</li>
+    <li><strong>MCP wiring:</strong> whether the project has a ThumbGate entry so agents can call recall and capture.</li>
+    <li><strong>Audit evidence:</strong> whether decisions are being recorded.</li>
+  </ul>
+  <h2>Example output</h2>
+  <pre style="background:var(--bg-card);border:1px solid var(--border);padding:1rem;overflow:auto;border-radius:8px;"><code>Posture: needs_attention &middot; score 77/100
+  config drift: ok (hooks=yes)
+  privileged coverage: 4/5
+  policy: 41 block / 6 warn
+  audit evidence: present
+  MCP thumbgate: missing
+Findings:
+  [medium] privileged-gap-production-deploy: only advisory gates matched; the operation is not prevented.
+  [high] mcp-missing: no project .mcp.json, so unattended agents may skip recall/capture.
+Remediation:
+  Add a thumbgate entry to project .mcp.json.
+  Enable block-level gates for high-blast tools.</code></pre>
+  <p>Output is from ThumbGate 1.94.3 on a fresh directory. Your numbers will differ.</p>
+  <h2>What it is not</h2>
+  <p>It is a posture check of your ThumbGate and hook configuration, not a code scan, a compliance audit or a penetration test. A high score means the checks ThumbGate knows about are wired and blocking; it does not prove an agent cannot do harm. ThumbGate is not a sandbox.</p>
+  <h2>Next step</h2>
+  <p>Fix what the report finds. If you want help, the <a href="/pilot">14-day team pilot</a> is a request-only path where we install the gate and write your first rules from your real failures. Individual developers can see what Pro adds on <a href="/pricing">pricing</a>.</p>
+  <h2>FAQ</h2>
+  <details class="faq-item" open>
+    <summary>What is the free agent risk report?</summary>
+    <p>It is the output of `npx thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Does the report send my code or commands anywhere?</summary>
+    <p>No. It reads local ThumbGate configuration and audit files in your project and prints to your terminal. Nothing is uploaded.</p>
+  </details>
+  <details class="faq-item">
+    <summary>Is the score a security audit or certification?</summary>
+    <p>No. It is a posture check of your ThumbGate and hook configuration against ThumbGate's own checks. It does not scan your code, prove compliance or replace a human review.</p>
+  </details>
+  <details class="faq-item">
+    <summary>What do I do with a low score?</summary>
+    <p>Follow the remediation lines in the report, for example wiring the MCP entry or enabling block-level gates for deploys. If you want a person to map your riskiest workflow and write the first rules from your real failures, request the team pilot.</p>
+  </details>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Get your score</h2>
+    <p>Local, MIT license, no account.</p>
+    <div class="cta-install">$ npx thumbgate security-central</div>
+  </div>
+  <div class="related">
+    <h3>Related articles</h3>
+    <a href="/learn/mcp-pre-action-checks-explained">MCP Pre-Action Checks Explained &rarr;</a>
+    <a href="/learn/nist-si-rmf-agent-controls">NIST SI RMF 2.0 and agent controls &rarr;</a>
+    <a href="/guides/pre-action-checks">Pre-action checks guide &rarr;</a>
+  </div>
+</div>
+<div class="sticky-cta">
+  <span style="color:var(--muted)">Try it now:</span>
+  <code>npx thumbgate security-central</code>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+</div>
+</body>
+</html>

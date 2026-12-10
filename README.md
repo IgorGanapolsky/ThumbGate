@@ -20,6 +20,8 @@
 
 [![Listed on ValtersIT IT Projects](https://www.valtersit.com/it-projects/badge.svg)](https://www.valtersit.com/it-projects/)
 
+> **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
+
 ## What it does
 
 **ThumbGate checks an AI coding agent's actions before they run.** Catastrophic commands and secret leaks are denied; your thumbs-downs become checks on the next matching command. One wrong tool call can wipe a directory, leak a key, or push broken code.
@@ -45,6 +47,10 @@ The more work you hand to agents, the less of it you can read. What a person can
 - **Your feedback is data you own.** Pro exports your 👍 and 👎 as DPO preference pairs (`npx thumbgate export-dpo`) for your own fine-tuning or evaluation.
 
 What it is not: ThumbGate does not retrain your model, and it does not analyze the sentiment of your text. It counts your explicit thumbs. Positioning notes: [docs/positioning/2026-12-agent-feedback-loop.md](docs/positioning/2026-12-agent-feedback-loop.md).
+
+### Release gates around a non-deterministic agent
+
+The model is probabilistic; the check in front of it is not. A rule match decides every block, so the same command gets the same answer every time. Read this next to an enterprise MCP gateway, not instead of one: the gateway decides who may call which tool across servers, and ThumbGate decides what an agent may run on the developer machine. Details, including what it does not do (no credential brokering, no sealed store): [a developer-side gate before the enterprise MCP gateway](https://thumbgate.ai/learn/developer-side-gate-before-the-enterprise-mcp-gateway). Replay a rule on your own history before relying on it with `npx thumbgate rule-preview --pattern "<regex>" --check`, and export the decision trail with `npx thumbgate audit-export`. Measured numbers, including false alarms and what is not measured: [how we test whether learned rules help](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help).
 
 ---
 
