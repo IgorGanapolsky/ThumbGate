@@ -8911,6 +8911,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball, not the npm registry.
+    if (isGetLikeRequest && pathname === '/install.sh') {
+      try {
+        const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.sh'), 'utf8');
+        sendText(res, 200, script, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
+      } catch {
+        sendJson(res, 404, { error: 'install.sh not found' });
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/.well-known/llms.txt' || pathname === '/llms.txt')) {
       const llmsTxtPath = path.join(__dirname, '..', '..', '.well-known', 'llms.txt');
       try {
