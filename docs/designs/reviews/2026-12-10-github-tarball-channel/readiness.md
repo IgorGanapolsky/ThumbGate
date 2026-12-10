@@ -2,31 +2,29 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-10-github-tarball-channel.md
-doc_sha256: 608049f9e77595e851a97a2f1f8c65a404664b20f6623e90ffac46436538f562
-reviewer_run: aa034027250e8fde0
+doc_sha256: d8d5b463a0fd94ed1d58e37ba0cd947c0eb1033dee4914a080dbcca87b55281e
+reviewer_run: a2da183d81c6d52a9
 verdict: GO
 blockers: 0
 ---
 
 # Implementation readiness review (fresh Goldfish, final text)
 
-An earlier pass of this review on the same text found a Blocker: the workflow file on disk had lost its `test` and `publish` jobs through a bad scripted edit and was invalid. It was restored and this pass traced it again.
-
-## Result
-The restored workflow defines exactly `pack`, `test`, `publish` and `live`, with the `needs` chain pack, test, publish, live. Triggers, permissions (`contents: write` only on `publish`), the SHA-256 hand-off, `check_withdrawn` (fail closed, run twice), immutable-version and heal rules, forward-only pointer, installer inputs, server route, tests and page copy all match the doc.
+Re-run on the text that rewords one pinned version in the Problem section (wording only). The reviewer read the doc, the adversarial report, public/install.sh, the workflow, config/channel-withdrawn.txt, the /install.sh route and tests/install-sh.test.js. Workflow, installer, route and withdrawn list match the doc. The adversarial report lists 0 Blockers, so none is unresolved.
 
 ## Blocker
 None.
 
-## Major
-1. No structural guard against a corrupted or incomplete workflow. Resolved after this review by a test in `tests/install-sh.test.js` asserting the four jobs, `needs`, and that `contents: write` appears only on `publish`.
+## Major (carried, not addressed in this wording-only revision)
+1. The doc does not describe the installer's native-module recovery (load check, prebuild-install, npm rebuild, re-check) or list the prebuilt-binary download as a trust root.
+2. The Test plan has no cases for the publish logic (immutable-version mismatch, healing, forward-only pointer, fail-closed withdrawal check, rollback); only the first live run exercises them.
+3. Site and README copy is left to the implementer.
+4. The adversarial Majors (unlinked rationales, terms-of-service question) remain open in the doc.
 
 ## Nit
-Undocumented `sync-version.js --check` step in `pack` (deliberate gate); stale "proposed" status line; the main-only guard sits on `pack` and the other jobs inherit it through `needs`; negligible SIGPIPE risk in the `pack` asset check; single-PR phasing is justified in the doc; the `EALLOWSCRIPTS` pattern and npm 12 behaviour are disclosed as unverified.
+Files list omits the design doc and review reports; Goals wording; GitHub release asset cap and 60-day idle schedule limit; one-field .sha256 assumption in the rollback command; phases not independently shippable.
 
-Verdict: GO
+## Resolution
+No design change in this revision. These Majors are doc-completeness items about a design that already shipped (PR 6021) and ran green (workflow runs 48630547227 and 48631903911); they are tracked as a doc follow-up.
 
-## Re-run on the final text (after one wording edit on line 7)
-Fresh readiness pass, run aa034027250e8fde0: no Blocker, no Major. Nits: `pack` also runs `sync-version.js --check` (a deliberate gate), the workflow-structure test is not listed in the Test plan, uppercase hex digests are accepted but untested, skip propagation through `needs` is implicit, and two precedent citations are flagged unverified. The workflow, installer, route, tests, withdrawn list and page copy were traced and match the doc.
-
-Verdict: GO
+verdict: GO
