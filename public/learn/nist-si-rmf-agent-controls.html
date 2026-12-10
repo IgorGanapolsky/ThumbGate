@@ -98,7 +98,7 @@
       </tr>
       <tr>
         <td><strong>Sec. 3.3</strong> traceable logging</td>
-        <td>Every gate decision is written to a local hash-chained JSONL audit trail: tool, rule id, reason, verdict, session, host, gate catalog hash, and the model and ThumbGate version when declared. <code>thumbgate audit-verify</code> detects an edited, deleted or reordered line. <code>thumbgate audit-export</code> prints the rows as JSON lines for a SIEM.</td>
+        <td>Every gate decision is written to a local hash-chained JSONL audit trail: tool, rule id, reason, verdict, session, host, gate catalog hash, and, in the next release, the model and ThumbGate version when declared. <code>thumbgate audit-verify</code> detects an edited, deleted or reordered line. From a repository checkout, <code>node scripts/audit-trail.js --export</code> prints the rows as JSON lines for a SIEM; a <code>thumbgate audit-export</code> command is coming in the next release.</td>
         <td>Provides a log. Truncating the end of the file, or rewriting it with a fresh chain, is not detected. No OpenTelemetry export yet.</td>
       </tr>
       <tr>
@@ -142,7 +142,7 @@
   </details>
   <details class="faq-item">
     <summary>Can I use the audit export today?</summary>
-    <p>Yes, after upgrading to the release that ships <code>thumbgate audit-export</code>. Run it with <code>--since</code>, <code>--verdict</code> or <code>--limit</code> and pipe the output to your log shipper.</p>
+    <p>From a repository checkout, yes: <code>node scripts/audit-trail.js --export</code> accepts <code>--since</code>, <code>--verdict</code> and <code>--limit</code>. The installed-package command <code>thumbgate audit-export</code> is not released yet, so it is not available from npm today.</p>
   </details>
 
   <div class="cta-box">
