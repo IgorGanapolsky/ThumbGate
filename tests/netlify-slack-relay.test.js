@@ -85,3 +85,39 @@ test('relay text points every agent at the shared Drive coordination log', async
   assert.match(text, /STARTED/);
   assert.match(text, /RESULT/);
 });
+
+test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async () => {
+  const calls = [];
+  const realFetch = global.fetch;
+  const users = { UB: { name: 'pally' }, UC: { name: 'dot' }, UD: { name: 'tembo' } };
+  global.fetch = async (url, opts) => {
+    const method = String(url).split('/api/')[1];
+    const body = opts.headers['content-type'].startsWith('application/json') ? JSON.parse(opts.body) : Object.fromEntries(new URLSearchParams(opts.body));
+    calls.push({ method, body });
+    const out = { ok: true };
+    if (method === 'auth.test') out.user_id = 'USELF';
+    if (method === 'conversations.members') out.members = ['USELF', 'UB', 'UC', 'UD'];
+    if (method === 'users.info') out.user = { is_bot: true, ...users[body.user] };
+    if (method === 'conversations.open') out.channel = { id: 'D9' };
+    if (method === 'chat.getPermalink') out.permalink = 'https://x/p';
+    return { json: async () => out };
+  };
+  process.env.SLACK_RELAY_SOLO = 'pally';
+  process.env.SLACK_RELAY_DM = 'dot';
+  process.env.SLACK_SIGNING_SECRET = 's';
+  process.env.SLACK_BOT_TOKEN = 't';
+  try {
+    const { default: handler } = await import(modUrl);
+    const ts = String(Math.floor(Date.now() / 1000));
+    const raw = JSON.stringify({ type: 'event_callback', event: human });
+    const sig = `v0=${createHmac('sha256', 's').update(`v0:${ts}:${raw}`).digest('hex')}`;
+    await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }), {});
+    const posts = calls.filter((c) => c.method === 'chat.postMessage');
+    assert.ok(posts.some((p) => p.body.thread_ts && p.body.text.startsWith('<@UC> <@UD>') && !p.body.text.includes('<@UB>')));
+    assert.ok(posts.some((p) => p.body.thread_ts && p.body.text.startsWith('<@UB>') && !p.body.text.includes('<@UD>')));
+    assert.ok(posts.some((p) => p.body.channel === 'D9' && p.body.text.includes('https://x/p')));
+  } finally {
+    global.fetch = realFetch;
+    delete process.env.SLACK_RELAY_SOLO; delete process.env.SLACK_RELAY_DM;
+  }
+});
