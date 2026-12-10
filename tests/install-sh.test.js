@@ -53,3 +53,72 @@ test('install page offers the installer and does not claim npm has the newest bu
   assert.match(html, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh \| sh/);
   assert.doesNotMatch(html, /is the canonical runtime install/);
 });
+
+test('install.sh refuses a base URL that is not https:// or file://', () => {
+  const r = run(channel(), { THUMBGATE_BASE_URL: 'http://example.invalid/x' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /must start with https:\/\/ or file:\/\//);
+});
+
+test('an unpinned install fails when latest.txt and the checksum file disagree', () => {
+  const dir = channel();
+  fs.writeFileSync(path.join(dir, 'latest.txt'), `9.9.9 ${'a'.repeat(64)}\n`);
+  const r = run(dir, { THUMBGATE_VERSION: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /latest\.txt and .* disagree/);
+});
+
+test('an unpinned install fails closed when latest.txt is missing', () => {
+  const dir = channel();
+  fs.rmSync(path.join(dir, 'latest.txt'));
+  const r = run(dir, { THUMBGATE_VERSION: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /could not read .*latest\.txt/);
+});
+
+test('when npm refuses install scripts, install.sh retries without them and rebuilds better-sqlite3', () => {
+  const dir = channel();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fake-npm-'));
+  const log = path.join(bin, 'calls.log');
+  fs.mkdirSync(path.join(bin, 'thumbgate'));
+  fs.writeFileSync(path.join(bin, 'npm'), [
+    '#!/bin/sh',
+    `echo "$*" >> "${log}"`,
+    'case "$1" in',
+    `  root) echo "${bin}"; exit 0 ;;`,
+    '  install) case "$*" in *--ignore-scripts*) exit 0 ;; *) echo "npm error code EALLOWSCRIPTS" >&2; exit 1 ;; esac ;;',
+    '  *) exit 0 ;;',
+    'esac',
+  ].join('\n'), { mode: 0o755 });
+  const r = spawnSync('sh', [script], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_BASE_URL: `file://${dir}` },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n');
+  assert.ok(calls.some((c) => c.startsWith('install') && !c.includes('--ignore-scripts')), 'first install tries scripts');
+  assert.ok(calls.some((c) => c.startsWith('install') && c.includes('--ignore-scripts')), 'retry skips scripts');
+  assert.ok(calls.some((c) => c.startsWith('rebuild') && c.includes('better-sqlite3')), 'rebuilds the native module');
+});
+
+test('any other npm failure is reported and not retried', () => {
+  const dir = channel();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-fake-npm-'));
+  const log = path.join(bin, 'calls.log');
+  fs.writeFileSync(path.join(bin, 'npm'), [
+    '#!/bin/sh',
+    `echo "$*" >> "${log}"`,
+    'case "$1" in',
+    `  root) echo "${bin}"; exit 0 ;;`,
+    '  install) echo "npm error code EACCES" >&2; exit 1 ;;',
+    '  *) exit 0 ;;',
+    'esac',
+  ].join('\n'), { mode: 0o755 });
+  const r = spawnSync('sh', [script], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_BASE_URL: `file://${dir}` },
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /EACCES/);
+  assert.equal(fs.readFileSync(log, 'utf8').split('\n').filter((c) => c.startsWith('install')).length, 1);
+});
