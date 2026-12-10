@@ -105,14 +105,14 @@ One change, in this order inside the PR: installer and tests, workflow, site and
 
 <!-- design-review
 verdict: GO
-doc_sha256: 608049f9e77595e851a97a2f1f8c65a404664b20f6623e90ffac46436538f562
+doc_sha256: d8d5b463a0fd94ed1d58e37ba0cd947c0eb1033dee4914a080dbcca87b55281e
 author_run: 01XTbxEXdW3UjzW1gR9uvD4L
-stamped_at: 2026-12-10T19:16:07Z
+stamped_at: 2026-12-10T20:11:08Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-10-github-tarball-channel/comprehension.md
-report_sha256 comprehension: 864f6fcd46936df5be1ed434fcc3ce3576fab40eadc9280a134a6d2ddbbbc2a6
+report_sha256 comprehension: 057920c597a8728ee6a8bcfd2d99bf40d55fcb2d83655a2f8f0b98c4705025b9
 review adversarial: docs/designs/reviews/2026-12-10-github-tarball-channel/adversarial.md
-report_sha256 adversarial: 3d6b466127082239d4677cd22aefbaf3bc32d4e521cc43e055a1d593b4750675
+report_sha256 adversarial: 0fe580209d4de65deef55cae1537ae6aab4048074a2be023c9a21a9bc9551626
 review readiness: docs/designs/reviews/2026-12-10-github-tarball-channel/readiness.md
-report_sha256 readiness: 6942fadb69ff7a21810aed3f162767320af526a7a094404dcf7c4478067131a2
+report_sha256 readiness: 891b2ff13ecf82bde2bb860a7a487e91151db4a0614328758798de6188be4025
 -->
