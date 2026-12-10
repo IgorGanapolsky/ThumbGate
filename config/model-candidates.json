@@ -311,6 +311,54 @@
       "notes": "Frontier candidate for complex reasoning, coding, dataset analysis, and dashboard workflows. Benchmark before routing high-volume or cost-sensitive work."
     },
     {
+      "id": "anthropic/claude-opus-5-5",
+      "vendor": "Anthropic",
+      "family": "claude",
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "contextWindow": 1000000,
+      "costClass": "high",
+      "strengths": [
+        "agentic-coding",
+        "tool-use",
+        "reliability",
+        "long-context",
+        "long-horizon-coding"
+      ],
+      "notes": "Current Opus ($4/$20 per MTok). Thinking cannot be disabled, forced tool_choice and sampling params return 400; set effort explicitly (default medium). Use for correctness-critical review."
+    },
+    {
+      "id": "anthropic/claude-sonnet-5-5",
+      "vendor": "Anthropic",
+      "family": "claude",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "contextWindow": 1000000,
+      "costClass": "medium",
+      "strengths": [
+        "agentic-coding",
+        "tool-use",
+        "reliability",
+        "cost-efficiency"
+      ],
+      "notes": "Current Sonnet ($2/$10 per MTok). Default for everyday reasoning and agent work; start effort at medium for agentic coding."
+    },
+    {
+      "id": "anthropic/claude-haiku-5-5",
+      "vendor": "Anthropic",
+      "family": "claude",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "contextWindow": 1000000,
+      "costClass": "low",
+      "strengths": [
+        "tool-use",
+        "fast-inference",
+        "cost-efficiency"
+      ],
+      "notes": "Current Haiku ($0.10/$0.50 per MTok up to 100K-token prompts). ThumbGate's default FAST model for lesson extraction and triage."
+    },
+    {
       "id": "anthropic/claude-haiku-4-5",
       "vendor": "Anthropic",
       "family": "claude",

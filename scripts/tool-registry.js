@@ -1988,7 +1988,7 @@ const TOOLS = [
       properties: {
         dryRun: { type: 'boolean', description: 'Preview what would be written without persisting' },
         limit: { type: 'number', description: 'Max feedback entries to process (default: 20)' },
-        model: { type: 'string', description: 'Override the Claude model (default: claude-haiku-4-5)' },
+        model: { type: 'string', description: 'Override the Claude model (default: claude-haiku-5-5)' },
       },
     },
   }),

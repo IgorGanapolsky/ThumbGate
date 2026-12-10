@@ -39,6 +39,11 @@ const DEFAULT_MODEL_PRICES = Object.freeze({
   'claude-sonnet-4-5': { input: 3.0, output: 15.0 },
   'claude-opus-4-6': { input: 5.0, output: 25.0 },
   'claude-haiku-4-5': { input: 1.0, output: 5.0 },
+  // Claude 5.5 family (Anthropic first-party list prices, Dec 2026; Haiku 5.5
+  // is the <=100K-token rate).
+  'claude-opus-5-5': { input: 4.0, output: 20.0 },
+  'claude-sonnet-5-5': { input: 2.0, output: 10.0 },
+  'claude-haiku-5-5': { input: 0.10, output: 0.50 },
   'gpt-4o': { input: 2.50, output: 10.0 },
 });
 
