@@ -50,6 +50,9 @@ test('status is verified, not_verified or inconclusive, and --check fails anythi
   assert.strictEqual(previewRule({ pattern: 'x', entries: [], now }).status, 'inconclusive');
   const cut = [row(`${'a'.repeat(200)}...`, 'allow')];
   assert.strictEqual(previewRule({ pattern: 'zzz', entries: cut, now }).status, 'inconclusive');
+  const secret = previewRule({ pattern: 'sk_test_', entries: [row('echo [REDACTED:stripe_test_secret]', 'allow')], now });
+  assert.strictEqual(secret.incomplete, 1);
+  assert.strictEqual(secret.status, 'inconclusive');
   const quiet = () => {};
   assert.strictEqual(runCli(['--pattern', 'git status', '--check'], { entries, log: quiet }), 2);
   assert.strictEqual(runCli(['--pattern', 'rm -rf /', '--check'], { entries, log: quiet }), 0);

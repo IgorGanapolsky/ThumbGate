@@ -30,6 +30,8 @@ function textOf(entry, field) {
 
 function isIncomplete(entry, field, text) {
   if (/\.\.\.$/.test(text) && text.length >= 200) return true;
+  // Secrets are stored as embedded [REDACTED:<kind>] markers, so a pattern aimed at the secret cannot match.
+  if (/\[REDACTED:[^\]]*\]/i.test(text)) return true;
   const input = entry && entry.toolInput && typeof entry.toolInput === 'object' ? entry.toolInput : {};
   if (field) return /^\[redacted:/.test(String(input[field] || ''));
   return Object.values(input).some((v) => typeof v === 'string' && /^\[redacted:\d+ chars\]$/.test(v));
