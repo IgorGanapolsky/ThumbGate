@@ -105,14 +105,14 @@ One change, in this order inside the PR: installer and tests, workflow, site and
 
 <!-- design-review
 verdict: GO
-doc_sha256: 3f6a7e0c620d0f62c58b07b13725f2a8d179277b1e1beef82d307ebee2701f2d
+doc_sha256: 608049f9e77595e851a97a2f1f8c65a404664b20f6623e90ffac46436538f562
 author_run: 01XTbxEXdW3UjzW1gR9uvD4L
-stamped_at: 2026-12-10T19:10:04Z
+stamped_at: 2026-12-10T19:16:07Z
 egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
 review comprehension: docs/designs/reviews/2026-12-10-github-tarball-channel/comprehension.md
 report_sha256 comprehension: 864f6fcd46936df5be1ed434fcc3ce3576fab40eadc9280a134a6d2ddbbbc2a6
 review adversarial: docs/designs/reviews/2026-12-10-github-tarball-channel/adversarial.md
 report_sha256 adversarial: 3d6b466127082239d4677cd22aefbaf3bc32d4e521cc43e055a1d593b4750675
 review readiness: docs/designs/reviews/2026-12-10-github-tarball-channel/readiness.md
-report_sha256 readiness: 2d1bf01969d2eec3b3e656a3e074e2f52622dec96c63d262ad77dd300e246298
+report_sha256 readiness: 6942fadb69ff7a21810aed3f162767320af526a7a094404dcf7c4478067131a2
 -->

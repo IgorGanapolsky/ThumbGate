@@ -2,8 +2,8 @@
 review: readiness
 reviewer: egm-implementation-readiness
 doc: docs/designs/2026-12-10-github-tarball-channel.md
-doc_sha256: 3f6a7e0c620d0f62c58b07b13725f2a8d179277b1e1beef82d307ebee2701f2d
-reviewer_run: a637f67854a01121a
+doc_sha256: 608049f9e77595e851a97a2f1f8c65a404664b20f6623e90ffac46436538f562
+reviewer_run: aa034027250e8fde0
 verdict: GO
 blockers: 0
 ---
@@ -23,5 +23,10 @@ None.
 
 ## Nit
 Undocumented `sync-version.js --check` step in `pack` (deliberate gate); stale "proposed" status line; the main-only guard sits on `pack` and the other jobs inherit it through `needs`; negligible SIGPIPE risk in the `pack` asset check; single-PR phasing is justified in the doc; the `EALLOWSCRIPTS` pattern and npm 12 behaviour are disclosed as unverified.
+
+Verdict: GO
+
+## Re-run on the final text (after one wording edit on line 7)
+Fresh readiness pass, run aa034027250e8fde0: no Blocker, no Major. Nits: `pack` also runs `sync-version.js --check` (a deliberate gate), the workflow-structure test is not listed in the Test plan, uppercase hex digests are accepted but untested, skip propagation through `needs` is implicit, and two precedent citations are flagged unverified. The workflow, installer, route, tests, withdrawn list and page copy were traced and match the doc.
 
 Verdict: GO
