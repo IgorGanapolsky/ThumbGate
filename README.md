@@ -36,7 +36,7 @@ Inside Claude Code, add the plugin:
 Or from a terminal (this works while npm is reviewing our publishing account):
 
 ```bash
-curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
 ```
 
 **Today:** catastrophic commands and secret leaks are denied from the first run, your thumbs-downs become checks, and `thumbgate stats`, `effect` and `improve` show whether the corrections stuck. **Coming, not shipped yet:** learning from every session without a thumb, predicting risky actions, and self-healing checks.

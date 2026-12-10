@@ -353,3 +353,63 @@ test('a nested repository under the project is not part of it, a sibling worktre
   const r = pl.scanProject({ cwd: p.root, feedbackDir: p.feedback, claudeProjectsDir: p.projects, now: NOW });
   assert.ok(r.newSignals > 0);
 });
+
+// ---- backtest ----
+const ev = require('../scripts/passive-learn-eval');
+function mkSessions(spec) { return spec.map((fps, i) => ({ id: `s${i}`, at: NOW - (spec.length - i) * DAY, fingerprints: fps })); }
+
+test('evaluate: below the minimums it is descriptive with no intervals', () => {
+  const r = ev.evaluate(mkSessions([['fail:a:other'], ['fail:a:other'], ['fail:a:other']]));
+  assert.strictEqual(r.status, 'descriptive');
+  assert.strictEqual(r.arms.all.interval95, null);
+  assert.strictEqual(r.arms.all.repeats, 2);
+  assert.strictEqual(r.arms.all.flagged, 1, 'session 3 is flagged because sessions 1 and 2 qualified it');
+});
+
+test('evaluate: long fixture is deterministic, thumbs-only loses the union view, intervals appear', () => {
+  const spec = [];
+  for (let i = 0; i < 40; i += 1) {
+    const fps = ['fail:git.push:permission'];
+    if (i % 2 === 0) fps.push('revert:src');
+    if (i % 5 === 0) fps.push('thumb:secrets');
+    if (i % 3 === 0) fps.push(`fail:rare${i}:other`);
+    spec.push(fps);
+  }
+  const a = ev.evaluate(mkSessions(spec)); const b = ev.evaluate(mkSessions(spec));
+  assert.deepStrictEqual(a, b);
+  assert.strictEqual(a.status, 'comparison');
+  assert.ok(a.arms.all.interval95 && a.arms.all.interval95[0] <= a.arms.all.rate && a.arms.all.rate <= a.arms.all.interval95[1]);
+  assert.ok(a.unionView.thumbs.rate < a.unionView.all.rate);
+  assert.ok(/not fewer mistakes/.test(ev.formatReport(a)));
+});
+
+test('evaluate replays retirement: shown 5 times with no recurrence it is retired, and returns after a recurrence', () => {
+  const rep = 'fail:git.push:permission';
+  // sessions 0,1 qualify it; shown in 2-6 (5 shows), retired for 7-9; 10 recurs while retired; 11 recurs after the reset.
+  const spec = [[rep], [rep], [], [], [], [], [], [], [], [], [rep], [rep], []];
+  const sc = ev.scoreArm('all', mkSessions(spec), { halfLifeDays: 14, minSessions: 2 }, { from: 1 });
+  assert.strictEqual(sc.repeats, 3, 'sessions 1, 10 and 11 repeat');
+  assert.strictEqual(sc.flagged, 1, 'only session 11 is flagged: session 1 is too early, session 10 hit a retired entry');
+});
+
+test('evaluate: overlapping sessions cannot see each other\'s future, and censored briefings stay out of precision', () => {
+  const rep = 'fail:git.push:permission'; const M = 60 * 1000;
+  // three sessions start 1 minute apart, each fails 10+ minutes later: none can be flagged at startup
+  const overlap = [0, 1, 2].map((k) => ({ id: `o${k}`, at: NOW + k * M, end: NOW + (10 + k) * M, fingerprints: [rep] }));
+  const r = ev.scoreArm('all', overlap, { halfLifeDays: 14, minSessions: 2 }, { from: 1 });
+  assert.strictEqual(r.flagged, 0);
+  // briefed counts only briefings with a full 3-session follow-up
+  const seq = mkSessions([[rep], [rep], [rep], [], [], []]);
+  const s2 = ev.scoreArm('all', seq, { halfLifeDays: 14, minSessions: 2 }, { from: 1 });
+  assert.strictEqual(s2.briefed, 2, 'briefings at sessions 2 and 3 have full windows; 4 and 5 are censored');
+});
+
+test('evaluateStore reads the stored signals and sessions', () => {
+  const p = makeProject();
+  writeSession(p, 's1', NOW - 3 * DAY, pushFail); writeSession(p, 's2', NOW - 2 * DAY, pushFail);
+  pl.scanProject({ cwd: p.root, feedbackDir: p.feedback, claudeProjectsDir: p.projects, now: NOW });
+  const dir = pl.passiveDir(p.feedback, pl.projectContext(p.root).projectKey);
+  const r = ev.evaluateStore(dir);
+  assert.strictEqual(r.sessions, 2);
+  assert.strictEqual(r.status, 'descriptive');
+});
