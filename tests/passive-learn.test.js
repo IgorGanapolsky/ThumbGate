@@ -317,3 +317,39 @@ test('self-improve exports isHumanOverride and lesson-effect exports TEXT_STOP',
   assert.strictEqual(si.isHumanOverride({}), false);
   assert.ok(require('../scripts/lesson-effect').TEXT_STOP instanceof Set);
 });
+
+test('oversized record followed by a partly written record: offset never passes EOF and nothing repeats', () => {
+  const d = tmp('pl-big2'); const f = path.join(d, 'a.jsonl');
+  const tail = `{"ok":"${'y'.repeat(40)}"}\n`;
+  fs.writeFileSync(f, `${'x'.repeat(119)}\n${tail}`);
+  const size = fs.statSync(f).size;
+  let state = {}; const seen = [];
+  for (let i = 0; i < 12; i += 1) {
+    const r = pl.readNewLines(f, state, 64);
+    assert.ok(r.offset <= size, `offset ${r.offset} passed EOF ${size}`);
+    seen.push(...r.lines);
+    state = { offset: r.offset, skip: r.skip };
+  }
+  assert.deepStrictEqual(seen, [tail.trim()]);
+  assert.strictEqual(state.offset, size);
+});
+
+test('a nested repository under the project is not part of it, a sibling worktree is', () => {
+  const p = makeProject();
+  execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: p.root });
+  const nested = path.join(p.root, 'vendor-repo'); fs.mkdirSync(nested);
+  execFileSync('git', ['init', '-q'], { cwd: nested });
+  const wt = path.join(tmp('pl-wt'), 'lane');
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'lane', wt], { cwd: p.root });
+  const wtReal = fs.realpathSync(wt);
+  const ctx = pl.projectContext(p.root);
+  assert.strictEqual(pl.insideProject(nested, ctx, new Map()), false);
+  assert.strictEqual(pl.insideProject(p.root, ctx, new Map()), true);
+  assert.strictEqual(pl.insideProject(wtReal, ctx, new Map()), true);
+  const wtDir = path.join(p.projects, pl.encodeProjectDir(wtReal)); fs.mkdirSync(wtDir);
+  const f = path.join(wtDir, 'w1.jsonl');
+  fs.writeFileSync(f, pushFail('w1', NOW - DAY).map((e) => JSON.stringify({ ...e, cwd: wtReal })).join('\n') + '\n');
+  fs.utimesSync(f, new Date(NOW - DAY), new Date(NOW - DAY));
+  const r = pl.scanProject({ cwd: p.root, feedbackDir: p.feedback, claudeProjectsDir: p.projects, now: NOW });
+  assert.ok(r.newSignals > 0);
+});

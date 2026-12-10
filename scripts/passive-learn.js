@@ -103,14 +103,31 @@ function projectContext(cwd = process.cwd()) {
   return { projectKey, toplevel: real, commonDir: git(real, ['rev-parse', '--path-format=absolute', '--git-common-dir']) };
 }
 
+// Checkout folders of this repository (main plus sibling worktrees), so their transcripts feed one shared project cache.
+function worktreeRoots(ctx) {
+  const roots = new Set([ctx.toplevel]);
+  for (const line of git(ctx.toplevel, ['worktree', 'list', '--porcelain']).split('\n')) {
+    if (!line.startsWith('worktree ')) continue;
+    let p = line.slice(9).trim();
+    try { p = fs.realpathSync(p); } catch { /* keep as is */ }
+    if (p) roots.add(p);
+  }
+  return [...roots];
+}
+
 function encodeProjectDir(p) { return String(p).replace(/[^a-zA-Z0-9]/g, '-'); }
 function claudeProjectsRoot(env = process.env) { return env.THUMBGATE_CLAUDE_PROJECTS_DIR || path.join(os.homedir(), '.claude', 'projects'); }
 
 function insideProject(cwd, ctx, cache) {
   if (!cwd || typeof cwd !== 'string') return false;
   if (cache.has(cwd)) return cache.get(cwd);
-  let ok = cwd === ctx.toplevel || cwd.startsWith(ctx.toplevel + path.sep);
-  if (!ok && ctx.commonDir) ok = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']) === ctx.commonDir;
+  const lexical = cwd === ctx.toplevel || cwd.startsWith(ctx.toplevel + path.sep);
+  let ok = lexical;
+  if (ctx.commonDir) {
+    // Repository identity decides: a nested repository or submodule is a different project, and a sibling worktree is the same one.
+    const theirs = git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    ok = theirs ? theirs === ctx.commonDir : lexical; // a folder that no longer exists falls back to the path check
+  }
   cache.set(cwd, ok);
   return ok;
 }
@@ -139,7 +156,7 @@ function readNewLines(file, fileState = {}, cap = READ_CAP_BYTES) {
   const lastNl = bytes.lastIndexOf(10);
   if (lastNl < 0) {
     // A record longer than the whole read cap can never complete: skip it through its newline so later events are read.
-    if (got >= cap) return { lines: [], offset: offset + got, skip: true, size: st.size, mtimeMs: st.mtimeMs };
+    if (bytes.length >= cap) return { lines: [], offset: offset + bytes.length, skip: true, size: st.size, mtimeMs: st.mtimeMs };
     return { lines: [], offset, size: st.size, mtimeMs: st.mtimeMs };
   }
   return { lines: bytes.subarray(0, lastNl).toString('utf8').split('\n').filter((l) => l.trim()), offset: offset + lastNl + 1, size: st.size, mtimeMs: st.mtimeMs };
@@ -413,10 +430,10 @@ function scanProject({ cwd = process.cwd(), feedbackDir, claudeProjectsDir = cla
     // transcripts
     const cwdCache = new Map();
     let candidates = [];
-    const prefix = encodeProjectDir(ctx.toplevel);
+    const prefixes = worktreeRoots(ctx).map(encodeProjectDir);
     try {
       for (const name of fs.readdirSync(claudeProjectsDir)) {
-        if (!name.startsWith(prefix)) continue;
+        if (!prefixes.some((p) => name.startsWith(p))) continue;
         const d = path.join(claudeProjectsDir, name);
         for (const f of fs.readdirSync(d)) if (f.endsWith('.jsonl')) {
           const full = path.join(d, f);
@@ -562,6 +579,7 @@ function main(argv = []) {
 }
 
 module.exports = {
+  insideProject,
   enabled, projectContext, encodeProjectDir, readNewLines, part, fingerprint, commandClass, errorClass, correctionWords, isCorrectionText,
   extractSignals, canonicalizer, kindOf, buildForesight, formatLine, visibleEntries, foresightLines, scanProject, scanDue,
   startScanInBackground, sessionStartLines, passiveDir, readJsonl, main,
