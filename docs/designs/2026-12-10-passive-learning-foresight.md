@@ -175,3 +175,17 @@ These decisions override any earlier wording in sections 1 to 9. In particular t
 - Claude Code transcripts only for now; other hosts contribute through the audit trail and thumbs.
 - Fingerprints are coarse; precision is measured and published instead of tuned away.
 - The backtest measures anticipation; behaviour change waits for the holdout.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 0626bba11b758b7b8aa8eeba12919466a337afe351f43a8f59883c99a4f834b9
+author_run: session_01XTbxEWfjDDxZA8KKHshRhG
+stamped_at: 2026-12-10T23:18:45Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-10-passive-learning-foresight/comprehension.md
+report_sha256 comprehension: 69289ed5cf1fd58ab63f538c0c4b35476ce4fe39167796a62e70030a7f0a845a
+review adversarial: docs/designs/reviews/2026-12-10-passive-learning-foresight/adversarial.md
+report_sha256 adversarial: d0e6e3a2f3dc5fa26c2b99da24eb15b63844bd5493a87dbd267e5eb5649a7577
+review readiness: docs/designs/reviews/2026-12-10-passive-learning-foresight/readiness.md
+report_sha256 readiness: a700d506cff75d105eedb06cc05ecd73bbbc9b2eb8eb8dbdef00aac6ab864154
+-->
