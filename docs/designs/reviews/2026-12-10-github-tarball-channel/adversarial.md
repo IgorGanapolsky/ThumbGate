@@ -2,30 +2,29 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-10-github-tarball-channel.md
-doc_sha256: 10a40e997b57e6bd0428dd16d9256a694f267a2899fce6598fa468155cd5b378
-reviewer_run: aab7bf9e9d85ef626
+doc_sha256: d8d5b463a0fd94ed1d58e37ba0cd947c0eb1033dee4914a080dbcca87b55281e
+reviewer_run: a96d0cae6b3813ef8
 verdict: GO
 blockers: 0
 ---
 
-# Adversarial design review (fresh Goldfish, doc plus code), round 5
+# Design critic review (fresh Goldfish, feature-spec standard)
 
-Earlier rounds, each a new subagent, found Blockers that were fixed before this round:
-- Round 1: write token visible to dependency code during the smoke install; `workflow_dispatch` could publish from any branch; versions mutable. Fixed: four jobs with the write token only in `publish`, artifact uploaded before dependency code, main-only guard, immutable versions.
-- Round 2: the artifact could be rewritten by install code before upload. Fixed: SHA-256 fixed as a job output by `pack`.
-- Round 3: rollback could be undone by a workflow run. Fixed: `config/channel-withdrawn.txt`, a rollback order, and a re-check at publish time.
-- Round 4: the withdrawal check failed open when the API call failed. Fixed: fail-closed read into a variable, whitespace-tolerant compare.
+The reviewer read the doc, public/install.sh, the workflow, config/channel-withdrawn.txt, the /install.sh route and the tests. Workflow, route and installer matched the doc (four jobs, fail-closed withdrawal check run twice, immutable versions, forward-only pointer, HTTPS-only curl).
 
-## Round 5 result: no Blocker. Verified correct
-Job gating through `needs` and `needed`; token placement and `persist-credentials: false`; injection safety (values enter through `env:` and the version is regex-validated twice); `main()` wrapper against truncated downloads; fail-closed pointer disagreement; the server route.
+## Blocker
+None.
 
-## Major (resolved in code and doc after this round, or accepted)
-1. The heal path could bless a truncated tarball by writing a checksum from published bytes. Fixed: with a checksum present the tarball must match it or the run fails red; without a checksum the tarball is deleted and the tested one uploaded.
-2. A rollback could race an in-flight publish. Fixed: `check_withdrawn` also runs just before the pointer moves, and rollback step 0 cancels in-flight runs.
-3. `grep -q` on a pipe from `gh` could fail with SIGPIPE under `pipefail`. Fixed: output captured to a variable first.
-4. The npm 12 retry pattern is unverified and CI may never hit the branch. Accepted and documented; a stand-in `npm` test covers the retry logic.
+## Major (carried, not addressed in this wording-only revision)
+1. The real npm 12 path is: native check fails, then prebuild-install from inside node_modules/better-sqlite3, then npm rebuild. prebuild-install downloads a native binary from better-sqlite3's GitHub releases, outside the SHA-256 check and not listed as a trust root.
+2. Two rejection rationales are unlinked (discussion 213536 "8+ days"; "1.92.1 diff held no malicious code").
+3. The publish path has no human gate; environment gate and attestation are deferred to 2026-12-17.
+4. Open question whether a parallel channel conflicts with npm's pending decision; terms of service not checked.
 
 ## Nit
-Pointer can stay on a withdrawn version if rollback step 2 is skipped (documented); empty-list check weakness (comment header keeps the file non-empty, documented); branch-dispatched runs can displace a pending main run (the daily schedule recovers); `live` cannot detect a stale-but-consistent pointer (documented as detect-only); tracking link for the 2026-12-17 follow-up (owner and date recorded).
+Goals line should say "ThumbGate's own tarball" (dependencies still come from npm); release asset cap of 1,000; scheduled workflows disable after 60 days idle; rollback relies on the owner's gh credentials; small cut/field mismatch in the rollback pointer line; mirror override trusts the mirror's SHA.
 
-Verdict: GO
+## Resolution
+No design change in this revision. Items 1 and 3 are real and are tracked as follow-ups (attestation and environment gate by 2026-12-17; document the prebuild-install trust root). Items 2 and 4 are documentation and policy notes.
+
+verdict: GO
