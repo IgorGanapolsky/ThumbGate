@@ -332,6 +332,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 - Codex role plugin governance guide: https://thumbgate.ai/learn/codex-role-plugins-need-governance
 - Agentic OS team governance guide: https://thumbgate.ai/learn/agentic-os-team-governance
 - Cost-aware agent gate routing guide: https://thumbgate.ai/learn/cost-aware-agent-gate-routing
+- What is ThumbGate (definition, not a thumbnail tool, stated limits): https://thumbgate.ai/learn/what-is-thumbgate
 - AI Agent Governance Sprint guide: https://thumbgate.ai/guides/ai-agent-governance-sprint
 - GitHub: https://github.com/IgorGanapolsky/ThumbGate
 - npm: https://www.npmjs.com/package/thumbgate
