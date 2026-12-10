@@ -113,3 +113,22 @@ test('a fresh lock held by another writer delays the append instead of racing it
   assert.ok(Date.now() - t0 >= 250, 'waited for the lock');
   assert.equal(verifyAuditChain(file).ok, true);
 });
+
+test('audit rows carry the ThumbGate version and the declared model, and audit-export prints them as JSON lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-audit-model-'));
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'echo a' }, decision: 'deny', gateId: 'g', message: 'why', model: 'claude-test-model' });
+  const file = path.join(dir, 'audit-trail.jsonl');
+  const row = JSON.parse(fs.readFileSync(file, 'utf8').trim());
+  assert.equal(row.model, 'claude-test-model');
+  assert.equal(row.thumbgateVersion, require('../package.json').version);
+  const env = { ...process.env, THUMBGATE_NO_TELEMETRY: '1' };
+  delete env.THUMBGATE_AGENT_MODEL; delete env.ANTHROPIC_MODEL;
+  recordAuditEvent({ feedbackDir: dir, toolName: 'Bash', toolInput: { command: 'echo b' }, decision: 'allow', gateId: 'g' });
+  const out = spawnSync(process.execPath, [CLI, 'audit-export', '--file', file], { encoding: 'utf8', env });
+  assert.equal(out.status, 0);
+  const lines = out.stdout.trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].verdict, 'deny');
+  assert.equal(lines[0].reason, 'why');
+  assert.ok(lines[0].entryHash);
+});
