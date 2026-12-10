@@ -4309,6 +4309,7 @@ function sessionStart() {
   const reminderLines = [];
   if (selfReviewLine) reminderLines.push(selfReviewLine);
 
+  let sessionSource = '';
   // Right after a compaction Claude Code runs SessionStart with "source":"compact" on stdin. Re-show the lessons this
   // session already saw, since the summary dropped the reminders that carried them.
   try {
@@ -4316,10 +4317,21 @@ function sessionStart() {
     if (!process.stdin.isTTY) { try { stdinText = fs.readFileSync(0, 'utf8'); } catch (_) { /* no stdin */ } }
     const carryover = require(path.join(PKG_ROOT, 'scripts', 'compaction-carryover'));
     const hookInput = carryover.readHookInput(stdinText);
+    sessionSource = hookInput && typeof hookInput.source === 'string' ? hookInput.source : '';
     // The summary dropped the lessons shown so far: let the lesson budget show them again (scripts/context-budget.js).
     if (hookInput && hookInput.source === 'compact') require(path.join(PKG_ROOT, 'scripts', 'context-budget')).resetSession(hookInput.session_id || hookInput.sessionId);
     const lines = carryover.carryoverReminder({ hookInput, cwd: CWD });
     if (lines.length > 0) reminderLines.push(...lines);
+  } catch (_) { /* never blocks a session start */ }
+
+  // Foresight (scripts/passive-learn.js): up to 3 lines about mistakes that repeated across this project's sessions,
+  // read from a small cache; the scan that fills it runs detached when due. THUMBGATE_FORESIGHT=0 turns it off.
+  try {
+    const foresight = require(path.join(PKG_ROOT, 'scripts', 'passive-learn')).sessionStartLines({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js'), cwd: CWD, source: sessionSource });
+    if (foresight.length > 0) {
+      if (reminderLines.length > 0) reminderLines.push('');
+      reminderLines.push(...foresight);
+    }
   } catch (_) { /* never blocks a session start */ }
 
   // Active hard-block rules from gate-program.md
@@ -4786,6 +4798,7 @@ function help() {
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
+  console.log('  foresight             Show mistakes that repeated across your Claude Code sessions (no thumbs needed)');
   console.log('');
 
   // Legacy and specialist commands kept visible until they graduate into the schema.
@@ -5028,6 +5041,7 @@ const SUBCOMMAND_HELP = {
   brain: 'Usage: npx thumbgate brain [--write] [--json] [--limit=N]\n\nBuild the agent-readable "context brain" — a single artifact consolidating this\nrepo\'s lessons, prevention rules, active gates, and project context for a coding\nagent to read BEFORE acting. --write saves it to .thumbgate/BRAIN.md (versioned,\ndeterministic). --json emits the structured model. --limit caps lessons (default 15).',
   scorecard: 'Usage: npx thumbgate scorecard [--json] [--record]\n\nScore ThumbGate on 9 measured bars (100 points) from the logs on this machine: repeat rate of thumbed-down mistakes over 30 days (transcript replay), thumbs-downs with a check, overridden blocks, golden examples, one counter across projects, 30-day approval rate, hook p95, contradictory stats and warnings per session. A bar that cannot be measured scores 0. --record appends the headline numbers to ~/.thumbgate/scorecard-history.jsonl; the output compares with the snapshot from a week earlier.',
   'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
+  foresight: 'Usage: npx thumbgate foresight [--scan] [--eval] [--reset] [--json]\n\nShow what has gone wrong more than once across this project\'s Claude Code sessions, with no thumbs needed. It reads the project\'s own session transcripts, the audit trail (overrides made by a human) and thumbs-down, counts failed commands, declined tool calls, reverts and corrections, and shows up to 3 lines at session start for mistakes that appeared in 2+ sessions. Advisory text only: it makes no rule, runs no model and never touches the gate. --scan reads new sessions now (session-start does it in the background about hourly); --eval replays your sessions to report how many repeats were flagged before they recurred (a backtest, not a count of prevented mistakes); --reset deletes the stored signals for this project. THUMBGATE_FORESIGHT=0 turns it off.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
@@ -5953,6 +5967,9 @@ switch (COMMAND) {
   case 'tolerance':
     // Mistake classes over the declared risk tolerance without a blocking check (scripts/risk-register.js).
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'risk-register')).main(process.argv.slice(3));
+    break;
+  case 'foresight':
+    process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'passive-learn')).main(process.argv.slice(3));
     break;
   case 'improve':
   case 'self-improve':
