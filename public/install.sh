@@ -11,7 +11,8 @@
 #
 # Environment:
 #   THUMBGATE_VERSION   x.y.z to pin (default: the newest version listed in latest.txt)
-#   THUMBGATE_BASE_URL  override the download base (mirrors and tests). Setting it also allows file:// URLs.
+#   THUMBGATE_BASE_URL  override the download base (mirrors and tests): https:// or file:// only.
+#   THUMBGATE_REQUIRE_NATIVE=1  fail instead of warn when better-sqlite3 does not load (used by CI)
 #   THUMBGATE_PREFIX    npm --prefix for the install (default: npm's global prefix)
 #   THUMBGATE_DRY_RUN=1 download and verify only; do not install
 #
@@ -31,6 +32,10 @@ main() {
   node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>18||(a===18&&b>=18)?0:1)' \
     || die "Node.js 18.18 or newer is required (found $(node -v))."
 
+  case "${THUMBGATE_BASE_URL:-https://}" in
+    https://*|file://*) ;;
+    *) die "THUMBGATE_BASE_URL must start with https:// or file://" ;;
+  esac
   # Default downloads are HTTPS only, redirects included. file:// works only when a test or mirror sets a base URL.
   PROTO="--proto =https --proto-redir =https --tlsv1.2"
   [ -n "${THUMBGATE_BASE_URL:-}" ] && PROTO=""
@@ -38,7 +43,7 @@ main() {
     # shellcheck disable=SC2086
     fetch() { curl -fsSL --retry 3 --connect-timeout 15 $PROTO -o "$2" "$1"; }
   elif command -v wget >/dev/null 2>&1; then
-    fetch() { wget -q -O "$2" "$1"; }  # http(s) only: wget cannot read file:// mirrors
+    fetch() { wget --https-only -q -O "$2" "$1"; }  # wget cannot read file:// mirrors
   else
     die "curl or wget is required."
   fi
@@ -51,7 +56,9 @@ main() {
   }
 
   TMP="$(mktemp -d "${TMPDIR:-/tmp}/thumbgate-install.XXXXXX")"
-  trap 'rm -rf "$TMP"' EXIT INT TERM
+  trap 'rm -rf "$TMP"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   VERSION="${THUMBGATE_VERSION:-}"
   POINTER_SHA=""
@@ -89,10 +96,10 @@ main() {
   if ! npm "$@" "$TMP/${FILE}" 2>"$ERR"; then
     # Retry without scripts only when npm refused scripts nobody approved (the npm 12 default). Any other
     # failure (permissions, network, bad tarball) is reported as it is.
-    if grep -Eqi 'EALLOWSCRIPTS|allow-scripts|install scripts?' "$ERR"; then
+    if grep -Eqi 'EALLOWSCRIPTS|allow-scripts' "$ERR"; then
       say "npm refused dependency install scripts; retrying without them and rebuilding better-sqlite3"
       npm "$@" --ignore-scripts "$TMP/${FILE}" || die "npm install failed"
-      npm rebuild -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"} better-sqlite3 --ignore-scripts=false --loglevel=error \
+      (cd "$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})/thumbgate" && npm rebuild better-sqlite3 --ignore-scripts=false --loglevel=error) \
         || say "warning: could not build better-sqlite3"
     else
       cat "$ERR" >&2
@@ -102,6 +109,7 @@ main() {
 
   ROOT="$(npm root -g ${THUMBGATE_PREFIX:+--prefix "$THUMBGATE_PREFIX"})"
   if ! node -e 'require("module").createRequire(process.argv[1] + "/thumbgate/package.json")("better-sqlite3")' "$ROOT" >/dev/null 2>&1; then
+    [ "${THUMBGATE_REQUIRE_NATIVE:-}" = "1" ] && die "better-sqlite3 did not load"
     say "warning: better-sqlite3 did not load; ThumbGate will run with reduced features until it is rebuilt"
   fi
 

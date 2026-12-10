@@ -4,10 +4,11 @@ name: Publish GitHub tarball
 # latest.txt pointer, attached to the long-lived `channel-github` release. public/install.sh reads them.
 # Design: docs/designs/2026-12-10-github-tarball-channel.md
 #
-# Two jobs on purpose. `build` runs dependency code (npm install of the tarball) with a read-only token and no
-# stored credentials. `publish` holds the write token and runs no dependency code: it only re-checks the SHA-256
-# and uploads. Published versions are immutable: a version already on the channel with different content is left
-# alone (bump the version to ship new content).
+# Four jobs on purpose. `pack` builds the tarball and fixes its SHA-256 (a job output) before any dependency code
+# runs. `test` installs it under npm 11 and 12 with a read-only token. `publish` holds the write token and runs no
+# dependency code: it checks the artifact against the SHA-256 from `pack` and uploads. `live` checks the real
+# release afterwards. Published versions are immutable: a version already on the channel with different content is
+# left alone (bump the version to ship new content). Withdrawn versions are listed in config/channel-withdrawn.txt.
 
 on:
   push:
@@ -15,7 +16,11 @@ on:
     paths:
       - 'package.json'
       - 'public/install.sh'
+      - 'config/channel-withdrawn.txt'
       - '.github/workflows/publish-github-tarball.yml'
+  # A merge made with the default token does not start push workflows, so a daily check catches a missed one.
+  schedule:
+    - cron: '23 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,13 +30,18 @@ concurrency:
   group: publish-github-tarball
   cancel-in-progress: false
 
+env:
+  GH_REPO: ${{ github.repository }}
+
 jobs:
-  build:
+  pack:
     if: github.repository == 'IgorGanapolsky/ThumbGate' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.pack.outputs.version }}
+      sha: ${{ steps.pack.outputs.sha }}
+      needed: ${{ steps.pack.outputs.needed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -47,50 +57,94 @@ jobs:
 
       - name: Pack the tarball
         id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
+          printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::version '$version' is not x.y.z; the channel only carries stable versions"; exit 1; }
+          skip() { { echo "needed=false"; echo "version=${version}"; echo "sha="; } >> "$GITHUB_OUTPUT"; exit 0; }
+          if grep -Fxq "$version" config/channel-withdrawn.txt; then
+            echo "::warning::thumbgate ${version} is withdrawn from the channel; bump the version"
+            skip
+          fi
+          # Scheduled runs only act when the channel is behind main.
+          if [ "$EVENT" = "schedule" ]; then
+            current="$(gh release download channel-github --pattern latest.txt --output - 2>/dev/null | cut -d' ' -f1 | head -n 1 || true)"
+            if [ "$current" = "$version" ]; then
+              echo "channel already at ${version}"
+              skip
+            fi
+          fi
           mkdir -p out
           npm pack --ignore-scripts --pack-destination out >/dev/null
           test -f "out/thumbgate-${version}.tgz"
-          (cd out && sha256sum "thumbgate-${version}.tgz" | cut -d' ' -f1 > "thumbgate-${version}.tgz.sha256")
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          sha="$(sha256sum "out/thumbgate-${version}.tgz" | cut -d' ' -f1)"
+          echo "$sha" > "out/thumbgate-${version}.tgz.sha256"
+          { echo "needed=true"; echo "version=${version}"; echo "sha=${sha}"; } >> "$GITHUB_OUTPUT"
 
       # A regression guard against the patterns npm's scanner flagged before. It reads the working tree, not
       # the tarball, and passed the release npm rejected, so it is not evidence of safety on its own.
       - name: Regression-scan the package contents
+        if: steps.pack.outputs.needed == 'true'
         run: node scripts/check-package-scan.js
 
-      - name: Install it the way a user would (npm 11), then run it
-        env:
-          VERSION: ${{ steps.pack.outputs.version }}
-        run: |
-          set -euo pipefail
-          npm -v
-          cd out
-          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix11" sh ../public/install.sh
-          test "$("$RUNNER_TEMP/prefix11/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
-
-      - name: Install it again under npm 12 (git and script defaults changed there)
-        env:
-          VERSION: ${{ steps.pack.outputs.version }}
-        run: |
-          set -euo pipefail
-          npm install -g npm@12 --loglevel=error
-          npm -v
-          cd out
-          THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix12" sh ../public/install.sh
-          test "$("$RUNNER_TEMP/prefix12/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
-
+      # Uploaded before any step runs dependency code, so nothing that executes later can alter it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.pack.outputs.needed == 'true'
         with:
           name: thumbgate-tarball
           path: out/
           if-no-files-found: error
           retention-days: 7
 
+  test:
+    needs: pack
+    if: needs.pack.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: thumbgate-tarball
+          path: out
+      - name: The artifact is the tarball pack fixed
+        env:
+          WANT: ${{ needs.pack.outputs.sha }}
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          [ "$(sha256sum "out/thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" = "$WANT" ]
+      - name: Install it the way a user would (npm 11), then run it
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm -v
+          cd out
+          THUMBGATE_REQUIRE_NATIVE=1 THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix11" sh ../public/install.sh
+          test "$("$RUNNER_TEMP/prefix11/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+      - name: Install it again under npm 12 (git and script defaults changed there)
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@12 --loglevel=error
+          npm -v
+          cd out
+          THUMBGATE_REQUIRE_NATIVE=1 THUMBGATE_BASE_URL="file://$PWD" THUMBGATE_VERSION="$VERSION" THUMBGATE_PREFIX="$RUNNER_TEMP/prefix12" sh ../public/install.sh
+          test "$("$RUNNER_TEMP/prefix12/bin/thumbgate" --version | tail -n 1)" = "$VERSION"
+
   publish:
-    needs: build
+    needs: [pack, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -104,14 +158,12 @@ jobs:
       - name: Attach to the channel-github release
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.pack.outputs.version }}
+          WANT: ${{ needs.pack.outputs.sha }}
         run: |
           set -euo pipefail
           cd out
-          want="$(cut -d' ' -f1 "thumbgate-${VERSION}.tgz.sha256")"
-          got="$(sha256sum "thumbgate-${VERSION}.tgz" | cut -d' ' -f1)"
-          [ "$want" = "$got" ] || { echo "::error::artifact SHA-256 changed between jobs"; exit 1; }
+          [ "$(sha256sum "thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" = "$WANT" ] || { echo "::error::artifact does not match the SHA-256 fixed by the pack job"; exit 1; }
 
           if ! gh release view channel-github >/dev/null 2>&1; then
             gh release create channel-github --prerelease --latest=false \
@@ -119,17 +171,25 @@ jobs:
               --notes "Packed ThumbGate tarballs, SHA-256 files and latest.txt for public/install.sh. Not a version tag; versioned releases are v*."
           fi
 
-          # Immutable versions: never replace a published tarball with different content.
-          published="$(gh release view channel-github --json assets --jq ".assets[].name" | grep -Fx "thumbgate-${VERSION}.tgz.sha256" || true)"
-          if [ -n "$published" ]; then
-            gh release download channel-github --pattern "thumbgate-${VERSION}.tgz.sha256" --dir existing --clobber
-            if [ "$(cut -d' ' -f1 existing/thumbgate-${VERSION}.tgz.sha256)" != "$want" ]; then
-              echo "::notice::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
+          assets="$(gh release view channel-github --json assets --jq '.assets[].name')"
+          has_tgz=false; has_sha=false
+          printf '%s\n' "$assets" | grep -Fxq "thumbgate-${VERSION}.tgz" && has_tgz=true
+          printf '%s\n' "$assets" | grep -Fxq "thumbgate-${VERSION}.tgz.sha256" && has_sha=true
+
+          if [ "$has_tgz" = true ] && [ "$has_sha" = true ]; then
+            # Immutable versions: never replace a published tarball with different content.
+            gh release download channel-github --pattern "thumbgate-${VERSION}.tgz" --dir existing --clobber
+            if [ "$(sha256sum "existing/thumbgate-${VERSION}.tgz" | cut -d' ' -f1)" != "$WANT" ]; then
+              echo "::warning::thumbgate ${VERSION} is already on the channel with different content; bump the version to ship the new content."
               exit 0
             fi
           else
-            gh release upload channel-github "thumbgate-${VERSION}.tgz" "thumbgate-${VERSION}.tgz.sha256"
+            # Tarball first, checksum second: a half-finished upload is repaired by the next run, never trusted.
+            gh release upload channel-github "thumbgate-${VERSION}.tgz" --clobber
+            gh release upload channel-github "thumbgate-${VERSION}.tgz.sha256" --clobber
           fi
+          gh release view channel-github --json assets --jq '.assets[].name' | grep -Fxq "thumbgate-${VERSION}.tgz"
+          gh release view channel-github --json assets --jq '.assets[].name' | grep -Fxq "thumbgate-${VERSION}.tgz.sha256"
 
           # latest.txt moves only forward, and only after the tarball and its checksum are up.
           current=""
@@ -138,8 +198,28 @@ jobs:
           fi
           newest="$(printf '%s\n%s\n' "${current:-0.0.0}" "$VERSION" | sort -V | tail -n 1)"
           if [ "$newest" = "$VERSION" ]; then
-            printf '%s %s\n' "$VERSION" "$want" > latest.txt
+            printf '%s %s\n' "$VERSION" "$WANT" > latest.txt
             gh release upload channel-github latest.txt --clobber
           else
             echo "::notice::latest.txt stays at ${current} (this run is ${VERSION})"
           fi
+
+  live:
+    needs: [pack, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.x'
+          package-manager-cache: false
+      - name: The real release downloads and verifies, unpinned and pinned (no base override)
+        env:
+          VERSION: ${{ needs.pack.outputs.version }}
+        run: |
+          set -euo pipefail
+          THUMBGATE_DRY_RUN=1 sh public/install.sh
+          THUMBGATE_DRY_RUN=1 THUMBGATE_VERSION="$VERSION" sh public/install.sh
