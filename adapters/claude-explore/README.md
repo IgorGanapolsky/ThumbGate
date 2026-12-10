@@ -1,6 +1,6 @@
 # Claude Explore artifact: Gate Rule Builder
 
-A single-page Claude artifact that builds a ThumbGate pre-action gate, tests its regex against sample commands, and prints the gate JSON.
+A single-page Claude artifact for ThumbGate pre-action gates: 20 incident rules, a plain-English drafting box (needs Claude access in the viewer; hidden for anonymous link viewers), a live regex tester, a before/after denial demo, and a copyable apply command plus a `gate-check` verify command.
 
 - Live copy: https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs (shared by link; listed on the `@thumbgate` Explore profile once Anthropic's review clears it)
 - Source: `gate-rule-builder.html` in this folder. Publish your own copy by asking Claude to create an artifact from this file, or use "Make your own" on Explore.
