@@ -614,8 +614,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 832 -> 833 (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (public shell CLI).
     // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
     // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
-    manifest.fileCount <= 839,
-    `npm package should stay <= 839 files, got ${manifest.fileCount}`
+    // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
+    manifest.fileCount <= 840,
+    `npm package should stay <= 840 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1107,9 +1108,10 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.76 -> 12.77 MB (2026-12-09): package.json scripts for eval:blind-labels and design:drift (about 200 bytes; the scripts themselves are not packed).
   // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
   // 12.90 -> 13.00 MB (2026-12-09): thumb session/reply ids and cross-log thumb dedupe (about 10 KB), and room for the next field-report fixes.
+  // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
-  manifest.unpackedSize <= 13_000_000,
-  `npm package should stay <= 13.00 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 13_010_000,
+  `npm package should stay <= 13.01 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
