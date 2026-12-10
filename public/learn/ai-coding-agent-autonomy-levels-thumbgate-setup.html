@@ -53,7 +53,9 @@ table.scores th { background: var(--bg-card); }
 
   <h2>Try it</h2>
   <pre><code>npx thumbgate init --agent claude
-THUMBGATE_STRICT_ENFORCEMENT=1 npx thumbgate doctor</code></pre>
+# strict mode is read from the agent's own environment, so start the agent with it set
+THUMBGATE_STRICT_ENFORCEMENT=1 claude</code></pre>
+  <p>Setting it only on a <code>thumbgate</code> command changes that one command. The hooks the agent runs read the variable from the agent's environment, so export it in the shell or profile that launches the agent.</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Turn the next correction into a rule</h2>
