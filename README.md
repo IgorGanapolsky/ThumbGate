@@ -20,7 +20,7 @@
 
 [![Listed on ValtersIT IT Projects](https://www.valtersit.com/it-projects/badge.svg)](https://www.valtersit.com/it-projects/)
 
-> **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
+> **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Two shorter demos: [which rule stops this command](https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo) and [turn a thumbs-down into a rule](https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx). Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
 
 ## What it does
 
