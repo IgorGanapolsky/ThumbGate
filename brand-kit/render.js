@@ -22,8 +22,8 @@ ${extra}</style><div class="glow"></div>${body}
 <div class="brand"><img src="${markUri}">ThumbGate</div><div class="url">thumbgate.ai</div>`;
 
 const T = {
-  cover: (s) => ({ w: 1200, h: 800, html: base(1200, 800, `
-    <div style="position:absolute;left:64px;top:90px;right:64px">
+  cover: (s) => ({ w: 1200, h: s.h || 800, html: base(1200, s.h || 800, `
+    <div style="position:absolute;left:64px;top:${s.h ? 60 : 90}px;right:64px">
     <div style="color:${C.cyan};font-weight:700;font-size:26px;letter-spacing:3px;text-transform:uppercase;margin-bottom:28px">${esc(s.kicker || 'Lesson from running agents')}</div>
     <div style="font-size:${s.size || 84}px;font-weight:800;line-height:1.05;letter-spacing:-1.5px">${esc(s.title)}</div>
     ${s.subtitle ? `<div style="margin-top:30px;font-size:34px;color:${C.mute};line-height:1.3">${esc(s.subtitle)}</div>` : ''}</div>`) }),
