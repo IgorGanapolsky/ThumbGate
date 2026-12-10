@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <b>ThumbGate checks AI coding actions before they run: allow, warn or deny</b><br>
-  It checks every tool call your agent is about to make and stops the dangerous ones before they run.
+  <b>The guardrail and learning layer for Claude Code</b><br>
+  ThumbGate checks AI coding actions before they run: allow, warn or deny. It checks every tool call Claude Code is about to make and stops the dangerous ones.
 </p>
 
 <p align="center">
@@ -21,6 +21,25 @@
 [![Listed on ValtersIT IT Projects](https://www.valtersit.com/it-projects/badge.svg)](https://www.valtersit.com/it-projects/)
 
 > **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Two shorter demos: [which rule stops this command](https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo) and [turn a thumbs-down into a rule](https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx). Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
+
+## Install for Claude Code
+
+<p align="center"><img src="docs/media/claude-code-flow.png" alt="Claude Code proposes a command, the ThumbGate PreToolUse hook checks it first, and you stay the judge" width="100%" /></p>
+
+Inside Claude Code, add the plugin:
+
+```
+/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
+```
+
+Or from a terminal (this works while npm is reviewing our publishing account):
+
+```bash
+curl -fsSL https://thumbgate.ai/install.sh | sh && thumbgate init --agent claude
+```
+
+**Today:** catastrophic commands and secret leaks are denied from the first run, your thumbs-downs become checks, and `thumbgate stats`, `effect` and `improve` show whether the corrections stuck. **Coming, not shipped yet:** learning from every session without a thumb, predicting risky actions, and self-healing checks.
 
 ## What it does
 
