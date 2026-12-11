@@ -318,3 +318,35 @@ test('UserPromptSubmit hook is wired alongside PreToolUse in Claude settings and
   assert.match(forgeYaml, /trigger:\s*user_prompt/);
   assert.match(forgeYaml, /hook-auto-capture/);
 });
+
+test('a stale prompt environment variable never overrides the real stdin prompt (false-positive block on "both")', () => {
+  const hookFeedbackDir = fs.mkdtempSync(path.join(tmpDir, 'env-override-'));
+  const canary = ['Stale', 'Env', 'Canary', '2026&*'].join('');
+  const staleEnv = {
+    ...process.env,
+    THUMBGATE_FEEDBACK_DIR: hookFeedbackDir,
+    THUMBGATE_PROMPT_SECRET_GUARD: 'on',
+    CLAUDE_USER_PROMPT: `pw ${canary}`,
+    USER_PROMPT: `pw ${canary}`,
+  };
+  const plain = JSON.stringify({ session_id: 'sess_env_1', hook_event_name: 'UserPromptSubmit', cwd: REPO_ROOT, prompt: 'both' });
+  const hooks = [
+    [path.join(REPO_ROOT, 'bin', 'cli.js'), 'hook-auto-capture'],
+    [path.join(REPO_ROOT, 'scripts', 'prompt-guard.js')],
+  ];
+  for (const args of hooks) {
+    const run = spawnSync(process.execPath, args, { input: plain, encoding: 'utf8', env: staleEnv });
+    assert.equal(run.status, 0);
+    assert.equal(run.stdout.includes('"decision":"block"'), false, `${args.join(' ')} must not block a plain "both"`);
+  }
+
+  // The reverse still holds: a real secret on stdin is blocked even when the env var is harmless.
+  const secret = JSON.stringify({ session_id: 'sess_env_2', hook_event_name: 'UserPromptSubmit', cwd: REPO_ROOT, prompt: `pw ${canary}` });
+  const blocked = spawnSync(process.execPath, [path.join(REPO_ROOT, 'scripts', 'prompt-guard.js')], {
+    input: secret,
+    encoding: 'utf8',
+    env: { ...staleEnv, CLAUDE_USER_PROMPT: 'both', USER_PROMPT: 'both' },
+  });
+  assert.equal(JSON.parse(blocked.stdout.trim()).decision, 'block');
+  assert.equal(blocked.stdout.includes(canary), false);
+});

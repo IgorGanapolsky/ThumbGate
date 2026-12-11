@@ -3998,11 +3998,12 @@ function hookAutoCapture() {
   // {session_id, transcript_path, cwd, prompt, ...}. Persist ONLY the human
   // `.prompt` field — never the whole stdin object — so session metadata blobs
   // can't be promoted as lessons.
-  const prompt = process.env.CLAUDE_USER_PROMPT
+  // The hook payload is what the person actually typed, so it wins. The environment variables are only a fallback for runtimes that send no stdin prompt: a stale one used to override the real text and block every message.
+  const prompt = promptEnvelope.prompt
+    || process.env.CLAUDE_USER_PROMPT
     || process.env.THUMBGATE_USER_PROMPT
     || process.env.CODEX_USER_PROMPT
-    || process.env.USER_PROMPT
-    || promptEnvelope.prompt;
+    || process.env.USER_PROMPT;
   const { evaluatePromptGuard } = require(path.join(PKG_ROOT, 'scripts', 'prompt-guard'));
   const { processInlineFeedback, formatCliOutput } = require(path.join(PKG_ROOT, 'scripts', 'cli-feedback'));
   const { detectFeedbackSignal, isGenericFeedbackText } = require(path.join(PKG_ROOT, 'scripts', 'feedback-quality'));
