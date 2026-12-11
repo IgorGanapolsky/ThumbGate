@@ -68,10 +68,10 @@
       "signal": "👎",
       "defaultAction": "block",
       "severity": "high",
-      "pattern": "(?=[\\s\\S]*(should we allow this tool call|free-?form judge|llm[- ]adjudicat))(?=[\\s\\S]*(pretooluse|gate-check))|question type (prompt|text|chat)",
-      "problem": "Blocks free-form LLM judges as the PreToolUse gate: atomic noul/choice/score questions over one tool-call state, answered deterministically.",
-      "roi": "Keeps PreToolUse as typed, inspectable questions instead of a prompt-and-parse adjudicator.",
-      "rollout": "Enable wherever an agent wants to add a second-model judge in front of gate-check."
+      "pattern": "(?=[\\s\\S]*(should we allow this tool call|free-?form judge|llm[- ]adjudicat|typesafe-sdk|api\\.typesafe\\.ai|clone\\s+jev|jev-latest))(?=[\\s\\S]*(pretooluse|gate-check))|question type (prompt|text|chat)",
+      "problem": "Blocks free-form LLM judges and TypeSafe/Jev SKU clones as the PreToolUse gate. TypeSafe FORMAT: atomic noul/choice/score questions over one tool-call state, answered deterministically.",
+      "roi": "Keeps PreToolUse as typed, inspectable questions instead of a prompt-and-parse adjudicator. Does not install typesafe-sdk.",
+      "rollout": "Pair with typesafe-typed-questions --json. Enable wherever an agent wants to add a second-model judge in front of gate-check."
     },
     {
       "id": "require-code-owned-route",
@@ -80,10 +80,10 @@
       "signal": "👎",
       "defaultAction": "block",
       "severity": "high",
-      "pattern": "(?=[\\s\\S]*(model-emitted verdict|llm[- ]adjudicat))(?=[\\s\\S]*(route|verdict|pretooluse))|permissionDecision[\\s\\S]*(allow|deny)[\\s\\S]*from[\\s\\S]*llm",
-      "problem": "Blocks letting an LLM adjudicator, or any model, emit the PreToolUse verdict: code owns route(); confidence is a second axis.",
+      "pattern": "(?=[\\s\\S]*(model-emitted verdict|wire jev as the gate|use-typesafe-api|llm[- ]adjudicat|clone jev))(?=[\\s\\S]*(route|verdict|pretooluse))|permissionDecision[\\s\\S]*(allow|deny)[\\s\\S]*from[\\s\\S]*(jev|llm)",
+      "problem": "Blocks letting Jev, an LLM adjudicator, or any model emit the PreToolUse verdict. TypeSafe FORMAT: code owns route(); confidence is a second axis.",
       "roi": "Same probabilities, different policies. Thresholds live in code, not in a prompt. LLM adjudicator #3690/#3687 stays parked.",
-      "rollout": "Enable wherever an agent proposes a model-emitted verdict in front of gate-check."
+      "rollout": "Require typesafe-typed-questions --claim-ready evidence before claiming a typed-question hook is ready. Does not call api.typesafe.ai."
     },
     {
       "id": "require-compute-unit-proof",

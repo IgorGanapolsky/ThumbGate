@@ -13,8 +13,8 @@
  *      - Thermal / Swap Thrash Preflight (`mac-thrash-guard` integration before claiming subtasks)
  *   2. Apple Silicon Unified Memory Architecture (UMA) "System One" Single-Pass Decision Routing
  *      (`Laya-MLX` 13.4ms single-pass logit scoring, `jev-visual` multimodal logit scoring, and
- *       zero-allocation deterministic `route()` in code — never calling a cloud decision API
- *       or letting an LLM emit `permissionDecision`).
+ *       zero-allocation deterministic `route()` in code — never calling cloud `api.typesafe.ai`
+ *       or letting an LLM emit `permissionDecision` per `typesafe-typed-questions-not-clone`).
  */
 
 const os = require('node:os');
@@ -44,7 +44,7 @@ const MINIONS_STEAL_MAP = {
     ],
     drop: [
       'Centralized multi-tenant Postgres cluster requirement (we use local SQLite/JSONL or Hotdata DataFusion snapshots)',
-      'A cloud decision-model API or model-emitted `permissionDecision` (code always owns `route()`)',
+      'Cloud TypeSafe Jev API (`api.typesafe.ai` / `typesafe-sdk`) or model-emitted `permissionDecision` (code always owns `route()`)',
       'Unverified distributed internet-wide training claims (Minions is strictly inference: Hugging Face embeddings + local Ollama completions)',
     ],
   },
