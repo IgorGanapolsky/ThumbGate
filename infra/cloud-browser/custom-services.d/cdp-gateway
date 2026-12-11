@@ -1,0 +1,9 @@
+#!/usr/bin/with-contenv bash
+# Starts the token-gated CDP gateway only when CDP_TOKEN is set (Railway variable, never committed).
+if [ -z "${CDP_TOKEN:-}" ] || [ "${#CDP_TOKEN}" -lt 32 ]; then
+  echo "cdp-gateway: CDP_TOKEN missing or shorter than 32 chars, gateway disabled"
+  exec sleep infinity
+fi
+export PORT="${PORT:-8080}"
+envsubst '${CDP_TOKEN} ${PORT}' < /etc/cdp.nginx.conf.tpl > /tmp/cdp.nginx.conf
+exec nginx -c /tmp/cdp.nginx.conf -g 'daemon off;'

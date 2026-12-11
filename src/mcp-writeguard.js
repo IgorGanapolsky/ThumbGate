@@ -351,7 +351,7 @@ const STRIPE_OFFER_CATALOG = Object.freeze({
   compare_plans: Object.freeze({
     offerId: 'compare_plans', productPagePath: '/pricing', priceUsd: null, billingType: 'none', proofPath: '/pricing',
     headline: 'Get warned before Claude Code repeats a mistake you already paid for.', ctaLabel: 'Compare current plans',
-    rationale: 'Team and enterprise subscriptions are not available through self-serve checkout. Compare the free CLI and individual Pro software features before choosing.',
+    rationale: 'Team is $24 per user per month with a 14-day free trial. Pick your seat count and enter a card; you are charged on day 14 and can cancel anytime before then.',
     checkoutPath: '/pricing',
   }),
 });

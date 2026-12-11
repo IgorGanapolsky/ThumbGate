@@ -6768,6 +6768,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
     () => require('./social-post-check').evaluateSocialPostContent(input),
     () => require('./teams-send-check').evaluateTeamsSend(input),
     () => require('./risky-install-check').evaluateRiskyInstall(input), // opt-in: THUMBGATE_RISKY_INSTALLS=1
+    () => require('./known-bad-install-check').evaluateKnownBadInstall(input), // opt-in: THUMBGATE_ADVISORY_INSTALLS=1
   ]) {
     try {
       const warning = check();

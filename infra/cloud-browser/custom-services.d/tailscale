@@ -1,0 +1,12 @@
+#!/usr/bin/with-contenv bash
+# Joins the tailnet using TS_AUTHKEY (Railway variable, never committed) and serves the
+# browser UI over tailnet-only HTTPS. State lives on the /config volume so restarts keep the node.
+set -u
+mkdir -p /config/tailscale /var/run/tailscale
+tailscaled --tun=userspace-networking \
+  --state=/config/tailscale/tailscaled.state \
+  --socket=/var/run/tailscale/tailscaled.sock &
+sleep 3
+tailscale up --authkey="${TS_AUTHKEY:-}" --hostname="${TS_HOSTNAME:-cloud-browser}"
+tailscale serve --bg --https=443 https+insecure://127.0.0.1:3001
+wait
