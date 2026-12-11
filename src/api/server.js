@@ -163,14 +163,20 @@ const { getUtmSourceSummary } = require('../../scripts/utm-source-summary');
 // OPENAI_ADS_* env vars are set, so a local install and an unconfigured server render nothing.
 const { adsConfig: openAiAdsConfig, isSyntheticUserAgent, renderPixelLoader } = require('../../scripts/openai-ads');
 const OPENAI_ADS_PIXEL_SCRIPT_SRC = '/js/openai-ads-pixel.js';
-const OPENAI_ADS_PIXEL_PAGES = new Set(['/', '/pricing', '/how-it-works', '/checkout/pro']);
-function injectOpenAiAdsPixelScript(html, { pathname = '/', userAgent = '', env = process.env } = {}) {
+const OPENAI_ADS_PIXEL_PAGES = new Set(['/', '/pricing', '/how-it-works', '/checkout/pro', '/success']);
+function injectOpenAiAdsPixelScript(html, { pathname = '/', userAgent = '', env = process.env, purchase = null } = {}) {
   if (typeof html !== 'string' || !html || html.includes(OPENAI_ADS_PIXEL_SCRIPT_SRC)) return html;
   const normalized = String(pathname || '/').replace(/\/+$/, '') || '/';
   if (!OPENAI_ADS_PIXEL_PAGES.has(normalized)) return html;
   if (!openAiAdsConfig(env).enabled || isSyntheticUserAgent(userAgent)) return html;
   if (!/<\/body>/i.test(html)) return html;
-  return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${OPENAI_ADS_PIXEL_SCRIPT_SRC}" defer></script>\n</body>`);
+  // A Stripe-verified live purchase on /success: the loader fires it after consent, with the Stripe session id as the
+  // event id so OpenAI drops the duplicate server copy sent from the webhook.
+  const plan = purchase ? String(purchase.plan || 'pro').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'pro' : 'pro';
+  const purchaseTag = purchase && normalized === '/success' && /^cs_live_[A-Za-z0-9]{8,}$/.test(String(purchase.id || ''))
+    ? `<script>window.__tgOaiPurchase=${JSON.stringify({ id: purchase.id, plan })};</script>\n`
+    : '';
+  return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${purchaseTag}<script src="${OPENAI_ADS_PIXEL_SCRIPT_SRC}" defer></script>\n</body>`);
 }
 
 // A stable signing value keeps click tokens valid across instances and restarts:
@@ -3471,6 +3477,8 @@ ${hiddenInputs}
         return r.json();
       }).then(function(data) {
         form.querySelector('input[name=click_token]').value = data.token;
+        try { if (window.tgOaiAddFields) window.tgOaiAddFields(form); } catch (_) {}
+        try { if (window.tgOaiCheckoutStarted) window.tgOaiCheckoutStarted(data.token); } catch (_) {}
         form.setAttribute('data-ready', '1');
         form.submit();
       }).catch(function() {
@@ -4251,7 +4259,7 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
     html = injectSiteFunnelScript(html, { pathname: requestPath });
   }
   if (statusCode < 400 && res.req) {
-    html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'] });
+    html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'], purchase: options.oaiPurchase });
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
@@ -10665,7 +10673,12 @@ async function addContext(){
         200,
         renderCheckoutSuccessPage(hostedConfig),
         journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {},
-        { gaEvents: gaPurchase }
+        {
+          gaEvents: gaPurchase,
+          oaiPurchase: successCheck.verified
+            ? { id: parsed.searchParams.get('session_id'), plan: parsed.searchParams.get('plan_id') }
+            : null,
+        }
       );
       return;
     }
@@ -15191,6 +15204,7 @@ module.exports = {
     teamSeatsFor,
     teamPlanAllows,
     injectSiteFunnelScript,
+    injectOpenAiAdsPixelScript,
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
