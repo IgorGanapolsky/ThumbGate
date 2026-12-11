@@ -14,7 +14,7 @@ test.describe('/pricing Pro and team pilot paths', () => {
   test('the team pilot link navigates to /pilot', async ({ page }) => {
     await page.goto('/pricing');
     await page.locator('a[data-pilot-link="pricing"]').click();
-    await page.waitForURL(/\/pilot$/);
+    await page.waitForURL((url) => url.pathname === '/pilot');
     await expect(page.locator('form#pilot-form')).toBeVisible();
   });
 });

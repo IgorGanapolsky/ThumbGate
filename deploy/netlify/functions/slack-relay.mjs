@@ -36,6 +36,10 @@ export function relayableMessage(event, allowedChannels = []) {
   return event;
 }
 
+export function mentionedIds(text) {
+  return new Set((String(text || '').match(/<@([UW][A-Z0-9]+)>/g) || []).map((m) => m.slice(2, -1)));
+}
+
 export function relayText(botIds) {
   return `${botIds.map((id) => `<@${id}>`).join(' ')} ${ASK}`;
 }
@@ -81,7 +85,10 @@ const isPicked = (app, names) => app.names.some((n) => names.includes(n));
 // Each send is isolated so one failing agent never stops the rest.
 async function relay(event, token, skip) {
   const auth = await slack('auth.test', token, {});
-  const apps = await channelApps(token, event.channel, skip, auth.user_id);
+  // An app the person already @mentioned was woken by that mention; a second relay mention would interrupt its turn
+  // (Hermes drops the first message: "interrupted before processing started"), so it is left out of the relay.
+  const alreadyMentioned = mentionedIds(event.text);
+  const apps = (await channelApps(token, event.channel, skip, auth.user_id)).filter((a) => !alreadyMentioned.has(a.id));
   if (!apps.length) return;
   const solo = (process.env.SLACK_RELAY_SOLO === undefined ? DEFAULT_SOLO : list(process.env.SLACK_RELAY_SOLO)).map((n) => n.toLowerCase());
   const dm = (process.env.SLACK_RELAY_DM === undefined ? DEFAULT_DM : list(process.env.SLACK_RELAY_DM)).map((n) => n.toLowerCase());
