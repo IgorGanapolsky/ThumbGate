@@ -34,6 +34,8 @@ permissions:
 concurrency:
   # A label change that is not one of Igor's control labels gets its own
   # group, so it cannot cancel a gate run that is testing or merging.
+  # A plain 'commented' review gets its own group too: its policy job is skipped, and it
+  # must not cancel a gate run that is testing or merging.
   # A fork's read-only run gets its own group too, so it cannot cancel the
   # write-token run started by the Stale PR Steward. Igor's control labels
   # stay in the main group on forks as well, so do-not-merge or igor-review
@@ -45,7 +47,9 @@ concurrency:
     && format('-label-{0}', github.run_id) || '' }}${{
     ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
-    && '-fork-readonly' || '' }}
+    && '-fork-readonly' || '' }}${{
+    (github.event_name == 'pull_request_review' && github.event.review.state == 'commented')
+    && format('-review-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
