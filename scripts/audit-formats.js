@@ -6,8 +6,8 @@
  *   thumbgate audit-export --format cef     one CEF line per decision (Splunk, Sentinel, ArcSight and similar)
  *   thumbgate audit-export --format otlp    one OpenTelemetry OTLP/JSON logs document (POST it to /v1/logs)
  *
- * Both formats carry the decision, the rule that fired, the reason, the tool name, host, session, agent, model and
- * ThumbGate version. Neither carries toolInput (the command or file path), which can hold a secret. The default
+ * Both formats carry the decision, the rule that fired, the tool name, host, session, agent, model and
+ * ThumbGate version. Neither carries toolInput or the gate's free-text message (the command, file paths), which can hold a secret. The default
  * `--format json` keeps the full row for a local auditor.
  */
 
@@ -25,6 +25,11 @@ function verdictOf(row) {
   return String(row.verdict || row.decision || 'unknown').toLowerCase();
 }
 
+/** The gate's own message can name local file paths (task scope, protected files), so exports carry rule id and verdict only. */
+function safeSummary(row) {
+  return `${verdictOf(row)} by ${row.gateId || 'no gate'} on ${row.toolName || 'tool call'}`;
+}
+
 /** One CEF:0 line. Custom string fields: cs1 gate id, cs2 session, cs3 model, cs4 ThumbGate version. */
 function toCef(row) {
   const verdict = verdictOf(row);
@@ -35,7 +40,7 @@ function toCef(row) {
     ['cs2Label', 'sessionId'], ['cs2', row.sessionId || ''],
     ['cs3Label', 'model'], ['cs3', row.model || ''],
     ['cs4Label', 'thumbgateVersion'], ['cs4', row.thumbgateVersion || ''],
-    ['msg', row.reason || row.message || ''],
+    ['msg', safeSummary(row)],
     ['dvchost', row.host || ''],
     ['suser', row.agentId || ''],
     ['app', row.toolName || ''],
@@ -63,7 +68,7 @@ function toOtlpLogs(rows, { serviceName = 'thumbgate' } = {}) {
       timeUnixNano: Number.isFinite(ms) ? String(BigInt(ms) * 1000000n) : '0',
       severityNumber: verdict === 'deny' ? 17 : verdict === 'warn' ? 13 : 9,
       severityText: verdict === 'deny' ? 'ERROR' : verdict === 'warn' ? 'WARN' : 'INFO',
-      body: { stringValue: row.reason || row.message || `${verdict} ${row.toolName || ''}`.trim() },
+      body: { stringValue: safeSummary(row) },
       attributes: [
         attr('thumbgate.verdict', verdict),
         attr('thumbgate.gate_id', row.gateId),
