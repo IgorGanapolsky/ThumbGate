@@ -548,9 +548,13 @@ function summarizeActivationFunnel(entries = []) {
   const demoDone = new Set();
   const hookVerified = new Set();
   const realWarn = new Set();
+  // Usage pings are off by default, so only an install that sent something besides its one-time first-block
+  // report can be seen again later. These are the installs a retention number is measurable for.
+  const usagePing = new Set();
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || isInternalEntry(e)) continue;
     const type = e.eventType || e.event || '';
+    if (e.installId && type && !FIRST_BLOCK_EVENT_NAMES.has(type) && (e.clientType === 'cli' || e.client === 'cli')) usagePing.add(e.installId);
     // A walkthrough demo is not a real agent action: count it only as a demo, never as activation.
     if (e.demo === true || e.demo === 'true' || type === 'demo_done') {
       if (e.installId) demoDone.add(e.installId);
@@ -633,6 +637,9 @@ function summarizeActivationFunnel(entries = []) {
     runtimeAutoUpdateFailedInstalls: [...autoUpdateFailed].filter((id) => !autoUpdated.has(id)).length,
     // Activated installs seen again 24h or more after their first gate fire (retention proxy).
     activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
+    // Retention is only observable for installs that sent usage pings (opt-in), so report that denominator:
+    // returnedLaterDayInstalls / activatedWithUsagePingsInstalls is the honest rate, not / activatedInstalls.
+    activatedWithUsagePingsInstalls: [...activated].filter((id) => usagePing.has(id)).length,
     // Activated installs that looked at Pro pricing from the CLI.
     activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
     // Installs and activations per coding agent (claude-code, cursor, codex, other, unknown).
