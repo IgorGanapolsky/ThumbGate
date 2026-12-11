@@ -344,17 +344,33 @@ function summarizeHookRuntime(homeDir, packageVersion) {
   const { readRuntimeVersion, isOlder } = require('./check-update');
   const dir = path.join(homeDir, '.thumbgate', 'runtime');
   const runtimeVersion = readRuntimeVersion(dir);
-  if (!runtimeVersion) return { checked: true, present: false, packageVersion };
+  if (!runtimeVersion) {
+    // No hook runtime: the other copies (global, checkout, Cursor extension, LaunchAgents) can still disagree.
+    let other = null;
+    try { other = require('./install-drift').scanInstalls({ home: homeDir, packageVersion }); } catch { /* optional */ }
+    const drifted = Boolean(other && other.drifted);
+    const recommendation = drifted ? `Other ThumbGate copies differ: ${require('./install-drift').describeDrift(other).join(' ')} Run \`${other.fixCommand}\`.` : undefined;
+    return { checked: true, present: false, packageVersion, drift: other, drifted, recommendation };
+  }
   const stale = isOlder(runtimeVersion, packageVersion);
+  // The copy that runs this check may itself have been handed over by an older global install (runtime-delegate),
+  // so "matches the installed package" says nothing about the other copies: scan them all.
+  const installDrift = require('./install-drift');
+  let drift = null;
+  try { drift = installDrift.scanInstalls({ home: homeDir, packageVersion }); } catch { /* optional */ }
+  const drifted = Boolean(drift && drift.drifted);
+  let recommendation = `Hooks run ThumbGate ${runtimeVersion}, matching the installed package.`;
+  if (stale) recommendation = `Hooks run ThumbGate ${runtimeVersion} from ~/.thumbgate/runtime, but ${packageVersion} is installed. Run \`${installDrift.FIX_COMMAND}\` to refresh the hook copy.`;
+  else if (drifted) recommendation = `Hooks run ThumbGate ${runtimeVersion}, but other copies differ: ${installDrift.describeDrift(drift).join(' ')} Run \`${drift.fixCommand}\`.`;
   return {
     checked: true,
     present: true,
     runtimeVersion,
     packageVersion,
     stale,
-    recommendation: stale
-      ? `Hooks run ThumbGate ${runtimeVersion} from ~/.thumbgate/runtime, but ${packageVersion} is installed. Run \`npx thumbgate init\` to refresh the hook copy.`
-      : `Hooks run ThumbGate ${runtimeVersion}, matching the installed package.`,
+    drift,
+    drifted,
+    recommendation,
   };
 }
 
@@ -417,7 +433,7 @@ function generateAgentReadinessReport(options = {}) {
   if (!gitScale.skipped && !gitScale.ready) {
     warnings.push(gitScale.recommendation);
   }
-  if (hookRuntime.stale) warnings.push(hookRuntime.recommendation);
+  if (hookRuntime.stale || hookRuntime.drifted) warnings.push(hookRuntime.recommendation);
 
   return {
     generatedAt: new Date().toISOString(),
@@ -463,7 +479,7 @@ function reportToText(report) {
     lines.push(`  Recommendation: ${report.gitScale.recommendation}`);
   }
   if (report.hookRuntime && report.hookRuntime.present) {
-    lines.push(`Hook runtime: ${report.hookRuntime.runtimeVersion} (${report.hookRuntime.stale ? 'stale' : 'current'})`);
+    lines.push(`Hook runtime: ${report.hookRuntime.runtimeVersion} (${report.hookRuntime.stale ? 'stale' : (report.hookRuntime.drifted ? 'other copies differ' : 'current')})`);
   }
   lines.push(`Permissions: ${report.permissions.profile} (${report.permissions.tier})`);
   lines.push(`  Write-capable tools: ${report.permissions.writeCapableTools.length}`);

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.99.4
+
+### Patch Changes
+
+- f951a55: Install section redesign: app picker (Claude, Grok Build), numbered step cards, a real captured run, collapsed reference text. Removes the rm -rf shell chain from the Grok Build desktop card. Marketplace and plugin descriptions now match the homepage (learned rules warn by default).
+- Denies PowerShell `Remove-Item -Recurse` (and its `ri`, `rd`, `rmdir`, `del` and `erase` aliases) on a drive root, `C:\Users`, the home folder or a top-level home folder by default, the same as `rd /s` and `rm -rf ~`. A recursive delete of an ordinary folder still warns on every platform (AGENT-3842).
+- de79f5c: Prompt secret guard now reads the real hook message first and only falls back to the prompt environment variables, so a stale variable can no longer block every message.
+- a3e9e3e: The `/success` page now shows "Payment not completed" unless Stripe confirms the checkout session is paid. Bare visits, unknown or unpaid sessions and Stripe errors (logged as `verification_error`) no longer get the activation page, the key block or a GA purchase. HEAD requests return the not-completed headers.
+
 ## 1.99.3
 
 ### Patch Changes

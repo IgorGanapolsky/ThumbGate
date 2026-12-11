@@ -396,7 +396,7 @@ test('doctor warns when the hooks run an older cached ThumbGate than the install
 
     const stale = summarizeHookRuntime(homeDir, '1.54.0');
     assert.equal(stale.stale, true);
-    assert.match(stale.recommendation, /1\.53\.0.*1\.54\.0.*npx thumbgate init/);
+    assert.match(stale.recommendation, /1\.53\.0.*1\.54\.0.*npx thumbgate@latest self-update --all/);
 
     const report = generateAgentReadinessReport({ projectRoot: path.join(__dirname, '..'), mcpProfile: 'default', homeDir, packageVersion: '1.54.0' });
     assert.ok(report.warnings.some((w) => /~\/\.thumbgate\/runtime/.test(w)));

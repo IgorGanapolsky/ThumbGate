@@ -7,7 +7,7 @@ __GOOGLE_SITE_VERIFICATION_META__
 <title>Install ThumbGate | Live agent guardrails for Claude, Cursor, Codex, and VS Code</title>
 <meta name="description" content="Install ThumbGate from the GitHub release script, VS Code Marketplace, Open VSX, or MCP Registry (npm is delayed). See where each install comes from and how to request a team pilot.">
 <meta property="og:title" content="Install ThumbGate">
-<meta property="og:description" content="Proof-backed install paths for ThumbGate agent guardrails, plus the paid diagnostic path for one repeated workflow failure.">
+<meta property="og:description" content="Choose Claude Code or Grok Build, check the installed plugin and see how to remove it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="__APP_ORIGIN__/install">
 <meta property="og:image" content="/og.png">
@@ -24,10 +24,10 @@ __GA_BOOTSTRAP__
   "name": "ThumbGate",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Windows, Linux",
-  "softwareVersion": "1.99.3",
+  "softwareVersion": "1.99.4",
   "description": "Local-first pre-action gates and feedback capture for AI coding agents.",
   "url": "__APP_ORIGIN__/install",
-  "downloadUrl": "https://www.npmjs.com/package/thumbgate",
+  "downloadUrl": "https://github.com/IgorGanapolsky/ThumbGate/releases/latest",
   "offers": {
     "@type": "Offer",
     "price": "0",
@@ -81,7 +81,7 @@ __GA_BOOTSTRAP__
   }
   .nav-cta, .btn-primary { background: var(--green); color: #06130d; font-weight: 850; }
   .btn-secondary { background: rgba(17, 21, 28, 0.82); color: var(--text); border-color: var(--line); }
-  header { padding: 72px 0 44px; }
+  header { padding: clamp(20px,4vw,46px) 0 10px; }
   .eyebrow { display: inline-flex; padding: 7px 11px; border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, 0.1); font-size: 12px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
   h1 { margin: 18px 0 16px; max-width: 880px; font-size: clamp(36px, 6vw, 60px); line-height: 1.02; letter-spacing: -0.04em; }
   .lede { margin: 0; max-width: 760px; color: var(--muted); font-size: 18px; }
@@ -97,9 +97,11 @@ __GA_BOOTSTRAP__
   .card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 18px; }
   .card h3 { margin: 0 0 8px; color: var(--cyan); font-size: 17px; }
   .card p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .card .check { color: var(--text, #e8eef7); }
+  .card pre + .copy-btn { margin-top: 8px; }
   .copy-btn { margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--cyan); font: inherit; font-weight: 800; cursor: pointer; }
   .card a { color: var(--cyan); text-decoration: none; font-weight: 800; }
-  pre { margin: 10px 0 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #05070a; padding: 12px; color: #d7f9ff; font-size: 13px; }
+  pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: #05070a; padding: 12px; color: #d7f9ff; font-size: 13px; }
   .status-list { display: grid; gap: 10px; }
   .status { display: grid; grid-template-columns: 120px 1fr; gap: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 14px; }
   .badge { display: inline-flex; justify-content: center; align-items: center; height: 28px; border-radius: 999px; font-size: 12px; font-weight: 900; }
@@ -113,11 +115,36 @@ __GA_BOOTSTRAP__
   footer { color: var(--muted); padding: 38px 0 70px; text-align: center; font-size: 13px; }
   footer a { color: var(--cyan); text-decoration: none; }
   @media (max-width: 820px) {
-    .proof-strip, .grid { grid-template-columns: 1fr; }
+    .proof-strip, .grid { grid-template-columns: minmax(0, 1fr); }
     .status { grid-template-columns: 1fr; }
-    nav .container { align-items: flex-start; flex-direction: column; padding-top: 16px; padding-bottom: 16px; }
+    nav .container { flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px; }
   }
+  .grid > *, .status, .status > div, .nav-links { min-width: 0; overflow-wrap: anywhere; }
+  .container { overflow-wrap: anywhere; }
+  #install { border: 0; padding: 0 0 24px; }
+  #install .container, header .container { max-width: 840px; }
+  #install #connect-panel { margin: 10px 0 16px; }
+  #install .tg-tabs { display: grid; grid-template-columns: 1fr 1fr; margin-top: 0; }
+  #install .tg-tabs button { padding: 13px 8px; }
+  #install .tg-tabs button[aria-pressed=true] { background: #0d2a20; border-color: var(--green); color: var(--green); }
+  #install summary { cursor: pointer; font-weight: 650; min-height: 44px; padding: 12px 0; }
+  #install .catalog > summary { color: var(--cyan); }
+  .card .copy-btn { min-height: 44px; text-align: left; }
+  #install .tg-setup a:not([class]) { color: var(--cyan); }
+  .status-list > .status { grid-template-columns: 110px minmax(0, 1fr); }
+  @media (max-width: 600px) {
+    nav .container { gap: 8px; padding: 10px 16px; }
+    nav .nav-links { gap: 12px; }
+    nav .nav-cta { padding: 0 12px; }
+    nav .nav-links a:not(.nav-cta):not([href="/pricing"]) { display: none; }
+    .status-list > .status { grid-template-columns: 1fr; }
+    .status-list .badge { justify-self: start; padding: 0 12px; }
+    header { padding: 14px 0 8px; }
+    .actions > a { width: 100%; }
+  }
+  @media (max-width: 355px) { nav .nav-links a[href="/pricing"] { display: none; } }
 </style>
+<script defer src="/js/connect-panel.js"></script>
 </head>
 <body>
 <nav aria-label="Primary navigation">
@@ -134,48 +161,37 @@ __GA_BOOTSTRAP__
 </nav>
 <header>
   <div class="container">
-    <span class="eyebrow">Registry versions checked 24 Nov 2026</span>
-    <h1>Install the agent guardrail before the next repeated mistake costs real money.</h1>
-    <p class="lede">ThumbGate installs from the GitHub release script, VS Code Marketplace, Open VSX, GitHub Release assets, and MCP Registry. The npm copy is delayed while npm reviews our publishing account. Rolling it out to a team? Request a 14-day team pilot.</p>
-    <div class="actions">
-      <a class="btn-primary" href="#install">Install now</a>
-      <a class="btn-primary" href="/checkout/pro?utm_source=install_page&utm_medium=owned_page&utm_campaign=install_pro_cta" data-cta-id="install_page_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
-      <a class="btn-secondary" href="/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=marketplace_distribution">Request a team pilot</a>
-    </div>
-    <div class="proof-strip" aria-label="Verified live distribution surfaces">
-      <div class="proof"><strong>Latest build</strong><span>curl installer (GitHub release)</span></div>
-      <div class="proof"><strong>VS Code</strong><span>Marketplace version live</span></div>
-      <div class="proof"><strong>Open VSX</strong><span>Antigravity-compatible path</span></div>
-      <div class="proof"><strong>MCP Registry</strong><span>io.github.IgorGanapolsky/thumbgate</span></div>
-      <div class="proof"><strong>GitHub Release</strong><span>VSIX, MCPB, Codex zip</span></div>
-    </div>
+    <span class="eyebrow">Free · Local · No ThumbGate account</span>
+    <h1>Set up ThumbGate.</h1>
+    <p class="lede">Choose your app to get started.</p>
   </div>
 </header>
-<section id="install">
+<section id="install" aria-label="Install ThumbGate">
   <div class="container">
-    <h2>Choose the install path that matches your agent.</h2>
-    <p class="section-lede">Use the local CLI path for immediate enforcement. Use marketplace installs where your editor supports them. Use the diagnostic path when you need a human-reviewed gate map for one risky workflow. New install: <a href="/guides/progressive-wiring">prove the pipe first</a> (doctor green, empty dashboard OK) before expecting a gate to fire.</p>
+    <div id="connect-panel" data-install-picker aria-label="Choose your app"></div>
+    <details class="catalog" id="more-agents">
+      <summary>Manual setup, Codex and other tools</summary>
+      <p class="section-lede">The Claude plugin runs from its own files. npm serves an older version. <a href="/guides/progressive-wiring">Check your setup</a>.</p>
     <p class="section-lede">Prefer to watch first? <a data-udemy-course href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=thumbgate&amp;utm_medium=site_install&amp;utm_campaign=udemy_course" target="_blank" rel="noopener">Free video course on Udemy</a>.</p>
     <div class="grid">
-      <article class="card" id="quickstart"><h3>First gate block in one command</h3><p>Promote your first prevention rule and watch ThumbGate stop a repeat mistake. Free includes the built-in rules and 3 learned rules, after a 7-day local Pro trial.</p><pre><code>npx thumbgate quickstart</code></pre></article>
-      <article class="card" id="claude-code-plugin"><h3>Claude Code plugin (no npm needed)</h3><p>The recommended route. The hooks and the MCP server run from the plugin's own files, not the npm registry. Run these inside Claude Code, then restart it.</p><pre><code>/plugin marketplace add IgorGanapolsky/ThumbGate
-/plugin install thumbgate@thumbgate-marketplace</code></pre></article>
-      <article class="card" id="github-tarball"><h3>Newest build, without the npm registry</h3><p>Downloads the release tarball from GitHub, checks its SHA-256, and installs it globally. ThumbGate's own dependencies still come from npm. Then run <code>thumbgate init</code>. Pin a version with <code>THUMBGATE_VERSION=x.y.z</code>.</p><pre><code>curl -fsSL https://thumbgate.ai/install.sh | sh
-thumbgate init</code></pre></article>
-      <article class="card"><h3>CLI and MCP-compatible agents</h3><p>Fastest path for Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and local MCP-compatible agents.</p><pre><code>npx -y thumbgate@latest init --agent claude
-npx -y thumbgate@latest doctor
-npx -y thumbgate@latest doctor --fix</code></pre></article>
-      <article class="card"><h3>Claude Desktop</h3><p>The packaged extension (<code>.mcpb</code>) is coming once its fix is verified. Until then, use the npm-backed MCP server (advisory; npm is frozen, so it serves an older release).</p><p>In Claude Desktop open Settings, Developer, Edit Config, add this to <code>claude_desktop_config.json</code>, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["--yes","--package","thumbgate@latest","thumbgate","serve"]}}}</code></pre></article>
-      <article class="card" id="cursor"><h3>Grok Build desktop app (formerly Cursor)</h3><p>Cursor is now called Grok Build. ThumbGate is not in its marketplace yet, so there is no one-click Install button. This one command puts the plugin in the folder the app loads local plugins from. Then restart the app, or run <strong>Developer: Reload Window</strong>.</p><pre><code>mkdir -p ~/.cursor/plugins/local &amp;&amp; git clone --depth 1 https://github.com/IgorGanapolsky/ThumbGate.git ~/.cursor/plugins/local/.tg &amp;&amp; cp -R ~/.cursor/plugins/local/.tg/plugins/cursor-marketplace ~/.cursor/plugins/local/thumbgate &amp;&amp; rm -rf ~/.cursor/plugins/local/.tg</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy command</button><p><strong>Check:</strong> open <strong>Customize</strong> in the sidebar. ThumbGate should be listed with its rules, skills and MCP server. On an Enterprise plan an admin may have local plugin imports turned off. The CLI route still works: <code>npx -y thumbgate@latest init --agent cursor</code> (npm is frozen, so it installs an older build).</p></article>
-      <article class="card"><h3>Codex</h3><p>Use the local adapter.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre></article>
-      <article class="card" id="grok"><h3>Grok Build terminal app (<code>grok</code>)</h3><p>The terminal companion of the desktop app. One command installs the ThumbGate plugin (rules, skills, hooks and MCP server), then restart <code>grok</code>. Grok asks you to trust the plugin; <code>--trust</code> answers that for you.</p><pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy command</button><p><strong>Check:</strong> run <code>grok plugin list</code>. It should list <code>thumbgate</code>. Inside <code>grok</code>, <code>/plugins</code> shows it enabled. MCP server only, no hooks: <code>grok mcp add thumbgate -- npx -y thumbgate mcp</code>.</p></article>
-      <article class="card" id="hermes"><h3>Hermes</h3><p>Local hook for Nous Research Hermes. Merge <code>adapters/hermes/config.yaml</code> into <code>~/.hermes/config.yaml</code>. There is no Hermes directory listing.</p><pre><code>npx --yes --package thumbgate thumbgate hermes-gate</code></pre></article>
+      <article class="card" id="claude-code-plugin"><h3>Claude Code in a terminal (recommended)</h3><p>One command installs the plugin. Its hooks and MCP server run from the plugin's own files, no npm. Requires Claude Code 2.1.292+ and Node.js 18.18+. Installs for all projects without a second marketplace prompt.</p><pre><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p>Then restart Claude Code. Already in a session? Run <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>, then <code>/plugin install thumbgate@thumbgate-marketplace</code>, then <code>/reload-plugins</code>.</p><p class="check"><strong>Check:</strong> <code>claude plugin list</code> shows thumbgate enabled. Ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder with no remote: look for <code>[GATE:force-push]</code>. A Git error is inconclusive.</p><p class="check"><strong>Remove:</strong></p><pre><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button></article>
+      <article class="card" id="claude-desktop-code"><h3>Claude desktop app, Code tab</h3><p><strong>Not tested in the app yet.</strong> These steps follow Anthropic's <a href="https://code.claude.com/docs/en/desktop" rel="noopener">desktop plugin docs</a>. In the Code tab, in a folder you trust, review and send the Claude setup request above or use the terminal instructions. Approve only after review. Then quit and reopen the app.</p><p class="check"><strong>Check:</strong> click <strong>+</strong> next to the prompt box, then <strong>Plugins</strong>, then <strong>Manage plugins</strong>: thumbgate is listed. Ask Claude to run <code>git push --force --dry-run</code> in an empty scratch folder with no remote; it should be stopped.</p><p class="check"><strong>Remove:</strong> the same <strong>Manage plugins</strong> list, then uninstall thumbgate.</p></article>
+      <article class="card" id="grok"><h3>Grok Build terminal app (<code>grok</code>)</h3><p>One command installs the ThumbGate plugin (rules, skills, hooks and MCP server), then restart <code>grok</code>. <code>--trust</code> accepts the trust prompt. <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace">Review the source</a> before installing.</p><pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>grok plugin list</code> lists <code>thumbgate</code>; inside <code>grok</code>, <code>/plugins</code> shows it enabled. Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in an empty scratch folder with no remote: look for the full force-push denial. A timeout or Git error is inconclusive.</p><p class="check"><strong>Remove:</strong> run this in your terminal, then restart and check the list again.</p><pre><code>grok plugin uninstall thumbgate</code></pre><p>MCP server only, no hooks: <code>grok mcp add thumbgate -- npx -y thumbgate mcp</code>.</p></article>
+      <article class="card" id="cursor"><h3>Grok Build desktop app (formerly Cursor)</h3><p>ThumbGate is not in the app's marketplace yet, and we have not tested a desktop-app install. The <a href="#grok">Grok Build terminal app</a> is tested separately. It does not verify the editor.</p><p><strong>Older Cursor adapter</strong> This route still needs a terminal. npm serves an older build.</p><pre><code>npx -y thumbgate@latest init --agent cursor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>npx -y thumbgate@latest doctor</code>. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal.</p></article>
+      <article class="card" id="claude-desktop"><h3>Claude Desktop chat (MCP only, advisory)</h3><p>The extension bundle (<code>.mcpb</code>) is published in the latest release; desktop verification is pending, so it is not the recommended route. Meanwhile the npm-backed MCP server connects tools only: it cannot block shell commands, and npm serves an older release. In Claude Desktop open Settings, Developer, Edit Config, add this to <code>claude_desktop_config.json</code>, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["--yes","--package","thumbgate@latest","thumbgate","serve"]}}}</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Remove:</strong> delete the <code>thumbgate</code> entry from that file and restart the app.</p></article>
+      <article class="card"><h3>Cursor, Gemini CLI and other agents</h3><p>The CLI wires hooks or the MCP server for Claude Code, Cursor, Gemini CLI, Amp, Cline, OpenCode and other MCP-compatible agents. npm is frozen, so this installs an older build. Swap <code>claude</code> for your agent.</p><pre><code>npx -y thumbgate@latest init --agent claude</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong></p><pre><code>npx -y thumbgate@latest doctor</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p>Add <code>--fix</code> to repair what it finds. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal (Claude Code and Cursor).</p></article>
+      <article class="card"><h3>Codex</h3><p>The npm adapter uses an older build. Codex verification is pending.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>npx -y thumbgate@latest doctor</code>. <strong>Remove:</strong> delete the ThumbGate entries from <code>~/.codex/config.toml</code> and <code>~/.codex/config.json</code>; <code>thumbgate uninstall</code> does not cover Codex yet.</p></article>
+      <article class="card" id="github-tarball"><h3>Newest build, without the npm registry</h3><p>Downloads the release tarball from GitHub, checks its SHA-256, and installs it globally. Its own dependencies still come from npm. Pin a version with <code>THUMBGATE_VERSION=x.y.z</code>.</p><pre><code>curl -fsSL https://thumbgate.ai/install.sh | sh &amp;&amp; thumbgate init</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Check:</strong> <code>thumbgate doctor</code>. <strong>Remove:</strong> run <code>thumbgate uninstall</code> yourself in a terminal.</p></article>
+      <article class="card" id="quickstart"><h3>Older-build demo: first gate block with npm</h3><p>npm is frozen, so this installs an older build. Promote your first prevention rule and watch ThumbGate stop a repeat mistake. Free includes the built-in rules and 3 learned rules, after a 7-day local Pro trial.</p><pre><code>npx thumbgate quickstart</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button></article>
+      <article class="card" id="hermes"><h3>Hermes</h3><p>Local hook for Nous Research Hermes. Merge <code>adapters/hermes/config.yaml</code> into <code>~/.hermes/config.yaml</code>. There is no Hermes directory listing.</p><pre><code>npx --yes --package thumbgate thumbgate hermes-gate</code></pre><button type="button" class="copy-btn" data-copy-prev>Copy</button><p class="check"><strong>Remove:</strong> take the ThumbGate lines back out of <code>~/.hermes/config.yaml</code>.</p></article>
     </div>
+    </details>
   </div>
 </section>
 <section>
   <div class="container">
-    <h2>Verified public surfaces.</h2>
+    <span class="eyebrow">Registry versions checked 24 Nov 2026</span>
+    <h2>Other download sources</h2>
     <p class="section-lede">Where to install ThumbGate from, and what each source publishes.</p>
     <div class="status-list">
       <div class="status"><span class="badge live">LIVE</span><div><strong>Latest version: install script</strong><span><code>curl -fsSL https://thumbgate.ai/install.sh | sh</code> installs the newest release from its GitHub release tarball and checks its SHA-256 first. Use it when you want the newest build.</span></div></div>
@@ -183,7 +199,7 @@ npx -y thumbgate@latest doctor --fix</code></pre></article>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate">VS Code Marketplace</a></strong><span>The release workflow publishes each npm release here, and a daily check flags any listing that falls behind npm. If it lags, install the VSIX from the latest GitHub Release.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://open-vsx.org/extension/igorganapolsky/thumbgate">Open VSX</a></strong><span>Use this path for VS Code-compatible IDEs that consume Open VSX. Published by the same release workflow and checked daily against npm.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a></strong><span><code>io.github.IgorGanapolsky/thumbgate</code> is republished after each npm release and checked daily against npm.</span></div></div>
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude review zip and Codex plugin zip assets, plus the Claude Desktop `.mcpb` (coming: not yet verified).</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude review zip and Codex plugin zip assets, plus the Claude Desktop <code>.mcpb</code> (published, verification pending).</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong>Hermes local hook</strong><span><code>thumbgate hermes-gate</code> is a shipped CLI command. Wire it from <code>adapters/hermes/config.yaml</code>. No public Hermes directory.</span></div></div>
     </div>
   </div>
@@ -191,17 +207,54 @@ npx -y thumbgate@latest doctor --fix</code></pre></article>
 <section>
   <div class="container">
     <div class="cta-band">
-      <h2>When install is not enough, buy the diagnostic.</h2>
-      <p>If one AI-agent workflow already touches customers, money, production, outbound messages, browser automation, or deploy approvals, a generic install is not enough. Request a 14-day team pilot: tell us your team size and coding agent, and a person replies by email with how the pilot would run.</p>
+      <h2>Setting up a team?</h2>
+      <p>Request a 14-day team pilot: tell us your team size and coding agent, and a person replies by email with how the pilot would run.</p>
       <div class="actions">
         <a class="btn-primary" href="/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=team_pilot">Request a team pilot</a>
         <a class="btn-secondary" href="/guide">Read the setup guide</a>
+        <a class="btn-secondary" href="/checkout/pro?utm_source=install_page&amp;utm_medium=owned_page&amp;utm_campaign=install_pro_cta" data-cta-id="install_page_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
       </div>
     </div>
   </div>
 </section>
 <footer><div class="container"><p>Commercial claims stay pinned to <a href="/llm-context.md">LLM context</a>, <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/COMMERCIAL_TRUTH.md">commercial truth</a>, and <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">verification evidence</a>.</p></div></footer>
-<script>document.querySelectorAll('[data-copy-prev]').forEach(function(b){b.addEventListener('click',function(){var t=b.previousElementSibling.textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='Copied'},function(){b.textContent='Select the command and copy it'})})})</script>
+<script>
+(function () {
+  function showLinkedCard() {
+    var card = document.getElementById(location.hash.slice(1));
+    if (!card || !card.closest('.catalog')) return;
+    card.closest('.catalog').open = true;
+    card.scrollIntoView();
+  }
+  window.addEventListener('hashchange', showLinkedCard);
+  showLinkedCard();
+  document.querySelectorAll('.card pre').forEach(function (pre) {
+    var text = pre.textContent.trim();
+    var destination = text.startsWith('/') ? 'Claude Code' : text.startsWith('{') ? 'the MCP config' : 'a terminal';
+    var button = pre.nextElementSibling;
+    if (!button || !button.classList.contains('copy-btn')) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'copy-btn';
+      pre.after(button);
+    }
+    var label = 'Copy for ' + destination;
+    button.textContent = label;
+    button.setAttribute('aria-live', 'polite');
+    button.addEventListener('click', async function () {
+      var timer = setTimeout(function () { button.textContent = 'Select the text above to copy it'; }, 1500);
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Copied. Paste into ' + destination;
+      } catch (_) {
+        button.textContent = 'Select the text above to copy it';
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+  });
+})();
+</script>
 <script src="/tg-analytics.js"></script>
 </body>
 </html>

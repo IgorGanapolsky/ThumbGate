@@ -5,11 +5,11 @@
 
 The canonical short description is:
 
-> 👍👎 Thumbs down a mistake — your AI agent won't repeat it. Thumbs up good work — it remembers the pattern.
+> ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.
 
 How it works:
 
-- 👎 **Thumbs down** a mistake — it gets blocked from happening again
+- 👎 **Thumbs down** a command to warn the agent before a matching retry.
 - 👍 **Thumbs up** good work — the agent remembers the pattern
 - **History-aware lesson distillation** — vague thumbs-down signals can be grounded in up to 8 prior recorded entries and the failed tool call
 - **Cross-session memory** — lessons persist between conversations

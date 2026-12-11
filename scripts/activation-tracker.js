@@ -631,15 +631,26 @@ function summarizeActivationFunnel(entries = []) {
     runtimeSkewInstalls: runtimeSkew.size,
     runtimeAutoUpdatedInstalls: autoUpdated.size,
     runtimeAutoUpdateFailedInstalls: [...autoUpdateFailed].filter((id) => !autoUpdated.has(id)).length,
-    // Activated installs seen again 24h or more after their first gate fire (retention proxy).
+    // Activated installs seen again 24h or more after their first gate fire (retention proxy). A FLOOR: every
+    // activated install is opted in (the first-block report is only sent with pings on), but a gate fire sends no
+    // ping after the first, so an install that keeps using ThumbGate quietly is not seen again.
     activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
     // Activated installs that looked at Pro pricing from the CLI.
     activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
     // Installs and activations per coding agent (claude-code, cursor, codex, other, unknown).
     byAgent: summarizeByAgent(installs, activated, agentOf),
     ...funnel,
+    coverage: ACTIVATION_FUNNEL_COVERAGE,
   };
 }
+
+// Since 1.85.0 every CLI ping, first_block included, waits for `thumbgate telemetry on` (Igor, 2026-12-07), and the
+// agent/stage fields arrived after 1.84. So these counts are a floor, not usage, and the later-day return needs an
+// install that opted in: a low number there is missing data, not churn.
+const ACTIVATION_FUNNEL_COVERAGE = Object.freeze({
+  optInSinceVersion: '1.85.0',
+  note: 'Counts are a floor: installs on 1.85.0+ report only after `thumbgate telemetry on`, so returnedLaterDay and byAgent mostly reflect older or opted-in installs.',
+});
 
 /**
  * First block -> Pro checkout started -> paid, in one object for /v1/metrics/real.

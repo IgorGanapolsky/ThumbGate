@@ -1,8 +1,8 @@
 {
   "name": "thumbgate",
   "displayName": "ThumbGate",
-  "description": "👍👎 Thumbs down a mistake — your AI agent won't repeat it. Thumbs up good work — it remembers the pattern.",
-  "version": "1.99.3",
+  "description": "ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.",
+  "version": "1.99.4",
   "author": {
     "name": "Igor Ganapolsky",
     "url": "https://github.com/IgorGanapolsky"

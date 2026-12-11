@@ -65,7 +65,7 @@ Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm packag
 - 14-day team pilot: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
 
 <!-- product-facts:facts-txt:start -->
-## Product facts (verified 2026-12-01, npm 1.64.0)
+## Product facts (verified 2026-12-11, npm 1.93.0)
 
 ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -74,7 +74,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
 - Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
 - git push origin main (a push to the default branch). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
-- A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
+- A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
 - A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
 - Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
 - Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
