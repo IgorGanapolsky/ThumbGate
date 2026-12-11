@@ -884,14 +884,18 @@
     <section id="install">
       <div class="shell">
         <div class="section-kicker">Install</div>
-        <h2 class="section-title">Install in 2 commands. Check it in 1.</h2>
+        <h2 class="section-title">Install in Claude Code. Check it in one line.</h2>
         <p class="hero-note install-changes"><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
+        <p class="hero-note"><button type="button" class="copy-cmd" data-copy-plain data-copy-all>Copy all three commands</button> Paste one at a time.</p>
         <ol class="itab-steps">
-          <li><strong>Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer</strong> (check with <code>node -v</code>). <strong>In Claude Code, paste these two lines one at a time</strong>, pressing Enter after each:
-            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
-/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-            <span class="hero-note">If Claude says to reload, type <code>/reload-plugins</code>. It blocks force-push, <code>rm -rf ~</code> and secret leaks, and learns from your thumbs-downs.</span></li>
-          <li><strong>Ask Claude:</strong> <code>run git push --force --dry-run</code>. ThumbGate blocks it with <code>[GATE:force-push] Force push blocked.</code> Done.</li>
+          <li><strong>Add the marketplace.</strong> Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer (<code>node -v</code>). In Claude Code, paste each line and press Enter:
+            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Install the plugin.</strong>
+            <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Load it now</strong> (or restart Claude Code):
+            <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Check it works.</strong> Ask Claude to run this in a scratch folder. ThumbGate stops it with <code>[GATE:force-push] Force push blocked.</code>
+            <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
         </ol>
         <p class="hero-note install-undo"><strong>Undo:</strong> <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
         <p class="hero-note install-first"><strong>First 60 seconds:</strong> when Claude runs a command you did not want, reply in the chat <code>Thumbs down. Wrong database, that was prod.</code> Next time a matching command is flagged with your reason.</p>
@@ -1354,8 +1358,11 @@ $ ... "terraform destroy" | thumbgate gate-check
     });
     document.querySelectorAll('[data-copy-plain]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var code = btn.closest('pre').querySelector('code');
+        var code = btn.closest('pre') && btn.closest('pre').querySelector('code');
         var text = code ? code.textContent : '';
+        if (btn.hasAttribute('data-copy-all')) {
+          text = Array.prototype.map.call(document.querySelector('#install ol.itab-steps').querySelectorAll('pre.cc-cmd code'), function (c) { return c.textContent; }).slice(0, 3).join('\n');
+        }
         var prev = btn.textContent;
         var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 1800); };
         if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }

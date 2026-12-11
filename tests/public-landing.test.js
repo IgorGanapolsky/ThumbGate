@@ -1080,7 +1080,7 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\| thumbgate gate-check<\/code>/);
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
-  assert.match(install, /<code>\/plugin marketplace add IgorGanapolsky\/ThumbGate\n\/plugin install thumbgate@thumbgate-marketplace<\/code>/, 'the plugin lines are the visible route');
+  assert.match(install, /<code>\/plugin marketplace add IgorGanapolsky\/ThumbGate<\/code>[\s\S]*<code>\/plugin install thumbgate@thumbgate-marketplace<\/code>[\s\S]*<code>\/reload-plugins<\/code>/, 'the plugin commands are the visible route, in order');
   // Claude Code focus (Igor, Dec 11): the plugin tab opens first and is the recommended route.
   assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'terminal and desktop routes sit inside the collapsed block');
   assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
