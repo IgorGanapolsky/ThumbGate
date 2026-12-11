@@ -1107,6 +1107,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.70 -> 12.74 MB (2026-12-08): Team trial, hosted alerts, hash-chained audit log and seat enforcement (about 20 KB).
   // 12.76 -> 12.77 MB (2026-12-09): package.json scripts for eval:blind-labels and design:drift (about 200 bytes; the scripts themselves are not packed).
   // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
+  // 13.15 -> 13.20 MB (2026-12-11): scripts/audit-formats.js, advisories-sync.js and known-bad-install-check.js (about 14 KB) plus session-id plumbing; main already measured 13.155 MB against the 13.15 ceiling.
   // 13.10 -> 13.15 MB (2026-12-11): scripts/lesson-sparse-semantic.js (about 8 KB) and merged main measured 13.14 MB against the 13.10 ceiling.
   // 13.04 -> 13.10 MB (2026-12-11): scripts/passive-learn.js and scripts/passive-learn-eval.js, `thumbgate foresight` (about 40 KB).
   // 12.90 -> 13.00 MB (2026-12-09): thumb session/reply ids and cross-log thumb dedupe (about 10 KB), and room for the next field-report fixes.
@@ -1114,8 +1115,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.01 -> 13.03 MB (2026-12-10): public/install.sh (about 6 KB) and the learn pages merged from main.
   // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
-  manifest.unpackedSize <= 13_150_000,
-  `npm package should stay <= 13.15 MB unpacked, got ${manifest.unpackedSize}`
+  manifest.unpackedSize <= 13_200_000,
+  `npm package should stay <= 13.20 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
