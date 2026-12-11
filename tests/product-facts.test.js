@@ -36,7 +36,7 @@ test('listing manifests agree on ThumbGate identity, website and tested hosts', 
   assert.equal(card.homepage, npm.homepage);
   assert.equal(extension.name, npm.name);
   assert.equal(extension.displayName, registry.title);
-  assert.equal(extension.homepage, npm.homepage);
+  assert.equal(new URL(extension.homepage).origin, npm.homepage, 'the extension may add UTM tags but must point at the same site');
   assert.ok(data.listingCoverage.length <= 100, 'registry description limit');
   assert.equal(registry.description, data.listingCoverage);
   assert.equal(card.description, data.listingCoverage);

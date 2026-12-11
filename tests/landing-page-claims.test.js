@@ -124,8 +124,7 @@ test('public enforcement claims match the implemented default and strict boundar
   assert.match(HOME_HTML, /id="coverage"/);
   assert.match(HOME_HTML, /Sending a secret out[^<]*<code>curl -d @\.env<\/code><\/th><td>Denied<\/td>/);
   assert.match(HOME_HTML, /Other flagged actions[\s\S]*?<td>Warning<\/td><td>Denied<\/td>/);
-  const rewordingRow = HOME_HTML.match(/<tr data-capability="reworded">.*?<\/tr>/)?.[0];
-  assert.match(rewordingRow, /Some rewordings get through/);
+  assert.match(HOME_HTML, /The same action, reworded[\s\S]*?not caught/);
   assert.match(PRICING_HTML, /Every default Denied check in the table<\/th><td>Yes<\/td><td>Yes<\/td>/);
 });
 

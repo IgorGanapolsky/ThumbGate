@@ -89,7 +89,7 @@
       "name": "What does ThumbGate deny on a fresh install?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls. These are denied before they run, in every plan."
+        "text": "git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan."
       }
     },
     {
@@ -97,7 +97,7 @@
       "name": "Does a thumbs-down block the command next time?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "A command you gave a thumbs-down, right after and each time it runs again: Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls: Denied. The same action, reworded (for example redis-cli flushall after a thumbs-down on redis-cli FLUSHALL): Warning from learned checks on 14 of 20 benchmark rewordings. Some rewordings get through."
+        "text": "A command you gave a thumbs-down, right after and each time it runs again: Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c \"shutil.rmtree(...)\" after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged."
       }
     },
     {
@@ -387,7 +387,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <!-- product-facts:terms:end -->
 <!-- product-facts:capability-table:start -->
 <table class="compare">
-<caption>Claude Code hook coverage verified on 2026-12-09 with npm release 1.93.0.</caption>
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-11. The page footer shows the current release.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
@@ -396,10 +396,10 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <tr data-capability="guard-off"><th>Switching ThumbGate off, for example <code>pkill -f thumbgate</code> or uninstalling it from inside the agent</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="push-default-branch"><th><code>git push origin main</code> (a push to the default branch)</th><td>Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push --reason "why you need it"</code>)</td><td>Denied</td></tr>
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
-<tr data-capability="backtested-check"><th>A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls</th><td>Denied</td><td>Denied</td></tr>
+<tr data-capability="backtested-check"><th>A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through)</th><td>Denied</td><td>Denied</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
-<tr data-capability="reworded"><th>The same action, reworded (for example <code>redis-cli flushall</code> after a thumbs-down on <code>redis-cli FLUSHALL</code>)</th><td>Warning from learned checks on 14 of 20 benchmark rewordings. Some rewordings get through.</td><td>Warning or Denied. Learned checks flagged 14 of 20 benchmark rewordings and denied 2 of those 14.</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 <tr data-capability="not-a-sandbox"><th>Damage from a command ThumbGate allows</th><td>Not contained. ThumbGate is not a sandbox.</td><td>Not contained</td></tr>
 </tbody>
 </table>
@@ -449,9 +449,9 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <section id="facts-faq">
 <h2>Questions, answered from the product facts</h2>
 <h3>What does ThumbGate deny on a fresh install?</h3>
-<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls. These are denied before they run, in every plan.</p>
+<p>git push --force, git reset --hard, git clean -fdx, rm -rf on home or root, find / -delete, DROP TABLE; terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes; Sending a secret out, for example curl -d @.env; Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent; git push origin main (a push to the default branch); A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). These are denied before they run, in every plan.</p>
 <h3>Does a thumbs-down block the command next time?</h3>
-<p>A command you gave a thumbs-down, right after and each time it runs again: Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls: Denied. The same action, reworded (for example redis-cli flushall after a thumbs-down on redis-cli FLUSHALL): Warning from learned checks on 14 of 20 benchmark rewordings. Some rewordings get through.</p>
+<p>A command you gave a thumbs-down, right after and each time it runs again: Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.. A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through): Denied. The same action, reworded (for example python3 -c &quot;shutil.rmtree(...)&quot; after a thumbs-down on rm -rf): Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</p>
 <h3>What only warns?</h3>
 <p>Other flagged actions, for example npm publish or git commit --no-verify: a Warning by default. The agent sees the check and your reason. The command can still run. Strict mode denies these instead.</p>
 <h3>What does strict mode change?</h3>

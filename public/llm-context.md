@@ -253,7 +253,7 @@ thumbgate-dashboard
 ```
 
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-09, npm 1.93.0)
+## Product facts (verified 2026-12-11, npm 1.93.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
@@ -270,10 +270,10 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
-| A learned check that passed a 30-day replay of at least 50 shell calls, with false blocks below 2% of matching calls | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
+| A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |
-| The same action, reworded (for example `redis-cli flushall` after a thumbs-down on `redis-cli FLUSHALL`) | Warning from learned checks on 14 of 20 benchmark rewordings. Some rewordings get through. | Warning or Denied. Learned checks flagged 14 of 20 benchmark rewordings and denied 2 of those 14. | Free | Known limit |
+| The same action, reworded (for example `python3 -c "shutil.rmtree(...)"` after a thumbs-down on `rm -rf`) | Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged. | Warning for common rewordings, not caught for the rest | Free | Known limit |
 | Damage from a command ThumbGate allows | Not contained. ThumbGate is not a sandbox. | Not contained | Free | Known limit |
 
 | Agent | How | Enforcement |

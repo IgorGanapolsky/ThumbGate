@@ -2,7 +2,7 @@
   "name": "thumbgate",
   "displayName": "ThumbGate",
   "description": "Local feedback and advisory MCP tools for VS Code-compatible IDEs. Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
-  "version": "1.99.0",
+  "version": "1.99.4",
   "publisher": "igorganapolsky",
   "license": "MIT",
   "icon": "assets/logo-400x400.png",
@@ -10,7 +10,7 @@
     "color": "#0f172a",
     "theme": "dark"
   },
-  "homepage": "https://thumbgate.ai",
+  "homepage": "https://thumbgate.ai/guide?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension",
   "repository": {
     "type": "git",
     "url": "https://github.com/IgorGanapolsky/ThumbGate.git",

@@ -11,7 +11,7 @@
 // nonce ignores 'unsafe-inline', and every inline script on the site is blocked (found 25 Nov 2026 adding the Orion tag).
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://plausible.io https://www.googletagmanager.com https://cdn.jsdelivr.net https://www.clarity.ms https://t.paradigmmachines.ai https://bzrcdn.openai.com",
+  "script-src 'self' 'unsafe-inline' https://plausible.io https://www.googletagmanager.com https://cdn.jsdelivr.net https://www.clarity.ms https://scripts.clarity.ms https://t.paradigmmachines.ai https://bzrcdn.openai.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https:",
   "font-src 'self' data:",

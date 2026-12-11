@@ -661,8 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  // 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
-  assert.ok(words.length <= 2340,`visible homepage is ${words.length} words`);
+  // 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
+  assert.ok(words.length <= 2450,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -712,7 +712,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-install[^>]*>Copy the free Claude Code install/);
+  assert.match(hero, /data-copy-plugin[^>]*>Copy the free Claude Code install/);
+  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky\/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1079,10 +1080,9 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\| thumbgate gate-check<\/code>/);
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
-  assert.match(install, /id="itab-plugin"/, 'three install tabs: terminal, plugin, desktop');
+  assert.match(install, /<code>\/plugin marketplace add IgorGanapolsky\/ThumbGate<\/code>[\s\S]*<code>\/plugin install thumbgate@thumbgate-marketplace<\/code>[\s\S]*<code>\/reload-plugins<\/code>/, 'the plugin commands are the visible route, in order');
   // Claude Code focus (Igor, Dec 11): the plugin tab opens first and is the recommended route.
-  assert.match(install, /<input type="radio" name="itab" id="itab-plugin" checked>/);
-  assert.match(install, /<label for="itab-plugin" role="tab">Claude Code plugin <span>recommended<\/span><\/label>/);
+  assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'terminal and desktop routes sit inside the collapsed block');
   assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
@@ -1094,14 +1094,16 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the latest npm release, read live from /v1/version/latest', () => {
+test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
   const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
-  assert.match(hero, /data-release-badge>Latest release on npm<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
-  assert.match(landingPage, /fetch\('\/v1\/version\/latest'/);
+  assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
+  assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
+  assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');
+  assert.doesNotMatch(hero, /on npm/);
   assert.doesNotMatch(hero, /data-release-version>v\d/, 'no hard-coded version that can go stale');
 });
 
-test('homepage footer swaps the build version for the live npm version', () => {
+test('homepage footer swaps the build version for the live release version', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(html, /<span data-footer-version>ThumbGate · MIT License · v\d+\.\d+\.\d+<\/span>/);
   assert.match(html, /querySelector\('\[data-footer-version\]'\)/);

@@ -280,7 +280,6 @@ const {
   getBillingSummary,
   getBillingSummaryLive,
   getBillingSummariesLive,
-  verifyPaidCheckoutSession,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 
@@ -535,6 +534,7 @@ const GAMING_PLAYBOOK_PAGE_PATH = path.resolve(__dirname, '../../public/gaming-p
 const YT_PAGE_PATH = path.resolve(__dirname, '../../public/yt.html');
 const PRICING_PAGE_PATH = path.resolve(__dirname, '../../public/pricing.html');
 const HOST_MATRIX_PAGE_PATH = path.resolve(__dirname, '../../public/host-matrix.html');
+const CHANGELOG_PAGE_PATH = path.resolve(__dirname, '../../public/changelog.html');
 const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analytics.js');
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
@@ -3670,6 +3670,26 @@ async function getNpmLatestRelease(now = Date.now()) {
   }
 }
 
+// The latest GitHub release is what the Claude Code plugin installs (the marketplace entry is served from
+// this repo since #6044), so the homepage badge reads it here (Igor, 2026-12-11: the site showed npm's
+// 1.93.0 while the plugin installed 1.99.0). Same 10-minute cache and stale-beats-nothing rule as npm.
+let githubReleaseCache = { at: 0, value: null };
+let githubReleaseFetcher = () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json');
+
+async function getGithubLatestRelease(now = Date.now()) {
+  if (githubReleaseCache.value && now - githubReleaseCache.at < NPM_LATEST_TTL_MS) return githubReleaseCache.value;
+  try {
+    const doc = await githubReleaseFetcher();
+    const version = String(doc?.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no release');
+    const value = { version, publishedAt: doc.published_at || null, source: 'github' };
+    githubReleaseCache = { at: now, value };
+    return value;
+  } catch {
+    return githubReleaseCache.value;
+  }
+}
+
 function applyTrackedLinkDefaults(destinationUrl, target) {
   for (const [key, value] of Object.entries(target.defaults || {})) {
     if (!destinationUrl.searchParams.has(key)) {
@@ -4615,6 +4635,7 @@ function loadPreviewPageHtml(runtimeConfig, pageContext = {}) {
 }
 
 const loadHostMatrixPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(HOST_MATRIX_PAGE_PATH, cfg, ctx);
+const loadChangelogPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(CHANGELOG_PAGE_PATH, cfg, ctx);
 
 function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
@@ -5365,6 +5386,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
     { path: '/host-matrix', changefreq: 'weekly', priority: '0.85' },
+    { path: '/changelog', changefreq: 'weekly', priority: '0.8' },
     { path: '/yt', changefreq: 'weekly', priority: '0.8' },
     { path: '/learn/background-agent-control-layer', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/ac-dc-runtime-enforcement', changefreq: 'weekly', priority: '0.85' },
@@ -5985,6 +6007,44 @@ function renderCheckoutSuccessPage(runtimeConfig) {
 
     run();
   </script>
+</body>
+</html>`;
+}
+
+// /success for a visit Stripe has not confirmed as paid (bare visit, bot, unknown or unpaid session, Stripe error).
+// No key block, no activation steps, no telemetry beacons: nothing on it may read as a purchase.
+function renderCheckoutNotCompletedPage(runtimeConfig, reason = '') {
+  const pricingUrl = escapeHtmlAttribute(new URL('/pricing', runtimeConfig.appOrigin).toString());
+  const supportUrl = escapeHtmlAttribute(new URL('/support', runtimeConfig.appOrigin).toString());
+  const retryLine = reason === 'verification_error' || reason === 'not_paid'
+    ? '\n    <p>If you just paid, refresh this page in a minute. We could not reach a confirmation yet.</p>'
+    : '';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment not completed</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <style>
+    body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #f6f1e8; color: #1d1b18; }
+    main { max-width: 720px; margin: 0 auto; padding: 64px 20px 80px; }
+    h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.05; margin: 0 0 14px; }
+    p { font-size: 18px; color: #625a4d; margin: 0 0 20px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .actions a { display: inline-block; text-decoration: none; background: #b85c2d; color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 700; font-size: 15px; }
+    .actions a.secondary { background: #fffdf9; color: #1d1b18; border: 1px solid #d7cfbf; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>We could not confirm a payment.</h1>
+    <p>No charge was confirmed for this link.</p>${retryLine}
+    <div class="actions">
+      <a href="${pricingUrl}">Go to pricing</a>
+      <a class="secondary" href="${supportUrl}">Contact support</a>
+    </div>
+  </main>
 </body>
 </html>`;
 }
@@ -8656,6 +8716,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/changelog' || pathname === '/changelog.html')) {
+      servePublicMarketingPage({ req, res, parsed, hostedConfig, isHeadRequest, renderHtml: loadChangelogPageHtml, extraTelemetry: { pageType: 'changelog' } });
+      return;
+    }
+
     if (isGetLikeRequest && pathname === '/js/buyer-intent.js') {
       try {
         const script = fs.readFileSync(BUYER_INTENT_SCRIPT_PATH, 'utf-8');
@@ -10628,8 +10693,10 @@ async function addContext(){
     }
 
     if (isGetLikeRequest && pathname === '/success') {
+      const notCompletedHeaders = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' };
       if (isHeadRequest) {
-        sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), {}, {
+        // HEAD never calls Stripe, so it never implies success: headers of the not-completed page.
+        sendHtml(res, 200, renderCheckoutNotCompletedPage(hostedConfig), notCompletedHeaders, {
           headOnly: true,
         });
         return;
@@ -10639,7 +10706,17 @@ async function addContext(){
       const journeyState = resolveJourneyState(req, parsed);
       // Any GET reaches this page (bots, probes, our own agents). It only counts
       // as a success when Stripe reports the session_id as paid.
-      const successCheck = await verifyPaidCheckoutSession(parsed.searchParams.get('session_id'));
+      // Fail closed: a Stripe error is never a success.
+      let successCheck;
+      try {
+        // Read through the module so tests can stub a throwing or paid Stripe lookup.
+        successCheck = await require('../../scripts/billing').verifyPaidCheckoutSession(parsed.searchParams.get('session_id'));
+      } catch {
+        successCheck = { verified: false, reason: 'verification_error' };
+      }
+      if (!successCheck || successCheck.verified !== true) {
+        successCheck = { verified: false, reason: (successCheck && successCheck.reason) || 'verification_error' };
+      }
       const successEventType = successCheck.verified ? 'checkout_success_page_view' : 'checkout_success_unverified';
       appendBestEffortTelemetry(FEEDBACK_DIR, {
         eventType: successEventType,
@@ -10670,19 +10747,21 @@ async function addContext(){
           measurementId: resolveGaMeasurementIds(process.env)[0],
         });
       }
-      sendHtml(
-        res,
-        200,
-        renderCheckoutSuccessPage(hostedConfig),
-        journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {},
-        {
-          gaEvents: gaPurchase,
-          // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
-          oaiPurchase: successCheck.verified && require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
-            ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
-            : null,
-        }
-      );
+      const cookieHeaders = journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {};
+      if (!successCheck.verified) {
+        sendHtml(res, 200, renderCheckoutNotCompletedPage(hostedConfig, successCheck.reason), {
+          ...cookieHeaders,
+          ...notCompletedHeaders,
+        });
+        return;
+      }
+      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), cookieHeaders, {
+        gaEvents: gaPurchase,
+        // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
+        oaiPurchase: require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
+          ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
+          : null,
+      });
       return;
     }
 
@@ -11035,6 +11114,16 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
 
     // The homepage's "latest release" badge reads this, so it shows what npm serves, never the repo's
     // unpublished package.json version (Igor, 2026-12-02: the footer said 1.70.0 while npm had 1.69.0).
+    // The homepage badge reads this: the newest GitHub release, which the Claude Code plugin installs.
+    if (isGetLikeRequest && pathname === '/v1/version/release') {
+      const release = await getGithubLatestRelease();
+      sendJson(res, release ? 200 : 503, release || { error: 'GitHub releases unavailable' }, {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      });
+      return;
+    }
+
     if (isGetLikeRequest && pathname === '/v1/version/latest') {
       const latest = await getNpmLatestRelease();
       sendJson(res, latest ? 200 : 503, latest || { error: 'npm registry unavailable' }, {
@@ -15211,6 +15300,8 @@ module.exports = {
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
+    getGithubLatestRelease,
+    setGithubReleaseFetcher(fn) { githubReleaseFetcher = fn; githubReleaseCache = { at: 0, value: null }; },
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,

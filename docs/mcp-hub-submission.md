@@ -22,7 +22,7 @@ claude mcp add thumbgate -- npx -y thumbgate@latest serve
 
 ## Version
 
-1.99.0
+1.99.4
 
 ## Directory updates
 

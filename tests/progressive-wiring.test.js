@@ -33,7 +33,7 @@ test('phase 1 verify is doctor, not a block count', () => {
 
 test('public guide and README document empty-dashboard success', () => {
   const guide = fs.readFileSync(path.join(ROOT, 'public', 'guides', 'progressive-wiring.html'), 'utf8');
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
   assert.match(guide, /Empty dashboard is OK/i);
   assert.match(guide, /Hidden metric/);
   assert.match(guide, /HowTo/);

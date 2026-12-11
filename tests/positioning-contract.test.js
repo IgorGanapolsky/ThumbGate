@@ -24,7 +24,7 @@ test('package metadata leads with the concrete enforcement contract', () => {
 });
 
 test('README explains the observed feedback and enforcement boundaries', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
 
   assert.match(readme, /Accepted feedback is stored as local lessons/i);
   assert.match(readme, /Repeated concrete failures become prevention rules that warn by default/i);
@@ -36,7 +36,7 @@ test('README explains the observed feedback and enforcement boundaries', () => {
 });
 
 test('public surfaces lead with outcomes instead of infrastructure abstractions', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const landingPage = readText(path.join('public', 'index.html'));
   const llms = readText(path.join('.well-known', 'llms.txt'));
   const gptInstructions = readText(path.join('docs', 'chatgpt-gpt-instructions.md'));
@@ -60,7 +60,7 @@ test('public surfaces lead with outcomes instead of infrastructure abstractions'
 });
 
 test('README routes teams to the pilot while preserving the Pro side lane', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
 
   assert.match(readme, /Team path/i);
   assert.match(readme, /Local technical path/i);
@@ -77,7 +77,7 @@ test('README routes teams to the pilot while preserving the Pro side lane', () =
 });
 
 test('README exposes prompt-shaped buyer questions with tracked guide links', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
 
   assert.match(readme, /Popular buyer questions/i);
   assert.match(readme, /guides\/ai-search-topical-presence\?utm_source=github&utm_medium=readme&utm_campaign=buyer_questions/);
@@ -106,7 +106,7 @@ test('README exposes prompt-shaped buyer questions with tracked guide links', ()
 });
 
 test('README exposes the actual shipped tech stack', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
 
   assert.match(readme, /## Tech Stack/);
   assert.match(readme, /Node\.js/i);
@@ -118,7 +118,7 @@ test('README exposes the actual shipped tech stack', () => {
 });
 
 test('README keeps lesson search on Pro instead of the Free tier', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
 
   assert.match(readme, /search_lessons/i);
   assert.match(readme, /Pro operators can invoke `search_lessons` through MCP/i);
@@ -153,7 +153,7 @@ test('LLM context keeps the promoted offer and CLI positioning aligned with comm
 });
 
 test('AI-visible surfaces map ThumbGate to the agentic development cycle', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const landingPage = readText(path.join('public', 'index.html'));
   const llms = readText(path.join('.well-known', 'llms.txt'));
   const context = readText(path.join('public', 'llm-context.md'));

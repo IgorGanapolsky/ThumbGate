@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.99.4
+
+### Patch Changes
+
+- f951a55: Install section redesign: app picker (Claude, Grok Build), numbered step cards, a real captured run, collapsed reference text. Removes the rm -rf shell chain from the Grok Build desktop card. Marketplace and plugin descriptions now match the homepage (learned rules warn by default).
+- Denies PowerShell `Remove-Item -Recurse` (and its `ri`, `rd`, `rmdir`, `del` and `erase` aliases) on a drive root, `C:\Users`, the home folder or a top-level home folder by default, the same as `rd /s` and `rm -rf ~`. A recursive delete of an ordinary folder still warns on every platform (AGENT-3842).
+- de79f5c: Prompt secret guard now reads the real hook message first and only falls back to the prompt environment variables, so a stale variable can no longer block every message.
+- a3e9e3e: The `/success` page now shows "Payment not completed" unless Stripe confirms the checkout session is paid. Bare visits, unknown or unpaid sessions and Stripe errors (logged as `verification_error`) no longer get the activation page, the key block or a GA purchase. HEAD requests return the not-completed headers.
+
+## 1.99.3
+
+### Patch Changes
+
+- 51a52a5: New public release-notes page at thumbgate.ai/changelog: recent changes in plain language, each labeled shipped, opt-in or planned, with the current version filled in and a link to the full GitHub Releases list.
+- 4061b69: Install page: the Cursor card now says Grok Build desktop app (formerly Cursor), and the terminal card says Grok Build terminal app, matching the Nov 30 2026 rename.
+- d03eacb: Grok Build install tab: keyboard tab order matches the labels, the steps say to restart grok and what a real denial looks like, and removal is marked untested.
+- 629a21a: Install section: a "Grok Build (formerly Cursor)" tab in the collapsed other-ways block, with the tested grok plugin install, so a Grok Build or Cursor user gets their command without leaving the section.
+- 36891c7: Install section: one visible route (a single /plugin install command, then one Claude-run check). Terminal, desktop app, scope, Node, PATH, npm note and uninstall moved into one collapsed "Other ways to install" block. Adds a "what this changes" line and a first-60-seconds thumbs-down example.
+- e958313: Nebius spend guard: stop calls killed by a function timeout from holding their full reservation forever, and price cached prompt tokens at the cached rate. Real Nebius spend was about $0.17 while the ledger had hit its daily cap.
+- 339afeb: The hook shim now installs its first runtime from the SHA-256-verified GitHub release channel instead of `npx thumbgate@latest`, so a fresh `thumbgate init` install runs the newest build while npm publishing is suspended. Any download or hash problem falls back to npx, and `THUMBGATE_UPDATE_CHANNEL=0` turns it off.
+
+## 1.99.2
+
+### Patch Changes
+
+- 8028f43: Denies `DROP DATABASE` and `DROP SCHEMA` (bare or through psql, mysql and other SQL clients) and `rd /s` or `rmdir /s` on a drive root or home by default; `rd /s` on an ordinary folder warns. Names with test, tmp, temp or staging stay allowed (AGENT-3842).
+
+## 1.99.1
+
+### Patch Changes
+
+- ee2e592: Owner console, money tab: a new "Every checkout, past 30 days" table lists each Stripe checkout session (bots and the owner left out), newest first, with its source (utm source, medium, campaign and referrer host), plan and amount, and how it ended: paid, completed with no charge, payment pending, not paid before it expired, or still open. It is read from Stripe only and carries no email or customer id.
+- f2bd06d: The admin console's first screen now shows an install-to-payment funnel from first-party CLI telemetry: new installs, first real block, Pro offer seen, checkout opened from the offer (and how many from the Claude Code plugin), Pro checkouts started, and Stripe-reconciled paid orders, for the past 7 and 30 days. Missing numbers show as Unknown, never zero.
+- 9d56caf: Install page: a plain Cursor install (one command into Cursor's local plugins folder, plus a check) and a Grok Build install (`grok plugin install`, plus a check), each with a copy button. Both were run against a clean home folder: the plugin manifest validates and Grok loads its skills, hooks and MCP server.
+- beea443: Doctor now recognizes a Claude Code plugin install. When the ThumbGate plugin is enabled, its hooks and MCP server count as wired, so `/thumbgate-doctor` reports READY instead of telling plugin users to run `npx thumbgate init` or add a `.mcp.json` entry.
+- acbf977: Removes the `typesafe-typed-questions` command (and its aliases `typesafe-hook`, `typed-questions`, `jev-typed-questions`), its script, skill and docs: Jev (typesafe.ai) is no longer part of the stack. The two gate templates that block a model-emitted PreToolUse verdict stay, without the Jev-specific wording.
+- 15c70b0: Homepage: the hero button copies one terminal line that installs the Claude Code plugin, and the release badge and footer show the newest GitHub release (what the plugin installs) instead of npm's.
+- 228d19f: Add a small recorded install and force-push check demo (28 KB GIF) to the homepage install section.
+- ed02ff8: Install section: the desktop-app tab now says plainly it is untested and points to the tested routes; the plugin tab explains install scope; Windows/npx/npm notes moved into the Terminal tab; the recommended badge no longer looks selected.
+- 4cebe55: The "You should see" box in the thumbgate.ai install section now fits every tab: plugin users see Claude show the [GATE:force-push] reason, and the status line is marked as terminal-install only, since the plugin does not add it.
+- 90d2885: The thumbgate.ai install tabs open on the Claude Code plugin, now marked recommended, instead of the terminal install.
+- a588ba8: The thumbgate.ai install section is now three numbered steps (paste, restart, check), each with its own Copy button and a clear success line. Troubleshooting, the plugin, desktop app and other-agent routes, and what the install changes and how to remove it move into collapsible panels.
+- c8a8392: Redesign the homepage install section: three tabs (Terminal, Claude Code plugin, Claude desktop app), a shorter install command, a flow diagram, an expected-output example, and fixes and removal steps in a collapsed block.
+- 4408999: Nebius relay: price DeepSeek V4.1 Flash at 1.25x its listed rate instead of the flat worst-case price, so Hermes' large prompts do not exhaust the daily guard in minutes. Other models keep the conservative price.
+- 8054127: Slack relay: leave out apps the person already @mentioned, so a double mention no longer interrupts the agent (Hermes dropped the first message).
+
 ## 1.99.0
 
 ### Minor Changes

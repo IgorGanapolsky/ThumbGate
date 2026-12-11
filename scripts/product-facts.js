@@ -30,7 +30,8 @@ const SURFACES = {
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   // Static guides are not server templates, so their prices are written in as numbers.
   'public/guides/thumbgate-questions-answered.html': ['faq-jsonld', 'faq', 'terms', 'capability-table'],
-  'README.md': ['listing-coverage', 'facts-md'],
+  'README.md': ['listing-coverage'],
+  'docs/README-DETAILS.md': ['facts-md'],
   'docs/mcp-hub-submission.md': ['listing-coverage'],
   'plugins/vscode-extension/README.md': ['listing-coverage'],
   'public/llm-context.md': ['facts-md'],
@@ -97,7 +98,7 @@ function renderCapabilityTable(facts, only = null) {
   });
   return [
     '<table class="compare">',
-    `<caption>Claude Code hook coverage verified on ${escapeHtml(facts.verifiedOn)} with npm release ${escapeHtml(facts.publishedVersion)}.</caption>`,
+    `<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on ${escapeHtml(facts.verifiedOn)}. The page footer shows the current release.</caption>`,
     '<thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>',
     '<tbody>',
     ...rows,
@@ -122,7 +123,7 @@ function renderPlans(facts, c) {
   const row = (label, free, pro) => `<tr><th>${label}</th><td>${free}</td><td>${pro}</td></tr>`;
   return [
     '<table class="compare">',
-    `<caption>Free and Pro, from the license checks in the code (verified ${escapeHtml(facts.pricingVerifiedOn)})</caption>`,
+    `<caption>Free and Pro, from the license checks in the code (verified ${escapeHtml(facts.verifiedOn)})</caption>`,
     '<thead><tr><th>Feature</th><th>Free</th><th>Pro</th></tr></thead>',
     '<tbody>',
     ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
