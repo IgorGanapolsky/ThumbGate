@@ -85,3 +85,16 @@ test('capture writes a thumb once even when another log already holds it', () =>
     assert.equal(fs.existsSync(own) ? fs.readFileSync(own, 'utf8').trim().split('\n').filter(Boolean).length : 0, 0);
   } finally { delete process.env.THUMBGATE_FEEDBACK_DIR; }
 });
+
+test('a burst of identical-time rows stays linear and still removes a real twin', () => {
+  // 40,000 rows share one timestamp (an import, or an oversized log): scanning every earlier row per row was quadratic.
+  const burst = Array.from({ length: 40000 }, (_, i) => row({ id: `fb_b${i}`, sessionId: `s${i}`, context: `distinct thumb number ${i} about a different claim`, timestamp: '2026-12-09T11:00:00Z' }));
+  const person = row({ id: 'fb_person', sessionId: 'twin', timestamp: '2026-12-09T12:00:00Z' });
+  const agent = row({ id: 'fb_agent', sessionId: 'twin', reviewOrigin: 'automated', actor: 'agent', timestamp: '2026-12-09T12:00:30Z' });
+  const started = Date.now();
+  const out = dedupeThumbRows([...burst, agent, person]);
+  assert.ok(Date.now() - started < 5000, `dedupe of a 40k burst took ${Date.now() - started} ms`);
+  assert.equal(out.length, burst.length + 1);
+  assert.equal(out.some((r) => r.id === 'fb_agent'), false);
+  assert.equal(out.some((r) => r.id === 'fb_person'), true);
+});

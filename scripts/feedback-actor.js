@@ -95,6 +95,9 @@ function resolveReplyRef(params = {}, incident = null, env = process.env) {
 const THUMB_WINDOW_MS = 10 * 60 * 1000;
 const MIXED_ORIGIN_WINDOW_MS = 2 * 60 * 1000;
 const SOURCE_REPEAT_GAP_MS = 30 * 1000;
+// A twin is always a recent row. Cap the candidates scanned per row so a store with a huge burst inside one window (an import,
+// or a 68 MB log of identical timestamps) stays linear instead of quadratic; 32 rows inside ten minutes is far past a person.
+const MAX_LIVE_THUMB_CANDIDATES = 32;
 
 const thumbText = (row) => String((row && (row.submittedContext || row.context)) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const isPersonsRow = (row) => String((row && row.reviewOrigin) || '').toLowerCase() === 'human' && (row && row.actor) !== 'agent';
@@ -155,6 +158,7 @@ function dedupeThumbRows(rows, options = {}) {
       continue;
     }
     live.push(item);
+    if (live.length > MAX_LIVE_THUMB_CANDIDATES) live = live.slice(-MAX_LIVE_THUMB_CANDIDATES);
     if (key) seenKeys.set(`${item.row.signal}|${key}`, item);
   }
   return dropped.size ? rows.filter((_, index) => !dropped.has(index)) : rows;
