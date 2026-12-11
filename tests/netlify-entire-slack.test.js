@@ -24,6 +24,7 @@ test('formatEntire stays quiet for pending or skipped checks', async () => {
   const { formatEntire } = await import(modUrl);
   assert.equal(formatEntire({ name: 'Entire Gates', conclusion: '' }), null);
   assert.equal(formatEntire({ name: 'Entire Gates', conclusion: 'skipped' }), null);
+  assert.equal(formatEntire({ name: 'Entire Gates', conclusion: 'neutral' }), null);
 });
 
 test('handler rejects a request without a valid OIDC token', async () => {
