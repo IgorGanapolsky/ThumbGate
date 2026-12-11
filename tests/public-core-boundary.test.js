@@ -295,7 +295,7 @@ test('public-core-boundary: npm bundle stays thin (file count ceiling)', () => {
   // 536 -> 538: cobble-hot-store-split.js + skill — CobbleDB three-plane FORMAT
   //   steal onto existing lesson rails (not a KV SKU).
   // 538 -> 540: token-shunt-honesty.js + skill — Spotify Portal/shunt FORMAT.
-  // 540 -> 542: typesafe-typed-questions.js + skill — TypeSafe FORMAT steal
+  // 540 -> 542: a typed-questions script + skill (removed 2026-12-11, AGENT-3852)
   //   (typed noul/choice/score + code-owned route; not a Jev SKU).
   // 542 -> 544: colab-compute-honesty.js + skill — Colab CU honesty.
   // 544 -> 546: deeppattern-discipline-honesty.js + skill — layer-check + closeout.
