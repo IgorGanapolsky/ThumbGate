@@ -11,7 +11,6 @@ To keep root `AGENTS.md` well below the **3,000-word adherence ceiling** (`evalu
 | **Board Loop (Issues + PRs)** | `npx thumbgate board-loop --apply --json` | [`thumbgate-board-loop.md`](./thumbgate-board-loop.md) |
 | **Cobble Hot-Store Split** | `npx thumbgate cobble-hot-store-split --json` | [`cobble-hot-store-split.md`](./cobble-hot-store-split.md) |
 | **Token-Shunt Honesty** | `npx thumbgate token-shunt-honesty --json --lines=800` | [`token-shunt-honesty.md`](./token-shunt-honesty.md) |
-| **TypeSafe Typed Questions** | `npx thumbgate typesafe-typed-questions --json --map-only` | [`typesafe-typed-questions.md`](./typesafe-typed-questions.md) |
 | **DeepPattern Discipline** | `npx thumbgate deeppattern-discipline-honesty --json --map-only` | [`deeppattern-discipline-honesty.md`](./deeppattern-discipline-honesty.md) |
 | **CI GHA Buildkite Patterns** | `npx thumbgate ci-gha-buildkite-patterns --json --map-only` | [`ci-gha-buildkite-patterns.md`](./ci-gha-buildkite-patterns.md) |
 | **Colab & TorchTPU Honesty** | `npx thumbgate colab-compute-honesty --json --map-only` | [`colab-compute-honesty.md`](./colab-compute-honesty.md) |

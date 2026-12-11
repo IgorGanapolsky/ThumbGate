@@ -242,8 +242,8 @@ const path = require('node:path');
 //            steal onto existing lesson rails (not RocksDB/YTsaurus).
 // 538 → 540: token-shunt-honesty.js + skill — Spotify Portal/shunt FORMAT
 //            (untargeted Read intercept; not shunt@portal).
-// 540 → 542: typesafe-typed-questions.js + skill — TypeSafe noul/choice/score
-//            FORMAT steal onto PreToolUse (not typesafe-sdk / Jev).
+// 540 → 542: a typed-questions script + skill (removed 2026-12-11, AGENT-3852)
+//            noul/choice/score questions over PreToolUse state.
 // 542 → 544: colab-compute-honesty.js + skill — Colab /signup CU honesty
 //            (subscribe≠receipt; not a GPU SKU).
 // 544 → 546: deeppattern-discipline-honesty.js + skill — DeepPattern
