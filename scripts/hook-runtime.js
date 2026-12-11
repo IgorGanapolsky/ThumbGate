@@ -59,11 +59,9 @@ function resolveCliCommand(subcommand) {
   if (shimInstalled()) {
     return `${shellQuote(shimPath())} ${subcommand}`;
   }
-  const version = packageVersion();
-  if (publishedHookCommandsAvailable(version)) {
-    return publishedCliShellCommand(version, [subcommand]);
-  }
-  return publishedCliShellCommand(version, [subcommand]);
+  // Both branches used to return this same command, so the npm registry lookup behind
+  // publishedHookCommandsAvailable() changed nothing and only slowed module load (up to 5 s offline).
+  return publishedCliShellCommand(packageVersion(), [subcommand]);
 }
 
 function resolveCodexCliCommand(subcommand) {
@@ -75,10 +73,6 @@ function resolveCodexCliCommand(subcommand) {
     return `node ${shellQuote(path.join(PKG_ROOT, 'bin', 'cli.js'))} ${subcommand}`;
   }
   if (isSourceCheckout(PKG_ROOT)) {
-    return publishedCliShellCommand('latest', [subcommand]);
-  }
-  const version = packageVersion();
-  if (publishedHookCommandsAvailable(version)) {
     return publishedCliShellCommand('latest', [subcommand]);
   }
   return publishedCliShellCommand('latest', [subcommand]);
