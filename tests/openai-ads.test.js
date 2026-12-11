@@ -183,6 +183,54 @@ test('pixel loader runs: no OpenAI request before Allow, privacy signals win, ba
   }
 });
 
+test('verified live purchase fires subscription_created with the session id; interstitial form gets ad ids only after Allow', () => {
+  function run(stored, cookie, buy) {
+    const added = [];
+    const sandbox = {
+      location: { pathname: buy ? '/success' : '/checkout/pro', search: '', origin: 'https://thumbgate.ai' },
+      navigator: {},
+      localStorage: { getItem: () => stored || null, setItem() {} },
+      sessionStorage: { getItem: () => null, setItem() {} },
+      document: {
+        cookie,
+        head: { appendChild() {} },
+        body: { appendChild() {} },
+        createElement: () => ({ style: {}, setAttribute() {}, appendChild() {}, addEventListener() {}, remove() {} }),
+        addEventListener() {},
+      },
+    };
+    sandbox.window = sandbox;
+    if (buy) sandbox.__tgOaiPurchase = buy;
+    vm.createContext(sandbox);
+    vm.runInContext(ads.renderPixelLoader(ENV, 'Mozilla/5.0'), sandbox);
+    const form = { appendChild: (n) => added.push(n) };
+    if (sandbox.tgOaiAddFields) sandbox.tgOaiAddFields(form);
+    const queued = sandbox.oaiq && sandbox.oaiq.q ? sandbox.oaiq.q.map((a) => Array.from(a)) : [];
+    return { queued, added };
+  }
+  const bought = run('yes', '', { id: 'cs_live_abcdefgh12345', plan: 'pro' });
+  const sub = bought.queued.find((c) => c[1] === 'subscription_created');
+  assert.ok(sub, 'purchase event queued');
+  assert.equal(JSON.stringify(sub[2]), JSON.stringify({ type: 'plan_enrollment', plan_id: 'pro' }));
+  assert.equal(JSON.stringify(sub[3]), JSON.stringify({ event_id: 'cs_live_abcdefgh12345' }));
+  assert.equal(run(undefined, '', { id: 'cs_live_abcdefgh12345' }).queued.length, 0, 'no purchase before Allow');
+
+  const withIds = run('yes', '__oppref=op1; __obref=ob1');
+  assert.deepEqual(withIds.added.map((i) => i.name).sort(), ['oai_obref', 'oai_oppref', 'oai_source_url']);
+  assert.equal(run(undefined, '__oppref=op1; __obref=ob1').added.length, 0, 'no ad ids before Allow');
+});
+
+test('server tags /success with the purchase only for a verified live session', () => {
+  const { injectOpenAiAdsPixelScript } = require('../src/api/server').__test__;
+  const page = '<html><body>ok</body></html>';
+  const opts = { pathname: '/success', userAgent: 'Mozilla/5.0', env: ENV };
+  const live = injectOpenAiAdsPixelScript(page, { ...opts, purchase: { id: 'cs_live_abcdefgh12345', plan: 'pro' } });
+  assert.match(live, /__tgOaiPurchase=\{"id":"cs_live_abcdefgh12345","plan":"pro"\}/);
+  assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, purchase: { id: 'cs_test_abcdefgh12345' } })), 'test session never reported');
+  assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, purchase: null })), 'unverified page carries nothing');
+  assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, pathname: '/pricing', purchase: { id: 'cs_live_abcdefgh12345' } })));
+});
+
 test('CSP allows only the OpenAI measurement hosts', () => {
   const csp = SECURITY_HEADERS['Content-Security-Policy'];
   const directive = (name) => csp.split('; ').find((d) => d.startsWith(`${name} `));

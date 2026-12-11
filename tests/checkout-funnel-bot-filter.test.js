@@ -35,7 +35,9 @@ test('success visit counts only when Stripe reports the session_id paid', async 
   const ok = await verifyPaidCheckoutSession('cs_live_abcdefgh12345678', {
     stripeClient: stripeWith({ payment_status: 'paid', mode: 'payment' }),
   });
-  assert.deepEqual(ok, { verified: true, reason: 'paid' });
+  assert.equal(ok.verified, true);
+  assert.equal(ok.reason, 'paid');
+  assert.equal(typeof ok.session, 'object', 'trimmed session facts ride along for the ads eligibility check');
 
   const unpaid = await verifyPaidCheckoutSession('cs_live_abcdefgh12345678', {
     stripeClient: stripeWith({ payment_status: 'unpaid', mode: 'subscription' }),
