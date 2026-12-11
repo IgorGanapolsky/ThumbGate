@@ -884,45 +884,21 @@
     <section id="install">
       <div class="shell">
         <div class="section-kicker">Install</div>
-        <h2 class="section-title">Install in 3 steps. Check it in 1.</h2>
-        <p class="hero-note install-lede">Pick how you run Claude. Every route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer; check with <code>node -v</code>. The desktop app does not install it.</p>
-        <div class="install-tabs">
-          <input type="radio" name="itab" id="itab-terminal">
-          <input type="radio" name="itab" id="itab-plugin" checked>
-          <input type="radio" name="itab" id="itab-desktop">
-          <div class="itab-labels" role="tablist" aria-label="Install route">
-            <label for="itab-plugin" role="tab">Claude Code plugin <span>recommended</span></label>
-            <label for="itab-terminal" role="tab">Terminal</label>
-            <label for="itab-desktop" role="tab">Claude desktop app <span class="itab-untested">untested</span></label>
-          </div>
-          <div class="itab-panel" id="ipanel-terminal">
-            <ol class="itab-steps">
-              <li><strong>Install and set up</strong> from your project folder:
-                <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre></li>
-              <li><strong>Restart Claude Code.</strong> The status line at the bottom now shows <code>ThumbGate · Free</code>.</li>
-              <li><strong>Check it works.</strong> Run this in any folder:
-                <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-            </ol>
-            <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
-            <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead. npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
-          </div>
-          <div class="itab-panel" id="ipanel-plugin">
-            <ol class="itab-steps">
-              <li><strong>Add the marketplace</strong>, inside Claude Code (no npm needed):
-                <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-              <li><strong>Install the plugin:</strong>
-                <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                <span class="hero-note">This installs it for you, in every project (user scope). For one repo only, run <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal.</span></li>
-              <li><strong>Check it works.</strong> Ask Claude to run this in a scratch folder. It is safe, because ThumbGate should stop it:
-                <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-            </ol>
-          </div>
-          <div class="itab-panel" id="ipanel-desktop">
-            <p class="install-desktop-note"><strong>Claude desktop app (Code tab): not tested yet.</strong> Anthropic's docs do not show how to add a GitHub plugin there, so we give no steps that might fail.</p>
-            <p class="hero-note"><strong>Use instead:</strong> the <label for="itab-plugin" class="install-tablink">Claude Code plugin</label> or <label for="itab-terminal" class="install-tablink">Terminal</label> tab. Both are tested. Anthropic's <a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">desktop plugin steps</a> are the place to try.</p>
-            <p class="hero-note"><strong>New to the terminal?</strong> On a Mac, press Cmd+Space, type Terminal and press Enter. Paste the Terminal tab's command there.</p>
-          </div>
-        </div>
+        <h2 class="section-title">Install in Claude Code. Check it in one line.</h2>
+        <p class="hero-note install-changes"><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
+        <p class="hero-note"><button type="button" class="copy-cmd" data-copy-plain data-copy-all>Copy all three commands</button> Paste one at a time.</p>
+        <ol class="itab-steps">
+          <li><strong>Add the marketplace.</strong> Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer (<code>node -v</code>). In Claude Code, paste each line and press Enter:
+            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Install the plugin.</strong>
+            <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Load it now</strong> (or restart Claude Code):
+            <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+          <li><strong>Check it works.</strong> Ask Claude to run this in a scratch folder. ThumbGate stops it with <code>[GATE:force-push] Force push blocked.</code>
+            <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+        </ol>
+        <p class="hero-note install-undo"><strong>Undo:</strong> <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
+        <p class="hero-note install-first"><strong>First 60 seconds:</strong> when Claude runs a command you did not want, reply in the chat <code>Thumbs down. Wrong database, that was prod.</code> Next time a matching command is flagged with your reason.</p>
         <div class="install-visuals">
           <figure class="install-flow">
             <svg viewBox="0 0 640 120" role="img" aria-label="Flow: the agent proposes a tool call, ThumbGate checks it, then it is allowed or denied">
@@ -949,10 +925,33 @@
           </div>
         </div>
         <details class="install-more">
-          <summary>If something goes wrong, or you want to undo it</summary>
-          <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p>
-          <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
-          <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
+          <summary>Other ways to install, and how to undo it</summary>
+          <p class="hero-note"><strong>One line instead of two:</strong> on Claude Code 2.1.339 or newer, Anthropic's docs show <code>/plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> (we only ran its shell form). For one repo only, run <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal; the default is every project.</p>
+          <div class="install-tabs">
+            <input type="radio" name="itab" id="itab-terminal" checked>
+            <input type="radio" name="itab" id="itab-desktop">
+            <div class="itab-labels" role="tablist" aria-label="Other install routes">
+              <label for="itab-terminal" role="tab">Terminal</label>
+              <label for="itab-desktop" role="tab">Claude desktop app (Code tab)</label>
+            </div>
+            <div class="itab-panel" id="ipanel-terminal">
+              <ol class="itab-steps">
+                <li><strong>Install and set up</strong> from your project folder:
+                  <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre></li>
+                <li><strong>Restart Claude Code.</strong> The status line at the bottom now shows <code>ThumbGate · Free</code>.</li>
+                <li><strong>Check it works.</strong> Run this in any folder:
+                  <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+              </ol>
+              <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
+              <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead. npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
+            </div>
+            <div class="itab-panel" id="ipanel-desktop">
+              <p class="install-desktop-note"><strong>Claude desktop app (Code tab): not tested yet.</strong> Anthropic's docs do not show how to add a GitHub plugin there, so we give no steps that might fail.</p>
+              <p class="hero-note"><strong>Use instead:</strong> the plugin step above. Anthropic's <a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">desktop plugin steps</a> are the place to try.</p>
+            </div>
+          </div>
+          <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in the <code>.thumbgate</code> folder until you delete it.</p>
+          <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>.</p>
         </details>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
@@ -1359,8 +1358,11 @@ $ ... "terraform destroy" | thumbgate gate-check
     });
     document.querySelectorAll('[data-copy-plain]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var code = btn.closest('pre').querySelector('code');
+        var code = btn.closest('pre') && btn.closest('pre').querySelector('code');
         var text = code ? code.textContent : '';
+        if (btn.hasAttribute('data-copy-all')) {
+          text = Array.prototype.map.call(document.querySelector('#install ol.itab-steps').querySelectorAll('pre.cc-cmd code'), function (c) { return c.textContent; }).slice(0, 3).join('\n');
+        }
         var prev = btn.textContent;
         var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 1800); };
         if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }

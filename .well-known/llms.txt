@@ -47,9 +47,14 @@ ThumbGate maps to Guide, Generate, Verify, Solve by adding a pre-action executio
 
 ## Install
 
+In Claude Code, one line at a time:
+
 ```
-npx thumbgate init --agent claude-code
+/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
 ```
+
+Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm package is frozen at 1.93.0, so the plugin is the way to the newest build.
 
 ## Pricing
 
