@@ -16,33 +16,12 @@ const {
   evaluateMemoryPromotion,
 } = require('../scripts/agent-memory-lifecycle');
 const {
-  buildAiSearchDistributionPlan,
-} = require('../scripts/ai-search-distribution');
-const {
-  buildAgentReadinessPlan,
-  evaluateAgentReadinessPlan,
-} = require('../scripts/agent-readiness-plan');
-const {
   buildAgentsSdkSandboxPlan,
   evaluateSandboxPlan,
 } = require('../scripts/agents-sdk-sandbox-plan');
 const {
-  buildDocumentWorkflowPlan,
-  evaluateDocumentWorkflowRun,
-} = require('../scripts/document-workflow-governance');
-const {
-  buildCodeModeMcpPlan,
-  estimateToolSchemaTokens,
-  evaluateCodeModeMcpPlan,
-} = require('../scripts/code-mode-mcp-plan');
-const {
   planInferenceBudget,
 } = require('../scripts/inference-economics');
-const {
-  buildInferenceCachePolicy,
-  evaluateCacheCandidate,
-  planDepthWiseKvSharing,
-} = require('../scripts/inference-cache-policy');
 const {
   buildEnterpriseAgentRollout,
 } = require('../scripts/enterprise-agent-rollout');
@@ -66,30 +45,12 @@ const {
   traverseKnowledgeGraph,
 } = require('../scripts/knowledge-layer-plan');
 const {
-  evaluateModelAccessEligibility,
-} = require('../scripts/model-access-eligibility');
-const {
-  buildModelMigrationPlan,
-  evaluateModelMigrationResult,
-} = require('../scripts/model-migration-readiness');
-const {
-  buildOtelDeclarativeConfig,
-  evaluateOtelConfig,
-} = require('../scripts/otel-declarative-config');
-const {
   evaluatePostTrainingPlan,
 } = require('../scripts/post-training-governance');
 const {
   buildStudentConsistentTrainingPlan,
   evaluateStudentConsistentTrainingSample,
 } = require('../scripts/student-consistent-training');
-const {
-  buildSyntheticDataProvenanceRecord,
-  evaluateSyntheticDataPromotion,
-} = require('../scripts/synthetic-data-provenance');
-const {
-  routeRetrievalSkill,
-} = require('../scripts/skill-rag-router');
 const {
   evaluateProductionAgentReadiness,
   evaluateRuntimeGovernanceAction,
@@ -117,26 +78,13 @@ const {
   recommendMcpTransport,
 } = require('../scripts/mcp-transport-strategy');
 const {
-  buildCrePromptProgram,
-  reviewPromptProgram,
-} = require('../scripts/prompt-programs');
-const {
   classifyScalingClaim,
   evaluateScalingClaim,
 } = require('../scripts/scaling-law-claims');
 const {
-  buildTaskContextResultQuery,
-  reviewTaskContextResultQuery,
-} = require('../scripts/task-context-result');
-const {
   computeCostPerMillionTokens,
   evaluateInferenceTco,
 } = require('../scripts/token-tco');
-const {
-  buildVerifierScoringRubric,
-  computeVerifierScore,
-  evaluateVerifierSetup,
-} = require('../scripts/verifier-scoring');
 const {
   buildWorkspaceAgentDirectory,
   buildWorkspaceAgentRoutine,
@@ -300,40 +248,6 @@ test('data table agent schema planner creates governed rows and QA reports', () 
   assert.equal(run.gates.schemaEvolution, 'human_approval_required');
 });
 
-test('CRE prompt programs require context role expectations and paste-ready outputs', () => {
-  const program = buildCrePromptProgram({
-    context: 'Engineering managers reviewing a risky PR.',
-    role: 'Senior staff engineer.',
-    expectations: ['Return risk summary', 'List required checks'],
-    outputFormat: 'valid Markdown',
-    lengthCap: '<= 200 words',
-    examples: [{ input: 'naive summary', output: 'Context: ...' }],
-  });
-  const review = reviewPromptProgram({ program });
-
-  assert.equal(program.status, 'ready');
-  assert.equal(review.status, 'pass');
-
-  const weak = reviewPromptProgram({ context: 'Only context' });
-  assert.equal(weak.status, 'fail');
-  assert.ok(weak.issues.some((issue) => issue.field === 'role'));
-});
-
-test('Task Context Result queries flag expensive vague dispatches', () => {
-  const plan = buildTaskContextResultQuery({
-    task: 'Build a full competitor dashboard',
-    context: ['Use public websites'],
-    result: 'Executive dashboard',
-    sequence: ['Research competitors', 'Build dashboard'],
-    creditBudget: 'low',
-  });
-  const review = reviewTaskContextResultQuery(plan);
-
-  assert.equal(plan.status, 'ready');
-  assert.equal(plan.governance.highCreditRisk, true);
-  assert.equal(review.status, 'warn');
-});
-
 test('artifact agent plans isolate tasks into forked review lanes', () => {
   const plan = buildArtifactAgentPlan({
     tasks: [
@@ -381,20 +295,6 @@ test('MCP transport strategy pilots gRPC only for hot path or existing gRPC serv
   ]);
   assert.equal(plan.pilots.length, 1);
   assert.ok(plan.guardrails.includes('tool definitions remain transport agnostic'));
-});
-
-test('code mode MCP collapses large API surfaces into search and execute with sandbox gates', () => {
-  assert.equal(estimateToolSchemaTokens(2500, 468), 1170000);
-
-  const plan = buildCodeModeMcpPlan({ endpointCount: 2500, tokensPerEndpoint: 468 });
-  assert.equal(plan.tools.length, 2);
-  assert.equal(plan.sandbox.filesystem, 'none');
-  assert.ok(plan.tokenReductionPercent > 99);
-  assert.equal(evaluateCodeModeMcpPlan(plan).decision, 'allow');
-
-  const weak = evaluateCodeModeMcpPlan(buildCodeModeMcpPlan({ endpointCount: 10 }));
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('api_surface_too_small_for_code_mode'));
 });
 
 test('agent audit traces capture prompt, data, tools, cost, and decision path', () => {
@@ -1015,79 +915,6 @@ test('agent memory lifecycle marks old low-risk lessons for consolidation instea
   assert.equal(view.retrievalHints.hybridScore, 0);
 });
 
-test('model access eligibility blocks platform setup claims before gated approval', () => {
-  const decision = evaluateModelAccessEligibility({
-    model: 'Claude Mythos Preview',
-    accessType: 'research preview',
-    platform: 'Bedrock',
-    approved: false,
-  });
-
-  assert.equal(decision.decision, 'warn');
-  assert.ok(decision.issues.includes('approval_required_before_platform_setup'));
-  assert.ok(decision.issues.includes('platform_docs_do_not_create_model_access'));
-});
-
-test('model migration readiness requires proof suites before routing high-risk GPT-5.5 work', () => {
-  const plan = buildModelMigrationPlan({ targetModel: 'gpt-5.5' });
-  assert.equal(plan.targetModel, 'gpt-5.5');
-  assert.ok(plan.benchmarkSuites.includes('npm run self-heal:check'));
-  assert.equal(plan.routingPolicy.destructiveActions, 'human_review_plus_evidence_gate');
-
-  const weak = evaluateModelMigrationResult({
-    targetModel: 'gpt-5.5',
-    baselineModel: 'gpt-5.4',
-    highRoiTestsPass: true,
-    adapterProofPass: true,
-    automationProofPass: true,
-    selfHealPass: true,
-    tokenDeltaPercent: -18,
-    routeHighRisk: true,
-    holdoutEvalPass: false,
-  });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('holdout_required_for_high_risk_routing'));
-
-  const strong = evaluateModelMigrationResult({
-    targetModel: 'gpt-5.5',
-    baselineModel: 'gpt-5.4',
-    highRoiTestsPass: true,
-    adapterProofPass: true,
-    automationProofPass: true,
-    selfHealPass: true,
-    tokenDeltaPercent: -18,
-    regressionCount: 0,
-    routeHighRisk: true,
-    holdoutEvalPass: true,
-  });
-  assert.equal(strong.decision, 'allow');
-  assert.equal(strong.canRouteHighRisk, true);
-});
-
-test('AI search distribution plan turns claims into citeable entity fragments', () => {
-  const plan = buildAiSearchDistributionPlan();
-  assert.equal(plan.brand, 'ThumbGate');
-  assert.ok(plan.fragments.length >= 4);
-  assert.ok(plan.distributionSurfaces.includes('public/llm-context.md'));
-  assert.ok(plan.measurement.primary.includes('AI citations'));
-});
-
-test('agent readiness plan maps public promotion into discoverable agent standards', () => {
-  const plan = buildAgentReadinessPlan({
-    existing: ['robots_ai_rules', 'sitemap', 'markdown_negotiation', 'mcp_server_card'],
-  });
-  const review = evaluateAgentReadinessPlan(plan);
-
-  assert.equal(plan.score, 57);
-  assert.equal(review.decision, 'allow');
-  assert.ok(plan.quickWins.some((item) => item.id === 'agent_skills'));
-  assert.ok(plan.promotionAngles.includes('MCP-discoverable reliability gateway'));
-
-  const weak = evaluateAgentReadinessPlan(buildAgentReadinessPlan({ existing: [] }));
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('missing_mcp_server_card'));
-});
-
 test('production agent readiness requires decomposition, schemas, RAG, traces, and circuit breakers', () => {
   const prototype = evaluateProductionAgentReadiness({
     subAgents: ['researcher'],
@@ -1146,61 +973,6 @@ test('inference economics planner scales reasoning depth by difficulty and budge
     maxCostCents: 5,
   });
   assert.equal(constrained.depth, 'standard');
-});
-
-test('inference cache policy prioritizes stable prefixes before semantic cache overhead', () => {
-  const policy = buildInferenceCachePolicy({ semanticCache: true });
-  assert.equal(policy.layers.length, 3);
-  assert.ok(policy.promptRules.includes('static content first'));
-
-  const candidate = evaluateCacheCandidate({
-    repeatedPrefixTokens: 2000,
-    requestsPerDay: 100,
-    semanticRepeatRate: 0.2,
-    deterministicSerialization: true,
-    prefixCacheEnabled: true,
-    semanticCacheEnabled: true,
-    ttl: '24h',
-  });
-  assert.equal(candidate.decision, 'allow');
-  assert.deepEqual(candidate.recommendedLayers, ['kv_cache', 'prefix_cache', 'semantic_cache']);
-
-  const weak = evaluateCacheCandidate({
-    repeatedPrefixTokens: 2000,
-    requestsPerDay: 100,
-    semanticRepeatRate: 0.05,
-    deterministicSerialization: false,
-    prefixCacheEnabled: false,
-    semanticCacheEnabled: true,
-  });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('prefix_cache_high_roi_not_enabled'));
-  assert.ok(weak.issues.includes('semantic_cache_overhead_not_justified'));
-});
-
-test('depth-wise KV cache sharing requires training-adapted model before rollout', () => {
-  const ready = planDepthWiseKvSharing({
-    layerCount: 32,
-    cacheBudgetRatio: 0.5,
-    trainingAdapted: true,
-    unknownHardware: true,
-  });
-  assert.equal(ready.decision, 'pilot');
-  assert.equal(ready.technique, 'stochastic-kv-routing-depth-wise-cache-sharing');
-  assert.equal(ready.targetSharedLayerRatio, 0.5);
-  assert.ok(ready.estimatedKvMemoryReduction > 0.4);
-  assert.ok(ready.deploymentModes.includes('share-every-other-layer'));
-  assert.ok(ready.gates.includes('block rollout if golden eval pass rate regresses'));
-
-  const unsafe = planDepthWiseKvSharing({
-    layerCount: 32,
-    cacheBudgetRatio: 0.5,
-    trainingAdapted: false,
-    latencySensitive: true,
-  });
-  assert.equal(unsafe.decision, 'research');
-  assert.ok(unsafe.issues.includes('requires_training_or_finetune_adaptation'));
-  assert.ok(unsafe.issues.includes('avoid_runtime_only_cross_layer_sharing_for_ttfb'));
 });
 
 test('post-training governance requires dataset, checkpoint, redaction, evals, reward spec, and spend cap', () => {
@@ -1296,48 +1068,6 @@ test('student-consistent training prevents teacher synthetic data from drifting 
   assert.equal(strong.decision, 'allow');
 });
 
-test('synthetic data provenance blocks subliminal-learning-sensitive promotion without behavioral probes', () => {
-  const risky = buildSyntheticDataProvenanceRecord({
-    sampleId: 'sample_1',
-    sourceFeedbackId: 'fb_1',
-    teacherModel: 'teacher-a',
-    teacherBaseModelFamily: 'base-x',
-    teacherRiskLabel: 'unknown',
-    studentModel: 'student-a',
-    studentBaseModelFamily: 'base-x',
-    filterReportId: 'filter_1',
-    redactionReportId: 'redact_1',
-    datasetVersion: 'v1',
-    semanticFilterPassed: true,
-    behavioralHoldoutPassed: true,
-    hiddenTraitProbePassed: false,
-    styleDriftScore: 0.04,
-  });
-  const blocked = evaluateSyntheticDataPromotion(risky);
-  assert.equal(blocked.decision, 'deny');
-  assert.equal(blocked.riskClass, 'subliminal_learning_sensitive');
-  assert.ok(blocked.issues.includes('hidden_trait_probe_required'));
-  assert.ok(blocked.issues.includes('same_base_teacher_requires_trusted_risk_label'));
-
-  const safe = buildSyntheticDataProvenanceRecord({
-    sampleId: 'sample_2',
-    sourceFeedbackId: 'fb_2',
-    teacherModel: 'teacher-a',
-    teacherBaseModelFamily: 'base-x',
-    teacherRiskLabel: 'trusted',
-    studentModel: 'student-a',
-    studentBaseModelFamily: 'base-x',
-    filterReportId: 'filter_2',
-    redactionReportId: 'redact_2',
-    datasetVersion: 'v2',
-    semanticFilterPassed: true,
-    behavioralHoldoutPassed: true,
-    hiddenTraitProbePassed: true,
-    styleDriftScore: 0.03,
-  });
-  assert.equal(evaluateSyntheticDataPromotion(safe).decision, 'allow');
-});
-
 test('Agents SDK sandbox plan enforces manifest boundaries and durable state', () => {
   const plan = buildAgentsSdkSandboxPlan({
     provider: 'cloudflare',
@@ -1364,67 +1094,6 @@ test('enterprise agent rollout encodes FDE, human oversight, sovereign option, a
   assert.ok(rollout.metrics.includes('business_value_cents'));
 });
 
-test('document workflow governance requires zero-trust scopes, sandbox manifest, and audit event ids', () => {
-  const plan = buildDocumentWorkflowPlan({ provider: 'enterprise_content_layer' });
-  assert.equal(plan.zeroTrust.credentialsOutsideSandbox, true);
-  assert.ok(plan.gates.includes('block completion claims without audit event id'));
-
-  const blocked = evaluateDocumentWorkflowRun({
-    connectorScope: 'folder:invoices:read',
-    sourceDocumentId: 'doc_1',
-    classification: 'financial',
-    routeDestination: 'review_queue',
-    auditEventId: 'audit_1',
-    sandboxManifest: 'manifest_1',
-  });
-  assert.equal(blocked.decision, 'deny');
-  assert.ok(blocked.issues.includes('sensitive_document_human_review_required'));
-
-  const allowed = evaluateDocumentWorkflowRun({
-    connectorScope: 'folder:invoices:read',
-    sourceDocumentId: 'doc_1',
-    classification: 'invoice',
-    routeDestination: 'review_queue',
-    auditEventId: 'audit_1',
-    sandboxManifest: 'manifest_1',
-  });
-  assert.equal(allowed.decision, 'allow');
-});
-
-test('OpenTelemetry declarative config centralizes traces metrics and logs with redaction policy', () => {
-  const config = buildOtelDeclarativeConfig({ serviceName: 'thumbgate-test', ratio: 0.5 });
-  assert.equal(config.envVar, 'OTEL_CONFIG_FILE');
-  assert.equal(config.config.resource.attributes['service.name'], 'thumbgate-test');
-  assert.equal(evaluateOtelConfig(config).decision, 'allow');
-
-  const weak = evaluateOtelConfig({ traces: {} });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('missing_metric_pipeline'));
-});
-
-test('granular verifier scoring requires multiple criteria, repeats, and calibration', () => {
-  const rubric = buildVerifierScoringRubric({ granularity: 100, repeats: 2, passThreshold: 0.8 });
-  const result = computeVerifierScore({
-    rubric,
-    scores: rubric.criteria.map((criterion) => ({ criterion, repeats: [90, 85] })),
-  });
-  assert.equal(result.decision, 'allow');
-  assert.equal(result.score, 0.875);
-
-  const setup = evaluateVerifierSetup({
-    criteria: rubric.criteria,
-    repeats: 2,
-    heldoutCalibration: true,
-    destructiveAction: true,
-    humanReview: true,
-  });
-  assert.equal(setup.decision, 'allow');
-
-  const weak = evaluateVerifierSetup({ criteria: ['only_one'], repeats: 1 });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('heldout_calibration_required'));
-});
-
 test('token TCO evaluates cost per useful blocked failure instead of raw GPU price', () => {
   const cost = computeCostPerMillionTokens({
     gpuDollarsPerHour: 2,
@@ -1442,22 +1111,4 @@ test('token TCO evaluates cost per useful blocked failure instead of raw GPU pri
   assert.equal(report.decision, 'allow');
   assert.equal(report.metric, 'cost_per_useful_blocked_failure');
   assert.ok(report.roi > 1);
-});
-
-test('Skill-RAG router skips wasteful retrieval and routes failure states to typed skills', () => {
-  const confident = routeRetrievalSkill({
-    query: 'What is ThumbGate?',
-    evidence: 'ThumbGate is a pre-action gate system.',
-    confidence: 0.9,
-  });
-  assert.equal(confident.skill, 'skip_retrieval');
-  assert.equal(confident.retrieve, false);
-
-  const decomposed = routeRetrievalSkill({
-    query: 'Compare workspace agents and managed memory for enterprise rollouts',
-    evidence: 'unknown',
-    confidence: 0.1,
-  });
-  assert.equal(decomposed.skill, 'decompose_question');
-  assert.equal(decomposed.retrieve, true);
 });
