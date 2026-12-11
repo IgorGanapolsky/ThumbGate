@@ -4,6 +4,21 @@
 
 > Revenue note: dated log entries below record what the admin billing endpoint returned on specific dates, including a historical `$20.00 / 2 paid orders` figure. Those charges are internal/test Stripe charges and do **not** represent external customer revenue. As of this audit there are **0 external paying customers and 0 external paid orders**. See [`COMMERCIAL_TRUTH.md`](./COMMERCIAL_TRUTH.md) for the authoritative commercial state.
 
+## December 9, 2026 — Claude Code coverage on npm 1.93.0
+
+The npm `latest` tag was `1.93.0` when these probes ran. The installed package received Claude Code hook payloads in fresh projects with isolated home folders. The probes exercised the hook decisions without executing the proposed commands.
+
+| Coverage | Observed on npm 1.93.0 |
+| --- | --- |
+| Built-in catastrophic, secret egress, self-disable and protected-branch checks | The published examples were denied under default and strict enforcement. |
+| Other flagged commands | `npm publish` and `git commit --no-verify` warned by default and were denied in strict mode. |
+| One typed thumbs-down | The exact migration command warned on retry by default and was denied in strict mode. |
+| Backtested learned check | A fixture with 50 shell calls and zero false blocks passed replay. The enabled check denied a match under default and strict enforcement. |
+| Reworded actions | The [repeat-mistake benchmark](../scripts/repeat-mistake-benchmark.js) flagged 14 of 20 rewordings through learned checks in each mode. Default enforcement denied none of those 14. Strict enforcement denied two. |
+| Unproved deploy claim | The Stop hook returned a request for proof and yielded on the retry in both modes. |
+
+The [host matrix](https://thumbgate.ai/host-matrix) documents the separately tested Cursor shell path and the untested Codex and Gemini CLI hooks.
+
 ## What's verified
 
 | Category | Evidence |

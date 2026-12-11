@@ -1,20 +1,20 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.IgorGanapolsky/thumbgate",
-  "description": "Pre-action gates for AI coding agents: blocks catastrophic commands; thumbs-downs add warning rules.",
+  "description": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "title": "ThumbGate",
   "websiteUrl": "https://thumbgate.ai",
   "repository": {
     "source": "github",
     "url": "https://github.com/IgorGanapolsky/ThumbGate"
   },
-  "version": "1.99.2",
+  "version": "1.99.4",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "thumbgate",
-      "version": "1.99.2",
+      "version": "1.99.4",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

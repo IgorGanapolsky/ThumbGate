@@ -30,7 +30,10 @@ const SURFACES = {
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   // Static guides are not server templates, so their prices are written in as numbers.
   'public/guides/thumbgate-questions-answered.html': ['faq-jsonld', 'faq', 'terms', 'capability-table'],
+  'README.md': ['listing-coverage'],
   'docs/README-DETAILS.md': ['facts-md'],
+  'docs/mcp-hub-submission.md': ['listing-coverage'],
+  'plugins/vscode-extension/README.md': ['listing-coverage'],
   'public/llm-context.md': ['facts-md'],
   '.well-known/llms.txt': ['facts-txt'],
 };
@@ -325,6 +328,7 @@ function renderBlock(name, facts, c) {
     case 'telemetry-short': return `<p class="hero-note">${escapeHtml(facts.telemetryShort)} <a href="/guide#telemetry">What is sent</a>.</p>`;
     case 'telemetry': return `<p class="hero-note">${escapeHtml(facts.telemetry)}</p>`;
     case 'facts-md': return renderFactsMarkdown(facts, c);
+    case 'listing-coverage': return `${facts.listingCoverage} MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).`;
     case 'facts-txt': return renderFactsText(facts, c);
     default: throw new Error(`unknown product-facts block: ${name}`);
   }

@@ -150,8 +150,15 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
       reasonCode: 'need_more_proof',
       apiKey: '',
     });
-    assert.equal(fallbackProof.offerId, 'playbook_999');
-    assert.match(fallbackProof.checkoutPath, /^\/go\/playbook-999\?/);
+    assert.equal(fallbackProof.offerId, 'pro_19');
+    assert.match(fallbackProof.checkoutPath, /^\/go\/pro-direct\?/);
+
+    const fallbackPrice = await recommendCheckoutOfferDecision({
+      reasonCode: 'price_unclear',
+      reasonText: 'no monthly SaaS, one-time only',
+      apiKey: '',
+    });
+    assert.equal(fallbackPrice.offerId, 'compare_plans');
 
     const fallbackTeam = await recommendCheckoutOfferDecision({
       reasonCode: 'need_team_plan',
@@ -162,8 +169,34 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
     assert.equal(fallbackTeam.billingType, 'none');
     assert.match(fallbackTeam.rationale, /Team is \$24 per user per month with a 14-day free trial/);
     assert.ok(!Object.hasOwn(STRIPE_OFFER_CATALOG, 'diagnostic_499'));
+    // Only /pricing offers: the off-menu one-time Playbook and Bundle are gone.
+    assert.ok(!Object.hasOwn(STRIPE_OFFER_CATALOG, 'playbook_999'));
+    assert.ok(!Object.hasOwn(STRIPE_OFFER_CATALOG, 'bundle_49'));
 
-    const geminiBundle = await recommendCheckoutOfferDecision({
+    const geminiPro = await recommendCheckoutOfferDecision({
+      reasonCode: 'need_more_proof',
+      reasonText: 'Does it remember what my agent learned last week?',
+      apiKey: 'test-gemini-key',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            answers: {
+              subscription_aversion: { type: 'noul', noul: 0.2, confidence: 0.9 },
+              recommended_offer: { type: 'choice', choice: 'pro_19', confidence: 0.93, probabilities: { pro_19: 0.93, compare_plans: 0.07 } },
+              buyer_intent: { type: 'score', score: 3.4, confidence: 0.82 },
+            },
+            usage: { total_input_tokens: 245, total_output_tokens: 0, total_tokens: 245 },
+          };
+        },
+      }),
+    });
+    assert.equal(geminiPro.offerId, 'pro_19');
+    assert.equal(geminiPro.source, 'gemini-decision-1');
+    assert.equal(geminiPro.priceUsd, 19);
+
+    const geminiOffMenu = await recommendCheckoutOfferDecision({
       reasonCode: 'price_unclear',
       reasonText: 'I can expense up to $50 once on my corporate card, no monthly SaaS',
       apiKey: 'test-gemini-key',
@@ -187,10 +220,10 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
         },
       }),
     });
-    assert.equal(geminiBundle.offerId, 'bundle_49');
-    assert.equal(geminiBundle.source, 'gemini-decision-1');
-    assert.equal(geminiBundle.priceUsd, 49);
-    assert.match(geminiBundle.checkoutPath, /^\/go\/bundle-49\?/);
+    // A model that still names a removed offer never sells it.
+    assert.notEqual(geminiOffMenu.offerId, 'bundle_49');
+    assert.ok(Object.hasOwn(STRIPE_OFFER_CATALOG, geminiOffMenu.offerId));
+    assert.doesNotMatch(String(geminiOffMenu.checkoutPath), /bundle-49|playbook-999/);
   });
 
   it('fails closed on upstream timeout/500, malformed/NaN answers, >8KiB secrets, and rate-limits public offer Gemini calls', async () => {
@@ -250,7 +283,7 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
               return {
                 answers: {
                   subscription_aversion: { type: 'noul', noul: 0.9, confidence: 0.9 },
-                  recommended_offer: { type: 'choice', choice: 'bundle_49', confidence: 0.9, probabilities: { bundle_49: 0.9 } },
+                  recommended_offer: { type: 'choice', choice: 'compare_plans', confidence: 0.9, probabilities: { compare_plans: 0.9 } },
                   buyer_intent: { type: 'score', score: 2.0, confidence: 0.8 },
                 },
               };
@@ -258,7 +291,7 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
           };
         },
       });
-      assert.equal(rec.offerId, 'bundle_49');
+      assert.equal(rec.offerId, 'compare_plans');
     }
     assert.equal(geminiCalls, 10);
   });
@@ -315,8 +348,8 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
       });
       assert.equal(offerRes.status, 200);
       const offerJson = await offerRes.json();
-      assert.equal(offerJson.offerId, 'playbook_999');
-      assert.match(offerJson.checkoutPath, /^\/go\/playbook-999\?/);
+      assert.equal(offerJson.offerId, 'pro_19');
+      assert.match(offerJson.checkoutPath, /^\/go\/pro-direct\?/);
 
       // Verify every offer's headline & rationale (and choice description) matches its live product page word-for-word
       const stripHtml = (html) => html
@@ -481,7 +514,7 @@ describe('Gemini Decisions API (gemini-decision-1) engine & server integration',
             return {
               answers: {
                 subscription_aversion: { type: 'noul', noul: 0.8 },
-                recommended_offer: { type: 'choice', choice: 'playbook_999', confidence: 0.91 },
+                recommended_offer: { type: 'choice', choice: 'pro_19', confidence: 0.91 },
                 recommended_offer__rev: { type: 'choice', choice: 'compare_plans', confidence: 0.89 },
                 buyer_intent: { type: 'score', score: 2.8, confidence: 0.9 },
               },

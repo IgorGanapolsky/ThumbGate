@@ -253,7 +253,7 @@ thumbgate-dashboard
 ```
 
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-01, npm 1.64.0)
+## Product facts (verified 2026-12-11, npm 1.93.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 

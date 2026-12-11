@@ -1,8 +1,9 @@
 {
   "$comment": "The one source of truth for what ThumbGate does, what it costs and what is not shipped. scripts/product-facts.js renders the blocks between <!-- product-facts:NAME:start/end --> markers in the homepage, pricing and guide, and `--check` fails when any of them differ or when a public page makes a banned claim. Prices come from scripts/commercial-offer.js and free-tier limits from scripts/rate-limiter.js, so they are never typed twice. Every verdict below was checked by running bin/cli.js gate-check through the Claude Code PreToolUse path in a clean home folder on the date in verifiedOn. Change a row only after re-running that check.",
   "version": 1,
-  "verifiedOn": "2026-12-01",
-  "publishedVersion": "1.64.0",
+  "verifiedOn": "2026-12-11",
+  "publishedVersion": "1.93.0",
+  "listingCoverage": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
