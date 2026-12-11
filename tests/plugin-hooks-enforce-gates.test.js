@@ -15,7 +15,13 @@ test('hooks/hooks.json runs gate-check on every PreToolUse call', () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks;
   const group = hooks.PreToolUse.find((g) => g.matcher === '.*');
   const argLists = group.hooks.map((h) => h.args || []);
-  assert.ok(argLists.some((a) => a[0] === '${CLAUDE_PLUGIN_ROOT}/bin/cli.js' && a[1] === 'gate-check'));
+  assert.ok(argLists.some((a) => a[0] === '${CLAUDE_PLUGIN_ROOT}/bin/cli.js' && a[1] === 'gate-check' && a.includes('--defer-financial')));
+});
+
+test('--defer-financial leaves the single-use payment reservation to hook-pre-tool-use.js', () => {
+  const { finalizeFinancialAuthorization } = require('../scripts/gates-engine');
+  const call = { tool_name: 'mcp__payments__create_payment', tool_input: { amount: 100 }, thumbgate_defer_financial: true };
+  assert.equal(finalizeFinancialAuthorization(call), null);
 });
 
 test('the plugin gate-check command denies a force push from a bare directory', () => {
