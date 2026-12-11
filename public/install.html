@@ -164,7 +164,7 @@ thumbgate init</code></pre></article>
       <article class="card"><h3>CLI and MCP-compatible agents</h3><p>Fastest path for Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and local MCP-compatible agents.</p><pre><code>npx -y thumbgate@latest init --agent claude
 npx -y thumbgate@latest doctor
 npx -y thumbgate@latest doctor --fix</code></pre></article>
-      <article class="card"><h3>Claude Desktop</h3><p>The packaged extension (<code>.mcpb</code>) is coming once its fix is verified. Until then, use the npm-backed MCP server (advisory, npm is frozen at 1.93.0).</p><pre><code>claude mcp add thumbgate -- npx --yes --package thumbgate@latest thumbgate serve</code></pre></article>
+      <article class="card"><h3>Claude Desktop</h3><p>The packaged extension (<code>.mcpb</code>) is coming once its fix is verified. Until then, use the npm-backed MCP server (advisory; npm is frozen, so it serves an older release).</p><pre><code>claude mcp add thumbgate -- npx --yes --package thumbgate@latest thumbgate serve</code></pre></article>
       <article class="card"><h3>Cursor</h3><p>Wire it from the CLI.</p><pre><code>npx -y thumbgate@latest init --agent cursor</code></pre></article>
       <article class="card"><h3>Codex</h3><p>Use the local adapter.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre></article>
       <article class="card" id="grok"><h3>Grok</h3><p>Grok Build CLI. There is no Grok store listing. This command adds the npm server. A signed-in Grok Build session has not confirmed it end to end. <code>npx thumbgate init</code> also writes the Claude-style config Grok reads.</p><pre><code>grok mcp add thumbgate -- npx -y thumbgate mcp</code></pre></article>
