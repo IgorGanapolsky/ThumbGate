@@ -55,3 +55,14 @@ Sources: [Claude Code setup](https://code.claude.com/docs/en/setup), [plugin loa
 ## Editor extensions
 
 The VS Code Marketplace and Open VSX extension publishes on every release from `publish-ide-marketplace.yml` (VS Code Marketplace via Trusted Publishing, Open VSX via `OVSX_PAT`). On 2 Dec 2026 both listed 1.72.0, and VS Code and Cursor update extensions automatically by default. The extension starts the MCP server as `thumbgate@latest`, so it never needs a version npm does not serve yet.
+
+## Addendum 2026-12-10: GitHub release channel as a second source
+
+npm's publisher was suspended on 2026-12-08, so npm `latest` stopped moving. `scripts/channel-update.js` lets the same updater read the `channel-github` release (see `docs/designs/2026-12-10-github-tarball-channel.md`) when npm's `latest` is not ahead of the runtime.
+
+- A channel version installs only if it is newer than both the runtime and npm's `latest`, after the same local cooldown (counted from first sight, since the channel has no publish time), through the same staged install, self-test and rollback.
+- The tarball has no npm provenance. Its checks are TLS to github.com, a SHA-256 that must agree in `latest.txt` and the `.sha256` file, and the SHA-256 of the downloaded bytes. That is an integrity check, not a signature; attestations are a promised follow-up (2026-12-17).
+- A deprecated npm `latest` blocks the channel. A bad channel version is withdrawn by moving `latest.txt` back (`config/channel-withdrawn.txt`); a runtime already on it does not roll back by itself yet.
+- Opt out with `THUMBGATE_UPDATE_CHANNEL=0`; the existing auto-update opt-outs apply too.
+- `THUMBGATE_CHANNEL_BASE_URL` may point the channel at another `https://` origin (mirrors, tests). Trust then rests on that origin; the SHA-256 files come from the same place, so they remain an integrity check, not a signature.
+- A matured older channel version installs when a newer pointer would otherwise restart the cooldown; its checksum is read from its own `.sha256` file.

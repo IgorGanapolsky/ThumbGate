@@ -630,7 +630,7 @@ test('homepage names the installers that ship', () => {
   assert.match(landingPage, /aria-label="Install ThumbGate for other agents"/);
   assert.match(landingPage, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /\/plugin install thumbgate@thumbgate-marketplace/);
-  assert.match(landingPage, /npx thumbgate init --agent claude/);
+  assert.match(landingPage, /thumbgate init --agent claude/);
   // One recommended path on the homepage (Igor's second review); every other agent's installer lives on /install.
   for (const agent of ['cursor', 'codex']) assert.match(installPage, new RegExp(`init --agent ${agent}`));
   assert.doesNotMatch(landingPage, /Cursor Marketplace listing is not live/);
@@ -661,7 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  assert.ok(words.length <= 2170,`visible homepage is ${words.length} words`);
+  // 2310: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026).
+  assert.ok(words.length <= 2310,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -686,13 +687,13 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
-  assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Thumbs-down a bad command once. Next time it's flagged before it runs\.<\/h1>/i);
+  assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
+  assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
+  assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run\./i);
-  assert.match(hero, /the same command and some rewordings are flagged before they run/i);
+  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
+  assert.match(hero, /it, and some rewordings, are flagged before they run/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -711,7 +712,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /npx thumbgate init --agent claude/);
+  assert.match(hero, /data-copy-install[^>]*>Copy the free Claude Code install/);
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1071,12 +1072,21 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
-  assert.match(install, /npx thumbgate gate-check<\/code>/);
+  assert.match(install, /\| thumbgate gate-check<\/code>/);
+  assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
+  assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
+  assert.match(install, /id="itab-plugin"/, 'three install tabs: terminal, plugin, desktop');
+  assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
   assert.match(install, /"permissionDecision":"deny"/);
-  assert.match(install, /npx thumbgate uninstall/);
+  assert.match(install, /<code>thumbgate uninstall<\/code>/);
+  assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
+  assert.match(install, /Node\.js<\/a> 18\.18/, 'install section names the Node requirement');
+  assert.doesNotMatch(install, /npx thumbgate uninstall/, 'removal does not depend on npx');
+  assert.doesNotMatch(install, /needs the terminal install/, 'the plugin runs the force-push check since PR 6085');
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });

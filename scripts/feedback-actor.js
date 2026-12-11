@@ -30,7 +30,7 @@ function actorForShell({ env = process.env, stdin = process.stdin, stdout = proc
  * The person's own thumb of the same sign, in the same project, a few minutes ago. An agent logging the same event
  * again would count it twice, so the caller records nothing and points at the original.
  */
-function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS } = {}) {
+function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(), windowMs = DUPLICATE_WINDOW_MS, candidate = null } = {}) {
   const lines = tailLines(feedbackLogPath, { maxBytes: 256 * 1024 });
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     let row;
@@ -42,6 +42,8 @@ function findNearDuplicate(feedbackLogPath, { signal, projectId, now = Date.now(
     if (row.actor === 'agent') continue;
     const rowProject = row.scope && row.scope.projectId;
     if (projectId && rowProject && rowProject !== projectId) continue;
+    // With the new row in hand, the two must be the same event (session, reply, words), not just the same sign and project.
+    if (candidate && !sameThumb(candidate, row, { windowMs })) continue;
     return { id: row.id, at: row.timestamp, minutesAgo: Math.max(0, Math.round((now - at) / 60000)) };
   }
   return null;
@@ -93,6 +95,10 @@ function resolveReplyRef(params = {}, incident = null, env = process.env) {
 const THUMB_WINDOW_MS = 10 * 60 * 1000;
 const MIXED_ORIGIN_WINDOW_MS = 2 * 60 * 1000;
 const SOURCE_REPEAT_GAP_MS = 30 * 1000;
+// A twin shares a reply, a session or the same words with its original, so candidates come from those three indexes and only
+// the most recent few of each are compared. Scanning every earlier row inside the window was quadratic on a burst (an import, or a
+// 68 MB log of identical timestamps); a global "last N rows" cutoff would instead miss twins in interleaved batches.
+const MAX_BUCKET_SCAN = 32;
 
 const thumbText = (row) => String((row && (row.submittedContext || row.context)) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const isPersonsRow = (row) => String((row && row.reviewOrigin) || '').toLowerCase() === 'human' && (row && row.actor) !== 'agent';
@@ -120,7 +126,10 @@ function sameThumb(a, b, { windowMs = THUMB_WINDOW_MS, crossLog = false } = {}) 
   // The person's thumb and an agent logging it again in the same session, moments apart.
   if (isPersonsRow(a) !== isPersonsRow(b)) {
     const [wa, wb] = [thumbText(a), thumbText(b)];
-    return Boolean(a.sessionId && a.sessionId === b.sessionId) && gap <= MIXED_ORIGIN_WINDOW_MS && (wa === wb || wa.includes(wb) || wb.includes(wa) || wa.length < 12 || wb.length < 12);
+    // Same session: close in time, and the agent's words repeat the person's (or one is a bare thumb).
+    if (a.sessionId && a.sessionId === b.sessionId) return gap <= MIXED_ORIGIN_WINDOW_MS && (wa === wb || wa.includes(wb) || wb.includes(wa) || wa.length < 12 || wb.length < 12);
+    // A row that names no session can only be matched by identical words.
+    return (!a.sessionId || !b.sessionId) && wa === wb && wa.length >= 12;
   }
   if (!crossLog) return false;
   const words = thumbText(a);
@@ -135,21 +144,45 @@ function dedupeThumbRows(rows, options = {}) {
   const order = rows.map((row, index) => ({ row, index, at: rowTime(row), source: sources ? sources[index] : null }));
   order.sort((x, y) => (Number.isFinite(x.at) ? x.at : Infinity) - (Number.isFinite(y.at) ? y.at : Infinity) || x.index - y.index);
   const dropped = new Set();
-  let live = [];
+  const buckets = new Map();
   const seenKeys = new Map();
+  const bucketKeys = (row) => {
+    const keys = [];
+    if (row.replyId) keys.push(`r|${row.signal}|${row.replyId}`);
+    if (row.sessionId) keys.push(`s|${row.signal}|${row.sessionId}`);
+    const words = thumbText(row);
+    if (words.length >= 12) keys.push(`t|${row.signal}|${words}`);
+    return keys;
+  };
+  const addToBuckets = (item) => {
+    item.seq = seq += 1;
+    for (const k of bucketKeys(item.row)) {
+      const list = buckets.get(k);
+      if (list) list.push(item); else buckets.set(k, [item]);
+    }
+  };
+  let seq = 0;
   for (const item of order) {
     const key = item.row && item.row.sourceEvent && item.row.sourceEvent.key;
     let twin = key && seenKeys.get(`${item.row.signal}|${key}`);
     if (twin && !sameThumb(item.row, twin.row, { windowMs })) twin = null;
     if (!twin) {
-      live = live.filter((other) => !Number.isFinite(item.at) || !Number.isFinite(other.at) || item.at - other.at <= windowMs);
-      twin = live.find((other) => !dropped.has(other.index) && sameThumb(item.row, other.row, { windowMs, crossLog: Boolean(sources) && item.source !== other.source }));
+      let best = null;
+      for (const k of bucketKeys(item.row)) {
+        const list = buckets.get(k) || [];
+        for (let i = list.length - 1, scanned = 0; i >= 0 && scanned < MAX_BUCKET_SCAN; i -= 1, scanned += 1) {
+          const other = list[i];
+          if (dropped.has(other.index) || (best && other.seq > best.seq)) continue;
+          if (sameThumb(item.row, other.row, { windowMs, crossLog: Boolean(sources) && item.source !== other.source })) best = other;
+        }
+      }
+      twin = best;
     }
     if (twin && !dropped.has(twin.index)) {
-      if (isPersonsRow(item.row) && !isPersonsRow(twin.row)) { dropped.add(twin.index); live.push(item); if (key) seenKeys.set(`${item.row.signal}|${key}`, item); } else dropped.add(item.index);
+      if (isPersonsRow(item.row) && !isPersonsRow(twin.row)) { dropped.add(twin.index); addToBuckets(item); if (key) seenKeys.set(`${item.row.signal}|${key}`, item); } else dropped.add(item.index);
       continue;
     }
-    live.push(item);
+    addToBuckets(item);
     if (key) seenKeys.set(`${item.row.signal}|${key}`, item);
   }
   return dropped.size ? rows.filter((_, index) => !dropped.has(index)) : rows;
@@ -180,4 +213,30 @@ function findTwinAcrossStores(event, { feedbackDir, windowMs = THUMB_WINDOW_MS }
   return null;
 }
 
-module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };
+/**
+ * Who gave a thumb that arrived through the MCP tool. The tool is called by an agent, so the row is an agent's unless it
+ * carries the person's own proof (the prompt hook's tag, or the owner's relay route), which the caller already turned
+ * into reviewOrigin 'human'. Imported rows carry no giver. Same fields the CLI stores (see actorForShell).
+ */
+function actorForMcp({ reviewOrigin, args = {}, env = process.env } = {}) {
+  if (reviewOrigin === 'human') return { actor: 'human' };
+  if (reviewOrigin === 'imported') return {};
+  let agentIdentity = null;
+  try {
+    const sessionId = cleanId(args.sessionId) || cleanId((env || {}).CLAUDE_CODE_SESSION_ID) || cleanId((env || {}).CLAUDE_SESSION_ID) || '';
+    agentIdentity = require('./aer1-receipts').agentIdentityFrom({ session_id: sessionId }, env);
+  } catch { /* identity is optional */ }
+  return { actor: 'agent', ...(agentIdentity ? { agentIdentity } : {}) };
+}
+
+/** 'human' | 'agent' | 'imported' | 'unverified': who gave a row, from its actor, else (older rows) its review origin. */
+function thumbGiver(entry) {
+  if (!entry) return 'unverified';
+  if (entry.actor === 'human' || entry.actor === 'agent') return entry.actor;
+  const origin = String(entry.reviewOrigin || '').toLowerCase();
+  if (origin === 'human') return 'human';
+  if (origin === 'automated') return 'agent';
+  return origin === 'imported' ? 'imported' : 'unverified';
+}
+
+module.exports = { sameThumb, dedupeThumbRows, findTwinAcrossStores, actorForMcp, thumbGiver, resolveReplyRef, cleanId, actorForShell, findNearDuplicate, sourceLabel, DUPLICATE_WINDOW_MS };

@@ -23,9 +23,9 @@ ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcem
 - **Rule:** The agent owns `IgorGanapolsky/ThumbGate` end to end: zero open PRs left waiting, zero non-contributor issues, zero Dependabot and code-scanning alerts. Merge every green PR with 0 open review threads (a `needs-igor` label alone does not hold it; `do-not-merge` and `igor-review` do), fix red ones the same day, recreate contributor fork PRs on our branch with `Co-authored-by`, and leave `good first issue` issues open. An hourly scheduled task runs `.claude/skills/repo-zero-backlog/SKILL.md`. Never wait on Igor; if something truly needs his words, batch every item into ONE message with exact numbers.
 - **Why:** Igor, 2026-12-01: "EMERGENCY!!!! i am sick and tired of telling you to handle our repo" (4 PRs, 27 issues, 59 security alerts sat open).
 
-## Deployment Verification Gate (MANDATORY)
+## Deployment Verification Gate
 
-- **Rule:** NEVER say `"done"`, `"deployed"`, `"live"`, or `"shipped"` without first waiting for the post-merge Railway rebuild (`sleep 180`) and showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (a signed-out `/dashboard` redirects to sign-in since 2026-11-19; this is the same check `.github/workflows/deploy-verify.yml` runs).
+- **Rule:** Say `"done"`, `"deployed"`, `"live"`, or `"shipped"` only after waiting for the post-merge Railway rebuild (`sleep 180`) and showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (a signed-out `/dashboard` redirects to sign-in since 2026-11-19; this is the same check `.github/workflows/deploy-verify.yml` runs).
 - **Why:** On 2026-03-26 the agent claimed `"deployed"` three times without checking live production while containers were failing to rebuild.
 
 ## NEVER Bypass Branch Protection (ABSOLUTE)
@@ -60,6 +60,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 - **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
 - **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle, and on 2026-12-04 four agents were idle because assignments went through a single dispatcher.
+
+## Actions Minutes: Push Less (Igor, 2026-12-11)
+
+- **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size, npm versions and Docs drift each re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 gross Actions minutes). Do not open a PR for a docs-only note; fold it into the PR you already have. Keep gates untouched: this saves minutes by pushing less, not by checking less.
+- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????". This repo is public so its minutes bill $0, but private repos share the same account budget and the waste pattern is the same.
 
 ## Files You Must Not Commit
 

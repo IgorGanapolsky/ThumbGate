@@ -262,6 +262,8 @@ function recordAuditEvent(params = {}) {
     sessionId: auditSessionId(params),
     host: auditHost(params),
     catalogHash: gateCatalogHash(params.configPath),
+    model: auditModel(params),
+    thumbgateVersion: auditToolVersion(),
     agentId: params.agentId || resolveAuditAgentId(),
     decision: params.decision || 'allow',
     gateId: params.gateId || null,
@@ -440,8 +442,17 @@ function auditVerifyMain(argv = []) {
 
 const KNOWN_HOSTS = new Set(['claude-code', 'cursor', 'codex', 'gemini-cli']);
 
+// The hook payload's session id, carried through the async gate evaluation so deny rows written by deep call sites
+// (secret guard, floors) name the session too, without every one of them passing it. Per call, safe under concurrency.
+const { AsyncLocalStorage } = require('async_hooks');
+const auditSessionScope = new AsyncLocalStorage();
+function runWithAuditSession(sessionId, fn) {
+  const id = sessionId ? String(sessionId) : null;
+  return id ? auditSessionScope.run({ sessionId: id }, fn) : fn();
+}
+
 function auditSessionId(params = {}) {
-  const raw = params.sessionId || params.session_id || process.env.THUMBGATE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
+  const raw = params.sessionId || params.session_id || (auditSessionScope.getStore() || {}).sessionId || process.env.THUMBGATE_SESSION_ID || process.env.CLAUDE_SESSION_ID || null;
   return raw ? String(raw).slice(0, 120) : null;
 }
 
@@ -449,6 +460,21 @@ function auditSessionId(params = {}) {
 function auditHost(params = {}) {
   const raw = String(params.host || process.env.THUMBGATE_HOST || '').trim().toLowerCase();
   return KNOWN_HOSTS.has(raw) ? raw : null;
+}
+
+/** The model that drove the call, only when declared (adapter field, THUMBGATE_AGENT_MODEL or ANTHROPIC_MODEL). Never guessed. */
+function auditModel(params = {}) {
+  const raw = String(params.model || process.env.THUMBGATE_AGENT_MODEL || process.env.ANTHROPIC_MODEL || '').trim();
+  return raw ? raw.slice(0, 120) : null;
+}
+
+let versionCache;
+/** The ThumbGate version that wrote the row, so an auditor can tie a decision to the code that made it. */
+function auditToolVersion() {
+  if (versionCache === undefined) {
+    try { versionCache = require('../package.json').version || null; } catch { versionCache = null; }
+  }
+  return versionCache;
 }
 
 let catalogCache = { key: '', hash: null };
@@ -745,6 +771,7 @@ function tuneCacheThreshold(logPath) {
 // ---------------------------------------------------------------------------
 
 module.exports = {
+  runWithAuditSession,
   interventionPolicyStale,
   recordAuditEvent,
   verifyAuditChain,

@@ -87,6 +87,13 @@ function isThumbgateCommand(command) {
   return tokens.some((t) => THUMBGATE_HOOK_SCRIPTS.has(base(t)));
 }
 
+// settings.enabledPlugins is { "<plugin>@<marketplace>": true }. Only the ThumbGate marketplace plugin counts.
+function hasEnabledThumbgatePlugin(settings) {
+  const enabled = settings && typeof settings === 'object' && !settings.__parseError ? settings.enabledPlugins : null;
+  if (!enabled || typeof enabled !== 'object') return false;
+  return Object.entries(enabled).some(([id, on]) => on === true && /^thumbgate@/i.test(id));
+}
+
 function settingsFiles(projectRoot, env) {
   const home = env.HOME || env.USERPROFILE || null;
   const files = [];
@@ -102,9 +109,15 @@ function coexistenceReport(projectRoot = process.cwd(), env = process.env) {
   const files = [];
   const foreignPreToolUseHooks = [];
   let thumbgateWired = false;
+  let pluginEnabled = false;
 
   for (const filePath of settingsFiles(projectRoot, env)) {
     const settings = readJsonIfExists(filePath);
+    // The Claude Code plugin (/plugin install thumbgate@...) carries its own hooks/hooks.json, so enabling it wires the hook.
+    if (hasEnabledThumbgatePlugin(settings)) {
+      pluginEnabled = true;
+      thumbgateWired = true;
+    }
     const entry = {
       path: filePath,
       exists: settings !== null,
@@ -140,12 +153,13 @@ function coexistenceReport(projectRoot = process.cwd(), env = process.env) {
     'ThumbGate answers hooks with JSON decisions, not exit code 1: a hook exiting 1 is treated as an error and the call goes through (' +
       LAST_FINISH_WINS_SOURCE +
       ').',
-    'Coverage: this check reads ~/.claude/settings.json, .claude/settings.json and .claude/settings.local.json only; managed-settings, plugin and --settings hooks are not inspected.',
+    'Coverage: this check reads ~/.claude/settings.json, .claude/settings.json and .claude/settings.local.json only; managed-settings, plugin and --settings hooks are not inspected, except that the ThumbGate plugin itself is detected from enabledPlugins.',
   ];
 
   return {
     files,
     thumbgateWired,
+    pluginEnabled,
     foreignPreToolUseHooks,
     warnings,
     notes,
@@ -155,7 +169,7 @@ function coexistenceReport(projectRoot = process.cwd(), env = process.env) {
 function formatCoexistence(report) {
   const lines = [];
   lines.push('Hook coexistence (Claude Code):');
-  lines.push(`  ThumbGate PreToolUse hook wired: ${report.thumbgateWired ? 'yes' : 'NO'}`);
+  lines.push(`  ThumbGate PreToolUse hook wired: ${report.thumbgateWired ? (report.pluginEnabled ? 'yes (Claude Code plugin)' : 'yes') : 'NO'}`);
   if (report.foreignPreToolUseHooks.length === 0) {
     lines.push('  Other PreToolUse hooks: none found');
   } else {

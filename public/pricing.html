@@ -24,6 +24,8 @@
   {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
+    "@id": "__APP_ORIGIN__/pricing#app",
+    "publisher": {"@id": "__APP_ORIGIN__/#org"},
     "name": "ThumbGate Pro",
     "applicationCategory": "DeveloperApplication",
     "url": "__APP_ORIGIN__/pricing",
@@ -44,6 +46,14 @@
         "priceCurrency": "USD",
         "url": "__APP_ORIGIN__/checkout/pro?billing_cycle=annual",
         "description": "Yearly Pro subscription for one developer."
+      },
+      {
+        "@type": "Offer",
+        "name": "ThumbGate Team (per user, monthly)",
+        "price": "24",
+        "priceCurrency": "USD",
+        "url": "__APP_ORIGIN__/pricing#team-seats",
+        "description": "$24 per user per month after a 14-day free trial, two seats minimum, shared warn and deny rules."
       },
       {
         "@type": "Offer",
@@ -249,6 +259,7 @@
 <tr><th>Every default Denied check in the table</th><td>Yes</td><td>Yes</td></tr>
 <tr><th>Learned rules from your thumbs-downs</th><td>Yes</td><td>Yes</td></tr>
 <tr><th>The local dashboard (npx thumbgate dashboard --open)</th><td>Yes</td><td>Yes</td></tr>
+<tr><th>Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed)</th><td>Yes</td><td>Yes</td></tr>
 <tr><th>All supported agents</th><td>Yes</td><td>Yes</td></tr>
 <tr><th>Learned rules that stay active</th><td>3</td><td>All</td></tr>
 <tr><th>Thumbs recorded</th><td>2 a day, after a 7-day full Pro trial</td><td>Unlimited</td></tr>

@@ -1,4 +1,4 @@
-# ThumbGate — Thumbs-down a bad command once. Next time it's flagged before it runs.
+# ThumbGate — The guardrail and learning layer for Claude Code.
 # https://thumbgate.ai
 # https://github.com/IgorGanapolsky/ThumbGate
 # https://www.npmjs.com/package/thumbgate
@@ -109,6 +109,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - GitHub: https://github.com/IgorGanapolsky/ThumbGate
 - npm: https://www.npmjs.com/package/thumbgate
 - Full LLM context: https://thumbgate.ai/llm-context.md
+- Markdown pages: add .md to a page URL (https://thumbgate.ai/how-it-works.md, /pricing.md, /install.md, /index.md) or send Accept: text/markdown to the normal URL
 
 ## Compared to alternatives
 

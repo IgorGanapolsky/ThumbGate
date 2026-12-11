@@ -4,7 +4,7 @@
   "pages": [
     {
       "route": "/",
-      "sentinel": "Thumbs-down a bad command once. Next time it's flagged before it runs.",
+      "sentinel": "The guardrail and learning layer for Claude Code.",
       "description": "Home page hero (lifeblood \u2014 never regress)"
     },
     {

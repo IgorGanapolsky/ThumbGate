@@ -110,7 +110,15 @@ test('hybrid retrieval surfaces a paraphrased mistake that lexical retrieval mis
 
   // Pure lexical retrieval does NOT surface the 'destroy' lesson (no shared tokens
   // above the 3-char tokenizer threshold besides concept-level meaning).
-  const lexical = retrieveRelevantLessons('Bash', query, { maxResults: 5, feedbackDir: tmp });
+  const previousLane = process.env.THUMBGATE_SPARSE_SEMANTIC;
+  process.env.THUMBGATE_SPARSE_SEMANTIC = '0'; // pure lexical: the free sparse-semantic lane is covered below
+  let lexical;
+  try {
+    lexical = retrieveRelevantLessons('Bash', query, { maxResults: 5, feedbackDir: tmp });
+  } finally {
+    if (previousLane === undefined) delete process.env.THUMBGATE_SPARSE_SEMANTIC;
+    else process.env.THUMBGATE_SPARSE_SEMANTIC = previousLane;
+  }
   const lexicalIds = new Set(lexical.map((l) => l.id));
   assert.ok(!lexicalIds.has('destroy'),
     `lexical unexpectedly surfaced 'destroy' (${[...lexicalIds].join(',')}) — pick a stronger paraphrase`);

@@ -135,3 +135,40 @@ test('every plugin hook command path is anchored to ${CLAUDE_PLUGIN_ROOT}', () =
     }
   }
 });
+
+// AGENT-3838: a plugin install must deny what an npm install denies. scripts/hook-pre-tool-use.js alone let
+// `git push --force` and `rm -rf /` through; `thumbgate init` wires `gate-check`, so the plugin runs it too.
+test('PreToolUse runs the full gate check (same gates as an npm install)', () => {
+  const hooks = collectHooks(loadLifecycles().PreToolUse);
+  assert.ok(
+    hooks.some((hook) => hook.command === 'node'
+      && hook.args?.[0] === '${CLAUDE_PLUGIN_ROOT}/bin/cli.js'
+      && hook.args?.[1] === 'gate-check'),
+    'PreToolUse must run bin/cli.js gate-check via ${CLAUDE_PLUGIN_ROOT}',
+  );
+});
+
+test('the plugin copy denies a force push and rm -rf / with no npm and no node_modules', () => {
+  const cp = require('node:child_process');
+  const os = require('node:os');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-home-'));
+  try {
+    for (const command of ['git push --force origin main', 'rm -rf /']) {
+      const out = cp.execFileSync(process.execPath, [path.join(root, 'bin', 'cli.js'), 'gate-check'], {
+        input: JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: home }),
+        env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_PLUGIN_ROOT: root, THUMBGATE_NO_AUTO_UPDATE: '1' },
+        encoding: 'utf8',
+        timeout: 30000,
+      });
+      assert.equal(JSON.parse(out).hookSpecificOutput?.permissionDecision, 'deny', `${command} must be denied: ${out}`);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('the marketplace install command names this marketplace', () => {
+  const market = readJson('.claude-plugin/marketplace.json');
+  const entry = market.plugins.find((p) => p.name === 'thumbgate');
+  assert.equal(entry.installCommand, `/plugin install thumbgate@${market.name}`);
+});

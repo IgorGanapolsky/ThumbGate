@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="generator" content="ThumbGate">
+<meta name="author" content="Igor Ganapolsky">
+<title>How ThumbGate works and where it runs: hooks, MCP, rules, data</title>
+<meta name="description" content="How ThumbGate's hooks, MCP server and local gate fit together, where the data lives, and where it runs: Claude Code, Cursor, Claude Desktop, CI and teams.">
+<meta property="og:title" content="How ThumbGate works and where it runs">
+<meta property="og:description" content="Hooks, the MCP server, the local gate, where your data lives, and every place ThumbGate runs, with setup steps and honest enforcement levels.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/how-it-works">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/how-it-works">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How ThumbGate works and where it runs",
+  "description": "Hooks, the MCP server, the local gate, where the data lives and every place ThumbGate runs.",
+  "url": "https://thumbgate.ai/how-it-works",
+  "dateModified": "2026-12-09",
+  "author": { "@type": "Person", "name": "Igor Ganapolsky", "url": "https://github.com/IgorGanapolsky" }
+}
+</script>
+<style>
+  :root { --bg:#0b0f14; --panel:#111823; --border:#1e2a3a; --text:#e6edf3; --muted:#9aa7b4; --cyan:#39c5cf; --green:#56e39f; --amber:#f5b84b; --red:#f87171; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; line-height:1.65; }
+  nav { padding:0.5rem 1.25rem; border-bottom:1px solid var(--border); display:flex; gap:0.25rem 1.25rem; flex-wrap:wrap; align-items:center; }
+  nav a { color:var(--muted); text-decoration:none; font-size:0.9rem; min-height:44px; display:inline-flex; align-items:center; }
+  nav a:hover, nav a[aria-current] { color:var(--cyan); }
+  nav .brand { color:var(--text); font-weight:700; }
+  .container { max-width:980px; margin:0 auto; padding:2.25rem 1.25rem 4rem; }
+  h1 { font-size:clamp(1.7rem,5vw,2.4rem); line-height:1.15; margin-bottom:0.6rem; letter-spacing:-0.02em; }
+  h2 { font-size:1.35rem; margin:3rem 0 0.7rem; color:var(--cyan); scroll-margin-top:1rem; }
+  h3 { font-size:1.02rem; margin:1.4rem 0 0.35rem; }
+  p, li { color:#cdd7e0; }
+  p { margin:0.6rem 0; }
+  ul, ol { margin:0.5rem 0 0.5rem 1.3rem; }
+  li { margin:0.25rem 0; }
+  a { color:var(--cyan); }
+  code { background:#0d1520; border:1px solid var(--border); border-radius:5px; padding:0.05rem 0.35rem; font-size:0.88em; color:#e8eef5; overflow-wrap:anywhere; }
+  pre { background:#0d1520; border:1px solid var(--border); border-radius:10px; padding:0.9rem 1rem; overflow-x:auto; margin:0.7rem 0; font-size:0.86rem; line-height:1.5; }
+  pre code { background:none; border:0; padding:0; }
+  .lede { color:var(--muted); font-size:1.08rem; max-width:720px; }
+  .toc { display:flex; flex-wrap:wrap; gap:0.5rem; margin:1.4rem 0 0; }
+  .toc a { border:1px solid var(--border); background:var(--panel); border-radius:999px; padding:0 0.9rem; min-height:44px; display:inline-flex; align-items:center; text-decoration:none; font-size:0.88rem; color:var(--text); }
+  .toc a:hover { border-color:var(--cyan); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:1rem; margin:1.1rem 0; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:1rem 1.1rem; }
+  .card h3 { margin-top:0; }
+  .card p { color:var(--muted); font-size:0.93rem; }
+  figure { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:0.9rem; margin:1.2rem 0; }
+  figure svg { width:100%; height:auto; display:block; }
+  figcaption { color:var(--muted); font-size:0.9rem; margin-top:0.7rem; }
+  .svg-wide { display:block; }
+  .svg-tall { display:none; }
+  @media (max-width:700px) { .svg-wide { display:none; } .svg-tall { display:block; max-width:420px; margin:0 auto; } }
+  .tbl { overflow-x:auto; margin:0.9rem 0; }
+  table { border-collapse:collapse; width:100%; min-width:640px; font-size:0.92rem; }
+  th, td { text-align:left; padding:0.6rem 0.7rem; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:0.82rem; text-transform:uppercase; letter-spacing:0.04em; }
+  .tag { display:inline-block; border-radius:999px; padding:0.05rem 0.6rem; font-size:0.78rem; font-weight:700; border:1px solid; white-space:nowrap; }
+  .tag.hard { color:var(--green); border-color:rgba(86,227,159,0.5); }
+  .tag.wired { color:var(--amber); border-color:rgba(245,184,75,0.5); }
+  .tag.adv { color:var(--muted); border-color:var(--border); }
+  .steps { counter-reset:s; list-style:none; margin:1rem 0; padding:0; }
+  .steps > li { counter-increment:s; position:relative; padding:0.1rem 0 0.9rem 2.6rem; }
+  .steps > li::before { content:counter(s); position:absolute; left:0; top:0; width:1.9rem; height:1.9rem; border-radius:50%; background:#0d2530; color:var(--cyan); border:1px solid var(--cyan); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:0.9rem; }
+  .steps > li strong { color:var(--text); }
+  .note { border-left:3px solid var(--amber); background:#17140c; padding:0.7rem 1rem; border-radius:0 8px 8px 0; margin:1rem 0; color:#e6dcc4; font-size:0.94rem; }
+  .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
+  .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
+</style>
+</head>
+<body>
+<nav aria-label="Site">
+  <a class="brand" href="/">ThumbGate</a>
+  <a href="/install">Install</a>
+  <a href="/how-it-works" aria-current="page">How it works</a>
+  <a href="/architecture">Diagrams</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a>
+</nav>
+<main class="container">
+  <h1>How ThumbGate works and where it runs</h1>
+  <p class="lede">For the engineer evaluating it. ThumbGate sits between your AI coding agent and its tools. A thumbs-down you give becomes a rule, and the rule is checked locally before the next matching tool call. This page covers the parts, the data, and every place it runs, with the setup for each.</p>
+  <div class="toc" role="navigation" aria-label="On this page">
+    <a href="#how">How it works</a>
+    <a href="#lessons">Thumb to rule</a>
+    <a href="#mcp">MCP setup</a>
+    <a href="#data">Where data lives</a>
+    <a href="#where">Where it runs</a>
+    <a href="#embed">Inside your product</a>
+    <a href="#real-run">A real run</a>
+    <a href="#hosted">Local vs hosted</a>
+    <a href="#teams">Teams</a>
+    <a href="#limits">Limits</a>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h3>Local first</h3><p>The gate runs on your machine. A rule match decides every block, not a model. No account is needed to use it.</p></div>
+    <div class="card"><h3>Two doors in</h3><p>Hooks stop or warn on a tool call before it runs. The MCP server gives agents without hooks the same checks as tools they can call.</p></div>
+    <div class="card"><h3>Honest levels</h3><p>Hooks can deny. MCP alone can only advise. The table below says which one you get in each agent.</p></div>
+  </div>
+
+  <h2 id="how">How it works</h2>
+  <p>Four parts do the work. Your agent makes a tool call. A hook hands the call to the gate before it runs. The gate checks it against the rules stored in your repo and answers allow, warn or deny. When you type a thumbs-down, another hook records it, and that is how new rules get made.</p>
+
+  <figure>
+    <svg class="svg-wide" viewBox="0 0 960 600" role="img" aria-labelledby="archT archD" xmlns="http://www.w3.org/2000/svg">
+      <title id="archT">ThumbGate architecture</title>
+      <desc id="archD">You type a thumbs-down in your agent. A UserPromptSubmit hook saves it to the .thumbgate folder. Before each tool call a PreToolUse hook asks the local gate engine, which checks rules from that folder and answers allow, warn or deny. Agents without hooks call the gate_check tool on the MCP server. An optional sync sends data to the hosted dashboard.</desc>
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#39c5cf"/></marker>
+        <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9aa7b4"/></marker>
+      </defs>
+      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="15" fill="#e6edf3">
+        <rect x="10" y="200" width="150" height="130" rx="12" fill="#111823" stroke="#1e2a3a"/>
+        <text x="85" y="232" text-anchor="middle" font-weight="700">You</text>
+        <text x="85" y="258" text-anchor="middle" fill="#9aa7b4" font-size="13">type 👎 or 👍</text>
+        <text x="85" y="278" text-anchor="middle" fill="#9aa7b4" font-size="13">with a reason</text>
+        <text x="85" y="304" text-anchor="middle" fill="#9aa7b4" font-size="13">in the session</text>
+
+        <rect x="200" y="40" width="190" height="400" rx="12" fill="#111823" stroke="#1e2a3a"/>
+        <text x="295" y="72" text-anchor="middle" font-weight="700">Your agent</text>
+        <text x="295" y="96" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Claude Code, Cursor,</text>
+        <text x="295" y="114" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Codex, Gemini CLI…</text>
+        <rect x="222" y="150" width="146" height="64" rx="8" fill="#0d1520" stroke="#1e2a3a"/>
+        <text x="295" y="177" text-anchor="middle" font-size="13">Tool call</text>
+        <text x="295" y="197" text-anchor="middle" fill="#9aa7b4" font-size="12">Bash, Edit, MCP…</text>
+        <rect x="222" y="300" width="146" height="64" rx="8" fill="#0d1520" stroke="#1e2a3a"/>
+        <text x="295" y="327" text-anchor="middle" font-size="13">Your prompt</text>
+        <text x="295" y="347" text-anchor="middle" fill="#9aa7b4" font-size="12">with the 👎 typed</text>
+
+        <rect x="430" y="40" width="190" height="230" rx="12" fill="#111823" stroke="#39c5cf"/>
+        <text x="525" y="72" text-anchor="middle" font-weight="700" fill="#39c5cf">Hooks</text>
+        <text x="525" y="104" text-anchor="middle" font-size="13">PreToolUse</text>
+        <text x="525" y="124" text-anchor="middle" fill="#9aa7b4" font-size="12">asks the gate before</text>
+        <text x="525" y="141" text-anchor="middle" fill="#9aa7b4" font-size="12">every tool call</text>
+        <text x="525" y="188" text-anchor="middle" font-size="13">UserPromptSubmit</text>
+        <text x="525" y="208" text-anchor="middle" fill="#9aa7b4" font-size="12">records the thumb</text>
+        <text x="525" y="225" text-anchor="middle" fill="#9aa7b4" font-size="12">you typed</text>
+
+        <rect x="430" y="320" width="190" height="220" rx="12" fill="#111823" stroke="#1e2a3a" stroke-dasharray="5 4"/>
+        <text x="525" y="352" text-anchor="middle" font-weight="700">MCP server</text>
+        <text x="525" y="374" text-anchor="middle" fill="#9aa7b4" font-size="12">npx thumbgate serve</text>
+        <text x="525" y="410" text-anchor="middle" font-size="13">gate_check</text>
+        <text x="525" y="430" text-anchor="middle" font-size="13">capture_feedback</text>
+        <text x="525" y="450" text-anchor="middle" font-size="13">search_lessons</text>
+        <text x="525" y="488" text-anchor="middle" fill="#9aa7b4" font-size="12">for agents with no hooks:</text>
+        <text x="525" y="506" text-anchor="middle" fill="#9aa7b4" font-size="12">the agent must call it</text>
+
+        <rect x="660" y="40" width="290" height="230" rx="12" fill="#111823" stroke="#39c5cf"/>
+        <text x="805" y="72" text-anchor="middle" font-weight="700" fill="#39c5cf">Gate engine (local)</text>
+        <text x="805" y="100" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Rules match the call. No model on</text>
+        <text x="805" y="118" text-anchor="middle" fill="#9aa7b4" font-size="12.5">the allow or deny path.</text>
+        <rect x="684" y="150" width="70" height="34" rx="17" fill="#0e2a1d" stroke="#56e39f"/><text x="719" y="172" text-anchor="middle" fill="#56e39f" font-size="13" font-weight="700">Allow</text>
+        <rect x="770" y="150" width="70" height="34" rx="17" fill="#2a210c" stroke="#f5b84b"/><text x="805" y="172" text-anchor="middle" fill="#f5b84b" font-size="13" font-weight="700">Warn</text>
+        <rect x="856" y="150" width="70" height="34" rx="17" fill="#2b1212" stroke="#f87171"/><text x="891" y="172" text-anchor="middle" fill="#f87171" font-size="13" font-weight="700">Deny</text>
+        <text x="805" y="218" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Warn: the call can still run.</text>
+        <text x="805" y="238" text-anchor="middle" fill="#9aa7b4" font-size="12.5">Deny: the hook stops it.</text>
+
+        <rect x="660" y="320" width="290" height="220" rx="12" fill="#111823" stroke="#1e2a3a"/>
+        <text x="805" y="352" text-anchor="middle" font-weight="700">.thumbgate/ in your repo</text>
+        <text x="805" y="374" text-anchor="middle" fill="#9aa7b4" font-size="12">plain files you can read or delete</text>
+        <text x="690" y="412" font-size="13" font-family="ui-monospace,Menlo,monospace">feedback-log.jsonl</text>
+        <text x="690" y="436" font-size="13" font-family="ui-monospace,Menlo,monospace">memory-log.jsonl</text>
+        <text x="690" y="460" font-size="13" font-family="ui-monospace,Menlo,monospace">prevention-rules.md</text>
+        <text x="690" y="484" font-size="13" font-family="ui-monospace,Menlo,monospace">gate-stats.json</text>
+        <text x="805" y="518" text-anchor="middle" fill="#9aa7b4" font-size="12">stays on your disk by default</text>
+
+        <rect x="200" y="560" width="750" height="34" rx="17" fill="none" stroke="#9aa7b4" stroke-dasharray="5 4"/>
+        <text x="575" y="582" text-anchor="middle" fill="#9aa7b4" font-size="13">Optional, off until you turn it on: sync push to the hosted dashboard · team rules</text>
+      </g>
+      <g stroke="#39c5cf" stroke-width="2" fill="none" marker-end="url(#ah)">
+        <path d="M160 245 L222 332"/>
+        <path d="M368 332 L430 232"/>
+        <path d="M368 182 L430 122"/>
+        <path d="M620 122 L660 122"/>
+        <path d="M805 270 L805 320"/>
+      </g>
+      <g stroke="#9aa7b4" stroke-width="1.6" fill="none" marker-end="url(#ag)">
+        <path d="M660 232 L620 232 L620 200"/>
+        <path d="M368 190 L430 400" stroke-dasharray="4 4"/>
+        <path d="M620 430 L660 430"/>
+        <path d="M805 540 L805 560"/>
+      </g>
+    </svg>
+
+    <svg class="svg-tall" viewBox="0 0 360 860" role="img" aria-labelledby="archT2 archD2" xmlns="http://www.w3.org/2000/svg">
+      <title id="archT2">ThumbGate architecture, stacked</title>
+      <desc id="archD2">Stacked view: you and your agent, then the hooks, the local gate engine that answers allow, warn or deny, the .thumbgate folder, the MCP server for agents without hooks, and the optional hosted sync.</desc>
+      <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#39c5cf"/></marker></defs>
+      <g font-family="-apple-system,Segoe UI,Roboto,sans-serif" font-size="16" fill="#e6edf3" text-anchor="middle">
+        <rect x="10" y="10" width="340" height="100" rx="12" fill="#111823" stroke="#1e2a3a"/>
+        <text x="180" y="42" font-weight="700">You and your agent</text>
+        <text x="180" y="68" fill="#9aa7b4" font-size="14">You type 👎 or 👍 with a reason.</text>
+        <text x="180" y="90" fill="#9aa7b4" font-size="14">The agent makes tool calls.</text>
+        <rect x="10" y="160" width="340" height="130" rx="12" fill="#111823" stroke="#39c5cf"/>
+        <text x="180" y="192" font-weight="700" fill="#39c5cf">Hooks</text>
+        <text x="180" y="220" font-size="14">PreToolUse: asks the gate before each call</text>
+        <text x="180" y="246" font-size="14">UserPromptSubmit: records the thumb you typed</text>
+        <text x="180" y="272" fill="#9aa7b4" font-size="13">Claude Code, Cursor, Codex, Gemini CLI</text>
+        <rect x="10" y="340" width="340" height="160" rx="12" fill="#111823" stroke="#39c5cf"/>
+        <text x="180" y="372" font-weight="700" fill="#39c5cf">Gate engine (local)</text>
+        <text x="180" y="398" fill="#9aa7b4" font-size="14">Rules match the call. No model decides.</text>
+        <rect x="26" y="420" width="92" height="38" rx="19" fill="#0e2a1d" stroke="#56e39f"/><text x="72" y="445" fill="#56e39f" font-size="14" font-weight="700">Allow</text>
+        <rect x="134" y="420" width="92" height="38" rx="19" fill="#2a210c" stroke="#f5b84b"/><text x="180" y="445" fill="#f5b84b" font-size="14" font-weight="700">Warn</text>
+        <rect x="242" y="420" width="92" height="38" rx="19" fill="#2b1212" stroke="#f87171"/><text x="288" y="445" fill="#f87171" font-size="14" font-weight="700">Deny</text>
+        <text x="180" y="484" fill="#9aa7b4" font-size="13">Warn lets it run. Deny stops it.</text>
+        <rect x="10" y="550" width="340" height="140" rx="12" fill="#111823" stroke="#1e2a3a"/>
+        <text x="180" y="582" font-weight="700">.thumbgate/ in your repo</text>
+        <text x="180" y="610" font-size="13.5" font-family="ui-monospace,Menlo,monospace">feedback-log.jsonl · memory-log.jsonl</text>
+        <text x="180" y="634" font-size="13.5" font-family="ui-monospace,Menlo,monospace">prevention-rules.md · gate-stats.json</text>
+        <text x="180" y="664" fill="#9aa7b4" font-size="13">plain files, on your disk by default</text>
+        <rect x="10" y="735" width="340" height="110" rx="12" fill="#111823" stroke="#1e2a3a" stroke-dasharray="5 4"/>
+        <text x="180" y="765" font-weight="700">MCP server: npx thumbgate serve</text>
+        <text x="180" y="791" fill="#9aa7b4" font-size="13.5">gate_check · capture_feedback · search_lessons</text>
+        <text x="180" y="815" fill="#9aa7b4" font-size="13.5">For agents with no hooks. They must call it.</text>
+      </g>
+      <g stroke="#39c5cf" stroke-width="2" fill="none" marker-end="url(#ah2)">
+        <path d="M180 110 L180 160"/><path d="M180 290 L180 340"/><path d="M180 500 L180 550"/>
+      </g>
+    </svg>
+    <figcaption>Solid arrows are the path every tool call takes. The dashed box is the MCP door: it gives agents without hooks the same checks as tools they choose to call. Nothing leaves your machine unless you turn sync on.</figcaption>
+  </figure>
+
+  <h3>What each part is</h3>
+  <ul>
+    <li><strong>Hooks.</strong> Small commands your agent runs at set moments. <code>PreToolUse</code> runs before every tool call (Bash, Edit, Write and MCP calls) and returns the verdict. <code>UserPromptSubmit</code> runs when you send a prompt and picks up a typed 👍 or 👎. <code>init</code> writes them into the agent's own settings file.</li>
+    <li><strong>The gate engine.</strong> Checks the proposed call against built-in checks for catastrophic commands and secrets, then against the rules learned from your thumbs. Force-push, <code>rm -rf</code> on your home folder, <code>DROP TABLE</code> and credentials sent off your machine are denied from the first run. Most learned rules warn.</li>
+    <li><strong>The MCP server.</strong> <code>npx thumbgate serve</code> starts a stdio MCP server that exposes tools such as <code>gate_check</code>, <code>capture_feedback</code> and <code>search_lessons</code>. It does not run your commands.</li>
+    <li><strong><code>.thumbgate/</code>.</strong> Where lessons and rules are kept, per repo. See <a href="#data">where data lives</a>.</li>
+  </ul>
+
+  <h2 id="lessons">From a thumbs-down to a rule</h2>
+  <ol class="steps">
+    <li><strong>The agent does something you do not want.</strong> For example it runs a command you told it not to.</li>
+    <li><strong>You type 👎 and a reason in the session.</strong> The prompt hook captures it and ties it to the command that drew it.</li>
+    <li><strong>A rule is made.</strong> A 👎 typed right after a command makes a learned rule that denies that command next time, with your reason. A rule that would have blocked your past safe calls stays a warning instead. A 👎 from the CLI with only a sentence saves a lesson the agent sees before a matching action; the third matching 👎 turns it into a check.</li>
+    <li><strong>The next matching call is checked first.</strong> The <code>PreToolUse</code> hook asks the gate, the rule matches, and your reason is shown to the agent. Warn lets it run; deny stops it.</li>
+    <li><strong>You stay in control.</strong> <code>npx thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> lifts a deny for an hour. A 👍 saves a success lesson and counts in your stats; it never loosens a check.</li>
+  </ol>
+
+  <h2 id="mcp">MCP setup</h2>
+  <p>Any MCP client can run ThumbGate as a local stdio server. This is the full config:</p>
+  <pre><code>{
+  "mcpServers": {
+    "thumbgate": {
+      "command": "npx",
+      "args": ["-y", "thumbgate", "serve"]
+    }
+  }
+}</code></pre>
+  <p>Use <code>serve</code> (or <code>mcp</code>), not <code>npm start</code>: <code>npm start</code> launches the hosted HTTP API, not the agent-facing server. The server needs Node and, the first time, access to the npm registry.</p>
+  <ul>
+    <li><strong>Claude Code:</strong> <code>npx thumbgate init --agent claude-code</code> writes the MCP entry to <code>&lt;repo&gt;/.mcp.json</code> and the hooks to <code>~/.claude/settings.json</code>. <code>npx thumbgate install-mcp</code> adds only the MCP entry.</li>
+    <li><strong>Cursor:</strong> <code>npx thumbgate init --agent cursor</code> writes the MCP entry to <code>.cursor/mcp.json</code> and the hooks to <code>~/.cursor/hooks.json</code>.</li>
+    <li><strong>Claude Desktop:</strong> add the block above to <code>claude_desktop_config.json</code> (Settings, Developer, Edit Config) and restart the app. The packaged <code>.mcpb</code> extension is coming once its fix is verified.</li>
+  </ul>
+  <p>Check the wiring any time with <code>npx thumbgate doctor</code>. It prints <code>Overall: READY</code> when the hooks are in place.</p>
+
+  <h2 id="data">Where your data lives</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>What</th><th>Where</th><th>Leaves your machine?</th></tr></thead>
+    <tbody>
+      <tr><td>Thumbs you gave, lessons, learned rules, block and warn counts</td><td><code>&lt;repo&gt;/.thumbgate/</code>: <code>feedback-log.jsonl</code>, <code>memory-log.jsonl</code>, <code>prevention-rules.md</code>, <code>gate-stats.json</code></td><td>No, unless you turn on sync or join a team</td></tr>
+      <tr><td>Hook entries</td><td>The agent's own settings: <code>~/.claude/settings.json</code> (or <code>&lt;repo&gt;/.claude/settings.json</code> with <code>init --project</code>), <code>~/.cursor/hooks.json</code></td><td>No</td></tr>
+      <tr><td>Usage pings</td><td>Off by default. <code>thumbgate telemetry on</code> sends anonymous events, never the words of your rules</td><td>Only if you turn it on</td></tr>
+    </tbody>
+  </table></div>
+  <p>Lessons are per repo: a 👎 in one repo does not flag anything in another. Keep <code>.thumbgate/</code> out of git. They are ordinary files, so you can read, back up or delete them.</p>
+
+  <h2 id="where">Where it runs</h2>
+  <p>"Hard" means a hook can stop the call. "Advisory" means the agent has to call <code>gate_check</code> itself, so a determined or careless agent can skip it.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Where</th><th>Setup</th><th>Enforcement</th></tr></thead>
+    <tbody>
+      <tr><td>Claude Code (terminal)</td><td><code>npx thumbgate init --agent claude-code</code>, then <code>npx thumbgate doctor</code></td><td><span class="tag hard">Hard</span> PreToolUse; denies and warns, tested end to end</td></tr>
+      <tr><td>Cursor</td><td><code>npx thumbgate init --agent cursor</code></td><td><span class="tag hard">Hard</span> for shell commands (denied or warned, tested end to end). <span class="tag adv">Advisory</span> for other tools</td></tr>
+      <tr><td>Codex, Gemini CLI</td><td><code>npx thumbgate init --agent codex</code> or <code>--agent gemini</code></td><td><span class="tag wired">Wired</span> the same <code>gate-check</code> command is in each agent's hook; not yet tested end to end with each agent's own payload</td></tr>
+      <tr><td>Claude Desktop and other MCP-only apps</td><td>The MCP config above</td><td><span class="tag adv">Advisory</span> through <code>gate_check</code>; no hook to stop a call</td></tr>
+      <tr><td>Cline, OpenCode, Amp</td><td><code>npx thumbgate init --agent cline|opencode|amp</code></td><td><span class="tag adv">Advisory</span> over MCP (Amp: feedback capture)</td></tr>
+      <tr><td>Pydantic AI Pax</td><td><code>npx thumbgate init --agent pax</code></td><td><span class="tag hard">Hard</span> <code>before_tool</code> hook</td></tr>
+      <tr><td>Claude Code on the web, Cursor cloud agents</td><td><code>npx thumbgate cloud-setup</code> in the environment's setup script; <code>--cursor</code> writes <code>.cursor/hooks.json</code> and <code>.cursor/mcp.json</code> to commit</td><td><span class="tag hard">Hard</span> for Claude hooks; Cursor <code>preToolUse</code> denies catastrophic shell calls. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/guides/cloud-agents.md">Details</a></td></tr>
+      <tr><td>CI</td><td><code>uses: IgorGanapolsky/ThumbGate@v1</code></td><td>Checks only: runs <code>doctor</code> and an AI inventory in your pipeline</td></tr>
+    </tbody>
+  </table></div>
+  <p>Machine-wide install (the default) puts Claude Code hooks in <code>~/.claude/settings.json</code> so they run in every repo on that machine. <code>init --project</code> keeps them to one repo.</p>
+
+  <h2 id="embed">Inside your own product, not a terminal</h2>
+  <p>If your users work in your app and the agent runs on your side, nobody needs a terminal. The agent runs in your service, and ThumbGate runs next to it. Two adapters wire the same checks into an agent you build:</p>
+  <ul>
+    <li><strong>Claude Agent SDK.</strong> <code>npm install thumbgate @anthropic-ai/claude-agent-sdk</code>, then pass <code>hooks: thumbgateHooks()</code> in the <code>query</code> options. <code>PreToolUse</code> runs the same check as the Claude Code hook, and a deny stops the call. A Python version (<code>thumbgate_hooks()</code>) needs Node 18 or later on the PATH. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Adapter guide</a>.</li>
+    <li><strong>Mastra.</strong> Add <code>new ThumbGateProcessor()</code> to the agent's <code>outputProcessors</code>. It checks each tool call before Mastra runs it and replaces secrets in tool results. <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/mastra/README.md">Adapter guide</a>.</li>
+    <li><strong>Any other agent runtime.</strong> Run <code>npx thumbgate serve</code> as an MCP server the agent can call, or call <code>thumbgate gate-check</code> from your own tool-call wrapper.</li>
+  </ul>
+  <p>Thumbs from your own UI: your app records a thumbs-down with the <code>capture_feedback</code> MCP tool or the CLI, for example <code>npx thumbgate capture --feedback=down --context="agent broke deploy" --json</code>. The lesson is stored in the ThumbGate folder of the project the process runs in.</p>
+  <div class="note">Limits: a ThumbGate crash lets the call through unless you set <code>THUMBGATE_SDK_FAIL_CLOSED=1</code>. Scrubbing a secret from a tool result happens after the tool ran, so it changes what the model reads, not what the tool did. One rule store per project may not fit a multi-user app, and we have not tested that setup, so talk to us before you rely on it.</div>
+
+  <h2 id="real-run">A real run, recorded</h2>
+  <p>This is output from a clean Claude Code install (<code>npx thumbgate init --agent claude-code</code>, recorded on release 1.93.0) in an empty sandbox. We piped the same hook payloads Claude Code sends into the installed hook commands. Long lines are shortened with [&hellip;]. Nothing here was edited or staged.</p>
+  <pre><code>$ thumbgate gate-check   # a forced push to main
+{"permissionDecision":"deny","permissionDecisionReason":"[GATE:force-push] Force push blocked. It rewrites remote history [&hellip;]"}
+
+$ thumbgate gate-check   # ./deploy.sh --env prod, before any feedback
+{}                       # allowed, no rule matches
+
+# You type: "thumbs down. Wrong database, that was prod."
+ThumbGate hold: thumbs-down received. `./deploy.sh --env prod &hellip;` gets a warning with your reason [&hellip;]
+Feedback captured. Stats: 0 up, 1 down, 1 lessons
+
+$ thumbgate gate-check   # ./deploy.sh --env prod, again
+[GATE:auto-deploy-sh-env-prod-&hellip;] WARNING: [&hellip;] [thumbs-down-hold] The person gave a thumbs-down
+right after `./deploy.sh --env prod &hellip;`. This is advice, not a block [&hellip;]</code></pre>
+  <p>What this shows: force-push is denied from the first run; a thumbs-down turns the command you rejected into a warning that carries your reason. In the default mode that warning is shown once and the agent can continue, so it is advice, not a lock. Strict mode turns more warnings into denies. We did not record a Claude Desktop or Cursor window; Claude Desktop is advisory because it has no hook point, as the table above says.</p>
+
+  <h2 id="hosted">Local dashboard vs hosted dashboard</h2>
+  <div class="grid">
+    <div class="card"><h3>Local, free</h3><p><code>npx thumbgate dashboard --open</code> shows your rules and what was caught, read from <code>.thumbgate/</code>. Nothing is uploaded. An empty dashboard on day one is normal.</p></div>
+    <div class="card"><h3>Hosted, opt-in</h3><p><code>npx thumbgate sync login</code> links the machine to your account in the browser. <code>sync push</code> sends feedback, lessons, blocks and warnings to your dashboard at thumbgate.ai. <code>sync status</code> shows what is pending and <code>sync purge</code> removes it from the hosted account. Your local files are not touched.</p></div>
+  </div>
+
+  <h2 id="teams">For a team or company</h2>
+  <ol class="steps">
+    <li><strong>Every engineer installs the same way.</strong> One command per agent from the table above. <code>npx thumbgate doctor</code> confirms it, and the GitHub Action can run it in CI.</li>
+    <li><strong>Share rules with the team.</strong> <code>npx thumbgate team login</code>, then <code>team create &lt;name&gt;</code> and <code>team invite</code> give you a single-use invite code. A teammate runs <code>team login</code> and <code>team join &lt;code&gt;</code>. Warn and deny rules you push are pulled onto each teammate's machine; <code>team status</code> shows where it stands.</li>
+    <li><strong>Watch it.</strong> The owner can get Slack or webhook alerts for blocked secret leaks and for overrides of a team rule, and an owner-only audit history records who added, changed, removed or overrode a rule. The history is hash-chained so an edited history is detected.</li>
+    <li><strong>Cloud agents.</strong> Add <code>cloud-setup</code> to the environment's setup script so the container has the hooks too.</li>
+  </ol>
+  <p>Team is $24 per user per month with a 14-day free trial, two seats minimum, bought self-serve. Free accounts can join a team as teammates. For a guided rollout, <a href="/pilot">request a 14-day pilot</a>. SAML single sign-on is not shipped.</p>
+
+  <h2 id="limits">What it does not do</h2>
+  <ul>
+    <li>Outside Claude Code and Cursor shell commands, enforcement is advisory or not yet tested end to end. The table above says which.</li>
+    <li>A learned rule matches the command it was learned from, so a reworded command can slip past it. Many checks only warn by default; <code>THUMBGATE_STRICT_ENFORCEMENT=1</code> turns more of those warnings into denies.</li>
+    <li><code>claude --safe-mode</code> and <code>claude --bare</code> start without hooks, so ThumbGate does not run on those paths.</li>
+    <li>It does not retrain the model, and it does not run your commands for you.</li>
+  </ul>
+
+  <h2>Next</h2>
+  <p>
+    <a class="cta" href="/install">Install it free</a>
+    <a class="cta" href="/pilot">Request a team pilot</a>
+    <a href="/architecture">More diagrams</a> · <a href="https://github.com/IgorGanapolsky/ThumbGate">Source on GitHub</a>
+  </p>
+  <p class="footer-note">Every statement here is taken from the open-source repo: <code>README.md</code>, <code>adapters/</code> and <code>scripts/</code>. Questions from your engineers: open an issue on GitHub.</p>
+</main>
+</body>
+</html>

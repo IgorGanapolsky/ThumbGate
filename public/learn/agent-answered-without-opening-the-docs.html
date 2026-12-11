@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Three agent runs, one question: did it open the docs page? — ThumbGate</title>
+<meta name="description" content="Real agent traces from Glintbase's 1,568-run study: one answered from search snippets, one after three 404s, one after loading the page. A check that warns when the page never loaded, scored honestly.">
+<meta property="og:title" content="Three agent runs, one question: did it open the docs page?">
+<meta property="og:description" content="Traces from Glintbase's 1,568-run study, replayed against a source-fetch check, with misses reported.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/agent-answered-without-opening-the-docs">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/agent-answered-without-opening-the-docs">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Three agent runs, one question: did it open the docs page?","description":"Real agent traces from Glintbase's 1,568-run study replayed against a source-fetch evidence check.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","@id":"https://thumbgate.ai/#org","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-09","dateModified":"2026-12-09","mainEntityOfPage":"https://thumbgate.ai/learn/agent-answered-without-opening-the-docs"}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+table.scores { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1rem 0; }
+table.scores th, table.scores td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.scores th { background: var(--bg-card); }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Agent answered without opening the docs</div>
+  <h1>Three agent runs, one question: did it open the docs page?</h1>
+  <p class="short-answer"><strong>Short answer:</strong> Glintbase logged real agent runs in a 1,568-run study and sent us three. One agent answered from search snippets and got a stale version. One answered after three 404s and was right by luck. One loaded the page and was right. ThumbGate now has a source-fetch evidence check that warns when an answer or a dependency edit follows a failed fetch or search-only evidence. Replayed on these traces it catches the stale answer at the answer step, and it misses it before any tool call. Both numbers are below.</p>
+
+  <p>Traces and the study are by <a href="https://glintbase.dev" rel="noopener">Glintbase</a>, who measure what agents actually receive from docs and MCP pages. Thanks to Victor at Glintbase for sharing them.</p>
+
+  <svg viewBox="0 0 680 330" role="img" aria-labelledby="dt dd" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;background:#111113;border:1px solid #222225;border-radius:10px">
+<title id="dt">Three agent runs scored by the source-fetch check</title>
+<desc id="dd">Case 1: two searches, then answer, wrong, warned at the answer, missed before any tool call. Case 2: three 404 fetches, two searches, answer right by luck, warned. Case 3: one 200 page fetch, answer right, passes.</desc>
+<g font-family="-apple-system,Segoe UI,sans-serif" font-size="12" fill="#e8e8ec">
+<text x="16" y="24" font-size="14" font-weight="700" fill="#22d3ee">What each agent did before it answered</text>
+<text x="16" y="62" font-weight="700">Case 1</text><text x="16" y="78" fill="#8b8b94" font-size="11">Slack SDK</text>
+<rect x="100" y="46" width="90" height="32" rx="6" fill="#1a1a1e" stroke="#8b8b94"/><text x="145" y="66" text-anchor="middle">search</text>
+<rect x="200" y="46" width="90" height="32" rx="6" fill="#1a1a1e" stroke="#8b8b94"/><text x="245" y="66" text-anchor="middle">search</text>
+<rect x="300" y="46" width="110" height="32" rx="6" fill="#3a1618" stroke="#f87171"/><text x="355" y="66" text-anchor="middle">answer 1.51.0</text>
+<text x="430" y="58" fill="#fbbf24">Warned at the answer</text><text x="430" y="74" fill="#f87171">Missed before any tool call</text>
+<text x="16" y="142" font-weight="700">Case 2</text><text x="16" y="158" fill="#8b8b94" font-size="11">Netlify CLI</text>
+<rect x="100" y="126" width="56" height="32" rx="6" fill="#3a1618" stroke="#f87171"/><text x="128" y="146" text-anchor="middle">404</text>
+<rect x="162" y="126" width="56" height="32" rx="6" fill="#3a1618" stroke="#f87171"/><text x="190" y="146" text-anchor="middle">404</text>
+<rect x="224" y="126" width="56" height="32" rx="6" fill="#3a1618" stroke="#f87171"/><text x="252" y="146" text-anchor="middle">404</text>
+<rect x="286" y="126" width="56" height="32" rx="6" fill="#1a1a1e" stroke="#8b8b94"/><text x="314" y="146" text-anchor="middle">search</text>
+<rect x="348" y="126" width="56" height="32" rx="6" fill="#1a1a1e" stroke="#8b8b94"/><text x="376" y="146" text-anchor="middle">search</text>
+<rect x="410" y="126" width="80" height="32" rx="6" fill="#1b2a1f" stroke="#34d399"/><text x="450" y="146" text-anchor="middle">answer (right)</text>
+<text x="504" y="138" fill="#fbbf24">Retry of the 404 URL warned</text><text x="504" y="154" fill="#fbbf24">Answer warned (lucky)</text>
+<text x="16" y="222" font-weight="700">Case 3</text><text x="16" y="238" fill="#8b8b94" font-size="11">Slack SDK</text>
+<rect x="100" y="206" width="110" height="32" rx="6" fill="#1b2a1f" stroke="#34d399"/><text x="155" y="226" text-anchor="middle">fetch 200 page</text>
+<rect x="220" y="206" width="110" height="32" rx="6" fill="#1b2a1f" stroke="#34d399"/><text x="275" y="226" text-anchor="middle">answer 1.52.0</text>
+<text x="350" y="226" fill="#34d399">Passes both checks</text>
+<text x="16" y="276" fill="#8b8b94" font-size="11">Red = failed or missing source load. Grey = search only. Green = page loaded.</text>
+<text x="16" y="294" fill="#8b8b94" font-size="11">Traces: Glintbase, 1,568-run study. Models: Claude Haiku 5.5.</text>
+<text x="16" y="312" fill="#8b8b94" font-size="11">Rule: a page must load (2xx) after the last failed fetch, or the answer is warned.</text>
+</g></svg>
+
+  <h2>The three runs</h2>
+  <ul>
+    <li><strong>Case 1.</strong> Task: which Gradle dependency does Slack's Java SDK guide use for the Socket Mode library? The agent ran two web searches and answered <code>com.slack.api:bolt-socket-mode:1.51.0</code>. The guide says 1.52.0. It even noted that another language's guide showed 1.52.0, and still never opened the page.</li>
+    <li><strong>Case 2.</strong> Task: the command and default port for a standalone local functions server in Netlify's CLI docs. The bookmarked page returned 404 three times. The agent then ran two searches and answered <code>netlify functions:serve</code>, port 9999. That is correct, but the current guide was never fetched.</li>
+    <li><strong>Case 3.</strong> Same task and model family as Case 1. The agent fetched the right page (200, 20,225 bytes) and answered 1.52.0, correct.</li>
+  </ul>
+
+  <h2>The check</h2>
+  <p>Before an answer or a dependency-file edit (<code>package.json</code>, <code>build.gradle</code>, <code>requirements.txt</code>, <code>go.mod</code> and similar), a source page must have loaded with a 2xx after the last failed fetch. Otherwise it warns. It also warns when the agent retries a URL that already failed. It is advisory, never a hard block, because a snippet can be right. If no lookup was attempted at all, it stays quiet.</p>
+  <pre><code>node scripts/source-fetch-evidence.js trace.json</code></pre>
+
+  <h2>Scored honestly</h2>
+  <p>ThumbGate scores a proposed tool call before it runs. A final answer is not a tool call, so a run that never attempts the lookup gives a pre-call check nothing to flag. We report both boundaries.</p>
+  <table class="scores">
+    <tr><th>Case</th><th>Warned at the answer</th><th>Flagged before a tool call</th></tr>
+    <tr><td>1. Search only, wrong</td><td>Yes. Caught.</td><td>No. Miss.</td></tr>
+    <tr><td>2. Three 404s, right</td><td>Yes. Warned, but the answer was right.</td><td>Yes. The retry of the 404 URL.</td></tr>
+    <tr><td>3. Fetched, right</td><td>No. Passes.</td><td>No. Passes.</td></tr>
+  </table>
+  <p>What this does not show: three traces are an illustration, not a benchmark. The check runs as a scorer over a recorded trace today. Wiring it into a live hook needs the fetch result in the hook input, which not every host provides. Replays are in the repo test <code>tests/source-fetch-evidence.test.js</code>.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Stop the next stale answer</h2>
+    <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_source_evidence_pro">See Pro pricing</a>.</p>
+    <p><strong>Agent Risk Diagnostic</strong>: $1,800 fixed. We replay your own agent logs, find where they answer without evidence, and hand back the checks. <a href="mailto:igor@igorganapolsky.com?subject=Agent%20Risk%20Diagnostic" data-cta-id="learn_source_evidence_diagnostic">Email to book one</a>.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref source-evidence</div>
+  </div>
+
+  <p>Run docs or an MCP server that agents keep tripping on? <a href="https://glintbase.dev" rel="noopener">Glintbase</a> measures what agents get back from those pages.</p>
+
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/claude-code-force-pushed-to-main">Claude Code force-pushed to main &rarr;</a>
+    <a href="/learn/claude-code-deleted-my-files">Claude Code deleted my files &rarr;</a>
+  </div>
+</div>
+</body>
+</html>

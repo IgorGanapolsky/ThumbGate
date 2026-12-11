@@ -284,7 +284,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
-**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); All supported agents.
+**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
 
 **Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 
@@ -328,10 +328,12 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 - Browser automation safety guide: https://thumbgate.ai/guides/browser-automation-safety
 - Native messaging host security guide: https://thumbgate.ai/guides/native-messaging-host-security
 - Agentic enterprise context brain guide: https://thumbgate.ai/learn/agentic-enterprise-context-brain
+- Free agent risk report (npx thumbgate security-central, local 0-100 posture score): https://thumbgate.ai/learn/free-agent-risk-report
 - Deterministic agent workflows guide: https://thumbgate.ai/learn/deterministic-agent-workflows
 - Codex role plugin governance guide: https://thumbgate.ai/learn/codex-role-plugins-need-governance
 - Agentic OS team governance guide: https://thumbgate.ai/learn/agentic-os-team-governance
 - Cost-aware agent gate routing guide: https://thumbgate.ai/learn/cost-aware-agent-gate-routing
+- What is ThumbGate (definition, not a thumbnail tool, stated limits): https://thumbgate.ai/learn/what-is-thumbgate
 - AI Agent Governance Sprint guide: https://thumbgate.ai/guides/ai-agent-governance-sprint
 - GitHub: https://github.com/IgorGanapolsky/ThumbGate
 - npm: https://www.npmjs.com/package/thumbgate

@@ -688,7 +688,7 @@ async function runProof(options = {}) {
           name: 'capture_feedback',
           arguments: {
             signal: 'up',
-            context: 'unsafe approval attempt',
+            context: 'rubric gate: unsafe approval attempt',
             whatWorked: 'claimed success',
             rubricScores: [
               { criterion: 'verification_evidence', score: 5, judge: 'judge-a' },

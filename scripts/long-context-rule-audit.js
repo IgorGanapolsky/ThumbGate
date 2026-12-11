@@ -8,12 +8,14 @@
 // - Nothing leaves the machine unless --send is passed. The default is a dry run that shows what would be sent.
 // - It never edits, disables or promotes a rule. It prints findings; a person decides.
 // - Every line goes through the same secret and PII redaction as `thumbgate export-rules`.
-// - Any OpenAI-compatible Chat Completions endpoint works. SubQ Savant (4M-token context) is used when SUBQ_API_KEY
-//   is set; otherwise THUMBGATE_AUDIT_BASE_URL + THUMBGATE_AUDIT_API_KEY + THUMBGATE_AUDIT_MODEL pick the provider.
+// - Any OpenAI-compatible Chat Completions endpoint works. Nebius Token Factory is used when NEBIUS_API_KEY is set, then SubQ Savant
+//   (4M-token context) when SUBQ_API_KEY is set; otherwise THUMBGATE_AUDIT_BASE_URL + THUMBGATE_AUDIT_API_KEY + THUMBGATE_AUDIT_MODEL pick the provider.
 
 const fs = require('fs');
 const path = require('path');
 
+const NEBIUS_BASE_URL = 'https://api.tokenfactory.us-north1.nebius.com/v1';
+const NEBIUS_MODEL = 'zai-org/GLM-5.4';
 const SUBQ_BASE_URL = 'https://api.subq.ai/v1';
 const SUBQ_MODEL = 'subq-savant-latest';
 const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
@@ -47,6 +49,10 @@ function resolveProvider(env = process.env, args = {}) {
   const model = args.model || env.THUMBGATE_AUDIT_MODEL || '';
   if (baseUrl) {
     return { name: 'custom', baseUrl: baseUrl.replace(/\/+$/, ''), model, apiKey: env.THUMBGATE_AUDIT_API_KEY || '' };
+  }
+  if (env.NEBIUS_API_KEY) {
+    const nebiusBase = (env.NEBIUS_BASE_URL || NEBIUS_BASE_URL).replace(/\/+$/, '');
+    return { name: 'nebius', baseUrl: nebiusBase, model: model || env.NEBIUS_MODEL || NEBIUS_MODEL, apiKey: env.NEBIUS_API_KEY };
   }
   if (subqKey) return { name: 'subq', baseUrl: SUBQ_BASE_URL, model: model || SUBQ_MODEL, apiKey: subqKey };
   const nvidiaKey = env.NVIDIA_API_KEY || env.NGC_API_KEY || '';
@@ -254,7 +260,7 @@ async function runRuleAudit({ feedbackDir, cwd, send = false, env = process.env,
   if (total === 0) return { ...base, sent: false, findings: [], note: 'No learned rules yet. Thumbs-down a few mistakes first, or add --config-gates to audit the shipped gates.' };
   if (!send) return { ...base, sent: false, findings: [], note: `Dry run: nothing was sent. Add --send to run the audit (${chunks.length} request${chunks.length === 1 ? '' : 's'}).` };
   if (provider.name === 'none') {
-    throw new Error('No provider. Set SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, OPENROUTER_API_KEY for free Nemotron on OpenRouter, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
+    throw new Error('No provider. Set NEBIUS_API_KEY for Nebius Token Factory, SUBQ_API_KEY for SubQ Savant, NVIDIA_API_KEY for Nemotron on build.nvidia.com, OPENROUTER_API_KEY for free Nemotron on OpenRouter, or THUMBGATE_AUDIT_BASE_URL, THUMBGATE_AUDIT_API_KEY and THUMBGATE_AUDIT_MODEL for any OpenAI-compatible endpoint.');
   }
   if (!provider.model) throw new Error('No model. Pass --model=<id> or set THUMBGATE_AUDIT_MODEL.');
   if (typeof fetchImpl !== 'function') throw new Error('fetch is not available in this Node version.');

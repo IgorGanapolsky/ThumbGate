@@ -13,6 +13,7 @@ const { forwardTelemetryPing } = require('../../scripts/telemetry-analytics');
 const fs = require('fs');
 const path = require('path');
 const { applySecurityHeaders } = require('./security-headers');
+const { negotiateMarkdown, markdownAlternateHeaders } = require('./markdown-pages');
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const pkg = require('../../package.json');
@@ -157,6 +158,28 @@ function injectSiteFunnelScript(html, { pathname = '/', scriptAvailable = isSite
   return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${SITE_FUNNEL_SCRIPT_SRC}" defer></script>\n</body>`);
 }
 const { getUtmSourceSummary } = require('../../scripts/utm-source-summary');
+
+// OpenAI Ads pixel (AGENT-3841): the loader tag is added only on these pages and only when both
+// OPENAI_ADS_* env vars are set, so a local install and an unconfigured server render nothing.
+const { adsConfig: openAiAdsConfig, isSyntheticUserAgent, renderPixelLoader } = require('../../scripts/openai-ads');
+const OPENAI_ADS_PIXEL_SCRIPT_SRC = '/js/openai-ads-pixel.js';
+const OPENAI_ADS_PIXEL_PAGES = new Set(['/', '/pricing', '/how-it-works', '/checkout/pro', '/success']);
+function injectOpenAiAdsPixelScript(html, { pathname = '/', userAgent = '', env = process.env, purchase = null } = {}) {
+  if (typeof html !== 'string' || !html || html.includes(OPENAI_ADS_PIXEL_SCRIPT_SRC)) return html;
+  const normalized = String(pathname || '/').replace(/\/+$/, '') || '/';
+  if (!OPENAI_ADS_PIXEL_PAGES.has(normalized)) return html;
+  if (!openAiAdsConfig(env).enabled || isSyntheticUserAgent(userAgent)) return html;
+  if (!/<\/body>/i.test(html)) return html;
+  // A Stripe-verified live purchase on /success: the loader fires it after consent, with the Stripe session id as the
+  // event id so OpenAI drops the duplicate server copy sent from the webhook.
+  const plan = purchase ? String(purchase.plan || 'pro').replace(/[^a-z0-9_-]/gi, '').slice(0, 32) || 'pro' : 'pro';
+  const purchaseTag = purchase && normalized === '/success' && /^cs_live_[A-Za-z0-9]{8,}$/.test(String(purchase.id || ''))
+    ? `<script>window.__tgOaiPurchase=${JSON.stringify({ id: purchase.id, plan })};</script>\n`
+    : '';
+  // /success exists for the purchase event only: no marker (unverified, test, owner, free trial) means no loader.
+  if (normalized === '/success' && !purchaseTag) return html;
+  return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${purchaseTag}<script src="${OPENAI_ADS_PIXEL_SCRIPT_SRC}" defer></script>\n</body>`);
+}
 
 // A stable signing value keeps click tokens valid across instances and restarts:
 // THUMBGATE_CHECKOUT_TOKEN_SECRET, else derived from THUMBGATE_API_KEY, else random per process.
@@ -500,6 +523,7 @@ const COMPARE_PAGE_PATH = path.resolve(__dirname, '../../public/compare.html');
 const LEARN_PAGE_PATH = path.resolve(__dirname, '../../public/learn.html');
 const NUMBERS_PAGE_PATH = path.resolve(__dirname, '../../public/numbers.html');
 const ARCHITECTURE_PAGE_PATH = path.resolve(__dirname, '../../public/architecture.html');
+const HOW_IT_WORKS_PAGE_PATH = path.resolve(__dirname, '../../public/how-it-works.html');
 const WHITEPAPER_PAGE_PATH = path.resolve(__dirname, '../../public/whitepaper.html');
 const EVAL_SCORECARD_PAGE_PATH = path.resolve(__dirname, '../../public/eval-scorecard.html');
 const EVALUATIONS_PAGE_PATH = path.resolve(__dirname, '../../public/evaluations.html');
@@ -746,6 +770,9 @@ const TRACKED_LINK_QUERY_KEYS = new Set([
   'seat_count',
   'landing_path',
   'referrer_host',
+  'oai_oppref',
+  'oai_obref',
+  'oai_source_url',
 ]);
 const TRACKED_LINK_TARGETS = Object.freeze({
   gpt: {
@@ -2110,6 +2137,19 @@ function buildReferrerAttribution(req) {
   };
 }
 
+// OpenAI Ads attribution carried to the Stripe session so the webhook can report the paid order.
+// Keys are only set when present; the browser sends obref only after the visitor opted in.
+function buildOpenAiAdsCheckoutMetadata(body = {}) {
+  const out = {};
+  const oppref = pickFirstText(body.oaiOppref);
+  const obref = pickFirstText(body.oaiObref);
+  const sourceUrl = pickFirstText(body.oaiSourceUrl);
+  if (oppref) out.oai_oppref = String(oppref).slice(0, 400);
+  if (obref) out.oai_obref = String(obref).slice(0, 400);
+  if (sourceUrl) out.oai_source_url = String(sourceUrl).slice(0, 450);
+  return out;
+}
+
 function buildCheckoutAttributionMetadata(body, req, traceId) {
   const rawMetadata = body && body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
   const utmSource = pickFirstText(rawMetadata.utmSource, body.utmSource, rawMetadata.source, body.source);
@@ -2145,6 +2185,7 @@ function buildCheckoutAttributionMetadata(body, req, traceId) {
     landingPath: pickFirstText(rawMetadata.landingPath, body.landingPath, body.page),
     ctaId: pickFirstText(rawMetadata.ctaId, body.ctaId),
     ctaPlacement: pickFirstText(rawMetadata.ctaPlacement, body.ctaPlacement),
+    ...buildOpenAiAdsCheckoutMetadata(body),
     planId,
     billingCycle,
     seatCount,
@@ -3438,6 +3479,8 @@ ${hiddenInputs}
         return r.json();
       }).then(function(data) {
         form.querySelector('input[name=click_token]').value = data.token;
+        try { if (window.tgOaiAddFields) window.tgOaiAddFields(form); } catch (_) {}
+        try { if (window.tgOaiCheckoutStarted) window.tgOaiCheckoutStarted(data.token); } catch (_) {}
         form.setAttribute('data-ready', '1');
         form.submit();
       }).catch(function() {
@@ -3507,6 +3550,9 @@ function buildCheckoutBootstrapBody(parsed, req, journeyState = resolveJourneySt
     offerCode: pickFirstText(params.get('offer_code')),
     landingPath: pickFirstText(params.get('landing_path'), req.headers.referer ? '/' : '/'),
     referrerHost: pickFirstText(params.get('referrer_host')),
+    oaiOppref: pickFirstText(params.get('oai_oppref')),
+    oaiObref: pickFirstText(params.get('oai_obref')),
+    oaiSourceUrl: pickFirstText(params.get('oai_source_url')),
     ctaId: pickFirstText(params.get('cta_id'), 'pricing_pro'),
     ctaPlacement: pickFirstText(params.get('cta_placement'), 'pricing'),
     planId,
@@ -4213,6 +4259,9 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   // Direct-to-Stripe Pro links and data-cta-id / install-copy events on public pages (injectSiteFunnelScript).
   if (options.funnel !== false && statusCode < 400 && res.req) {
     html = injectSiteFunnelScript(html, { pathname: requestPath });
+  }
+  if (statusCode < 400 && res.req) {
+    html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'], purchase: options.oaiPurchase });
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
@@ -5311,6 +5360,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/ai-malpractice-prevention', changefreq: 'weekly', priority: '0.9' },
     { path: '/whitepaper', changefreq: 'weekly', priority: '0.9' },
     { path: '/architecture', changefreq: 'weekly', priority: '0.85' },
+    { path: '/how-it-works', changefreq: 'weekly', priority: '0.9' },
     { path: '/eval-scorecard', changefreq: 'weekly', priority: '0.9' },
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
@@ -8087,7 +8137,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     // instead of thumbgate.ai (2026-12-08). Only public marketing pages move: /health, /openapi.yaml (hosted imports
     // advertise whichever host asked), OAuth callbacks, /mcp and the like keep being served on that host.
     const requestHost = String(getRequestHostHeader(req)).split(',')[0].trim().toLowerCase().split(':')[0];
-    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
+    const legacyHostPage = /^\/(?:$|pricing|pro|install|demo|about|numbers|architecture|how-it-works|lessons|blog|learn|compare|guides|use-cases)(?:[/.?]|$)/.test(pathname);
     if ((req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/v1/') && !pathname.startsWith('/api/')
       && (requestHost === 'www.thumbgate.ai' || (requestHost === 'thumbgate-production.up.railway.app' && legacyHostPage))) {
       res.writeHead(301, {
@@ -8227,6 +8277,23 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     if (!isProjectSelectionAllowed(req, parsed)) {
       sendJson(res, 403, { error: 'project selection is only available on localhost requests' });
       return;
+    }
+    if (isGetLikeRequest) {
+      // Markdown copies for agents: render the same template the HTML route serves, then convert.
+      const markdownReply = negotiateMarkdown({
+        pathname,
+        accept: req.headers.accept,
+        renderHtml: (file) => loadPublicMarketingTemplateHtml(file, hostedConfig, { privacyOptOut: true, requestHost: getRequestHostHeader(req) }),
+      });
+      if (markdownReply) {
+        sendText(res, markdownReply.statusCode, markdownReply.body, markdownReply.headers, { headOnly: isHeadRequest });
+        return;
+      }
+      const alternate = markdownAlternateHeaders(pathname);
+      if (alternate) {
+        res.setHeader('Vary', alternate.Vary);
+        res.setHeader('Link', alternate.Link);
+      }
     }
     let requestFeedbackPaths = getRequestFeedbackPaths(req, parsed);
     let requestFeedbackDir = requestFeedbackPaths.FEEDBACK_DIR;
@@ -8506,6 +8573,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         });
       });
       proxyReq.on('error', () => sendJson(res, 502, { error: 'Analytics proxy failed' }));
+      return;
+    }
+
+    // OpenAI Ads pixel loader: empty unless OPENAI_ADS_PIXEL_ID and OPENAI_ADS_CAPI_KEY are set.
+    if (isGetLikeRequest && pathname === OPENAI_ADS_PIXEL_SCRIPT_SRC) {
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex',
+      });
+      res.end(isHeadRequest ? undefined : renderPixelLoader(process.env, req.headers['user-agent']));
       return;
     }
 
@@ -8888,6 +8966,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
       }, {
         headOnly: isHeadRequest,
       });
+      return;
+    }
+
+    // curl -fsSL https://thumbgate.ai/install.sh | sh: installs from the GitHub release tarball, not the npm registry.
+    if (isGetLikeRequest && pathname === '/install.sh') {
+      try {
+        const script = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'install.sh'), 'utf8');
+        sendText(res, 200, script, { 'Content-Type': 'text/x-shellscript; charset=utf-8', 'Cache-Control': 'public, max-age=300' }, { headOnly: isHeadRequest });
+      } catch {
+        sendJson(res, 404, { error: 'install.sh not found' });
+      }
       return;
     }
 
@@ -9750,6 +9839,23 @@ async function addContext(){
       return;
     }
 
+    if (isGetLikeRequest && (pathname === '/how-it-works' || pathname === '/how-it-works.html')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: () => fs.readFileSync(HOW_IT_WORKS_PAGE_PATH, 'utf-8'),
+          extraTelemetry: { pageType: 'how-it-works' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'How it works page not found' });
+      }
+      return;
+    }
+
     if (isGetLikeRequest && (pathname === '/architecture' || pathname === '/architecture.html')) {
       try {
         servePublicMarketingPage({
@@ -10569,7 +10675,13 @@ async function addContext(){
         200,
         renderCheckoutSuccessPage(hostedConfig),
         journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {},
-        { gaEvents: gaPurchase }
+        {
+          gaEvents: gaPurchase,
+          // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
+          oaiPurchase: successCheck.verified && require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
+            ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
+            : null,
+        }
       );
       return;
     }
@@ -15095,6 +15207,7 @@ module.exports = {
     teamSeatsFor,
     teamPlanAllows,
     injectSiteFunnelScript,
+    injectOpenAiAdsPixelScript,
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },

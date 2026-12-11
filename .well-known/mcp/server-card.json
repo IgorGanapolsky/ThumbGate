@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
-  "version": "1.94.2",
   "description": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
+  "version": "1.99.0",
   "homepage": "https://thumbgate.ai",
   "transport": "stdio",
   "discovery": {

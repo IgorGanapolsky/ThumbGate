@@ -130,6 +130,20 @@ function readActiveProjectState(options = {}) {
   }
 }
 
+/**
+ * The folder the session is working in, as hooks last saw it (CLAUDE_PROJECT_DIR, else the active project state).
+ * An MCP server started somewhere else uses it so what it saves lands where the hook looks.
+ */
+function sessionWorkingDir() {
+  const fromEnv = process.env.CLAUDE_PROJECT_DIR;
+  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
+  try {
+    const state = readActiveProjectState({});
+    const dir = state && (state.sessionDir || state.projectDir);
+    return dir && fs.existsSync(dir) ? dir : null;
+  } catch { return null; }
+}
+
 // Hooks get the agent's real working folder on every call; MCP servers are often started from
 // the home folder and fall back to the stored active project. Keep that record current so a
 // capture lands in the repo the agent is working in, not the last folder `init` ran in
@@ -403,6 +417,7 @@ function ensureThumbgateIgnored(dir, { isGitRepo = isGitWorkTree } = {}) {
 }
 
 module.exports = {
+  sessionWorkingDir,
   loadStoreRoutes,
   routeForTags,
   routeEntryForTags,

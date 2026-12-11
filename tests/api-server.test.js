@@ -957,7 +957,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /Thumbs-down a bad command once. Next time it's flagged before it runs\./i);
+  assert.match(body, /The guardrail and learning layer for Claude Code\./i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
@@ -1150,8 +1150,9 @@ test('pricing JSON-LD matches the default and configured monthly Pro offer', asy
       assert.ok(app, 'pricing must expose its software offer as JSON-LD');
       assert.equal(app.name, 'ThumbGate Pro');
       assert.equal(app.url, 'https://app.example.com/pricing');
-      assert.deepEqual(app.offers.map((offer) => offer['@type']), ['Offer', 'Offer', 'Offer']);
-      const [monthly, yearly, free] = app.offers;
+      assert.deepEqual(app.offers.map((offer) => offer['@type']), ['Offer', 'Offer', 'Offer', 'Offer']);
+      const [monthly, yearly, team, free] = app.offers;
+      assert.equal(team.price, '24');
       assert.equal(Number(monthly.price), configuredPrice === undefined ? 19 : 37);
       assert.equal(monthly.priceCurrency, 'USD');
       assert.equal(monthly.url, 'https://app.example.com/checkout/pro');
@@ -1984,6 +1985,13 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   const hostMatrixBody = await (await fetch(apiUrl('/host-matrix.html'))).text();
   assert.match(hostMatrixBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/host-matrix">/);
   assert.match(hostMatrixBody, /<meta name="description" content="[^"]{80,170}">/);
+  // The engineer-facing explainer (hooks, MCP, data, where it runs) is what a company's engineers are sent to.
+  assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/how-it-works<\/loc>/);
+  const howItWorksBody = await (await fetch(apiUrl('/how-it-works'))).text();
+  assert.match(howItWorksBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/how-it-works">/);
+  assert.match(howItWorksBody, /<meta name="description" content="[^"]{80,170}">/);
+  assert.match(howItWorksBody, /npx thumbgate serve/);
+  assert.doesNotMatch(howItWorksBody, /ThumbGate Desktop|desktop app/i);
   assert.doesNotMatch(sitemapBody, /<loc>[^<]*\/(?:diagnostic|workflow-hardening-sprint)<\/loc>/);
   assert.match(sitemapBody, /<changefreq>weekly<\/changefreq>/);
   assert.match(sitemapBody, /<priority>0\.9<\/priority>/);

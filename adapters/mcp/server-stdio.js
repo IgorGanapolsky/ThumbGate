@@ -350,7 +350,7 @@ const {
   finalizeSession: finalizeFeedbackSession,
 } = require('../../scripts/feedback-session');
 
-const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.94.2' };
+const SERVER_INFO = { name: 'thumbgate-mcp', version: '1.99.0' };
 const COMMERCE_CATEGORIES = [
   'product_recommendation',
   'brand_compliance',
@@ -1212,6 +1212,9 @@ async function callToolInner(name, args) {
       const captureCwd = routedDir || resolveWorkspaceCwd(args.cwd) || recentHookProjectDir();
       // The owner's route file may say corrections on these tags are theirs, relayed by an agent (ownerCorrections).
       const ownerRelayed = Boolean(route && route.ownerCorrections && args.reviewOrigin === 'human');
+      const mcpOrigin = args.reviewOrigin === 'imported' ? 'imported'
+        : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated');
+      const mcpGiver = require('../../scripts/feedback-actor').actorForMcp({ reviewOrigin: mcpOrigin, args });
       return toCaptureFeedbackTextResult(captureFeedback({
         ...pairedFeedback,
         cwd: captureCwd,
@@ -1225,8 +1228,10 @@ async function callToolInner(name, args) {
         // The owner's own route file can also mark relayed corrections on its tags as theirs (ownerCorrections);
         // those carry an owner-relayed tag so they stay auditable.
         ...(ownerRelayed ? { tags: [...new Set([...(pairedFeedback.tags || args.tags || []), 'owner-relayed'])] } : {}),
-        reviewOrigin: args.reviewOrigin === 'imported' ? 'imported'
-          : ((args.reviewOrigin === 'human' && Array.isArray(args.tags) && args.tags.includes('user-prompt-thumbs')) || ownerRelayed ? 'human' : 'automated'),
+        reviewOrigin: mcpOrigin,
+        // The same label the CLI stores: who gave it. A caller that is not the person's own prompt hook is an agent,
+        // stored with its identity, so a thumb counts as the person's or the agent's the same way on every surface.
+        ...mcpGiver,
       // Store it in the same project the record is attributed to, not the server's launch folder.
       }, routedDir ? { cwd: routedDir, projectDir: routedDir } : (captureCwd ? { cwd: captureCwd } : {})));
     }
@@ -1357,9 +1362,12 @@ async function callToolInner(name, args) {
       const { runAsync } = require('../../scripts/gates-engine');
       const { canonicalizeToolCall } = require('../../scripts/harness-tool-names');
       const canonical = canonicalizeToolCall(args.tool_name, args.tool_input || {});
+      // The same folder satisfy_gate saves under, so a satisfy and the check that follows it agree.
+      const checkCwd = require('../../scripts/feedback-paths').sessionWorkingDir() || undefined;
       const raw = await runAsync({
         tool_name: canonical.toolName,
         tool_input: canonical.toolInput,
+        ...(checkCwd ? { cwd: checkCwd } : {}),
       });
       let decision = 'allow';
       let reason = '';
@@ -1632,13 +1640,21 @@ async function callToolInner(name, args) {
       }
       // Attribute the override to the MCP surface. Omitting this defaults the
       // audit record to 'cli', which would misreport every agent-driven unlock.
+      // The gate hook reads the satisfy under the session's folder, so that is the default here, not this server's own
+      // folder (9 Dec 2026 report: "satisfied": true here, then "not currently satisfied" at the next send).
+      const satisfyCwd = args.cwd ? resolveWorkspaceCwd(args.cwd) : (require('../../scripts/feedback-paths').sessionWorkingDir() || undefined);
       const entry = satisfyCondition(
         gateName,
         args.evidence || '',
         args.structuredReasoning || null,
-        { ...require('../../scripts/project-identity').resolveLocalProject(resolveWorkspaceCwd(args.cwd)), cwd: resolveWorkspaceCwd(args.cwd), source: 'mcp', actor: args.actor || 'agent' },
+        { ...require('../../scripts/project-identity').resolveLocalProject(satisfyCwd), cwd: satisfyCwd, source: 'mcp', actor: args.actor || 'agent' },
       );
       const result = { satisfied: true, gate: gateName, ...entry };
+      // Where it was saved, so a later refusal that looked elsewhere can be matched to it.
+      try {
+        const where = require('../../scripts/gates-engine').satisfyLocation(gateName, { cwd: satisfyCwd });
+        result.savedFor = { projectKey: where.projectKey, cwd: where.cwd, stateFile: where.stateFile };
+      } catch { /* the satisfy is saved; the location is only a hint */ }
       if (args.lessonId || args.lessonKey || args.appliedLessons) {
         try {
           const { verifyLesson } = require("../../scripts/verified-lessons");

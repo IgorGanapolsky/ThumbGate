@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A developer-side gate before the enterprise MCP gateway — ThumbGate</title>
+<meta name="description" content="PayPal-style MCP gateways, object capabilities and sealed decision manifests, and which part a local pre-action gate covers and which it does not.">
+<meta property="og:title" content="A developer-side gate before the enterprise MCP gateway">
+<meta property="og:description" content="PayPal-style MCP gateways, object capabilities and sealed decision manifests, and which part a local pre-action gate covers and which it does not.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/developer-side-gate-before-the-enterprise-mcp-gateway">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/developer-side-gate-before-the-enterprise-mcp-gateway">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"A developer-side gate before the enterprise MCP gateway","description":"PayPal-style MCP gateways, object capabilities and sealed decision manifests, and which part a local pre-action gate covers and which it does not.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","@id":"https://thumbgate.ai/#org","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/developer-side-gate-before-the-enterprise-mcp-gateway"}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+table.scores { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1rem 0; }
+table.scores th, table.scores td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.scores th { background: var(--bg-card); }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Developer-side gate and the MCP gateway</div>
+  <h1>A developer-side gate before the enterprise MCP gateway</h1>
+  <p class="short-answer"><strong>Short answer:</strong> An enterprise MCP gateway controls who may call which tool across servers. ThumbGate controls what an agent runs on the developer machine, before the command executes. It is not a gateway, a credential broker or a sealed store: it blocks secret read-and-send commands, warns on .env edits, and exports a hash-chained audit trail that is tamper-evident but not sealed.</p>
+  <p>InfoQ's December coverage describes two layers a team ends up needing. PayPal runs one MCP gateway in front of nearly 200 servers and 3,318 tools, with more than 3.6 million calls handled, doing sign-on, per-tool authorization and audit centrally. The other layer sits on the developer's machine, where the agent decides to run a command at all. ThumbGate is the second one.</p>
+  <table class="scores">
+    <tr><th>Question</th><th>Enterprise MCP gateway (PayPal's pattern)</th><th>ThumbGate on the developer's machine</th></tr>
+    <tr><td>Who is the caller?</td><td>Employee or agent identity from single sign-on.</td><td>The local agent session. It records an agent id; it does not issue credentials.</td></tr>
+    <tr><td>What does it check?</td><td>Server and tool access, at discovery and again before execution.</td><td>The proposed shell command or file edit, before it runs, against your rules.</td></tr>
+    <tr><td>Where do bad calls get stopped?</td><td>Calls routed through the gateway.</td><td>Calls the agent makes locally, including ones that never touch an MCP server.</td></tr>
+    <tr><td>Audit</td><td>Central records.</td><td>Local hash-chained audit trail you can export.</td></tr>
+  </table>
+  <p>They stack. A gateway cannot see <code>rm -rf</code> on a laptop, and a local gate cannot grant a contractor access to a payments server. ThumbGate does not route MCP traffic, search tools or run single sign-on.</p>
+  <h2>Least privilege, in the object-capability sense</h2>
+  <p>The Edera discussion on InfoQ argues the secret should live in a capability the agent can invoke but not read, so a prompt-injected agent can misuse it but not leak it. ThumbGate does not do that: it holds no credentials and does not broker them. What it does is narrower. The <code>secret-egress</code> gate blocks a command that reads credential material and sends it off the machine in the same step. The <code>env-file-edit</code> gate warns when an agent edits a <code>.env</code> file. Use a credential broker for real isolation, and ThumbGate as a second check on what the agent tries.</p>
+  <h2>Sealed manifests: what the audit export gives you</h2>
+  <p>The sealed decision manifest article asks for a content-addressed record, written once to an append-only store, so later changes are detectable. <code>thumbgate audit-export</code> prints one JSON line per gate decision (tool, rule, reason, verdict, override record, session, host, model and ThumbGate version when declared) with the hash-chain fields. <code>thumbgate audit-verify</code> fails if a line was edited, deleted, inserted or reordered. It does not detect truncation of the end of the file, or a rewrite of the whole file with a fresh valid chain, and the file is not an append-only store. That is tamper-evident, not sealed. Ship the export to your own log store if you need sealing.</p>
+  <pre><code>npx thumbgate audit-export --verdict deny --since 2026-12-01 | your-log-shipper
+npx thumbgate audit-verify</code></pre>
+  <h2>Release gates with distributional metrics</h2>
+  <p>The same article gates releases on false-clear rate and boundary-flip rate against a replayed golden set. <code>thumbgate rule-preview --check</code> is the small version for one rule: replay it over your own history and exit non-zero unless the result is verified. Our own replay numbers, with misses, are on <a href="/learn/how-we-test-whether-learned-rules-help">how we test learned rules</a>.</p>
+  <p>Sources: InfoQ, December 2026: the PayPal MCP gateway news item, the object capabilities podcast and the sealed decision manifests article. I read the InfoQ pages; the authors did not review this.</p>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it on your own agent</h2>
+    <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_developer_side_gate_before_the_pro">See Pro pricing</a>.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref developer-side-gate-befo</div>
+  </div>
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/infoq-agent-guardrail-ideas-checked">Seven agent-control ideas from InfoQ, checked &rarr;</a>
+    <a href="/learn/zero-trust-for-ai-agents-what-thumbgate-covers">Zero Trust for AI agents: what ThumbGate covers &rarr;</a>
+  </div>
+</div>
+</body>
+</html>

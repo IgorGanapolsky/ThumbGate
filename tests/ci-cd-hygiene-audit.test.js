@@ -24,7 +24,10 @@ test('GitHub Actions schedules stay limited to security maintenance', () => {
   // "you should every day"); the mocked e2e suite missed a dashboard that did not load at all.
   // docs-drift.yml crawls the live docs once a day at 6:17 AM ET and files a docs-drift issue (docs grade work, 2026-12-01).
   // rule-audit.yml asks a long-context model to review the shipped gates once a week, report only (SubQ grade work, 2026-12-02).
-  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml']);
+  // design-drift.yml, eval-second-family.yml and freehand-real-binary.yml are weekly Monday checks, slack-daily-digest.yml
+  // posts once a day and publish-github-tarball.yml (npm-independent install channel, #6021) refreshes the release daily.
+  // All five already ran on a schedule; they were missing from this list, which left the test red on main (2026-12-11 audit).
+  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml', 'design-drift.yml', 'eval-second-family.yml', 'freehand-real-binary.yml', 'slack-daily-digest.yml', 'publish-github-tarball.yml']);
   const offenders = fs.readdirSync(workflowsDir)
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .filter((name) => {

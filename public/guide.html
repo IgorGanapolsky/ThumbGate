@@ -235,7 +235,7 @@
 Result: Force-pushed. You lose 3 commits. Again.</code></pre>
 <h3>After ThumbGate</h3>
 <pre><code>Agent: git push --force origin main
-[check] Warn: no-force-push (confidence: 0.94) — hard-blocked under strict mode
+[GATE:force-push] Denied by default: force push rewrites remote history and cannot be undone
 Agent: git push origin feature-branch
 [check] Passed</code></pre>
 </div>
@@ -419,7 +419,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <p>Three ways out: start your message with "go ahead" (or "continue", "proceed", "resume", "unblock"), or give a thumbs-up; run <code>npx thumbgate holds release</code> in the project folder to clear it now; or run <code>npx thumbgate holds off</code> to turn the hold off, even in a session that is already running (<code>npx thumbgate holds on</code> brings it back).</p>
 <h3 id="unblock">Unblock a gate</h3>
 <p>Run <code>npx thumbgate unblock</code> to see which gate or hold refused a call and the exact command that clears it. <code>npx thumbgate unblock holds</code> releases thumbs-down holds. <code>npx thumbgate unblock &lt;gate&gt; --reason "why" --ttl 1h</code> grants a time-boxed, audited override for that one gate (24 hours at most; <code>--revoke</code> ends it early). The override turns that gate into a warning even in strict mode or under <code>THUMBGATE_HARD_BLOCK_GATES</code>. Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked: change the command instead. From 1.61.0 the money and outbound-send gates (<code>financial-control</code>, <code>outbound-email-send</code>) can't be unblocked either, if you've turned them into blocks. From 1.61.0 the local dashboard (<code>npx thumbgate dashboard --open</code>) has an Unblock panel that does the same with buttons.</p>
-<p>Turning the hold off keeps every other gate on, including the commands denied by default and the chat send rules. <code>THUMBGATE_SEND_GATE=0</code> turns off the whole chat send gate, holds included. <code>npx thumbgate break-glass</code> does not lift a hold. A reworded command is not held, and ThumbGate is not a sandbox.</p>
+<p>Turning the hold off keeps every other gate on, including the commands denied by default and the chat send rules. <code>THUMBGATE_SEND_GATE=0</code> turns off the whole chat send gate, holds included. <code>npx thumbgate break-glass</code> does not lift a hold. A hold matches the same tool or the same first three words, so reordered flags are still held but a command that starts differently (another tool, for example) is not, and ThumbGate is not a sandbox.</p>
 
 <h2>When ThumbGate becomes a paid decision</h2>
 <p>Stay on the free plan while three learned rules cover the mistakes you correct. Pro starts to pay off when you correct your agent often enough to want every rule kept active, and to search what you taught it last month.</p>

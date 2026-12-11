@@ -99,11 +99,13 @@ function textOf(toolInput = {}) {
   return '';
 }
 
-/** A bare link: http(s) not inside [label](url), <url|label> or <url>. */
+/** A bare link: http(s) not inside [label](url), <url|label>, <url> or an HTML anchor with a visible label. */
 function findRawUrl(text) {
   const stripped = String(text || '')
     .replace(/\[[^\]]*\]\(\s*https?:\/\/[^)\s]+\s*\)/gi, ' ')
-    .replace(/<https?:\/\/[^>\s]+(?:\|[^>]*)?>/gi, ' ');
+    .replace(/<https?:\/\/[^>\s]+(?:\|[^>]*)?>/gi, ' ')
+    // <a href="https://x">label</a>: the label is the link text. An empty or URL-only label is still a raw URL.
+    .replace(/<a\s[^>]*?href\s*=\s*["']?https?:\/\/[^"'\s>]+["']?[^>]*>\s*([^<]*?)\s*<\/a\s*>/gi, (all, label) => { const visible = String(label || '').replace(/&(?:nbsp|ensp|emsp|thinsp|zwnj|zwj|shy);?|&#(?:x0*a0|0*160|x200b|8203);?|[\s\u00a0\u200b-\u200d\u2060\ufeff]/gi, ''); return visible && !/^https?:\/\//i.test(visible) ? ' ' : all; });
   const m = stripped.match(/https?:\/\/[^\s)>\]]+/i);
   return m ? m[0] : null;
 }
@@ -352,6 +354,51 @@ function isReadOnlyCall(toolName, toolInput = {}) {
   }
   if (READ_TOOLS.has(base)) return true;
   return READ_NAME_RE.test(base) && !WRITE_WORD_RE.test(base);
+}
+
+// 9 Dec 2026 field report: "never post bot slop!" was filed under the last tool call, a script that only read a PR's
+// votes, so two more unrelated thumbs-downs would have blocked a harmless read while the posts went through unchecked.
+// A thumbs-down about something sent belongs to the latest outbound action: a chat or PR post, a comment, an email.
+const ABOUT_SEND_RE = /\b(?:post(?:s|ed|ing)?|messages?|comments?|slop|repl(?:y|ies|ied)|e-?mails?|dms?|bubbles?|sent|send(?:ing)?)\b/i;
+const GH_OUTBOUND_RE = /\bgh\s+(?:(?:-R|--repo)[=\s]+\S+\s+)?(?:pr\s+(?:comment|review|create|edit)|issue\s+(?:comment|create|edit))\b/;
+const GH_API_WRITE_RE = /\bgh\s+api\b(?!\s+graphql\b)[^\n;|&]*(?:-X\s*(?:POST|PATCH|PUT)\b|--method[=\s]+(?:POST|PATCH|PUT)\b|\s-[fF]\S*|\s--(?:field|raw-field|input)\b)/i;
+
+/** Is a thumbs-down text about something that was sent (a post, message, comment, reply, email)? */
+function isAboutSend(text) {
+  // "commit message", "code comment", "error message" name a thing in code, not something sent to people.
+  const cleaned = String(text || '')
+    .replace(/\b(?:commit|code|error|log|warning|status|exception|flash|toast|inline)\s+(?:messages?|comments?)\b/gi, ' ')
+    .replace(/\bcomment(?:ed|ing)?\s+out\b|\bpost[- ](?:install|merge|commit|build|request|processing)\b|\b(?:http\s+)?post\s+(?:request|endpoint|body)\b/gi, ' ');
+  return ABOUT_SEND_RE.test(cleaned);
+}
+
+/** A call that puts text in front of other people: a chat or PR post or edit, a sent email, a gh comment or review. */
+function isOutboundCall(toolName, toolInput = {}) {
+  const name = String(toolName || '');
+  if (classifyTool(name)) return true;
+  const base = baseToolName(name);
+  if (/mail/.test(name.toLowerCase()) && /(?:^|[_.-])(?:send|reply|forward)(?:$|[_.-])/.test(base) && !/draft/.test(base)) return true;
+  const command = toolInput && typeof toolInput.command === 'string' ? toolInput.command : '';
+  // A search or read that only names a gh command (rg 'gh pr comment') is not a send.
+  if (command && isReadOnlyCall(name, toolInput)) return false;
+  if (!command) return false;
+  return sendPartOf(command) !== null;
+}
+
+/** The part of a (possibly chained) command that sends, or null. Keyed on, it files a thumb under `gh pr comment`, not `cd repo`. */
+function sendPartOf(command) {
+  // Test each chained part on its own. Quoted text is an argument, not the command (git commit -m 'document gh pr
+  // comment usage' sends nothing), unless the part runs a shell string or substitution (bash -c, eval, $( ), backticks).
+  const joined = String(command || '').replace(/\\\r?\n/g, ' ');
+  const parts = joined.split(/&&|\|\||;|\n|\|/);
+  for (const part of parts) {
+    const runsString = /\b(?:bash|sh|zsh)\s+-\w*c\b|\beval\b|\$\(|`/.test(part);
+    const bare = runsString ? part : part.replace(/'[^']*'|"[^"]*"/g, ' ');
+    if (/--method[=\s]+GET\b|-X\s*GET\b/i.test(bare)) continue;
+    if (/\bgh\s+api\s+graphql\b/.test(bare) && /\bmutation\b/.test(runsString ? part : part)) return part.trim();
+    if (GH_OUTBOUND_RE.test(bare) || GH_API_WRITE_RE.test(bare)) return part.trim();
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -635,7 +682,10 @@ module.exports = {
   chatKeyOf,
   textOf,
   findRawUrl,
+  sendPartOf,
   isReadOnlyCall,
+  isAboutSend,
+  isOutboundCall,
   isReleasePrompt,
   placeHold,
   releaseHolds,

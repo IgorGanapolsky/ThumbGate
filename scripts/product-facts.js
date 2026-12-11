@@ -234,7 +234,7 @@ function homeFaqEntries(facts, c) {
   return [
     { q: 'What is free?', a: `The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. ${freeLimitSentence(c)}` },
     { q: 'What does Pro add?', a: `${facts.proOnly.join('. ')}. ${proPriceSentence(c)} Denying catastrophic commands stays free.` },
-    { q: 'What does ThumbGate not do?', a: `It does not catch a reworded version of a command you thumbed down, it does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.` },
+    { q: 'What does ThumbGate not do?', a: `It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: ${facts.notShipped.join(', ').toLowerCase()}.` },
     { q: 'Which agents does it enforce in?', a: `${enforcing.join('. ')}. ${advisory.join(', ')}: Advisory, so a stop is not guaranteed.` },
   ];
 }

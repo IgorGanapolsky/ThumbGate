@@ -607,9 +607,16 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // 821 -> 822 (2026-12-08): scripts/claims.js (CLI warn/deny and Free/Pro words, drift-tested against product-facts).
     // 822 -> 823 (2026-12-08): scripts/team-rules.js (team-shared rules).
     // 818 -> 820 (2026-12-08): scripts/ai-referrer.js and scripts/ga-measurement-protocol.js (AI-assistant attribution).
+    // 835 -> 836 (2026-12-09): scripts/rule-share.js.
+    // 834 -> 835 (2026-12-09): public/how-it-works.html, the engineer explainer.
+    // 835 -> 836 (2026-12-09): src/api/markdown-pages.js, Markdown copies of marketing pages for agents.
+    // 833 -> 834 (2026-12-09): scripts/block-proposals.js, required by capture (block proposal for a repeated lesson).
     // 832 -> 833 (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (public shell CLI).
-    manifest.fileCount <= 833,
-    `npm package should stay <= 833 files, got ${manifest.fileCount}`
+    // 837 -> 839 (2026-12-09): scripts/source-fetch-evidence.js and public/learn/agent-answered-without-opening-the-docs.html.
+    // 836 -> 837 (2026-12-09): #5995 and #5996 each raised 835 -> 836 independently; main holds both files.
+    // 839 -> 840 (2026-12-10): scripts/rule-preview.js, `thumbgate rule-preview`.
+    manifest.fileCount <= 843,
+    `npm package should stay <= 843 files, got ${manifest.fileCount}`
   );
   // Ceiling bumped from 2.75 MB → 2.85 MB (2026-04-16) to accommodate the
   // incremental review-delta demo content in public/dashboard.html landing
@@ -1100,10 +1107,16 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 12.70 -> 12.74 MB (2026-12-08): Team trial, hosted alerts, hash-chained audit log and seat enforcement (about 20 KB).
   // 12.76 -> 12.77 MB (2026-12-09): package.json scripts for eval:blind-labels and design:drift (about 200 bytes; the scripts themselves are not packed).
   // 12.74 -> 12.76 MB (2026-12-08): scripts/aer1-receipts.js, `thumbgate receipts aer1` (about 16 KB).
+  // 13.10 -> 13.15 MB (2026-12-11): scripts/lesson-sparse-semantic.js (about 8 KB) and merged main measured 13.14 MB against the 13.10 ceiling.
+  // 13.04 -> 13.10 MB (2026-12-11): scripts/passive-learn.js and scripts/passive-learn-eval.js, `thumbgate foresight` (about 40 KB).
   // 12.90 -> 13.00 MB (2026-12-09): thumb session/reply ids and cross-log thumb dedupe (about 10 KB), and room for the next field-report fixes.
+  // 13.03 -> 13.04 MB (2026-12-10): Claude 5.x request rules, refusal handling and countClaudeTokens in scripts/llm-client.js plus Claude 5.5 model candidates (about 4 KB).
+  // 13.01 -> 13.03 MB (2026-12-10): public/install.sh (about 6 KB) and the learn pages merged from main.
+  // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
-  manifest.unpackedSize <= 13_000_000,
-  `npm package should stay <= 13.00 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
+  manifest.unpackedSize <= 13_200_000,
+  `npm package should stay <= 13.20 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {

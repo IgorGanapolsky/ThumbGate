@@ -701,6 +701,7 @@ describe('bin/cli.js', () => {
     const result = runCliSync(['feedback-self-test', '--json', `--feedback-dir=${feedbackDir}`], {
       env: {
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -740,6 +741,7 @@ describe('bin/cli.js', () => {
       env: {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -806,6 +808,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CLAUDE_USER_PROMPT: 'thumbs up Thorough PR review',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -830,6 +833,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CLAUDE_USER_PROMPT: 'thumbs down This response skipped the required verification',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -858,6 +862,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CODEX_USER_PROMPT: 'thumbs up',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -883,6 +888,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CODEX_USER_PROMPT: 'thumbss up evidence-backed verification was clear',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -908,6 +914,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -933,6 +940,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         CLAUDE_USER_PROMPT: 'thumbs up',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -1004,6 +1012,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_PROJECT_DIR: projectDir,
         THUMBGATE_CLAUDE_HISTORY_PATH: historyPath,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -1047,6 +1056,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_PROJECT_DIR: projectDir,
         THUMBGATE_CLAUDE_HISTORY_PATH: historyPath,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -1089,6 +1099,7 @@ describe('bin/cli.js', () => {
       cwd: projectDir,
       env: unlicensedProEnv(homeDir, {
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       }),
     });
 
@@ -1134,6 +1145,7 @@ describe('bin/cli.js', () => {
         HOME: homeDir,
         USERPROFILE: homeDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_API_KEY: '',
         THUMBGATE_PRO_MODE: '',
         PORT: '0',
@@ -1159,6 +1171,7 @@ describe('bin/cli.js', () => {
         HOME: homeDir,
         USERPROFILE: homeDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_API_KEY: '',
         THUMBGATE_PRO_MODE: '',
         PORT: '0',
@@ -1215,6 +1228,7 @@ describe('bin/cli.js', () => {
         HOME: homeDir,
         USERPROFILE: homeDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -1269,6 +1283,7 @@ describe('bin/cli.js', () => {
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_API_KEY: 'tg_pro_test_lesson_search',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_API_URL: 'http://127.0.0.1:1',
       },
     });
@@ -1313,6 +1328,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -1386,6 +1402,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_API_URL: 'http://127.0.0.1:1',
         HOME: testHomeDir,
         USERPROFILE: testHomeDir,
@@ -1407,6 +1424,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         HOME: testHomeDir,
         USERPROFILE: testHomeDir,
       },
@@ -1465,6 +1483,7 @@ describe('bin/cli.js', () => {
         env: unlicensedProEnv(homeDir, {
           THUMBGATE_NO_TELEMETRY: '1',
           THUMBGATE_NO_NUDGE: '1',
+          THUMBGATE_FORESIGHT: '0',
           THUMBGATE_INSTALL_EMAIL_ENDPOINT: `http://127.0.0.1:${port}/v1/marketing/install-email`,
         }),
         timeoutMs: 15000,
@@ -1493,6 +1512,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_TELEMETRY: '1',
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_API_URL: 'http://127.0.0.1:1',
@@ -1557,6 +1577,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_MCP_PROFILE: 'default',
         container: '1',
       },
@@ -1597,6 +1618,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 
@@ -1716,6 +1738,7 @@ describe('bin/cli.js', () => {
       env: {
         ...process.env,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_METRICS_SOURCE: 'local',
         THUMBGATE_MCP_PROFILE: 'dispatch',
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
@@ -2327,6 +2350,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
     assert.equal(result.status, 0, `model-candidates failed:\n${result.stderr}`);
@@ -2440,6 +2464,7 @@ describe('bin/cli.js', () => {
         USERPROFILE: isolatedHome,
         PATH: '/usr/bin:/bin',
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
         THUMBGATE_PUBLISH_STATE: 'unpublished',
       },
     });
@@ -2890,6 +2915,7 @@ describe('bin/cli.js', () => {
           ...process.env,
           THUMBGATE_FEEDBACK_DIR: feedbackDir,
           THUMBGATE_NO_NUDGE: '1',
+          THUMBGATE_FORESIGHT: '0',
           THUMBGATE_NO_RATE_LIMIT: '1',
         },
       }
@@ -2929,6 +2955,7 @@ describe('bin/cli.js', () => {
         ...process.env,
         THUMBGATE_FEEDBACK_DIR: feedbackDir,
         THUMBGATE_NO_NUDGE: '1',
+        THUMBGATE_FORESIGHT: '0',
       },
     });
 

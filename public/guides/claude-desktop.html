@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ThumbGate for Claude Desktop | Install the Plugin in 60 Seconds</title>
-  <meta name="description" content="Install ThumbGate as a Claude Desktop plugin and get pre-action checks running in under a minute. No build step, no cloud account, no config files." />
-  <meta property="og:title" content="ThumbGate for Claude Desktop | Install the Plugin in 60 Seconds" />
-  <meta property="og:description" content="Install ThumbGate as a Claude Desktop plugin and get pre-action checks running in under a minute. No build step, no cloud account, no config files." />
+  <title>ThumbGate for Claude Desktop | Add the MCP Server</title>
+  <meta name="description" content="Add ThumbGate to Claude Desktop as a local MCP server. Claude can check an action with gate_check and save your thumbs as lessons. Here it advises; hard blocks need Claude Code or Cursor." />
+  <meta property="og:title" content="ThumbGate for Claude Desktop | Add the MCP Server" />
+  <meta property="og:description" content="Add ThumbGate to Claude Desktop as a local MCP server. Claude can check an action with gate_check and save your thumbs as lessons. Here it advises; hard blocks need Claude Code or Cursor." />
   <meta property="og:type" content="article" />
   <meta property="og:url" content="https://thumbgate.ai/guides/claude-desktop" />
   <link rel="canonical" href="https://thumbgate.ai/guides/claude-desktop" />
@@ -214,7 +214,7 @@
   "datePublished": "2026-04-22",
   "dateModified": "2026-11-25",
   "headline": "ThumbGate for Claude Desktop",
-  "description": "Install ThumbGate as a Claude Desktop plugin and get pre-action checks running in under a minute. No build step, no cloud account, no config files.",
+  "description": "Add ThumbGate to Claude Desktop as a local MCP server. Claude can check an action with gate_check and save your thumbs as lessons. Here it advises; hard blocks need Claude Code or Cursor.",
   "about": [
     "claude desktop extension plugin thumbgate"
   ],
@@ -253,7 +253,7 @@
       "name": "Does this work with Claude Code too?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. The same npx thumbgate init command works for both Claude Desktop and Claude Code. Use --claude-desktop for the Desktop-specific setup."
+        "text": "Yes. Run npx thumbgate init --agent claude-code to wire the PreToolUse hook in Claude Code, which can deny a call before it runs. Claude Desktop has no such hook."
       }
     }
   ]
@@ -272,7 +272,7 @@
     <section class="hero">
       <div class="eyebrow">integration | claude desktop extension plugin thumbgate</div>
       <h1>ThumbGate for Claude Desktop</h1>
-      <p>Install ThumbGate as a Claude Desktop plugin and get pre-action checks running in under a minute. No build step, no cloud account, no config files.</p>
+      <p>Add ThumbGate to Claude Desktop as a local MCP server. Claude can check an action with gate_check and save your thumbs as lessons. Here it advises; hard blocks need Claude Code or Cursor.</p>
       <div class="signal-row">
         <div class="signal-pill up">👍 Thumbs up saves what worked as a lesson</div>
         <div class="signal-pill down">👎 Thumbs down catches repeated mistakes</div>
@@ -283,27 +283,27 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>One command installs ThumbGate into Claude Desktop with zero config.</li><li>The packaged .mcpb bundle is available on GitHub Releases for drag-and-drop install.</li><li>All feedback, rules, and gates stay local on your machine.</li></ul>
+          <ul><li>Claude Desktop connects to ThumbGate as a local MCP server: add one config block and restart the app.</li><li>The packaged .mcpb bundle is coming once its fix is verified; use the config block for now.</li><li>In Claude Desktop ThumbGate is advisory: Claude can call gate_check, but no hook can stop a tool call there. Hard blocks need Claude Code or Cursor.</li><li>All feedback, rules, and gates stay local on your machine.</li></ul>
         </div>
 
       <section class="detail-section">
-        <h2>Install with one command</h2>
-        <p>Run this in your terminal and Claude Desktop picks up ThumbGate automatically:</p><p>npx thumbgate init --claude-desktop</p><p>Or add the MCP server directly:</p><p>claude mcp add thumbgate -- npx -y thumbgate serve</p>
+        <h2>Add it to Claude Desktop</h2>
+        <p>Open Settings, Developer, Edit Config in Claude Desktop. Add this to claude_desktop_config.json, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["-y","thumbgate","serve"]}}}</code></pre><p>It needs Node and, the first time, access to the npm registry. <a href="/how-it-works#mcp">How the MCP server fits in</a>.</p>
 
       </section>
       <section class="detail-section">
-        <h2>Or download the packaged bundle</h2>
-        <p>Grab the .mcpb bundle from GitHub Releases — no build step required. Drop it into Claude Desktop and you are running.</p>
-        <ul><li>Download from: github.com/IgorGanapolsky/ThumbGate/releases</li><li>Works with Claude Desktop on macOS, Windows, and Linux.</li><li>All data stays local. No cloud account needed.</li></ul>
+        <h2>Packaged bundle (coming)</h2>
+        <p>The .mcpb bundle is coming once its fix is verified. Until then, use the config block above.</p>
+        <ul><li>Download from: github.com/IgorGanapolsky/ThumbGate/releases</li><li>Works with Claude Desktop on macOS and Windows.</li><li>All data stays local. No cloud account needed.</li></ul>
       </section>
       <section class="detail-section">
         <h2>What you get</h2>
 
-        <ul><li>Thumbs-up/down feedback capture inside Claude Desktop.</li><li>Prevention rules auto-generated from repeated failures.</li><li>Pre-action checks that catch known-bad patterns before execution.</li><li>Full-text search across your lesson history.</li><li>Health checks and system diagnostics.</li></ul>
+        <ul><li>Thumbs-up/down capture through the capture_feedback tool.</li><li>gate_check, a tool Claude can call to check a proposed action against your rules.</li><li>search_lessons across what you have taught it.</li><li>Lessons and rules stored as plain files in .thumbgate/ on your machine.</li><li>No hook in Claude Desktop, so ThumbGate cannot stop a call there. For a hard block use Claude Code or Cursor.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Verify it works</h2>
-        <p>After install, run npx thumbgate doctor to confirm all subsystems are healthy. You should see 4/4 HEALTHY.</p>
+        <p>Start a new chat and ask Claude which ThumbGate tools it has. You should see gate_check, capture_feedback and search_lessons.</p>
 
       </section>
         <div class="detail-section">
@@ -319,7 +319,7 @@
       </details>
       <details class="faq-item">
         <summary>Does this work with Claude Code too?</summary>
-        <p>Yes. The same npx thumbgate init command works for both Claude Desktop and Claude Code. Use --claude-desktop for the Desktop-specific setup.</p>
+        <p>Yes. Run npx thumbgate init --agent claude-code to wire the PreToolUse hook in Claude Code, which can deny a call before it runs. Claude Desktop has no such hook.</p>
       </details>
         </div>
       </div>
