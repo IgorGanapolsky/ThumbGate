@@ -535,6 +535,7 @@ const GAMING_PLAYBOOK_PAGE_PATH = path.resolve(__dirname, '../../public/gaming-p
 const YT_PAGE_PATH = path.resolve(__dirname, '../../public/yt.html');
 const PRICING_PAGE_PATH = path.resolve(__dirname, '../../public/pricing.html');
 const HOST_MATRIX_PAGE_PATH = path.resolve(__dirname, '../../public/host-matrix.html');
+const CHANGELOG_PAGE_PATH = path.resolve(__dirname, '../../public/changelog.html');
 const TG_ANALYTICS_SCRIPT_PATH = path.resolve(__dirname, '../../public/tg-analytics.js');
 const ABOUT_PAGE_PATH = path.resolve(__dirname, '../../public/about.html');
 const PARTNER_INTAKE_PAGE_PATH = path.resolve(__dirname, '../../public/partner-intake.html');
@@ -4635,6 +4636,7 @@ function loadPreviewPageHtml(runtimeConfig, pageContext = {}) {
 }
 
 const loadHostMatrixPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(HOST_MATRIX_PAGE_PATH, cfg, ctx);
+const loadChangelogPageHtml = (cfg, ctx = {}) => loadPublicMarketingTemplateHtml(CHANGELOG_PAGE_PATH, cfg, ctx);
 
 function loadPricingPageHtml(runtimeConfig, pageContext = {}) {
   return loadPublicMarketingTemplateHtml(PRICING_PAGE_PATH, runtimeConfig, pageContext);
@@ -5385,6 +5387,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/evaluations', changefreq: 'weekly', priority: '0.85' },
     { path: '/case-studies', changefreq: 'weekly', priority: '0.9' },
     { path: '/host-matrix', changefreq: 'weekly', priority: '0.85' },
+    { path: '/changelog', changefreq: 'weekly', priority: '0.8' },
     { path: '/yt', changefreq: 'weekly', priority: '0.8' },
     { path: '/learn/background-agent-control-layer', changefreq: 'weekly', priority: '0.85' },
     { path: '/learn/ac-dc-runtime-enforcement', changefreq: 'weekly', priority: '0.85' },
@@ -8673,6 +8676,11 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
 
     if (isGetLikeRequest && (pathname === '/host-matrix' || pathname === '/host-matrix.html')) {
       servePublicMarketingPage({ req, res, parsed, hostedConfig, isHeadRequest, renderHtml: loadHostMatrixPageHtml, extraTelemetry: { pageType: 'host_matrix' } });
+      return;
+    }
+
+    if (isGetLikeRequest && (pathname === '/changelog' || pathname === '/changelog.html')) {
+      servePublicMarketingPage({ req, res, parsed, hostedConfig, isHeadRequest, renderHtml: loadChangelogPageHtml, extraTelemetry: { pageType: 'changelog' } });
       return;
     }
 
