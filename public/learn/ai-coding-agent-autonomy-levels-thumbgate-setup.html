@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Which ThumbGate setup fits each AI coding agent autonomy level — ThumbGate</title>
+<meta name="description" content="The five autonomy levels from The New Stack, from suggestion to unattended autopilot, mapped to the ThumbGate settings that exist today, and where a pre-action gate is not enough.">
+<meta property="og:title" content="Which ThumbGate setup fits each AI coding agent autonomy level">
+<meta property="og:description" content="Which ThumbGate setup fits each of the five autonomy levels, and the one thing it cannot give you: an independent check of the result.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/ai-coding-agent-autonomy-levels-thumbgate-setup">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/ai-coding-agent-autonomy-levels-thumbgate-setup">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"TechArticle","headline":"Which ThumbGate setup fits each AI coding agent autonomy level","description":"The five autonomy levels from The New Stack mapped to ThumbGate settings that exist today, with what a pre-action gate does not cover.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","@id":"https://thumbgate.ai/#org","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/ai-coding-agent-autonomy-levels-thumbgate-setup"}
+</script>
+<link rel="stylesheet" href="/learn/learn.css">
+<style>
+table.scores { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 1rem 0; }
+table.scores th, table.scores td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+table.scores th { background: var(--bg-card); }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/pricing">Pricing</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Autonomy levels and ThumbGate</div>
+  <h1>Which ThumbGate setup fits each AI coding agent autonomy level</h1>
+  <p class="short-answer"><strong>Short answer:</strong> The New Stack's piece "The 5 levels of AI coding agent autonomy end at verification" (Bhawana Kumari, Dec 9 2026) says the verification gate matters more than the agent. A pre-action gate like ThumbGate is a different thing: it stops known-bad commands before they run. It helps at every level, but it does not check that the finished work is correct. That check is your tests and CI, and the article's Level 3 depends on it. Below is what each level needs and which ThumbGate setting matches it, from my read of the public article.</p>
+
+  <h2>The five levels, and what ThumbGate does at each</h2>
+  <table class="scores">
+    <tr><th>Level (article's name)</th><th>What the article says</th><th>ThumbGate setup that fits</th><th>What it does not do</th></tr>
+    <tr><td>1. Suggestion</td><td>Agent works on a line or block. A human reads every suggestion.</td><td>Default mode. You approve each call yourself, so ThumbGate is a backstop: catastrophic commands, secret leaks and switching ThumbGate off are denied.</td><td>Adds little here. The human is the gate.</td></tr>
+    <tr><td>2. Assisted execution</td><td>Agent does a function or small feature and opens one PR. Its own tests do not count as independent.</td><td>Default mode plus thumbs-downs. A command you rejected is flagged with your reason the next time it runs, and a push to the default branch is denied.</td><td>Does not check the agent's tests. A warning can still be run through.</td></tr>
+    <tr><td>3. Independent verification</td><td>Agent presents only work that passes checks it did not write and cannot edit. The article calls this the pivot.</td><td>Strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>) so checks that only warn by default deny. The deny list includes switching ThumbGate off from inside the agent, so the agent cannot quietly remove the gate that stops it.</td><td><strong>Not the independent check.</strong> ThumbGate does not run your tests or judge behavior. The deploy-proof reply checks that proof is present, not that it is true. Your CI is the Level 3 gate.</td></tr>
+    <tr><td>4. Parallel execution</td><td>Several tasks at once; humans review evidence, not code; payments and auth still get a human read.</td><td>Strict mode on every machine, with shared rules through a Team plan so each teammate's agent pulls the same warn and deny rules, and the hash-chained audit trail to review what ran.</td><td>Not a sandbox: damage from a command it allows is not contained. It does not split work across agents.</td></tr>
+    <tr><td>5. Unattended autopilot</td><td>Ticket to merged code, with exception-only human checkpoints. Needs a Level 3 gate, requirements-aligned tests, automated detection and rollback.</td><td>Strict mode and the catastrophic-command denies stay on as one layer.</td><td><strong>Not enough alone.</strong> No test alignment, no detection, no rollback. If you are here without a Level 3 gate, the article's warning applies and ThumbGate does not change it.</td></tr>
+  </table>
+
+  <h2>One rule that comes from the article</h2>
+  <p>The article's trap is pairing a high level's scope with a low level's gate. A practical version: set the ThumbGate mode and the agent's permissions by the weakest gate you have for that kind of task. If a change touches payments or auth and your only check is the agent's own tests, keep it at Level 2 and read the diff.</p>
+
+  <h2>What is not built</h2>
+  <p>There is no single "autonomy level" switch in ThumbGate today. The levels above map onto two real settings, default and strict, plus Team-shared rules. A setting that picks a bundle of checks for you by level is an idea we have written down, not a shipped feature.</p>
+
+  <h2>Try it</h2>
+  <pre><code>npx thumbgate init --agent claude
+# strict mode is read from the agent's own environment, so start the agent with it set
+THUMBGATE_STRICT_ENFORCEMENT=1 claude</code></pre>
+  <p>Setting it only on a <code>thumbgate</code> command changes that one command. The hooks the agent runs read the variable from the agent's environment, so export it in the shell or profile that launches the agent.</p>
+
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Turn the next correction into a rule</h2>
+    <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_autonomy_levels_pro">See Pro pricing</a>.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref autonomy-levels</div>
+  </div>
+
+  <p>Source: The New Stack, "The 5 levels of AI coding agent autonomy end at verification" (thenewstack.io/ai-coding-agent-autonomy), by Bhawana Kumari of TestMu AI, who sponsored the post. I summarized the public page; the author did not review this, and it does not imply endorsement.</p>
+
+  <div class="related">
+    <h3>Related</h3>
+    <a href="/learn/claude-code-auto-mode-default">Claude Code auto mode and ThumbGate &rarr;</a>
+    <a href="/learn/infoq-agent-guardrail-ideas-checked">Seven agent-control ideas from InfoQ, checked &rarr;</a>
+  </div>
+</div>
+</body>
+</html>

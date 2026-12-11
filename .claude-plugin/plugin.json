@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
   "description": "One 👎 becomes a hard rule the agent cannot bypass. Captures thumbs-down feedback, distills it into PreToolUse Pre-Action Checks, enforced across every future Claude Code session.",
-  "version": "1.94.3",
+  "version": "1.97.0",
   "author": {
     "name": "Igor Ganapolsky",
     "email": "ig5973700@gmail.com",
@@ -32,12 +32,9 @@
   "hooks": "./hooks/hooks.json",
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
+      "command": "node",
       "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
+        "${CLAUDE_PLUGIN_ROOT}/bin/cli.js",
         "serve"
       ]
     }

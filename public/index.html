@@ -5,18 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.94.3">
+  <meta name="thumbgate-version" content="1.97.0">
   __GOOGLE_SITE_VERIFICATION_META__
+  <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
   <link rel="canonical" href="__APP_ORIGIN__/">
   <link rel="alternate" type="text/markdown" title="ThumbGate LLM context" href="__APP_ORIGIN__/llm-context.md">
   <meta property="og:image" content="https://thumbgate.ai/og.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://thumbgate.ai/og.png">
-  <title>ThumbGate — Corrections become checks before the next command</title>
-  <meta name="description" content="ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
-  <meta property="og:title" content="ThumbGate — Corrections become checks before the next command">
-  <meta property="og:description" content="ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <title>ThumbGate — The guardrail and learning layer for Claude Code</title>
+  <meta name="description" content="ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
+  <meta property="og:title" content="ThumbGate — The guardrail and learning layer for Claude Code">
+  <meta property="og:description" content="ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="__APP_ORIGIN__/">
   <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.tagged-events.js"></script>
@@ -25,13 +26,14 @@
   {
     "@context": "https://schema.org",
     "@type": "Organization",
+    "@id": "__APP_ORIGIN__/#org",
     "name": "ThumbGate",
     "url": "__APP_ORIGIN__",
     "logo": "__APP_ORIGIN__/assets/brand/thumbgate-logo-1200x360.png",
     "description": "Local pre-action checks for AI coding agents: thumbs-down feedback becomes rules that run before the next matching command.",
     "alternateName": ["ThumbGate.ai", "ThumbGate pre-action firewall"],
     "disambiguatingDescription": "An open-source firewall for AI coding agents, not a YouTube thumbnail tool.",
-    "sameAs": ["https://github.com/IgorGanapolsky/ThumbGate", "https://www.npmjs.com/package/thumbgate"]
+    "sameAs": ["https://github.com/IgorGanapolsky/ThumbGate", "https://www.npmjs.com/package/thumbgate", "https://www.linkedin.com/company/146998568", "https://claude.ai/u/thumbgate"]
   }
   </script>
 
@@ -720,18 +722,18 @@
       <div class="shell hero-grid">
         <div class="hero-copy">
           <a class="release-badge" href="https://www.npmjs.com/package/thumbgate?activeTab=versions" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release on npm<strong data-release-version></strong><span data-release-date></span></a>
-          <div class="eyebrow">Checks AI coding actions before they run · Claude Code first</div>
+          <div class="eyebrow">Built for Claude Code · checks tool calls before they run</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <h1>Thumbs-down a bad command once. Next time it's flagged before it runs.</h1>
+          <h1>The guardrail and learning layer for Claude Code.</h1>
           <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
-          <p class="hero-lede">A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run. Force-push, rm -rf ~ and DROP TABLE are denied. Other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Session-start foresight is advisory. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy free install: npx thumbgate init --agent claude</button>
+            <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
           </div>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
@@ -835,22 +837,25 @@
         <div class="section-kicker">Install</div>
         <h2 class="section-title">One command, one restart, one check.</h2>
         <ol class="install-steps">
-          <li><strong>Install.</strong> In your project folder:
-            <pre class="cc-cmd"><code>npx thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+          <li><strong>Install.</strong> Inside Claude Code, add the plugin (no npm needed):
+            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>
+<code>/plugin install thumbgate@thumbgate-marketplace</code></pre>
+            Or from your project folder in a terminal:
+            <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
             <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
-          <li><strong>Restart Claude Code.</strong> The status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
-          <li><strong>Check it works.</strong>
-            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check</code></pre>
+          <li><strong>Restart Claude Code.</strong> After the terminal install (<code>init</code>), the status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
+          <li><strong>Check it works.</strong> With the plugin, run <code>/thumbgate-doctor</code> inside Claude Code (it runs through npx, so this one check needs npm). After the terminal install, or on native Windows with the npx route, run the command below, with <code>npx </code> in front of <code>thumbgate</code> for the npx route:
+            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code></pre>
             <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
         </ol>
-        <p class="hero-note"><strong>Remove it:</strong> run <code>npx thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+        <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>npx thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->
 <p class="hero-note">Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off. <a href="/guide#telemetry">What is sent</a>.</p>
 <!-- product-facts:telemetry-short:end -->
         </div>
-        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. Optional Claude Code plugin for slash commands: <code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> then <code>/plugin install thumbgate@thumbgate-marketplace</code>.</p>
+        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead (the script supports macOS, Linux and WSL). npm is frozen at 1.93.0 while its review of our publishing account runs, so the script above is the way to the newest build. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
         <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
       </div>
     </section>
@@ -919,6 +924,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <ul class="pro-charge">
             <li>Every default Denied check: force-push, <code>rm -rf</code> on home, a SQL table drop, secrets sent out.</li>
             <li>Learned rules from your thumbs-downs. The first 3 are active; a fourth is saved but inactive at the plan limit.</li>
+            <li>Foresight at session start: mistakes that repeated across your recent Claude Code sessions, no thumb needed (advisory).</li>
             <li>The local dashboard and 2 thumbs a day after a 7-day full Pro trial.</li>
           </ul>
           <a class="button button-primary" href="#install" data-cta-id="homepage_free_install" data-cta-placement="offers">Install free</a>
@@ -996,7 +1002,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.94.3</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.97.0</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -1193,7 +1199,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
 <script>
   (function () {
-    var BASE = 'npx thumbgate init --agent claude';
+    var BASE = 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude';
     // Every copied install says where it came from (--ref <campaign or page>), so `thumbgate init` can report it.
     // A flag, not an environment variable, so the same command works in Windows shells too.
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);

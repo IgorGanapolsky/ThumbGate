@@ -957,7 +957,7 @@ test('root serves the landing page by default', async () => {
 
   const body = await res.text();
   assert.match(body, /ThumbGate/);
-  assert.match(body, /Thumbs-down a bad command once. Next time it's flagged before it runs\./i);
+  assert.match(body, /The guardrail and learning layer for Claude Code\./i);
   assert.match(body, /warn by default/i);
   assert.match(body, /strict mode/i);
   assert.doesNotMatch(body, /learns from every mistake/i);
@@ -1150,8 +1150,9 @@ test('pricing JSON-LD matches the default and configured monthly Pro offer', asy
       assert.ok(app, 'pricing must expose its software offer as JSON-LD');
       assert.equal(app.name, 'ThumbGate Pro');
       assert.equal(app.url, 'https://app.example.com/pricing');
-      assert.deepEqual(app.offers.map((offer) => offer['@type']), ['Offer', 'Offer', 'Offer']);
-      const [monthly, yearly, free] = app.offers;
+      assert.deepEqual(app.offers.map((offer) => offer['@type']), ['Offer', 'Offer', 'Offer', 'Offer']);
+      const [monthly, yearly, team, free] = app.offers;
+      assert.equal(team.price, '24');
       assert.equal(Number(monthly.price), configuredPrice === undefined ? 19 : 37);
       assert.equal(monthly.priceCurrency, 'USD');
       assert.equal(monthly.url, 'https://app.example.com/checkout/pro');

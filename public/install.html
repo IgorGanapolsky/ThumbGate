@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 __GOOGLE_SITE_VERIFICATION_META__
 <title>Install ThumbGate | Live agent guardrails for Claude, Cursor, Codex, and VS Code</title>
-<meta name="description" content="Install ThumbGate from npm, VS Code Marketplace, Open VSX, GitHub Release, or MCP Registry. See where each install comes from and how to request a team pilot.">
+<meta name="description" content="Install ThumbGate from the GitHub release script, VS Code Marketplace, Open VSX, or MCP Registry (npm is delayed). See where each install comes from and how to request a team pilot.">
 <meta property="og:title" content="Install ThumbGate">
 <meta property="og:description" content="Proof-backed install paths for ThumbGate agent guardrails, plus the paid diagnostic path for one repeated workflow failure.">
 <meta property="og:type" content="website">
@@ -24,7 +24,7 @@ __GA_BOOTSTRAP__
   "name": "ThumbGate",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "macOS, Windows, Linux",
-  "softwareVersion": "1.94.3",
+  "softwareVersion": "1.97.0",
   "description": "Local-first pre-action gates and feedback capture for AI coding agents.",
   "url": "__APP_ORIGIN__/install",
   "downloadUrl": "https://www.npmjs.com/package/thumbgate",
@@ -135,14 +135,14 @@ __GA_BOOTSTRAP__
   <div class="container">
     <span class="eyebrow">Registry versions checked 24 Nov 2026</span>
     <h1>Install the agent guardrail before the next repeated mistake costs real money.</h1>
-    <p class="lede">ThumbGate is live on the surfaces developers already use: npm, VS Code Marketplace, Open VSX, GitHub Release assets, and MCP Registry. Rolling it out to a team? Request a 14-day team pilot.</p>
+    <p class="lede">ThumbGate installs from the GitHub release script, VS Code Marketplace, Open VSX, GitHub Release assets, and MCP Registry. The npm copy is delayed while npm reviews our publishing account. Rolling it out to a team? Request a 14-day team pilot.</p>
     <div class="actions">
       <a class="btn-primary" href="#install">Install now</a>
       <a class="btn-primary" href="/checkout/pro?utm_source=install_page&utm_medium=owned_page&utm_campaign=install_pro_cta" data-cta-id="install_page_pro_checkout">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
       <a class="btn-secondary" href="/pilot?utm_source=install_page&utm_medium=owned_page&utm_campaign=marketplace_distribution">Request a team pilot</a>
     </div>
     <div class="proof-strip" aria-label="Verified live distribution surfaces">
-      <div class="proof"><strong>npm</strong><span>thumbgate@1.94.3</span></div>
+      <div class="proof"><strong>Latest build</strong><span>curl installer (GitHub release)</span></div>
       <div class="proof"><strong>VS Code</strong><span>Marketplace version live</span></div>
       <div class="proof"><strong>Open VSX</strong><span>Antigravity-compatible path</span></div>
       <div class="proof"><strong>MCP Registry</strong><span>io.github.IgorGanapolsky/thumbgate</span></div>
@@ -157,10 +157,14 @@ __GA_BOOTSTRAP__
     <p class="section-lede">Prefer to watch first? <a data-udemy-course href="https://www.udemy.com/course/claude-code-thumbgate-understand-the-gate-and-its-limits/?referralCode=FB94D82DF875072CBA42&amp;utm_source=thumbgate&amp;utm_medium=site_install&amp;utm_campaign=udemy_course" target="_blank" rel="noopener">Free video course on Udemy</a>.</p>
     <div class="grid">
       <article class="card" id="quickstart"><h3>First gate block in one command</h3><p>Promote your first prevention rule and watch ThumbGate stop a repeat mistake. Free includes the built-in rules and 3 learned rules, after a 7-day local Pro trial.</p><pre><code>npx thumbgate quickstart</code></pre></article>
+      <article class="card" id="claude-code-plugin"><h3>Claude Code plugin (no npm needed)</h3><p>The recommended route. The hooks and the MCP server run from the plugin's own files, not the npm registry. Run these inside Claude Code, then restart it.</p><pre><code>/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace</code></pre></article>
+      <article class="card" id="github-tarball"><h3>Newest build, without the npm registry</h3><p>Downloads the release tarball from GitHub, checks its SHA-256, and installs it globally. ThumbGate's own dependencies still come from npm. Then run <code>thumbgate init</code>. Pin a version with <code>THUMBGATE_VERSION=x.y.z</code>.</p><pre><code>curl -fsSL https://thumbgate.ai/install.sh | sh
+thumbgate init</code></pre></article>
       <article class="card"><h3>CLI and MCP-compatible agents</h3><p>Fastest path for Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and local MCP-compatible agents.</p><pre><code>npx -y thumbgate@latest init --agent claude
 npx -y thumbgate@latest doctor
 npx -y thumbgate@latest doctor --fix</code></pre></article>
-      <article class="card"><h3>Claude Desktop</h3><p>Use the npm-backed MCP server.</p><pre><code>claude mcp add thumbgate -- npx --yes --package thumbgate@latest thumbgate serve</code></pre></article>
+      <article class="card"><h3>Claude Desktop</h3><p>The packaged extension (<code>.mcpb</code>) is coming once its fix is verified. Until then, use the npm-backed MCP server (advisory; npm is frozen, so it serves an older release).</p><p>In Claude Desktop open Settings, Developer, Edit Config, add this to <code>claude_desktop_config.json</code>, then restart the app:</p><pre><code>{"mcpServers":{"thumbgate":{"command":"npx","args":["--yes","--package","thumbgate@latest","thumbgate","serve"]}}}</code></pre></article>
       <article class="card"><h3>Cursor</h3><p>Wire it from the CLI.</p><pre><code>npx -y thumbgate@latest init --agent cursor</code></pre></article>
       <article class="card"><h3>Codex</h3><p>Use the local adapter.</p><pre><code>npx -y thumbgate@latest init --agent codex</code></pre></article>
       <article class="card" id="grok"><h3>Grok</h3><p>Grok Build CLI. There is no Grok store listing. This command adds the npm server. A signed-in Grok Build session has not confirmed it end to end. <code>npx thumbgate init</code> also writes the Claude-style config Grok reads.</p><pre><code>grok mcp add thumbgate -- npx -y thumbgate mcp</code></pre></article>
@@ -173,11 +177,12 @@ npx -y thumbgate@latest doctor --fix</code></pre></article>
     <h2>Verified public surfaces.</h2>
     <p class="section-lede">Where to install ThumbGate from, and what each source publishes.</p>
     <div class="status-list">
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://www.npmjs.com/package/thumbgate">npm package</a></strong><span>`thumbgate@1.94.3` is the canonical runtime install.</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong>Latest version: install script</strong><span><code>curl -fsSL https://thumbgate.ai/install.sh | sh</code> installs the newest release from its GitHub release tarball and checks its SHA-256 first. Use it when you want the newest build.</span></div></div>
+      <div class="status"><span class="badge">DELAYED</span><div><strong><a href="https://www.npmjs.com/package/thumbgate">npm package</a></strong><span>npm is reviewing our publishing account, so new versions are not reaching the registry and <code>npx thumbgate</code> may give you an older build. The install script above is not affected.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://marketplace.visualstudio.com/items?itemName=igorganapolsky.thumbgate">VS Code Marketplace</a></strong><span>The release workflow publishes each npm release here, and a daily check flags any listing that falls behind npm. If it lags, install the VSIX from the latest GitHub Release.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://open-vsx.org/extension/igorganapolsky/thumbgate">Open VSX</a></strong><span>Use this path for VS Code-compatible IDEs that consume Open VSX. Published by the same release workflow and checked daily against npm.</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://registry.modelcontextprotocol.io/v0/servers?search=thumbgate">MCP Registry</a></strong><span><code>io.github.IgorGanapolsky/thumbgate</code> is republished after each npm release and checked daily against npm.</span></div></div>
-      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude Desktop `.mcpb`, Claude review zip, and Codex plugin zip assets.</span></div></div>
+      <div class="status"><span class="badge live">LIVE</span><div><strong><a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest">GitHub Release</a></strong><span>Includes VSIX, Claude review zip and Codex plugin zip assets, plus the Claude Desktop `.mcpb` (coming: not yet verified).</span></div></div>
       <div class="status"><span class="badge live">LIVE</span><div><strong>Hermes local hook</strong><span><code>thumbgate hermes-gate</code> is a shipped CLI command. Wire it from <code>adapters/hermes/config.yaml</code>. No public Hermes directory.</span></div></div>
     </div>
   </div>

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Three free, tested rule packs that deny shell commands the built-in ThumbGate set only warns on: credential and .git deletes, force-push by refspec, cloud and database wipes. How to load them and what they do not cover.">
+<meta name="keywords" content="ThumbGate rule packs, Claude Code guardrails, Cursor guardrails, deny rm -rf .git, database wipe guard, extra gates">
+<meta property="og:title" content="Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor">
+<meta property="og:description" content="Three tested extra-gate files for the free ThumbGate CLI. Load one with an environment variable.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/rule-packs">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/rule-packs">
+<link rel="stylesheet" href="/learn/learn.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor",
+  "description": "What the three ThumbGate rule packs deny, how to load them and what they do not cover.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-10",
+  "dateModified": "2026-12-10",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/rule-packs"
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "What are ThumbGate rule packs?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Three JSON files of extra deny gates for the free ThumbGate CLI. Each gate denies a shell command that the built-in set only warns on or does not cover. A test checks that every listed command is denied, that safe lookalikes still pass, and that the built-in gates alone do not already deny it."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How do I load a pack?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Set the THUMBGATE_EXTRA_GATES environment variable to the path of the pack file for one session, or copy its gates into ~/.config/thumbgate/extra-gates.json for every session. To run several packs, merge their gates arrays into one file."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What do the packs not cover?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "They cover the Bash tool only and match command text, so a command hidden in a script file, an encoded string or another tool is not seen. They do not replace backups or server-side branch protection."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What if a pack gate blocks something I need?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "The block message names the gate id. Run npx thumbgate unblock <gate-id> --reason \"<why>\" --ttl 1h to lift it for an hour."
+      }
+    }
+  ]
+}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+  th, td { text-align: left; padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 0.92rem; }
+  th { color: var(--cyan); font-weight: 700; }
+</style>
+</head>
+<body>
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Rule packs</div>
+  <h1>Free ThumbGate rule packs: extra deny gates for Claude Code and Cursor</h1>
+  <p style="color:var(--muted);">3 min read &middot; Updated December 10, 2026 &middot; For developers using Claude Code, Cursor or Codex with ThumbGate</p>
+  <div class="tldr"><strong>Short answer:</strong> three free, tested JSON files that add deny gates to the ThumbGate CLI for commands the built-in set only warns on. Point the <code>THUMBGATE_EXTRA_GATES</code> environment variable at one to load it. Files: <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/distribution/rule-packs">distribution/rule-packs</a>.</div>
+  <h2>The packs</h2>
+  <table>
+    <thead><tr><th>File</th><th>Gates</th><th>Denies</th></tr></thead>
+    <tbody>
+      <tr><td><code>claude-code-cursor-starter.json</code></td><td>6</td><td><code>rm -r $HOME/.aws</code>, <code>rm -rf .git</code>, remote branch deletes (<code>git push origin --delete x</code>), <code>git branch -D main</code>, <code>git checkout .</code>, <code>git restore .</code>, <code>git stash clear</code>, <code>chmod -R 777</code></td></tr>
+      <tr><td><code>known-footguns.json</code></td><td>5</td><td>force push by refspec (<code>git push origin +branch</code>), <code>aws s3 sync --delete</code>, cloud resource deletes such as <code>aws ec2 terminate-instances</code>, <code>terraform apply -auto-approve</code>, migration resets such as <code>alembic downgrade base</code> and <code>flyway clean</code></td></tr>
+      <tr><td><code>database-safety.json</code></td><td>4</td><td><code>TRUNCATE</code> and <code>DELETE FROM x</code> with no WHERE through <code>psql</code>, <code>mysql</code> or <code>sqlite3</code>, <code>prisma migrate reset</code>, <code>rails db:drop</code>, <code>dropdb</code>, <code>redis-cli FLUSHALL</code></td></tr>
+    </tbody>
+  </table>
+  <h2>Load a pack</h2>
+  <p>Install ThumbGate with <code>npx thumbgate init --agent claude</code> (Cursor and Codex work the same way), then set <code>THUMBGATE_EXTRA_GATES</code> to the pack file path for one session. Or copy the gates into <code>~/.config/thumbgate/extra-gates.json</code> so every session reads them.</p>
+  <h2>What they do not do</h2>
+  <ul>
+    <li>Bash tool only, matching command text: a command hidden in a script file, an encoded string or another tool is not seen.</li>
+    <li>No substitute for backups or server-side branch protection. ThumbGate is not a sandbox.</li>
+    <li>Learned rules from your own thumbs-down are separate: the free plan keeps 3 active, Pro keeps every one active.</li>
+  </ul>
+  <h2>Beyond one machine</h2>
+  <p>For a team that wants shared warn and deny rules on every machine, see the <a href="/pilot?utm_source=rule_pack_page">14-day team pilot</a>. Individuals who want every learned rule active can look at <a href="/pro?utm_source=rule_pack_page">Pro</a>.</p>
+  <h2>FAQ</h2>
+  <details class="faq-item" open>
+    <summary>What are ThumbGate rule packs?</summary>
+    <p>Three JSON files of extra deny gates for the free ThumbGate CLI. Each gate denies a shell command that the built-in set only warns on or does not cover. A test checks that every listed command is denied, that safe lookalikes still pass, and that the built-in gates alone do not already deny it.</p>
+  </details>
+  <details class="faq-item">
+    <summary>How do I load a pack?</summary>
+    <p>Set the THUMBGATE_EXTRA_GATES environment variable to the path of the pack file for one session, or copy its gates into ~/.config/thumbgate/extra-gates.json for every session. To run several packs, merge their gates arrays into one file.</p>
+  </details>
+  <details class="faq-item">
+    <summary>What do the packs not cover?</summary>
+    <p>They cover the Bash tool only and match command text, so a command hidden in a script file, an encoded string or another tool is not seen. They do not replace backups or server-side branch protection.</p>
+  </details>
+  <details class="faq-item">
+    <summary>What if a pack gate blocks something I need?</summary>
+    <p>The block message names the gate id. Run npx thumbgate unblock <gate-id> --reason "<why>" --ttl 1h to lift it for an hour.</p>
+  </details>
+  <div class="cta-box">
+    <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Add a pack</h2>
+    <p>Free, MIT license, no account for the CLI.</p>
+    <div class="cta-install">$ npx thumbgate init --agent claude</div>
+  </div>
+  <div class="related">
+    <h3>Related articles</h3>
+    <a href="/learn/what-is-thumbgate">What is ThumbGate? &rarr;</a>
+    <a href="/learn/free-agent-risk-report">Free agent risk report &rarr;</a>
+    <a href="/guides/claude-code-hooks">Claude Code hooks &rarr;</a>
+  </div>
+</div>
+<div class="sticky-cta">
+  <span style="color:var(--muted)">Try it now:</span>
+  <code>npx thumbgate init</code>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
+</div>
+</body>
+</html>

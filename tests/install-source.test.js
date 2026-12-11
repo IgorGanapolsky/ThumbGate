@@ -28,20 +28,20 @@ test('npm and clone installs are told apart, and the guess is never saved', () =
 
 test('the homepage install command names its source with --ref, on every OS', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const block = html.match(/var BASE = 'npx thumbgate init --agent claude';[\s\S]*?(?=\n    function legacyCopy)/)[0];
+  const block = html.match(/var BASE = 'curl -fsSL [^']*';[\s\S]*?(?=\n    function legacyCopy)/)[0];
   const run = (search) => {
-    const code = { textContent: 'npx thumbgate init --agent claude' };
+    const code = { textContent: 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude' };
     const context = { URLSearchParams, location: { search }, document: { querySelectorAll: () => [code] } };
     vm.runInNewContext(`${block}\nresult = CMD;`, context);
     return [context.result, code.textContent];
   };
-  const cmd = (ref) => `npx thumbgate init --agent claude --ref ${ref}`;
-  const shown = 'npx thumbgate init --agent claude';
+  const cmd = (ref) => `curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude --ref ${ref}`;
+  const shown = 'curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude';
   // One command is displayed; only the copied text carries --ref.
   assert.deepEqual(run('?utm_source=bluesky'), [cmd('bluesky'), shown]);
   assert.deepEqual(run(''), [cmd('home'), shown]);
   assert.deepEqual(run('?utm_source=x%3Brm%20-rf'), [cmd('xrm-rf'), shown]);
-  assert.match(html, /<code>npx thumbgate init --agent claude<\/code>/);
+  assert.match(html, /<code>curl -fsSL -o thumbgate-install\.sh https:\/\/thumbgate\.ai\/install\.sh &amp;&amp; sh thumbgate-install\.sh &amp;&amp; thumbgate init --agent claude<\/code>/);
 });
 
 test('init --ref is saved as the install source', () => {
