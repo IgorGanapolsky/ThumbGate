@@ -712,7 +712,8 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-install[^>]*>Copy the free Claude Code install/);
+  assert.match(hero, /data-copy-plugin[^>]*>Copy the free Claude Code install/);
+  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky\/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1093,14 +1094,16 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
 
-test('the hero shows the latest npm release, read live from /v1/version/latest', () => {
+test('the hero shows the release the Claude Code plugin installs, read live from /v1/version/release', () => {
   const hero = landingPage.slice(landingPage.indexOf('<!-- HERO -->'), landingPage.indexOf('<h1>'));
-  assert.match(hero, /data-release-badge>Latest release on npm<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
-  assert.match(landingPage, /fetch\('\/v1\/version\/latest'/);
+  assert.match(hero, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\/releases\/latest"[^>]*data-release-badge>Latest release<strong data-release-version><\/strong><span data-release-date><\/span><\/a>/);
+  assert.match(landingPage, /fetch\('\/v1\/version\/release'/);
+  assert.doesNotMatch(landingPage, /fetch\('\/v1\/version\/latest'/, 'not npm, which lags the plugin');
+  assert.doesNotMatch(hero, /on npm/);
   assert.doesNotMatch(hero, /data-release-version>v\d/, 'no hard-coded version that can go stale');
 });
 
-test('homepage footer swaps the build version for the live npm version', () => {
+test('homepage footer swaps the build version for the live release version', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   assert.match(html, /<span data-footer-version>ThumbGate · MIT License · v\d+\.\d+\.\d+<\/span>/);
   assert.match(html, /querySelector\('\[data-footer-version\]'\)/);

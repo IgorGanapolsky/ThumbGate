@@ -769,7 +769,7 @@
     <section class="hero">
       <div class="shell hero-grid">
         <div class="hero-copy">
-          <a class="release-badge" href="https://www.npmjs.com/package/thumbgate?activeTab=versions" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release on npm<strong data-release-version></strong><span data-release-date></span></a>
+          <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
           <div class="eyebrow">Built for Claude Code · checks tool calls before they run</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
@@ -781,9 +781,10 @@
           <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
           <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Session-start foresight is advisory. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
+            <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
           </div>
+          <p class="hero-proof hero-proof-small">It copies one terminal line that installs the plugin. Paste it, press Enter, restart Claude Code. <a href="#install">In Claude Code instead?</a></p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -947,7 +948,7 @@
             </div>
           </div>
           <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in the <code>.thumbgate</code> folder until you delete it.</p>
-          <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
+          <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>.</p>
         </details>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
@@ -1304,8 +1305,6 @@ $ ... "terraform destroy" | thumbgate gate-check
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
     if (REF.length < 2) REF = 'home';
     var CMD = BASE + ' --ref ' + REF;
-    // The hero button copies the Claude Code plugin lines (the recommended route); the script stays in the collapsed block.
-    var PLUGIN_CMD = '/plugin marketplace add IgorGanapolsky/ThumbGate\n/plugin install thumbgate@thumbgate-marketplace';
     // The page shows one command (BASE). Only the copied text carries --ref, so the display never drifts from the install step.
     function legacyCopy(text) {
       var ta = document.createElement('textarea');
@@ -1320,11 +1319,14 @@ $ ... "terraform destroy" | thumbgate gate-check
       document.body.removeChild(ta);
       return ok;
     }
-    // [data-copy-install] copies the install command with its --ref; [data-copy-code] copies the command shown beside it.
-    document.querySelectorAll('[data-copy-install], [data-copy-code]').forEach(function (btn) {
+    // [data-copy-install] copies the install command with its --ref; [data-copy-code] copies the command shown beside it;
+    // [data-copy-plugin] (the hero button) copies one terminal line that installs the Claude Code plugin, checked on
+    // Claude Code 2.1.345 on 2026-12-11: it installed the latest release and its hook denied a force push.
+    var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';
+    document.querySelectorAll('[data-copy-install], [data-copy-code], [data-copy-plugin]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var shownCode = btn.closest('pre.cc-cmd') && btn.closest('pre.cc-cmd').querySelector('code');
-        var text = btn.getAttribute('data-cta-id') === 'hero_install_copy_primary' ? PLUGIN_CMD : (btn.hasAttribute('data-copy-install') ? CMD : (shownCode ? shownCode.textContent : ''));
+        var text = btn.hasAttribute('data-copy-install') ? CMD : btn.hasAttribute('data-copy-plugin') ? PLUGIN_CMD : (shownCode ? shownCode.textContent : '');
         if (btn.dataset.copyBusy) return;
         btn.dataset.copyBusy = '1';
         var prev = btn.textContent;
@@ -1444,14 +1446,15 @@ $ ... "terraform destroy" | thumbgate gate-check
 <script src="/tg-analytics.js"></script>
 <script>if (typeof tgUtm === 'function') tgUtm();</script>
 <script>
-// Latest release, read live from npm through /v1/version/latest (never the site build's own version).
+// Latest release, read live from GitHub through /v1/version/release: the version the Claude Code plugin installs
+// (never the site build's own version, and not npm, which is frozen at 1.93.0 during its account review).
 (function () {
   var badge = document.querySelector('[data-release-badge]');
   if (!badge || !window.fetch) return; // the footer swap below also needs the badge's fetch
-  fetch('/v1/version/latest', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+  fetch('/v1/version/release', { headers: { Accept: 'application/json' } }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
     if (!d || !/^\d+\.\d+\.\d+$/.test(d.version || '')) return;
-    // The footer is stamped with the repo version at build time, which can be ahead of npm for ~10 min
-    // after a release (or longer if a publish fails), so it shows the published version too.
+    // The footer is stamped with the repo version at build time, which can be ahead of the release for a
+    // few minutes, so it shows the released version too.
     var footer = document.querySelector('[data-footer-version]');
     if (footer) footer.textContent = 'ThumbGate · MIT License · v' + d.version;
     badge.firstChild.nodeValue = 'Latest release ';
