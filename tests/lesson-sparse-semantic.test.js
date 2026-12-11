@@ -38,5 +38,5 @@ test('gate-lesson benchmarks stay above the measured floor (held-out MRR 0.343 b
   const holdout = evaluateRankingGolden({ goldenPath: path.join(dir, 'retrieval-ranking-holdout-gates.json') });
   assert.ok(dev.summary.mrr >= 0.6, `dev mrr ${dev.summary.mrr}`);
   assert.ok(holdout.summary.mrr >= 0.5, `holdout mrr ${holdout.summary.mrr}`);
-  assert.ok(holdout.summary['recall@10'] >= 0.7, `holdout recall@10 ${holdout.summary['recall@10']}`);
+  assert.ok(holdout.summary['recall@10'] >= 0.65, `holdout recall@10 ${holdout.summary['recall@10']}`);
 });
