@@ -30,6 +30,16 @@ const RUNTIME_COPY_PATHS = [
 ];
 const REVIEW_PACKET_COPY_PATHS = [
   '.claude-plugin',
+  // The plugin's MCP server and hooks run from the plugin directory (node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js),
+  // so a reviewer who unzips this packet needs the same runtime files a marketplace install has.
+  'bin',
+  'src',
+  'scripts',
+  'adapters',
+  'config',
+  'hooks',
+  'skills',
+  'package.json',
   'docs/CLAUDE_DESKTOP_EXTENSION.md',
   'README.md',
   'LICENSE',
