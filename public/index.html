@@ -631,6 +631,30 @@
       font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     pre.cc-cmd { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+    #install .install-need { margin: 0 0 18px; color: var(--text); font-size: 16px; }
+    #install .install-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; max-width: 860px; }
+    #install .install-steps > li { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+    #install .install-steps > li > div { min-width: 0; flex: 1; }
+    #install .install-steps strong { font-size: 17px; color: var(--text); }
+    #install .install-num { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--cyan); color: #04111a; font-weight: 800; }
+    #install pre.cc-cmd { display: flex; gap: 10px; align-items: center; margin: 12px 0 0; padding: 12px 12px 12px 14px; border: 1px solid #303b50; border-radius: 10px; background: #090d14; color: #c8d2df; font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    #install pre.cc-cmd code { flex: 1; min-width: 0; font-size: inherit; }
+    #install .copy-cmd { flex: none; align-self: flex-start; min-width: 64px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(56, 215, 255, 0.55); border-radius: 8px; background: rgba(56, 215, 255, 0.12); color: var(--cyan); font: 750 14px/1 inherit; cursor: pointer; }
+    #install .copy-cmd:hover, #install .copy-cmd:focus-visible { background: rgba(56, 215, 255, 0.22); }
+    #install .install-ok { margin: 10px 0 0; color: var(--green); font-size: 14px; }
+    #install .install-ok code { color: var(--text); }
+    #install .install-more { max-width: 860px; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 0 16px; }
+    #install .install-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--cyan); font-weight: 700; }
+    #install .install-more[open] { padding-bottom: 14px; }
+    #install .install-more ul { margin: 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    #install .install-more li + li { margin-top: 8px; }
+    #install .install-more pre.cc-cmd { flex-direction: column; align-items: stretch; gap: 0; }
+    @media (max-width: 560px) {
+      #install .install-steps > li { flex-direction: column; gap: 10px; padding: 16px 14px; }
+      #install .install-num { width: 28px; height: 28px; }
+      #install pre.cc-cmd { flex-direction: column; align-items: stretch; font-size: 13px; }
+      #install .copy-cmd { align-self: stretch; }
+    }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
@@ -835,28 +859,46 @@
     <section id="install">
       <div class="shell">
         <div class="section-kicker">Install</div>
-        <h2 class="section-title">One command, one restart, one check.</h2>
+        <h2 class="section-title">Three steps: paste, restart, check.</h2>
+        <p class="install-need"><strong>You need</strong> Claude Code and <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer. Not sure? Run <code>node -v</code> in a terminal.</p>
         <ol class="install-steps">
-          <li><strong>Install.</strong> Every route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer (check with <code>node -v</code>; the desktop app does not install it). Recommended, from your project folder in a terminal:
+          <li><span class="install-num" aria-hidden="true">1</span><div><strong>Paste this in a terminal, in your project folder.</strong>
             <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-            <p class="hero-note"><strong>Or the plugin</strong>, inside Claude Code (no npm needed). The plugin enforces the secret, payment and self-protection checks; the rest, such as the force-push check, needs the terminal install above.</p>
-            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>
-<code>/plugin install thumbgate@thumbgate-marketplace</code></pre>
-            <p class="hero-note"><strong>Claude desktop app (Code tab):</strong> for the plugin, click <strong>+</strong>, then <strong>Plugins</strong>, then <strong>Browse plugins</strong> (<a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">Anthropic's steps</a>) and add <code>IgorGanapolsky/ThumbGate</code>. Not yet verified by us in the app. Not available in WSL or cloud sessions.</p>
-            <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
-          <li><strong>Restart Claude Code.</strong> After the terminal install (<code>init</code>), the status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
-          <li><strong>Check it works.</strong> After the terminal install, run the command below in any folder (if <code>thumbgate</code> is not found, open a new terminal; if it still is not, add <code>$(npm prefix -g)/bin</code> to your PATH). With the plugin only, <code>/thumbgate-doctor</code> runs through npx, so it needs npm, and it does not yet see plugin hooks.
-            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code></pre>
-            <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
+            <p class="hero-note">Free local CLI: MIT, no account.</p></div></li>
+          <li><span class="install-num" aria-hidden="true">2</span><div><strong>Restart Claude Code.</strong>
+            <p class="hero-note">The status line at the bottom now shows <code>ThumbGate · Free</code>.</p></div></li>
+          <li><span class="install-num" aria-hidden="true">3</span><div><strong>Check it works.</strong> Paste this in a terminal:
+            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-code>Copy</button></pre>
+            <p class="install-ok"><span aria-hidden="true">✓</span> Working if the output contains <code>[GATE:force-push]</code> and <code>"permissionDecision":"deny"</code>.</p></div></li>
         </ol>
-        <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+        <details class="install-more">
+          <summary>Something went wrong?</summary>
+          <ul>
+            <li><code>thumbgate</code> not found: open a new terminal. Still not found? Add <code>$(npm prefix -g)/bin</code> to your PATH.</li>
+            <li>Native Windows, or npm needs sudo: run <code>npx thumbgate init --agent claude</code> instead. The script supports macOS, Linux and WSL.</li>
+            <li>npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</li>
+          </ul>
+        </details>
+        <details class="install-more">
+          <summary>Other ways: Claude Code plugin, desktop app, other agents</summary>
+          <p class="hero-note"><strong>Plugin</strong>, inside Claude Code (no npm needed). It enforces the secret, payment and self-protection checks; the rest, such as the force-push check, needs the terminal install above.</p>
+          <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>
+<code>/plugin install thumbgate@thumbgate-marketplace</code></pre>
+          <p class="hero-note">Plugin only: <code>/thumbgate-doctor</code> runs through npx, so it needs npm, and does not yet see plugin hooks.</p>
+          <p class="hero-note"><strong>Claude desktop app (Code tab):</strong> click <strong>+</strong>, <strong>Plugins</strong>, <strong>Browse plugins</strong> (<a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">Anthropic's steps</a>) and add <code>IgorGanapolsky/ThumbGate</code>. Not yet verified by us in the app; not in WSL or cloud sessions.</p>
+          <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
+        </details>
+        <details class="install-more">
+          <summary>What it changes, and how to remove it</summary>
+          <p class="hero-note">On your machine: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. No cloud required for the enforcement path.</p>
+          <p class="hero-note"><strong>Remove it:</strong> run <code>thumbgate uninstall</code> yourself in a terminal (agents are blocked from running it; add <code>--dry-run</code> to preview). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Plugin: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code>. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+        </details>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->
 <p class="hero-note">Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off. <a href="/guide#telemetry">What is sent</a>.</p>
 <!-- product-facts:telemetry-short:end -->
         </div>
-        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead (the script supports macOS, Linux and WSL). npm is frozen at 1.93.0 while its review of our publishing account runs, so the script above is the way to the newest build. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
         <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
       </div>
     </section>
@@ -1207,9 +1249,9 @@ $ ... "terraform destroy" | thumbgate gate-check
     if (REF.length < 2) REF = 'home';
     var CMD = BASE + ' --ref ' + REF;
     // The page shows one command (BASE). Only the copied text carries --ref, so the display never drifts from the install step.
-    function legacyCopy() {
+    function legacyCopy(text) {
       var ta = document.createElement('textarea');
-      ta.value = CMD;
+      ta.value = text;
       ta.setAttribute('readonly', '');
       ta.style.position = 'fixed';
       ta.style.opacity = '0';
@@ -1220,8 +1262,11 @@ $ ... "terraform destroy" | thumbgate gate-check
       document.body.removeChild(ta);
       return ok;
     }
-    document.querySelectorAll('[data-copy-install]').forEach(function (btn) {
+    // [data-copy-install] copies the install command with its --ref; [data-copy-code] copies the command shown beside it.
+    document.querySelectorAll('[data-copy-install], [data-copy-code]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        var shownCode = btn.closest('pre.cc-cmd') && btn.closest('pre.cc-cmd').querySelector('code');
+        var text = btn.hasAttribute('data-copy-install') ? CMD : (shownCode ? shownCode.textContent : '');
         if (btn.dataset.copyBusy) return;
         btn.dataset.copyBusy = '1';
         var prev = btn.textContent;
@@ -1234,10 +1279,10 @@ $ ... "terraform destroy" | thumbgate gate-check
           btn.textContent = msg;
           setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 1800);
         };
-        var fallback = function () { if (!done) flash(legacyCopy() ? 'Copied' : 'Copy blocked — select it manually'); };
+        var fallback = function () { if (!done) flash(legacyCopy(text) ? 'Copied' : 'Copy blocked — select it manually'); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           setTimeout(fallback, 1000);
-          try { navigator.clipboard.writeText(CMD).then(function () { flash('Copied'); }, fallback); } catch (e) { fallback(); }
+          try { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, fallback); } catch (e) { fallback(); }
         } else { fallback(); }
       });
       // Tapping the command itself copies it too: visitors tap the code, not only the small Copy button.
