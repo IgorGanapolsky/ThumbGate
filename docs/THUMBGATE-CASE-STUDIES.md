@@ -239,9 +239,15 @@ a command the product claims to block can be re-spelled into passing.
 **Result.** Differential proof, on demand:
 
 ```
-thumbgate@1.29.1 -> 34 evasion holes, exit 1
+thumbgate@1.29.1 -> 74 evasion holes, exit 1
 thumbgate@1.29.2 ->  0 evasion holes, exit 0
+thumbgate@1.93.0 ->  0 evasion holes, exit 0
 ```
+
+Measured 2026-12-11 with the published-artifact script in a sandboxed `HOME`.
+The count for 1.29.1 grows as re-spellings are added to the grid (62 in the
+original audit, 34 with the first published-artifact script, 74 today); the
+fixed releases stay at 0.
 
 The "is it fixed?" question became a command anyone can run.
 
