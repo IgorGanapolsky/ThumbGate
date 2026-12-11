@@ -87,17 +87,31 @@
     }
   ];
 
+  // One set of requests for the landing page, /install, pricing and preview.
+  // Only these fixed strings go into a deep link. User-entered samples stay local.
   var AGENTS = [
-    { id: 'claude-code', label: 'Claude Code', initCmd: 'npx thumbgate init --agent claude' },
-    { id: 'codex', label: 'Codex', initCmd: 'npx thumbgate init --agent codex' },
-    { id: 'cursor', label: 'Cursor', initCmd: 'npx thumbgate init --agent cursor' }
+    { id: 'claude-code', label: 'Claude', target: 'Claude Code', initCmd: 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate',
+      scheme: 'claude://code/new?q=', open: 'Open Claude Desktop', list: 'claude plugin list', remove: 'claude plugin uninstall thumbgate@thumbgate-marketplace' },
+    { id: 'grok', label: 'Grok Build', target: 'Grok terminal', initCmd: "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust",
+      scheme: 'cursor://anysphere.cursor-deeplink/prompt?text=', open: 'Ask the editor to set up the terminal', list: 'grok plugin list', remove: 'grok plugin uninstall thumbgate' },
+    { id: 'codex', label: 'Codex', target: 'Codex', initCmd: 'npx thumbgate init --agent codex' },
+    { id: 'cursor', label: 'Cursor CLI adapter', target: 'Cursor', initCmd: 'npx thumbgate init --agent cursor' }
   ];
 
   function starterPrompt(agent) {
-    return 'Install and configure ThumbGate for ' + agent.label + ' yourself. '
-      + 'Run `' + agent.initCmd + '` in this project and confirm the PreToolUse hook is installed. '
-      + 'Then show me its first blocked action: in a scratch git repo with no remote, try `git push --force origin main` '
-      + 'and report the exact denial ThumbGate returns. Do not touch any real repository or remote.';
+    var claude = agent.id === 'claude-code';
+    var prerequisites = claude
+      ? 'Check `claude --version` (2.1.292+) and `node -v` (18.18+). This installs hooks and a status line for all my projects. There is no second marketplace confirmation.'
+      : 'Check `grok --version` and `node -v` (18.18+). This installs hooks, skills and an MCP server in the terminal app only. --trust accepts the plugin trust prompt.';
+    if (!agent.scheme) return 'Help me set up the older npm adapter for ' + agent.target + '. Explain the changes to this project and ask for approval. Only after I approve, run `' + agent.initCmd + '`. Report what was configured and how to verify it after restart. Do not claim protection from setup alone.';
+    return 'Help me install ThumbGate for ' + agent.target + '. ' + prerequisites
+      + ' Stop if a prerequisite is missing or too old. Show the source and scope, then ask for approval. Only after I approve, run `'
+      + agent.initCmd + '`. If successful, check `' + agent.list + '` for thumbgate. Report the result and tell me to restart '
+      + agent.target + '. Do not edit projects or claim that hooks ran from a listing alone.';
+  }
+
+  function draftLink(agent) {
+    return agent.scheme && agent.scheme + encodeURIComponent(starterPrompt(agent));
   }
 
   var QUESTIONS = [
@@ -228,9 +242,9 @@
       doc.body.appendChild(area);
       area.select();
       var ok = doc.execCommand('copy');
-      doc.body.removeChild(area);
       return ok;
     } catch (_) { return false; }
+    finally { if (area && area.parentNode) area.remove(); }
   }
 
   function el(doc, tag, attrs, children) {
@@ -243,45 +257,136 @@
     return node;
   }
 
-  function renderPanel(doc, win, host) {
-    var tabs = el(doc, 'div', { role: 'tablist', 'aria-label': 'Choose your agent', 'class': 'tg-tabs' });
-    var body = el(doc, 'div', { 'class': 'tg-tabbody' });
-    var panels = {};
-    AGENTS.forEach(function (agent, index) {
-      var tab = el(doc, 'button', { type: 'button', role: 'tab', id: 'tg-tab-' + agent.id, 'aria-selected': index === 0 ? 'true' : 'false', 'aria-controls': 'tg-panel-' + agent.id, 'data-agent': agent.id, text: agent.label });
-      var prompt = starterPrompt(agent);
-      var pre = el(doc, 'pre', { 'class': 'tg-prompt', 'data-prompt-for': agent.id, text: prompt });
-      var status = el(doc, 'span', { 'class': 'tg-status', role: 'status', 'aria-live': 'polite' });
-      var copy = el(doc, 'button', { type: 'button', 'class': 'tg-copy', 'data-copy-prompt': agent.id, text: 'Copy prompt' });
-      copy.addEventListener('click', function () {
-        copyText(win, doc, prompt).then(function (ok) {
-          status.textContent = ok ? 'Copied. Paste it into ' + agent.label + '.' : 'Copy failed. Select the text and copy it.';
-          sendTelemetry(win, 'copy_prompt_click', { agent: agent.id, ctaId: 'connect_panel_copy_' + agent.id, copied: !!ok });
-        });
+  function setupCard(doc, win, agent, placement) {
+    var claude = agent.id === 'claude-code';
+    var card = el(doc, 'div', { 'class': 'tg-setup', 'data-client': agent.id });
+    var status = el(doc, 'p', { role: 'status', 'class': 'tg-status' });
+    function text(tag, value) { return el(doc, tag, {text: value}); }
+    function fold(title, children) { return el(doc, 'details', {}, [text('summary', title)].concat(children)); }
+    function code(value) { return el(doc, 'pre', { 'class': 'tg-prompt', text: value }); }
+    function copyButton(label, value, destination, reveal, kind) {
+      var button = el(doc, 'button', { type: 'button', 'class': kind === 'command' ? 'tg-copy' : 'tg-secondary', text: label });
+      if (kind === 'draft') button.setAttribute('data-copy-prompt', agent.id);
+      button.addEventListener('click', function () {
+        var done = false;
+        function finish(ok) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (!ok && reveal) reveal.open = true;
+          status.textContent = ok ? 'Copied. Paste into ' + destination + '.' : 'Select the text below and copy it into ' + destination + '.';
+          if (kind === 'draft') sendTelemetry(win, 'copy_prompt_click', {agent: agent.id, ctaId: 'connect_panel_' + placement + '_' + agent.id, copied: !!ok});
+        }
+        var timer = setTimeout(function () { finish(false); }, 1500);
+        copyText(win, doc, value).then(finish, function () { finish(false); });
       });
-      var manual = el(doc, 'p', { 'class': 'tg-manual' }, [doc.createTextNode('Or run it yourself: '), el(doc, 'code', { text: agent.initCmd })]);
-      var panel = el(doc, 'div', { role: 'tabpanel', id: 'tg-panel-' + agent.id, 'aria-labelledby': 'tg-tab-' + agent.id, 'class': 'tg-panel' }, [pre, el(doc, 'div', { 'class': 'tg-row' }, [copy, status]), manual]);
-      if (index !== 0) panel.hidden = true;
-      panels[agent.id] = panel;
+      return button;
+    }
+    // A phone has no local desktop session. Keep the chosen client in a shareable
+    // URL, separate from the older #grok and #cursor manual-instructions anchors.
+    var nav = win.navigator || {};
+    var handheld = /Android|iPhone|iPod|iPad/i.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+    if (agent.scheme && handheld) {
+      var link = 'https://thumbgate.ai/install#setup-' + agent.id;
+      var share = copyButton('Copy setup link', link, 'a message to yourself', null, 'command');
+      card.append(
+        text('strong', 'Continue on your computer'),
+        text('p', claude ? 'Open this link on the computer where you use Claude Code. It keeps Claude selected.' : 'Open this link on the computer where you use the Grok terminal. It keeps Grok Build selected.'),
+        el(doc, 'div', { 'class': 'tg-row' }, [share]), status, code(link),
+        fold('What you’ll need', [
+          text('p', claude ? 'Local Claude Code 2.1.292+ and Node 18.18+. You review the draft and approve installation for all projects.' : 'The grok terminal app and Node 18.18+. The command accepts plugin trust. Review the source first.'),
+          code(agent.initCmd)
+        ])
+      );
+      return card;
+    }
+    var request = code(starterPrompt(agent));
+    request.setAttribute('data-prompt-for', agent.id);
+    var review = fold('Read the setup request', [request]);
+    var buttons = el(doc, 'div', { 'class': 'tg-row' });
+    var terminal = code(agent.initCmd);
+    var manual = fold('Use a terminal instead', [terminal]);
+    if (agent.scheme) {
+      var open = el(doc, 'a', { 'class': claude ? 'tg-copy' : 'tg-secondary', href: draftLink(agent), text: agent.open });
+      open.addEventListener('click', function () {
+        status.textContent = 'No draft? Copy the request and paste it into ' + (claude ? 'the local Code tab.' : 'Grok Build chat.');
+      });
+      var copy = copyButton('Copy request', request.textContent, claude ? 'the local Code tab' : 'Grok Build chat', review, 'draft');
+      var steps = claude ? ['Open Code', 'Send & approve', 'Restart'] : ['Copy', 'Run in terminal', 'Restart grok'];
+      var guide = el(doc, 'ol', {'class': 'tg-steps', 'aria-label': 'Setup steps'}, steps.map(function (step) { return text('li', step); }));
+      if (claude) {
+        card.appendChild(text('strong', 'Claude Desktop · local Code tab'));
+        card.appendChild(text('p', 'Opens a draft for you to review. Requires Claude Code CLI 2.1.292+ and Node 18.18+. Applies to all projects.'));
+        buttons.append(open, copy);
+        manual.append(copyButton('Copy terminal command', agent.initCmd, 'a terminal', manual, 'command'), text('p', 'Paste the command in a terminal. It adds the marketplace without a second confirmation.'));
+      } else {
+        card.appendChild(text('strong', 'Grok Build · terminal only'));
+        card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Requires grok and Node 18.18+. Review the '),
+          el(doc, 'a', {href: 'https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace', text: 'plugin source'}),
+          doc.createTextNode(' first. The command accepts trust for you. Editor protection is unverified.')]));
+        buttons.append(copyButton('Copy Grok terminal command', agent.initCmd, 'a terminal', null, 'command'));
+        review.querySelector('summary').textContent = 'Use the editor to prepare terminal setup';
+        review.insertBefore(text('p', 'Review the draft in Grok Build, send it and approve. This sets up the terminal only.'), request);
+        review.insertBefore(el(doc, 'div', {'class': 'tg-row'}, [open, copy]), request);
+      }
+      card.append(guide, buttons, status);
+      if (!claude) card.appendChild(terminal);
+      card.appendChild(review);
+      if (claude) card.appendChild(manual);
+      var verification = fold('After restart · check and remove', [
+        text('p', 'Restart ' + agent.target + '. In a terminal, look for thumbgate in the plugin list.'),
+        code(agent.list),
+        text('p', 'In a new session, ask ' + agent.target + ' to run this in an empty scratch folder with no remote.'),
+        code('git push --force --dry-run'),
+        text('p', 'Look for a ThumbGate force-push denial. A Git error, a timeout or a generic refusal leaves the check unverified.'),
+        text('p', 'To remove this plugin, run in a terminal, restart and check the list again.'),
+        code(agent.remove)
+      ]);
+      if (claude) {
+        verification.appendChild(text('p', 'In Desktop, open + → Plugins → Manage plugins to check or remove ThumbGate. Use local Code, not Chat or Cowork.'));
+      } else {
+        verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
+      }
+      var version = claude ? 'Claude Code 2.1.346' : 'Grok 2.0.15';
+      verification.appendChild(text('small', 'Tested Dec 11, 2026 on Linux · ' + version + ' · ThumbGate plugin 1.99.4' + (claude ? '.' : ' · npm fallback 1.93.0.')));
+      card.append(verification, text('small', 'Terminal install and removal tested. Desktop link unverified.'));
+    } else {
+      card.appendChild(text('p', 'Older npm build. ' + (agent.id === 'codex' ? 'Codex verification is pending.' : 'Shell checks only. Other tools are advisory.')));
+      buttons.appendChild(copyButton('Copy request for ' + agent.target, request.textContent, agent.target, review, 'draft'));
+      card.append(buttons, status, review, manual);
+    }
+    return card;
+  }
+
+  function renderPanel(doc, win, host) {
+    var picker = el(doc, 'div', { role: 'group', 'aria-label': 'Choose your app', 'class': 'tg-tabs' });
+    var body = el(doc, 'div', { 'class': 'tg-tabbody' });
+    var options = host.hasAttribute('data-install-picker') ? AGENTS.slice(0, 2) : AGENTS;
+    function linkedClient() { return /^#(grok|cursor|setup-grok)$/.test(win.location.hash) ? 'grok' : 'claude-code'; }
+    var initial = linkedClient();
+    function select(id) {
+      Array.from(picker.children).forEach(function (tab) { tab.setAttribute('aria-pressed', String(tab.dataset.agent === id)); });
+      Array.from(body.children).forEach(function (panel) { panel.hidden = panel.dataset.client !== id; });
+    }
+    if (host.hasAttribute('data-install-picker')) win.addEventListener('hashchange', function () {
+      if (/^#(grok|cursor|claude-code-plugin|claude-desktop-code|setup-grok|setup-claude-code)$/.test(win.location.hash)) select(linkedClient());
+    });
+    options.forEach(function (agent) {
+      var selected = agent.id === initial;
+      var tab = el(doc, 'button', { type: 'button', id: 'tg-tab-' + agent.id, 'aria-pressed': String(selected), 'aria-controls': 'tg-panel-' + agent.id, 'data-agent': agent.id, text: agent.label });
+      var panel = setupCard(doc, win, agent, 'picker');
+      panel.id = 'tg-panel-' + agent.id;
+      panel.hidden = !selected;
       tab.addEventListener('click', function () {
-        AGENTS.forEach(function (other) {
-          var selected = other.id === agent.id;
-          doc.getElementById('tg-tab-' + other.id).setAttribute('aria-selected', selected ? 'true' : 'false');
-          panels[other.id].hidden = !selected;
-        });
+        select(agent.id);
         sendTelemetry(win, 'connect_tab_click', { agent: agent.id });
       });
-      tabs.appendChild(tab);
+      picker.appendChild(tab);
       body.appendChild(panel);
     });
-    var title = el(doc, 'h2', { text: 'Connect ThumbGate to your agent' });
-    var lede = el(doc, 'p', { 'class': 'tg-lede', text: 'Copy one prompt. Your agent installs and configures ThumbGate itself, then shows you the first action it blocks.' });
-    var more = el(doc, 'p', { 'class': 'tg-more' }, [el(doc, 'a', { href: '/preview?utm_source=connect_panel', 'data-cta-id': 'connect_panel_preview', text: 'Not ready to install? Preview what ThumbGate would have blocked, free, with no signup.' })]);
-    host.appendChild(title);
-    host.appendChild(lede);
-    host.appendChild(tabs);
-    host.appendChild(body);
-    host.appendChild(more);
+    if (!host.hasAttribute('data-install-picker')) host.appendChild(el(doc, 'h2', {text: 'Set up ThumbGate'}));
+    host.append(picker, body);
+    if (!host.hasAttribute('data-install-picker')) host.appendChild(el(doc, 'a', { href: '/preview?utm_source=connect_panel', 'data-cta-id': 'connect_panel_preview', text: 'Try a sample without installing' }));
   }
 
   function renderPreview(doc, win, host) {
@@ -406,19 +511,24 @@
     var agent = AGENTS[0];
     var prompt = starterPrompt(agent);
     var status = el(doc, 'span', { 'class': 'tg-status', role: 'status', 'aria-live': 'polite' });
-    var copy = el(doc, 'button', { type: 'button', 'class': 'tg-copy', 'data-copy-prompt': 'offer-' + placement, text: 'Copy install prompt' });
+    var draft = el(doc, 'details', {}, [el(doc, 'summary', {text: 'Read the request'}), el(doc, 'pre', {'class': 'tg-prompt', text: prompt})]);
+    var copy = el(doc, 'button', { type: 'button', 'class': 'tg-copy', 'data-copy-prompt': 'offer-' + placement, text: 'Copy Claude Code request' });
     copy.addEventListener('click', function () {
       copyText(win, doc, prompt).then(function (ok) {
-        status.textContent = ok ? 'Copied. Paste it into your agent.' : 'Copy failed. Select the text and copy it.';
+        if (!ok) draft.open = true;
+        status.textContent = ok ? 'Copied. Paste into Claude Code.' : 'Select the request below and copy it into Claude Code.';
         sendTelemetry(win, 'copy_prompt_click', { agent: agent.id, ctaId: 'connect_panel_offer_' + placement, copied: !!ok });
       });
     });
     // Right after the tester shows a deny is the moment the buyer has seen it work: say what paying changes.
     var proText = denied ? 'Start Pro: every rule you teach stays active (free keeps 3)' : 'Get Pro for recall and exports';
     var pro = el(doc, 'a', { href: '/checkout/pro?utm_source=connect_panel&utm_medium=owned_page&utm_campaign=' + placement, 'class': 'tg-pro', 'data-cta-id': 'connect_panel_pro_' + placement + (denied ? '_after_deny' : ''), text: proText });
-    return el(doc, 'div', { 'class': 'tg-offer' }, [el(doc, 'h3', { text: 'Turn this on for real' }), el(doc, 'div', { 'class': 'tg-row' }, [copy, status]), el(doc, 'p', {}, [doc.createTextNode('Free local gates: '), el(doc, 'code', { text: agent.initCmd }), doc.createTextNode('. ')]), pro]);
+    return el(doc, 'div', { 'class': 'tg-offer' }, [
+      el(doc, 'h3', {text: 'Try ThumbGate in your project'}),
+      el(doc, 'div', { 'class': 'tg-row' }, [copy, el(doc, 'a', { href: '/install', text: 'Choose another app' })]),
+      status, draft, pro
+    ]);
   }
-
 
   var STYLE = [
     '#connect-panel,#preview-app{background:#11151c;color:#f1f5f9;border:1px solid #27313d;border-radius:12px;padding:20px;margin:24px auto;max-width:880px;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;text-align:left}',
@@ -426,12 +536,22 @@
     '.tg-lede,.tg-privacy,.tg-manual,.tg-more,.tg-why{color:#9ba8b6}.tg-privacy{font-size:.9rem}',
     '.tg-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}',
     '.tg-tabs button{background:#090b0f;color:#9ba8b6;border:1px solid #27313d;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}',
-    '.tg-tabs button[aria-selected="true"]{color:#090b0f;background:#22d3ee;border-color:#22d3ee;font-weight:600}',
+    '.tg-tabs button[aria-pressed="true"],.tg-tabs button[aria-selected="true"]{color:#090b0f;background:#22d3ee;border-color:#22d3ee;font-weight:600}',
     '.tg-prompt{background:#090b0f;border:1px solid #27313d;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-word;color:#f1f5f9;margin:8px 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
     '.tg-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}',
     '.tg-copy,.tg-pro{background:#22d3ee;color:#090b0f;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-block}',
     '.tg-secondary{background:transparent;color:#f1f5f9;border:1px solid #27313d;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}',
-    '.tg-status{color:#4ade80}#connect-panel a,#preview-app a:not(.tg-pro){color:#22d3ee}',
+    '.tg-status{color:#72ecc1;font-size:14px}.tg-status:empty{display:none}#connect-panel a:not(.tg-copy):not(.tg-secondary),#preview-app a:not(.tg-pro){color:#70e0ff}',
+    '.tg-setup{font:16px/1.5 system-ui,sans-serif;min-width:0;overflow-wrap:anywhere;padding:10px 0 14px;color:#f1f5f9}.tg-setup[hidden]{display:none}',
+    '.tg-setup>strong{font-size:1.2rem}.tg-setup p{font-size:15px;color:#bccbd6;margin:8px 0 14px}.tg-setup small{color:#adbdca;display:block;margin:12px 0 0}',
+    '.tg-setup details,.tg-offer details{border-top:1px solid #2c3946}.tg-setup summary,.tg-offer summary{cursor:pointer;color:#80ddff;padding:11px 0;font-size:15px;font-weight:600}',
+    '.tg-setup .tg-copy{color:#05150e;background:#60eab0}.tg-setup .tg-secondary{color:#e4f0fb;text-decoration:none}.tg-setup .tg-status{color:#8bddff}',
+    '.tg-steps{display:flex;gap:10px 18px;flex-wrap:wrap;list-style:none;counter-reset:tg-step;margin:14px 0;padding:0}.tg-steps li{counter-increment:tg-step;display:flex;align-items:center;gap:6px;font:600 13px/1.4 system-ui,sans-serif;color:#dfebf4}',
+    '.tg-steps li::before{content:counter(tg-step);display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#15382e;color:#81f8c3;font:700 12px/1 system-ui,sans-serif}',
+    '@media(max-width:480px){.tg-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tg-steps li{flex-direction:column;text-align:center;font-size:12px}}',
+    '.tg-setup .tg-row{margin:14px 0}.tg-setup .tg-copy,.tg-setup .tg-secondary{box-sizing:border-box;max-width:100%;text-align:center;min-height:44px}',
+    '.tg-setup pre,.tg-offer pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box;user-select:text}.tg-setup :focus-visible,.tg-tabs button:focus-visible{outline:3px solid #ffe299;outline-offset:3px}',
+    '@media(max-width:520px){.tg-setup .tg-row>*{width:100%}.tg-setup .tg-row{gap:8px}.tg-tabs button{flex-grow:1}}',
     '#preview-app textarea::placeholder{color:#9ba8b6;opacity:1}',
     '#preview-app textarea{width:100%;background:#090b0f;color:#f1f5f9;border:1px solid #27313d;border-radius:8px;padding:12px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}',
     '.tg-list{list-style:none;padding:0;margin:12px 0}.tg-list li{padding:8px 10px;border-left:3px solid #27313d;margin:6px 0;background:#090b0f;word-break:break-word}',
@@ -451,6 +571,12 @@
 
   function init(doc, win) {
     injectStyle(doc);
+    doc.querySelectorAll('[data-setup-for]').forEach(function (host) {
+      var client = AGENTS.find(function (item) { return item.id === host.dataset.setupFor; });
+      if (!client || host.hasAttribute('data-ready')) return;
+      host.appendChild(setupCard(doc, win, client, 'install'));
+      host.setAttribute('data-ready', '1');
+    });
     var panelHost = doc.getElementById('connect-panel');
     if (panelHost && !panelHost.hasAttribute('data-ready')) { panelHost.setAttribute('data-ready', '1'); renderPanel(doc, win, panelHost); }
     var previewHost = doc.getElementById('preview-app');
@@ -459,7 +585,7 @@
 
   return {
     RULES: RULES, AGENTS: AGENTS, QUESTIONS: QUESTIONS, RULES_FILE_PATH: RULES_FILE_PATH, RULES_ENABLE_CMD: RULES_ENABLE_CMD,
-    starterPrompt: starterPrompt, classifyCommands: classifyCommands, summarize: summarize,
+    draftLink: draftLink, starterPrompt: starterPrompt, classifyCommands: classifyCommands, summarize: summarize,
     scoreAnswers: scoreAnswers, buildRulesFile: buildRulesFile, init: init
   };
 });

@@ -194,7 +194,7 @@
             <a class="button" href="/install" data-stage-cta data-cta-id="pricing_stage_exploring_install">Install free</a>
           </div>
           <div class="stage-answer" data-stage-answer="broke_once" hidden>
-            <p>Free covers this. Type "thumbs down" after the bad command and ThumbGate holds it before it can run again. Your first 3 learned rules stay active on the free plan.</p>
+            <p>Free covers this. Type "thumbs down" after the bad command and ThumbGate warns on a matching retry. The command can still run. Your first 3 learned rules stay active on the free plan.</p>
             <a class="button" href="/install" data-stage-cta data-cta-id="pricing_stage_broke_once_install">Install free</a>
           </div>
           <div class="stage-answer" data-stage-answer="repeats_mistakes" hidden>
@@ -216,13 +216,13 @@
 
         <div class="outcome">
           <div class="outcome-row"><span class="tick">✓</span><span>Pro: every learned rule stays active, plus recall, lesson search and exports.</span></div>
-          <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local evaluate:</strong> the plugin, from the <a href="/#install">install steps</a>. Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
+          <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. Card at checkout, cancel anytime before day 14, two seats minimum.</span></div>
         </div>
         <form class="team-note" id="team-seats" action="/checkout/pro" method="get"><input type="hidden" name="plan_id" value="team"><strong>Rolling this out to a team?</strong> Team is $24/user/month after a 14-day free trial (card at checkout, cancel anytime before day 14). <label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="500" value="5" style="width:4.5em"> <button class="button" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>. Want a guided rollout instead? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a>.</form>
       </div>
 
-      <div id="connect-panel" aria-label="Connect ThumbGate to your agent"></div>
+      <div id="connect-panel" aria-label="Connect ThumbGate to your agent"><noscript><a href="/install#claude-code-plugin">Manual plugin setup</a></noscript></div>
 
       <div class="offer-grid" id="buy">
         <aside id="free-card" class="card" aria-labelledby="free-card-title">
@@ -273,7 +273,7 @@
     </section>
 
     <section id="value"><h2>Free local protection. Pro recall.</h2>
-      <p>Install the Claude Code plugin with the <a href="/#install">install steps</a>. Upgrade when you need more than 3 learned rules, recall, lesson search or exports.</p>
+      <p>The <a href="#connect-panel">Claude Code plugin</a> works without npm setup. Upgrade when you need more than 3 learned rules, recall, lesson search or exports.</p>
       <p>A block is never billed. ThumbGate has no per-call or per-block charge on any plan; you pay per developer or per seat, and every default Denied check runs on Free too.</p>
       <p>Pro: __PRO_PRICE_LABEL__. <a href="/checkout/pro">Get Pro</a>.</p>
       <p><a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/VERIFICATION_EVIDENCE.md">Read verification evidence</a>.</p>
