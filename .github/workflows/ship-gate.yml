@@ -34,8 +34,6 @@ permissions:
 concurrency:
   # A label change that is not one of Igor's control labels gets its own
   # group, so it cannot cancel a gate run that is testing or merging.
-  # A plain 'commented' review gets its own group too: its policy job is skipped, and it
-  # must not cancel a gate run that is testing or merging.
   # A fork's read-only run gets its own group too, so it cannot cancel the
   # write-token run started by the Stale PR Steward. Igor's control labels
   # stay in the main group on forks as well, so do-not-merge or igor-review
@@ -47,9 +45,7 @@ concurrency:
     && format('-label-{0}', github.run_id) || '' }}${{
     ((github.event_name == 'pull_request' || github.event_name == 'pull_request_review') && github.event.pull_request.head.repo.full_name != github.repository &&
      !contains(fromJSON('["do-not-merge","automerge","igor-review"]'), github.event.label.name))
-    && '-fork-readonly' || '' }}${{
-    (github.event_name == 'pull_request_review' && github.event.review.state == 'commented')
-    && format('-review-{0}', github.run_id) || '' }}
+    && '-fork-readonly' || '' }}
   cancel-in-progress: true
 
 env:
@@ -60,14 +56,10 @@ jobs:
   policy:
     name: policy
     # Only Igor's control labels re-run the gate; the gate's own labels must not loop it.
-    # A plain 'commented' review (CodeRabbit, Codex and other bots post one per push) cannot
-    # unblock anything, so it no longer re-runs the whole gate (about 200 runs in 10 days).
-    # Approvals, change requests and dismissals still do.
     if: >-
-      (github.event_name != 'pull_request_review' || github.event.review.state != 'commented') &&
-      (github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'do-not-merge' || github.event.label.name == 'automerge' || github.event.label.name == 'igor-review')
+      github.event.label.name == 'do-not-merge' || github.event.label.name == 'automerge' || github.event.label.name == 'igor-review'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
