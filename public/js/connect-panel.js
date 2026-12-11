@@ -263,6 +263,7 @@
     var status = el(doc, 'p', { role: 'status', 'class': 'tg-status' });
     function text(tag, value) { return el(doc, tag, {text: value}); }
     function fold(title, children) { return el(doc, 'details', {}, [text('summary', title)].concat(children)); }
+    function section(title, children) { return el(doc, 'div', { 'class': 'tg-verify' }, [text('strong', title)].concat(children)); }
     function code(value) { return el(doc, 'pre', { 'class': 'tg-prompt', text: value }); }
     function copyButton(label, value, destination, reveal, kind) {
       var button = el(doc, 'button', { type: 'button', 'class': kind === 'command' ? 'tg-copy' : 'tg-secondary', text: label });
@@ -307,18 +308,22 @@
     var terminal = code(agent.initCmd);
     var manual = fold('Use a terminal instead', [terminal]);
     if (agent.scheme) {
-      var open = el(doc, 'a', { 'class': claude ? 'tg-copy' : 'tg-secondary', href: draftLink(agent), text: agent.open });
+      var open = el(doc, 'a', { 'class': 'tg-secondary', href: draftLink(agent), text: agent.open });
       open.addEventListener('click', function () {
         status.textContent = 'No draft? Copy the request and paste it into ' + (claude ? 'the local Code tab.' : 'Grok Build chat.');
       });
       var copy = copyButton('Copy request', request.textContent, claude ? 'the local Code tab' : 'Grok Build chat', review, 'draft');
-      var steps = claude ? ['Open Code', 'Send & approve', 'Restart'] : ['Copy', 'Run in terminal', 'Restart grok'];
+      var steps = claude ? ['Copy', 'Run in terminal', 'Restart Claude Code'] : ['Copy', 'Run in terminal', 'Restart grok'];
       var guide = el(doc, 'ol', {'class': 'tg-steps', 'aria-label': 'Setup steps'}, steps.map(function (step) { return text('li', step); }));
       if (claude) {
-        card.appendChild(text('strong', 'Claude Desktop · local Code tab'));
-        card.appendChild(text('p', 'Opens a draft for you to review. Requires Claude Code CLI 2.1.292+ and Node 18.18+. Applies to all projects.'));
-        buttons.append(open, copy);
-        manual.append(copyButton('Copy terminal command', agent.initCmd, 'a terminal', manual, 'command'), text('p', 'Paste the command in a terminal. It adds the marketplace without a second confirmation.'));
+        // Terminal first (Igor's outside audit, 11 Dec 2026): it is the tested route. The desktop draft is second and unverified.
+        card.appendChild(text('strong', 'Claude Code · terminal (tested)'));
+        card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.292+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
+        buttons.append(copyButton('Copy terminal command', agent.initCmd, 'a terminal', null, 'command'));
+        manual = fold('Claude Desktop instead (unverified)', [
+          text('p', 'Opens a draft in the local Code tab for you to review, send and approve. We have not verified this route yet.'),
+          el(doc, 'div', {'class': 'tg-row'}, [open, copy])
+        ]);
       } else {
         card.appendChild(text('strong', 'Grok Build · terminal only'));
         card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Requires grok and Node 18.18+. Review the '),
@@ -329,11 +334,9 @@
         review.insertBefore(text('p', 'Review the draft in Grok Build, send it and approve. This sets up the terminal only.'), request);
         review.insertBefore(el(doc, 'div', {'class': 'tg-row'}, [open, copy]), request);
       }
-      card.append(guide, buttons, status);
-      if (!claude) card.appendChild(terminal);
-      card.appendChild(review);
-      if (claude) card.appendChild(manual);
-      var verification = fold('After restart · check and remove', [
+      card.append(guide, buttons, status, terminal);
+      if (!claude) card.appendChild(review);
+      var verification = section('After restart · check and remove', [
         text('p', 'Restart ' + agent.target + '. In a terminal, look for thumbgate in the plugin list.'),
         code(agent.list),
         text('p', 'In a new session, ask ' + agent.target + ' to run this in an empty scratch folder with no remote.'),
@@ -349,7 +352,9 @@
       }
       var version = claude ? 'Claude Code 2.1.346' : 'Grok 2.0.15';
       verification.appendChild(text('small', 'Tested Dec 11, 2026 on Linux · ' + version + ' · ThumbGate plugin 1.99.4' + (claude ? '.' : ' · npm fallback 1.93.0.')));
-      card.append(verification, text('small', 'Terminal install and removal tested. Desktop link unverified.'));
+      card.appendChild(verification);
+      if (claude) { manual.appendChild(review); card.appendChild(manual); }
+      card.appendChild(text('small', 'Terminal install and removal tested. Desktop link unverified.'));
     } else {
       card.appendChild(text('p', 'Older npm build. ' + (agent.id === 'codex' ? 'Codex verification is pending.' : 'Shell checks only. Other tools are advisory.')));
       buttons.appendChild(copyButton('Copy request for ' + agent.target, request.textContent, agent.target, review, 'draft'));
@@ -544,6 +549,7 @@
     '.tg-status{color:#72ecc1;font-size:14px}.tg-status:empty{display:none}#connect-panel a:not(.tg-copy):not(.tg-secondary),#preview-app a:not(.tg-pro){color:#70e0ff}',
     '.tg-setup{font:16px/1.5 system-ui,sans-serif;min-width:0;overflow-wrap:anywhere;padding:10px 0 14px;color:#f1f5f9}.tg-setup[hidden]{display:none}',
     '.tg-setup>strong{font-size:1.2rem}.tg-setup p{font-size:15px;color:#bccbd6;margin:8px 0 14px}.tg-setup small{color:#adbdca;display:block;margin:12px 0 0}',
+    '.tg-setup .tg-verify{border-top:1px solid #2c3946;padding:12px 0 2px}.tg-setup .tg-verify>strong{display:block;color:#80ddff;font-size:15px}',
     '.tg-setup details,.tg-offer details{border-top:1px solid #2c3946}.tg-setup summary,.tg-offer summary{cursor:pointer;color:#80ddff;padding:11px 0;font-size:15px;font-weight:600}',
     '.tg-setup .tg-copy{color:#05150e;background:#60eab0}.tg-setup .tg-secondary{color:#e4f0fb;text-decoration:none}.tg-setup .tg-status{color:#8bddff}',
     '.tg-steps{display:flex;gap:10px 18px;flex-wrap:wrap;list-style:none;counter-reset:tg-step;margin:14px 0;padding:0}.tg-steps li{counter-increment:tg-step;display:flex;align-items:center;gap:6px;font:600 13px/1.4 system-ui,sans-serif;color:#dfebf4}',
