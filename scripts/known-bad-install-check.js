@@ -82,7 +82,9 @@ function normalizeName(ecosystem, name) {
 }
 
 /** Warn-only result for an install of a listed package version, else null. */
-function evaluateKnownBadInstall(input = {}, { env = process.env, cwd = process.cwd() } = {}) {
+function evaluateKnownBadInstall(input = {}, { env = process.env, cwd } = {}) {
+  // The project being evaluated (MCP and hook payloads carry it), not the server process's directory.
+  cwd = cwd || input.cwd || input.workingDirectory || process.cwd();
   if (!enabled(env)) return null;
   const toolName = input.tool_name || input.toolName || '';
   if (!isShellTool(toolName)) return null;

@@ -45,6 +45,17 @@ test('allVersions flags any install, scoped names and pip pins work', () => {
   assert.equal(evaluateKnownBadInstall(bash('pip install some-pkg==2.0.2'), { env: ON, cwd }), null);
 });
 
+test('reads the list from the input cwd, not the process directory', () => {
+  const cwd = workdir(LIST);
+  const previous = process.env.THUMBGATE_ADVISORY_INSTALLS;
+  process.env.THUMBGATE_ADVISORY_INSTALLS = '1';
+  try {
+    assert.ok(evaluateKnownBadInstall({ ...bash('npm install left-pad@1.0.0'), cwd }));
+  } finally {
+    if (previous === undefined) delete process.env.THUMBGATE_ADVISORY_INSTALLS; else process.env.THUMBGATE_ADVISORY_INSTALLS = previous;
+  }
+});
+
 test('ignores non-shell tools, non-install commands and a missing list', () => {
   const cwd = workdir(LIST);
   assert.equal(evaluateKnownBadInstall({ tool_name: 'Edit', tool_input: { command: 'npm install left-pad@1.0.0' } }, { env: ON, cwd }), null);
