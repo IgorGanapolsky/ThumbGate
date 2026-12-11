@@ -136,6 +136,7 @@
     "Every default Denied check in the table",
     "Learned rules from your thumbs-downs",
     "The local dashboard (npx thumbgate dashboard --open)",
+    "Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed)",
     "All supported agents"
   ],
   "notShipped": [
