@@ -112,7 +112,7 @@ async function postEvents(events, { env = process.env, fetchImpl = globalThis.fe
   return { sent: false, reason: 'send_failed', status: lastStatus };
 }
 
-const PIXEL_PAGES = ['/', '/pricing', '/how-it-works', '/checkout/pro'];
+const PIXEL_PAGES = ['/', '/pricing', '/how-it-works', '/checkout/pro', '/success'];
 
 // Browser loader served at /js/openai-ads-pixel.js. Empty unless both env vars are set and
 // the caller is not a synthetic user agent. Consent is false until the visitor taps Allow;
@@ -138,7 +138,21 @@ function renderPixelLoader(env = process.env, userAgent = '') {
     document.head.appendChild(s);
     oaiq('init', { pixelId: ${JSON.stringify(cfg.pixelId)} });
     oaiq('measure', 'page_viewed', { type: 'contents', contents: [{ id: path }] });
+    // Stripe-verified live purchase (the server sets this on /success only): counts toward the "Pro subscription" event.
+    var buy = window.__tgOaiPurchase;
+    if (buy && buy.id) oaiq('measure', 'subscription_created', { type: 'plan_enrollment', plan_id: String(buy.plan || 'pro') }, { event_id: String(buy.id) });
   }
+  // The Pro interstitial form gets the same attribution fields the pricing flow sends, only after the visitor said yes.
+  window.tgOaiAddFields = function (form) {
+    if (!booted || !form) return;
+    function cookie(n) { var m = document.cookie.match(new RegExp('(?:^|; )' + n + '=([^;]*)')); try { return m ? decodeURIComponent(m[1]) : ''; } catch (_) { return ''; } }
+    var vals = { oai_oppref: cookie('__oppref'), oai_obref: cookie('__obref') };
+    if (vals.oai_oppref || vals.oai_obref) vals.oai_source_url = location.origin + location.pathname;
+    Object.keys(vals).forEach(function (k) {
+      if (!vals[k]) return;
+      var i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = String(vals[k]).slice(0, 512); form.appendChild(i);
+    });
+  };
   window.tgOaiCheckoutStarted = function (eventId) {
     if (!booted) return;
     oaiq('measure', 'checkout_started', { type: 'contents', contents: [{ id: 'pro', quantity: 1 }] }, eventId ? { event_id: String(eventId) } : undefined);

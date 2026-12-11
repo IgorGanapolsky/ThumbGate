@@ -154,7 +154,7 @@ async function evaluateGateCheckBudgeted(input = {}, options = {}) {
   let timer = null;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ timedOut: true }), limit); });
   // A full check that throws is treated like one that ran out of time: the floor decides, and a floor error denies.
-  const full = evaluateGateCheck(input, options).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
+  const full = require('./audit-trail').runWithAuditSession(input.session_id || input.sessionId || input.conversation_id, () => evaluateGateCheck(input, options)).then((output) => ({ output, timedOut: false }), (err) => ({ timedOut: true, error: err }));
   try {
     const first = await Promise.race([full, timeout]);
     if (!first.timedOut) return first;

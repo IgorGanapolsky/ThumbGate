@@ -6768,6 +6768,7 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
     () => require('./social-post-check').evaluateSocialPostContent(input),
     () => require('./teams-send-check').evaluateTeamsSend(input),
     () => require('./risky-install-check').evaluateRiskyInstall(input), // opt-in: THUMBGATE_RISKY_INSTALLS=1
+    () => require('./known-bad-install-check').evaluateKnownBadInstall(input), // opt-in: THUMBGATE_ADVISORY_INSTALLS=1
   ]) {
     try {
       const warning = check();
@@ -6816,6 +6817,9 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
 function evaluateFinancialHardFloor(input = {}, consumeReservation = false, options = {}) {
   const toolName = input.tool_name || input.toolName || 'unknown';
   if (isRemedyToolName(toolName)) return null;
+  // Igor approved (2026-12-11): the plugin runs hook-pre-tool-use.js beside `gate-check --defer-financial`, so the
+  // single-use reservation has exactly one consumer, hook-pre-tool-use.js.
+  if (input.thumbgate_defer_financial === true) return null;
   const rawToolInput = input.tool_input ?? input.toolInput;
   const toolInput = rawToolInput && typeof rawToolInput === 'object'
     ? rawToolInput

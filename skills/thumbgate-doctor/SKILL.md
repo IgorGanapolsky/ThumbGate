@@ -1,6 +1,6 @@
 ---
 name: thumbgate-doctor
-description: Health-check whether ThumbGate is actually wired into this agent — PreToolUse/SessionStart hooks installed, MCP server reachable, lesson store present, statusline, and overall agent-readiness — then report exactly what to fix. Runs the existing `npx thumbgate doctor` audit and the check_operational_integrity MCP tool. Use when the user says "is ThumbGate wired up", "thumbgate doctor", "check my guardrails are installed", "why aren't my gates firing", "is the MCP server connected", or "agent readiness". Do NOT use to view rules (use the thumbgate-rules skill), to view what was blocked (use the thumbgate-blocked skill), or to capture a new rule (use the thumbgate-guard skill) — this skill only diagnoses setup and wiring.
+description: Health-check whether ThumbGate is actually wired into this agent — PreToolUse/SessionStart hooks installed, MCP server reachable, lesson store present, statusline, and overall agent-readiness — then report exactly what to fix. Runs the existing doctor audit from the plugin's own files and the check_operational_integrity MCP tool. Use when the user says "is ThumbGate wired up", "thumbgate doctor", "check my guardrails are installed", "why aren't my gates firing", "is the MCP server connected", or "agent readiness". Do NOT use to view rules (use the thumbgate-rules skill), to view what was blocked (use the thumbgate-blocked skill), or to capture a new rule (use the thumbgate-guard skill) — this skill only diagnoses setup and wiring.
 ---
 
 # ThumbGate Doctor
@@ -16,8 +16,9 @@ doctor + integrity checks.
 
 1. **Run the wiring/health audit:**
    ```bash
-   npx thumbgate doctor
+   node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js" doctor
    ```
+   (That path is this plugin's own copy of the CLI, so it needs Node but not npm or the npm registry. If `${CLAUDE_PLUGIN_ROOT}` shows up unexpanded, you are not running the plugin: use `thumbgate doctor`, or `npx thumbgate doctor` as a last resort.)
    (Add `--json` for a machine-readable report.) It exits non-zero when the project is not `ready`.
 2. **Verify the runtime path** with the `check_operational_integrity` MCP tool — this confirms the
    server-side enforcement path is live, not just the local config.
@@ -33,14 +34,14 @@ The full readiness checklist (each check, what a failure means, and its fix) is 
 
 Input: "why aren't my gates firing? is ThumbGate even wired up?"
 
-Action: run `npx thumbgate doctor`, then `check_operational_integrity`, then:
+Action: run the doctor command above, then `check_operational_integrity`, then:
 
 > ❌ PreToolUse hook not installed — run `npx thumbgate init`. ✅ MCP server reachable.
 > ✅ Lesson store present. Fix the hook and your promoted rules will start blocking.
 
 ## Troubleshooting
 
-- **`npx thumbgate doctor` exits non-zero:** that's the point — read which checks failed and apply
+- **The doctor command exits non-zero:** that's the point — read which checks failed and apply
   the printed fix (usually `npx thumbgate init`).
 - **Doctor green but gates still don't fire:** the rule may not be active — check the thumbgate-rules
   skill — or no gated action has been attempted yet — check the thumbgate-blocked skill.
@@ -49,7 +50,7 @@ Action: run `npx thumbgate doctor`, then `check_operational_integrity`, then:
 
 ## Quality checklist (self-verify before delivering)
 
-- [ ] I ran the real `npx thumbgate doctor` and reported its actual readiness status, not a guess.
+- [ ] I ran the real doctor command and reported its actual readiness status, not a guess.
 - [ ] I confirmed the runtime path with `check_operational_integrity`, not just local config.
 - [ ] I listed each ❌ with its exact fix command (e.g. `npx thumbgate init`).
 - [ ] If green, I said so with the readiness status; if not, I led with the single highest-impact fix.

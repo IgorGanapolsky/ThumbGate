@@ -3877,6 +3877,7 @@ async function gateCheck() {
     const fastPath = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path'));
     const payload = fastPath.hasConsumedStdin() ? fastPath.stdinText() : readStdinText();
     const input = payload ? JSON.parse(payload) : {};
+    if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
     process.stdout.write(output + '\n');
@@ -5636,6 +5637,14 @@ switch (COMMAND) {
     // Re-derive every recorded block from its rule with a small checker separate from the gate engine. Report only.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'block-proofs')).main(process.argv.slice(3));
     break;
+  case 'advisories': {
+    // `advisories sync`: ask OSV about the versions in package-lock.json and write the local list the opt-in
+    // known-bad-install check reads. The only network step; the gate itself never calls out.
+    const rest = process.argv.slice(3);
+    if (rest[0] !== 'sync') { console.error('Usage: thumbgate advisories sync [--lockfile package-lock.json] [--out .thumbgate/advisories.json]'); process.exitCode = 1; break; }
+    require(path.join(PKG_ROOT, 'scripts', 'advisories-sync')).main(rest.slice(1)).then((code) => { process.exitCode = code; });
+    break;
+  }
   case 'audit-verify':
     // Walk the audit-trail hash chain; exit 1 when a line was edited, deleted or reordered.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'audit-trail')).auditVerifyMain(process.argv.slice(3));
@@ -5645,8 +5654,13 @@ switch (COMMAND) {
     const { exportAuditLines, readAuditLog, getAuditLogPath } = require(path.join(PKG_ROOT, 'scripts', 'audit-trail'));
     const argv = process.argv.slice(3);
     const flag = (name) => { const at = argv.indexOf(name); return at !== -1 && argv[at + 1] && !argv[at + 1].startsWith('--') ? argv[at + 1] : null; };
+    const { formatExport } = require(path.join(PKG_ROOT, 'scripts', 'audit-formats'));
     const rows = exportAuditLines(readAuditLog(flag('--file') || getAuditLogPath()), { since: flag('--since'), verdict: flag('--verdict'), limit: Number(flag('--limit')) || 0 });
-    if (rows.length) process.stdout.write(`${rows.join('\n')}\n`);
+    try {
+      // --format json (default, full rows), cef (SIEM) or otlp (OpenTelemetry logs). cef and otlp leave out toolInput.
+      const out = formatExport(rows, flag('--format') || 'json');
+      if (out.length) process.stdout.write(`${out.join('\n')}\n`);
+    } catch (err) { console.error(err.message); process.exitCode = 1; }
     break;
   }
   case 'why-blocked':

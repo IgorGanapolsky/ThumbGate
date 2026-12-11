@@ -33,9 +33,21 @@ const stripeWith = (session, error) => ({
 
 test('success visit counts only when Stripe reports the session_id paid', async () => {
   const ok = await verifyPaidCheckoutSession('cs_live_abcdefgh12345678', {
-    stripeClient: stripeWith({ payment_status: 'paid', mode: 'payment' }),
+    stripeClient: stripeWith({
+      id: 'cs_live_abcdefgh12345678', payment_status: 'paid', mode: 'subscription', livemode: true,
+      amount_total: 1900, currency: 'usd', created: 1_800_000_000,
+      metadata: { oai_oppref: 'op1', planId: 'pro' }, customer_details: { email: 'buyer@example.com' },
+    }),
   });
-  assert.deepEqual(ok, { verified: true, reason: 'paid' });
+  assert.equal(ok.verified, true);
+  assert.equal(ok.reason, 'paid');
+  // The trimmed facts must be enough for the ads eligibility check: a reportable session yields an event.
+  assert.equal(ok.session.amount_total, 1900);
+  assert.equal(ok.session.livemode, true);
+  assert.equal(ok.session.metadata.oai_oppref, 'op1');
+  const event = require('../scripts/openai-ads').buildCapiEvent(ok.session, {}, 1_800_000_100_000);
+  assert.ok(event, 'verified session facts produce a reportable event');
+  assert.equal(event.id, 'cs_live_abcdefgh12345678');
 
   const unpaid = await verifyPaidCheckoutSession('cs_live_abcdefgh12345678', {
     stripeClient: stripeWith({ payment_status: 'unpaid', mode: 'subscription' }),

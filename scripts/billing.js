@@ -2709,7 +2709,24 @@ async function verifyPaidCheckoutSession(sessionId, { stripeClient = null } = {}
     } else {
       const paid = session.payment_status === 'paid'
         || (session.mode === 'subscription' && session.payment_status === 'no_payment_required');
-      result = paid ? { verified: true, reason: 'paid' } : { verified: false, reason: 'not_paid' };
+      // `session` is the trimmed facts the OpenAI Ads eligibility check needs (live, amount, owner, consent metadata).
+      result = paid
+        ? {
+          verified: true,
+          reason: 'paid',
+          session: {
+            id: session.id,
+            livemode: session.livemode,
+            mode: session.mode,
+            amount_total: session.amount_total,
+            currency: session.currency,
+            created: session.created,
+            metadata: session.metadata || {},
+            customer_email: session.customer_email || null,
+            customer_details: { email: session.customer_details?.email || null },
+          },
+        }
+        : { verified: false, reason: 'not_paid' };
     }
   } catch (error) {
     result = { verified: false, reason: /no such/i.test(error?.message || '') ? 'unknown_session' : 'verification_error' };
