@@ -126,7 +126,11 @@ channel_install() {
   command -v npm >/dev/null 2>&1 || return 1
   command -v node >/dev/null 2>&1 || return 1
   # Paused after a failure so every hook call does not repeat the download.
-  [ -z "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ] || return 1
+  # While an installer holds the lock the stamp is its own attempt marker, so a later hook waits for it.
+  if [ -n "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ]; then
+    if [ -d "$CHANNEL_LOCK" ]; then channel_wait_for_runtime; return $?; fi
+    return 1
+  fi
   PARENT="$(dirname "$RUNTIME_DIR")"
   mkdir -p "$PARENT" || return 1
   # A lock left by a killed installer expires after 10 minutes.

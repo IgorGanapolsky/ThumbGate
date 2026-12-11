@@ -102,6 +102,18 @@ describe('install-shim', () => {
     });
   });
 
+  test('a hook that starts a second after the installer began still waits for it', () => {
+    const { spawn } = require('child_process');
+    const { shim, env } = stubs({ npmDelay: 2 });
+    const run = () => new Promise((resolve) => { let out = ''; const c = spawn('bash', [shim, 'gate-check'], { env }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => resolve(out)); });
+    const first = run();
+    return new Promise((r) => setTimeout(r, 1000)).then(() => run()).then(async (late) => {
+      assert.match(late, /runtime-ran/, 'the late hook runs the channel build, not npx');
+      assert.match(await first, /runtime-ran/);
+      assert.equal(npmCalls(), 1);
+    });
+  });
+
   test('a hook that loses the lock never deletes it', () => {
     const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
     assert.match(r.stdout, /npx-fallback/);
