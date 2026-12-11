@@ -193,6 +193,23 @@
     try { return JSON.parse(sessionStorage.getItem('tg_utm') || '{}') || {}; } catch (_) { return {}; }
   }
 
+  // OpenAI Ads attribution (AGENT-3841). The pixel loader only exists, and the SDK only writes its cookies, after the
+  // visitor taps Allow on its banner; obref is sent only while that choice is "yes". Nothing is added for GPC/DNT.
+  function readCookie(name) {
+    var m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    try { return m ? decodeURIComponent(m[1]) : ''; } catch (_) { return ''; }
+  }
+  function addOpenAiAdsFields(fields) {
+    if (optedOut()) return;
+    var consent = ''; try { consent = localStorage.getItem('tg_oai_consent') || ''; } catch (_) {}
+    if (consent !== 'yes') return;
+    var oppref = readCookie('__oppref');
+    var obref = readCookie('__obref');
+    if (oppref) fields.oai_oppref = oppref;
+    if (obref) fields.oai_obref = obref;
+    if (oppref || obref) fields.oai_source_url = location.href.split('#')[0];
+  }
+
   function postToStripe(link, url) {
     var params = url.searchParams;
     var annual = params.get('billing_cycle') === 'annual';
@@ -217,6 +234,7 @@
       if (keptHost) fields.referrer_host = keptHost;
     }
     fields.billing_cycle = annual ? 'annual' : 'monthly';
+    addOpenAiAdsFields(fields);
 
     return fetch('/v1/checkout/click-token', {
       method: 'POST',
@@ -233,6 +251,7 @@
       form.action = annual ? '/go/pro-annual' : '/go/pro-direct';
       form.style.display = 'none';
       fields.click_token = data.token;
+      try { if (typeof window.tgOaiCheckoutStarted === 'function') window.tgOaiCheckoutStarted(data.token); } catch (_) {}
       Object.keys(fields).forEach(function (k) {
         if (!fields[k]) return;
         var input = document.createElement('input');
