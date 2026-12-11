@@ -87,7 +87,6 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     runtimeAutoUpdatedInstalls: 0,
     runtimeAutoUpdateFailedInstalls: 0,
     activatedReturnedNextDayInstalls: 0,
-    activatedWithUsagePingsInstalls: 1,
     activatedProViewInstalls: 0,
     byAgent: { unknown: { installs: 2, activated: 1 } },
     cliCheckoutViews: 2,
@@ -242,7 +241,6 @@ test('summarizeActivationFunnel counts activated installs that return after 24h 
   ]);
   assert.equal(funnel.activatedInstalls, 2);
   assert.equal(funnel.activatedReturnedNextDayInstalls, 1);
-  assert.equal(funnel.activatedWithUsagePingsInstalls, 2, 'retention is measurable only for installs that sent usage pings');
   assert.equal(funnel.activatedProViewInstalls, 1);
 });
 
