@@ -482,7 +482,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 534 -> 536: openui-catalog-compose-honesty.js + skill — OpenUI FORMAT steal.
   // 536 -> 538: cobble-hot-store-split.js + skill — CobbleDB FORMAT steal.
   // 538 -> 540: token-shunt-honesty.js + skill — Spotify Portal/shunt FORMAT.
-  // 540 -> 542: typesafe-typed-questions.js + skill — TypeSafe FORMAT steal.
+  // 540 -> 542: a typed-questions script + skill (removed 2026-12-11, AGENT-3852).
   // 542 -> 544: colab-compute-honesty.js + skill — Colab /signup CU honesty.
   // 544 -> 546: deeppattern-discipline-honesty.js + skill — DeepPattern layer-check + evidence-closeout.
   // 546 -> 548: ci-gha-buildkite-patterns.js + skill — Buildkite FORMAT on GHA.
@@ -831,8 +831,8 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   //   (CobbleDB three-plane FORMAT steal). Measured 8,409,898 unpacked — 9,898
   //   over the old cap. Narrow headroom retained.
   // Bumped 8.42 MB -> 8.44 MB (2026-09-16): token-shunt-honesty.js + skill.
-  // Bumped 8.44 MB -> 8.47 MB (2026-09-17): typesafe-typed-questions.js + skill
-  //   (TypeSafe noul/choice/score FORMAT steal). Measured 8,468,952 unpacked —
+  // Bumped 8.44 MB -> 8.47 MB (2026-09-17): a typed-questions script + skill
+  //   (noul/choice/score questions; removed 2026-12-11). Measured 8,468,952 unpacked —
   //   28,952 over the old cap. Narrow headroom retained.
   // Bumped 8.47 MB -> 8.48 MB (2026-09-17): CodeRabbit follow-up (write-tool
   //   tamper gate + noul action validation). CI measured 8,471,013 unpacked —
@@ -841,7 +841,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // Measured 8,487,846 unpacked — 7,846 over the old cap.
   // Bumped 8.49 MB -> 8.52 MB (2026-09-17): deeppattern-discipline-honesty.js + skill.
   // Measured 8,511,706 unpacked — 21,706 over the 8.49 MB cap.
-  // Bumped 8.52 MB -> 8.53 MB (2026-09-18): typesafe-parallel-questions-batch on
+  // Bumped 8.52 MB -> 8.53 MB (2026-09-18): parallel-questions-batch on
   //   main tip 60f76d8f (DeepPattern already merged). Measured 8,524,203 unpacked
   //   — 4,203 over the 8.52 MB cap.
   // Bumped 8.53 MB -> 8.55 MB (2026-09-18): ci-gha-buildkite-patterns.js + skill.
