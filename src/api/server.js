@@ -10675,8 +10675,9 @@ async function addContext(){
         journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {},
         {
           gaEvents: gaPurchase,
-          oaiPurchase: successCheck.verified
-            ? { id: parsed.searchParams.get('session_id'), plan: parsed.searchParams.get('plan_id') }
+          // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
+          oaiPurchase: successCheck.verified && require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
+            ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
             : null,
         }
       );
