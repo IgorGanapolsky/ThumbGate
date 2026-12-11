@@ -11,6 +11,10 @@
   ThumbGate checks AI coding actions before they run: allow, warn or deny. It checks every tool call Claude Code is about to make and stops the dangerous ones.
 </p>
 
+<!-- product-facts:listing-coverage:start -->
+Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
+<!-- product-facts:listing-coverage:end -->
+
 <p align="center">
   <a href="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml"><img src="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest"><img src="https://img.shields.io/github/v/release/IgorGanapolsky/ThumbGate" alt="Latest release" /></a>
