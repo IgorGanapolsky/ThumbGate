@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.97.0
+
+### Minor Changes
+
+- 874ade5: Add `thumbgate foresight`: ThumbGate now learns from a project's own Claude Code sessions with no thumb needed. It reads failed commands, declined tool calls, reverts, corrections, person-made gate overrides and thumbs-down, and shows up to 3 foresight lines at session start for mistakes that repeated across 2+ sessions. Advisory only (no new rule, no model call, nothing in the gate path); `THUMBGATE_FORESIGHT=0` turns it off.
+
+### Patch Changes
+
+- 0089ee7: Fix review findings on the Claude Code homepage copy: the install command stops if the download fails, native Windows and sudo-only npm folders are pointed to npx, the status-line check applies after the terminal install, and the hero says tool calls and non-test tables.
+- 1863f0e: Reposition the homepage and README as the guardrail and learning layer for Claude Code. Install now leads with the plugin marketplace and the install.sh script; features that are not shipped yet are marked "coming".
+- 647b300: Claude Code marketplace: the thumbgate plugin entry now installs from this GitHub repository (`claude plugin marketplace add IgorGanapolsky/ThumbGate`) instead of the npm registry, so plugin installs follow main instead of the last npm release.
+- c5be0d7: Reword two CLAUDE.md and AGENTS.md rules from all-caps NEVER to scoped statements with their reason. Policy is unchanged; the branch-protection section stays as written because a test pins it.
+- c9143b2: Guide: the force-push example now shows the default deny instead of an outdated warning.
+- cab8c50: Add `thumbgate foresight --eval`: a walk-forward backtest of foresight on a project's own stored sessions. It reports how often a repeated mistake was flagged before it recurred, against thumbs-only and plain-frequency baselines, with 95% intervals only when there is enough history (20+ sessions, 30+ repeats). It measures flagged-before-recurrence, not fewer mistakes.
+- 972a6fd: Let the four LLM prompts that extract lessons and rules say "no rule" or low confidence instead of guessing, and ground each answer in the input; the prompt-quality rubric now checks both.
+- 7322846: Add a code-graded prompt-quality rubric test for ThumbGate's LLM system prompts, and add untrusted-input rules to the rule-generation and lesson-extraction prompts.
+- 58970a4: Rewrite the self-distill and meta-agent LLM prompts to Anthropic's prompting guide: XML-tagged task, rules and output format, one worked example, and untrusted-data handling for conversation and failure input.
+- 5fdd8f8: Slack relay can give chosen agents their own single-mention reply and a direct message.
+
 ## 1.96.0
 
 ### Minor Changes
