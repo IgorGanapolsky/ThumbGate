@@ -661,8 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  // 2230: the install section gains a Claude desktop app route and the Node requirement (11 Dec 2026).
-  assert.ok(words.length <= 2230,`visible homepage is ${words.length} words`);
+  // 2310: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026).
+  assert.ok(words.length <= 2310,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -1072,20 +1072,21 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>curl -fsSL -o thumbgate-install\.sh https:\/\/thumbgate\.ai\/install\.sh &amp;&amp; sh thumbgate-install\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /\| thumbgate gate-check<\/code>/);
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
-  assert.match(install, /\/thumbgate-doctor/);
+  assert.match(install, /id="itab-plugin"/, 'three install tabs: terminal, plugin, desktop');
+  assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
   assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
   assert.match(install, /Node\.js<\/a> 18\.18/, 'install section names the Node requirement');
   assert.doesNotMatch(install, /npx thumbgate uninstall/, 'removal does not depend on npx');
-  assert.match(install, /force-push check, needs the terminal install/, 'the plugin limit is stated');
+  assert.doesNotMatch(install, /needs the terminal install/, 'the plugin runs the force-push check since PR 6085');
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
