@@ -1,7 +1,7 @@
 // Remote MCP server (streamable HTTP, JSON-RPC) exposing one tool, ask_nemotron, for agents that
 // accept a custom MCP URL. Auth: Authorization: Bearer NEMOTRON_RELAY_TOKEN. Free models only.
 import { safeEqual } from './lib/wa.mjs';
-import { askFree, logAttempt, makeLimiter } from './lib/nemotron.mjs';
+import { askFreeThenNebius, logAttempt, makeLimiter } from './lib/nemotron.mjs';
 
 const allow = makeLimiter(20, 60_000);
 const PROTOCOL = '2025-03-26';
@@ -40,7 +40,7 @@ export async function handleRpc(msg, env = process.env) {
       logAttempt('mcp', 'rate_limited');
       return rpc(id, { isError: true, content: [{ type: 'text', text: 'rate limited, try again in a minute' }] });
     }
-    const out = await askFree({ prompt: params.arguments?.prompt, model: params.arguments?.model, key: env.OPENROUTER_API_KEY });
+    const out = await askFreeThenNebius({ prompt: params.arguments?.prompt, model: params.arguments?.model, key: env.OPENROUTER_API_KEY, nebiusKey: env.NEBIUS_API_KEY });
     logAttempt('mcp', out.ok ? 'ok' : 'failed', { status: out.status || 200 });
     return rpc(id, out.ok
       ? { content: [{ type: 'text', text: out.reply || '(empty reply)' }] }
