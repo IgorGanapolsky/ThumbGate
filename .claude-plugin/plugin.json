@@ -32,12 +32,9 @@
   "hooks": "./hooks/hooks.json",
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
+      "command": "node",
       "args": [
-        "--yes",
-        "--package",
-        "thumbgate@latest",
-        "thumbgate",
+        "${CLAUDE_PLUGIN_ROOT}/bin/cli.js",
         "serve"
       ]
     }
