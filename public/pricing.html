@@ -219,7 +219,7 @@
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Free local checks.</strong> Secret leaks, attempts to switch the gate off, and catastrophic commands (force-push, reset --hard, clean -fdx, rm -rf on home or root, DROP TABLE, cloud wipes) are denied from the start; other flagged actions, thumbs-down holds and learned rules warn.</span></div>
           <div class="outcome-row"><span class="tick">✓</span><span><strong>Team, $24/user/month, 14-day free trial:</strong> shared warn and deny rules on every teammate's machine, Slack and webhook alerts, and a tamper-evident owner audit log. Card at checkout, cancel anytime before day 14, two seats minimum.</span></div>
         </div>
-        <form class="team-note" id="team-seats" action="/checkout/pro" method="get"><input type="hidden" name="plan_id" value="team"><strong>Rolling this out to a team?</strong> Team is $24/user/month after a 14-day free trial (card at checkout, cancel anytime before day 14). <label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="500" value="5" style="width:4.5em"> <button class="button" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>. Want a guided rollout instead? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a>.</form>
+        <form class="team-note" id="team-seats" action="/checkout/pro" method="get" data-team-seats-form><input type="hidden" name="plan_id" value="team"><strong>Rolling this out to a team?</strong> Team is $24/user/month after a 14-day free trial (card at checkout, cancel anytime before day 14). <label for="team-seat-count">Seats</label> <input id="team-seat-count" name="seat_count" type="number" min="2" max="500" value="5" style="width:4.5em"> <span id="team-seat-total" aria-live="polite">5 seats: $120/month after the trial, $0 today.</span> <button class="button" type="submit" data-offer-link data-revenue-cta data-cta-id="pricing_team_seats_checkout" data-cta-placement="team_note" data-plan-id="team">Start free trial</button>. Want a guided rollout instead? <a href="/pilot?utm_source=pricing&amp;utm_medium=team_note" data-pilot-link="pricing" data-cta-id="pricing_team_note_pilot">Request a 14-day pilot</a>.</form>
       </div>
 
       <div id="connect-panel" aria-label="Connect ThumbGate to your agent"><noscript><a href="/install#claude-code-plugin">Manual plugin setup</a></noscript></div>
@@ -387,6 +387,29 @@
         }
       });
     });
+
+    (function () {
+      // Team seat form: a submit button has no href, so the link handler above never sent checkout_start for it.
+      const form = document.querySelector('[data-team-seats-form]');
+      if (!form) return;
+      const input = form.querySelector('#team-seat-count');
+      const total = form.querySelector('#team-seat-total');
+      const seatsOf = function () { const n = parseInt(input.value, 10); return n >= 2 && n <= 500 ? n : 0; };
+      function render() {
+        const n = seatsOf();
+        total.textContent = n ? n + ' seats: $' + (n * 24) + '/month after the trial, $0 today.' : 'Enter 2 to 500 seats.';
+      }
+      input.addEventListener('input', render);
+      render();
+      form.addEventListener('submit', function () {
+        const n = seatsOf();
+        if (!n || privacySignalOptOut()) return;
+        const props = offerProps('pricing_team_seats_checkout', 'team_note', 'team', String(n * 24), 'team_rollout');
+        window.plausible('checkout_start', { props: props });
+        sendFirstPartyTelemetry('checkout_start', props);
+        sendGa4Event('checkout_start', props);
+      });
+    })();
 
     (function () {
       const picker = document.getElementById('stage-picker');
