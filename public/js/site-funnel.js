@@ -161,13 +161,13 @@
 
   // Every data-cta-id click, once. Install copies and Pro checkout clicks get their own names as well.
   document.addEventListener('click', function (ev) {
-    var target = ev.target && ev.target.closest ? ev.target.closest('[data-cta-id],[data-copy-install]') : null;
+    var target = ev.target && ev.target.closest ? ev.target.closest('[data-cta-id],[data-copy-install],[data-copy-plugin]') : null;
     // Links with data-offer-link already send their own cta_click from the page script.
     if (!target || target.hasAttribute('data-offer-link')) return;
     var ctaId = clean(target.getAttribute('data-cta-id') || 'unlabelled');
     var placement = clean(target.getAttribute('data-cta-placement') || '');
-    if (target.hasAttribute('data-copy-install')) {
-      track('install_copy', { cta_id: ctaId, ref: installRef() });
+    if (target.hasAttribute('data-copy-install') || target.hasAttribute('data-copy-plugin')) {
+      track('install_copy', { cta_id: ctaId, ref: installRef(), route: target.hasAttribute('data-copy-plugin') ? 'plugin' : 'script' });
       return;
     }
     track('cta_click', { cta_id: ctaId, cta_placement: placement, href: clean((target.getAttribute('href') || '').split('?')[0], 120) });

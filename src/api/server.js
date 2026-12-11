@@ -3670,6 +3670,26 @@ async function getNpmLatestRelease(now = Date.now()) {
   }
 }
 
+// The latest GitHub release is what the Claude Code plugin installs (the marketplace entry is served from
+// this repo since #6044), so the homepage badge reads it here (Igor, 2026-12-11: the site showed npm's
+// 1.93.0 while the plugin installed 1.99.0). Same 10-minute cache and stale-beats-nothing rule as npm.
+let githubReleaseCache = { at: 0, value: null };
+let githubReleaseFetcher = () => getRegistryJson('https://api.github.com/repos/IgorGanapolsky/ThumbGate/releases/latest', 'application/vnd.github+json');
+
+async function getGithubLatestRelease(now = Date.now()) {
+  if (githubReleaseCache.value && now - githubReleaseCache.at < NPM_LATEST_TTL_MS) return githubReleaseCache.value;
+  try {
+    const doc = await githubReleaseFetcher();
+    const version = String(doc?.tag_name || '').replace(/^v/, '');
+    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('no release');
+    const value = { version, publishedAt: doc.published_at || null, source: 'github' };
+    githubReleaseCache = { at: now, value };
+    return value;
+  } catch {
+    return githubReleaseCache.value;
+  }
+}
+
 function applyTrackedLinkDefaults(destinationUrl, target) {
   for (const [key, value] of Object.entries(target.defaults || {})) {
     if (!destinationUrl.searchParams.has(key)) {
@@ -11035,6 +11055,16 @@ a{color:#8b9}</style></head><body><form class="card" method="post" action="/oaut
 
     // The homepage's "latest release" badge reads this, so it shows what npm serves, never the repo's
     // unpublished package.json version (Igor, 2026-12-02: the footer said 1.70.0 while npm had 1.69.0).
+    // The homepage badge reads this: the newest GitHub release, which the Claude Code plugin installs.
+    if (isGetLikeRequest && pathname === '/v1/version/release') {
+      const release = await getGithubLatestRelease();
+      sendJson(res, release ? 200 : 503, release || { error: 'GitHub releases unavailable' }, {
+        'Cache-Control': 'public, max-age=300',
+        'Access-Control-Allow-Origin': '*',
+      });
+      return;
+    }
+
     if (isGetLikeRequest && pathname === '/v1/version/latest') {
       const latest = await getNpmLatestRelease();
       sendJson(res, latest ? 200 : 503, latest || { error: 'npm registry unavailable' }, {
@@ -15211,6 +15241,8 @@ module.exports = {
     isSiteFunnelSkippedPath,
     getNpmLatestRelease,
     setNpmLatestFetcher(fn) { npmLatestFetcher = fn; npmLatestCache = { at: 0, value: null }; },
+    getGithubLatestRelease,
+    setGithubReleaseFetcher(fn) { githubReleaseFetcher = fn; githubReleaseCache = { at: 0, value: null }; },
     inferSource,
     PRO_CHECKOUT_URL,
     escapeHtmlAttribute,
