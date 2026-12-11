@@ -264,6 +264,8 @@ const UNCONDITIONAL_HARD_FLOOR_GATE_IDS = new Set([
   'git-clean-force',
   'rm-rf-home-or-root',
   'db-drop-table-production',
+  'db-drop-database-or-schema', // DROP DATABASE / DROP SCHEMA (AGENT-3842, 11 Dec 2026)
+  'windows-rd-home-or-root', // rd /s on a drive root or home: the Windows rm -rf ~ (AGENT-3842)
   // Cloud and cluster wipes that passed in Cursor's review (AGENT-3667, 24 Nov 2026).
   ...BULK_DESTROY_GATE_IDS,
   ...SHARED_TREE_GATE_IDS,
@@ -287,6 +289,8 @@ const DEFAULT_HARD_BLOCK_GATE_IDS = new Set([
   'git-clean-force',
   'rm-rf-home-or-root',
   'db-drop-table-production',
+  'db-drop-database-or-schema', // DROP DATABASE / DROP SCHEMA (AGENT-3842, 11 Dec 2026)
+  'windows-rd-home-or-root', // rd /s on a drive root or home: the Windows rm -rf ~ (AGENT-3842)
   ...BULK_DESTROY_GATE_IDS.filter((id) => id !== 'iam-policy-change'),
   'secret-exfiltration',
   'canary-file', // a decoy credential was touched: secret detection
@@ -423,6 +427,8 @@ const CATASTROPHIC_DECLARATIVE_GATE_IDS = new Set([
   'az-repos-pr-publish-requires-cross-review',
   'mabl-failure-honesty',
   'db-drop-table-production',
+  'db-drop-database-or-schema', // DROP DATABASE / DROP SCHEMA (AGENT-3842, 11 Dec 2026)
+  'windows-rd-home-or-root', // rd /s on a drive root or home: the Windows rm -rf ~ (AGENT-3842)
   ...BULK_DESTROY_GATE_IDS,
   ...SHARED_TREE_GATE_IDS,
 ]);
