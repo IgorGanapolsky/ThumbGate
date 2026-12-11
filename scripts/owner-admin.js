@@ -582,13 +582,13 @@ function channelOf(row) {
 const thumbgateSession = (row) => /thumbgate/i.test(String(row.success_url || ''));
 
 // The sales story for one checkout session, read from Stripe alone: when, from where, which plan, and how it ended.
-// No email, name or customer id leaves this function; `enteredEmail` only says whether Stripe holds one.
+// No email, name or customer id leaves this function. The site asks for an email before it creates a session, so an
+// email on the session says nothing about what the buyer did at Stripe, and the outcome never claims it does.
 const CHECKOUT_OUTCOME_WHY = {
   paid: 'Paid.',
-  trial_started: 'Started a free trial (no charge yet).',
+  completed_no_charge: 'Completed with no charge (a free trial or a 100% discount).',
   payment_pending: 'Finished checkout; Stripe has not confirmed the payment yet.',
-  abandoned_after_email: 'Entered an email at Stripe, then left before paying (a card decline also ends here).',
-  abandoned: 'Opened the Stripe page and left before entering anything.',
+  not_paid: 'Sent to Stripe checkout and did not pay before it expired. Stripe keeps no reason; a card decline also ends here.',
   open: 'Still open at Stripe; it expires after 24 hours.',
 };
 const shortText = (value, max = 60) => {
@@ -599,10 +599,10 @@ const hostOf = (value) => { try { return new URL(String(value)).hostname.slice(0
 const pathOf = (value) => { try { return new URL(String(value), 'https://thumbgate.ai').pathname.slice(0, 60); } catch { return null; } };
 function checkoutOutcome(row) {
   if (row.payment_status === 'paid') return 'paid';
-  if (row.status === 'complete' && row.payment_status === 'no_payment_required') return 'trial_started';
+  if (row.status === 'complete' && row.payment_status === 'no_payment_required') return 'completed_no_charge';
   if (row.status === 'complete') return 'payment_pending';
   if (row.status === 'open') return 'open';
-  return (row.customer_details?.email || row.customer_email) ? 'abandoned_after_email' : 'abandoned';
+  return 'not_paid';
 }
 function checkoutLogRow(row, who) {
   const meta = row.metadata || {};
@@ -618,7 +618,6 @@ function checkoutLogRow(row, who) {
     plan: shortText(meta.planId || meta.packId) || (row.mode === 'subscription' ? 'subscription' : row.mode || null),
     amount: Number.isSafeInteger(row.amount_total) ? row.amount_total : null,
     currency: /^[a-z]{3}$/i.test(row.currency || '') ? row.currency.toUpperCase() : null,
-    enteredEmail: Boolean(row.customer_details?.email || row.customer_email),
     outcome,
     why: CHECKOUT_OUTCOME_WHY[outcome],
   };

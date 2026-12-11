@@ -966,7 +966,7 @@
           ],
           log.rows,
         );
-        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the session has no browser check on record. Stripe does not keep why a buyer left, so a card decline shows as leaving after entering an email.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
+        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the session has no browser check on record. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
       }
       function minutesWords(m) {
         if (m < 60) return Math.round(m) + ' min';

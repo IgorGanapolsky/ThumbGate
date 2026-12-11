@@ -29,11 +29,12 @@ const session = (extra) => ({
 
 test('each outcome is named from Stripe status alone', () => {
   assert.equal(checkoutOutcome({ status: 'complete', payment_status: 'paid' }), 'paid');
-  assert.equal(checkoutOutcome({ status: 'complete', payment_status: 'no_payment_required' }), 'trial_started');
+  assert.equal(checkoutOutcome({ status: 'complete', payment_status: 'no_payment_required' }), 'completed_no_charge');
   assert.equal(checkoutOutcome({ status: 'complete', payment_status: 'unpaid' }), 'payment_pending');
   assert.equal(checkoutOutcome({ status: 'open', payment_status: 'unpaid' }), 'open');
-  assert.equal(checkoutOutcome({ status: 'expired', payment_status: 'unpaid', customer_details: { email: 'a@b.co' } }), 'abandoned_after_email');
-  assert.equal(checkoutOutcome({ status: 'expired', payment_status: 'unpaid' }), 'abandoned');
+  // The site sets the email before Stripe sees the buyer, so an email never makes an expired session look engaged.
+  assert.equal(checkoutOutcome({ status: 'expired', payment_status: 'unpaid', customer_details: { email: 'a@b.co' } }), 'not_paid');
+  assert.equal(checkoutOutcome({ status: 'expired', payment_status: 'unpaid' }), 'not_paid');
 });
 
 test('a row carries source, plan and outcome, and never the email or customer', () => {
@@ -46,9 +47,9 @@ test('a row carries source, plan and outcome, and never the email or customer', 
   assert.equal(row.plan, 'pro');
   assert.equal(row.amount, 1900);
   assert.equal(row.currency, 'USD');
-  assert.equal(row.enteredEmail, true);
-  assert.equal(row.outcome, 'abandoned_after_email');
-  assert.match(row.why, /Entered an email/);
+  assert.equal(row.outcome, 'not_paid');
+  assert.match(row.why, /did not pay/);
+  assert.ok(!/entered/i.test(row.why), 'never claims the buyer typed anything');
   const text = JSON.stringify(row);
   assert.ok(!text.includes('buyer@example.com') && !text.includes('cus_secret'), 'no personal data');
 });
@@ -84,8 +85,8 @@ test('collectMoney lists people and unclassified sessions, newest first, and lea
     assert.ok(log, 'checkout log present');
     assert.equal(log.total, 3, 'bot and owner left out');
     assert.deepEqual(log.rows.map((r) => [r.who, r.outcome]), [
-      ['not_classified', 'abandoned'],
-      ['person', 'abandoned'],
+      ['not_classified', 'not_paid'],
+      ['person', 'not_paid'],
       ['person', 'paid'],
     ]);
     assert.equal(log.rows[1].source, 'cli');
