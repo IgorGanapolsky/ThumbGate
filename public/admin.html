@@ -946,6 +946,28 @@
         );
         parent.append(element('p', 'The channel is the utm source a checkout carried, or direct. Bots and your own checkouts are left out of starts; a customer counts once, for their first paid checkout.', 'muted'));
       }
+      // Each checkout session in 30 days: who reached checkout, from where, and how it ended. From Stripe only.
+      function checkoutLogTable(parent, log, why) {
+        parent.append(element('h3', 'Every checkout, past 30 days'));
+        if (!log) {
+          parent.append(element('p', why || 'Source not available right now', 'notice'));
+          return;
+        }
+        const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'Not recorded');
+        const from = (r) => [r.source, r.medium, r.campaign].filter(Boolean).join(' / ') + (r.referrerHost ? ' · via ' + r.referrerHost : '');
+        table(
+          parent,
+          [
+            ['When', (r) => when(r.createdAt)],
+            ['From', from],
+            ['Plan', (r) => (r.plan || 'Not recorded') + (r.amount !== null && r.currency ? ' · ' + money(r.amount, r.currency) : '')],
+            ['Who', (r) => (r.who === 'person' ? 'Person' : 'Not classified')],
+            ['Outcome', (r) => r.why],
+          ],
+          log.rows,
+        );
+        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the session has no browser check on record. Stripe does not keep why a buyer left, so a card decline shows as leaving after entering an email.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
+      }
       function minutesWords(m) {
         if (m < 60) return Math.round(m) + ' min';
         if (m < 1440) return Math.round((m / 60) * 10) / 10 + ' h';
@@ -1097,6 +1119,7 @@
           });
           usageBlock(parent, data.usage30d);
           channelTable(parent, data.channels, data.reasons?.revenue || data.reasons?.checkouts);
+          checkoutLogTable(parent, data.checkoutLog30d, data.reasons?.checkouts);
           parent.append(element('h3', 'Biggest evidenced obstacle'));
           parent.append(element('p', describeObstacle({ 'money.paying_customers': { value: data.payingCustomers }, 'money.checkout_bot_check': { value: data.checkoutBotCheck } }, null)));
           // Everything below is the evidence behind the headline numbers, folded away until asked for.
