@@ -908,7 +908,7 @@
       <div class="shell">
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Install ThumbGate. Check it in one line.</h2>
-        <p class="install-lede">Pick where you code, then copy and paste.</p>
+        <p class="install-lede">Pick where you code.</p>
         <div class="app-tabs">
           <input type="radio" name="app" id="app-claude" checked>
           <input type="radio" name="app" id="app-grok">
@@ -929,7 +929,7 @@
                 </li>
               <li><strong>Check it works</strong>
                 <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                <p class="step-note">Ask Claude to run it in a scratch folder. ThumbGate stops it with <code>[GATE:force-push] Force push blocked.</code></p></li>
+                <p class="step-note">Ask Claude to run it in a scratch folder. It stops with <code>[GATE:force-push] Force push blocked.</code></p></li>
             </ol>
             <div class="install-visuals">
               <figure class="install-flow">
@@ -951,7 +951,7 @@
               <div class="install-expect" aria-label="What you should see">
                 <div class="expect-title">You should see</div>
                 <pre class="expect-ok">[GATE:force-push] Force push blocked.</pre>
-                <div class="expect-cap">Plugin: Claude shows this reason. Terminal check: it follows <code>"permissionDecision":"deny"</code>.</div>
+                <div class="expect-cap">Terminal check: <code>"permissionDecision":"deny"</code>.</div>
                 <div class="expect-status" aria-label="Status line illustration"><span>ThumbGate</span> · Free · 0 thumbs</div>
                 
               </div>
@@ -963,6 +963,7 @@
             <details class="install-fold">
               <summary>What this changes</summary>
               <p><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
+              <p><strong>Version:</strong> plugin and script give the latest release; plain npm gives 1.93.0 (frozen).</p>
             </details>
             <details class="install-fold">
               <summary>Your first lesson, and how to undo</summary>
@@ -1389,6 +1390,13 @@ $ ... "terraform destroy" | thumbgate gate-check
     // [data-copy-install] copies the install command with its --ref; [data-copy-code] copies the command shown beside it;
     // [data-copy-plugin] (the hero button) copies one terminal line that installs the Claude Code plugin, checked on
     // Claude Code 2.1.345 on 2026-12-11: it installed the latest release and its hook denied a force push.
+    // Copy feedback names where to paste: a slash command goes into Claude Code, anything else into a terminal.
+    function copiedMsg(text) {
+      var t = String(text || '').trim();
+      if (t.charAt(0) === '/') return 'Copied. Paste into Claude Code';
+      if (/^git push /.test(t)) return 'Copied. Ask Claude to run it';
+      return 'Copied. Paste into a terminal';
+    }
     var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';
     document.querySelectorAll('[data-copy-install], [data-copy-code], [data-copy-plugin]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1404,12 +1412,12 @@ $ ... "terraform destroy" | thumbgate gate-check
           if (done) return;
           done = true;
           btn.textContent = msg;
-          setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 1800);
+          setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 2600);
         };
-        var fallback = function () { if (!done) flash(legacyCopy(text) ? 'Copied' : 'Copy blocked — select it manually'); };
+        var fallback = function () { if (!done) flash(legacyCopy(text) ? copiedMsg(text) : 'Copy blocked — select it manually'); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           setTimeout(fallback, 1000);
-          try { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, fallback); } catch (e) { fallback(); }
+          try { navigator.clipboard.writeText(text).then(function () { flash(copiedMsg(text)); }, fallback); } catch (e) { fallback(); }
         } else { fallback(); }
       });
       // Tapping the command itself copies it too: visitors tap the code, not only the small Copy button.
@@ -1428,8 +1436,8 @@ $ ... "terraform destroy" | thumbgate gate-check
           text = Array.prototype.map.call(document.querySelector('#install ol.itab-steps').querySelectorAll('pre.cc-cmd code'), function (c) { return c.textContent; }).slice(0, 3).join('\n');
         }
         var prev = btn.textContent;
-        var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 1800); };
-        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
+        var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 2600); };
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash(btn.hasAttribute('data-copy-all') ? 'Copied. Paste one at a time' : copiedMsg(text)); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
       });
     });
     var loginBar = document.getElementById('paidLoginBar');
