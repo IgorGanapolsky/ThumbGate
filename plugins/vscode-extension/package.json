@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
   "displayName": "ThumbGate",
-  "description": "Deterministic pre-action checks, feedback capture, and MCP guardrails for AI coding agents in VS Code-compatible IDEs.",
+  "description": "Local feedback and advisory MCP tools for VS Code-compatible IDEs. Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "version": "1.99.4",
   "publisher": "igorganapolsky",
   "license": "MIT",

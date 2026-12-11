@@ -104,6 +104,9 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.doesNotMatch(body, /action="\/checkout\/pro" method="POST"/);
     assert.match(body, /\/go\/pro-direct/);
     assert.match(body, /Pay \$19\/mo with Stripe/);
+    // AGENT-3818: what Pro adds, in the plugin's own words (Igor approved this sentence on 2026-12-11).
+    assert.match(body, /Free keeps 3 learned checks active\. Pro keeps all of them active in Claude Code, plus recall and search of every lesson\./);
+    assert.doesNotMatch(body, /Every learned rule stays active \(free keeps 3\)/);
     assert.doesNotMatch(body, /playbook-999|bundle-49|Email a receipt|attributable buyer intent/);
     assert.doesNotMatch(body, /\$149\/yr/);
     assert.match(body, /Cancel anytime\. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days/);
