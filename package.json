@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.99.1",
+  "version": "1.99.2",
   "description": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
