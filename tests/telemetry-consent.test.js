@@ -57,6 +57,21 @@ test('thumbgate telemetry status/on/off reads and saves the choice', () => {
   assert.match(bad.stderr, /Usage: thumbgate telemetry/);
 });
 
+test('init says once how to turn pings on, and stays silent after an explicit no', () => {
+  const h = home();
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-init-optin-'));
+  spawnSync('git', ['init', '-q'], { cwd });
+  const base = { PATH: process.env.PATH, HOME: h, USERPROFILE: h, NODE_TEST_CONTEXT: '1' };
+  const init = (extra = {}) => spawnSync(process.execPath, [CLI, 'init'], { cwd, env: { ...base, ...extra }, encoding: 'utf8', timeout: 120000 });
+  const note = /Anonymous usage counts are off\. To help improve ThumbGate: npx thumbgate telemetry on/;
+  assert.match(init().stdout, note, 'never chose: show how to opt in');
+  assert.doesNotMatch(init({ DO_NOT_TRACK: '1' }).stdout, note, 'DO_NOT_TRACK is a no');
+  setTelemetry(false, { HOME: h });
+  assert.doesNotMatch(init().stdout, note, 'an explicit off is never asked again');
+  setTelemetry(true, { HOME: h });
+  assert.doesNotMatch(init().stdout, note, 'already on: nothing to ask');
+});
+
 test('telemetryRefused is true only after an explicit no, never for the default', () => {
   const { telemetryRefused, setTelemetry } = require('../scripts/cli-telemetry');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-refused-'));

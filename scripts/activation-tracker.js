@@ -640,8 +640,17 @@ function summarizeActivationFunnel(entries = []) {
     // Installs and activations per coding agent (claude-code, cursor, codex, other, unknown).
     byAgent: summarizeByAgent(installs, activated, agentOf),
     ...funnel,
+    coverage: ACTIVATION_FUNNEL_COVERAGE,
   };
 }
+
+// Since 1.85.0 every CLI ping, first_block included, waits for `thumbgate telemetry on` (Igor, 2026-12-07), and the
+// agent/stage fields arrived after 1.84. So these counts are a floor, not usage, and the later-day return needs an
+// install that opted in: a low number there is missing data, not churn.
+const ACTIVATION_FUNNEL_COVERAGE = Object.freeze({
+  optInSinceVersion: '1.85.0',
+  note: 'Counts are a floor: installs on 1.85.0+ report only after `thumbgate telemetry on`, so returnedLaterDay and byAgent mostly reflect older or opted-in installs.',
+});
 
 /**
  * First block -> Pro checkout started -> paid, in one object for /v1/metrics/real.
