@@ -351,7 +351,7 @@ const STRIPE_OFFER_CATALOG = Object.freeze({
   compare_plans: Object.freeze({
     offerId: 'compare_plans', productPagePath: '/pricing', priceUsd: null, billingType: 'none', proofPath: '/pricing',
     headline: 'Get warned before Claude Code repeats a mistake you already paid for.', ctaLabel: 'Compare current plans',
-    rationale: 'Team and enterprise subscriptions are not available through self-serve checkout. Compare the free CLI and individual Pro software features before choosing.',
+    rationale: 'Enterprise subscriptions are not available through self-serve checkout. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.',
     checkoutPath: '/pricing',
   }),
 });
