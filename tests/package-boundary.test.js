@@ -1113,7 +1113,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.03 -> 13.04 MB (2026-12-10): Claude 5.x request rules, refusal handling and countClaudeTokens in scripts/llm-client.js plus Claude 5.5 model candidates (about 4 KB).
   // 13.01 -> 13.03 MB (2026-12-10): public/install.sh (about 6 KB) and the learn pages merged from main.
   // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
-  // 13.01 -> 13.03 MB (2026-12-10): scripts/install-drift.js (doctor/self-update drift detection, about 6 KB) now ships in the package.
+  // 13.01 -> 13.03 MB (2026-12-10): scripts/install-drift.js (doctor/self-update drift detection, 8.8 KB by wc -c) now ships in the package; npm pack --dry-run --json measured 13,136,950 bytes unpacked on 2026-12-11.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
   // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
   manifest.unpackedSize <= 13_200_000,

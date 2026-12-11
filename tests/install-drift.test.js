@@ -86,8 +86,32 @@ test('applyDriftFixes prunes old extensions, fast-forwards a clean checkout and 
 test('applyDriftFixes leaves a checkout with local changes alone', () => {
   const { home, env } = fakeHome();
   const scan = drift.scanInstalls({ home, env, packageVersion: '1.90.6' });
-  const result = drift.applyDriftFixes(scan, { run: (cmd, args) => (args.includes('status') ? ' M file.js\n' : '') });
+  const calls = [];
+  const result = drift.applyDriftFixes(scan, { run: (cmd, args) => { calls.push([cmd, ...args]); return args.includes('status') ? ' M file.js\n' : ''; } });
   assert.match(result.failed.join(' '), /local changes/);
+  assert.equal(calls.some((c) => c[0] === 'git' && c.includes('pull')), false);
+});
+
+test('a LaunchAgent path with an XML-escaped & is decoded, so a healthy agent is not marked dead', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-amp-'));
+  const real = path.join(home, 'R&D', 'run.sh');
+  write(real, '#!/bin/sh\n');
+  write(path.join(home, 'Library', 'LaunchAgents', 'com.thumbgate.amp.plist'),
+    `<plist><dict><key>ProgramArguments</key><array><string>${home}/R&amp;D/run.sh</string></array><key>WorkingDirectory</key><string>${home}/R&amp;D</string></dict></plist>`);
+  assert.deepEqual(drift.scanInstalls({ home, skipGlobal: true }).deadLaunchAgents, []);
+});
+
+test('applyDriftFixes keeps a LaunchAgent whose target came back before the disable step', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-drift-back-'));
+  const target = path.join(home, 'later.sh');
+  const plist = path.join(home, 'Library', 'LaunchAgents', 'com.thumbgate.later.plist');
+  write(plist, `<plist><dict><key>ProgramArguments</key><array><string>${target}</string></array></dict></plist>`);
+  const scan = drift.scanInstalls({ home, skipGlobal: true });
+  assert.equal(scan.deadLaunchAgents.length, 1);
+  write(target, '#!/bin/sh\n');
+  const result = drift.applyDriftFixes(scan, { run: () => '' });
+  assert.equal(fs.existsSync(plist), true);
+  assert.equal(result.done.length, 0);
 });
 
 test('a LaunchAgent is dead only when ProgramArguments or WorkingDirectory is missing, not a log path', () => {

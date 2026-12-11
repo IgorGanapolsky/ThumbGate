@@ -74,6 +74,15 @@ function cursorExtensionDirs(home) {
     .sort((a, b) => compare(b.version, a.version));
 }
 
+// plist <string> values are XML-escaped (scripts/reddit-monitor-launchd.js writes R&amp;D for R&D).
+function decodeXml(s) {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 // A LaunchAgent named com.thumbgate.* whose command or working folder is under the home folder and no longer exists.
 function deadLaunchAgents(home) {
   const root = path.join(home, 'Library', 'LaunchAgents');
@@ -89,11 +98,11 @@ function deadLaunchAgents(home) {
     // (log paths, env values) may legitimately not exist yet and must not mark the agent dead.
     const args = (text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/) || [])[1] || '';
     const cwd = (text.match(/<key>WorkingDirectory<\/key>\s*<string>([^<]+)<\/string>/) || [])[1];
-    const candidates = [...args.matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]);
-    if (cwd) candidates.push(cwd);
+    const candidates = [...args.matchAll(/<string>([^<]+)<\/string>/g)].map((m) => decodeXml(m[1]));
+    if (cwd) candidates.push(decodeXml(cwd));
     const paths = candidates.filter((p) => p.startsWith(home + path.sep));
-    const missing = paths.find((p) => !fs.existsSync(p));
-    if (missing) dead.push({ label: name.replace(/\.plist$/, ''), file, missing });
+    const missingPaths = paths.filter((p) => !fs.existsSync(p));
+    if (missingPaths.length) dead.push({ label: name.replace(/\.plist$/, ''), file, missing: missingPaths[0], missingPaths });
   }
   return dead;
 }
@@ -161,6 +170,9 @@ function applyDriftFixes(scan, options = {}) {
     try { fsApi.rmSync(ext.dir, { recursive: true, force: true }); done.push(`removed Cursor extension ${ext.name}`); } catch (err) { failed.push(`could not remove ${ext.name}: ${err.message}`); }
   }
   for (const agent of scan.deadLaunchAgents) {
+    // The checkout fast-forward above may have restored a target; only disable an agent whose paths are still gone.
+    const stillMissing = (agent.missingPaths || [agent.missing]).filter((p) => !fsApi.existsSync(p));
+    if (!stillMissing.length) continue;
     try {
       try { run('launchctl', ['bootout', `gui/${process.getuid ? process.getuid() : 501}/${agent.label}`]); } catch { /* not loaded */ }
       fsApi.renameSync(agent.file, `${agent.file}.disabled`);
