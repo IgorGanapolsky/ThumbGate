@@ -2797,7 +2797,7 @@ function checkUpdateCmd() {
 
 function selfUpdateCmd() {
   const { selfUpdate } = require(path.join(PKG_ROOT, 'scripts', 'check-update'));
-  const success = selfUpdate();
+  const success = selfUpdate({ all: process.argv.includes('--all') });
   process.exit(success ? 0 : 1);
 }
 

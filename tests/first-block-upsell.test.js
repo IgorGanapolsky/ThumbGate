@@ -262,15 +262,20 @@ test('from the Claude Code plugin, the link and the ping carry a fixed channel t
   assert.ok(!buildLine('force-push', 'deny', 0, 1, {}).includes('utm_term'), 'an npm install has no channel tag');
 });
 
-test('under the rule cap, warnings never count and a paid install stays exempt', () => {
+test('under the rule cap, a first warning shows the line once (flagged, not counted as a stop); paid stays exempt', () => {
   const stateDir = freshDir();
   const underCap = () => 'under-cap';
-  for (let i = 0; i < 3; i += 1) {
-    assert.equal(maybeUpsell({ gate: 'force-push', kind: 'warn', env: {}, now: T0 + i, stateDir, exempt: underCap }).show, false);
-  }
-  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 10, stateDir, exempt: () => 'paid' }).show, false);
-  assert.equal(maybeUpsell({ gate: 'force-push', env: { THUMBGATE_API_KEY: 'x' }, now: T0 + 11, stateDir, exempt: undefined }).show, false);
-  assert.equal(fs.existsSync(path.join(stateDir, STATE_FILE)), false, 'no state written for exempt or warn');
+  const first = maybeUpsell({ gate: 'force-push', kind: 'warn', env: {}, now: T0, stateDir, exempt: underCap, track: () => {} });
+  assert.equal(first.show, true);
+  assert.match(first.line, /just flagged/);
+  assert.doesNotMatch(first.line, /has now stopped/);
+  assert.equal(maybeUpsell({ gate: 'force-push', kind: 'warn', env: {}, now: T0 + 1, stateDir, exempt: underCap }).show, false, 'cooldown');
+  const state = JSON.parse(fs.readFileSync(path.join(stateDir, STATE_FILE), 'utf8'));
+  assert.equal(state.blocksSeen, 0, 'a warning is not a stop');
+  const paidDir = freshDir();
+  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 10, stateDir: paidDir, exempt: () => 'paid' }).show, false);
+  assert.equal(maybeUpsell({ gate: 'force-push', env: { THUMBGATE_API_KEY: 'x' }, now: T0 + 11, stateDir: paidDir, exempt: undefined }).show, false);
+  assert.equal(fs.existsSync(path.join(paidDir, STATE_FILE)), false, 'no state written for exempt');
 });
 
 test('under the rule cap, a held lock (parallel hook) stays quiet instead of double-counting', () => {

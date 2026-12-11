@@ -2276,6 +2276,9 @@ test('cancel page serves retry message and records first-party telemetry', async
   assert.doesNotMatch(body, /href="https:\/\/app\.example\.com\/go\/sprint"/);
   assert.doesNotMatch(body, /Review \$\d+ diagnostic|Scope \$\d+ sprint/);
   assert.doesNotMatch(body, /data-recovery-offer="(?:sprint_diagnostic|workflow_sprint)"/);
+  // Off-menu one-time offers are not on /pricing, so recovery must not sell them.
+  assert.doesNotMatch(body, /data-recovery-offer="(?:playbook_999|bundle_49)"/);
+  assert.doesNotMatch(body, /\$9\.99 Playbook|\$49 Production Bundle/);
   assert.match(body, /href="https:\/\/app\.example\.com\/pricing" data-recovery-offer="compare_plans"[^>]*>Compare current plans</);
   assert.match(body, /Restart \$19 Pro checkout/);
   assert.match(body, /data-recovery-offer="pro_pay_now_retry"/);

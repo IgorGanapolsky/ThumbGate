@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "version": "1.99.3",
+  "version": "1.99.4",
   "description": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default.",
   "homepage": "https://thumbgate.ai",
   "repository": {
@@ -693,6 +693,7 @@
     "scripts/auto-context-packs.js",
     "scripts/billing-setup.js",
     "scripts/check-update.js",
+    "scripts/install-drift.js",
     "scripts/runtime-auto-update.js",
     "scripts/channel-update.js",
     "scripts/runtime-delegate.js",
@@ -912,7 +913,7 @@
     "test:thumbgate-daily-discoveries-publish": "node --test tests/thumbgate-daily-discoveries-publish.test.js",
     "test:dashboard-oversized-logs": "node --test tests/dashboard-oversized-log-resilience.test.js",
     "test:python": "python3 -m pytest tests/*.py",
-    "test:check-update": "node --test tests/check-update.test.js",
+    "test:check-update": "node --test tests/check-update.test.js tests/install-drift.test.js",
     "test:hook-stop-verify-deploy": "node --test tests/hook-stop-verify-deploy.test.js",
     "test:hook-stop-anti-claim": "node --test tests/failure-signature.test.js tests/observed-failure-learner.test.js tests/hook-stop-anti-claim.test.js tests/reply-discipline-gates.test.js tests/pr-discipline-gates.test.js tests/three-strikes-gate.test.js",
     "test:deploy-proof-gate": "node --test tests/deploy-proof-gate.test.js",

@@ -387,6 +387,18 @@ function selfUpdate(options = {}) {
     }
     console.log(`⚠️  Global install skipped (${err.message}); the hooks are updated.`);
   }
+  if (options.all) {
+    try {
+      const drift = require('./install-drift');
+      const scan = drift.scanInstalls({ packageVersion: getLocalVersion() });
+      const result = drift.applyDriftFixes(scan, options.driftOptions);
+      for (const line of result.done) console.log(`✓ ${line}`);
+      for (const line of result.failed) console.log(`⚠️  ${line}`);
+      if (!result.done.length && !result.failed.length) console.log('No other copies needed changes.');
+    } catch (err) {
+      console.log(`⚠️  Could not check the other copies: ${err.message}`);
+    }
+  }
   // Converge check (field report, 8 Dec 2026: CLI 1.90.8, global 1.90.4, latest 1.91.0): name any copy still behind.
   try {
     const rc = require('./runtime-copies').runtimeReport({ latest: options.latest || null, ownVersion: current });
