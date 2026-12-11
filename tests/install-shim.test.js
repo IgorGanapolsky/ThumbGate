@@ -44,6 +44,47 @@ describe('install-shim', () => {
     assert.ok(content.includes('npx --yes'), 'should use npx fallback');
   });
 
+  test('slow path installs the SHA-256-checked release channel tarball before falling back to npx', () => {
+    delete require.cache[require.resolve('../scripts/install-shim')];
+    const { shimContent } = require('../scripts/install-shim');
+    const content = shimContent();
+    assert.ok(content.includes('channel-github'), 'should read the GitHub release channel');
+    assert.ok(content.includes('--proto =https'), 'channel downloads are https only');
+    assert.ok(content.includes('THUMBGATE_UPDATE_CHANNEL'), 'should honour the channel opt-out');
+    assert.ok(content.includes('"$GOT" != "$WANT"') && content.includes('"$WANT" != "$POINTER"'), 'should compare the tarball hash with both published hashes');
+    assert.ok(content.indexOf('if channel_install; then') < content.indexOf('exec npx --yes'), 'channel comes before npx');
+  });
+
+  test('with the channel unreachable the shim falls back to npx', () => {
+    const { spawnSync } = require('child_process');
+    delete require.cache[require.resolve('../scripts/install-shim')];
+    const { installShim } = require('../scripts/install-shim');
+    const shim = installShim();
+    const bin = path.join(tmpDir, 'fakebin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 22\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\necho npx-fallback\n', { mode: 0o755 });
+    const r = spawnSync('bash', [shim, 'gate-check'], { env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    assert.match(r.stdout, /npx-fallback/);
+  });
+
+  test('a tarball whose hash does not match the published hash is never installed', () => {
+    const { spawnSync } = require('child_process');
+    delete require.cache[require.resolve('../scripts/install-shim')];
+    const { installShim } = require('../scripts/install-shim');
+    const shim = installShim();
+    const bin = path.join(tmpDir, 'fakebin2');
+    fs.mkdirSync(bin);
+    const sha = 'a'.repeat(64);
+    // curl writes latest.txt, a tarball and a .sha256 file whose value differs from the tarball's real hash.
+    fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; https://*) url="$1";; esac; shift; done\ncase "$url" in *latest.txt) echo "9.9.9 ${sha}" > "$out";; *.sha256) echo "${sha}" > "$out";; *) echo tampered > "$out";; esac\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\necho npm-was-called >> "$HOME/npm-calls"\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\necho npx-fallback\n', { mode: 0o755 });
+    const r = spawnSync('bash', [shim, 'gate-check'], { env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    assert.match(r.stdout, /npx-fallback/);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false, 'npm must not install an unverified tarball');
+  });
+
   test('shimInstalled returns false when no shim exists', () => {
     delete require.cache[require.resolve('../scripts/install-shim')];
     const { shimInstalled } = require('../scripts/install-shim');

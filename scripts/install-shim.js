@@ -8,7 +8,8 @@
  * and agent restarts.
  *
  * The shim checks for a cached runtime binary first (fast path), and falls
- * back to `npx --yes thumbgate@latest` (slow path, first-time self-install).
+ * installs the SHA-256-verified GitHub release channel tarball into the runtime dir (slow path, first-time
+ * self-install), and falls back to `npx --yes thumbgate@latest` when that fails.
  */
 
 const fs = require('fs');
@@ -68,7 +69,50 @@ if [ -x "$RUNTIME_BIN" ]; then
   exec "$RUNTIME_BIN" "$@"
 fi
 
-# Slow path: no cached binary — install + exec via npx
+# Slow path: no cached binary. Prefer the GitHub release channel (SHA-256 checked, the same check
+# public/install.sh makes) because npm's \`latest\` can sit on an old build while publishing is stuck.
+# Any problem falls through to npm. Opt out with THUMBGATE_UPDATE_CHANNEL=0.
+channel_install() {
+  [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
+  BASE="\${THUMBGATE_CHANNEL_BASE_URL:-https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github}"
+  case "$BASE" in https://*) ;; *) return 1 ;; esac
+  command -v curl >/dev/null 2>&1 || return 1
+  command -v npm >/dev/null 2>&1 || return 1
+  mkdir -p "$(dirname "$RUNTIME_DIR")" || return 1
+  STAGE="$(mktemp -d "$(dirname "$RUNTIME_DIR")/shim-stage.XXXXXX")" || return 1
+  channel_fetch() { curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 --proto =https --proto-redir =https --tlsv1.2 -o "$2" "$1"; }
+  channel_sha() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    else node -e 'const c=require("crypto"),f=require("fs");process.stdout.write(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$1"
+    fi
+  }
+  channel_fetch "$BASE/latest.txt" "$STAGE/latest.txt" || { rm -rf "$STAGE"; return 1; }
+  VERSION="$(cut -d' ' -f1 "$STAGE/latest.txt" | head -n 1)"
+  POINTER="$(cut -d' ' -f2 "$STAGE/latest.txt" | head -n 1 | tr 'A-F' 'a-f')"
+  printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { rm -rf "$STAGE"; return 1; }
+  printf '%s' "$POINTER" | grep -Eq '^[0-9a-f]{64}$' || { rm -rf "$STAGE"; return 1; }
+  channel_fetch "$BASE/thumbgate-$VERSION.tgz" "$STAGE/pkg.tgz" || { rm -rf "$STAGE"; return 1; }
+  channel_fetch "$BASE/thumbgate-$VERSION.tgz.sha256" "$STAGE/pkg.sha256" || { rm -rf "$STAGE"; return 1; }
+  WANT="$(cut -d' ' -f1 "$STAGE/pkg.sha256" | head -n 1 | tr 'A-F' 'a-f')"
+  GOT="$(channel_sha "$STAGE/pkg.tgz" | tr 'A-F' 'a-f')"
+  if [ "$WANT" != "$POINTER" ] || [ "$GOT" != "$WANT" ]; then rm -rf "$STAGE"; return 1; fi
+  npm install --prefix "$STAGE/rt" --no-save --omit=dev --no-audit --no-fund --loglevel=error "$STAGE/pkg.tgz" >/dev/null 2>&1 || { rm -rf "$STAGE"; return 1; }
+  [ -x "$STAGE/rt/node_modules/.bin/thumbgate" ] || { rm -rf "$STAGE"; return 1; }
+  # Another hook may have finished first; keep its runtime.
+  if [ ! -x "$RUNTIME_BIN" ]; then
+    rm -rf "$RUNTIME_DIR"
+    mv "$STAGE/rt" "$RUNTIME_DIR" || { rm -rf "$STAGE"; return 1; }
+  fi
+  rm -rf "$STAGE"
+  [ -x "$RUNTIME_BIN" ]
+}
+
+if channel_install; then
+  exec "$RUNTIME_BIN" "$@"
+fi
+
+# Fallback: install + exec via npx
 mkdir -p "$RUNTIME_DIR"
 exec npx --yes --package thumbgate@latest -- thumbgate "$@"
 `;
