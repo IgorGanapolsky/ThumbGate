@@ -102,9 +102,9 @@ test.describe('/dashboard clickability — non-stat-card surfaces', () => {
     await expect(page.locator('#dashboardContent')).toBeVisible();
     expect(await page.evaluate(() => dashboardHydrationTimer !== null)).toBe(true);
 
-    // Log Out posts /logout, which redirects to the landing page. Answer 204 so this page stays put and
-    // the test can check that the deferred hydration was cancelled and that reconnecting still works.
-    await page.route('**/logout', (route) => route.fulfill({ status: 204, body: '' }));
+    // Log Out ends by posting /logout, which leaves for the landing page. Keep this page so the test can check
+    // that the deferred hydration was cancelled and that reconnecting still works.
+    await page.evaluate(() => { HTMLFormElement.prototype.submit = function noNavigation() {}; });
     await page.locator('#disconnectBtn').click();
     await expect(page.locator('#authStatus')).toHaveText('Disconnected');
     await expect(page.locator('#apiKey')).toBeHidden();

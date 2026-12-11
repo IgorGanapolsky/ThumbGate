@@ -36,7 +36,7 @@ test.describe('/ free and Pro conversion path', () => {
     await page.goto('/');
     await expect(page.locator('nav [data-cta-id="nav_pro_checkout"]')).toHaveAttribute('href', '/checkout/pro');
     await expect(page.locator('.final [data-cta-id="final_pro_checkout"]')).toHaveAttribute('href', '/checkout/pro');
-    await expect(page.locator('a[href="/install"]').first()).toBeVisible();
+    await expect(page.locator('a[href="/install"]:visible').first()).toBeVisible();
   });
 
   test('sticky nav offers the free install next to Get Pro', async ({ page }) => {
@@ -48,19 +48,21 @@ test.describe('/ free and Pro conversion path', () => {
     await expect(page.locator('#install')).toHaveCount(1);
   });
 
-  test('primary Pro button navigates with GET and never posts a retired checkout', async ({ page }) => {
-    let request;
-    // The page adds attribution (utm_*, cta_id) to the checkout link before it navigates.
-    await page.route(/\/checkout\/pro(\?.*)?$/, async (route) => {
-      request = route.request();
-      await route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Pro checkout confirmation</h1>' });
+  // A real click goes straight to Stripe through POST /go/pro-direct (public/js/site-funnel.js). With no Stripe
+  // configured that route lands on the /checkout/pro page; either way the attribution travels and no retired
+  // offer (the $499 diagnostic) is ever requested.
+  test('primary Pro button reaches Pro checkout with attribution and never a retired offer', async ({ page }) => {
+    const navigations = [];
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) navigations.push(request.url());
     });
     await page.goto('/');
     await page.locator('[data-primary-checkout] a.button-primary').click();
     await expect(page).toHaveURL(/\/checkout\/pro(\?|$)/);
-    expect(request.method()).toBe('GET');
-    expect(request.postData()).toBeNull();
-    expect(new URL(request.url()).searchParams.get('cta_id')).toBe('homepage_pro_checkout');
+    const landed = new URL(page.url());
+    expect(landed.searchParams.get('cta_id')).toBe('homepage_pro_checkout');
+    expect(landed.searchParams.get('plan_id')).toBe('pro');
+    expect(navigations.some((url) => /diagnostic-pay|setup-sprint/.test(url))).toBe(false);
   });
 
   test('hero coverage link lands on the honest default vs strict table', async ({ page }) => {
