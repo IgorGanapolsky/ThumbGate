@@ -19,6 +19,7 @@ jobs:
   pr-size:
     name: pr-size
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Bypass for Trunk merge_group and Dependabot PRs
         if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
