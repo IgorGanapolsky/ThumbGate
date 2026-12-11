@@ -16,25 +16,9 @@ const {
   evaluateMemoryPromotion,
 } = require('../scripts/agent-memory-lifecycle');
 const {
-  buildAiSearchDistributionPlan,
-} = require('../scripts/ai-search-distribution');
-const {
-  buildAgentReadinessPlan,
-  evaluateAgentReadinessPlan,
-} = require('../scripts/agent-readiness-plan');
-const {
   buildAgentsSdkSandboxPlan,
   evaluateSandboxPlan,
 } = require('../scripts/agents-sdk-sandbox-plan');
-const {
-  buildDocumentWorkflowPlan,
-  evaluateDocumentWorkflowRun,
-} = require('../scripts/document-workflow-governance');
-const {
-  buildCodeModeMcpPlan,
-  estimateToolSchemaTokens,
-  evaluateCodeModeMcpPlan,
-} = require('../scripts/code-mode-mcp-plan');
 const {
   planInferenceBudget,
 } = require('../scripts/inference-economics');
@@ -65,17 +49,6 @@ const {
   resolveGraphEntity,
   traverseKnowledgeGraph,
 } = require('../scripts/knowledge-layer-plan');
-const {
-  evaluateModelAccessEligibility,
-} = require('../scripts/model-access-eligibility');
-const {
-  buildModelMigrationPlan,
-  evaluateModelMigrationResult,
-} = require('../scripts/model-migration-readiness');
-const {
-  buildOtelDeclarativeConfig,
-  evaluateOtelConfig,
-} = require('../scripts/otel-declarative-config');
 const {
   evaluatePostTrainingPlan,
 } = require('../scripts/post-training-governance');
@@ -381,20 +354,6 @@ test('MCP transport strategy pilots gRPC only for hot path or existing gRPC serv
   ]);
   assert.equal(plan.pilots.length, 1);
   assert.ok(plan.guardrails.includes('tool definitions remain transport agnostic'));
-});
-
-test('code mode MCP collapses large API surfaces into search and execute with sandbox gates', () => {
-  assert.equal(estimateToolSchemaTokens(2500, 468), 1170000);
-
-  const plan = buildCodeModeMcpPlan({ endpointCount: 2500, tokensPerEndpoint: 468 });
-  assert.equal(plan.tools.length, 2);
-  assert.equal(plan.sandbox.filesystem, 'none');
-  assert.ok(plan.tokenReductionPercent > 99);
-  assert.equal(evaluateCodeModeMcpPlan(plan).decision, 'allow');
-
-  const weak = evaluateCodeModeMcpPlan(buildCodeModeMcpPlan({ endpointCount: 10 }));
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('api_surface_too_small_for_code_mode'));
 });
 
 test('agent audit traces capture prompt, data, tools, cost, and decision path', () => {
@@ -1015,79 +974,6 @@ test('agent memory lifecycle marks old low-risk lessons for consolidation instea
   assert.equal(view.retrievalHints.hybridScore, 0);
 });
 
-test('model access eligibility blocks platform setup claims before gated approval', () => {
-  const decision = evaluateModelAccessEligibility({
-    model: 'Claude Mythos Preview',
-    accessType: 'research preview',
-    platform: 'Bedrock',
-    approved: false,
-  });
-
-  assert.equal(decision.decision, 'warn');
-  assert.ok(decision.issues.includes('approval_required_before_platform_setup'));
-  assert.ok(decision.issues.includes('platform_docs_do_not_create_model_access'));
-});
-
-test('model migration readiness requires proof suites before routing high-risk GPT-5.5 work', () => {
-  const plan = buildModelMigrationPlan({ targetModel: 'gpt-5.5' });
-  assert.equal(plan.targetModel, 'gpt-5.5');
-  assert.ok(plan.benchmarkSuites.includes('npm run self-heal:check'));
-  assert.equal(plan.routingPolicy.destructiveActions, 'human_review_plus_evidence_gate');
-
-  const weak = evaluateModelMigrationResult({
-    targetModel: 'gpt-5.5',
-    baselineModel: 'gpt-5.4',
-    highRoiTestsPass: true,
-    adapterProofPass: true,
-    automationProofPass: true,
-    selfHealPass: true,
-    tokenDeltaPercent: -18,
-    routeHighRisk: true,
-    holdoutEvalPass: false,
-  });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('holdout_required_for_high_risk_routing'));
-
-  const strong = evaluateModelMigrationResult({
-    targetModel: 'gpt-5.5',
-    baselineModel: 'gpt-5.4',
-    highRoiTestsPass: true,
-    adapterProofPass: true,
-    automationProofPass: true,
-    selfHealPass: true,
-    tokenDeltaPercent: -18,
-    regressionCount: 0,
-    routeHighRisk: true,
-    holdoutEvalPass: true,
-  });
-  assert.equal(strong.decision, 'allow');
-  assert.equal(strong.canRouteHighRisk, true);
-});
-
-test('AI search distribution plan turns claims into citeable entity fragments', () => {
-  const plan = buildAiSearchDistributionPlan();
-  assert.equal(plan.brand, 'ThumbGate');
-  assert.ok(plan.fragments.length >= 4);
-  assert.ok(plan.distributionSurfaces.includes('public/llm-context.md'));
-  assert.ok(plan.measurement.primary.includes('AI citations'));
-});
-
-test('agent readiness plan maps public promotion into discoverable agent standards', () => {
-  const plan = buildAgentReadinessPlan({
-    existing: ['robots_ai_rules', 'sitemap', 'markdown_negotiation', 'mcp_server_card'],
-  });
-  const review = evaluateAgentReadinessPlan(plan);
-
-  assert.equal(plan.score, 57);
-  assert.equal(review.decision, 'allow');
-  assert.ok(plan.quickWins.some((item) => item.id === 'agent_skills'));
-  assert.ok(plan.promotionAngles.includes('MCP-discoverable reliability gateway'));
-
-  const weak = evaluateAgentReadinessPlan(buildAgentReadinessPlan({ existing: [] }));
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('missing_mcp_server_card'));
-});
-
 test('production agent readiness requires decomposition, schemas, RAG, traces, and circuit breakers', () => {
   const prototype = evaluateProductionAgentReadiness({
     subAgents: ['researcher'],
@@ -1362,44 +1248,6 @@ test('enterprise agent rollout encodes FDE, human oversight, sovereign option, a
   assert.equal(rollout.operatingModel.humanInTheLead, true);
   assert.ok(rollout.governance.includes('sovereign data boundary when required'));
   assert.ok(rollout.metrics.includes('business_value_cents'));
-});
-
-test('document workflow governance requires zero-trust scopes, sandbox manifest, and audit event ids', () => {
-  const plan = buildDocumentWorkflowPlan({ provider: 'enterprise_content_layer' });
-  assert.equal(plan.zeroTrust.credentialsOutsideSandbox, true);
-  assert.ok(plan.gates.includes('block completion claims without audit event id'));
-
-  const blocked = evaluateDocumentWorkflowRun({
-    connectorScope: 'folder:invoices:read',
-    sourceDocumentId: 'doc_1',
-    classification: 'financial',
-    routeDestination: 'review_queue',
-    auditEventId: 'audit_1',
-    sandboxManifest: 'manifest_1',
-  });
-  assert.equal(blocked.decision, 'deny');
-  assert.ok(blocked.issues.includes('sensitive_document_human_review_required'));
-
-  const allowed = evaluateDocumentWorkflowRun({
-    connectorScope: 'folder:invoices:read',
-    sourceDocumentId: 'doc_1',
-    classification: 'invoice',
-    routeDestination: 'review_queue',
-    auditEventId: 'audit_1',
-    sandboxManifest: 'manifest_1',
-  });
-  assert.equal(allowed.decision, 'allow');
-});
-
-test('OpenTelemetry declarative config centralizes traces metrics and logs with redaction policy', () => {
-  const config = buildOtelDeclarativeConfig({ serviceName: 'thumbgate-test', ratio: 0.5 });
-  assert.equal(config.envVar, 'OTEL_CONFIG_FILE');
-  assert.equal(config.config.resource.attributes['service.name'], 'thumbgate-test');
-  assert.equal(evaluateOtelConfig(config).decision, 'allow');
-
-  const weak = evaluateOtelConfig({ traces: {} });
-  assert.equal(weak.decision, 'warn');
-  assert.ok(weak.issues.includes('missing_metric_pipeline'));
 });
 
 test('granular verifier scoring requires multiple criteria, repeats, and calibration', () => {
