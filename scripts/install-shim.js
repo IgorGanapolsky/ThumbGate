@@ -19,7 +19,7 @@ const os = require('os');
 const SHIM_DIR = path.join(os.homedir(), '.thumbgate', 'bin');
 const SHIM_PATH = path.join(SHIM_DIR, 'thumbgate-hook');
 // A shim never installs a channel build older than the package that wrote it.
-const MIN_VERSION = require('../package.json').version;
+const MIN_VERSION = require('../package.json').version.split('-')[0];
 const RUNTIME_BIN = path.join(os.homedir(), '.thumbgate', 'runtime', 'node_modules', '.bin', 'thumbgate');
 
 /**
@@ -138,13 +138,18 @@ channel_install() {
   trap 'channel_cleanup; exit 130' INT
   trap 'channel_cleanup; exit 143' TERM
   find "$PARENT" -maxdepth 1 -name 'shim-stage.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+  # Another hook finished between our fast-path check and the lock: use its runtime.
+  [ ! -x "$RUNTIME_BIN" ] || return 0
   # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
   # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
   [ ! -L "$RUNTIME_DIR" ] || return 1
   if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
   CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
-  if channel_fetch_and_install; then return 0; fi
+  # The pause stamp is written before the attempt and cleared on success, so a hook killed mid-install (an agent
+  # timeout) does not retry the same long install on every call.
   touch "$CHANNEL_FAIL" 2>/dev/null || true
+  if channel_fetch_and_install; then rm -f "$CHANNEL_FAIL"; return 0; fi
+  [ ! -x "$RUNTIME_BIN" ] || { rm -f "$CHANNEL_FAIL"; return 0; }
   return 1
 }
 
