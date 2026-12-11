@@ -77,7 +77,7 @@ test('package version matches MCP manifests', () => {
 
 test('public docs render the current package version', () => {
   const packageJson = readJson('package.json');
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const landingPage = readText('docs/landing-page.html');
   const mcpSubmission = readText('docs/mcp-hub-submission.md');
   const claudePluginReadme = readText('.claude-plugin/README.md');
@@ -425,7 +425,7 @@ test('active GTM scripts and reports point to the canonical offer without foundi
 
 test('commercial truth sources stay aligned across public and historical docs', () => {
   const commercialTruth = readText('docs/COMMERCIAL_TRUTH.md');
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   // Removed duplicate pricing doc (03-09 was identical to 03-10)
   const crisisReport = readText('docs/business/PRICING_RESEARCH_2026-03-10.md');
   const packagingPlan = readText('docs/business/PACKAGING_AND_SALES_PLAN.md');
@@ -469,7 +469,7 @@ test('commercial truth sources stay aligned across public and historical docs', 
 });
 
 test('public repo documents the ThumbGate-Core private boundary', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const distributionDoc = readText('docs/PLUGIN_DISTRIBUTION.md');
   assert.match(readme, new RegExp(PRIVATE_CORE_REPOSITORY_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /public repo owns the CLI shell/i);

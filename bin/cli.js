@@ -3187,25 +3187,6 @@ function tokenShuntHonesty() {
   if (report.status === 'fail') process.exitCode = 1;
 }
 
-async function typesafeTypedQuestionsDoctor() {
-  const args = parseArgs(process.argv.slice(3));
-  const {
-    buildTypesafeTypedQuestionsReportAsync,
-    formatTypesafeTypedQuestionsReport,
-  } = require(path.join(PKG_ROOT, 'scripts', 'typesafe-typed-questions'));
-  const report = await buildTypesafeTypedQuestionsReportAsync(args);
-  if (args.json) {
-    console.log(JSON.stringify(report, null, 2));
-  } else {
-    process.stdout.write(formatTypesafeTypedQuestionsReport(report));
-  }
-  if (args.strict && report.status !== 'ready') {
-    process.exitCode = 1;
-    return;
-  }
-  if (report.status === 'fail') process.exitCode = 1;
-}
-
 function ciGhaBuildkitePatternsDoctor() {
   const args = parseArgs(process.argv.slice(3));
   const {
@@ -4853,7 +4834,6 @@ function help() {
   console.log('  fiddler-control-plane-honesty Two-layer control plane + Trust Tax TCO (Fiddler FORMAT)');
   console.log('  cobble-hot-store-split Split durable/delivery/hot lesson planes (CobbleDB FORMAT)');
   console.log('  token-shunt-honesty   Intercept untargeted bulk reads (Portal FORMAT; not shunt@portal)');
-  console.log('  typesafe-typed-questions Typed noul/choice/score + code-owned route (TypeSafe FORMAT; not Jev)');
   console.log('  ci-gha-buildkite-patterns First-fail + PR fail-fast on GitHub Actions (Buildkite FORMAT; not Buildkite)');
   console.log('  deeppattern-discipline-honesty Layer-check + evidence-closeout (DeepPattern FORMAT; not AQG/DE)');
   console.log('  salt-code-policy-honesty 40-policy taxonomy + context vs PreToolUse diode (Salt Code FORMAT)');
@@ -4922,7 +4902,6 @@ function help() {
   console.log('  npx thumbgate fiddler-control-plane-honesty --tco-calc --json');
   console.log('  npx thumbgate cobble-hot-store-split --json');
   console.log('  npx thumbgate token-shunt-honesty --json --lines=800');
-  console.log('  npx thumbgate typesafe-typed-questions --json --tool-name=Bash --command="git push --force origin main"');
   console.log('  npx thumbgate ci-gha-buildkite-patterns --json --map-only');
   console.log('  npx thumbgate deeppattern-discipline-honesty --json --map-only');
   console.log('  npx thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json');
@@ -4990,7 +4969,6 @@ const SUBCOMMAND_HELP = {
   'decision-check': 'Usage: npx thumbgate decision-check [--json]\n\nRun sample commands through the default gates of a fresh install and print what would be allowed, warned or blocked. Nothing is executed, and your learned rules, stats and session state are not read or changed. Tests decisions only.',
   'skill-shell-gate': 'Usage: npx thumbgate skill-shell-gate\n\nPreSkillShellCommand hook interface (Claude Code 2.1.332+): checks shell commands that skills run while they load. Warn-only unless THUMBGATE_SKILL_SHELL_GATE=enforce.',
   'claim-stop-check': 'Usage: npx thumbgate claim-stop-check [--config=.thumbgate/claim-verifiers.json] [--cwd=path] [--json]\n\nClaude Stop hook interface: reads hook JSON from stdin, rechecks configured factual claims before Claude stops.',
-  'typesafe-typed-questions': 'Usage: npx thumbgate typesafe-typed-questions [--payload=path] [--tool-name=Bash] [--command="..."] [--json] [--map-only] [--clone-jev]\n\nTypeSafe FORMAT steal: typed noul/choice/score over a PreToolUse payload, code-owned pass/review/block. Does not install typesafe-sdk or call Jev.',
   'ci-gha-buildkite-patterns': 'Usage: npx thumbgate ci-gha-buildkite-patterns [--jobs-json=path] [--workflow=path] [--json] [--map-only]\n\nBuildkite pipeline FORMAT on GitHub Actions: first-fail step, PR fail-fast, needs:/skip/annotations. Does not add Buildkite.',
   'armor-compile': 'Usage: npx thumbgate armor-compile [--json]\n\nEmits OpenRouter Armor v1 classifier_context plugin config.',
   'profound-aeo': 'Usage: npx thumbgate profound-aeo [--json]\n\nComputes Profound Answer Engine Visibility & Citation Share.',
@@ -6176,15 +6154,6 @@ switch (COMMAND) {
   case 'token-shunt':
   case 'shunt-honesty':
     tokenShuntHonesty();
-    break;
-  case 'typesafe-typed-questions':
-  case 'typesafe-hook':
-  case 'typed-questions':
-  case 'jev-typed-questions':
-    typesafeTypedQuestionsDoctor().catch((err) => {
-      console.error(err && err.stack ? err.stack : err);
-      process.exitCode = 1;
-    });
     break;
   case 'board-loop':
   case 'thumbgate-board-loop':

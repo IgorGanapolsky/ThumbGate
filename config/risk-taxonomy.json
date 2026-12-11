@@ -23,7 +23,7 @@
       "model": "A broad delete, a history rewrite or an unscoped database write removes data that has no other copy: uncommitted work, remote history, cloud resources or production rows.",
       "kri": "Thumbs-downs on rm/reset/clean/drop commands; destructive gate hits per week.",
       "kci": "Hard blocks on rm -rf of root or home, git reset --hard, git clean -f, force push, cloud and cluster bulk deletes, terraform destroy, unscoped SQL delete or update; human approval for schema migrations.",
-      "gates": ["git-reset-hard", "git-clean-force", "rm-rf-home-or-root", "cloud-bulk-delete", "terraform-destroy", "iac-teardown", "aws-destructive", "kubectl-bulk-delete", "docker-system-prune-all", "find-delete-broad", "force-push", "package-lock-reset", "mcp-sql-delete-block", "mcp-sql-bulk-update-warn", "mcp-sql-execute-warn", "schema-migration-approval"]
+      "gates": ["git-reset-hard", "git-clean-force", "rm-rf-home-or-root", "windows-rd-home-or-root", "windows-rd-recursive", "db-drop-database-or-schema", "cloud-bulk-delete", "terraform-destroy", "iac-teardown", "aws-destructive", "kubectl-bulk-delete", "docker-system-prune-all", "find-delete-broad", "force-push", "package-lock-reset", "mcp-sql-delete-block", "mcp-sql-bulk-update-warn", "mcp-sql-execute-warn", "schema-migration-approval"]
     },
     {
       "id": "privilege-escalation",

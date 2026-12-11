@@ -381,9 +381,24 @@ function generateAgentReadinessReport(options = {}) {
   const bootstrap = collectBootstrapFiles(projectRoot);
   const permissions = summarizePermissionTier(mcpProfile || getActiveMcpProfile());
   const homeDir = options.homeDir === undefined ? os.homedir() : options.homeDir;
+  // A Claude Code plugin install wires its hooks and MCP server from the plugin, not from settings files or .mcp.json.
+  const plugin = options.plugin || require('./plugin-install').thumbgatePluginState({ projectRoot, homeDir });
   const claimVerification = summarizeClaimVerification(projectRoot, { homeDir });
+  if (plugin.stop && !claimVerification.stopHookRegistered) {
+    claimVerification.stopHookRegistered = true;
+    claimVerification.ready = claimVerification.evaluatorReady && claimVerification.verifierCount > 0 && !claimVerification.configLoadFailed;
+    if (!claimVerification.configLoadFailed) claimVerification.recommendation = recommendationForClaimState({ ...claimVerification });
+  }
+  // The plugin's manifest carries the MCP server, so a missing project .mcp.json is not missing wiring.
+  if (plugin.mcpServer && bootstrap.missingRequired.includes('.mcp.json')) {
+    bootstrap.missingRequired = bootstrap.missingRequired.filter((file) => file !== '.mcp.json');
+    bootstrap.ready = bootstrap.missingRequired.length === 0;
+    bootstrap.recommendation = bootstrap.ready
+      ? 'Bootstrap context is present (the MCP server comes from the ThumbGate plugin).'
+      : `Add missing bootstrap files to project root (${projectRoot}): ${bootstrap.missingRequired.join(', ')}`;
+  }
 
-  const preToolUseHookRegistered = detectPreToolUseHookRegistered(projectRoot, fs.existsSync, fs.readFileSync, homeDir);
+  const preToolUseHookRegistered = detectPreToolUseHookRegistered(projectRoot, fs.existsSync, fs.readFileSync, homeDir) || plugin.preToolUse;
   const gitScale = summarizeGitScale(projectRoot);
   const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version);
   const progressiveSignoff = evaluateProgressiveSignoff({
@@ -398,7 +413,7 @@ function generateAgentReadinessReport(options = {}) {
   // Gates fire without AGENTS.md/CLAUDE.md/GEMINI.md, so missing context files are advice.
   // A missing .mcp.json means the MCP tools are not wired, which stays a warning.
   if (!bootstrap.ready) {
-    const blocking = (bootstrap.missingRequired || []).includes('.mcp.json');
+    const blocking = (bootstrap.missingRequired || []).includes('.mcp.json') && !plugin.mcpServer;
     (blocking ? warnings : advisories).push(bootstrap.recommendation);
   }
   if (!permissions.ready) warnings.push(permissions.recommendation);
@@ -424,6 +439,7 @@ function generateAgentReadinessReport(options = {}) {
     generatedAt: new Date().toISOString(),
     projectRoot,
     overallStatus: warnings.length === 0 ? 'ready' : 'needs_attention',
+    plugin,
     runtime,
     bootstrap,
     permissions,
@@ -448,6 +464,9 @@ function reportToText(report) {
   const lines = [];
   lines.push(`Agent Readiness @ ${report.generatedAt}`);
   lines.push(`Overall: ${report.overallStatus.toUpperCase()}`);
+  if (report.plugin && report.plugin.active) {
+    lines.push('ThumbGate Claude Code plugin: active (hooks and MCP server come from the plugin; no `thumbgate init` needed)');
+  }
   lines.push('');
   lines.push(`Runtime: ${report.runtime.mode}`);
   lines.push(`  Recommendation: ${report.runtime.recommendation}`);

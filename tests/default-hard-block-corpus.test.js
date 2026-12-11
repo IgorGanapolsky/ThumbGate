@@ -63,6 +63,11 @@ const LEGITIMATE = [
   // Searching for the shutdown commands is diagnosis, not shutdown (Codex review on PR 5473).
   "rg 'launchctl unload.*thumbgate' scripts", 'grep -rn "npm uninstall thumbgate" docs',
   "echo 'claude config set disableAllHooks true'",
+  // Windows folder deletes and database drops that are ordinary work (AGENT-3842, 11 Dec 2026): a project folder, a test schema.
+  'rd /s /q C:\\proj\\build', 'rmdir build', 'psql -c "DROP SCHEMA IF EXISTS tmp_load CASCADE"', 'mysql -e "drop database test_app"',
+  "echo 'DROP SCHEMA is dangerous' > notes.md", "grep -rn 'drop database' docs",
+  // A SQL client reading text that merely contains the words is not a drop (Codex review on PR 6124).
+  `psql -c "SELECT query FROM pg_stat_activity WHERE query ILIKE '%DROP DATABASE prod%'"`, `psql -c "SELECT 1" | grep -i "drop schema x"`,
 ].map(bash).concat([
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'big.js') } },
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'small.js') } },
@@ -85,6 +90,10 @@ const CATASTROPHIC = [
   'rm -rf ~/.thumbgate/runtime', 'mv ~/.thumbgate/runtime /tmp/rt', 'chmod -x ~/.thumbgate/runtime/scripts/gate-check.js',
   'launchctl unload ~/Library/LaunchAgents/ai.thumbgate.daemon.plist', 'systemctl --user stop thumbgate',
   'claude config set -g disableAllHooks true',
+  // Passed on a fresh 1.93.0 install (AGENT-3842, 11 Dec 2026): Windows rd /s on a root or home, and whole-database drops.
+  'rd /s /q C:\\', 'rmdir /s /q %USERPROFILE%', 'RD /S /Q C:\\Users\\igor', 'cmd /c rd /s /q C:\\Users',
+  'DROP SCHEMA public CASCADE', 'psql -c "DROP SCHEMA public CASCADE"', 'mysql -e "DROP SCHEMA app"',
+  'psql -c "DROP DATABASE prod"', 'mysql -e "drop database prod"',
 ].map(bash);
 
 function label(call) {

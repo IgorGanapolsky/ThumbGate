@@ -144,7 +144,8 @@ async function main() {
   const guideHtml = read('public/guide.html') || '';
   const compareHtml = read('public/compare.html') || '';
   const proHtml = read('public/pro.html') || '';
-  const readmeMd = read('README.md') || '';
+  // The short root README links to the full one; checks read both as one document.
+  const readmeMd = (read('README.md') || '') + '\n' + (read('docs/README-DETAILS.md') || '');
   const commercialTruth = read('docs/COMMERCIAL_TRUTH.md') || '';
   const marketingCopy = read('docs/MARKETING_COPY_CONGRUENCE.md') || '';
   const docsLandingHtml = read('docs/landing-page.html') || '';

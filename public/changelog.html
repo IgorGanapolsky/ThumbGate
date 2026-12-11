@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What's new in ThumbGate - release notes</title>
+<meta name="description" content="What ThumbGate shipped recently, in plain language, with an honest label on each item: shipped, opt-in, or planned. Current release __PACKAGE_VERSION__.">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/changelog">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebPage",
+  "name": "What's new in ThumbGate",
+  "url": "https://thumbgate.ai/changelog",
+  "description": "Recent ThumbGate changes in plain language, each labeled shipped, opt-in, or planned.",
+  "isPartOf": {"@type": "WebSite", "name": "ThumbGate", "url": "https://thumbgate.ai"},
+  "about": {"@type": "SoftwareApplication", "name": "ThumbGate", "applicationCategory": "DeveloperApplication", "softwareVersion": "__PACKAGE_VERSION__"}
+}
+</script>
+<style>
+body{background:#0b0b0d;color:#e8e8ea;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:860px;margin:0 auto;padding:48px 24px}
+h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+h2{font-size:20px;margin:40px 0 4px}
+p{color:#b4b4bb}
+.item{border-top:1px solid #26262b;padding:16px 0}
+.item h3{font-size:17px;margin:0 0 4px}
+.item p{margin:4px 0 0}
+.tag{display:inline-block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:2px 8px;border-radius:10px;margin-left:8px;vertical-align:middle;border:1px solid #3a3a42;color:#c9c9d0}
+.tag.shipped{border-color:#2f7a4a;color:#7fd39b}
+.tag.optin{border-color:#8a6d12;color:#e0b84a}
+.tag.planned{border-color:#4a5a8a;color:#9db4f0}
+code{background:#17171b;padding:2px 6px;border-radius:4px;font-size:13px}
+.cta{background:#17171b;border-left:3px solid #6ba8ff;padding:16px 20px;margin:24px 0;border-radius:4px}
+a{color:#6ba8ff}
+footer{margin-top:56px;color:#8f8f98;font-size:13px}
+</style>
+</head>
+<body>
+<h1>What's new in ThumbGate</h1>
+<p>Current release: <strong>__PACKAGE_VERSION__</strong>. Every item carries a label: <span class="tag shipped">Shipped</span> works today, <span class="tag optin">Opt-in</span> works but you turn it on, <span class="tag planned">Planned</span> is not built yet. The complete list, with commit ids, is on <a href="https://github.com/IgorGanapolsky/ThumbGate/releases">GitHub Releases</a>.</p>
+
+<div class="cta"><p style="margin:0;color:#e8e8ea">Try it in two minutes: <a href="/install">install the Claude Code plugin</a>, then thumbs-down one bad command and watch it get blocked next time.</p></div>
+
+<h2>Safer by default</h2>
+<div class="item"><h3>Gates for cloud teardown and reverse shells <span class="tag optin">Opt-in</span></h3>
+<p>Three new gates warn on <code>cdk destroy</code>, <code>pulumi destroy</code>, AWS commands that delete databases, keys and buckets, and common reverse-shell one-liners. They warn by default; set <code>THUMBGATE_HARD_BLOCK_GATES</code> to make any of them a hard block. They read the command text only, so a payload built at run time can get past them.</p></div>
+<div class="item"><h3>Database and drive-root deletes denied <span class="tag shipped">Shipped</span></h3>
+<p><code>DROP DATABASE</code>, <code>DROP SCHEMA</code> and <code>rd /s</code> on a drive root or home folder are denied by default. Names that look like test, tmp or staging stay allowed.</p></div>
+<div class="item"><h3>Plugin installs enforce the full gate set <span class="tag shipped">Shipped</span></h3>
+<p>The Claude Code plugin now runs the same checks as the terminal install on every tool call, with no npm download.</p></div>
+
+<h2>For security teams</h2>
+<div class="item"><h3>Audit export to Splunk, Sentinel and OpenTelemetry <span class="tag shipped">Shipped</span></h3>
+<p><code>thumbgate audit-export --format cef</code> or <code>--format otlp</code> writes one record per gate decision, without the command or file path. Each deny row carries the session id.</p></div>
+<div class="item"><h3>Known-bad install warning <span class="tag optin">Opt-in</span></h3>
+<p>With <code>THUMBGATE_ADVISORY_INSTALLS=1</code>, installing a package version on your local advisory list draws a warning. It never blocks and never calls out; building the list is the only step that uses the network.</p></div>
+
+<h2>Setup and visibility</h2>
+<div class="item"><h3>Three-step install with a check <span class="tag shipped">Shipped</span></h3>
+<p>Paste, restart, check. Each step has a copy button and a clear success line.</p></div>
+<div class="item"><h3>Doctor recognizes plugin installs <span class="tag shipped">Shipped</span></h3>
+<p><code>/thumbgate-doctor</code> reports READY for a plugin install instead of asking you to run <code>init</code>.</p></div>
+
+<h2>Next</h2>
+<div class="item"><h3>One posture view <span class="tag planned">Planned</span></h3>
+<p>A single screen listing gates by category, whether each warns or blocks, which checks can never be turned off, and what the checks cannot see.</p></div>
+<div class="item"><h3>Review a diff against your past lessons <span class="tag planned">Planned</span></h3>
+<p>Check a pull request's changes against the mistakes you already thumbed down, before it merges.</p></div>
+
+<footer>ThumbGate &middot; <a href="/">Home</a> &middot; <a href="/pricing">Pricing</a> &middot; <a href="/host-matrix">Host matrix</a></footer>
+</body>
+</html>

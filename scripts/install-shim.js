@@ -7,8 +7,9 @@
  * first, so hook commands in settings.local.json stay stable across projects
  * and agent restarts.
  *
- * The shim checks for a cached runtime binary first (fast path), and falls
- * back to `npx --yes thumbgate@latest` (slow path, first-time self-install).
+ * The shim checks for a cached runtime binary first (fast path). Without one (slow path, first-time
+ * self-install) it installs the SHA-256-verified GitHub release channel tarball into the runtime dir, and
+ * falls back to `npx --yes thumbgate@latest` when that fails.
  */
 
 const fs = require('fs');
@@ -17,13 +18,15 @@ const os = require('os');
 
 const SHIM_DIR = path.join(os.homedir(), '.thumbgate', 'bin');
 const SHIM_PATH = path.join(SHIM_DIR, 'thumbgate-hook');
+// A shim never installs a channel build older than the package that wrote it.
+const MIN_VERSION = require('../package.json').version.split('-')[0];
 const RUNTIME_BIN = path.join(os.homedir(), '.thumbgate', 'runtime', 'node_modules', '.bin', 'thumbgate');
 
 /**
  * The shim script. Key design choices:
  * - Uses `exec` to replace the shell process (no zombie processes)
  * - Fast path: if cached runtime binary exists, exec it directly
- * - Slow path: npx --yes thumbgate@latest (first-time auto-installs)
+ * - Slow path: verified release channel tarball, then npx --yes thumbgate@latest
  * - No default self-mutation: background upgrades are opt-in via
  *   THUMBGATE_SHIM_AUTO_UPDATE=1 so source checkouts, enterprise pins, and
  *   dogfood runtimes cannot be overwritten by a hook side effect.
@@ -32,6 +35,8 @@ function shimContent() {
   const escapedRuntimeBin = JSON.stringify(RUNTIME_BIN);
   const escapedRuntimeDir = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'runtime'));
   const escapedStamp = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'shim-latest-check'));
+  const escapedFail = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-fail'));
+  const escapedLock = JSON.stringify(path.join(os.homedir(), '.thumbgate', 'channel-install.lock'));
 
   return `#!/usr/bin/env bash
 # ThumbGate hook shim — DO NOT EDIT
@@ -68,8 +73,134 @@ if [ -x "$RUNTIME_BIN" ]; then
   exec "$RUNTIME_BIN" "$@"
 fi
 
-# Slow path: no cached binary — install + exec via npx
-mkdir -p "$RUNTIME_DIR"
+# Slow path: no cached binary. Prefer the GitHub release channel (SHA-256 checked, like public/install.sh) because
+# npm's \`latest\` can sit on an old build while publishing is stuck. The channel address is fixed in this file on
+# purpose: an environment variable must not be able to point a silent hook at another host. Any problem falls through
+# to npm. Opt out with THUMBGATE_UPDATE_CHANNEL=0. A failure pauses channel tries for 60 minutes.
+CHANNEL_BASE="https://github.com/IgorGanapolsky/ThumbGate/releases/download/channel-github"
+CHANNEL_FLOOR=${JSON.stringify(MIN_VERSION)}
+CHANNEL_FAIL=${escapedFail}
+CHANNEL_LOCK=${escapedLock}
+CHANNEL_STAGE=""
+
+CHANNEL_LOCKED=0
+
+channel_cleanup() {
+  [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"
+  CHANNEL_STAGE=""
+  # Only the hook that took the lock may release it.
+  if [ "$CHANNEL_LOCKED" = "1" ]; then rmdir "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
+}
+
+channel_fetch() {
+  curl -fsSL --retry 2 --connect-timeout 10 --max-time 120 --max-filesize 83886080 \
+    --proto =https --proto-redir =https --tlsv1.2 -o "$2" "$1" </dev/null
+}
+
+channel_sha() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else node -e 'const c=require("crypto"),f=require("fs");process.stdout.write(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$1"
+  fi
+}
+
+channel_native_ok() {
+  node -e 'new (require("module").createRequire(process.argv[1] + "/package.json")("better-sqlite3"))(":memory:").close()' "$1" >/dev/null 2>&1
+}
+
+# A hook that did not get the lock waits for the installer to finish (bounded) so it runs the same build.
+channel_wait_for_runtime() {
+  WAITED=0
+  while [ "$WAITED" -lt "\${THUMBGATE_SHIM_WAIT_SECS:-45}" ]; do
+    [ ! -x "$RUNTIME_BIN" ] || return 0
+    [ -d "$CHANNEL_LOCK" ] || return 1
+    sleep 1
+    WAITED=$((WAITED + 1))
+  done
+  [ -x "$RUNTIME_BIN" ]
+}
+
+channel_install() {
+  [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
+  command -v curl >/dev/null 2>&1 || return 1
+  command -v npm >/dev/null 2>&1 || return 1
+  command -v node >/dev/null 2>&1 || return 1
+  # Paused after a failure so every hook call does not repeat the download.
+  # A lock left by a killed installer expires after 10 minutes.
+  find "$CHANNEL_LOCK" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+  # While an installer holds the lock the stamp is its own attempt marker, so a later hook waits for it.
+  if [ -n "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ]; then
+    if [ -d "$CHANNEL_LOCK" ]; then channel_wait_for_runtime; return $?; fi
+    return 1
+  fi
+  PARENT="$(dirname "$RUNTIME_DIR")"
+  mkdir -p "$PARENT" || return 1
+  # One installer at a time. The others wait for it, then use its runtime.
+  if ! mkdir "$CHANNEL_LOCK" 2>/dev/null; then channel_wait_for_runtime; return $?; fi
+  CHANNEL_LOCKED=1
+  trap channel_cleanup EXIT
+  trap 'channel_cleanup; exit 130' INT
+  trap 'channel_cleanup; exit 143' TERM
+  find "$PARENT" -maxdepth 1 -name 'shim-stage.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+  # Another hook finished between our fast-path check and the lock: use its runtime.
+  [ ! -x "$RUNTIME_BIN" ] || return 0
+  # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
+  # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
+  [ ! -L "$RUNTIME_DIR" ] || return 1
+  if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
+  CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
+  # The pause stamp is written before the attempt and cleared on success, so a hook killed mid-install (an agent
+  # timeout) does not retry the same long install on every call.
+  touch "$CHANNEL_FAIL" 2>/dev/null || true
+  if channel_fetch_and_install; then rm -f "$CHANNEL_FAIL"; return 0; fi
+  [ ! -x "$RUNTIME_BIN" ] || { rm -f "$CHANNEL_FAIL"; return 0; }
+  return 1
+}
+
+channel_fetch_and_install() {
+  channel_fetch "$CHANNEL_BASE/latest.txt" "$CHANNEL_STAGE/latest.txt" || return 1
+  VERSION="$(cut -d' ' -f1 "$CHANNEL_STAGE/latest.txt" | head -n 1)" || return 1
+  POINTER="$(cut -d' ' -f2 "$CHANNEL_STAGE/latest.txt" | head -n 1 | tr 'A-F' 'a-f')" || return 1
+  printf '%s' "$VERSION" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' || return 1
+  printf '%s' "$POINTER" | grep -Eq '^[0-9a-f]{64}$' || return 1
+  # Never install a build older than the one that wrote this shim.
+  node -e 'const p=(v)=>v.split(".").map(Number);const [a,b]=[p(process.argv[1]),p(process.argv[2])];for(let i=0;i<3;i++){if(a[i]!==b[i])process.exit(a[i]>b[i]?0:1)}process.exit(0)' "$VERSION" "$CHANNEL_FLOOR" || return 1
+  channel_fetch "$CHANNEL_BASE/thumbgate-$VERSION.tgz" "$CHANNEL_STAGE/pkg.tgz" || return 1
+  channel_fetch "$CHANNEL_BASE/thumbgate-$VERSION.tgz.sha256" "$CHANNEL_STAGE/pkg.sha256" || return 1
+  WANT="$(cut -d' ' -f1 "$CHANNEL_STAGE/pkg.sha256" | head -n 1 | tr 'A-F' 'a-f')" || return 1
+  GOT="$(channel_sha "$CHANNEL_STAGE/pkg.tgz" | tr 'A-F' 'a-f')" || return 1
+  [ "$WANT" = "$POINTER" ] || return 1
+  [ "$GOT" = "$WANT" ] || return 1
+  if command -v timeout >/dev/null 2>&1; then NPM="timeout 240 npm"; else NPM="npm"; fi
+  $NPM install --prefix "$CHANNEL_STAGE/rt" --no-save --omit=dev --no-audit --no-fund --loglevel=error "$CHANNEL_STAGE/pkg.tgz" >/dev/null 2>&1 </dev/null || return 1
+  PKG="$CHANNEL_STAGE/rt/node_modules/thumbgate"
+  if ! channel_native_ok "$PKG"; then
+    # npm 12 skips dependency install scripts, which leaves better-sqlite3 without its binary (as in public/install.sh).
+    # npm hoists better-sqlite3 to the install root, so repair it there.
+    ROOT="$CHANNEL_STAGE/rt"
+    (cd "$ROOT/node_modules/better-sqlite3" 2>/dev/null && PATH="$ROOT/node_modules/.bin:$PATH" prebuild-install >/dev/null 2>&1 </dev/null) \
+      || (cd "$ROOT" && $NPM rebuild better-sqlite3 --ignore-scripts=false --loglevel=error >/dev/null 2>&1 </dev/null) || true
+  fi
+  channel_native_ok "$PKG" || return 1
+  [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
+  # Under the lock, with the target absent: a rename, never a move into an existing directory.
+  [ ! -e "$RUNTIME_DIR" ] || return 1
+  mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
+  [ -x "$RUNTIME_BIN" ]
+}
+
+if channel_install; then
+  channel_cleanup
+  trap - EXIT INT TERM
+  exec "$RUNTIME_BIN" "$@"
+fi
+channel_cleanup
+trap - EXIT INT TERM
+if [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ]; then
+  printf '%s\n' "thumbgate: release channel build not installed; running the npm build, which may be older than the newest release." >&2
+fi
+
+# Fallback: npx installs and runs thumbgate@latest
 exec npx --yes --package thumbgate@latest -- thumbgate "$@"
 `;
 }
