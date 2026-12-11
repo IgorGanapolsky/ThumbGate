@@ -663,6 +663,7 @@
     #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok { display: block; }
     #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok] { border-color: var(--green); background: #0d2a20; }
     .app-tabs input:focus-visible ~ .app-pick label { outline: 2px solid var(--green); outline-offset: 3px; }
+    .open-app { margin: 0 0 24px; } .open-app .button-primary { display: inline-flex; align-items: center; min-height: 48px; margin: 0 14px 10px 0; }
     .install-copyall { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 0 0 24px; color: var(--muted); font-size: 15px; }
     #install ol.step-cards { list-style: none; padding: 0; margin: 0; gap: 20px; counter-reset: stepn; }
     #install ol.step-cards > li { counter-increment: stepn; position: relative; padding: 22px 22px 20px 72px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
@@ -917,6 +918,7 @@
             <label for="app-grok" role="tab"><strong>Grok Build</strong><small>formerly Cursor</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
+            <div class="open-app"><a class="button-primary" href="claude://code/new?q=Help%20me%20install%20ThumbGate%20for%20Claude%20Code.%20First%20check%20that%20%60node%20-v%60%20is%2018.18%20or%20newer%20and%20that%20the%20%60claude%60%20command%20exists%3B%20stop%20and%20tell%20me%20if%20not.%20Explain%20that%20this%20adds%20hooks%20and%20a%20status%20line%20for%20every%20project%2C%20and%20ask%20me%20to%20approve.%20After%20I%20approve%2C%20run%20%60claude%20plugin%20install%20thumbgate%20--marketplace%20IgorGanapolsky%2FThumbGate%60%2C%20run%20%60claude%20plugin%20list%60%20to%20confirm%20thumbgate%20is%20enabled%2C%20and%20tell%20me%20to%20restart%20Claude%20Code.%20Do%20not%20edit%20my%20projects." data-cta-id="install_open_app">Open in the Claude desktop app</a> <button type="button" class="copy-cmd" data-copy-plain data-copy-text="Help me install ThumbGate for Claude Code. First check that `node -v` is 18.18 or newer and that the `claude` command exists; stop and tell me if not. Explain that this adds hooks and a status line for every project, and ask me to approve. After I approve, run `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate`, run `claude plugin list` to confirm thumbgate is enabled, and tell me to restart Claude Code. Do not edit my projects." data-dest="Copied. Paste into Claude">Copy the request instead</button><p class="step-note">Opens the Code tab, request filled in. You press send, then approve. Not click-tested yet.</p></div>
             <div class="install-copyall"><button type="button" class="copy-cmd" data-copy-plain data-copy-all>Copy all three commands</button><span>Paste one at a time.</span></div>
             <ol class="itab-steps step-cards">
               <li><strong>Add the marketplace</strong>
@@ -957,7 +959,7 @@
               </div>
             </div>
             <figure class="install-real">
-              <img src="/assets/install-real-run.png" width="960" height="560" loading="lazy" decoding="async" alt="Real terminal output on a clean machine: the plugin installs as thumbgate 1.99.3 and enabled, then the installed plugin's hook answers permissionDecision deny with GATE force-push Force push blocked">
+              <img src="/assets/install-real-run.png" width="960" height="560" loading="lazy" decoding="async" alt="Real terminal output on a clean machine: the plugin installs and shows as enabled, then the installed plugin's hook answers permissionDecision deny with GATE force-push Force push blocked">
               <figcaption>Real run, clean machine, 11 Dec 2026.</figcaption>
             </figure>
             <details class="install-fold">
@@ -976,6 +978,7 @@
             </details>
           </div>
           <div class="app-panel" id="apanel-grok">
+            <div class="open-app"><a class="button-primary" href="cursor://anysphere.cursor-deeplink/prompt?text=Help%20me%20install%20ThumbGate%20for%20Grok%20Build.%20First%20check%20that%20the%20%60grok%60%20command%20exists%20and%20%60node%20-v%60%20is%2018.18%20or%20newer%3B%20stop%20and%20tell%20me%20if%20not.%20Explain%20that%20this%20adds%20hooks%2C%20skills%20and%20an%20MCP%20server%2C%20and%20ask%20me%20to%20approve.%20After%20I%20approve%2C%20run%20%60grok%20plugin%20install%20%27IgorGanapolsky%2FThumbGate%23plugins%2Fcursor-marketplace%27%20--trust%60%2C%20run%20%60grok%20plugin%20list%60%20to%20confirm%20thumbgate%20is%20listed%2C%20and%20tell%20me%20to%20restart%20grok.%20Do%20not%20edit%20my%20projects." data-cta-id="install_open_app">Open in Grok Build</a> <button type="button" class="copy-cmd" data-copy-plain data-copy-text="Help me install ThumbGate for Grok Build. First check that the `grok` command exists and `node -v` is 18.18 or newer; stop and tell me if not. Explain that this adds hooks, skills and an MCP server, and ask me to approve. After I approve, run `grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust`, run `grok plugin list` to confirm thumbgate is listed, and tell me to restart grok. Do not edit my projects." data-dest="Copied. Paste into Grok Build">Copy the request instead</button><p class="step-note">Opens Grok Build, request filled in. You press send, then approve. Not click-tested yet.</p></div>
             <ol class="itab-steps step-cards">
               <li><strong>Install the plugin</strong>
                 <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
@@ -1431,13 +1434,13 @@ $ ... "terraform destroy" | thumbgate gate-check
     document.querySelectorAll('[data-copy-plain]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var code = btn.closest('pre') && btn.closest('pre').querySelector('code');
-        var text = code ? code.textContent : '';
+        var text = btn.dataset.copyText || (code ? code.textContent : '');
         if (btn.hasAttribute('data-copy-all')) {
           text = Array.prototype.map.call(document.querySelector('#install ol.itab-steps').querySelectorAll('pre.cc-cmd code'), function (c) { return c.textContent; }).slice(0, 3).join('\n');
         }
         var prev = btn.textContent;
         var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 2600); };
-        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash(btn.hasAttribute('data-copy-all') ? 'Copied. Paste one at a time' : copiedMsg(text)); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash(btn.dataset.dest || (btn.hasAttribute('data-copy-all') ? 'Copied. Paste one at a time' : copiedMsg(text))); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
       });
     });
     var loginBar = document.getElementById('paidLoginBar');
