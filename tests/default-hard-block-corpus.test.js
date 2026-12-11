@@ -28,6 +28,9 @@ function setup() {
     USERPROFILE: home,
     THUMBGATE_FEEDBACK_DIR: path.join(home, 'feedback'),
     THUMBGATE_NO_TELEMETRY: '1',
+    // The corpus fires more than the 8 warnings a session may show (scripts/warn-budget.js), which silently dropped the
+    // token-shunt line this file asserts on. The budget has its own tests.
+    THUMBGATE_WARN_BUDGET: 'off',
   });
   for (const key of Object.keys(process.env)) {
     if (/^THUMBGATE_(STRICT|GOVERNANCE|HOOKS_ENFORCE|HOTFIX|HARD_BLOCK)/.test(key)) delete process.env[key];
