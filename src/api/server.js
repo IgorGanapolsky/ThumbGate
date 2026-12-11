@@ -280,7 +280,6 @@ const {
   getBillingSummary,
   getBillingSummaryLive,
   getBillingSummariesLive,
-  verifyPaidCheckoutSession,
   countStripeVerifiedPaidOrdersLive,
 } = require('../../scripts/billing');
 
@@ -6012,6 +6011,44 @@ function renderCheckoutSuccessPage(runtimeConfig) {
 </html>`;
 }
 
+// /success for a visit Stripe has not confirmed as paid (bare visit, bot, unknown or unpaid session, Stripe error).
+// No key block, no activation steps, no telemetry beacons: nothing on it may read as a purchase.
+function renderCheckoutNotCompletedPage(runtimeConfig, reason = '') {
+  const pricingUrl = escapeHtmlAttribute(new URL('/pricing', runtimeConfig.appOrigin).toString());
+  const supportUrl = escapeHtmlAttribute(new URL('/support', runtimeConfig.appOrigin).toString());
+  const retryLine = reason === 'verification_error' || reason === 'not_paid'
+    ? '\n    <p>If you just paid, refresh this page in a minute. We could not reach a confirmation yet.</p>'
+    : '';
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payment not completed</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <style>
+    body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #f6f1e8; color: #1d1b18; }
+    main { max-width: 720px; margin: 0 auto; padding: 64px 20px 80px; }
+    h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.05; margin: 0 0 14px; }
+    p { font-size: 18px; color: #625a4d; margin: 0 0 20px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .actions a { display: inline-block; text-decoration: none; background: #b85c2d; color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 700; font-size: 15px; }
+    .actions a.secondary { background: #fffdf9; color: #1d1b18; border: 1px solid #d7cfbf; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>We could not confirm a payment.</h1>
+    <p>No charge was confirmed for this link.</p>${retryLine}
+    <div class="actions">
+      <a href="${pricingUrl}">Go to pricing</a>
+      <a class="secondary" href="${supportUrl}">Contact support</a>
+    </div>
+  </main>
+</body>
+</html>`;
+}
+
 function renderCheckoutCancelledPage(runtimeConfig) {
   const proDirectUrl = escapeHtmlAttribute(new URL('/go/pro-direct?utm_source=website&utm_medium=checkout_cancel_recovery&utm_campaign=pro_upgrade', runtimeConfig.appOrigin).toString());
   const playbookUrl = escapeHtmlAttribute(new URL('/go/playbook-999?utm_source=website&utm_medium=checkout_cancel_recovery&utm_campaign=playbook_999', runtimeConfig.appOrigin).toString());
@@ -10656,8 +10693,10 @@ async function addContext(){
     }
 
     if (isGetLikeRequest && pathname === '/success') {
+      const notCompletedHeaders = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' };
       if (isHeadRequest) {
-        sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), {}, {
+        // HEAD never calls Stripe, so it never implies success: headers of the not-completed page.
+        sendHtml(res, 200, renderCheckoutNotCompletedPage(hostedConfig), notCompletedHeaders, {
           headOnly: true,
         });
         return;
@@ -10667,7 +10706,17 @@ async function addContext(){
       const journeyState = resolveJourneyState(req, parsed);
       // Any GET reaches this page (bots, probes, our own agents). It only counts
       // as a success when Stripe reports the session_id as paid.
-      const successCheck = await verifyPaidCheckoutSession(parsed.searchParams.get('session_id'));
+      // Fail closed: a Stripe error is never a success.
+      let successCheck;
+      try {
+        // Read through the module so tests can stub a throwing or paid Stripe lookup.
+        successCheck = await require('../../scripts/billing').verifyPaidCheckoutSession(parsed.searchParams.get('session_id'));
+      } catch {
+        successCheck = { verified: false, reason: 'verification_error' };
+      }
+      if (!successCheck || successCheck.verified !== true) {
+        successCheck = { verified: false, reason: (successCheck && successCheck.reason) || 'verification_error' };
+      }
       const successEventType = successCheck.verified ? 'checkout_success_page_view' : 'checkout_success_unverified';
       appendBestEffortTelemetry(FEEDBACK_DIR, {
         eventType: successEventType,
@@ -10698,19 +10747,21 @@ async function addContext(){
           measurementId: resolveGaMeasurementIds(process.env)[0],
         });
       }
-      sendHtml(
-        res,
-        200,
-        renderCheckoutSuccessPage(hostedConfig),
-        journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {},
-        {
-          gaEvents: gaPurchase,
-          // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
-          oaiPurchase: successCheck.verified && require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
-            ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
-            : null,
-        }
-      );
+      const cookieHeaders = journeyState.setCookieHeaders.length ? { 'Set-Cookie': journeyState.setCookieHeaders } : {};
+      if (!successCheck.verified) {
+        sendHtml(res, 200, renderCheckoutNotCompletedPage(hostedConfig, successCheck.reason), {
+          ...cookieHeaders,
+          ...notCompletedHeaders,
+        });
+        return;
+      }
+      sendHtml(res, 200, renderCheckoutSuccessPage(hostedConfig), cookieHeaders, {
+        gaEvents: gaPurchase,
+        // Same eligibility as the server event: live, paid amount above zero, not the owner, ad ids consented.
+        oaiPurchase: require('../../scripts/openai-ads').buildCapiEvent(successCheck.session, process.env)
+          ? { id: parsed.searchParams.get('session_id'), plan: successCheck.session.metadata.planId || parsed.searchParams.get('plan_id') }
+          : null,
+      });
       return;
     }
 
