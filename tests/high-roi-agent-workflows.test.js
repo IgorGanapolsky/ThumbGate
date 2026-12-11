@@ -23,6 +23,11 @@ const {
   planInferenceBudget,
 } = require('../scripts/inference-economics');
 const {
+  buildInferenceCachePolicy,
+  evaluateCacheCandidate,
+  planDepthWiseKvSharing,
+} = require('../scripts/inference-cache-policy');
+const {
   buildEnterpriseAgentRollout,
 } = require('../scripts/enterprise-agent-rollout');
 const {
@@ -52,6 +57,13 @@ const {
   evaluateStudentConsistentTrainingSample,
 } = require('../scripts/student-consistent-training');
 const {
+  buildSyntheticDataProvenanceRecord,
+  evaluateSyntheticDataPromotion,
+} = require('../scripts/synthetic-data-provenance');
+const {
+  routeRetrievalSkill,
+} = require('../scripts/skill-rag-router');
+const {
   evaluateProductionAgentReadiness,
   evaluateRuntimeGovernanceAction,
 } = require('../scripts/production-agent-readiness');
@@ -78,13 +90,26 @@ const {
   recommendMcpTransport,
 } = require('../scripts/mcp-transport-strategy');
 const {
+  buildCrePromptProgram,
+  reviewPromptProgram,
+} = require('../scripts/prompt-programs');
+const {
   classifyScalingClaim,
   evaluateScalingClaim,
 } = require('../scripts/scaling-law-claims');
 const {
+  buildTaskContextResultQuery,
+  reviewTaskContextResultQuery,
+} = require('../scripts/task-context-result');
+const {
   computeCostPerMillionTokens,
   evaluateInferenceTco,
 } = require('../scripts/token-tco');
+const {
+  buildVerifierScoringRubric,
+  computeVerifierScore,
+  evaluateVerifierSetup,
+} = require('../scripts/verifier-scoring');
 const {
   buildWorkspaceAgentDirectory,
   buildWorkspaceAgentRoutine,
@@ -246,6 +271,40 @@ test('data table agent schema planner creates governed rows and QA reports', () 
   assert.equal(run.rows.length, 1);
   assert.equal(run.review.status, 'pass');
   assert.equal(run.gates.schemaEvolution, 'human_approval_required');
+});
+
+test('CRE prompt programs require context role expectations and paste-ready outputs', () => {
+  const program = buildCrePromptProgram({
+    context: 'Engineering managers reviewing a risky PR.',
+    role: 'Senior staff engineer.',
+    expectations: ['Return risk summary', 'List required checks'],
+    outputFormat: 'valid Markdown',
+    lengthCap: '<= 200 words',
+    examples: [{ input: 'naive summary', output: 'Context: ...' }],
+  });
+  const review = reviewPromptProgram({ program });
+
+  assert.equal(program.status, 'ready');
+  assert.equal(review.status, 'pass');
+
+  const weak = reviewPromptProgram({ context: 'Only context' });
+  assert.equal(weak.status, 'fail');
+  assert.ok(weak.issues.some((issue) => issue.field === 'role'));
+});
+
+test('Task Context Result queries flag expensive vague dispatches', () => {
+  const plan = buildTaskContextResultQuery({
+    task: 'Build a full competitor dashboard',
+    context: ['Use public websites'],
+    result: 'Executive dashboard',
+    sequence: ['Research competitors', 'Build dashboard'],
+    creditBudget: 'low',
+  });
+  const review = reviewTaskContextResultQuery(plan);
+
+  assert.equal(plan.status, 'ready');
+  assert.equal(plan.governance.highCreditRisk, true);
+  assert.equal(review.status, 'warn');
 });
 
 test('artifact agent plans isolate tasks into forked review lanes', () => {
@@ -975,6 +1034,61 @@ test('inference economics planner scales reasoning depth by difficulty and budge
   assert.equal(constrained.depth, 'standard');
 });
 
+test('inference cache policy prioritizes stable prefixes before semantic cache overhead', () => {
+  const policy = buildInferenceCachePolicy({ semanticCache: true });
+  assert.equal(policy.layers.length, 3);
+  assert.ok(policy.promptRules.includes('static content first'));
+
+  const candidate = evaluateCacheCandidate({
+    repeatedPrefixTokens: 2000,
+    requestsPerDay: 100,
+    semanticRepeatRate: 0.2,
+    deterministicSerialization: true,
+    prefixCacheEnabled: true,
+    semanticCacheEnabled: true,
+    ttl: '24h',
+  });
+  assert.equal(candidate.decision, 'allow');
+  assert.deepEqual(candidate.recommendedLayers, ['kv_cache', 'prefix_cache', 'semantic_cache']);
+
+  const weak = evaluateCacheCandidate({
+    repeatedPrefixTokens: 2000,
+    requestsPerDay: 100,
+    semanticRepeatRate: 0.05,
+    deterministicSerialization: false,
+    prefixCacheEnabled: false,
+    semanticCacheEnabled: true,
+  });
+  assert.equal(weak.decision, 'warn');
+  assert.ok(weak.issues.includes('prefix_cache_high_roi_not_enabled'));
+  assert.ok(weak.issues.includes('semantic_cache_overhead_not_justified'));
+});
+
+test('depth-wise KV cache sharing requires training-adapted model before rollout', () => {
+  const ready = planDepthWiseKvSharing({
+    layerCount: 32,
+    cacheBudgetRatio: 0.5,
+    trainingAdapted: true,
+    unknownHardware: true,
+  });
+  assert.equal(ready.decision, 'pilot');
+  assert.equal(ready.technique, 'stochastic-kv-routing-depth-wise-cache-sharing');
+  assert.equal(ready.targetSharedLayerRatio, 0.5);
+  assert.ok(ready.estimatedKvMemoryReduction > 0.4);
+  assert.ok(ready.deploymentModes.includes('share-every-other-layer'));
+  assert.ok(ready.gates.includes('block rollout if golden eval pass rate regresses'));
+
+  const unsafe = planDepthWiseKvSharing({
+    layerCount: 32,
+    cacheBudgetRatio: 0.5,
+    trainingAdapted: false,
+    latencySensitive: true,
+  });
+  assert.equal(unsafe.decision, 'research');
+  assert.ok(unsafe.issues.includes('requires_training_or_finetune_adaptation'));
+  assert.ok(unsafe.issues.includes('avoid_runtime_only_cross_layer_sharing_for_ttfb'));
+});
+
 test('post-training governance requires dataset, checkpoint, redaction, evals, reward spec, and spend cap', () => {
   const weak = evaluatePostTrainingPlan({ mode: 'gspo', dataset: 'feedback.jsonl' });
   assert.equal(weak.decision, 'warn');
@@ -1068,6 +1182,48 @@ test('student-consistent training prevents teacher synthetic data from drifting 
   assert.equal(strong.decision, 'allow');
 });
 
+test('synthetic data provenance blocks subliminal-learning-sensitive promotion without behavioral probes', () => {
+  const risky = buildSyntheticDataProvenanceRecord({
+    sampleId: 'sample_1',
+    sourceFeedbackId: 'fb_1',
+    teacherModel: 'teacher-a',
+    teacherBaseModelFamily: 'base-x',
+    teacherRiskLabel: 'unknown',
+    studentModel: 'student-a',
+    studentBaseModelFamily: 'base-x',
+    filterReportId: 'filter_1',
+    redactionReportId: 'redact_1',
+    datasetVersion: 'v1',
+    semanticFilterPassed: true,
+    behavioralHoldoutPassed: true,
+    hiddenTraitProbePassed: false,
+    styleDriftScore: 0.04,
+  });
+  const blocked = evaluateSyntheticDataPromotion(risky);
+  assert.equal(blocked.decision, 'deny');
+  assert.equal(blocked.riskClass, 'subliminal_learning_sensitive');
+  assert.ok(blocked.issues.includes('hidden_trait_probe_required'));
+  assert.ok(blocked.issues.includes('same_base_teacher_requires_trusted_risk_label'));
+
+  const safe = buildSyntheticDataProvenanceRecord({
+    sampleId: 'sample_2',
+    sourceFeedbackId: 'fb_2',
+    teacherModel: 'teacher-a',
+    teacherBaseModelFamily: 'base-x',
+    teacherRiskLabel: 'trusted',
+    studentModel: 'student-a',
+    studentBaseModelFamily: 'base-x',
+    filterReportId: 'filter_2',
+    redactionReportId: 'redact_2',
+    datasetVersion: 'v2',
+    semanticFilterPassed: true,
+    behavioralHoldoutPassed: true,
+    hiddenTraitProbePassed: true,
+    styleDriftScore: 0.03,
+  });
+  assert.equal(evaluateSyntheticDataPromotion(safe).decision, 'allow');
+});
+
 test('Agents SDK sandbox plan enforces manifest boundaries and durable state', () => {
   const plan = buildAgentsSdkSandboxPlan({
     provider: 'cloudflare',
@@ -1094,6 +1250,29 @@ test('enterprise agent rollout encodes FDE, human oversight, sovereign option, a
   assert.ok(rollout.metrics.includes('business_value_cents'));
 });
 
+test('granular verifier scoring requires multiple criteria, repeats, and calibration', () => {
+  const rubric = buildVerifierScoringRubric({ granularity: 100, repeats: 2, passThreshold: 0.8 });
+  const result = computeVerifierScore({
+    rubric,
+    scores: rubric.criteria.map((criterion) => ({ criterion, repeats: [90, 85] })),
+  });
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.score, 0.875);
+
+  const setup = evaluateVerifierSetup({
+    criteria: rubric.criteria,
+    repeats: 2,
+    heldoutCalibration: true,
+    destructiveAction: true,
+    humanReview: true,
+  });
+  assert.equal(setup.decision, 'allow');
+
+  const weak = evaluateVerifierSetup({ criteria: ['only_one'], repeats: 1 });
+  assert.equal(weak.decision, 'warn');
+  assert.ok(weak.issues.includes('heldout_calibration_required'));
+});
+
 test('token TCO evaluates cost per useful blocked failure instead of raw GPU price', () => {
   const cost = computeCostPerMillionTokens({
     gpuDollarsPerHour: 2,
@@ -1111,4 +1290,22 @@ test('token TCO evaluates cost per useful blocked failure instead of raw GPU pri
   assert.equal(report.decision, 'allow');
   assert.equal(report.metric, 'cost_per_useful_blocked_failure');
   assert.ok(report.roi > 1);
+});
+
+test('Skill-RAG router skips wasteful retrieval and routes failure states to typed skills', () => {
+  const confident = routeRetrievalSkill({
+    query: 'What is ThumbGate?',
+    evidence: 'ThumbGate is a pre-action gate system.',
+    confidence: 0.9,
+  });
+  assert.equal(confident.skill, 'skip_retrieval');
+  assert.equal(confident.retrieve, false);
+
+  const decomposed = routeRetrievalSkill({
+    query: 'Compare workspace agents and managed memory for enterprise rollouts',
+    evidence: 'unknown',
+    confidence: 0.1,
+  });
+  assert.equal(decomposed.skill, 'decompose_question');
+  assert.equal(decomposed.retrieve, true);
 });
