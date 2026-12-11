@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.99.1
+
+### Patch Changes
+
+- ee2e592: Owner console, money tab: a new "Every checkout, past 30 days" table lists each Stripe checkout session (bots and the owner left out), newest first, with its source (utm source, medium, campaign and referrer host), plan and amount, and how it ended: paid, completed with no charge, payment pending, not paid before it expired, or still open. It is read from Stripe only and carries no email or customer id.
+- f2bd06d: The admin console's first screen now shows an install-to-payment funnel from first-party CLI telemetry: new installs, first real block, Pro offer seen, checkout opened from the offer (and how many from the Claude Code plugin), Pro checkouts started, and Stripe-reconciled paid orders, for the past 7 and 30 days. Missing numbers show as Unknown, never zero.
+- 9d56caf: Install page: a plain Cursor install (one command into Cursor's local plugins folder, plus a check) and a Grok Build install (`grok plugin install`, plus a check), each with a copy button. Both were run against a clean home folder: the plugin manifest validates and Grok loads its skills, hooks and MCP server.
+- beea443: Doctor now recognizes a Claude Code plugin install. When the ThumbGate plugin is enabled, its hooks and MCP server count as wired, so `/thumbgate-doctor` reports READY instead of telling plugin users to run `npx thumbgate init` or add a `.mcp.json` entry.
+- acbf977: Removes the `typesafe-typed-questions` command (and its aliases `typesafe-hook`, `typed-questions`, `jev-typed-questions`), its script, skill and docs: Jev (typesafe.ai) is no longer part of the stack. The two gate templates that block a model-emitted PreToolUse verdict stay, without the Jev-specific wording.
+- 15c70b0: Homepage: the hero button copies one terminal line that installs the Claude Code plugin, and the release badge and footer show the newest GitHub release (what the plugin installs) instead of npm's.
+- 228d19f: Add a small recorded install and force-push check demo (28 KB GIF) to the homepage install section.
+- ed02ff8: Install section: the desktop-app tab now says plainly it is untested and points to the tested routes; the plugin tab explains install scope; Windows/npx/npm notes moved into the Terminal tab; the recommended badge no longer looks selected.
+- 4cebe55: The "You should see" box in the thumbgate.ai install section now fits every tab: plugin users see Claude show the [GATE:force-push] reason, and the status line is marked as terminal-install only, since the plugin does not add it.
+- 90d2885: The thumbgate.ai install tabs open on the Claude Code plugin, now marked recommended, instead of the terminal install.
+- a588ba8: The thumbgate.ai install section is now three numbered steps (paste, restart, check), each with its own Copy button and a clear success line. Troubleshooting, the plugin, desktop app and other-agent routes, and what the install changes and how to remove it move into collapsible panels.
+- c8a8392: Redesign the homepage install section: three tabs (Terminal, Claude Code plugin, Claude desktop app), a shorter install command, a flow diagram, an expected-output example, and fixes and removal steps in a collapsed block.
+- 4408999: Nebius relay: price DeepSeek V4.1 Flash at 1.25x its listed rate instead of the flat worst-case price, so Hermes' large prompts do not exhaust the daily guard in minutes. Other models keep the conservative price.
+- 8054127: Slack relay: leave out apps the person already @mentioned, so a double mention no longer interrupts the agent (Hermes dropped the first message).
+
 ## 1.99.0
 
 ### Minor Changes
