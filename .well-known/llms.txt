@@ -65,7 +65,7 @@ Then ask Claude to run a dry-run force-push; ThumbGate blocks it. The npm packag
 - 14-day team pilot: request-only, no self-serve checkout. A team tells us its size and coding agent at https://thumbgate.ai/pilot, and a person replies by email with how the pilot would run. There is no one-time setup service.
 
 <!-- product-facts:facts-txt:start -->
-## Product facts (verified 2026-12-01, npm 1.64.0)
+## Product facts (verified 2026-12-11, npm 1.93.0)
 
 ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
