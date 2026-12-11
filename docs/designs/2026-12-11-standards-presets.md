@@ -1,6 +1,6 @@
 # Standards presets: a proven map from security frameworks to ThumbGate gates, and opt-in warn-only gates for the gaps
 
-Status: revision 2 (round 1: comprehension GO with 5 Majors, adversarial GO with 7 Majors, all resolved or accepted below). Review process: `.claude/skills/design-review/SKILL.md` (an author, the "Elephant", and fresh reviewers, the "Goldfish"). This is "Pillar 2" of `docs/designs/2026-12-10-passive-learning-foresight.md`, now designed in full.
+Status: revision 3 (round 1: comprehension GO with 5 Majors, adversarial GO with 7 Majors, resolved in revision 2; readiness GO with 8 Majors, resolved in revision 3 under "Implementation decisions"). Reports: `docs/designs/reviews/2026-12-11-standards-presets/`. Review process: `.claude/skills/design-review/SKILL.md` (an author, the "Elephant", and fresh reviewers, the "Goldfish"). This is "Pillar 2" of `docs/designs/2026-12-10-passive-learning-foresight.md`, now designed in full.
 
 Direction from the owner and CEO (Igor Ganapolsky), 10 Dec 2026: ship ready-made presets mapped to top industry security standards, kept current by research. The coordinator confirmed the go-ahead on 11 Dec 2026 with the condition "honest claims only".
 
@@ -63,7 +63,7 @@ All `action: "warn"`; each has an `id` starting `std-`, a `layer`, a `message`, 
 | id | Fires on | Safe lookalikes |
 | --- | --- | --- |
 | `std-install-from-url` | `npm`/`pnpm`/`bun` install or add, `yarn add`, `pip`/`pip3`/`uv pip install` with a `git+`, `github:`, `http(s)://` source, `--index-url`, `--extra-index-url` or `--registry` | `npm install lodash`, `pip install requests`, `npm install --save-dev typescript` |
-| `std-sudo` | (also fires inside a Dockerfile-building `RUN` line only if that text is part of the Bash command) a command whose first word (or first word after `;`, `&&`, `\|`, `(`) is `sudo` | `echo sudo is a word`, `git log --grep sudo` |
+| `std-sudo` | a command whose first word (or first word after `;`, `&&`, `\|`, `(`) is `sudo` | `echo sudo is a word`, `git log --grep sudo` |
 | `std-env-dump` | `printenv`, `env`, `export -p`, `declare -x` as the whole command or followed only by a pipe, redirect or `;` (so `env \| grep X` and `env > f` fire; `env FOO=1 cmd` and `printenv HOME` do not). Easily evaded (`cat /proc/self/environ`, `python -c`, `set`), so the note says so | `printenv HOME`, `env FOO=1 node x.js` |
 | `std-run-fetched-output` | `eval "$(curl ...)"`, `source <(curl ...)`, `bash <(curl ...)` (also `wget`, `sh`, `zsh`, `dash`, `.`) | `curl -fsSL https://example.org/x -o x`, `bash ./local.sh` |
 
@@ -135,6 +135,27 @@ None of `scripts/gates-engine.js`, `scripts/gate-*.js`, `hooks/**`, `config/gate
 2. Tests first: validation failures (unknown gate, missing proof, `partial` without gates, `not-covered` without why, bad status, missing edition); every proof sample fires its gate through `gate-check` with the framework's preset gates loaded from a temp extra-gates file; every `std-*` gate has at least one `safe` command that does not fire it, and its proof sample is not flagged by the built-in set alone; install into a temp `HOME`, then `gate-check` with no env override shows the gate; install twice changes nothing; `--remove` restores the original bytes' meaning (same parsed JSON); an untagged same-id gate is skipped; invalid JSON target is left untouched and exit 1; `--dry-run` writes nothing; every library gate is `warn`; timing of each pattern on a 100 KB hostile string under 50 ms; `standards --json` parses and counts match the files; output never contains the words "compliant", "certified" or "meets".
 3. Proof runs use `execFile` with a concurrency of 4 and a temp `HOME` and `THUMBGATE_FEEDBACK_DIR`, with the same environment clean-up as `tests/rule-packs.test.js`, and match on `[GATE:<id>]` anywhere in the output (a warning and a deny both carry it).
 4. Rollout: ships in the next release; no flag needed because nothing changes until a person runs `thumbgate preset`.
+
+## Implementation decisions (from the round 1 readiness review)
+
+Phases, each leaving the repository green: (1) library, two crosswalks, `validateCrosswalk`, loaders and tests for validation and proofs; (2) `standards` command; (3) `preset` install, remove, dry-run, status. One PR, three commits.
+
+Patterns (JavaScript regex source, case-sensitive, `layer` in brackets):
+- `std-install-from-url` [Supply Chain]: `(?:^|[;&|]\s*)(?:sudo\s+)?(?:(?:npm|pnpm|bun)\s+(?:install|i|add)|yarn\s+add|(?:pip3?|uv\s+pip|python3?\s+-m\s+pip)\s+install)\b[^;&|\n]{0,600}(?:git\+|github:|https?://|--(?:extra-)?index-url\b|--registry\b)`. Message: "Installs a package from a URL, a git source or a custom index instead of the default registry."
+- `std-sudo` [Execution]: `(?:^|[;&|(]\s*)sudo\s+\S`. Message: "The agent is asking for root with sudo." It fires when a command starts with `sudo`, including a `sudo` that begins a line inside a multi-line command; accepted.
+- `std-env-dump` [Execution]: `(?:^|[;&|(]\s*)(?:printenv|env|export\s+-p|declare\s+-x)\s*(?:$|[;&|)>])`. Message: "Prints every environment variable, which can land secrets in the transcript." So `env | grep X` and `env > f` fire; `env FOO=1 cmd` and `printenv HOME` do not.
+- `std-run-fetched-output` [Execution]: `(?:\beval\s+["']?\$\(\s*(?:curl|wget)\b|(?:\bsource|\.)\s+<\(\s*(?:curl|wget)\b|\b(?:ba|z|da)?sh\s+<\(\s*(?:curl|wget)\b)`. Message: "Runs the output of a download as code."
+These were probed with `thumbgate gate-check` on 11 Dec 2026 against the built-in set and fired as listed (the install pattern carries its own scan bound; the other three are anchored and short, and the timing test covers all four). The tests, not this text, are the final judge; if a pattern changes during implementation the table in section 2 and this list are updated together.
+
+Schema additions: a proof entry is `{ "gate": id, "command": string, "expectGate": id (optional) }`. Without `expectGate` the named gate's `[GATE:<id>]` must appear in the output; with it, that id must appear instead (used for the shadowing sample, where `gate` is the preset gate and `expectGate` is `deny-network-egress`; such a sample does not count as proof that the preset gate fires). A `note` may name a gate that is not counted by writing it as `(not counted: <id>)`; the test strips those before checking. Date fields must match `^\d{4}-\d{2}-\d{2}$`. Counts asserted by tests: OWASP 4 partial and 6 not-covered, NIST 3 partial and 16 not-covered.
+
+Crosswalk contents: the implementer writes the proof commands and the `note` and `why` texts; the proof test is the acceptance check for every sample. NIST category titles are paraphrases of the one-line category statements in the AI RMF 1.0 core (NIST AI 100-1, Tables 1 to 4, read 11 Dec 2026 on the NIST AIRC site). GOVERN 6 (policies for third-party software, data and supply chain) and MANAGE 3 (third-party risk managed) are grouped because both concern third-party software; the note says the gates check installs and downloads only.
+
+"Not flagged by the built-in set alone" means: run `gate-check` with `THUMBGATE_EXTRA_GATES` unset and a temp `HOME` with no extra-gates file, and require that the output has no `[GATE:` at all for the preset gates' own proof samples.
+
+CLI: `bin/cli.js` adds `case 'standards'` and `case 'preset'`, each calling `main(argv)` from `scripts/standards-crosswalk.js`, which returns the exit code. Flags: `--dry-run`, `--remove`, `--status`, `--json` (standards only). `--status` cannot be combined with `--remove` or `--dry-run` (exit 2); `--remove --dry-run` prints what would be removed. `--dry-run` prints `would add std-x`, `would remove std-x`, or `no change`. Exit codes: 0 success, `--status`, or an untagged same-id skip; 1 invalid target file or a skipped non-warn gate; 2 unknown framework or bad flags. The written file ends with a trailing newline. The temp file is `<target>.tmp-<pid>` in the real path's folder (symlink resolved with `fs.realpathSync` first). Hosted or tenant scope is detected with the same environment check the engine uses; if that cannot be reused without importing the engine, the command prints which file it wrote and says it could not tell whether the engine will read it.
+
+Files, exact: `package.json` `files` gets `scripts/standards-crosswalk.js` and `config/standards/`; `scripts` gets `"test:standards": "node --test tests/standards-crosswalk.test.js"` and it is added to the test chain; `tests/package-boundary.test.js` and `tests/public-core-boundary.test.js` are edited only if their ratchets fail, with a comment; changeset `.changeset/standards-presets.md` is `minor` with a one-sentence summary.
 
 ## Accepted trade-offs
 
