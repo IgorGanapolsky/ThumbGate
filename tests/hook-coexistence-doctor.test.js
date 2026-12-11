@@ -156,3 +156,26 @@ test('isThumbgateCommand recognizes the commands the ThumbGate installer generat
   assert.equal(isThumbgateCommand('node /workspace/ThumbGate/vendor/other/bin/cli.js lint'), false);
   assert.equal(isThumbgateCommand('/usr/local/bin/other-hook gate-check'), false);
 });
+
+test('an enabled ThumbGate Claude Code plugin counts as the PreToolUse hook being wired', () => {
+  const home = mkTmp();
+  const project = mkTmp();
+  writeJson(path.join(home, '.claude', 'settings.json'), {
+    enabledPlugins: { 'thumbgate@thumbgate-marketplace': true, 'other@somewhere': true },
+  });
+  const report = coexistenceReport(project, { HOME: home });
+  assert.equal(report.thumbgateWired, true);
+  assert.equal(report.pluginEnabled, true);
+  assert.match(formatCoexistence(report), /wired: yes \(Claude Code plugin\)/);
+});
+
+test('a disabled or unrelated plugin does not count as wired', () => {
+  const home = mkTmp();
+  const project = mkTmp();
+  writeJson(path.join(home, '.claude', 'settings.json'), {
+    enabledPlugins: { 'thumbgate@thumbgate-marketplace': false, 'other@somewhere': true, 'not-thumbgate@x': true },
+  });
+  const report = coexistenceReport(project, { HOME: home });
+  assert.equal(report.thumbgateWired, false);
+  assert.equal(report.pluginEnabled, false);
+});

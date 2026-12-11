@@ -141,3 +141,20 @@ export async function status(store, env = process.env, now = Date.now()) {
   const l = fresh(entry && entry.data, now);
   return { ...l, caps: caps(env), model_allowlist: [...ALLOWED_MODELS] };
 }
+
+// Hermes (and other OpenAI clients) ask for stream:true. The guard always calls Nebius non-streaming so it can bill exactly,
+// then replays the finished completion as a minimal SSE stream: one content/tool-call chunk, one finish chunk, [DONE].
+export function toSse(data) {
+  const choice = (data && data.choices && data.choices[0]) || {};
+  const msg = choice.message || {};
+  const base = { id: data.id || 'chatcmpl-relay', object: 'chat.completion.chunk', created: data.created || Math.floor(Date.now() / 1000), model: data.model };
+  const delta = { role: 'assistant' };
+  if (msg.content) delta.content = msg.content;
+  if (msg.reasoning_content) delta.reasoning_content = msg.reasoning_content;
+  if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) delta.tool_calls = msg.tool_calls.map((t, index) => ({ index, ...t }));
+  const chunks = [
+    { ...base, choices: [{ index: 0, delta, finish_reason: null }] },
+    { ...base, choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason || 'stop' }], ...(data.usage ? { usage: data.usage } : {}) },
+  ];
+  return chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n';
+}

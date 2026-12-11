@@ -2,7 +2,7 @@
 // (Hermes on Railway sets it as a custom provider). POST /hooks/nebius/v1/chat/completions with
 // Authorization: Bearer NEBIUS_RELAY_TOKEN (or NEMOTRON_RELAY_TOKEN). GET /hooks/nebius/status shows the ledger. Caps: see lib/nebius.mjs.
 import { safeEqual } from './lib/wa.mjs';
-import { chat, status } from './lib/nebius.mjs';
+import { chat, status, toSse } from './lib/nebius.mjs';
 import { logAttempt, makeLimiter } from './lib/nemotron.mjs';
 
 const allow = makeLimiter(30, 60_000);
@@ -31,6 +31,7 @@ export default async (req) => {
   }
   const out = await chat(payload, { key: process.env.NEBIUS_API_KEY });
   logAttempt('nebius', out.ok ? 'ok' : 'failed', { status: out.status, total_usd: out.ledger && +out.ledger.total.toFixed(4) });
+  if (out.ok && payload && payload.stream === true) return new Response(toSse(out.data), { status: 200, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } });
   return out.ok ? json(out.data) : json({ error: { message: out.error, type: 'spend_guard' } }, out.status);
 };
 
