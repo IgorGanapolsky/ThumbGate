@@ -456,7 +456,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?(?:cdk\\s+destroy|pulumi\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack)\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:npx|yarn|pnpm\\s+(?:dlx|exec)|npm\\s+exec)\\s+(?:-y\\s+)?)?(?:cdk(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+destroy|pulumi(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack)\\b",
       "action": "block",
       "message": "Infrastructure teardown (cdk destroy, pulumi destroy, sam delete, serverless remove, cloudformation delete-stack) removes real resources. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
       "severity": "critical",
@@ -473,7 +473,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|ec2\\s+delete-(?:volume|snapshot|vpc)|s3api\\s+delete-objects?|logs\\s+delete-log-group|cloudformation\\s+delete-stack-set|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
       "action": "block",
       "message": "Destructive AWS call (terminate instances, delete database, table, role, key, bucket, secret or account). Most are irreversible. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
       "severity": "critical",
@@ -490,7 +490,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "/dev/(?:tcp|udp)/[\\w.-]+/\\d+|\\bnc(?:at)?\\b[^;&|\\n]*\\s-[a-z]*e\\s|\\bncat\\b[^;&|\\n]*--(?:sh-)?exec\\b|\\bsocat\\b[^;&|\\n]*\\bexec:|\\bbash\\s+-i\\s+>&|\\bmkfifo\\b[^\\n]*\\|\\s*(?:ba|z)?sh\\b[^\\n]*\\bnc\\b|\\bpython3?\\s+-c\\s+['\\\"][^'\\\"]*socket[^'\\\"]*(?:pty\\.spawn|dup2)",
+      "pattern": "(?:>&|<>|&>|\\bexec\\s+\\d+<>)\\s*/dev/(?:tcp|udp)/[^\\s/]+/\\d+|(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+)*(?:bash\\s+-i\\s+>&|nc(?:at)?\\b[^;&|\\n]*\\s-[a-z]*e\\s|ncat\\b[^;&|\\n]*--(?:sh-)?exec\\b|socat\\b[^\\n]*\\bexec:|mkfifo\\b[^\\n]*\\|\\s*(?:ba|z)?sh\\b[^\\n]*\\bnc\\b)|\\bpython3?\\s+-c\\s+[^\\n]*socket[^\\n]*(?:pty\\.spawn|dup2)",
       "action": "block",
       "message": "This looks like a reverse shell (a shell wired to a network socket). An agent has no reason to open one. Stop and tell the person. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
       "severity": "critical",
