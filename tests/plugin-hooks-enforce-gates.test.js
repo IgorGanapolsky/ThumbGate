@@ -20,15 +20,17 @@ test('hooks/hooks.json runs gate-check on every PreToolUse call', () => {
 
 test('--defer-financial leaves the single-use payment reservation to hook-pre-tool-use.js', () => {
   const { finalizeFinancialAuthorization } = require('../scripts/gates-engine');
-  const call = { tool_name: 'mcp__payments__create_payment', tool_input: { amount: 100 }, thumbgate_defer_financial: true };
-  assert.equal(finalizeFinancialAuthorization(call), null);
+  const call = { tool_name: 'mcp__payments__create_payment', tool_input: { amount: 100 } };
+  assert.equal(finalizeFinancialAuthorization({ ...call, thumbgate_defer_financial: true }), null);
+  // Without the flag the finalizer runs its normal path and does not return null for an unapproved payment.
+  assert.notEqual(finalizeFinancialAuthorization(call), null);
 });
 
 test('the plugin gate-check command denies a force push from a bare directory', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plug-home-'));
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plug-cwd-'));
   const payload = JSON.stringify({ tool_name: 'Bash', tool_input: { command: ['git', 'push', '--force'].join(' ') } });
-  const out = cp.execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'gate-check'], {
+  const out = cp.execFileSync(process.execPath, [path.join(ROOT, 'bin', 'cli.js'), 'gate-check', '--defer-financial'], {
     cwd,
     input: payload,
     encoding: 'utf8',
