@@ -9,9 +9,21 @@ const fn = (f) => pathToFileURL(path.join(__dirname, '..', 'deploy', 'netlify', 
 
 function memStore() {
   const m = new Map();
+  let n = 0;
   return {
-    get: async (k) => (m.has(k) ? JSON.parse(m.get(k)) : null),
-    setJSON: async (k, v) => { m.set(k, JSON.stringify(v)); },
+    getWithMetadata: async (k) => {
+      await new Promise((r) => setImmediate(r));
+      return m.has(k) ? { data: JSON.parse(m.get(k).v), etag: m.get(k).e } : null;
+    },
+    setJSON: async (k, v, o = {}) => {
+      await new Promise((r) => setImmediate(r));
+      const cur = m.get(k);
+      if (o.onlyIfNew && cur) return { modified: false };
+      if (o.onlyIfMatch && (!cur || cur.e !== o.onlyIfMatch)) return { modified: false };
+      n += 1;
+      m.set(k, { v: JSON.stringify(v), e: `e${n}` });
+      return { modified: true, etag: `e${n}` };
+    },
   };
 }
 const okFetch = (usage = { prompt_tokens: 100, completion_tokens: 50 }) => {
@@ -34,7 +46,7 @@ test('prepare allowlists fields and models, forces non-streaming, clamps max_tok
   assert.doesNotMatch(JSON.stringify(p.body), /ABCDEFGHIJKLMNOPQRSTUV/);
   assert.equal(n.prepare({ ...msg(), model: 'zai-org/GLM-5.4' }).status, 400, 'GLM-5.4 is not on the cheap allowlist');
   assert.equal(n.prepare({ model: n.DEFAULT_MODEL }).status, 400);
-  assert.equal(n.prepare(msg('x'.repeat(700000))).status, 413);
+  assert.equal(n.prepare(msg('x'.repeat(400000))).status, 413);
 });
 
 test('chat settles the ledger with real token counts and sends the key to Nebius only', async () => {
@@ -71,10 +83,35 @@ test('spend guard refuses once the total or daily cap would be crossed, and a fa
   const dayEnv = { NEBIUS_TOTAL_CAP_USD: '100', NEBIUS_DAY_CAP_USD: '0.001' };
   assert.match((await n.chat({ ...msg(), max_tokens: 4000 }, { key: 'k', store: dayStore, env: dayEnv, fetchImpl: impl })).error, /daily cap/);
   const failStore = memStore();
-  const bad = async () => ({ ok: false, status: 500, text: async () => 'boom' });
+  const bad = async () => ({ ok: false, status: 400, text: async () => 'bad request' });
   const failed = await n.chat(msg(), { key: 'k', store: failStore, fetchImpl: bad });
   assert.equal(failed.ok, false);
-  assert.equal(failed.ledger.total, 0, 'a failed call costs nothing');
+  assert.equal(failed.ledger.total, 0, 'a request Nebius rejected (4xx) costs nothing');
+});
+
+test('concurrent reservations cannot both pass a cap (compare-and-swap on the ledger)', async () => {
+  const n = await import(fn('lib/nebius.mjs'));
+  const store = memStore();
+  const env = { NEBIUS_TOTAL_CAP_USD: '1', NEBIUS_DAY_CAP_USD: '1' };
+  const results = await Promise.all([n.reserve(store, 0.75, env), n.reserve(store, 0.75, env), n.reserve(store, 0.75, env)]);
+  assert.equal(results.filter((r) => r.ok).length, 1, 'only one $0.75 reservation fits under a $1 cap');
+  const settled = await Promise.all([1, 2, 3, 4].map(() => n.settle(store, 0, 0.1)));
+  assert.ok(settled.length === 4);
+  assert.ok(Math.abs((await n.status(store, env)).total - 1.15) < 1e-9, 'concurrent settlements are not lost');
+});
+
+test('input estimate counts every billable field, and an unreachable upstream keeps the reservation', async () => {
+  const n = await import(fn('lib/nebius.mjs'));
+  const big = n.prepare({ ...msg(), response_format: { type: 'json_schema', json_schema: { description: 'x'.repeat(100000) } } });
+  assert.ok(big.reserve > 0.15, 'response_format is part of the reservation');
+  const store = memStore();
+  const down = async () => { throw new Error('socket hang up'); };
+  const out = await n.chat(msg(), { key: 'k', store, fetchImpl: down });
+  assert.equal(out.ok, false);
+  assert.ok((await n.status(store)).total > 0, 'a possibly billed call stays on the ledger');
+  const s500 = memStore();
+  const r500 = await n.chat(msg(), { key: 'k', store: s500, fetchImpl: async () => ({ ok: false, status: 500, text: async () => 'x' }) });
+  assert.ok(r500.ledger.total > 0, '5xx keeps the reservation');
 });
 
 test('daily total resets on a new UTC day while the running total stays', async () => {

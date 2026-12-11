@@ -18,7 +18,7 @@ export const OUT_USD_PER_M = 5;
 export const DEFAULT_TOTAL_CAP_USD = 12; // well under the $25 credit, which also leaves room for reporting lag
 export const DEFAULT_DAY_CAP_USD = 2;
 export const MAX_OUT_TOKENS = 4096;
-export const MAX_CALL_USD = 0.25;
+export const MAX_CALL_USD = 0.4;
 const KEYS = ['model', 'messages', 'max_tokens', 'temperature', 'top_p', 'tools', 'tool_choice', 'response_format', 'stop'];
 
 const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -50,38 +50,58 @@ export function prepare(payload) {
   body.max_tokens = Math.min(num(body.max_tokens, 1024), MAX_OUT_TOKENS);
   body.stream = false;
   const clean = redactDeep(body);
-  const inTok = Math.ceil(JSON.stringify(clean.messages).length / 3 + (clean.tools ? JSON.stringify(clean.tools).length / 3 : 0));
+  // Upper bound for every billable input field (messages, tools, response_format, stop): one token per UTF-8 byte.
+  const inTok = Buffer.byteLength(JSON.stringify(clean), 'utf8');
   const reserve = costUsd(inTok, clean.max_tokens);
   if (reserve > MAX_CALL_USD) return { error: `request too large (worst case $${reserve.toFixed(2)})`, status: 413 };
   return { body: clean, reserve };
 }
 
-async function load(store, now) {
-  const cur = (await store.get('spend', { type: 'json', consistency: 'strong' })) || {};
+const fresh = (cur, now) => {
   const day = dayOf(now);
-  return { total: Number(cur.total) || 0, day, dayTotal: cur.day === day ? Number(cur.dayTotal) || 0 : 0 };
+  return { total: Number(cur && cur.total) || 0, day, dayTotal: cur && cur.day === day ? Number(cur.dayTotal) || 0 : 0 };
+};
+
+// Atomic read-modify-write on the ledger: compare-and-swap on the blob's ETag, retried on conflict. Two overlapping
+// invocations can never both pass a cap check from the same stale ledger. `fn(ledger)` returns the new ledger, or
+// null to leave it untouched (a refusal). Fails closed (throws) if it cannot commit after several tries.
+async function mutate(store, now, fn) {
+  for (let i = 0; i < 12; i += 1) {
+    const entry = await store.getWithMetadata('spend', { type: 'json', consistency: 'strong' });
+    const before = fresh(entry && entry.data, now);
+    const after = fn({ ...before });
+    if (after === null) return { ledger: before, committed: false };
+    const w = entry && entry.etag
+      ? await store.setJSON('spend', after, { onlyIfMatch: entry.etag })
+      : await store.setJSON('spend', after, { onlyIfNew: true });
+    if (w && w.modified) return { ledger: after, committed: true };
+    await new Promise((r) => setTimeout(r, 15 + Math.random() * 60));
+  }
+  throw new Error('nebius ledger busy');
 }
-const save = (store, l) => store.setJSON('spend', l);
 
 // Take the worst-case cost up front. Returns {ok:false} when a cap would be crossed.
 export async function reserve(store, usd, env = process.env, now = Date.now()) {
   const c = caps(env);
-  const l = await load(store, now);
-  if (l.total + usd > c.total) return { ok: false, reason: 'total cap', ledger: l, caps: c };
-  if (l.dayTotal + usd > c.day) return { ok: false, reason: 'daily cap', ledger: l, caps: c };
-  l.total += usd;
-  l.dayTotal += usd;
-  await save(store, l);
-  return { ok: true, ledger: l, caps: c };
+  let reason = '';
+  const { ledger, committed } = await mutate(store, now, (l) => {
+    if (l.total + usd > c.total) { reason = 'total cap'; return null; }
+    if (l.dayTotal + usd > c.day) { reason = 'daily cap'; return null; }
+    l.total += usd;
+    l.dayTotal += usd;
+    return l;
+  });
+  return committed ? { ok: true, ledger, caps: c } : { ok: false, reason, ledger, caps: c };
 }
 
-// Replace the reservation with the real cost (or 0 on failure). Never refunds below zero.
+// Replace the reservation with the real cost. Never goes below zero.
 export async function settle(store, reserved, actual, now = Date.now()) {
-  const l = await load(store, now);
-  l.total = Math.max(0, l.total - reserved + actual);
-  l.dayTotal = Math.max(0, l.dayTotal - reserved + actual);
-  await save(store, l);
-  return l;
+  const { ledger } = await mutate(store, now, (l) => {
+    l.total = Math.max(0, l.total - reserved + actual);
+    l.dayTotal = Math.max(0, l.dayTotal - reserved + actual);
+    return l;
+  });
+  return ledger;
 }
 
 export async function defaultStore() {
@@ -102,19 +122,22 @@ export async function chat(payload, { key, store, env = process.env, fetchImpl =
     res = await fetchImpl(NEBIUS_URL, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(prep.body) });
     raw = await res.text();
   } catch {
-    await settle(st, prep.reserve, 0, now);
-    return { ok: false, status: 502, error: 'could not reach nebius' };
+    // The request may have been billed before the connection failed, so the reservation stays on the ledger.
+    return { ok: false, status: 502, error: 'could not reach nebius (reservation kept)' };
   }
   let data = null;
   try { data = JSON.parse(raw); } catch { /* handled below */ }
   const u = data && data.usage;
   const actual = u && Number.isFinite(u.prompt_tokens) ? costUsd(u.prompt_tokens, u.completion_tokens || 0) : prep.reserve;
-  const ledger = await settle(st, prep.reserve, res.ok ? actual : 0, now);
+  // Refund only when Nebius clearly rejected the request (4xx). A 5xx or an unreadable body may still have been billed.
+  const rejected = res.status >= 400 && res.status < 500;
+  const ledger = await settle(st, prep.reserve, res.ok ? actual : rejected ? 0 : prep.reserve, now);
   if (!res.ok || !data) return { ok: false, status: 502, error: `nebius ${res.status}: ${redactDeep(raw).slice(0, 200)}`, ledger };
   return { ok: true, status: 200, data, ledger };
 }
 
 export async function status(store, env = process.env, now = Date.now()) {
-  const l = await load(store || (await defaultStore()), now);
+  const entry = await (store || (await defaultStore())).getWithMetadata('spend', { type: 'json', consistency: 'strong' });
+  const l = fresh(entry && entry.data, now);
   return { ...l, caps: caps(env), model_allowlist: [...ALLOWED_MODELS] };
 }

@@ -4,6 +4,6 @@
   "version": "0.0.0",
   "description": "Netlify functions for ThumbGate. Only dependency: Netlify Blobs, used as the Nebius spend ledger.",
   "dependencies": {
-    "@netlify/blobs": "^8.1.0"
+    "@netlify/blobs": "^10.7.0"
   }
 }
