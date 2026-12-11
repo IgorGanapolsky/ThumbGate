@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.99.3
+
+### Patch Changes
+
+- 51a52a5: New public release-notes page at thumbgate.ai/changelog: recent changes in plain language, each labeled shipped, opt-in or planned, with the current version filled in and a link to the full GitHub Releases list.
+- 4061b69: Install page: the Cursor card now says Grok Build desktop app (formerly Cursor), and the terminal card says Grok Build terminal app, matching the Nov 30 2026 rename.
+- d03eacb: Grok Build install tab: keyboard tab order matches the labels, the steps say to restart grok and what a real denial looks like, and removal is marked untested.
+- 629a21a: Install section: a "Grok Build (formerly Cursor)" tab in the collapsed other-ways block, with the tested grok plugin install, so a Grok Build or Cursor user gets their command without leaving the section.
+- 36891c7: Install section: one visible route (a single /plugin install command, then one Claude-run check). Terminal, desktop app, scope, Node, PATH, npm note and uninstall moved into one collapsed "Other ways to install" block. Adds a "what this changes" line and a first-60-seconds thumbs-down example.
+- e958313: Nebius spend guard: stop calls killed by a function timeout from holding their full reservation forever, and price cached prompt tokens at the cached rate. Real Nebius spend was about $0.17 while the ledger had hit its daily cap.
+- 339afeb: The hook shim now installs its first runtime from the SHA-256-verified GitHub release channel instead of `npx thumbgate@latest`, so a fresh `thumbgate init` install runs the newest build while npm publishing is suspended. Any download or hash problem falls back to npx, and `THUMBGATE_UPDATE_CHANNEL=0` turns it off.
+
 ## 1.99.2
 
 ### Patch Changes
