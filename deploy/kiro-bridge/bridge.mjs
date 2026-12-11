@@ -52,20 +52,31 @@ function setupWorkspace() {
   else sh(`cd ${REPO_DIR} && git fetch -q origin main`);
 }
 
+// Each task gets its own git worktree (detached at origin/main) so two tasks never share a checkout.
+let taskSeq = 0;
 function askKiro(prompt) {
   return new Promise((resolve) => {
-    sh(`cd ${REPO_DIR} && git fetch -q origin main`);
-    const p = spawn('kiro-cli', ['chat', '--agent', 'tg', '--trust-all-tools', '--no-interactive', prompt], { cwd: REPO_DIR, env: kiroEnv() });
+    const dir = `${HOME}/work/tasks/t${Date.now()}-${taskSeq++}`;
+    sh(`cd ${REPO_DIR} && git fetch -q origin main && git worktree prune && git worktree add --detach ${dir} origin/main 2>&1 | tail -1`);
+    // detached: own process group, so a timeout can kill the shell tools Kiro started too.
+    const p = spawn('kiro-cli', ['chat', '--agent', 'tg', '--trust-all-tools', '--no-interactive', prompt], { cwd: dir, env: kiroEnv(), detached: true });
     let out = '';
-    const timer = setTimeout(() => p.kill('SIGKILL'), TIMEOUT_MS);
-    p.stdout.on('data', (d) => (out += d));
-    p.stderr.on('data', () => {});
-    p.on('close', () => {
+    let done = false;
+    const finish = (note) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
+      try { process.kill(-p.pid, 'SIGKILL'); } catch { /* group already gone */ }
+      sh(`cd ${REPO_DIR} && git worktree remove --force ${dir}`);
       const text = out.replace(ANSI, '').split('\n')
         .filter((l) => !/running as root|warnOnElevated|Hide this warning|^\[sandbox\]|^\[tool\]/i.test(l)).join('\n').trim();
-      resolve(text || 'Kiro returned no text (it may have hit its free-plan limit).');
-    });
+      resolve(note ? `${text}\n(${note})`.trim() : text || 'Kiro returned no text (it may have hit its free-plan limit).');
+    };
+    const timer = setTimeout(() => finish('stopped after the 8 minute task limit'), TIMEOUT_MS);
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', () => {});
+    p.on('close', () => finish(''));
+    p.on('error', () => finish('could not start kiro-cli'));
   });
 }
 
