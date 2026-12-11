@@ -631,7 +631,9 @@ function summarizeActivationFunnel(entries = []) {
     runtimeSkewInstalls: runtimeSkew.size,
     runtimeAutoUpdatedInstalls: autoUpdated.size,
     runtimeAutoUpdateFailedInstalls: [...autoUpdateFailed].filter((id) => !autoUpdated.has(id)).length,
-    // Activated installs seen again 24h or more after their first gate fire (retention proxy).
+    // Activated installs seen again 24h or more after their first gate fire (retention proxy). A FLOOR: every
+    // activated install is opted in (the first-block report is only sent with pings on), but a gate fire sends no
+    // ping after the first, so an install that keeps using ThumbGate quietly is not seen again.
     activatedReturnedNextDayInstalls: [...activated].filter((id) => firstActivatedAt.has(id) && (lastSeenAt.get(id) || 0) - firstActivatedAt.get(id) >= 24 * 60 * 60 * 1000).length,
     // Activated installs that looked at Pro pricing from the CLI.
     activatedProViewInstalls: [...activated].filter((id) => proViewed.has(id)).length,
