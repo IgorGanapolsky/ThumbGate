@@ -61,6 +61,11 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Every outside agent always has an assigned ThumbGate task; any pass that finds one idle assigns it a task directly in that same pass. Claude hands work to outside agents first and keeps only code, PRs and verification (`.claude/skills/agent-fan-out/SKILL.md`, `docs/ops/agent-operations-sop.md`). Never top up an agent's paid credits.
 - **Why:** On 2026-11-28 Claude hit its usage limit while outside agents sat idle, and on 2026-12-04 four agents were idle because assignments went through a single dispatcher.
 
+## Actions Minutes: Push Less (Igor, 2026-12-11)
+
+- **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size, npm versions and Docs drift each re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 gross Actions minutes). Do not open a PR for a docs-only note; fold it into the PR you already have. Keep gates untouched: this saves minutes by pushing less, not by checking less.
+- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????". This repo is public so its minutes bill $0, but private repos share the same account budget and the waste pattern is the same.
+
 ## Files You Must Not Commit
 
 - **Rule:** Never commit ephemeral workspaces or local runtime/secret artifacts: `.claude/worktrees/*`, `.claude/memory/*.sqlite*`, `.claude/context-engine/quality-log.json`, `.thumbgate/*` (`.thumbgate/memory-log.jsonl`, `.thumbgate/prevention-rules.md`, `.thumbgate/feedback-log.jsonl`), `.claude/memory/feedback/lancedb/*`, `.env`, `*.pem`, `*.key`.

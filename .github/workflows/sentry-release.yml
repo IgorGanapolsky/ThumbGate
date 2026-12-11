@@ -3,6 +3,18 @@ name: Sentry Release
 on:
   push:
     branches: [main]
+    # Docs, tests and workflow-only pushes ship no new runtime code, so they skip the release (saves a billed minute each).
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'bin/**'
+      - 'public/**'
+      - 'config/**'
+      - 'adapters/**'
+      - 'plugins/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/sentry-release.yml'
 
 concurrency:
   group: sentry-release-${{ github.workflow }}-${{ github.ref }}

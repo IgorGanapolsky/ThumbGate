@@ -56,10 +56,14 @@ jobs:
   policy:
     name: policy
     # Only Igor's control labels re-run the gate; the gate's own labels must not loop it.
+    # A plain 'commented' review (CodeRabbit, Codex and other bots post one per push) cannot
+    # unblock anything, so it no longer re-runs the whole gate (about 200 runs in 10 days).
+    # Approvals, change requests and dismissals still do.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name != 'pull_request_review' || github.event.review.state != 'commented') &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      github.event.label.name == 'do-not-merge' || github.event.label.name == 'automerge' || github.event.label.name == 'igor-review'
+      github.event.label.name == 'do-not-merge' || github.event.label.name == 'automerge' || github.event.label.name == 'igor-review')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
