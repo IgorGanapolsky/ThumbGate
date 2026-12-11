@@ -121,7 +121,7 @@ test('codex plugin install UX research keeps CLI first and zip last', () => {
 });
 
 test('root README promotes the Codex plugin as a first-class install path', () => {
-  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf-8');
+  const readme = (fs.readFileSync(path.join(root, 'README.md'), 'utf-8') + '\n' + fs.readFileSync(path.join(root, 'docs', 'README-DETAILS.md'), 'utf-8'));
 
   assert.match(readme, /Install Codex Plugin/);
   assert.match(readme, /Open the Codex plugin install page/i);

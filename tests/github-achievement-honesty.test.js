@@ -74,7 +74,7 @@ test('parseArgs rejects an unsafe user', () => {
 });
 
 test('README and issue config do not teach badge farming', () => {
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
   assert.match(readme, /do not farm GitHub profile badges/i);
   assert.doesNotMatch(readme, /close an issue within 5 min/i);
   const issueConfig = fs.readFileSync(

@@ -30,7 +30,7 @@ const SURFACES = {
   'public/guide.html': ['faq-jsonld', 'terms', 'capability-table', 'telemetry', 'faq'],
   // Static guides are not server templates, so their prices are written in as numbers.
   'public/guides/thumbgate-questions-answered.html': ['faq-jsonld', 'faq', 'terms', 'capability-table'],
-  'README.md': ['facts-md'],
+  'docs/README-DETAILS.md': ['facts-md'],
   'public/llm-context.md': ['facts-md'],
   '.well-known/llms.txt': ['facts-txt'],
 };
