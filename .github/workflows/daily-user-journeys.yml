@@ -83,8 +83,10 @@ jobs:
         run: |
           case "${{ matrix.target }}" in
             live)
-              expected="$(npm view thumbgate version)" || { echo "npm view thumbgate version failed"; exit 1; }
-              [ -n "$expected" ] || { echo "npm view thumbgate version returned nothing"; exit 1; }
+              # Production deploys from main (Railway), so it reports main's package.json version, the same
+              # check deploy-verify.yml runs. npm's latest lags while npm publishing is paused (AGENT-3837).
+              expected="$(node -p "require('./package.json').version")"
+              [ -n "$expected" ] || { echo "package.json version is empty"; exit 1; }
               export THUMBGATE_EXPECT_VERSION="$expected"
               npm run test:journeys:live ;;
             *)
