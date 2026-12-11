@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.99.0
+
+### Minor Changes
+
+- 42f5ea9: Three new warn-first gates for command classes nothing covered: `iac-teardown` (cdk, pulumi, sam, serverless, cloudformation delete-stack), `aws-destructive` (terminate instances, delete databases, tables, roles, keys, buckets) and `reverse-shell`. They warn by default; set `THUMBGATE_HARD_BLOCK_GATES` to make one a hard block. The patterns read the command text only.
+
+### Patch Changes
+
+- dda3c7c: Claude Code plugin installs now run the full `gate-check` on every tool call, the same gates `thumbgate init` wires for npm installs, so a force push or `rm -rf /` is denied from the first run with no npm download. Server start no longer waits on an `npm view` lookup that changed nothing, and the marketplace listing's install command names `thumbgate@thumbgate-marketplace`.
+- 1a44e40: Homepage FAQ, README and guide no longer say a reworded command is never caught. They now say what a test shows: reordered flags and common rewordings of a command you thumbed down get a warning, while a different tool or a path built at run time can get through.
+- 79e5822: thumbgate.ai install section: the Node.js prerequisite now has a one-line check (`node -v`) and says the Claude desktop app does not install Node.
+- c1e9570: thumbgate.ai install section: adds the Claude desktop app (Code tab) route, names the Node.js requirement, drops npx from the doctor check and the removal step, and adds a PATH fallback for the terminal install.
+- 9387d41: Nebius relay: default max_tokens to the 4096 cap so reasoning models are not cut off before answering.
+- 2cf7e42: Nebius relay: honor stream:true by replaying the guarded completion as SSE, so Hermes can use it as a fallback.
+- 01ddb74: Claude Code plugin: hooks/hooks.json now also runs `gate-check`, so a plugin-only install denies the same risky calls (force-push and the rest) as the terminal install instead of enforcing only the hard floor. `thumbgate doctor` now reports the hook as wired when the ThumbGate plugin is enabled, and `/thumbgate-doctor` runs the plugin's own copy of the CLI instead of going through npx, so it no longer needs npm.
+- 8d15295: The Pro line now shows on the first real block ThumbGate makes on a machine (at most once every 7 days), instead of waiting for the second. Under the free rule cap it says the check that fired stays free, then what Pro adds and its price. From the Claude Code plugin the checkout link carries `utm_term=claude_code_plugin`, and `/v1/metrics/real` splits `firstBlockCheckoutViews` by that channel from the server-side checkout view, so plugin clicks are counted with no usage ping and no change to telemetry opt-in.
+
 ## 1.98.0
 
 ### Minor Changes
