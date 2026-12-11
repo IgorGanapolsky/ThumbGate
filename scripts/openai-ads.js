@@ -25,18 +25,26 @@ function cleanText(value, max) {
   return text ? text.slice(0, max) : '';
 }
 
+// Origin and path only, whatever the browser sent: a query string can hold a prefilled email.
 function httpUrlOrEmpty(value) {
   try {
     const url = new URL(String(value || ''));
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : '';
+    return url.protocol === 'https:' || url.protocol === 'http:' ? `${url.origin}${url.pathname}` : '';
   } catch {
     return '';
   }
 }
 
+// Lowercase, and drop a +tag from the local part so owner+ads@host matches owner@host.
+function normalizeEmail(email) {
+  const [local = '', domain = ''] = String(email || '').trim().toLowerCase().split('@');
+  return `${local.split('+')[0]}@${domain}`;
+}
+
 function isOwnerEmail(email, env) {
-  const owners = String(env.THUMBGATE_OWNER_EMAILS || '').toLowerCase().split(/[\s,;]+/).filter(Boolean);
-  return Boolean(email) && owners.includes(String(email).trim().toLowerCase());
+  if (!email) return false;
+  const owners = String(env.THUMBGATE_OWNER_EMAILS || '').split(/[\s,;]+/).filter(Boolean).map(normalizeEmail);
+  return owners.includes(normalizeEmail(email));
 }
 
 // Returns the event body for one completed Stripe Checkout Session, or null when it must
@@ -46,6 +54,9 @@ function buildCapiEvent(session, env = process.env, nowMs = Date.now()) {
   if (!session || session.livemode !== true) return null;
   const metadata = session.metadata || {};
   if (metadata.synthetic === 'true' || metadata.probe === 'true') return null;
+  // Opt-in only: the browser puts the ad references in checkout metadata solely after the visitor
+  // chose Allow (and no GPC/DNT signal), so no references means no consent and nothing is reported.
+  if (!cleanText(metadata.oai_oppref, 512) && !cleanText(metadata.oai_obref, 512)) return null;
   if (isOwnerEmail(session.customer_details?.email || session.customer_email, env)) return null;
   const amount = Number.isInteger(session.amount_total) ? session.amount_total : null;
   if (amount === null || amount <= 0) return null;
@@ -114,25 +125,32 @@ function renderPixelLoader(env = process.env, userAgent = '') {
   var path = location.pathname.replace(/\\/+$/, '') || '/';
   if (PAGES.indexOf(path) === -1) return;
   var KEY = 'tg_oai_consent';
+  // Global Privacy Control or Do Not Track: load nothing and ask nothing, whatever was chosen before.
+  try { if (navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1') return; } catch (_) {}
   var stored = ''; try { stored = localStorage.getItem(KEY) || ''; } catch (_) {}
-  window.oaiq = window.oaiq || function () { (window.oaiq.q = window.oaiq.q || []).push(arguments); };
-  oaiq('consent', stored === 'yes');
-  var s = document.createElement('script'); s.async = true; s.src = 'https://bzrcdn.openai.com/sdk/oaiq.min.js';
-  document.head.appendChild(s);
-  oaiq('init', { pixelId: ${JSON.stringify(cfg.pixelId)} });
-  function viewed() { oaiq('measure', 'page_viewed', { type: 'contents', contents: [{ id: path }] }); }
-  viewed();
+  // Nothing from OpenAI is requested until the visitor has said yes: no script, no cookies, no pings.
+  var booted = false;
+  function boot() {
+    if (booted) return; booted = true;
+    window.oaiq = window.oaiq || function () { (window.oaiq.q = window.oaiq.q || []).push(arguments); };
+    oaiq('consent', true);
+    var s = document.createElement('script'); s.async = true; s.src = 'https://bzrcdn.openai.com/sdk/oaiq.min.js';
+    document.head.appendChild(s);
+    oaiq('init', { pixelId: ${JSON.stringify(cfg.pixelId)} });
+    oaiq('measure', 'page_viewed', { type: 'contents', contents: [{ id: path }] });
+  }
   window.tgOaiCheckoutStarted = function (eventId) {
+    if (!booted) return;
     oaiq('measure', 'checkout_started', { type: 'contents', contents: [{ id: 'pro', quantity: 1 }] }, eventId ? { event_id: String(eventId) } : undefined);
   };
-  // The banner is for people who clicked an ad (oppref in the landing URL, remembered for the tab); everyone else sends nothing.
+  if (stored === 'yes') { boot(); return; }
+  // The banner is for people who clicked an ad (oppref in the landing URL, remembered for the tab); everyone else sees nothing.
   var fromAd = /[?&]oppref=/.test(location.search);
   try { if (fromAd) sessionStorage.setItem('tg_oai_ad', '1'); else fromAd = sessionStorage.getItem('tg_oai_ad') === '1'; } catch (_) {}
   if (stored || !fromAd) return;
   function choose(yes) {
     try { localStorage.setItem(KEY, yes ? 'yes' : 'no'); } catch (_) {}
-    oaiq('consent', yes);
-    if (yes) viewed();
+    if (yes) boot();
     bar.remove();
   }
   var bar = document.createElement('div');

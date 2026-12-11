@@ -4789,8 +4789,6 @@ async function handleWebhook(rawBody, signature) {
       const trialEndAt = computeTrialEndAt(session);
       // OpenAI Ads measurement: no-op without its env vars, live mode only, never blocks the webhook.
       void reportCompletedCheckout(session);
-      // OpenAI Ads measurement: no-op without its env vars, live mode only, never blocks the webhook.
-      void reportCompletedCheckout(session);
 
       const attribution = extractAttribution(session.metadata);
       if (!attribution.source) {
