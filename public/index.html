@@ -640,9 +640,8 @@
     #itab-terminal:checked ~ .itab-labels label[for=itab-terminal], #itab-plugin:checked ~ .itab-labels label[for=itab-plugin], #itab-desktop:checked ~ .itab-labels label[for=itab-desktop] { border-color: var(--green); color: var(--green); background: #0d2a20; }
     .install-tabs input:focus-visible ~ .itab-labels label { outline: 2px solid var(--green); outline-offset: 2px; }
     .itab-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; } .itab-steps li { min-width: 0; }
-    .itab-steps pre.cc-cmd { white-space: pre; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .itab-steps pre.cc-cmd code { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
-    @media (max-width: 720px) { .itab-steps pre.cc-cmd code { flex-basis: 100%; } .itab-steps pre.cc-cmd .copy-cmd { min-height: 44px; min-width: 96px; } }
+    #install .itab-steps pre.cc-cmd { white-space: pre; min-width: 0; }
+    #install .itab-steps pre.cc-cmd code { overflow-x: auto; white-space: pre; }
     .install-visuals { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; margin: 24px 0 8px; align-items: start; }
     .install-flow { margin: 0; } .install-flow svg { width: 100%; height: auto; } .install-flow figcaption, .expect-cap { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .expect-title { color: var(--green); font: 800 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
