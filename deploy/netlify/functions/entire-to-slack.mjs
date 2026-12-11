@@ -18,7 +18,11 @@ const ICON = { success: ':white_check_mark:', failure: ':x:', neutral: ':informa
 export function formatEntire(report) {
   const pr = Number(report?.pr);
   const conclusion = String(report?.conclusion || '');
-  if (!conclusion || conclusion === 'skipped') return null;
+  // neutral = "no trail tracks this branch" (gates do not apply): not a verdict worth a card.
+  if (!conclusion || conclusion === 'skipped' || conclusion === 'neutral') return null;
+  // "CI checks have not passed" only means CI was still running or red at that moment; CI already reports that.
+  const raw = String(report.summary || '');
+  if (conclusion === 'failure' && /CI checks have not passed/i.test(raw) && !/❌[^\n]*\*\*Findings/i.test(raw)) return null;
   const name = clean(report.name || 'Entire Gates', 60);
   const summary = String(report.summary || '').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<$2|$1>').replace(/\*\*/g, '*').slice(0, 1200);
   const prLink = Number.isInteger(pr) && pr > 0 ? `<https://github.com/${REPO}/pull/${pr}|PR #${pr}>` : 'main';
@@ -47,15 +51,29 @@ async function slack(method, token, params, json = false) {
   return reply;
 }
 
-async function findChannel(token, name) {
-  let cursor = '';
-  do {
-    const page = await slack('conversations.list', token, { types: 'public_channel,private_channel', exclude_archived: 'true', limit: 200, ...(cursor ? { cursor } : {}) });
-    const hit = (page.channels || []).find((c) => c.name === name);
-    if (hit) return hit;
-    cursor = page.response_metadata?.next_cursor || '';
-  } while (cursor);
-  return null;
+// Public channels need no listing scope: chat.postMessage accepts the plain name. Private ones need the id, so fall back to a lookup.
+async function post(bot, name, payload) {
+  const send = (channel) => slack('chat.postMessage', bot, { channel, unfurl_links: false, unfurl_media: false, ...payload }, true);
+  try {
+    return await send(name);
+  } catch (err) {
+    if (!/channel_not_found|not_in_channel/.test(String(err.message))) throw err;
+  }
+  for (const types of ['public_channel', 'private_channel']) {
+    let cursor = '';
+    do {
+      const page = await slack('conversations.list', bot, { types, exclude_archived: 'true', limit: 200, ...(cursor ? { cursor } : {}) }).catch(() => null);
+      const hit = (page?.channels || []).find((c) => c.name === name);
+      if (hit) {
+        if (!hit.is_member) await slack('conversations.join', bot, { channel: hit.id }).catch(() => null);
+        return send(hit.id);
+      }
+      cursor = page?.response_metadata?.next_cursor || '';
+    } while (cursor);
+  }
+  const err = new Error(`channel #${name} not found: invite the ThumbGate app`);
+  err.code = 'no_channel';
+  throw err;
 }
 
 export default async (req) => {
@@ -74,13 +92,10 @@ export default async (req) => {
   const bot = process.env.SLACK_BOT_TOKEN;
   if (!bot) return new Response('slack bot token not configured', { status: 500 });
   try {
-    const channel = await findChannel(bot, CHANNEL_NAME);
-    if (!channel) return new Response(`channel #${CHANNEL_NAME} not found: invite the ThumbGate app`, { status: 424 });
-    if (!channel.is_member) await slack('conversations.join', bot, { channel: channel.id }).catch(() => null);
-    await slack('chat.postMessage', bot, { channel: channel.id, unfurl_links: false, unfurl_media: false, ...payload }, true);
+    await post(bot, CHANNEL_NAME, payload);
     return new Response('sent', { status: 200 });
   } catch (err) {
-    return new Response(String(err.message || err).slice(0, 200), { status: 502 });
+    return new Response(String(err.message || err).slice(0, 200), { status: err.code === 'no_channel' ? 424 : 502 });
   }
 };
 

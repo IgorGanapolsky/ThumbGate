@@ -24,6 +24,15 @@ test('formatEntire stays quiet for pending or skipped checks', async () => {
   const { formatEntire } = await import(modUrl);
   assert.equal(formatEntire({ name: 'Entire Gates', conclusion: '' }), null);
   assert.equal(formatEntire({ name: 'Entire Gates', conclusion: 'skipped' }), null);
+  assert.equal(formatEntire({ name: 'Entire Gates', conclusion: 'neutral' }), null);
+});
+
+test('formatEntire skips a failure that only says CI has not passed, keeps a findings failure', async () => {
+  const { formatEntire } = await import(modUrl);
+  const ci = '- ❌ **Checks**: failed — CI checks have not passed\n- ✅ **Findings**: passed — No blocking findings';
+  assert.equal(formatEntire({ name: 'Entire Gates', conclusion: 'failure', pr: 1, summary: ci }), null);
+  const bad = '- ❌ **Findings**: failed — 2 blocking findings\n- ❌ **Checks**: failed — CI checks have not passed';
+  assert.ok(formatEntire({ name: 'Entire Gates', conclusion: 'failure', pr: 1, summary: bad }));
 });
 
 test('handler rejects a request without a valid OIDC token', async () => {
