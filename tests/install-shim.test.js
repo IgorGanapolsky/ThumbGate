@@ -127,6 +127,18 @@ describe('install-shim', () => {
     assert.match(r.stdout, /runtime-ran/);
   });
 
+  test('an expired lock is reclaimed even while the pause stamp is fresh', () => {
+    const r = runShim({ pre: (h) => {
+      const dir = path.join(h, '.thumbgate'); fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'channel-fail'), '');
+      const l = path.join(dir, 'channel-install.lock'); fs.mkdirSync(l);
+      const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old);
+    } });
+    // The stamp is fresh and no lock is held after reclaiming it, so the pause applies: npx, quickly, no 45 second wait.
+    assert.match(r.stdout, /npx-fallback/);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the dead lock was removed');
+  });
+
   test('with the channel unreachable the shim falls back to npx, says so and pauses channel tries', () => {
     const r = runShim({ version: 'not-a-version' });
     assert.match(r.stdout, /npx-fallback/);
