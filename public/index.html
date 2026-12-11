@@ -731,7 +731,7 @@
           </svg>
           <h1>The guardrail and learning layer for Claude Code.</h1>
           <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
-          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Coming: learning without a thumb. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Session-start foresight is advisory. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-install data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
@@ -837,15 +837,15 @@
         <div class="section-kicker">Install</div>
         <h2 class="section-title">One command, one restart, one check.</h2>
         <ol class="install-steps">
-          <li><strong>Install.</strong> Inside Claude Code, add the plugin:
+          <li><strong>Install.</strong> Inside Claude Code, add the plugin (no npm needed):
             <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>
 <code>/plugin install thumbgate@thumbgate-marketplace</code></pre>
             Or from your project folder in a terminal:
             <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
             <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
           <li><strong>Restart Claude Code.</strong> After the terminal install (<code>init</code>), the status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
-          <li><strong>Check it works.</strong>
-            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | npx thumbgate gate-check</code></pre>
+          <li><strong>Check it works.</strong> With the plugin, run <code>/thumbgate-doctor</code> inside Claude Code. After the terminal install, run:
+            <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code></pre>
             <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
         </ol>
         <p class="hero-note"><strong>Remove it:</strong> run <code>npx thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
@@ -855,7 +855,7 @@
 <p class="hero-note">Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off. <a href="/guide#telemetry">What is sent</a>.</p>
 <!-- product-facts:telemetry-short:end -->
         </div>
-        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead (the script supports macOS, Linux and WSL). npm is reviewing our publishing account, so it may serve an older build than the script above.</p>
+        <p class="hero-note">Also works with Cursor, Codex, Gemini CLI and others: <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead (the script supports macOS, Linux and WSL). npm is frozen at 1.93.0 while its review of our publishing account runs, so the script above is the way to the newest build. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
         <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
       </div>
     </section>

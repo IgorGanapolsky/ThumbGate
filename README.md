@@ -33,13 +33,13 @@ Inside Claude Code, add the plugin:
 /plugin install thumbgate@thumbgate-marketplace
 ```
 
-Or from a terminal (this works while npm is reviewing our publishing account):
+Or from a terminal (npm is frozen at 1.93.0 while it reviews our publishing account, so this script is the way to the newest build):
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
 ```
 
-**Today:** catastrophic commands and secret leaks are denied from the first run, your thumbs-downs become checks, and `thumbgate stats`, `effect` and `improve` show whether the corrections stuck. **Coming, not shipped yet:** learning from every session without a thumb, predicting risky actions, and self-healing checks.
+**Today:** catastrophic commands and secret leaks are denied from the first run, your thumbs-downs become checks, and `thumbgate stats`, `effect` and `improve` show whether the corrections stuck. Since 1.97.0, foresight at session start lists mistakes that repeated across your recent Claude Code sessions, with no thumb needed; it is advisory and blocks nothing. The plugin needs no npm. **Coming, not shipped yet:** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension (until its fix is verified).
 
 ## What it does
 
@@ -85,7 +85,7 @@ thumbgate doctor                     # checks that the hooks are really wired
 
 The script installs the newest GitHub release and checks the tarball's SHA-256 before installing; ThumbGate's own dependencies still come from npm. Set `THUMBGATE_VERSION=x.y.z` before `sh thumbgate-install.sh` to pin a version. The script supports macOS, Linux and WSL.
 
-**On native Windows, or if npm's global folder needs sudo,** use `npx thumbgate init --agent claude-code` and `npx thumbgate doctor` instead. npm is reviewing our publishing account, so [`thumbgate` on npm](https://www.npmjs.com/package/thumbgate) may give you an older release than the script until that review ends.
+**On native Windows, or if npm's global folder needs sudo,** use `npx thumbgate init --agent claude-code` and `npx thumbgate doctor` instead. npm is frozen at 1.93.0 while it reviews our publishing account, so [`thumbgate` on npm](https://www.npmjs.com/package/thumbgate) gives you an older release than the script until that review ends.
 
 Without the script, `npx github:IgorGanapolsky/ThumbGate#vX.Y.Z` also works on npm 10 and 11; npm 12 blocks Git installs unless you pass `--allow-git=all`.
 
@@ -446,7 +446,7 @@ Details and limits: [adapters/claude-agent-sdk/README.md](adapters/claude-agent-
 |---------|------------|
 | **Open ThumbGate GPT** | [thumbgate.ai/go/gpt](https://thumbgate.ai/go/gpt?utm_source=github&utm_medium=readme&utm_campaign=readme_gpt) — **ThumbGate GPT: start here.** Paste agent actions, get advice + checkpointing. **No, users do not have to keep chatting inside the ThumbGate GPT to use ThumbGate** — the **hard enforcement layer still runs where the work happens**. |
 | **Install Codex Plugin** | Open the Codex plugin install page: [thumbgate.ai/codex-plugin](https://thumbgate.ai/codex-plugin) · zip: [thumbgate-codex-plugin.zip](https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip) · [plugins/codex-profile/INSTALL.md](plugins/codex-profile/INSTALL.md) |
-| Claude Desktop `.mcpb` | [latest release](https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-claude-desktop.mcpb) |
+| Claude Desktop `.mcpb` | **Coming** once its fix is verified. The file is on the [latest release](https://github.com/IgorGanapolsky/ThumbGate/releases/latest) but is not yet verified. |
 | **VS Code / Open VSX** | [plugins/vscode-extension/README.md](plugins/vscode-extension/README.md) |
 | **Antigravity-compatible** | [plugins/antigravity-extension/INSTALL.md](plugins/antigravity-extension/INSTALL.md) |
 | **JetBrains** | [plugins/jetbrains-plugin/README.md](plugins/jetbrains-plugin/README.md) · JetBrains Marketplace path for the same runtime |

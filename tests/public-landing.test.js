@@ -1075,7 +1075,8 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
-  assert.match(install, /npx thumbgate gate-check<\/code>/);
+  assert.match(install, /thumbgate gate-check<\/code>/);
+  assert.match(install, /\/thumbgate-doctor/);
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /npx thumbgate uninstall/);
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
