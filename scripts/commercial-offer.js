@@ -13,7 +13,9 @@ const PRO_ANNUAL_PAYMENT_LINK = buildProBuyerUrl({
 
 const PRO_MONTHLY_PRICE_ID = 'price_1THQY7GGBpd520QYHoS7RG0J';
 const PRO_ANNUAL_PRICE_ID = 'price_1THQZ7GGBpd520QYxzDRnxhB';
-const TEAM_MONTHLY_PRICE_ID = 'price_1TMIagGGBpd520QY1fUOawZt';
+// Team is $24 per seat per month (lookup key thumbgate_team_seat_24_monthly, product prod_UW82Jm2936BLD0).
+// The old $49 price (price_1TMIagGGBpd520QY1fUOawZt) stays in Stripe for anyone already on it.
+const TEAM_MONTHLY_PRICE_ID = 'price_1UkWgqGGBpd520QYDefviLDH';
 
 const PRO_MONTHLY_PRICE_DOLLARS = 19;
 const PRO_ANNUAL_PRICE_DOLLARS = 149;
