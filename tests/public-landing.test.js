@@ -1117,3 +1117,21 @@ test('homepage SoftwareApplication lists Free, Pro monthly and Pro yearly offers
   assert.equal(app.offers[2].price, '149');
   assert.ok(!landingPage.includes('softwareVersion'), 'no hard-coded version in schema');
 });
+
+test('install surfaces: per-app undo, no copy-all, three outcomes, a copy button per command (audit, 11 Dec 2026)', () => {
+  const installPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+  const grokPanel = landingPage.slice(landingPage.indexOf('id="apanel-grok"'), landingPage.indexOf('<div id="you-own-the-rules">'));
+  assert.doesNotMatch(grokPanel, /\/plugin (un)?install|thumbgate uninstall|Claude Code/, 'the Grok Build panel shows no Claude steps');
+  assert.match(grokPanel, /How to undo/);
+  assert.doesNotMatch(landingPage, /data-copy-all|Copy all three/, 'one Copy per command; slash commands are pasted one at a time');
+  const flowStart = landingPage.indexOf('<figure class="install-flow">');
+  const flow = landingPage.slice(flowStart, landingPage.indexOf('</figure>', flowStart));
+  for (const outcome of ['safe: runs', 'flagged: warns', 'risky: denied']) assert.ok(flow.includes(outcome), `diagram shows ${outcome}`);
+  const gridStart = installPage.indexOf('<div class="grid">');
+  const grid = installPage.slice(gridStart, installPage.indexOf('</section>', gridStart));
+  const pres = grid.match(/<\/code><\/pre>/g) || [];
+  const copied = grid.match(/<\/code><\/pre><button type="button" class="copy-btn" data-copy-prev>/g) || [];
+  assert.ok(pres.length >= 8 && copied.length === pres.length, `every install command has a copy button (${copied.length}/${pres.length})`);
+  assert.ok(grid.indexOf('id="cursor"') < grid.indexOf('id="grok"') && grid.indexOf('id="grok"') < grid.indexOf('<h3>Codex</h3>'), 'the Grok terminal card sits right after the Grok desktop card');
+  assert.doesNotMatch(grid, /in the next card/, 'cross-card pointers are links, not positions');
+});
