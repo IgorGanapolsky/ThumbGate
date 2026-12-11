@@ -12,6 +12,9 @@ const {
   STATE_FILE,
   buildLine,
   PROOF_BLOCKS,
+  FIRST_SHOW_BLOCKS,
+  PLUGIN_CHANNEL,
+  upsellChannel,
   maybeUpsell,
   attachUpsell,
   withFirstBlockUpsell,
@@ -40,7 +43,7 @@ test('shown once on the first real block, naming what was stopped, with the chec
   const stateDir = freshDir();
   const result = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: notExempt });
   assert.equal(result.show, true);
-  assert.match(result.line, /^ThumbGate just stopped a force push\. Free keeps 3 learned checks active\. Pro keeps every one active - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push$/);
+  assert.match(result.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push$/);
   assert.ok(result.line.includes(PRICING_URL));
   assert.ok(!result.line.includes('\n'), 'one line');
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 1000, stateDir, exempt: notExempt });
@@ -129,7 +132,7 @@ test('deny output gains a systemMessage; the reason the model reads is unchanged
   const stateDir = freshDir();
   const original = denyOutput('force-push');
   const out = JSON.parse(withFirstBlockUpsell(original, { env: {}, now: T0, stateDir, exempt: notExempt }));
-  assert.match(out.systemMessage, /^ThumbGate just stopped a force push\. Free keeps 3 learned checks active\. Pro keeps every one active - /);
+  assert.match(out.systemMessage, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - /);
   assert.equal(out.hookSpecificOutput.permissionDecisionReason, JSON.parse(original).hookSpecificOutput.permissionDecisionReason);
   assert.ok(!JSON.stringify(out.hookSpecificOutput).includes(PRICING_URL), 'marketing never reaches the model');
 });
@@ -139,7 +142,7 @@ test('a gate warning gains the line too ("flagged"), sharing the once-per-7-days
   const opts = { env: {}, now: T0, stateDir, exempt: notExempt };
   const warn = JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: '[GATE:git-reset-hard] WARNING: y' } });
   const out = JSON.parse(withFirstBlockUpsell(warn, opts));
-  assert.match(out.systemMessage, /^ThumbGate just flagged a hard reset that would discard your work\. Free keeps 3 learned checks active\. Pro keeps every one active - /);
+  assert.match(out.systemMessage, /^ThumbGate just flagged a hard reset that would discard your work\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - /);
   assert.equal(out.hookSpecificOutput.additionalContext, '[GATE:git-reset-hard] WARNING: y', 'the model reads the same warning');
   assert.equal(withFirstBlockUpsell(denyOutput('force-push'), { ...opts, now: T0 + DAY }), denyOutput('force-push'), 'cooldown is shared with denies');
 });
@@ -216,31 +219,47 @@ test('the Pro line names the learned-rule count once the free cap is hit', () =>
   assert.match(buildLine('force-push', 'deny', 5), /^ThumbGate just stopped a force push\. You have 5 useful checks; Free keeps 3 active\. Pro keeps all 5 active - /);
 });
 
-test('a free built-in block on an install under the rule cap never shows the line', () => {
+test('an install under the rule cap takes the first-real-stop path, not the cap line', () => {
   const { defaultExempt } = require('../scripts/first-block-upsell');
   assert.equal(defaultExempt({}, 0), 'under-cap');
   assert.equal(defaultExempt({}, 3), 'under-cap');
   assert.notEqual(defaultExempt({}, 4), 'under-cap');
 });
 
-test('under the rule cap, the line waits for the second real stop and leads with the count', () => {
+test('under the rule cap, the line shows on the first real stop, then leads with the count', () => {
   const stateDir = freshDir();
   const calls = [];
   const track = (eventType, metadata) => calls.push({ eventType, metadata });
   const underCap = () => 'under-cap';
   const first = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: underCap, track });
-  assert.deepEqual({ show: first.show, reason: first.reason }, { show: false, reason: 'under-cap' });
+  assert.equal(first.show, true);
+  assert.match(first.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro /);
+  assert.ok(first.line.includes('utm_content=force-push'));
   const second = maybeUpsell({ gate: 'git-reset-hard', env: {}, now: T0 + 1000, stateDir, exempt: underCap, track });
-  assert.equal(second.show, true);
-  assert.match(second.line, /^ThumbGate has now stopped 2 risky tool calls on this machine, latest a hard reset that would discard your work\. Free keeps /);
-  assert.ok(second.line.includes('utm_content=git-reset-hard'));
-  assert.deepEqual(calls, [{ eventType: 'first_block_upsell_shown', metadata: { gateId: 'git-reset-hard', shownCount: 1, kind: 'deny', path: 'proof_of_value', blocksSeen: 2 } }]);
-  const third = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 2000, stateDir, exempt: underCap, track });
-  assert.equal(third.show, false, 'cooldown after showing');
-  const later = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 8 * DAY, stateDir, exempt: underCap, track });
+  assert.equal(second.show, false, 'cooldown after showing, but the stop is still counted');
+  const later = maybeUpsell({ gate: 'git-reset-hard', env: {}, now: T0 + 8 * DAY, stateDir, exempt: underCap, track });
   assert.equal(later.show, true);
-  assert.match(later.line, /stopped 4 risky tool calls/);
+  assert.match(later.line, /^ThumbGate has now stopped 3 risky tool calls on this machine, latest a hard reset that would discard your work\. That check is free/);
+  assert.deepEqual(calls, [
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny', path: 'first_real_block', blocksSeen: 1 } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'git-reset-hard', shownCount: 2, kind: 'deny', path: 'proof_of_value', blocksSeen: 3 } },
+  ]);
+  assert.equal(FIRST_SHOW_BLOCKS, 1);
   assert.equal(PROOF_BLOCKS, 2);
+});
+
+test('from the Claude Code plugin, the link and the ping carry a fixed channel tag, nothing else', () => {
+  const stateDir = freshDir();
+  const calls = [];
+  const track = (eventType, metadata) => calls.push({ eventType, metadata });
+  const env = { CLAUDE_PLUGIN_ROOT: '/home/someone/.claude/plugins/cache/thumbgate' };
+  const r = maybeUpsell({ gate: 'force-push', env, now: T0, stateDir, exempt: () => 'under-cap', track });
+  assert.equal(r.show, true);
+  assert.ok(r.line.endsWith(`${PRICING_URL}&utm_content=force-push&utm_term=${PLUGIN_CHANNEL}`));
+  assert.ok(!r.line.includes('someone'), 'the plugin path never reaches the link');
+  assert.equal(calls[0].metadata.channel, 'claude_code_plugin');
+  assert.equal(upsellChannel({}), null);
+  assert.ok(!buildLine('force-push', 'deny', 0, 1, {}).includes('utm_term'), 'an npm install has no channel tag');
 });
 
 test('under the rule cap, warnings never count and a paid install stays exempt', () => {
@@ -264,6 +283,6 @@ test('under the rule cap, a held lock (parallel hook) stays quiet instead of dou
   const old = new Date(Date.now() - 60000);
   fs.utimesSync(lock, old, old);
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
-  assert.equal(again.reason, 'under-cap');
+  assert.equal(again.show, true, 'a stale lock is cleared and the first real stop shows the line');
   assert.equal(fs.existsSync(lock), false, 'lock released');
 });

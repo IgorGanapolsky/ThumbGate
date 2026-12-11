@@ -70,6 +70,7 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     { eventType: 'first_block_upsell_shown', clientType: 'cli', installId: 'a' },
     { eventType: 'cli_limit_hit', clientType: 'cli', installId: 'b' },
     { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'cli', utmMedium: 'first_block' },
+    { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'cli', utmMedium: 'first_block', utmTerm: 'claude_code_plugin' },
     { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'website' },
     { eventType: 'checkout_interstitial_cta_clicked', clientType: 'web', utmSource: 'cli' },
     { eventType: 'checkout_success_page_view', clientType: 'web', utmSource: 'cli_nudge' },
@@ -88,10 +89,11 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     activatedReturnedNextDayInstalls: 0,
     activatedProViewInstalls: 0,
     byAgent: { unknown: { installs: 2, activated: 1 } },
-    cliCheckoutViews: 1,
+    cliCheckoutViews: 2,
     cliCheckoutClicks: 1,
     cliCheckoutPaidPageViews: 1,
-    firstBlockCheckoutViews: 1,
+    firstBlockCheckoutViews: 2,
+    firstBlockCheckoutViewsByChannel: { claudeCodePlugin: 1, other: 1 },
     funnelStages: { demoDoneInstalls: 0, hookVerifiedInstalls: 0, realWarnInstalls: 0, realDenyInstalls: 1, realWarnOrDenyInstalls: 1, returnedLaterDayInstalls: 0 },
   });
 });
@@ -279,4 +281,14 @@ test('agent attribution stays with the agent that fired the gate', () => {
     { installId: 'a', clientType: 'cli', agent: 'other', eventType: 'cli_stats' },
   ]);
   assert.deepEqual(out.byAgent, { 'claude-code': { installs: 1, activated: 1 } });
+});
+
+test('paidPath splits first-block checkout views by channel from the server-side view event alone', () => {
+  const out = tracker.summarizePaidPath([
+    { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'cli', utmMedium: 'first_block', utmTerm: 'claude_code_plugin' },
+    { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'cli', utmMedium: 'first_block', utmTerm: 'claude_code_plugin', visitorType: 'bot' },
+    { eventType: 'checkout_interstitial_view', clientType: 'web', utmSource: 'cli', utmMedium: 'first_block' },
+  ]);
+  assert.equal(out.firstBlockCheckoutViews, 2);
+  assert.deepEqual(out.firstBlockCheckoutViewsByChannel, { claudeCodePlugin: 1, other: 1 });
 });

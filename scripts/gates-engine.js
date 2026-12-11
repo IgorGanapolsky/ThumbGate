@@ -6817,6 +6817,9 @@ function evaluateUnconditionalHardFloorRaw(rawInput = {}, options = {}) {
 function evaluateFinancialHardFloor(input = {}, consumeReservation = false, options = {}) {
   const toolName = input.tool_name || input.toolName || 'unknown';
   if (isRemedyToolName(toolName)) return null;
+  // Igor approved (2026-12-11): the plugin runs hook-pre-tool-use.js beside `gate-check --defer-financial`, so the
+  // single-use reservation has exactly one consumer, hook-pre-tool-use.js.
+  if (input.thumbgate_defer_financial === true) return null;
   const rawToolInput = input.tool_input ?? input.toolInput;
   const toolInput = rawToolInput && typeof rawToolInput === 'object'
     ? rawToolInput

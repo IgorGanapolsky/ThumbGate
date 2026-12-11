@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.98.0
+
+### Minor Changes
+
+- 0204ebe: Audit export for security teams: `thumbgate audit-export --format cef` writes one CEF line per gate decision (Splunk, Sentinel, ArcSight) and `--format otlp` writes an OpenTelemetry OTLP/JSON logs document. Neither format carries the command or file path. `thumbgate blocks --notify` can now page through PagerDuty: point `THUMBGATE_BLOCK_WEBHOOK` at `https://events.pagerduty.com/v2/enqueue` and set `THUMBGATE_PAGERDUTY_ROUTING_KEY`. Both run on demand over the audit trail, never inside the gate hook.
+- 6ecaa16: Opt-in known-bad install warning: with `THUMBGATE_ADVISORY_INSTALLS=1`, a shell install of a package version on your local advisory list (`.thumbgate/advisories.json`) draws a warning. `thumbgate advisories sync` builds that list from `package-lock.json` using OSV; it is the only step that uses the network, and it sends package names and versions only. The gate never blocks and never calls out.
+
+### Patch Changes
+
+- 9f1a2a8: Every deny row in the audit trail now carries the session id from the hook payload, including secret-guard denies, so exported CEF and OTLP rows can be tied to a session.
+- 0eecce9: README Quick Start leads with the Claude Code plugin and the GitHub release install script instead of `npx`, which can serve an older npm release for now. The npm badges become a latest-release badge, the Claude Code row in the agent table shows the plugin install, and the GitHub About topics lead with Claude Code (17 topics, under GitHub's limit of 20).
+- db1ed2c: Claude Code plugin: the MCP server now runs from the plugin's own files (`node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js serve`, the same way its hooks run) instead of `npx thumbgate@latest`, so installing the plugin no longer depends on the npm registry.
+- eaa7874: The Claude plugin review zip now includes the plugin runtime (bin, src, scripts, adapters, config, hooks, skills, package.json), so its MCP command `node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js serve` works from the unzipped packet.
+- 1391875: Fix review findings on the current-state docs: Claude Desktop config steps, plugin check and removal, npx fallback check, and the Desktop guide marking the .mcpb bundle as coming.
+- 06bcb2f: Document the current state on the site and README: plugin-first install with no npm, the install script route, foresight (advisory) since 1.97.0, npm frozen at 1.93.0, and the Claude Desktop extension marked coming until its fix is verified.
+- ad1a0cb: Pricing and homepage copy now list foresight (mistakes that repeated across your recent Claude Code sessions, shown at session start, advisory) as part of the free plan, matching what 1.97.0 ships.
+- c9e78b1: The compare-plans checkout offer copy now matches the pricing page (Team is self-serve at $24 per user per month with a 14-day free trial).
+- af749b6: Remove two unused scripts from the repo (KTO pair exporter, one-off Zernio duplicate cleanup); neither had a CLI, workflow, doc or site caller.
+- 42691f1: Remove 6 unused planning scripts from the npm bundle (inference-cache-policy, prompt-programs, skill-rag-router, synthetic-data-provenance, task-context-result, verifier-scoring); no caller in the CLI, hooks, server, docs or site.
+- ef57f1e: Remove 7 unused planning scripts from the npm bundle (agent-readiness-plan, ai-search-distribution, code-mode-mcp-plan, document-workflow-governance, model-access-eligibility, model-migration-readiness, otel-declarative-config); no caller in the CLI, hooks, server, docs or site.
+- dcc32d6: Netlify relay gains a spend-guarded Nebius Token Factory fallback: `/hooks/nebius/v1/chat/completions` (OpenAI-compatible, cheap-model allowlist, ledger in Netlify Blobs with a $12 total and $2 daily cap) and an automatic fallback for the Nemotron relay when OpenRouter's free cap is hit.
+- c9735c8: `thumbgate rule-audit` can use Nebius Token Factory (NEBIUS_API_KEY, OpenAI-compatible, default model zai-org/GLM-5.4, override with NEBIUS_MODEL) and the weekly rule-audit workflow passes the secret, so the audit runs on free promo credits instead of staying a dry run.
+- 2db73b8: OpenAI Ads measurement follow-up: nothing is requested from OpenAI until the visitor taps Allow (the SDK is no longer loaded up front), Global Privacy Control and Do Not Track now override a stored Allow, a purchase is reported only when the visitor opted in (ad references present), the reported source URL has no query string, owner email aliases such as `owner+ads@host` are excluded, and the Stripe webhook calls the reporter once instead of twice.
+- a167348: OpenAI Ads measurement for thumbgate.ai (AGENT-3841), off until `OPENAI_ADS_PIXEL_ID` and `OPENAI_ADS_CAPI_KEY` are both set. An opt-in banner (shown only to visitors who arrive with an ad click reference) gates OpenAI's pixel on the home, pricing, how-it-works and checkout pages. A Pay press carries the ad references into Stripe Checkout metadata, and a live `checkout.session.completed` sends one Conversions API event (order id, plan, amount; no email, name or phone) that never blocks the webhook. Synthetic browsers, Stripe test mode and owner purchases are excluded, the CSP allows only OpenAI's two measurement hosts, and the privacy page explains the two cookies and how to opt out.
+- 1c2a82a: OpenAI Ads: the Pro checkout page now passes ad ids after consent, and a Stripe-verified live purchase fires the "Pro subscription" pixel event (deduped with the server event).
+- 91de9c6: OpenAI Ads: /success loads no measurement script unless the Stripe session is a reportable live purchase.
+- 291a6fe: Fix the adapter proof run that has been red since thumb dedupe landed: its rubric-gate check re-sent the same words as an earlier check, so the dedupe correctly refused it. The check now uses its own words. No product behavior changes.
+- 16eaa1c: The /security page and /security.json add four answers for enterprise security teams: secrets leaving the machine, time-boxed elevation, SIEM and paging export, and dependencies (no CVE lookups), with a link to the security-teams guide.
+- 330334d: Lesson retrieval gains a free sparse-semantic lane (concept-folded words plus character 4-grams, TF-IDF cosine) that runs when no embedder is configured, so paraphrased actions reach the lessons they should. On a new 92-lesson gate benchmark, held-out MRR rises from 0.343 to 0.542 and Recall@10 from 0.417 to 0.750. Set THUMBGATE_SPARSE_SEMANTIC=0 to turn it off.
+- 2e26d49: Add a workflow that applies config/github-about.json (description, homepage, topics) to the live repository when it changes, using the ADMIN_TOKEN secret and skipping with a notice when the secret is missing.
+- 1a167bf: Fix a hang on large feedback logs: the thumb de-duplicator compared every row to every earlier row inside a ten-minute window, which went quadratic on bursts and froze the dashboard and lesson search on a 68 MB log. It now scans at most the 32 most recent candidates per row.
+
 ## 1.97.0
 
 ### Minor Changes

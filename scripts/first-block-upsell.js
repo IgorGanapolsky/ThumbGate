@@ -2,8 +2,10 @@
 
 /**
  * One plain upgrade line on a real block: once the install has more learned rules than Free keeps active
- * (the cap is hit), or, under the cap, once ThumbGate has stopped 2 calls on the machine (value proven,
- * the line then leads with that count). At most once per 7 days. A single free built-in block alone never shows it.
+ * (the cap is hit), or, under the cap, on the first real deny ThumbGate makes on the machine (the moment it
+ * just proved its value; from the second stop on, the line leads with the count). At most once per 7 days.
+ * Under the cap the line says the check that fired stays free, so it never implies the block needs Pro.
+ * Under the cap a warning alone never shows it.
  *
  * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
  *
@@ -30,12 +32,25 @@ const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
 const UPSELL_BASE_URL = 'https://thumbgate.ai/checkout/pro';
 const PRICING_URL = `${UPSELL_BASE_URL}?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell`;
 
-function upsellUrl(gateId) {
+// Which install channel the link came from, as a fixed tag in utm_term (never a path or an id). Claude Code
+// sets CLAUDE_PLUGIN_ROOT for a plugin's hooks, so the server-side checkout-view count tells a click from the
+// plugin apart from an npm install with no usage ping and no change to telemetry opt-in.
+const PLUGIN_CHANNEL = 'claude_code_plugin';
+
+function upsellChannel(env = process.env) {
+  return env && env.CLAUDE_PLUGIN_ROOT ? PLUGIN_CHANNEL : null;
+}
+
+function upsellUrl(gateId, env = process.env) {
   const safeGate = String(gateId || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
-  return safeGate && STOPPED_PHRASES[safeGate] ? `${PRICING_URL}&utm_content=${safeGate}` : PRICING_URL;
+  const base = safeGate && STOPPED_PHRASES[safeGate] ? `${PRICING_URL}&utm_content=${safeGate}` : PRICING_URL;
+  const channel = upsellChannel(env);
+  return channel ? `${base}&utm_term=${channel}` : base;
 }
 const STATE_FILE = 'first-block-upsell.json';
-// An install under the learned-rule cap hears the line once ThumbGate has stopped this many calls (value proven).
+// An install under the learned-rule cap hears the line on its first real deny (value just proven)...
+const FIRST_SHOW_BLOCKS = 1;
+// ...and from this many stops on, the line leads with the count of calls ThumbGate has stopped.
 const PROOF_BLOCKS = 2;
 const CI_VARS = ['CI', 'GITHUB_ACTIONS', 'TRAVIS', 'CIRCLECI', 'JENKINS_URL', 'GITLAB_CI', 'CODEBUILD_BUILD_ID'];
 
@@ -69,18 +84,23 @@ function freeCap() {
   try { return require('./rate-limiter').FREE_TIER_MAX_GATES || 3; } catch { return 3; }
 }
 
-// Shown only once the learned-rule cap is actually hit: "You have N useful checks; Free keeps 3 active."
-function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen = 0) {
+function proPrice() {
+  try { return require('./commercial-offer').PRO_MONTHLY_PRICE_DOLLARS || 19; } catch { return 19; }
+}
+
+// Over the learned-rule cap: "You have N useful checks; Free keeps 3 active." Under it, say plainly that the
+// check that just fired stays free, then what Pro adds (the proOnly list in config/product-facts.json).
+function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen = 0, env = process.env) {
   const verb = kind === 'warn' ? 'flagged' : 'stopped';
   const cap = freeCap();
   const have = Number.isInteger(count) && count > cap
     ? `You have ${count} useful checks; Free keeps ${cap} active. Pro keeps all ${count} active`
-    : `Free keeps ${cap} learned checks active. Pro keeps every one active`;
+    : `That check is free and stays on. Pro ($${proPrice()}/mo) keeps every learned check active (Free keeps ${cap}) and adds recall of every lesson`;
   // Proof of value first: an install that has been protected more than once hears the count, not just the cap.
   const lead = blocksSeen >= PROOF_BLOCKS
     ? `ThumbGate has now stopped ${blocksSeen} risky tool calls on this machine, latest ${stoppedPhrase(gateId)}.`
     : `ThumbGate just ${verb} ${stoppedPhrase(gateId)}.`;
-  return `${lead} ${have} - ${upsellUrl(gateId)}`;
+  return `${lead} ${have} - ${upsellUrl(gateId, env)}`;
 }
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
@@ -126,8 +146,11 @@ function defaultTrack(eventType, metadata, env) {
 function shown(gate, shownCount, track, env, kind, blocksSeen = 0) {
   const meta = { gateId: gate ? String(gate).slice(0, 120) : null, shownCount, kind };
   if (blocksSeen >= PROOF_BLOCKS) { meta.path = 'proof_of_value'; meta.blocksSeen = blocksSeen; }
+  else if (blocksSeen >= FIRST_SHOW_BLOCKS) { meta.path = 'first_real_block'; meta.blocksSeen = blocksSeen; }
+  const channel = upsellChannel(env);
+  if (channel) meta.channel = channel;
   try { track('first_block_upsell_shown', meta, env); } catch { /* best-effort */ }
-  return { show: true, line: buildLine(gate, kind, learnedRuleCount(), blocksSeen) };
+  return { show: true, line: buildLine(gate, kind, learnedRuleCount(), blocksSeen, env) };
 }
 
 function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
@@ -186,8 +209,8 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
   }
 }
 
-// Under the learned-rule cap the cap line means nothing, so stay quiet on the first stop, count every real
-// stop in the same state file, and speak once (then every 7 days) when ThumbGate has stopped PROOF_BLOCKS calls.
+// Under the learned-rule cap, count every real stop in the same state file and speak on the first one (then at
+// most every 7 days), leading with the count once ThumbGate has stopped PROOF_BLOCKS calls.
 function proofOfValue({ gate, kind, env, now, dir, file, track }) {
   // Parallel hooks must not both read the same count, so the read-modify-write runs under an exclusive lock
   // file; a hook that cannot take it stays quiet (its stop is simply not counted).
@@ -202,7 +225,7 @@ function proofOfValue({ gate, kind, env, now, dir, file, track }) {
     if (state && state.corrupt) return { show: false, reason: 'state-corrupt' };
     const blocksSeen = (state && Number(state.blocksSeen) || 0) + 1;
     const last = state ? Number(state.lastShownAt) : NaN;
-    const due = blocksSeen >= PROOF_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
+    const due = blocksSeen >= FIRST_SHOW_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
     const next = {
       firstShownAt: (state && state.firstShownAt) || (due ? new Date(now).toISOString() : null),
       lastShownAt: due ? now : (state ? state.lastShownAt : null),
@@ -393,7 +416,10 @@ async function maybeAskProValue({
 
 module.exports = {
   COOLDOWN_MS,
+  FIRST_SHOW_BLOCKS,
   PROOF_BLOCKS,
+  PLUGIN_CHANNEL,
+  upsellChannel,
   PRICING_URL,
   STATE_FILE,
   upsellUrl,
