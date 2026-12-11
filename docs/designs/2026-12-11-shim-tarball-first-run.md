@@ -70,3 +70,17 @@ The first hook call takes about 30 seconds (measured 33 s wall time for the firs
 ## Verification
 
 `node --test tests/install-shim.test.js` passes 20 of 20 (6 existing, 14 new). Clean-HOME run on 2026-12-11 against the real channel: runtime 1.99.2, `mysql -e "DROP SCHEMA app"` denied by `db-drop-database-or-schema`.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 71dfc808d554110bcd972cc557265da146efa4e9871031b4b9051f9ead570cdf
+author_run: session_01XTbxEYgRRLgQtyoP1iVg8h
+stamped_at: 2026-12-11T20:15:00Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-11-shim-tarball-first-run/comprehension.md
+report_sha256 comprehension: b83fcc9272cd93a5983fa4569774295438f34edfbcffeaa487ed31078e956c94
+review adversarial: docs/designs/reviews/2026-12-11-shim-tarball-first-run/adversarial.md
+report_sha256 adversarial: 0b8296d271b8080ced71436507142975ca9c3a7cd230a3867178589081654778
+review readiness: docs/designs/reviews/2026-12-11-shim-tarball-first-run/readiness.md
+report_sha256 readiness: 4091952e25ee8973fa2aa694eaa611d6c18d97ba89642aae884a3413eab201fe
+-->
