@@ -160,3 +160,15 @@ test('askFreeThenNebius falls back to Nebius only when OpenRouter fails, never f
   assert.equal(guardHit.ok, false, 'when the guard refuses, the original OpenRouter error is returned');
   assert.equal(guardHit.status, 502);
 });
+
+test('toSse replays a finished completion as an OpenAI SSE stream', async () => {
+  const { toSse } = await import(fn('lib/nebius.mjs'));
+  const out = toSse({ id: 'x', model: 'm', choices: [{ message: { content: 'hi' }, finish_reason: 'stop' }], usage: { total_tokens: 3 } });
+  const lines = out.trim().split('\n\n');
+  assert.equal(lines[lines.length - 1], 'data: [DONE]');
+  const first = JSON.parse(lines[0].slice(6));
+  assert.equal(first.choices[0].delta.content, 'hi');
+  assert.equal(JSON.parse(lines[1].slice(6)).choices[0].finish_reason, 'stop');
+  const tc = toSse({ choices: [{ message: { tool_calls: [{ id: 'a', type: 'function', function: { name: 'f', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] });
+  assert.equal(JSON.parse(tc.split('\n\n')[0].slice(6)).choices[0].delta.tool_calls[0].index, 0);
+});
