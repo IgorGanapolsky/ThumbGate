@@ -101,6 +101,9 @@ test('claude review zip staging writes a review-ready packet and zip', () => {
     assert.equal(fs.existsSync(path.join(stageDir, 'README.md')), true);
     assert.equal(fs.existsSync(path.join(stageDir, 'LICENSE')), true);
     assert.equal(fs.existsSync(path.join(stageDir, 'server.json')), true);
+    // plugin.json runs `node ${CLAUDE_PLUGIN_ROOT}/bin/cli.js serve`, so the packet must carry it.
+    assert.equal(fs.existsSync(path.join(stageDir, 'bin', 'cli.js')), true);
+    assert.equal(fs.existsSync(path.join(stageDir, 'scripts', 'hook-pre-tool-use.js')), true);
     assert.equal(fs.existsSync(outputFile), true);
     assert.equal(path.basename(outputFile), getClaudePluginReviewVersionedAssetName(packageJson.version));
     assert.ok(fs.statSync(outputFile).size > 0);
