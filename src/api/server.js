@@ -176,6 +176,8 @@ function injectOpenAiAdsPixelScript(html, { pathname = '/', userAgent = '', env 
   const purchaseTag = purchase && normalized === '/success' && /^cs_live_[A-Za-z0-9]{8,}$/.test(String(purchase.id || ''))
     ? `<script>window.__tgOaiPurchase=${JSON.stringify({ id: purchase.id, plan })};</script>\n`
     : '';
+  // /success exists for the purchase event only: no marker (unverified, test, owner, free trial) means no loader.
+  if (normalized === '/success' && !purchaseTag) return html;
   return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${purchaseTag}<script src="${OPENAI_ADS_PIXEL_SCRIPT_SRC}" defer></script>\n</body>`);
 }
 
