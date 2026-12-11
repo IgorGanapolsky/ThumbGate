@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { execSync, spawnSync } = require('node:child_process');
 const path = require('path');
+const os = require('node:os');
 const {
   collectLocalGitHubAboutErrors,
   compareGitHubAbout,
@@ -21,6 +22,11 @@ function readText(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
 
+// Isolated HOME and feedback dir: the gate rate-limits repeat warnings from state under
+// the real HOME, so an ambient dev or agent machine made this test pass or fail by history.
+const ISOLATED_STATE = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-congruence-'));
+process.on('exit', () => fs.rmSync(ISOLATED_STATE, { recursive: true, force: true }));
+
 function gateCheck(command, env = {}) {
   const result = spawnSync('node', ['bin/cli.js', 'gate-check'], {
     cwd: ROOT,
@@ -29,7 +35,7 @@ function gateCheck(command, env = {}) {
       tool_input: { command },
       cwd: ROOT,
     }),
-    env: { ...process.env, ...env },
+    env: { ...process.env, HOME: ISOLATED_STATE, THUMBGATE_FEEDBACK_DIR: ISOLATED_STATE, ...env },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
