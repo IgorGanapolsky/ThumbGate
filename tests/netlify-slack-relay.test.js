@@ -120,3 +120,36 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     delete process.env.SLACK_USER_TOKEN;
   }
 });
+
+test('apps the person already @mentioned are left out of the relay mention', async () => {
+  const { mentionedIds } = await import(modUrl);
+  assert.deepEqual([...mentionedIds('hi <@UBOT1> and <@W2>, plain @name')].sort(), ['UBOT1', 'W2']);
+  process.env.SLACK_SIGNING_SECRET = 's3';
+  process.env.SLACK_BOT_TOKEN = 'dummy-credential';
+  delete process.env.SLACK_RELAY_CHANNELS;
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const method = String(url).split('/').pop();
+    calls.push({ method, body: String(init.body) });
+    const ok = (o) => new Response(JSON.stringify({ ok: true, ...o }));
+    if (method === 'auth.test') return ok({ user_id: 'USELF' });
+    if (method === 'conversations.members') return ok({ members: ['UHUMAN', 'UBOT1', 'UBOT2'] });
+    if (method === 'users.info') return ok({ user: { is_bot: /UBOT/.test(String(init.body)), name: 'a' } });
+    return ok({});
+  };
+  try {
+    const { default: handler } = await import(modUrl);
+    const body = JSON.stringify({ type: 'event_callback', event: { ...human, text: 'hey <@UBOT1> do this' } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = `v0=${createHmac('sha256', 's3').update(`v0:${ts}:${body}`).digest('hex')}`;
+    const res = await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }));
+    assert.equal(res.status, 200);
+    const post = calls.find((c) => c.method === 'chat.postMessage');
+    assert.match(post.body, /<@UBOT2>/);
+    assert.doesNotMatch(post.body, /<@UBOT1>/);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.SLACK_BOT_TOKEN;
+  }
+});

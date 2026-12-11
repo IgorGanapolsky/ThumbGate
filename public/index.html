@@ -634,7 +634,7 @@
     .install-tabs input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
     .itab-labels { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 14px; }
     .itab-labels label { cursor: pointer; padding: 10px 16px; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-weight: 700; }
-    .itab-labels label span { font-size: 11px; color: var(--green); text-transform: uppercase; letter-spacing: 0.08em; }
+    .itab-labels label span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
     .itab-panel { display: none; }
     #itab-terminal:checked ~ #ipanel-terminal, #itab-plugin:checked ~ #ipanel-plugin, #itab-desktop:checked ~ #ipanel-desktop { display: block; }
     #itab-terminal:checked ~ .itab-labels label[for=itab-terminal], #itab-plugin:checked ~ .itab-labels label[for=itab-plugin], #itab-desktop:checked ~ .itab-labels label[for=itab-desktop] { border-color: var(--green); color: var(--green); background: #0d2a20; }
@@ -642,6 +642,10 @@
     .itab-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; } .itab-steps li { min-width: 0; }
     #install .itab-steps pre.cc-cmd { white-space: pre; min-width: 0; }
     #install .itab-steps pre.cc-cmd code { overflow-x: auto; white-space: pre; }
+    .install-demo { margin: 16px 0 0; } .install-demo img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); } .install-demo figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .itab-labels label span.itab-untested { color: #ffcf66; }
+    #itab-plugin:checked ~ .itab-labels label[for=itab-plugin] span { color: var(--green); }
+    .install-tablink { color: var(--green); text-decoration: underline; cursor: pointer; }
     .install-visuals { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; margin: 24px 0 8px; align-items: start; }
     .install-flow { margin: 0; } .install-flow svg { width: 100%; height: auto; } .install-flow figcaption, .expect-cap { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .expect-title { color: var(--green); font: 800 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -882,13 +886,13 @@
         <h2 class="section-title">Install in 3 steps. Check it in 1.</h2>
         <p class="hero-note install-lede">Pick how you run Claude. Every route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer; check with <code>node -v</code>. The desktop app does not install it.</p>
         <div class="install-tabs">
-          <input type="radio" name="itab" id="itab-terminal" checked>
-          <input type="radio" name="itab" id="itab-plugin">
+          <input type="radio" name="itab" id="itab-terminal">
+          <input type="radio" name="itab" id="itab-plugin" checked>
           <input type="radio" name="itab" id="itab-desktop">
           <div class="itab-labels" role="tablist" aria-label="Install route">
-            <label for="itab-terminal" role="tab">Terminal <span>recommended</span></label>
-            <label for="itab-plugin" role="tab">Claude Code plugin</label>
-            <label for="itab-desktop" role="tab">Claude desktop app</label>
+            <label for="itab-plugin" role="tab">Claude Code plugin <span>recommended</span></label>
+            <label for="itab-terminal" role="tab">Terminal</label>
+            <label for="itab-desktop" role="tab">Claude desktop app <span class="itab-untested">untested</span></label>
           </div>
           <div class="itab-panel" id="ipanel-terminal">
             <ol class="itab-steps">
@@ -898,25 +902,24 @@
               <li><strong>Check it works.</strong> Run this in any folder:
                 <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
             </ol>
+            <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
+            <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead. npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
           </div>
           <div class="itab-panel" id="ipanel-plugin">
             <ol class="itab-steps">
               <li><strong>Add the marketplace</strong>, inside Claude Code (no npm needed):
                 <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
               <li><strong>Install the plugin:</strong>
-                <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+                <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <span class="hero-note">This installs it for you, in every project (user scope). For one repo only, run <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal.</span></li>
               <li><strong>Check it works.</strong> Ask Claude to run this in a scratch folder. It is safe, because ThumbGate should stop it:
                 <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
             </ol>
           </div>
           <div class="itab-panel" id="ipanel-desktop">
-            <ol class="itab-steps">
-              <li><strong>Claude desktop app (Code tab):</strong> click <strong>+</strong>, then <strong>Plugins</strong>, then <strong>Browse plugins</strong> (<a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">Anthropic's steps</a>).</li>
-              <li><strong>Add this marketplace</strong>, then install <strong>thumbgate</strong>:
-                <pre class="cc-cmd"><code>IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-              <li><strong>Check it works.</strong> In a new Code-tab session, ask Claude to run <code>git push --force --dry-run</code> in a scratch folder. ThumbGate should stop it.</li>
-            </ol>
-            <p class="hero-note">Not yet verified by us in the app. Not available in WSL or cloud sessions.</p>
+            <p class="install-desktop-note"><strong>Claude desktop app (Code tab): not tested yet.</strong> Anthropic's docs do not show how to add a GitHub plugin there, so we give no steps that might fail.</p>
+            <p class="hero-note"><strong>Use instead:</strong> the <label for="itab-plugin" class="install-tablink">Claude Code plugin</label> or <label for="itab-terminal" class="install-tablink">Terminal</label> tab. Both are tested. Anthropic's <a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">desktop plugin steps</a> are the place to try.</p>
+            <p class="hero-note"><strong>New to the terminal?</strong> On a Mac, press Cmd+Space, type Terminal and press Enter. Paste the Terminal tab's command there.</p>
           </div>
         </div>
         <div class="install-visuals">
@@ -938,19 +941,17 @@
           </figure>
           <div class="install-expect" aria-label="What you should see">
             <div class="expect-title">You should see</div>
-            <pre class="expect-ok">"permissionDecision":"deny"
-[GATE:force-push] Force push blocked.</pre>
+            <pre class="expect-ok">[GATE:force-push] Force push blocked.</pre>
+            <div class="expect-cap">Plugin: Claude shows this reason. Terminal check: it follows <code>"permissionDecision":"deny"</code>.</div>
             <div class="expect-status" aria-label="Status line illustration"><span>ThumbGate</span> · Free · 0 thumbs</div>
-            <div class="expect-cap">Illustration of the status line after restart.</div>
+            <div class="expect-cap">Terminal install only: the status line after restart.</div>
           </div>
         </div>
         <details class="install-more">
           <summary>If something goes wrong, or you want to undo it</summary>
-          <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead.</p>
           <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p>
           <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
           <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
-          <p class="hero-note">npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
         </details>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
