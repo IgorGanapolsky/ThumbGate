@@ -1080,6 +1080,9 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
   assert.match(install, /id="itab-plugin"/, 'three install tabs: terminal, plugin, desktop');
+  // Claude Code focus (Igor, Dec 11): the plugin tab opens first and is the recommended route.
+  assert.match(install, /<input type="radio" name="itab" id="itab-plugin" checked>/);
+  assert.match(install, /<label for="itab-plugin" role="tab">Claude Code plugin <span>recommended<\/span><\/label>/);
   assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
