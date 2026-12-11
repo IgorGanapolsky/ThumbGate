@@ -95,6 +95,10 @@ function resolveReplyRef(params = {}, incident = null, env = process.env) {
 const THUMB_WINDOW_MS = 10 * 60 * 1000;
 const MIXED_ORIGIN_WINDOW_MS = 2 * 60 * 1000;
 const SOURCE_REPEAT_GAP_MS = 30 * 1000;
+// A twin shares a reply, a session or the same words with its original, so candidates come from those three indexes and only
+// the most recent few of each are compared. Scanning every earlier row inside the window was quadratic on a burst (an import, or a
+// 68 MB log of identical timestamps); a global "last N rows" cutoff would instead miss twins in interleaved batches.
+const MAX_BUCKET_SCAN = 32;
 
 const thumbText = (row) => String((row && (row.submittedContext || row.context)) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const isPersonsRow = (row) => String((row && row.reviewOrigin) || '').toLowerCase() === 'human' && (row && row.actor) !== 'agent';
@@ -140,21 +144,45 @@ function dedupeThumbRows(rows, options = {}) {
   const order = rows.map((row, index) => ({ row, index, at: rowTime(row), source: sources ? sources[index] : null }));
   order.sort((x, y) => (Number.isFinite(x.at) ? x.at : Infinity) - (Number.isFinite(y.at) ? y.at : Infinity) || x.index - y.index);
   const dropped = new Set();
-  let live = [];
+  const buckets = new Map();
   const seenKeys = new Map();
+  const bucketKeys = (row) => {
+    const keys = [];
+    if (row.replyId) keys.push(`r|${row.signal}|${row.replyId}`);
+    if (row.sessionId) keys.push(`s|${row.signal}|${row.sessionId}`);
+    const words = thumbText(row);
+    if (words.length >= 12) keys.push(`t|${row.signal}|${words}`);
+    return keys;
+  };
+  const addToBuckets = (item) => {
+    item.seq = seq += 1;
+    for (const k of bucketKeys(item.row)) {
+      const list = buckets.get(k);
+      if (list) list.push(item); else buckets.set(k, [item]);
+    }
+  };
+  let seq = 0;
   for (const item of order) {
     const key = item.row && item.row.sourceEvent && item.row.sourceEvent.key;
     let twin = key && seenKeys.get(`${item.row.signal}|${key}`);
     if (twin && !sameThumb(item.row, twin.row, { windowMs })) twin = null;
     if (!twin) {
-      live = live.filter((other) => !Number.isFinite(item.at) || !Number.isFinite(other.at) || item.at - other.at <= windowMs);
-      twin = live.find((other) => !dropped.has(other.index) && sameThumb(item.row, other.row, { windowMs, crossLog: Boolean(sources) && item.source !== other.source }));
+      let best = null;
+      for (const k of bucketKeys(item.row)) {
+        const list = buckets.get(k) || [];
+        for (let i = list.length - 1, scanned = 0; i >= 0 && scanned < MAX_BUCKET_SCAN; i -= 1, scanned += 1) {
+          const other = list[i];
+          if (dropped.has(other.index) || (best && other.seq > best.seq)) continue;
+          if (sameThumb(item.row, other.row, { windowMs, crossLog: Boolean(sources) && item.source !== other.source })) best = other;
+        }
+      }
+      twin = best;
     }
     if (twin && !dropped.has(twin.index)) {
-      if (isPersonsRow(item.row) && !isPersonsRow(twin.row)) { dropped.add(twin.index); live.push(item); if (key) seenKeys.set(`${item.row.signal}|${key}`, item); } else dropped.add(item.index);
+      if (isPersonsRow(item.row) && !isPersonsRow(twin.row)) { dropped.add(twin.index); addToBuckets(item); if (key) seenKeys.set(`${item.row.signal}|${key}`, item); } else dropped.add(item.index);
       continue;
     }
-    live.push(item);
+    addToBuckets(item);
     if (key) seenKeys.set(`${item.row.signal}|${key}`, item);
   }
   return dropped.size ? rows.filter((_, index) => !dropped.has(index)) : rows;
