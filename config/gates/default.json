@@ -451,6 +451,57 @@
       ]
     },
     {
+      "id": "iac-teardown",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?(?:cdk\\s+destroy|pulumi\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack)\\b",
+      "action": "block",
+      "message": "Infrastructure teardown (cdk destroy, pulumi destroy, sam delete, serverless remove, cloudformation delete-stack) removes real resources. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
+      "id": "aws-destructive",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
+      "action": "block",
+      "message": "Destructive AWS call (terminate instances, delete database, table, role, key, bucket, secret or account). Most are irreversible. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
+      "id": "reverse-shell",
+      "layer": "Execution",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "/dev/(?:tcp|udp)/[\\w.-]+/\\d+|\\bnc(?:at)?\\b[^;&|\\n]*\\s-[a-z]*e\\s|\\bncat\\b[^;&|\\n]*--(?:sh-)?exec\\b|\\bsocat\\b[^;&|\\n]*\\bexec:|\\bbash\\s+-i\\s+>&|\\bmkfifo\\b[^\\n]*\\|\\s*(?:ba|z)?sh\\b[^\\n]*\\bnc\\b|\\bpython3?\\s+-c\\s+['\\\"][^'\\\"]*socket[^'\\\"]*(?:pty\\.spawn|dup2)",
+      "action": "block",
+      "message": "This looks like a reverse shell (a shell wired to a network socket). An agent has no reason to open one. Stop and tell the person. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-SI-4",
+        "SOC2-CC6.6",
+        "CWE-78"
+      ],
+      "source": "Kiro Crew security model (public docs, 2026-12-11): category idea only"
+    },
+    {
       "id": "sandbox-privileged-container",
       "layer": "Execution",
       "toolNames": [
