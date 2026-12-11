@@ -161,7 +161,12 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
 
   // Detected on its own: a .cursor/mcp.json entry must not hide a valid ~/.claude.json one.
   const userLevel = thumbgateInProjectMcp ? null : userLevelThumbgate(root, env);
-  if (userLevel && !(mcpConfig && mcpConfig.__parseError)) {
+  // The Claude Code plugin's manifest starts the MCP server itself, so no .mcp.json entry is needed.
+  let pluginMcp = false;
+  try { pluginMcp = !thumbgateInProjectMcp && !userLevel && require('./plugin-install').thumbgatePluginState({ projectRoot: root, env }).mcpServer; } catch { pluginMcp = false; }
+  if (pluginMcp && !(mcpConfig && mcpConfig.__parseError)) {
+    findings.push('MCP server: provided by the ThumbGate Claude Code plugin, so this folder needs no .mcp.json entry.');
+  } else if (userLevel && !(mcpConfig && mcpConfig.__parseError)) {
     findings.push(
       `This folder's .mcp.json has no thumbgate server, but ${userLevel} wires it, so recall and capture_feedback work here. ` +
       'Agents that read only project config (cloud runs) need it in .mcp.json: `thumbgate doctor --fix` adds it.'
@@ -188,7 +193,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
     }
   }
 
-  if (!userLevel && !thumbgateInClaudeSettings && !thumbgateInCursor && !thumbgateInProjectMcp) {
+  if (!pluginMcp && !userLevel && !thumbgateInClaudeSettings && !thumbgateInCursor && !thumbgateInProjectMcp) {
     findings.push('No thumbgate MCP entry in .mcp.json, .claude/settings.json, or .cursor/mcp.json.');
     overall = 'error';
   }
@@ -231,7 +236,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
   }
 
   // A folder with no project MCP file is the normal first visit. When feedback can still be saved, say what to do once.
-  if (!userLevel && !hasProjectMcpFile && unattendedCaptureReady && lessonsStore.writable) {
+  if (!pluginMcp && !userLevel && !hasProjectMcpFile && unattendedCaptureReady && lessonsStore.writable) {
     overall = 'warning';
     findings.splice(0, findings.length,
       'Missing project .mcp.json: feedback still saves; to add the MCP tools here run: npx thumbgate init --agent claude-code');
@@ -243,6 +248,7 @@ function wiringReport(projectRoot = process.cwd(), env = process.env) {
     mcp: {
       projectMcpPath: mcpPath,
       projectMcpPresent: hasProjectMcpFile,
+      pluginProvided: pluginMcp,
       servers: mcpServers,
       thumbgateInProjectMcp,
       thumbgateInCursor,
