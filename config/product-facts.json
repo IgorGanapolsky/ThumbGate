@@ -167,6 +167,7 @@
     "public/install.html",
     "public/compare.html",
     "README.md",
+    "docs/README-DETAILS.md",
     "public/llm-context.md",
     ".well-known/llms.txt",
     "scripts/activation-quickstart.js",

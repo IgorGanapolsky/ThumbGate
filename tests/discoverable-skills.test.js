@@ -123,7 +123,7 @@ describe('discoverable /thumbgate-* slash-commands', () => {
   }
 
   test('README positions the commands as the guardrail layer for spec-driven agents', () => {
-    const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+    const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
     assert.match(readme, /guardrail layer for spec-driven agents/i, 'has the positioning line');
     assert.match(readme, /GSD/, 'mentions GSD');
     assert.match(readme, /Spec[- ]?Kit/i, 'mentions Spec-Kit');

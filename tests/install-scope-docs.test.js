@@ -24,7 +24,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 
 const ROOT = path.resolve(__dirname, '..');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const README = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
 const GUIDE_HTML = fs.readFileSync(path.join(ROOT, 'public', 'guide.html'), 'utf8');
 const CLI_JS = fs.readFileSync(path.join(ROOT, 'bin', 'cli.js'), 'utf8');
 

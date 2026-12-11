@@ -14,7 +14,7 @@ const SONAR_PROJECT_PATH = path.join(PKG_ROOT, 'sonar-project.properties');
 const PRIVATE_CORE_REPO_URL = 'https://github.com/IgorGanapolsky/ThumbGate-Core';
 
 test('public repo points operators to the separate ThumbGate-Core repo', () => {
-  const readme = fs.readFileSync(README_PATH, 'utf8');
+  const readme = fs.readFileSync(README_PATH, 'utf8') + '\n' + fs.readFileSync(path.join(PKG_ROOT, 'docs', 'README-DETAILS.md'), 'utf8');
   const distributionDoc = fs.readFileSync(DISTRIBUTION_DOC_PATH, 'utf8');
   assert.match(readme, new RegExp(PRIVATE_CORE_REPO_URL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(distributionDoc, /private `ThumbGate-Core` repo/i);
