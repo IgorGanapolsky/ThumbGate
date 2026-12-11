@@ -227,8 +227,11 @@ Permanent (not auto-generated; do not dilute into generic "investigate"). Applie
 
 ## 🛡️ Self-Harness Prevention Rules (Auto-Generated)
 
-- No active auto-generated prevention rules at this time.
+> [!IMPORTANT]
+> The following rules were automatically derived from execution failures and thumbs-down feedback.
+> You MUST follow these constraints strictly to prevent repeated errors.
 
+- **Rule [auto-promoted-muecca6h-0]**: NEVER repeated problem context string
 ## CEO PR Session Persistence Contract
 
 Follow the session-closure list in "Session PR Management and System Hygiene" above; it is the single source.
