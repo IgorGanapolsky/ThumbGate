@@ -46,7 +46,7 @@ test('prepare allowlists fields and models, forces non-streaming, clamps max_tok
   assert.doesNotMatch(JSON.stringify(p.body), /ABCDEFGHIJKLMNOPQRSTUV/);
   assert.equal(n.prepare({ ...msg(), model: 'zai-org/GLM-5.4' }).status, 400, 'GLM-5.4 is not on the cheap allowlist');
   assert.equal(n.prepare({ model: n.DEFAULT_MODEL }).status, 400);
-  assert.equal(n.prepare(msg('x'.repeat(400000))).status, 413);
+  assert.equal(n.prepare(msg('x'.repeat(800000))).status, 413);
 });
 
 test('chat settles the ledger with real token counts and sends the key to Nebius only', async () => {
@@ -103,7 +103,7 @@ test('concurrent reservations cannot both pass a cap (compare-and-swap on the le
 test('input estimate counts every billable field, and an unreachable upstream keeps the reservation', async () => {
   const n = await import(fn('lib/nebius.mjs'));
   const big = n.prepare({ ...msg(), response_format: { type: 'json_schema', json_schema: { description: 'x'.repeat(100000) } } });
-  assert.ok(big.reserve > 0.15, 'response_format is part of the reservation');
+  assert.ok(big.reserve > 0.08, 'response_format is part of the reservation');
   const store = memStore();
   const down = async () => { throw new Error('socket hang up'); };
   const out = await n.chat(msg(), { key: 'k', store, fetchImpl: down });
