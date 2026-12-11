@@ -636,8 +636,8 @@
     .itab-labels label { cursor: pointer; padding: 10px 16px; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-weight: 700; }
     .itab-labels label span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
     .itab-panel { display: none; }
-    #itab-terminal:checked ~ #ipanel-terminal, #itab-plugin:checked ~ #ipanel-plugin, #itab-desktop:checked ~ #ipanel-desktop { display: block; }
-    #itab-terminal:checked ~ .itab-labels label[for=itab-terminal], #itab-plugin:checked ~ .itab-labels label[for=itab-plugin], #itab-desktop:checked ~ .itab-labels label[for=itab-desktop] { border-color: var(--green); color: var(--green); background: #0d2a20; }
+    #itab-terminal:checked ~ #ipanel-terminal, #itab-plugin:checked ~ #ipanel-plugin, #itab-desktop:checked ~ #ipanel-desktop, #itab-grok:checked ~ #ipanel-grok { display: block; }
+    #itab-terminal:checked ~ .itab-labels label[for=itab-terminal], #itab-plugin:checked ~ .itab-labels label[for=itab-plugin], #itab-desktop:checked ~ .itab-labels label[for=itab-desktop], #itab-grok:checked ~ .itab-labels label[for=itab-grok] { border-color: var(--green); color: var(--green); background: #0d2a20; }
     .install-tabs input:focus-visible ~ .itab-labels label { outline: 2px solid var(--green); outline-offset: 2px; }
     .itab-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; } .itab-steps li { min-width: 0; }
     #install .itab-steps pre.cc-cmd { white-space: pre; min-width: 0; }
@@ -930,8 +930,10 @@
           <div class="install-tabs">
             <input type="radio" name="itab" id="itab-terminal" checked>
             <input type="radio" name="itab" id="itab-desktop">
+            <input type="radio" name="itab" id="itab-grok">
             <div class="itab-labels" role="tablist" aria-label="Other install routes">
               <label for="itab-terminal" role="tab">Terminal</label>
+              <label for="itab-grok" role="tab">Grok Build (formerly Cursor)</label>
               <label for="itab-desktop" role="tab">Claude desktop app (Code tab)</label>
             </div>
             <div class="itab-panel" id="ipanel-terminal">
@@ -944,6 +946,15 @@
               </ol>
               <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
               <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead. npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
+            </div>
+            <div class="itab-panel" id="ipanel-grok">
+              <ol class="itab-steps">
+                <li><strong>In a terminal, install the plugin:</strong>
+                  <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+                <li><strong>Check it is there:</strong> <code>grok plugin list</code> shows <code>thumbgate</code>.</li>
+                <li><strong>Check it blocks.</strong> Ask Grok Build to run <code>git push --force --dry-run</code> in a scratch folder. It is denied.</li>
+              </ol>
+              <p class="hero-note">Tested in the Grok terminal app, not the desktop app: <a href="/install#grok">Grok Build details</a>.</p>
             </div>
             <div class="itab-panel" id="ipanel-desktop">
               <p class="install-desktop-note"><strong>Claude desktop app (Code tab): not tested yet.</strong> Anthropic's docs do not show how to add a GitHub plugin there, so we give no steps that might fail.</p>
