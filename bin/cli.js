@@ -3877,6 +3877,7 @@ async function gateCheck() {
     const fastPath = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path'));
     const payload = fastPath.hasConsumedStdin() ? fastPath.stdinText() : readStdinText();
     const input = payload ? JSON.parse(payload) : {};
+    if (process.argv.includes('--defer-financial')) input.thumbgate_defer_financial = true;
     const { evaluateGateCheckBudgeted } = require(path.join(PKG_ROOT, 'scripts', 'gate-check-core'));
     const { output, timedOut } = await evaluateGateCheckBudgeted(input);
     process.stdout.write(output + '\n');

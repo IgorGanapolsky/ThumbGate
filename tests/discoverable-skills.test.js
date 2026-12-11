@@ -88,8 +88,10 @@ describe('discoverable /thumbgate-* slash-commands', () => {
 
         for (const tool of tools) {
           const mcp = tool.match(/^mcp__thumbgate__([a-z0-9_]+)$/);
-          const bash = tool.match(/^Bash\(npx thumbgate ([a-z][a-z0-9-]*)/);
-          if (mcp) {
+          const bash = tool.match(/^Bash\((?:npx )?thumbgate ([a-z][a-z0-9-]*)/);
+          if (tool === 'Bash(node:*)') {
+            continue; // plugin-local runner: node "${CLAUDE_PLUGIN_ROOT}/bin/cli.js"
+          } else if (mcp) {
             assert.ok(MCP_TOOL_NAMES.has(mcp[1]), `MCP tool "${mcp[1]}" must be a registered ThumbGate tool`);
           } else if (bash) {
             assert.ok(CLI_SUBCOMMANDS.has(bash[1]), `CLI subcommand "${bash[1]}" must exist in bin/cli.js`);
@@ -105,7 +107,7 @@ describe('discoverable /thumbgate-* slash-commands', () => {
         const tools = parseAllowedTools(fields['allowed-tools']);
         const referenced = tools.some((tool) => {
           const mcp = tool.match(/^mcp__thumbgate__([a-z0-9_]+)$/);
-          const bash = tool.match(/^Bash\(npx thumbgate ([a-z][a-z0-9-]*)/);
+          const bash = tool.match(/^Bash\((?:npx )?thumbgate ([a-z][a-z0-9-]*)/);
           if (mcp) return body.includes(mcp[1]);
           if (bash) return body.includes(`thumbgate ${bash[1]}`);
           return false;
