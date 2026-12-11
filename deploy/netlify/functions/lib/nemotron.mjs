@@ -59,3 +59,19 @@ export async function askFree({ prompt, model, key, fetchImpl = fetch }) {
   }
   return { ok: true, model: chosen, reply: String(reply).trim() };
 }
+
+// When OpenRouter's free cap (50 requests a day without credits) or an outage refuses the call, answer from Nebius
+// instead. Same spend guard as /hooks/nebius: the ledger refuses once the caps are reached.
+export const NEBIUS_FALLBACK_MODEL = 'nvidia/Nemotron-3_5-Lightning';
+
+export async function askFreeThenNebius({ prompt, model, key, nebiusKey, nebiusChat, fetchImpl = fetch }) {
+  const out = await askFree({ prompt, model, key, fetchImpl });
+  if (out.ok || out.status === 400 || !nebiusKey) return out;
+  const impl = nebiusChat || (await import('./nebius.mjs')).chat;
+  const alt = await impl(
+    { model: NEBIUS_FALLBACK_MODEL, messages: [{ role: 'user', content: redact(String(prompt || '').trim()) }], max_tokens: MAX_TOKENS },
+    { key: nebiusKey, fetchImpl },
+  );
+  if (!alt.ok) return out;
+  return { ok: true, model: `nebius:${NEBIUS_FALLBACK_MODEL}`, reply: String(alt.data.choices?.[0]?.message?.content || '').trim() };
+}

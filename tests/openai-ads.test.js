@@ -28,7 +28,7 @@ test('payload has the documented fields, cents and no personal data', () => {
   assert.equal(event.id, 'cs_live_abc');
   assert.equal(event.type, 'subscription_created');
   assert.equal(event.action_source, 'web');
-  assert.equal(event.source_url, 'https://thumbgate.ai/pricing?oppref=opp123');
+  assert.equal(event.source_url, 'https://thumbgate.ai/pricing');
   assert.equal(event.oppref, 'opp123');
   assert.deepEqual(event.user, { obref: 'ob456' });
   assert.deepEqual(event.data, { type: 'plan_enrollment', plan_id: 'pro', amount: 1900, currency: 'USD' });
@@ -37,11 +37,22 @@ test('payload has the documented fields, cents and no personal data', () => {
   for (const pii of ['buyer@example.com', 'Buyer Name', '5555550100']) assert.ok(!wire.includes(pii), pii);
 });
 
-test('obref and oppref are omitted when the visitor did not opt in', () => {
-  const event = ads.buildCapiEvent(session({ metadata: { planId: 'pro' } }), ENV, NOW);
-  assert.equal(event.oppref, undefined);
+test('no ad references means no consent: nothing is reported', () => {
+  assert.equal(ads.buildCapiEvent(session({ metadata: { planId: 'pro' } }), ENV, NOW), null);
+  assert.equal(ads.buildCapiEvent(session({ metadata: { planId: 'pro', oai_source_url: 'https://thumbgate.ai/pricing' } }), ENV, NOW), null);
+});
+
+test('only oppref (no obref) still reports, without a user object', () => {
+  const event = ads.buildCapiEvent(session({ metadata: { planId: 'pro', oai_oppref: 'opp1' } }), ENV, NOW);
+  assert.equal(event.oppref, 'opp1');
   assert.equal(event.user, undefined);
   assert.match(event.source_url, /^https:\/\/thumbgate\.ai\//);
+});
+
+test('the source url never carries a query string or fragment', () => {
+  const event = ads.buildCapiEvent(session({ metadata: { oai_oppref: 'o', oai_source_url: 'https://thumbgate.ai/pricing?customer_email=buyer%40example.com#x' } }), ENV, NOW);
+  assert.equal(event.source_url, 'https://thumbgate.ai/pricing');
+  assert.ok(!JSON.stringify(event).includes('buyer'));
 });
 
 test('one-time payments become order_created', () => {
@@ -57,6 +68,9 @@ test('test mode, zero amount, synthetic and owner purchases are never reported',
   assert.equal(ads.buildCapiEvent(session({ metadata: { synthetic: 'true' } }), ENV, NOW), null);
   const owner = { ...ENV, THUMBGATE_OWNER_EMAILS: 'Buyer@Example.com' };
   assert.equal(ads.buildCapiEvent(session(), owner, NOW), null);
+  const alias = session({ customer_details: { email: 'buyer+ads@example.com' } });
+  assert.equal(ads.buildCapiEvent(alias, owner, NOW), null, 'plus alias of an owner');
+  assert.ok(ads.buildCapiEvent(session({ customer_details: { email: 'other@example.com' } }), owner, NOW));
 });
 
 test('without both env vars nothing is sent', async () => {
@@ -110,38 +124,63 @@ test('pixel loader parses, never embeds the API key and starts with consent off 
   assert.ok(!code.includes('sk-test-not-real'));
   assert.ok(code.includes('"pix_test"'));
   new vm.Script(code);
-  assert.ok(code.indexOf("oaiq('consent', stored === 'yes')") < code.indexOf("oaiq('init'"));
+  assert.ok(code.indexOf("oaiq('consent', true)") < code.indexOf("oaiq('init'"));
 });
 
-test('pixel loader runs: consent false before init, banner only for ad clicks, nothing off-page', () => {
-  function run(pathname, search, stored) {
+test('pixel loader runs: no OpenAI request before Allow, privacy signals win, banner only for ad clicks', () => {
+  function run(pathname, search, stored, nav = {}) {
     const calls = [];
     const appended = [];
+    const heads = [];
     const store = { tg_oai_consent: stored };
-    const el = () => ({ style: {}, setAttribute() {}, appendChild() {}, addEventListener() {}, remove() {} });
+    const el = () => ({ style: {}, setAttribute() {}, appendChild() {}, addEventListener(_t, fn) { this.onclick = fn; }, remove() {} });
     const sandbox = {
       location: { pathname, search },
-      localStorage: { getItem: (k) => store[k] || null, setItem() {} },
+      navigator: nav,
+      localStorage: { getItem: (k) => store[k] || null, setItem(k, v) { store[k] = v; } },
       sessionStorage: { getItem: () => null, setItem() {} },
-      document: { head: { appendChild() {} }, body: { appendChild: (n) => appended.push(n) }, createElement: el, addEventListener() {} },
+      document: { head: { appendChild: (n) => heads.push(n) }, body: { appendChild: (n) => appended.push(n) }, createElement: el, addEventListener() {} },
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);
     vm.runInContext(ads.renderPixelLoader(ENV, 'Mozilla/5.0'), sandbox);
-    if (sandbox.oaiq && sandbox.oaiq.q) for (const a of sandbox.oaiq.q) calls.push(Array.from(a));
-    return { calls, banners: appended.length };
+    const queued = () => (sandbox.oaiq && sandbox.oaiq.q ? sandbox.oaiq.q.map((a) => Array.from(a)) : []);
+    return { queued, heads, appended, store, sandbox };
   }
   const offPage = run('/admin', '', undefined);
-  assert.equal(offPage.calls.length, 0);
+  assert.equal(offPage.queued().length, 0);
+  assert.equal(offPage.heads.length, 0);
+
   const plain = run('/pricing', '', undefined);
-  assert.deepEqual(plain.calls[0], ['consent', false]);
-  assert.equal(plain.calls[1][0], 'init');
-  assert.equal(plain.banners, 0);
+  assert.equal(plain.heads.length, 0, 'no SDK request for an ordinary visitor');
+  assert.equal(plain.queued().length, 0);
+  assert.equal(plain.appended.length, 0);
+
   const adClick = run('/pricing', '?oppref=abc', undefined);
-  assert.equal(adClick.banners, 1);
+  assert.equal(adClick.appended.length, 1, 'banner shown');
+  assert.equal(adClick.heads.length, 0, 'still no SDK request before Allow');
+  assert.equal(adClick.queued().length, 0);
+
+  const bar = adClick.appended[0];
+  assert.ok(bar, 'banner node');
+
   const allowed = run('/pricing', '?oppref=abc', 'yes');
-  assert.deepEqual(allowed.calls[0], ['consent', true]);
-  assert.equal(allowed.banners, 0);
+  assert.equal(allowed.heads.length, 1);
+  assert.match(allowed.heads[0].src, /bzrcdn\.openai\.com\/sdk\/oaiq\.min\.js$/);
+  assert.deepEqual(allowed.queued()[0], ['consent', true]);
+  assert.equal(allowed.queued()[1][0], 'init');
+  assert.equal(allowed.appended.length, 0);
+
+  const declined = run('/pricing', '?oppref=abc', 'no');
+  assert.equal(declined.heads.length, 0);
+  assert.equal(declined.queued().length, 0);
+
+  for (const nav of [{ globalPrivacyControl: true }, { doNotTrack: '1' }]) {
+    const signalled = run('/pricing', '?oppref=abc', 'yes', nav);
+    assert.equal(signalled.heads.length, 0, JSON.stringify(nav));
+    assert.equal(signalled.queued().length, 0);
+    assert.equal(signalled.appended.length, 0);
+  }
 });
 
 test('CSP allows only the OpenAI measurement hosts', () => {
@@ -153,7 +192,6 @@ test('CSP allows only the OpenAI measurement hosts', () => {
 });
 
 test('the real server adds the loader tag only on ad pages, only when configured, never for synthetic agents', async () => {
-  if (process.env.CODEX_SANDBOX) return;
   const os = require('node:os');
   const path = require('node:path');
   const fs = require('node:fs');
