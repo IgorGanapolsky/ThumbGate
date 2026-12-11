@@ -108,7 +108,7 @@ test('GitHub About config keeps a focused cash-path description and a valid GitH
 });
 
 test('README commercial copy stays aligned with current Pro and Enterprise packaging', () => {
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   assert.match(readme, /\$19\/mo or \$149\/yr/);
   assert.match(readme, /Enterprise is custom and scoped after intake/i);
   assert.doesNotMatch(readme, /\$49\/seat\/mo/);
@@ -131,7 +131,7 @@ test('README commercial copy stays aligned with current Pro and Enterprise packa
 
 test('public enforcement copy matches observed CLI decisions', () => {
   const landing = readText('public/index.html');
-  const readme = readText('README.md');
+  const readme = (readText('README.md') + '\n' + readText('docs/README-DETAILS.md'));
   const syntheticSecret = `ghp_${'a'.repeat(36)}`;
 
   assert.equal(gateCheck('npm test').decision, 'allow');

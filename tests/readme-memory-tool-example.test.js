@@ -38,7 +38,7 @@ module.exports = Anthropic;
 module.exports.default = Anthropic;
 `;
 
-for (const file of ['README.md', 'adapters/claude-agent-sdk/README.md']) {
+for (const file of ['docs/README-DETAILS.md', 'adapters/claude-agent-sdk/README.md']) {
   test(`${file} memory tool example runs as pasted`, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-readme-mem-'));
     const sdkDir = path.join(dir, 'node_modules', '@anthropic-ai', 'sdk');

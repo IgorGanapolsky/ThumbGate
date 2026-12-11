@@ -83,18 +83,5 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Reference Pointers (Load on Demand)
 
-- **Claw/Hybrid enterprise agents:** See `docs/agents/claude-reference-pack.md#1-claw-style--hybrid-enterprise-agents-adaptersclawclawmd-adaptersperplexityhybridmd` and `adapters/claw/CLAW.md`.
-- **Distribution channels:** See `docs/agents/claude-reference-pack.md#2-distribution-channel-focus-scriptspost-everywherejs` (`scripts/post-everywhere.js`).
-- **Zernio social stack:** See `docs/agents/claude-reference-pack.md#3-social-stack-zernio-canonical-scriptssocial-analyticspoll-alljs` (`scripts/social-analytics/poll-all.js`).
-- **Moat (hosted services vs. public code):** See `MOAT.md` and `docs/agents/claude-reference-pack.md#4-moat--hosted-services-not-closed-source-intelligence-moatmd`.
-- **Ultramarine prompt format:** See `docs/agents/claude-reference-pack.md#5-prompt-tuning-format-ultramarine-format-steal--docsagentsformat-stealsmd`.
-- **Post-loop architecture (BRV & outcome goals):** See `docs/agents/claude-reference-pack.md#6-post-loop-architecture-outcome-goals--builderreviewerverifier-srcbuilder-reviewer-verifier-enginejs`.
-- **Context engineering table:** See `docs/agents/claude-reference-pack.md#7-context-engineering-table-binagent-loop` (`bin/agent-loop --health --json`).
-- **Graphify code search:** See `docs/agents/code-search.md` and `.claude/skills/graphify/SKILL.md`.
-- **Elephant–Goldfish sanctuary:** See `docs/agents/claude-reference-pack.md#9-leave-work-at-work-family-sanctuary--elephantgoldfish-autonomous-loop-agentsskillselephant-goldfish-family-sanctuaryskillmd`.
-- **Session Hygiene details & board loop:** See `docs/agents/claude-reference-pack.md#11-session-hygiene-details-startup-handoff--command-reference` and `.agent/skills/thumbgate-board-loop/SKILL.md`.
-- **Hard-won lessons & audit lessons:** See `docs/agents/claude-reference-pack.md#10-hard-won-lessons--audit-lessons`.
-- **Analysis/Feedback command lists:** See `.claude/skills/thumbgate/SKILL.md` and `docs/agents/claude-reference-pack.md#feedback--analysis-commands`.
-- **Session Startup and Handoff:** See `docs/agents/claude-reference-pack.md#session-startup--handoff` and `.claude/skills/fleet-coordination/SKILL.md`.
-- **Claude Code value and token hygiene:** `npm run claude:value` (weekly, in `weekly-self-review`); rules in `docs/ops/claude-code-value.md`.
-- **Recent thumbs:** Read RECENT-THUMBS.md first. The sentences live in private `IgorGanapolsky/ThumbGate-Core` as `RECENT-THUMBS.md`. This public tree does not store them.
+- **Everything else** (Claw, distribution, moat, Graphify, session hygiene, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`.
+- **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.
