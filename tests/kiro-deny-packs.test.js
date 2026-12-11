@@ -17,10 +17,10 @@ const hit = (id, cmd) => new RegExp(byId(id).pattern).test(cmd);
 const CASES = {
   'iac-teardown': {
     must: ['cdk destroy', 'npx cdk destroy --all', 'cdk --profile x destroy', 'cdk -a app destroy', 'pulumi -s dev destroy', 'pulumi --stack dev destroy -y', 'yarn cdk destroy', 'pulumi destroy -y', 'sam delete --stack-name x', 'sls remove', 'aws cloudformation delete-stack --stack-name s', 'sudo cdk destroy'],
-    pass: ['cdk synth', 'cdk diff', 'pulumi preview', 'sam deploy', 'aws cloudformation describe-stacks', 'git commit -m "document cdk destroy"', 'echo "pulumi destroy later" > todo.txt'],
+    pass: ['aws cloudformation delete-stack-set --stack-set-name x', 'cdk synth', 'cdk diff', 'pulumi preview', 'sam deploy', 'aws cloudformation describe-stacks', 'git commit -m "document cdk destroy"', 'echo "pulumi destroy later" > todo.txt'],
   },
   'aws-destructive': {
-    must: ['aws ec2 terminate-instances --instance-ids i-1', 'aws --profile p ec2 terminate-instances --instance-ids i-1', 'aws --region us-east-1 rds delete-db-instance --db-instance-identifier x', 'aws dynamodb delete-table --table-name t', 'aws iam delete-role --role-name r', 'aws kms schedule-key-deletion --key-id k', 'aws secretsmanager delete-secret --secret-id s', 'AWS_PROFILE=p aws eks delete-cluster --name c', 'aws ec2 delete-volume --volume-id v', 'aws s3api delete-objects --bucket b --delete d'],
+    must: ['aws ec2 terminate-instances --instance-ids i-1', 'aws --profile p ec2 terminate-instances --instance-ids i-1', 'aws --region us-east-1 rds delete-db-instance --db-instance-identifier x', 'aws dynamodb delete-table --table-name t', 'aws iam delete-role --role-name r', 'aws kms schedule-key-deletion --key-id k', 'aws secretsmanager delete-secret --secret-id s', 'AWS_PROFILE=p aws eks delete-cluster --name c', 'aws ec2 delete-volume --volume-id v', 'aws cloudformation delete-stack-set --stack-set-name x', 'aws s3api delete-objects --bucket b --delete d'],
     pass: ['aws ec2 describe-instances', 'aws --profile p ec2 describe-instances', 'aws rds describe-db-instances', 'aws iam list-roles', 'aws s3 ls', 'echo "aws ec2 terminate-instances" >> notes.txt', 'git commit -m "docs: aws iam delete-role"'],
   },
   'reverse-shell': {
@@ -45,4 +45,19 @@ test('deny packs warn by default, are not floors, and say their limit', () => {
     assert.equal(engine.isDefaultHardBlock({ gate: id }), false, `${id} default posture is warn`);
     assert.equal(engine.isNeverUnblockable(id), false, `${id} is not a floor`);
   }
+});
+
+test('global-option matching stays fast on long option runs (no catastrophic backtracking)', () => {
+  const inputs = [`aws ${'--debug '.repeat(40)}list`, `cdk ${'--debug '.repeat(40)}list`, `pulumi ${'-s dev '.repeat(40)}preview`, `aws ${'--profile p '.repeat(40)}ec2 describe-instances`, `env ${'A=b '.repeat(200)}x`, `${'sudo '.repeat(500)}x`, `${'a; '.repeat(500)}cdk`];
+  for (const id of ['iac-teardown', 'aws-destructive']) {
+    const re = new RegExp(byId(id).pattern);
+    const start = Date.now();
+    for (const i of inputs) re.test(i);
+    assert.ok(Date.now() - start < 500, `${id} took ${Date.now() - start}ms`);
+  }
+});
+
+test('a StackSet delete is reported by aws-destructive, so opting in blocks it', () => {
+  assert.ok(!hit('iac-teardown', 'aws cloudformation delete-stack-set --stack-set-name x'));
+  assert.ok(hit('aws-destructive', 'aws cloudformation delete-stack-set --stack-set-name x'));
 });

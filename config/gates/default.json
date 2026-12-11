@@ -456,7 +456,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:npx|yarn|pnpm\\s+(?:dlx|exec)|npm\\s+exec)\\s+(?:-y\\s+)?)?(?:cdk(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+destroy|pulumi(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack)\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup|env)\\s+|[^\\s=]+=\\S*\\s+)*(?:(?:npx|yarn|pnpm\\s+(?:dlx|exec)|npm\\s+exec)\\s+(?:-y\\s+)?)?(?:cdk(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+destroy|pulumi(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+(?:destroy|stack\\s+rm)|sam\\s+delete|(?:serverless|sls)\\s+remove|aws\\s+cloudformation\\s+delete-stack(?![\\w-]))\\b",
       "action": "block",
       "message": "Infrastructure teardown (cdk destroy, pulumi destroy, sam delete, serverless remove, cloudformation delete-stack) removes real resources. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
       "severity": "critical",
@@ -473,7 +473,7 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws(?:\\s+--?[\\w-]+(?:[ =][^\\s;&|]+)?)*\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|ec2\\s+delete-(?:volume|snapshot|vpc)|s3api\\s+delete-objects?|logs\\s+delete-log-group|cloudformation\\s+delete-stack-set|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
+      "pattern": "(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\\\"]\\s*)(?:(?:sudo|command|exec|time|nohup|env)\\s+|[^\\s=]+=\\S*\\s+)*(?:npx\\s+(?:-y\\s+)?)?aws(?:\\s+-{1,2}\\w[\\w-]*(?:[ =](?!-)[^\\s;&|]+)?)*\\s+(?:ec2\\s+terminate-instances|rds\\s+delete-(?:db-instance|db-cluster|db-snapshot)|dynamodb\\s+delete-table|iam\\s+delete-(?:user|role|policy|access-key)|lambda\\s+delete-function|eks\\s+delete-cluster|s3api\\s+delete-bucket|kms\\s+schedule-key-deletion|route53\\s+delete-hosted-zone|ecr\\s+delete-repository|ec2\\s+delete-(?:volume|snapshot|vpc)|s3api\\s+delete-objects?|logs\\s+delete-log-group|cloudformation\\s+delete-stack-set|secretsmanager\\s+delete-secret|organizations\\s+(?:close-account|leave-organization))\\b",
       "action": "block",
       "message": "Destructive AWS call (terminate instances, delete database, table, role, key, bucket, secret or account). Most are irreversible. Run it yourself in a terminal if you mean it. These checks read the command text only, so a payload assembled at run time can slip past; the OS sandbox is the real fence.",
       "severity": "critical",
