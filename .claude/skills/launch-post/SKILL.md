@@ -45,6 +45,12 @@ draft: claim | command | output | date.
   without signing up (`https://thumbgate.ai/preview` runs in the browser). The
   maker's first comment tells the story, the numbers, the limits, and how to
   reproduce. Igor must be around to answer for the first few hours.
+  **HN forbids generated text in posts and comments** ("Please don't put
+  generated text in HN posts"; "Don't post generated text or AI-edited text",
+  checked on `newsguidelines.html` 2026-12-11). For HN, write a facts sheet,
+  not prose: each fact a bullet with its measurement. Igor types the title and
+  the first comment himself. Never hand him agent prose to paste into HN, and
+  re-check that page each launch since it changes.
 - **Subreddits:** read the sidebar rules first (Reddit blocks automated reads,
   so this is a step for whoever posts). Different text per community, never a
   cross-post of the same body. Disclose "I built this".
@@ -58,5 +64,12 @@ draft: claim | command | output | date.
 3. `outreach-do-not-contact` if the post names or tags anyone.
 4. Save the draft to `docs/launch/<venue>-<yyyy-mm>.md` with the claims table.
 5. Ask Igor in one line naming the venue and the account it posts from. Posting
-   is his yes, every time. After it is posted, log the URL as a receipt
+   is his yes, every time. No agent holds his HN or Reddit login, so "yes"
+   means hand-off links he taps from his phone:
+   - HN: `https://news.ycombinator.com/submitlink?u=<urlencoded repo URL>`
+     (no title prefill; his words).
+   - Reddit: `https://www.reddit.com/r/<sub>/submit?title=<enc>&text=<enc>`,
+     built with `python3 -c 'import urllib.parse as u; print(u.urlencode({...}))'`.
+     Add a disclosure line if the sidebar asks for one about AI help.
+   Put both links in the draft file and in the reply to Igor. After it is posted, log the URL as a receipt
    (`receipts-or-blocked`) and draft (do not post) replies to comments.
