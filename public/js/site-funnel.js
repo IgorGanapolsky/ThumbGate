@@ -207,7 +207,8 @@
     var obref = readCookie('__obref');
     if (oppref) fields.oai_oppref = oppref;
     if (obref) fields.oai_obref = obref;
-    if (oppref || obref) fields.oai_source_url = location.href.split('#')[0];
+    // Origin and path only: a query string can carry a prefilled email or other personal data.
+    if (oppref || obref) fields.oai_source_url = location.origin + location.pathname;
   }
 
   function postToStripe(link, url) {
