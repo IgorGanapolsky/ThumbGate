@@ -216,7 +216,10 @@ test('verified live purchase fires subscription_created with the session id; int
   assert.equal(run(undefined, '', { id: 'cs_live_abcdefgh12345' }).queued.length, 0, 'no purchase before Allow');
 
   const withIds = run('yes', '__oppref=op1; __obref=ob1');
-  assert.deepEqual(withIds.added.map((i) => i.name).sort(), ['oai_obref', 'oai_oppref', 'oai_source_url']);
+  assert.equal(
+    JSON.stringify(Object.fromEntries(withIds.added.map((i) => [i.name, i.value]))),
+    JSON.stringify({ oai_oppref: 'op1', oai_obref: 'ob1', oai_source_url: 'https://thumbgate.ai/checkout/pro' })
+  );
   assert.equal(run(undefined, '__oppref=op1; __obref=ob1').added.length, 0, 'no ad ids before Allow');
 });
 
@@ -228,6 +231,10 @@ test('server tags /success with the purchase only for a verified live session', 
   assert.match(live, /__tgOaiPurchase=\{"id":"cs_live_abcdefgh12345","plan":"pro"\}/);
   assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, purchase: { id: 'cs_test_abcdefgh12345' } })), 'test session never reported');
   assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, purchase: null })), 'unverified page carries nothing');
+  for (const purchase of [null, { id: 'cs_test_abcdefgh12345' }]) {
+    assert.equal(injectOpenAiAdsPixelScript(page, { ...opts, purchase }), page, 'ineligible /success gets no loader at all');
+  }
+  assert.match(injectOpenAiAdsPixelScript(page, { ...opts, pathname: '/pricing' }), /openai-ads-pixel\.js/, 'other pages keep the loader');
   assert.ok(!/__tgOaiPurchase/.test(injectOpenAiAdsPixelScript(page, { ...opts, pathname: '/pricing', purchase: { id: 'cs_live_abcdefgh12345' } })));
 });
 
