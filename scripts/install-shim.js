@@ -176,8 +176,10 @@ channel_fetch_and_install() {
   PKG="$CHANNEL_STAGE/rt/node_modules/thumbgate"
   if ! channel_native_ok "$PKG"; then
     # npm 12 skips dependency install scripts, which leaves better-sqlite3 without its binary (as in public/install.sh).
-    (cd "$PKG/node_modules/better-sqlite3" 2>/dev/null && PATH="$PKG/node_modules/.bin:$PATH" prebuild-install >/dev/null 2>&1 </dev/null) \
-      || (cd "$PKG" && $NPM rebuild better-sqlite3 --ignore-scripts=false --loglevel=error >/dev/null 2>&1 </dev/null) || true
+    # npm hoists better-sqlite3 to the install root, so repair it there.
+    ROOT="$CHANNEL_STAGE/rt"
+    (cd "$ROOT/node_modules/better-sqlite3" 2>/dev/null && PATH="$ROOT/node_modules/.bin:$PATH" prebuild-install >/dev/null 2>&1 </dev/null) \
+      || (cd "$ROOT" && $NPM rebuild better-sqlite3 --ignore-scripts=false --loglevel=error >/dev/null 2>&1 </dev/null) || true
   fi
   channel_native_ok "$PKG" || return 1
   [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
