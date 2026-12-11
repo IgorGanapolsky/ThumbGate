@@ -1,7 +1,7 @@
 name: Daily User Journeys
 
 # Browser tests that walk what a real user does, with nothing mocked (tests/journeys, Flashwright/Playwright):
-#   live     thumbgate.ai: /health (= latest npm version), landing, install, pricing > checkout page, sign-in redirects
+#   live     thumbgate.ai: /health (= package.json version at the served build), landing, install, pricing > checkout page, sign-in redirects
 #   npm      the latest npm release: fresh project -> CLI feedback -> `thumbgate dashboard --open` -> every tab -> DPO download
 #   checkout the same local journey against this commit (PRs that touch the dashboard, server or CLI)
 # Every morning at 7:15 AM Eastern. A failure opens (or comments on) one issue labelled user-journey-failure,
@@ -83,10 +83,17 @@ jobs:
         run: |
           case "${{ matrix.target }}" in
             live)
-              # Production deploys from main (Railway), so it reports main's package.json version, the same
-              # check deploy-verify.yml runs. npm's latest lags while npm publishing is paused (AGENT-3837).
-              expected="$(node -p "require('./package.json').version")"
-              [ -n "$expected" ] || { echo "package.json version is empty"; exit 1; }
+              # Production deploys from main (Railway, hourly plus queue delay), so it must report the version in
+              # package.json at the build it serves (/health buildSha). Not main's tip, which can be ahead until the
+              # next deploy, and not npm's latest, which lags while npm publishing is paused (AGENT-3837).
+              sha="$(curl -fsS --max-time 10 https://thumbgate.ai/health | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const s=JSON.parse(d).buildSha||'';if(/^[0-9a-f]{40}$/.test(s))process.stdout.write(s)}catch{}})")" || true
+              if [ -n "$sha" ] && git fetch -q --depth=1 origin "$sha"; then
+                expected="$(git show "$sha:package.json" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>process.stdout.write(JSON.parse(d).version||''))")"
+              else
+                expected="$(node -p "require('./package.json').version")"
+              fi
+              [ -n "$expected" ] || { echo "could not resolve the expected production version"; exit 1; }
+              echo "Expecting production /health version $expected (build ${sha:-unknown})"
               export THUMBGATE_EXPECT_VERSION="$expected"
               npm run test:journeys:live ;;
             *)
