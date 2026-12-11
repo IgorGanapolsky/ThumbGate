@@ -1099,7 +1099,7 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(grok, /grok plugin list/);
   assert.match(install, /class="agent-ask"[\s\S]*Do not edit my projects\./, 'one sentence the user pastes into their agent');
   assert.doesNotMatch(install, /data-copy-all|Copy all three/, 'no copy-all next to paste-one-at-a-time');
-  assert.match(install, /flagged: warns/, 'the diagram shows all three outcomes');
+  assert.match(install, /warning: may run/, 'the diagram shows all three outcomes');
   assert.match(install, /Not a desktop-app run\./, 'the screenshot says what it shows');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
@@ -1133,4 +1133,21 @@ test('homepage SoftwareApplication lists Free, Pro monthly and Pro yearly offers
   assert.equal(app.offers[0].price, '0');
   assert.equal(app.offers[2].price, '149');
   assert.ok(!landingPage.includes('softwareVersion'), 'no hard-coded version in schema');
+});
+
+test('install surfaces: per-app undo, no copy-all, three outcomes, a copy button per command (audit, 11 Dec 2026)', () => {
+  const installPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+  const grokPanel = landingPage.slice(landingPage.indexOf('id="apanel-grok"'), landingPage.indexOf('<div id="you-own-the-rules">'));
+  assert.doesNotMatch(grokPanel, /\/plugin (un)?install|thumbgate uninstall|Claude Code/, 'the Grok Build panel shows no Claude steps');
+  assert.match(grokPanel, /How to undo/);
+  assert.doesNotMatch(landingPage, /<button[^>]*data-copy-all|Copy all three/, 'one Copy per command; slash commands are pasted one at a time');
+  const flowStart = landingPage.indexOf('<figure class="install-flow">');
+  const flow = landingPage.slice(flowStart, landingPage.indexOf('</figure>', flowStart));
+  for (const outcome of ['allowed: runs', 'warning: may run', 'denied: stopped']) assert.ok(flow.includes(outcome), `diagram shows ${outcome}`);
+  const gridStart = installPage.indexOf('<div class="grid">');
+  const grid = installPage.slice(gridStart, installPage.indexOf('</section>', gridStart));
+  const pres = grid.match(/<\/code><\/pre>/g) || [];
+  assert.ok(pres.length >= 8, `install page lists its commands (${pres.length})`);
+  assert.match(installPage, /querySelectorAll\(["']\.card pre["']\)[\s\S]*?className\s*=\s*["']copy-btn["']/, 'a script adds one Copy button after every command block');
+  assert.doesNotMatch(grid, /in the next card/, 'cross-card pointers are links, not positions');
 });

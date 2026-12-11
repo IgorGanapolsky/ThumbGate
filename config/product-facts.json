@@ -68,7 +68,7 @@
     {
       "id": "thumbed-down",
       "situation": "A command you gave a thumbs-down, right after and each time it runs again",
-      "default": "Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.",
+      "default": "Warning. The agent is told you gave it a thumbs-down; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.",
       "strict": "Denied (a rule that would have blocked your past safe calls stays a Warning)",
       "plan": "Free ({freeRules} active learned rules), Pro (unlimited)",
       "status": "Shipped",
