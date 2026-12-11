@@ -887,7 +887,7 @@
         <h2 class="section-title">Install in 2 commands. Check it in 1.</h2>
         <p class="hero-note install-changes"><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. No account needed.</p>
         <ol class="itab-steps">
-          <li><strong>In Claude Code, paste these two lines one at a time</strong>, pressing Enter after each:
+          <li><strong>Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer</strong> (check with <code>node -v</code>). <strong>In Claude Code, paste these two lines one at a time</strong>, pressing Enter after each:
             <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate
 /plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
             <span class="hero-note">If Claude says to reload, type <code>/reload-plugins</code>. It blocks force-push, <code>rm -rf ~</code> and secret leaks, and learns from your thumbs-downs.</span></li>
@@ -923,7 +923,7 @@
         <details class="install-more">
           <summary>Other ways to install, and how to undo it</summary>
           <p class="hero-note"><strong>One line instead of two:</strong> on Claude Code 2.1.339 or newer, Anthropic's docs show <code>/plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> (we only ran its shell form). For one repo only, run <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal; the default is every project.</p>
-          <p class="hero-note">The terminal route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer; check with <code>node -v</code>. The plugin route and the desktop app do not install it.</p>
+          <p class="hero-note">Every route needs Node.js; none of them installs it.</p>
           <div class="install-tabs">
             <input type="radio" name="itab" id="itab-terminal" checked>
             <input type="radio" name="itab" id="itab-desktop">
