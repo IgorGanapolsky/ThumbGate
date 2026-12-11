@@ -713,7 +713,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
   assert.match(hero, /data-copy-plugin[^>]*>Copy the free Claude Code install/);
-  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky\/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';/, 'the hero copies the plugin install, not npm or curl');
+  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1082,8 +1082,23 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
   assert.match(install, /<code>\/plugin marketplace add IgorGanapolsky\/ThumbGate<\/code>[\s\S]*<code>\/plugin install thumbgate@thumbgate-marketplace<\/code>[\s\S]*<code>\/reload-plugins<\/code>/, 'the plugin commands are the visible route, in order');
   // Claude Code focus (Igor, Dec 11): the plugin tab opens first and is the recommended route.
-  assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'terminal and desktop routes sit inside the collapsed block');
-  assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
+  // Outside audit (Igor, 11 Dec 2026): terminal and desktop are separate tabs, each with its own check and removal,
+  // one sentence lets the agent do the install, and the Grok Build panel shows no Claude commands.
+  assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'the terminal tab opens first');
+  const terminal = install.slice(install.indexOf('id="ipanel-terminal"'), install.indexOf('id="ipanel-desktop"'));
+  const desktop = install.slice(install.indexOf('id="ipanel-desktop"'), install.indexOf('id="apanel-grok"'));
+  const grok = install.slice(install.indexOf('id="apanel-grok"'));
+  assert.match(terminal, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/);
+  assert.match(terminal, /<code>claude plugin list<\/code>/, 'terminal tab has its own check');
+  assert.match(terminal, /<code>claude plugin uninstall thumbgate@thumbgate-marketplace<\/code>/, 'terminal tab has its own removal');
+  assert.match(desktop, /Manage plugins/, 'desktop tab checks and removes through the app');
+  assert.match(desktop, /Not tested in the app yet/);
+  assert.doesNotMatch(grok, /claude plugin|\/plugin |thumbgate-marketplace/, 'the Grok Build panel shows no Claude commands');
+  assert.match(grok, /grok plugin list/);
+  assert.match(install, /class="agent-ask"[\s\S]*Do not edit my projects\./, 'one sentence the user pastes into their agent');
+  assert.doesNotMatch(install, /data-copy-all|Copy all three/, 'no copy-all next to paste-one-at-a-time');
+  assert.match(install, /flagged: warns/, 'the diagram shows all three outcomes');
+  assert.match(install, /Not a desktop-app run\./, 'the screenshot says what it shows');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
   assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
