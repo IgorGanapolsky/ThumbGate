@@ -1,0 +1,40 @@
+name: Sync GitHub About
+
+# Applies config/github-about.json (description, homepage, topics) to the live repository.
+# Repository settings cannot be written with the default workflow token or from cloud agent
+# sessions, so this needs a fine-grained token in the ADMIN_TOKEN repository secret with
+# "Administration: read and write" on this repository. Without that secret the job skips
+# with a notice instead of failing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - config/github-about.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-github-about
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+      - name: Apply GitHub About
+        env:
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          if [ -z "$ADMIN_TOKEN" ]; then
+            echo "::notice::ADMIN_TOKEN is not set, so GitHub About was not synced. Add a fine-grained token with Administration read and write on this repository as the ADMIN_TOKEN secret, then re-run this workflow."
+            exit 0
+          fi
+          GH_TOKEN="$ADMIN_TOKEN" node scripts/sync-github-about.js --write
