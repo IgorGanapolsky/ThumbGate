@@ -102,10 +102,10 @@ test.describe('/dashboard clickability — non-stat-card surfaces', () => {
     await expect(page.locator('#dashboardContent')).toBeVisible();
     expect(await page.evaluate(() => dashboardHydrationTimer !== null)).toBe(true);
 
-    await Promise.all([
-      page.waitForURL(/\/dashboard\?noauto=1$/),
-      page.locator('#disconnectBtn').click(),
-    ]);
+    // Log Out posts /logout, which redirects to the landing page. Answer 204 so this page stays put and
+    // the test can check that the deferred hydration was cancelled and that reconnecting still works.
+    await page.route('**/logout', (route) => route.fulfill({ status: 204, body: '' }));
+    await page.locator('#disconnectBtn').click();
     await expect(page.locator('#authStatus')).toHaveText('Disconnected');
     await expect(page.locator('#apiKey')).toBeHidden();
     expect(await page.evaluate(() => dashboardHydrationTimer === null && dashboardDataPromise === null)).toBe(true);
@@ -274,7 +274,8 @@ test.describe('/dashboard clickability — non-stat-card surfaces', () => {
   });
 
   test('nav: omits Landing Page link and clicking ThumbGate logo navigates cleanly to /', async ({ page }) => {
-    await page.goto('/dashboard?project=%2Ftmp%2Flocal-proj');
+    // Project keys are hashed ids now (KEY_RE in scripts/project-identity.js); a raw path is rejected with 400.
+    await page.goto(`/dashboard?project=local_${'a'.repeat(64)}`);
     await expect(page.locator('nav a', { hasText: /Landing Page/i })).toHaveCount(0);
     await expect(page.locator('nav .nav-logo')).toHaveAttribute('href', '/');
     await page.locator('nav .nav-logo').click();

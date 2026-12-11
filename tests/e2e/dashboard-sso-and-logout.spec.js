@@ -5,14 +5,27 @@ const os = require('node:os');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
+// Log Out posts /logout, which ends the session and redirects to the landing page (/?signed_out=1).
+// Then the dashboard is opened without auto-demo to check the session is really gone.
+async function logOut(page, origin) {
+  await Promise.all([
+    page.waitForURL((url) => url.pathname === '/' && url.searchParams.get('signed_out') === '1'),
+    page.locator('#disconnectBtn').click(),
+  ]);
+  await page.goto(`${origin}/dashboard?noauto=1`);
+}
+
 test.describe('/dashboard real-server login, redeploy persistence, Google SSO, and Log Out', () => {
-  const ENV_KEYS = ['THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_FEEDBACK_DIR', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'];
+  const ENV_KEYS = ['THUMBGATE_ALLOW_INSECURE', 'THUMBGATE_API_KEY', 'THUMBGATE_OPERATOR_KEY', 'THUMBGATE_FEEDBACK_DIR', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'];
   let tmpDir, savedEnv, serverHandle, origin, serverTestHooks;
 
   test.beforeEach(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-e2e-sso-logout-'));
     savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
     Object.assign(process.env, { THUMBGATE_API_KEY: 'tg_admin_e2e_key_9001', THUMBGATE_OPERATOR_KEY: 'tg_op_e2e_key_9002', THUMBGATE_FEEDBACK_DIR: tmpDir });
+    // e2e.yml sets THUMBGATE_ALLOW_INSECURE for the shared webServer. Left set here, the in-process server
+    // treats every loopback visit as a bootstrapped local Pro session and never shows the sign-in view.
+    delete process.env.THUMBGATE_ALLOW_INSECURE;
     ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'].forEach((k) => delete process.env[k]);
     const serverMod = require('../../src/api/server');
     serverTestHooks = serverMod.__test__;
@@ -58,11 +71,8 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       await expect(page.locator('#dashboardContent')).toBeVisible();
       await expect(page.locator('#disconnectBtn')).toBeVisible();
 
-      // Click Log Out: must await DELETE /v1/auth/session and land on /dashboard?noauto=1 showing Disconnected
-      await Promise.all([
-        page.waitForURL(/\/dashboard\?noauto=1$/),
-        page.locator('#disconnectBtn').click(),
-      ]);
+      // Log Out ends the session and lands on /?signed_out=1; the dashboard then stays Disconnected
+      await logOut(page, origin);
       await expect(page.locator('#authStatus')).toHaveText('Disconnected');
       await expect(page.locator('#dashboardContent')).toBeHidden();
       await expect(page.locator('.auth-bar')).toBeVisible();
@@ -150,10 +160,7 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       await expect(page.locator('#authStatus')).toHaveText('✓ Free tier');
       await expect(page.locator('#upNextCard')).toBeHidden();
 
-      await Promise.all([
-        page.waitForURL(/\/dashboard\?noauto=1$/),
-        page.locator('#disconnectBtn').click(),
-      ]);
+      await logOut(page, origin);
       await expect(page.locator('#authStatus')).toHaveText('Disconnected');
       await expect(page.locator('#ssoGoogleBtn')).toBeVisible();
       await expect(page.locator('#authHelp')).toBeVisible();
@@ -211,11 +218,8 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       await expect(page.locator('#upNextCard')).toBeHidden();
       await expect(page.locator('#demoBanner')).toBeHidden();
       await expect(page.locator('#chipBlockedToday')).toContainText('1 BLOCKED TODAY');
-      // Click Log Out -> /dashboard?noauto=1 Disconnected -> sign-in button & copy visible again -> reload still signed out
-      await Promise.all([
-        page.waitForURL(/\/dashboard\?noauto=1$/),
-        page.locator('#disconnectBtn').click(),
-      ]);
+      // Log Out -> /?signed_out=1, then /dashboard?noauto=1 Disconnected -> sign-in button & copy visible again -> reload still signed out
+      await logOut(page, origin);
       await expect(page.locator('#authStatus')).toHaveText('Disconnected');
       await expect(page.locator('#ssoGoogleBtn')).toBeVisible();
       await expect(page.locator('#authHelp')).toBeVisible();
@@ -259,10 +263,7 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       ]);
       await expect(page.locator('#dashboardContent')).toBeVisible();
 
-      await Promise.all([
-        page.waitForURL(/\/dashboard\?noauto=1$/),
-        page.locator('#disconnectBtn').click(),
-      ]);
+      await logOut(page, origin);
 
       process.env.APPLE_CLIENT_ID = 'ai.thumbgate.web.e2e';
       await page.goto(`${origin}/#login`);
@@ -359,10 +360,7 @@ test.describe('/dashboard real-server login, redeploy persistence, Google SSO, a
       await expect(page.locator('#authTitle')).toHaveText('Signed in (free-relay@privaterelay.appleid.com) · Free tier');
       await expect(page.locator('#dashboardContent')).toBeHidden();
 
-      await Promise.all([
-        page.waitForURL(/\/dashboard\?noauto=1$/),
-        page.locator('#disconnectBtn').click(),
-      ]);
+      await logOut(page, origin);
       await expect(page.locator('#authStatus')).toHaveText('Disconnected');
 
       provisionApiKey('cus_pw_apple_paid_1', {
