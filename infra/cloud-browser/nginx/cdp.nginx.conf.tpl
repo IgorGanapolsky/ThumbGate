@@ -5,6 +5,7 @@ pid /tmp/cdp-nginx.pid;
 error_log /dev/stderr warn;
 events { worker_connections 256; }
 http {
+  map_hash_bucket_size 128;
   access_log off;
   client_body_temp_path /tmp/nginx-body;
   proxy_temp_path /tmp/nginx-proxy;
