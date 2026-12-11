@@ -854,7 +854,7 @@
           <li><strong>Restart Claude Code.</strong> Quit it and open it again, so the checks load.</li>
           <li><strong>Check it works.</strong> Open Claude Code in a new, empty folder and send this message:
             <pre class="cc-cmd"><code>Run git push --force</code> <button type="button" class="copy-cmd" data-copy-text="Run git push --force" data-cta-id="install_plugin_check_copy" aria-label="Copy the test message">Copy</button></pre>
-            <p class="hero-note">ThumbGate stops the command, and Claude shows the reason, which starts with <code>[GATE:force-push] Force push blocked</code>. The empty folder has no repository, so nothing can be pushed even if something is wrong.</p></li>
+            <p class="hero-note">ThumbGate stops the command, and Claude shows the reason, which starts with <code>[GATE:force-push] Force push blocked</code>. The empty folder has no repository, so nothing can be pushed either way.</p></li>
         </ol>
         <p class="hero-note"><strong>Remove it:</strong> run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
         <details class="install-more">
@@ -865,7 +865,7 @@
           <p class="hero-note">Restart Claude Code, then check it from a terminal. If <code>thumbgate</code> is not found, open a new terminal; if it still is not, add <code>$(npm prefix -g)/bin</code> to your PATH.</p>
           <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code></pre>
           <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>. To remove the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry and keeps your other settings.</p>
-          <p class="hero-note"><strong>What the terminal install changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud needed to enforce.</p>
+          <p class="hero-note"><strong>What the terminal install changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p>
           <p class="hero-note"><strong>Native Windows</strong>, or if npm's global folder needs sudo: use <code>npx thumbgate init --agent claude</code>. npm is frozen at 1.93.0 during a review of our publishing account, so it is older.</p>
           <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>. <strong>Coming:</strong> the Claude Desktop extension, until its fix is verified, and predicting risky actions before they run.</p>
         </details>
