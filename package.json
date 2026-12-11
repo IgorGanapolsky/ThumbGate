@@ -442,6 +442,8 @@
     "scripts/session-search.js",
     "scripts/raw-log.js",
     "scripts/self-improve.js",
+    "scripts/passive-learn.js",
+    "scripts/passive-learn-eval.js",
     "scripts/proof-scorecard.js",
     "scripts/risk-register.js",
     "scripts/feedback-store-registry.js",
