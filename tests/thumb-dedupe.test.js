@@ -98,3 +98,11 @@ test('a burst of identical-time rows stays linear and still removes a real twin'
   assert.equal(out.some((r) => r.id === 'fb_agent'), false);
   assert.equal(out.some((r) => r.id === 'fb_person'), true);
 });
+
+test('the same large batch in two logs is still one thumb each, not capped by a recent-rows window', () => {
+  // Codex review on the cap: 33+ distinct thumbs followed by their copies from another log must all pair up.
+  const batch = (prefix) => Array.from({ length: 80 }, (_, i) => row({ id: `${prefix}${i}`, sessionId: `s${i}`, context: `distinct thumb number ${i} about a different claim`, timestamp: '2026-12-09T11:00:00Z' }));
+  const rows = [...batch('a'), ...batch('b')];
+  const sources = rows.map((_, i) => (i < 80 ? 'log-a' : 'log-b'));
+  assert.equal(dedupeThumbRows(rows, { sources }).length, 80);
+});
