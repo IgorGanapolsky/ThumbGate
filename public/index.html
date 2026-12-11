@@ -837,18 +837,20 @@
         <div class="section-kicker">Install</div>
         <h2 class="section-title">One command, one restart, one check.</h2>
         <ol class="install-steps">
-          <li><strong>Install.</strong> Inside Claude Code, add the plugin (no npm needed):
+          <li><strong>Install.</strong> Pick the one that matches how you run Claude Code. Every route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer.
+            <p class="hero-note"><strong>Claude Code in a terminal or your editor:</strong> add the plugin (no npm needed):</p>
             <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code>
 <code>/plugin install thumbgate@thumbgate-marketplace</code></pre>
-            Or from your project folder in a terminal:
+            <p class="hero-note"><strong>Claude desktop app (Code tab):</strong> click <strong>+</strong>, then <strong>Plugins</strong>, then <strong>Browse plugins</strong> (<a href="https://code.claude.com/docs/en/desktop#install-plugins" rel="noopener">Anthropic's steps</a>), add the marketplace <code>IgorGanapolsky/ThumbGate</code>, install <code>thumbgate</code>. Not yet verified by us in the app. If it is not offered, use the terminal route and run Claude Code from that folder. Not available in WSL or cloud sessions.</p>
+            <p class="hero-note"><strong>Terminal, no plugin:</strong> from your project folder:</p>
             <pre class="cc-cmd"><code>curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh &amp;&amp; sh thumbgate-install.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
             <p class="hero-note"><strong>What it changes.</strong> On your machine, for every project: the hooks and status line in your Claude Code settings, and a runtime in <code>~/.thumbgate/</code>. In this project: a <code>.mcp.json</code> entry and a <code>.thumbgate/</code> folder for your lessons. Other settings are left alone. Free local CLI: MIT, no account, no cloud required for the enforcement path.</p></li>
           <li><strong>Restart Claude Code.</strong> After the terminal install (<code>init</code>), the status line at the bottom shows <code>ThumbGate · Free</code> and your thumbs for this project.</li>
-          <li><strong>Check it works.</strong> With the plugin, run <code>/thumbgate-doctor</code> inside Claude Code (it runs through npx, so this one check needs npm). After the terminal install, or on native Windows with the npx route, run the command below, with <code>npx </code> in front of <code>thumbgate</code> for the npx route:
+          <li><strong>Check it works.</strong> With the plugin, run <code>/thumbgate-doctor</code> inside Claude Code. It needs no npm and should report <code>hook wired: yes (Claude Code plugin)</code>. After the terminal install, run the command below in any folder (if <code>thumbgate</code> is not found, open a new terminal; if it still is not, add <code>$(npm prefix -g)/bin</code> to your PATH):
             <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code></pre>
             <p class="hero-note">You should see <code>"permissionDecision":"deny"</code> and <code>[GATE:force-push]</code>.</p></li>
         </ol>
-        <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>npx thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
+        <p class="hero-note"><strong>Remove it:</strong> for the plugin, run <code>/plugin uninstall thumbgate@thumbgate-marketplace</code> in Claude Code. For the terminal install, run <code>thumbgate uninstall</code> yourself in a terminal (ThumbGate stops agents from running it; add <code>--dry-run</code> to see what would change first). It removes ThumbGate's hooks, status line and MCP entry from Claude Code and Cursor and keeps your other settings. Your lessons stay in <code>.thumbgate/</code> until you delete the folder.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
 <!-- product-facts:telemetry-short:start -->

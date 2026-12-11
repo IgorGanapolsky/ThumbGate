@@ -661,7 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  assert.ok(words.length <= 2170,`visible homepage is ${words.length} words`);
+  // 2210: the install section gains a Claude desktop app route and the Node requirement (11 Dec 2026).
+  assert.ok(words.length <= 2210,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -1080,7 +1081,11 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
   assert.match(install, /\/thumbgate-doctor/);
   assert.match(install, /"permissionDecision":"deny"/);
-  assert.match(install, /npx thumbgate uninstall/);
+  assert.match(install, /<code>thumbgate uninstall<\/code>/);
+  assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
+  assert.match(install, /Node\.js<\/a> 18\.18/, 'install section names the Node requirement');
+  assert.doesNotMatch(install, /npx thumbgate uninstall/, 'removal does not depend on npx');
+  assert.doesNotMatch(install, /needs npm/, 'the doctor check no longer needs npm');
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
