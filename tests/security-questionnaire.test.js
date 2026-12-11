@@ -55,7 +55,7 @@ test('enterprise agent-control answers stay narrow and honest', () => {
   assert.match(byId['agent-secrets'], /not a sandbox/);
   assert.match(byId['agent-elevation'], /refuse overrides/);
   assert.match(byId['agent-siem'], /never the command or file paths/);
-  assert.match(byId['agent-dependencies'], /^No\./);
+  assert.match(byId['agent-dependencies'], /^No, it is not a scanner/);
   assert.doesNotMatch(JSON.stringify(pack), /non-bypassable|cannot be bypassed|SOC 2 (Type II )?certified/i);
   assert.match(renderSecurityOverviewHtml(), /For enterprise security teams/);
 });

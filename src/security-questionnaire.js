@@ -121,8 +121,8 @@ function getSecurityQuestionnaire() {
       {
         id: 'agent-dependencies',
         question: 'Does ThumbGate scan dependencies for known vulnerabilities?',
-        answer: 'No. It warns on package.json edits and, when THUMBGATE_RISKY_INSTALLS=1, on installs from URLs, custom registries and system-wide installs, and it flags likely typosquats. It does not look up CVEs; keep your dependency scanner in CI.',
-        source: 'config/gates/default.json, scripts/risky-install-check.js',
+        answer: 'No, it is not a scanner. It warns on package.json edits and, when THUMBGATE_RISKY_INSTALLS=1, on installs from URLs, custom registries and system-wide installs, and it flags likely typosquats. With THUMBGATE_ADVISORY_INSTALLS=1 it also warns when an agent installs a package version on your local advisory list, which thumbgate advisories sync fills from your lockfile using OSV (the only step that uses the network; the gate never calls out). It never blocks and it does not replace your dependency scanner in CI.',
+        source: 'config/gates/default.json, scripts/risky-install-check.js, scripts/known-bad-install-check.js',
       },
       {
         id: 'health',
