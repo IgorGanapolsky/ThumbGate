@@ -2729,7 +2729,7 @@ async function verifyPaidCheckoutSession(sessionId, { stripeClient = null } = {}
         : { verified: false, reason: 'not_paid' };
     }
   } catch (error) {
-    result = { verified: false, reason: /no such/i.test(error?.message || '') ? 'unknown_session' : 'lookup_failed' };
+    result = { verified: false, reason: /no such/i.test(error?.message || '') ? 'unknown_session' : 'verification_error' };
   }
   if (!stripeClient) {
     if (successVerifyCache.size >= SUCCESS_VERIFY_CACHE_MAX) successVerifyCache.clear();

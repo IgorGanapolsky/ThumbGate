@@ -2151,6 +2151,77 @@ test('success page does not count a bare or unpaid visit as a success', async ()
   assert.equal(unknownEvent.reasonCode, 'unknown_session');
 });
 
+function assertNotCompletedPage(res, body) {
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.match(String(res.headers.get('x-robots-tag')), /noindex/);
+  assert.match(body, /<title>Payment not completed<\/title>/);
+  assert.match(body, /We could not confirm a payment\./);
+  assert.match(body, /href="[^"]*\/pricing"/);
+  assert.match(body, /href="[^"]*\/support"/);
+  for (const forbidden of [/dashboard is ready/, /Activated/, /id="key-block"/, /checkout_paid_confirmed/, /npx thumbgate pro --activate/, /'purchase'/, /\$\d/]) {
+    assert.doesNotMatch(body, forbidden);
+  }
+}
+
+test('success page renders "Payment not completed" for a bare or unknown session', async () => {
+  const bare = await fetch(apiUrl('/success?trace_id=trace_notcompleted_bare'));
+  assertNotCompletedPage(bare, await bare.text());
+  const unknown = await fetch(apiUrl('/success?session_id=cs_live_notarealsession1&trace_id=trace_notcompleted_unknown'));
+  assertNotCompletedPage(unknown, await unknown.text());
+
+  const head = await fetch(apiUrl('/success?session_id=cs_live_notarealsession1'), { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('cache-control'), 'no-store');
+
+  const telemetryEvents = readJsonl(path.join(tmpFeedbackDir, 'telemetry-pings.jsonl'));
+  for (const [traceId, reasonCode] of [['trace_notcompleted_bare', 'missing_session_id'], ['trace_notcompleted_unknown', 'unknown_session']]) {
+    assert.ok(!telemetryEvents.some((entry) => entry.eventType === 'checkout_success_page_view' && entry.traceId === traceId));
+    const event = telemetryEvents.find((entry) => entry.eventType === 'checkout_success_unverified' && entry.traceId === traceId);
+    assert.ok(event, `${traceId} logs checkout_success_unverified`);
+    assert.equal(event.reasonCode, reasonCode);
+  }
+});
+
+test('success page fails closed when the Stripe lookup throws', async () => {
+  const original = billing.verifyPaidCheckoutSession;
+  billing.verifyPaidCheckoutSession = async () => { throw new Error('stripe unreachable'); };
+  try {
+    const res = await fetch(apiUrl('/success?session_id=cs_test_stripethrows12345&trace_id=trace_notcompleted_throw'));
+    const body = await res.text();
+    assertNotCompletedPage(res, body);
+    assert.match(body, /refresh this page in a minute/);
+  } finally {
+    billing.verifyPaidCheckoutSession = original;
+  }
+  const telemetryEvents = readJsonl(path.join(tmpFeedbackDir, 'telemetry-pings.jsonl'));
+  assert.ok(!telemetryEvents.some((entry) => entry.eventType === 'checkout_success_page_view' && entry.traceId === 'trace_notcompleted_throw'));
+  const event = telemetryEvents.find((entry) => entry.eventType === 'checkout_success_unverified' && entry.traceId === 'trace_notcompleted_throw');
+  assert.ok(event);
+  assert.equal(event.reasonCode, 'verification_error');
+});
+
+test('success page renders success with a GA purchase only for a Stripe-paid session', async () => {
+  const original = billing.verifyPaidCheckoutSession;
+  billing.verifyPaidCheckoutSession = async () => ({ verified: true, reason: 'paid' });
+  let res;
+  let body;
+  try {
+    res = await fetch(apiUrl('/success?session_id=cs_test_stubbedpaid12345&trace_id=trace_stubbed_paid'));
+    body = await res.text();
+  } finally {
+    billing.verifyPaidCheckoutSession = original;
+  }
+  assert.equal(res.status, 200);
+  assert.match(body, /<title>Context Gateway Activated<\/title>/);
+  assert.match(body, /Your local Pro dashboard is ready\./);
+  assert.match(body, /id="key-block"/);
+  assert.doesNotMatch(body, /Payment not completed/);
+  assert.match(body, /gtag\('event', 'purchase'/);
+  const telemetryEvents = readJsonl(path.join(tmpFeedbackDir, 'telemetry-pings.jsonl'));
+  assert.ok(telemetryEvents.some((entry) => entry.eventType === 'checkout_success_page_view' && entry.traceId === 'trace_stubbed_paid'));
+});
+
 test('dashboard auto-bootstraps local Pro auth only for localhost requests', async () => {
   const previousProMode = process.env.THUMBGATE_PRO_MODE;
   process.env.THUMBGATE_PRO_MODE = '1';

@@ -64,7 +64,12 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 ## Actions Minutes: Push Less (Igor, 2026-12-11)
 
 - **Rule:** One PR per task, batch commits and push when a unit of work is finished, never per edit (`ship-gate`, Design review, PR Size, npm versions and Docs drift each re-run on every push; about 620 PR events in 10 days drove most of December's ~21,000 gross Actions minutes). Do not open a PR for a docs-only note; fold it into the PR you already have. Keep gates untouched: this saves minutes by pushing less, not by checking less.
-- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????". This repo is public so its minutes bill $0, but private repos share the same account budget and the waste pattern is the same.
+- **Why:** Igor, 2026-12-11, after GitHub's $5 budget email: "Why are we so wasteful????".
+
+## Current Offers (Igor, 2026-12-11)
+
+- **Rule:** Quote only prices on `https://thumbgate.ai/pricing`. Every diagnostic and sprint is retired (`/diagnostic` answers 410).
+- **Why:** A 2026-12-10 revenue run offered a retired $1,800 diagnostic.
 
 ## Files You Must Not Commit
 

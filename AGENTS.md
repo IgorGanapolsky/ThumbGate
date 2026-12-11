@@ -256,5 +256,5 @@ These sections moved to [docs/agents/agents-reference.md](docs/agents/agents-ref
 
 ## HARD — ZERO OUTBOUND SPEND: THEY PAY US (added 2026-10-22)
 
-Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$499` Managed Workflow / Partner Integration Diagnostic** or **`$19/mo` Pro**, or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
+Igor / ThumbGate spends `$0` in outbound cash, forever. Do not offer to pay cash, wire money, pay a fixed buyout price out of pocket, or purchase paid tiers/subscriptions from external founders or vendors. Steal the architecture natively at `$0` cost and flip every external conversation so **THEY PAY US**: (1) **`$19/mo` Pro** or **`$24/user/mo` Team** (current prices: `https://thumbgate.ai/pricing`), or (2) **`$0` upfront**, paid strictly out of net cash collected from paying customers the partner brings into our Stripe checkout first. Skill: `.agents/skills/zero-outbound-spend-they-pay-us/SKILL.md`.
 

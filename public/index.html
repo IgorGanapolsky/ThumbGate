@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="generator" content="ThumbGate">
   <meta name="author" content="Igor Ganapolsky">
-  <meta name="thumbgate-version" content="1.99.2">
+  <meta name="thumbgate-version" content="1.99.4">
   __GOOGLE_SITE_VERIFICATION_META__
   <meta name="business-profile-verification" content="Gm5qH9AG1JlIwbZaAtSNtmtl9vCoMIz1pB9saBF-Q-4">
   <link rel="icon" type="image/png" href="/thumbgate-icon.png">
@@ -653,6 +653,29 @@
     .expect-status { padding: 8px 12px; background: #111722; border: 1px solid var(--line); border-radius: 8px; font: 13px/1.3 ui-monospace, Menlo, monospace; color: var(--muted); }
     .expect-status span { color: var(--green); font-weight: 700; }
     .install-more { margin-top: 16px; } .install-more summary { cursor: pointer; font-weight: 700; color: var(--muted); min-height: 44px; }
+
+    .install-lede { margin: 10px 0 0; color: var(--muted); font-size: 16px; line-height: 1.5; max-width: 760px; }
+    .app-tabs input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
+    .app-pick { display: flex; flex-wrap: wrap; gap: 14px; margin: 26px 0 28px; }
+    .app-pick label { cursor: pointer; flex: 1 1 260px; max-width: 360px; min-height: 64px; padding: 14px 20px; display: flex; flex-direction: column; justify-content: center; gap: 2px; border: 2px solid var(--line); border-radius: 14px; color: var(--muted); }
+    .app-pick label strong { font-size: 18px; color: var(--text); } .app-pick label small { font-size: 13px; }
+    .app-panel { display: none; max-width: 860px; }
+    #app-claude:checked ~ #apanel-claude, #app-grok:checked ~ #apanel-grok { display: block; }
+    #app-claude:checked ~ .app-pick label[for=app-claude], #app-grok:checked ~ .app-pick label[for=app-grok] { border-color: var(--green); background: #0d2a20; }
+    .app-tabs input:focus-visible ~ .app-pick label { outline: 2px solid var(--green); outline-offset: 3px; }
+    .install-copyall { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin: 0 0 24px; color: var(--muted); font-size: 15px; }
+    #install ol.step-cards { list-style: none; padding: 0; margin: 0; gap: 20px; counter-reset: stepn; }
+    #install ol.step-cards > li { counter-increment: stepn; position: relative; padding: 22px 22px 20px 72px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+    #install ol.step-cards > li::before { content: counter(stepn); position: absolute; left: 22px; top: 20px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--cyan); color: #04111a; font-weight: 800; }
+    #install ol.step-cards > li > strong { font-size: 18px; color: var(--text); display: block; }
+    #install .step-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .install-visuals { margin: 36px 0 24px; gap: 28px; }
+    .install-real { margin: 28px 0 0; } .install-real img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); } .install-real figcaption { color: var(--muted); font-size: 13px; margin-top: 8px; }
+    #install details.install-fold { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 0 18px; }
+    #install details.install-fold summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--cyan); }
+    #install details.install-fold[open] { padding-bottom: 6px; } #install details.install-fold p { margin: 0 0 12px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .itab-labels { gap: 14px; margin: 20px 0 18px; }
+    @media (max-width: 560px) { #install .itab-steps pre.cc-cmd code { white-space: pre-wrap; overflow-wrap: anywhere; } #install ol.step-cards > li { padding: 60px 16px 18px; } #install ol.step-cards > li::before { left: 16px; top: 16px; } .app-pick label { max-width: none; } }
     @media (max-width: 720px) { .install-visuals { grid-template-columns: 1fr; } .itab-labels label { flex: 1 1 100%; } }
     pre.cc-cmd { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
     #install .install-need { margin: 0 0 18px; color: var(--text); font-size: 16px; }
@@ -884,56 +907,96 @@
     <section id="install">
       <div class="shell">
         <div class="section-kicker">Install</div>
-        <h2 class="section-title">Install in Claude Code. Check it in one line.</h2>
-        <p class="hero-note install-changes"><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
-        <p class="hero-note"><button type="button" class="copy-cmd" data-copy-plain data-copy-all>Copy all three commands</button> Paste one at a time.</p>
-        <ol class="itab-steps">
-          <li><strong>Add the marketplace.</strong> Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer (<code>node -v</code>). In Claude Code, paste each line and press Enter:
-            <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-          <li><strong>Install the plugin.</strong>
-            <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-          <li><strong>Load it now</strong> (or restart Claude Code):
-            <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-          <li><strong>Check it works.</strong> Ask Claude to run this in a scratch folder. ThumbGate stops it with <code>[GATE:force-push] Force push blocked.</code>
-            <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-        </ol>
-        <p class="hero-note install-undo"><strong>Undo:</strong> <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-        <p class="hero-note install-first"><strong>First 60 seconds:</strong> when Claude runs a command you did not want, reply in the chat <code>Thumbs down. Wrong database, that was prod.</code> Next time a matching command is flagged with your reason.</p>
-        <div class="install-visuals">
-          <figure class="install-flow">
-            <svg viewBox="0 0 640 120" role="img" aria-label="Flow: the agent proposes a tool call, ThumbGate checks it, then it is allowed or denied">
-              <rect x="8" y="34" width="150" height="52" rx="10" fill="#111722" stroke="#273246"/>
-              <text x="83" y="66" text-anchor="middle" fill="#e8eef7" font-size="15" font-family="ui-monospace,Menlo,monospace">Agent</text>
-              <path d="M158 60h64" stroke="#9ca8ba" stroke-width="2"/><path d="M216 54l8 6-8 6" fill="none" stroke="#9ca8ba" stroke-width="2"/>
-              <rect x="226" y="26" width="188" height="68" rx="12" fill="#0d2a20" stroke="#56e39f" stroke-width="2"/>
-              <text x="320" y="56" text-anchor="middle" fill="#56e39f" font-size="15" font-weight="700" font-family="ui-monospace,Menlo,monospace">ThumbGate</text>
-              <text x="320" y="77" text-anchor="middle" fill="#9ca8ba" font-size="12" font-family="ui-monospace,Menlo,monospace">checks before it runs</text>
-              <path d="M414 48l70-22" stroke="#56e39f" stroke-width="2"/><path d="M414 72l70 22" stroke="#ff6b6b" stroke-width="2"/>
-              <rect x="486" y="6" width="146" height="40" rx="10" fill="#111722" stroke="#56e39f"/>
-              <text x="559" y="31" text-anchor="middle" fill="#56e39f" font-size="14" font-family="ui-monospace,Menlo,monospace">safe: runs</text>
-              <rect x="486" y="74" width="146" height="40" rx="10" fill="#111722" stroke="#ff6b6b"/>
-              <text x="559" y="99" text-anchor="middle" fill="#ff6b6b" font-size="14" font-family="ui-monospace,Menlo,monospace">risky: denied</text>
-            </svg>
-            <figcaption>Diagram. Each action is checked before it runs.</figcaption>
-          </figure>
-          <div class="install-expect" aria-label="What you should see">
-            <div class="expect-title">You should see</div>
-            <pre class="expect-ok">[GATE:force-push] Force push blocked.</pre>
-            <div class="expect-cap">Plugin: Claude shows this reason. Terminal check: it follows <code>"permissionDecision":"deny"</code>.</div>
-            <div class="expect-status" aria-label="Status line illustration"><span>ThumbGate</span> · Free · 0 thumbs</div>
-            <div class="expect-cap">Terminal install only: the status line after restart.</div>
+        <h2 class="section-title">Install ThumbGate. Check it in one line.</h2>
+        <p class="install-lede">Pick where you code.</p>
+        <div class="app-tabs">
+          <input type="radio" name="app" id="app-claude" checked>
+          <input type="radio" name="app" id="app-grok">
+          <div class="app-pick" role="tablist" aria-label="Where do you use your coding agent?">
+            <label for="app-claude" role="tab"><strong>Claude</strong><small>Claude Code, plus the desktop app</small></label>
+            <label for="app-grok" role="tab"><strong>Grok Build</strong><small>formerly Cursor</small></label>
+          </div>
+          <div class="app-panel" id="apanel-claude">
+            <div class="install-copyall"><button type="button" class="copy-cmd" data-copy-plain data-copy-all>Copy all three commands</button><span>Paste one at a time.</span></div>
+            <ol class="itab-steps step-cards">
+              <li><strong>Add the marketplace</strong>
+                <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer. Check with <code>node -v</code>.</p></li>
+              <li><strong>Install the plugin</strong>
+                <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
+              <li><strong>Load it now</strong>
+                <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                </li>
+              <li><strong>Check it works</strong>
+                <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Ask Claude to run it in a scratch folder. It stops with <code>[GATE:force-push] Force push blocked.</code></p></li>
+            </ol>
+            <div class="install-visuals">
+              <figure class="install-flow">
+                <svg viewBox="0 0 640 120" role="img" aria-label="Flow: the agent proposes a tool call, ThumbGate checks it, then it is allowed or denied">
+                  <rect x="8" y="34" width="150" height="52" rx="10" fill="#111722" stroke="#273246"/>
+                  <text x="83" y="66" text-anchor="middle" fill="#e8eef7" font-size="15" font-family="ui-monospace,Menlo,monospace">Agent</text>
+                  <path d="M158 60h64" stroke="#9ca8ba" stroke-width="2"/><path d="M216 54l8 6-8 6" fill="none" stroke="#9ca8ba" stroke-width="2"/>
+                  <rect x="226" y="26" width="188" height="68" rx="12" fill="#0d2a20" stroke="#56e39f" stroke-width="2"/>
+                  <text x="320" y="56" text-anchor="middle" fill="#56e39f" font-size="15" font-weight="700" font-family="ui-monospace,Menlo,monospace">ThumbGate</text>
+                  <text x="320" y="77" text-anchor="middle" fill="#9ca8ba" font-size="12" font-family="ui-monospace,Menlo,monospace">checks before it runs</text>
+                  <path d="M414 48l70-22" stroke="#56e39f" stroke-width="2"/><path d="M414 72l70 22" stroke="#ff6b6b" stroke-width="2"/>
+                  <rect x="486" y="6" width="146" height="40" rx="10" fill="#111722" stroke="#56e39f"/>
+                  <text x="559" y="31" text-anchor="middle" fill="#56e39f" font-size="14" font-family="ui-monospace,Menlo,monospace">safe: runs</text>
+                  <rect x="486" y="74" width="146" height="40" rx="10" fill="#111722" stroke="#ff6b6b"/>
+                  <text x="559" y="99" text-anchor="middle" fill="#ff6b6b" font-size="14" font-family="ui-monospace,Menlo,monospace">risky: denied</text>
+                </svg>
+                <figcaption>Diagram. Each action is checked before it runs.</figcaption>
+              </figure>
+              <div class="install-expect" aria-label="What you should see">
+                <div class="expect-title">You should see</div>
+                <pre class="expect-ok">[GATE:force-push] Force push blocked.</pre>
+                <div class="expect-cap">Terminal check: <code>"permissionDecision":"deny"</code>.</div>
+                <div class="expect-status" aria-label="Status line illustration"><span>ThumbGate</span> · Free · 0 thumbs</div>
+                
+              </div>
+            </div>
+            <figure class="install-real">
+              <img src="/assets/install-real-run.png" width="960" height="560" loading="lazy" decoding="async" alt="Real terminal output on a clean machine: the plugin installs as thumbgate 1.99.3 and enabled, then the installed plugin's hook answers permissionDecision deny with GATE force-push Force push blocked">
+              <figcaption>Real run, clean machine, 11 Dec 2026.</figcaption>
+            </figure>
+            <details class="install-fold">
+              <summary>What this changes</summary>
+              <p><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run, and a status line. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
+              <p><strong>Version:</strong> plugin and script give the latest release; plain npm gives 1.93.0 (frozen).</p>
+            </details>
+            <details class="install-fold">
+              <summary>Your first lesson, and how to undo</summary>
+              <p><strong>First 60 seconds:</strong> when Claude runs a command you did not want, reply in the chat <code>Thumbs down. Wrong database, that was prod.</code> Next time a matching command is flagged with your reason.</p>
+              <p><strong>Undo:</strong> <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
+            </details>
+            <details class="install-fold">
+              <summary>Using the Claude desktop app?</summary>
+              <p>Anthropic says the Code tab shares plugin settings with the terminal (<a href="https://code.claude.com/docs/en/discover-plugins" rel="noopener">docs</a>). We have not tested ThumbGate inside the app, so we show no app-only steps.</p>
+            </details>
+          </div>
+          <div class="app-panel" id="apanel-grok">
+            <ol class="itab-steps step-cards">
+              <li><strong>Install the plugin</strong>
+                <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note">Run it in a terminal.</p></li>
+              <li><strong>Restart <code>grok</code> and check</strong>
+                <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                <p class="step-note"><code>thumbgate</code> should be listed.</p></li>
+              <li><strong>Check it blocks</strong>
+                <p class="step-note">Ask Grok Build to run <code>git push --force --dry-run</code> in a scratch folder. ThumbGate denies it. A plain git error means the check did not run.</p></li>
+            </ol>
+            <p class="install-lede">Tested in the terminal app only. <a href="/install#grok">Details</a>.</p>
           </div>
         </div>
         <details class="install-more">
           <summary>Other ways to install, and how to undo it</summary>
-          <p class="hero-note"><strong>One line instead of two:</strong> on Claude Code 2.1.339 or newer, Anthropic's docs show <code>/plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> (docs only). One repo only: <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal.</p>
+          <p class="hero-note"><strong>One repo only:</strong> <code>claude plugin install thumbgate@thumbgate-marketplace --scope local</code> in a terminal.</p>
           <div class="install-tabs">
             <input type="radio" name="itab" id="itab-terminal" checked>
-            <input type="radio" name="itab" id="itab-grok">
             <input type="radio" name="itab" id="itab-desktop">
             <div class="itab-labels" role="tablist" aria-label="Other install routes">
               <label for="itab-terminal" role="tab">Terminal</label>
-              <label for="itab-grok" role="tab">Grok Build (formerly Cursor)</label>
               <label for="itab-desktop" role="tab">Claude desktop app (Code tab)</label>
             </div>
             <div class="itab-panel" id="ipanel-terminal">
@@ -945,16 +1008,7 @@
                   <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
               </ol>
               <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
-              <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal. If it is still missing, add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, or if npm's global folder needs sudo, use <code>npx thumbgate init --agent claude</code> instead. npm is frozen at 1.93.0 while its review of our publishing account runs, so the script is the way to the newest build.</p>
-            </div>
-            <div class="itab-panel" id="ipanel-grok">
-              <ol class="itab-steps">
-                <li><strong>In a terminal, install the plugin:</strong>
-                  <pre class="cc-cmd"><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
-                <li><strong>Restart <code>grok</code>,</strong> then check: <code>grok plugin list</code> shows <code>thumbgate</code>.</li>
-                <li><strong>Check it blocks.</strong> Ask Grok Build to run <code>git push --force --dry-run</code> in a scratch folder. ThumbGate denies it. A plain git error means the check did not run.</li>
-              </ol>
-              <p class="hero-note">Tested in the terminal app only; desktop and removal untested. <a href="/install#grok">Grok Build details</a>.</p>
+              <p class="hero-note"><strong><code>thumbgate</code> not found?</strong> Open a new terminal, or add <code>$(npm prefix -g)/bin</code> to your PATH. On native Windows, use <code>npx thumbgate init --agent claude</code>. npm is frozen at 1.93.0, so the script gives the newest build.</p>
             </div>
             <div class="itab-panel" id="ipanel-desktop">
               <p class="install-desktop-note"><strong>Claude desktop app (Code tab): not tested yet.</strong> Anthropic's docs do not show how to add a GitHub plugin there, so we give no steps that might fail.</p>
@@ -981,7 +1035,7 @@
         <span id="proof" aria-hidden="true"></span>
 <!-- product-facts:capability-table-home:start -->
 <table class="compare">
-<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-01. The page footer shows the current release.</caption>
+<caption>What ThumbGate does in Claude Code. Checked through the real PreToolUse hook on 2026-12-11. The page footer shows the current release.</caption>
 <thead><tr><th>Situation</th><th>Default install</th><th>Strict mode</th></tr></thead>
 <tbody>
 <tr data-capability="catastrophic-git-fs-db"><th><code>git push --force</code>, <code>git reset --hard</code>, <code>git clean -fdx</code>, <code>rm -rf</code> on home or root, <code>find / -delete</code>, <code>DROP TABLE</code></th><td>Denied</td><td>Denied</td></tr>
@@ -1116,7 +1170,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
   <footer>
     <div class="shell footer-inner">
-      <span data-footer-version>ThumbGate · MIT License · v1.99.2</span>
+      <span data-footer-version>ThumbGate · MIT License · v1.99.4</span>
       <div class="footer-links">
         <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
         <a href="/guide">Technical setup</a>
@@ -1336,6 +1390,13 @@ $ ... "terraform destroy" | thumbgate gate-check
     // [data-copy-install] copies the install command with its --ref; [data-copy-code] copies the command shown beside it;
     // [data-copy-plugin] (the hero button) copies one terminal line that installs the Claude Code plugin, checked on
     // Claude Code 2.1.345 on 2026-12-11: it installed the latest release and its hook denied a force push.
+    // Copy feedback names where to paste: a slash command goes into Claude Code, anything else into a terminal.
+    function copiedMsg(text) {
+      var t = String(text || '').trim();
+      if (t.charAt(0) === '/') return 'Copied. Paste into Claude Code';
+      if (/^git push /.test(t)) return 'Copied. Ask Claude to run it';
+      return 'Copied. Paste into a terminal';
+    }
     var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';
     document.querySelectorAll('[data-copy-install], [data-copy-code], [data-copy-plugin]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1351,12 +1412,12 @@ $ ... "terraform destroy" | thumbgate gate-check
           if (done) return;
           done = true;
           btn.textContent = msg;
-          setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 1800);
+          setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 2600);
         };
-        var fallback = function () { if (!done) flash(legacyCopy(text) ? 'Copied' : 'Copy blocked — select it manually'); };
+        var fallback = function () { if (!done) flash(legacyCopy(text) ? copiedMsg(text) : 'Copy blocked — select it manually'); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           setTimeout(fallback, 1000);
-          try { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, fallback); } catch (e) { fallback(); }
+          try { navigator.clipboard.writeText(text).then(function () { flash(copiedMsg(text)); }, fallback); } catch (e) { fallback(); }
         } else { fallback(); }
       });
       // Tapping the command itself copies it too: visitors tap the code, not only the small Copy button.
@@ -1375,8 +1436,8 @@ $ ... "terraform destroy" | thumbgate gate-check
           text = Array.prototype.map.call(document.querySelector('#install ol.itab-steps').querySelectorAll('pre.cc-cmd code'), function (c) { return c.textContent; }).slice(0, 3).join('\n');
         }
         var prev = btn.textContent;
-        var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 1800); };
-        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash('Copied'); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
+        var flash = function (m) { btn.textContent = m; setTimeout(function () { btn.textContent = prev; }, 2600); };
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function () { flash(btn.hasAttribute('data-copy-all') ? 'Copied. Paste one at a time' : copiedMsg(text)); }, function () { flash('Copy blocked: select it'); }); } else { flash('Copy blocked: select it'); }
       });
     });
     var loginBar = document.getElementById('paidLoginBar');

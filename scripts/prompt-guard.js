@@ -453,12 +453,13 @@ function readPromptFromStdinSync() {
 }
 
 function main() {
+  // The hook payload on stdin is the person's real message, so it wins over the environment variables, which are only a fallback.
   const prompt =
+    readPromptFromStdinSync() ||
     process.env.CLAUDE_USER_PROMPT ||
     process.env.THUMBGATE_USER_PROMPT ||
     process.env.CODEX_USER_PROMPT ||
-    process.env.USER_PROMPT ||
-    readPromptFromStdinSync();
+    process.env.USER_PROMPT;
   const result = evaluatePromptGuard(prompt);
   if (result) process.stdout.write(`${JSON.stringify(result)}\n`);
 }
