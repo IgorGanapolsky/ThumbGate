@@ -181,7 +181,19 @@ function pragmaticHybridSearch(params = {}) {
   const pool = options.pool || DEFAULT_POOL;
   const rrfK = options.rrfK || DEFAULT_RRF_K;
   const diversify = options.diversify !== false;
-  const denseRankedIds = options.denseRankedIds || []; // precomputed dense order (optional)
+  // Precomputed dense order (optional). Without an embedder, fall back to the free
+  // sparse-semantic lane so paraphrased actions can still reach the lexical rerank.
+  let denseRankedIds = options.denseRankedIds || [];
+  let sparseSemanticLane = false;
+  if (
+    denseRankedIds.length === 0
+    && options.sparseSemantic !== false
+    && process.env.THUMBGATE_SPARSE_SEMANTIC !== '0'
+  ) {
+    const { rankBySparseSemantic } = require('./lesson-sparse-semantic');
+    denseRankedIds = rankBySparseSemantic(corpus, query, { topK: pool }).map((row) => row.id);
+    sparseSemanticLane = denseRankedIds.length > 0;
+  }
   const queryVariants = [...new Set(
     [query, ...(options.queryVariants || [])]
       .map((value) => String(value || '').trim())
@@ -283,6 +295,7 @@ function pragmaticHybridSearch(params = {}) {
       results: [],
       meta: {
         strategy: denseRanked.length ? 'hybrid-rrf' : 'lexical-attribute',
+        sparseSemanticLane,
         lexicalPool: lexicalRanked.length,
         densePool: denseRanked.length,
         fused: 0,
@@ -324,6 +337,7 @@ function pragmaticHybridSearch(params = {}) {
     results: diversified,
     meta: {
       strategy: denseRanked.length ? 'hybrid-rrf+attr+rerank' : 'lexical-attr+rerank',
+      sparseSemanticLane,
       lexicalPool: lexicalRanked.length,
       densePool: denseRanked.length,
       fused: fuse.length,
