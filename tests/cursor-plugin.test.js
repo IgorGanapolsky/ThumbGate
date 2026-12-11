@@ -31,7 +31,7 @@ function parseFrontmatter(filePath) {
   return fm;
 }
 
-const canonicalDescription = '👍👎 Thumbs down a mistake \u2014 your AI agent won\'t repeat it. Thumbs up good work \u2014 it remembers the pattern.';
+const canonicalDescription = 'ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.';
 
 test('cursor marketplace manifest points at a valid plugin directory', () => {
   const packageJson = readJson('package.json');
@@ -42,7 +42,8 @@ test('cursor marketplace manifest points at a valid plugin directory', () => {
   assert.equal(marketplace.name, 'thumbgate-marketplace');
   assert.equal(marketplace.owner.name, 'Igor Ganapolsky');
   assert.equal(marketplace.metadata.version, packageJson.version);
-  assert.match(marketplace.metadata.description, /Thumbs down|never.*again|mistake/i);
+  assert.equal(marketplace.metadata.description, canonicalDescription);
+  assert.equal(readJson('plugins/cursor-marketplace/plugin.json').description, canonicalDescription);
   assert.ok(pluginEntry, 'marketplace entry for thumbgate should exist');
   assert.equal(pluginEntry.name, pluginManifest.name, 'marketplace entry should match plugin manifest name');
   assert.equal(pluginEntry.source, 'plugins/cursor-marketplace');

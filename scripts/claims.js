@@ -6,7 +6,7 @@
  */
 
 // Exact `terms` meanings from config/product-facts.json.
-const WARNING_MEANING = 'The agent sees the check and your reason. The command can still run.';
+const WARNING_MEANING = 'The agent sees a warning before execution. The command can still run.';
 const DENIED_MEANING = 'The hook stops the command before it runs.';
 const STRICT_MEANING = 'THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.';
 

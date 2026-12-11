@@ -679,14 +679,14 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows a recorded deny after one thumbs-down, and leads to the tester', () => {
+test('hero makes one promise, shows the default warning on a matching retry, and leads to the tester', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
-  // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
+  // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
   assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
@@ -700,7 +700,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
   assert.match(hero, /Your agent is about to wipe prod/);
-  assert.match(hero, /Your note: <b>"Wrong database, that was prod\."<\/b>/);
+  assert.match(hero, /Previously flagged command<\/b> · Can still run/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
   assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
