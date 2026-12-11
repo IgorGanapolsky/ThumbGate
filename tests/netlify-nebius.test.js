@@ -180,3 +180,19 @@ test('DeepSeek Flash is priced near its listed rate; unknown models keep the con
   assert.equal(n.costUsd(1e6, 1e6, 'zai-org/GLM-5.4'), n.IN_USD_PER_M + n.OUT_USD_PER_M);
   assert.equal(n.costUsd(1e6, 1e6), n.IN_USD_PER_M + n.OUT_USD_PER_M);
 });
+
+test('cached prompt tokens are charged at the cached rate, and a call that never settles stops holding its full reservation', async () => {
+  const n = await import(fn('lib/nebius.mjs'));
+  const m = n.DEFAULT_MODEL;
+  assert.ok(n.costUsd(1e6, 0, m, 1e6) < 0.1, 'fully cached input is cheap');
+  assert.ok(n.costUsd(1e6, 0, m, 1e6) >= 0.012, 'never below the listed cached price');
+  assert.equal(n.costUsd(1e6, 0, m, 0), n.costUsd(1e6, 0, m));
+  const st = memStore();
+  const t0 = Date.UTC(2026, 11, 11, 12, 0, 0);
+  const r = await n.reserve(st, 0.4, { NEBIUS_DAY_CAP_USD: '1' }, t0);
+  assert.equal(r.ok, true);
+  // Killed mid-flight: no settle. After the TTL only the kept share stays on the ledger.
+  const r2 = await n.reserve(st, 0.01, { NEBIUS_DAY_CAP_USD: '1' }, t0 + n.PENDING_TTL_MS + 1);
+  assert.equal(r2.ok, true);
+  assert.ok(Math.abs(r2.ledger.dayTotal - (0.4 * n.PENDING_KEEP + 0.01)) < 1e-9);
+});

@@ -110,7 +110,7 @@ test('parseArgs rejects an unsafe repo slug', () => {
 });
 
 test('README surfaces live star and npm-download badges without hardcoded star counts', () => {
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
   assert.match(readme, /img\.shields\.io\/github\/stars\/IgorGanapolsky\/ThumbGate/);
   assert.match(readme, /img\.shields\.io\/npm\/dw\/thumbgate/);
   // The lead line changed with the honest-copy rewrite (#5547); keep a lead, not a slogan.

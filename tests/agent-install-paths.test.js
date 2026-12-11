@@ -33,7 +33,7 @@ function supportedAgents() {
 }
 
 test('README install table advertises only agents the CLI supports', () => {
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
   const advertised = [...readme.matchAll(/thumbgate init --agent ([a-z-]+)/g)].map((m) => m[1]);
   assert.ok(advertised.length >= 3, 'expected an install table with several agents');
 

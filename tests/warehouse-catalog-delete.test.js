@@ -51,7 +51,6 @@ function gateCheck(command) {
 const RISKY = [
   'aws athena start-query-execution --query-string "DROP DATABASE sales CASCADE" --work-group primary',
   'aws redshift-data execute-statement --cluster-identifier prod --sql "drop schema analytics cascade"',
-  'duckdb warehouse.duckdb -c "DROP SCHEMA lake CASCADE"',
   'aws glue delete-database --name sales_lake',
   'aws glue batch-delete-table --database-name sales_lake --tables-to-delete orders',
   'aws redshift delete-cluster --cluster-identifier prod --skip-final-cluster-snapshot',
@@ -68,6 +67,14 @@ for (const command of RISKY) {
     assert.match(out.text, /warehouse-catalog-delete/);
   });
 }
+
+// A SQL client running a whole-schema or whole-database drop is refused by default since AGENT-3842 (11 Dec 2026).
+// Warehouse API calls above still only warn.
+test('a SQL client dropping a whole schema is denied by default', () => {
+  const out = gateCheck('duckdb warehouse.duckdb -c "DROP SCHEMA lake CASCADE"');
+  assert.equal(out.decision, 'deny', out.text);
+  assert.match(out.text, /db-drop-database-or-schema/);
+});
 
 const SAFE = [
   'aws athena start-query-execution --query-string "SELECT count(*) FROM orders"',

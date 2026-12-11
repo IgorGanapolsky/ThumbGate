@@ -1985,6 +1985,13 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   const hostMatrixBody = await (await fetch(apiUrl('/host-matrix.html'))).text();
   assert.match(hostMatrixBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/host-matrix">/);
   assert.match(hostMatrixBody, /<meta name="description" content="[^"]{80,170}">/);
+  // Release notes page: discoverable, canonical, and shows the live version.
+  assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/changelog<\/loc>/);
+  const changelogBody = await (await fetch(apiUrl('/changelog'))).text();
+  assert.match(changelogBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/changelog">/);
+  assert.match(changelogBody, /<meta name="description" content="[^"]{80,200}">/);
+  assert.ok(changelogBody.includes(require('../package.json').version), 'changelog shows the current version');
+  assert.ok(!changelogBody.includes('__PACKAGE_VERSION__'), 'template token is filled');
   // The engineer-facing explainer (hooks, MCP, data, where it runs) is what a company's engineers are sent to.
   assert.match(sitemapBody, /<loc>https:\/\/app\.example\.com\/how-it-works<\/loc>/);
   const howItWorksBody = await (await fetch(apiUrl('/how-it-works'))).text();

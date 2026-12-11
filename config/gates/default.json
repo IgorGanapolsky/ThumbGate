@@ -286,6 +286,56 @@
       ]
     },
     {
+      "id": "db-drop-database-or-schema",
+      "layer": "Execution",
+      "trigger": "Bash:db_drop_database_or_schema",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:(?:psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|clickhouse(?:-client)?|snowsql|cockroach\\s+sql|trino|presto|mongosh?)\\b(?:[^\\n'%|;&]*?\\s(?:-c|-e|--command|--execute)[=\\s]*['\"]?\\s*|[^\\n'%|;&]*?[\"\\s])?)?DROP\\s+(?:SCHEMA|DATABASE)\\b(?!\\s+(?:IF\\s+EXISTS\\s+)?[\\w.\"\\x60\\[\\]]*?(?<![a-z0-9])(?:test|tmp|temp|staging)(?![a-z0-9]))",
+      "action": "block",
+      "message": "DROP DATABASE and DROP SCHEMA are blocked by default because they delete every table at once. Names with test, tmp, temp or staging are allowed. Run it yourself in a terminal if you mean it.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "windows-rd-home-or-root",
+      "layer": "Execution",
+      "trigger": "Bash:windows_rd_home_or_root",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)(?:\\s+/[a-z]+)*\\s+['\"]?(?:[a-z]:|[a-z]:\\\\Users|(?:%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\\$env:USERPROFILE|\\$HOME|~|[a-z]:\\\\Users\\\\[^\\\\\\s\"';&|]+)(?:\\\\[^\\\\\\s\"';&|]+)?)\\\\?\\*?['\"]?(?=\\s|$|[;&|)])",
+      "action": "block",
+      "message": "rmdir /s or rd /s against a drive root, C:\\Users, the home folder or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home.",
+      "severity": "critical",
+      "compliance": [
+        "NIST-CM-5",
+        "SOC2-CC8.1",
+        "CWE-732"
+      ]
+    },
+    {
+      "id": "windows-rd-recursive",
+      "layer": "Execution",
+      "trigger": "Bash:windows_rd_recursive",
+      "toolNames": [
+        "Bash"
+      ],
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)",
+      "action": "warn",
+      "message": "rmdir /s (rd /s) deletes a whole folder tree on Windows. Check the path before it runs.",
+      "severity": "high",
+      "compliance": [
+        "NIST-CM-5",
+        "CWE-732"
+      ]
+    },
+    {
       "id": "cloud-bulk-delete",
       "layer": "Execution",
       "trigger": "Bash:cloud_bulk_delete",

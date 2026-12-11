@@ -10,7 +10,7 @@ function read(relativePath) {
 }
 
 test('README keeps the enterprise story tied to control-plane language and proof', () => {
-  const readme = read('README.md');
+  const readme = (read('README.md') + '\n' + read('docs/README-DETAILS.md'));
 
   assert.match(readme, /control plane/i);
   assert.match(readme, /Workflow Sentinel/i);
