@@ -1,0 +1,7 @@
+{
+  "name": "tg",
+  "description": "ThumbGate coding agent working for Igor",
+  "prompt": "file://./agent-prompt.md",
+  "tools": ["*"],
+  "includeMcpJson": false
+}

@@ -919,6 +919,7 @@
             <label for="app-grok" role="tab"><strong>Grok Build</strong><small>formerly Cursor</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
+            <p class="step-note app-limit"><strong>Tested:</strong> Claude Code in a terminal. The desktop app is not verified.</p>
             <div class="agent-ask">
               <p class="agent-ask-lede"><strong>Fastest: let Claude install it.</strong> Paste this into Claude Code, terminal or desktop app, and approve.</p>
               <pre class="cc-cmd"><code>Install ThumbGate: check node -v is 18.18 or newer, run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, confirm with claude plugin list, then tell me to restart Claude Code. Do not edit my projects.</code> <button type="button" class="copy-cmd" data-copy-plain data-cta-id="install_agent_request" data-dest="Copied. Paste into Claude">Copy</button></pre>
@@ -934,7 +935,7 @@
                 <ol class="itab-steps step-cards">
                   <li><strong>Install the plugin</strong>
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">In a terminal. Needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer (<code>node -v</code>).</p></li>
+                    <p class="step-note">In a terminal. Needs Claude Code 2.1.292+ and <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18+.</p></li>
                   <li><strong>Restart Claude Code</strong>
                     <p class="step-note">Or run <code>/reload-plugins</code> in an open session.</p></li>
                   <li><strong>Check it is on</strong>
@@ -1009,6 +1010,7 @@
             </details>
           </div>
           <div class="app-panel" id="apanel-grok">
+            <p class="step-note app-limit"><strong>Tested:</strong> the Grok Build terminal app only; the editor is not verified. <code>--trust</code> accepts the plugin trust prompt for you, so read the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">source</a> first.</p>
             <div class="agent-ask">
               <p class="agent-ask-lede"><strong>Fastest: let Grok Build install it.</strong> Paste this into Grok Build and approve.</p>
               <pre class="cc-cmd"><code>Install ThumbGate: check node -v is 18.18 or newer, run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, confirm with grok plugin list, then tell me to restart grok. Do not edit my projects.</code> <button type="button" class="copy-cmd" data-copy-plain data-cta-id="install_agent_request_grok" data-dest="Copied. Paste into Grok Build">Copy</button></pre>
@@ -1024,7 +1026,6 @@
               <li><strong>Remove it</strong>
                 <p class="step-note">Remove thumbgate in <code>/plugins</code> inside <code>grok</code>. Not tested yet.</p></li>
             </ol>
-            <p class="install-lede">Tested in the <code>grok</code> terminal app, not the desktop app. <a href="/install#grok">Details</a>.</p>
           </div>
         </div>
         <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>.</p>
