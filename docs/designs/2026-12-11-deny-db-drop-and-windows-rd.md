@@ -59,3 +59,17 @@ Non-goals: PowerShell `Remove-Item -Recurse`, `del /s`, `dropdb`, `mysqladmin dr
 ## Verification
 
 Corpus: all nine catastrophic cases deny, all legitimate cases (project-folder `rd /s`, `DROP SCHEMA IF EXISTS tmp_load`, `drop database test_app`, echo and grep mentions) pass. 8 test files fail on both main and this branch, identical.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 50fe72e53fff8e672173bcf200d1b8ed0ba0c67e73064d273c486b01345c7b8e
+author_run: session_01XTbxEYgRRLgQtyoP1iVg8h
+stamped_at: 2026-12-11T19:29:49Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-11-deny-db-drop-and-windows-rd/comprehension.md
+report_sha256 comprehension: 018117bd6624ad2ec67ba59ed505cd58b2f717f136a3c17768c236d9815d379f
+review adversarial: docs/designs/reviews/2026-12-11-deny-db-drop-and-windows-rd/adversarial.md
+report_sha256 adversarial: 8f201ebd0d9720ed9f2e08d84c8f2b316f1437e99a74eb8d50ab53deee888166
+review readiness: docs/designs/reviews/2026-12-11-deny-db-drop-and-windows-rd/readiness.md
+report_sha256 readiness: b2e33ed680178679c25f70ce98f7331ebe8f5a3fe5751f136e01dd5c763f3124
+-->
