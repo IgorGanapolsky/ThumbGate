@@ -39,12 +39,17 @@ function platformOf(rawUrl) {
   const host = url.hostname.toLowerCase();
   if (host === 'hooks.slack.com') return 'slack';
   if ((host === 'discord.com' || host === 'discordapp.com') && url.pathname.startsWith('/api/webhooks/')) return 'discord';
+  if (host === 'events.pagerduty.com' && url.pathname.startsWith('/v2/enqueue')) return 'pagerduty';
   if (host.endsWith('.webhook.office.com') || host === 'outlook.office.com') return 'teams';
   return 'generic';
 }
 
 // Small self-contained sender: the package ships this file alone (scripts/webhook-delivery.js is a dev surface).
-function payloadFor(platform, title, message) {
+function payloadFor(platform, title, message, routingKey) {
+  // PagerDuty Events API v2: the URL is https://events.pagerduty.com/v2/enqueue and the integration key goes in the body.
+  if (platform === 'pagerduty') {
+    return { routing_key: routingKey, event_action: 'trigger', payload: { summary: title, source: 'thumbgate', severity: 'error', component: 'gate', custom_details: { message } } };
+  }
   if (platform === 'slack') return { text: `*${title}*\n${message}` };
   if (platform === 'discord') return { embeds: [{ title, description: message.slice(0, 4096), color: 0x0076d7 }] };
   if (platform === 'teams') return { '@type': 'MessageCard', '@context': 'http://schema.org/extensions', summary: title, title, text: message };
@@ -76,8 +81,14 @@ function postJson(rawUrl, payload, timeoutMs = 10000) {
   });
 }
 
-async function deliver(platform, url, title, message) {
-  return postJson(url, payloadFor(platform, title, message));
+async function deliver(platform, url, title, message, env = process.env) {
+  const routingKey = String((env && env.THUMBGATE_PAGERDUTY_ROUTING_KEY) || '').trim();
+  if (platform === 'pagerduty' && !routingKey) {
+    const err = new Error('pagerduty routing key missing');
+    err.code = 'NO_ROUTING_KEY';
+    throw err;
+  }
+  return postJson(url, payloadFor(platform, title, message, routingKey));
 }
 
 function cursorPath(dir) { return path.join(dir, CURSOR_FILE); }
@@ -137,7 +148,7 @@ async function notifyNewBlocks({ report, env = process.env, dryRun = false, deps
   if (dryRun) return { sent: false, dryRun: true, platform: platformOf(url), ...msg };
   const send = deps.deliver || deliver;
   try {
-    await send(platformOf(url), url, msg.title, msg.message);
+    await send(platformOf(url), url, msg.title, msg.message, env);
   } catch (err) {
     // The error text can echo the request; keep only the HTTP status or a short code.
     const why = err && err.status ? `HTTP ${err.status}` : (err && err.code) || 'delivery failed';

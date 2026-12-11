@@ -5645,8 +5645,13 @@ switch (COMMAND) {
     const { exportAuditLines, readAuditLog, getAuditLogPath } = require(path.join(PKG_ROOT, 'scripts', 'audit-trail'));
     const argv = process.argv.slice(3);
     const flag = (name) => { const at = argv.indexOf(name); return at !== -1 && argv[at + 1] && !argv[at + 1].startsWith('--') ? argv[at + 1] : null; };
+    const { formatExport } = require(path.join(PKG_ROOT, 'scripts', 'audit-formats'));
     const rows = exportAuditLines(readAuditLog(flag('--file') || getAuditLogPath()), { since: flag('--since'), verdict: flag('--verdict'), limit: Number(flag('--limit')) || 0 });
-    if (rows.length) process.stdout.write(`${rows.join('\n')}\n`);
+    try {
+      // --format json (default, full rows), cef (SIEM) or otlp (OpenTelemetry logs). cef and otlp leave out toolInput.
+      const out = formatExport(rows, flag('--format') || 'json');
+      if (out.length) process.stdout.write(`${out.join('\n')}\n`);
+    } catch (err) { console.error(err.message); process.exitCode = 1; }
     break;
   }
   case 'why-blocked':
