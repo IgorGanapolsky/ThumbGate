@@ -54,7 +54,7 @@
         "hooks": 3,
         "mcpServer": "thumbgate serve"
       },
-      "installCommand": "/plugin install thumbgate@claude-plugins-official",
+      "installCommand": "/plugin install thumbgate@thumbgate-marketplace",
       "metadata": {
         "author": "Igor Ganapolsky",
         "homepage": "https://thumbgate.ai",
