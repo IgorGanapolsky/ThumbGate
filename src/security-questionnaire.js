@@ -6,7 +6,7 @@
  * This is not a SOC 2 report or certification claim.
  */
 
-const UPDATED = '2026-08-18';
+const UPDATED = '2026-12-11';
 
 function getSecurityQuestionnaire() {
   return {
@@ -101,6 +101,30 @@ function getSecurityQuestionnaire() {
         source: 'MOAT.md and /legal/licensing',
       },
       {
+        id: 'agent-secrets',
+        question: 'Does ThumbGate stop an AI coding agent from sending secrets off the machine?',
+        answer: 'Narrowly, yes. The secret-egress gate denies a shell command that reads credential material (.env files, SSH keys, cloud credential files, API-key variables) and sends it to a network sink. A plain .env edit only warns, and the gate is not a sandbox. Hard enforcement is tested end to end on Claude Code and Cursor shell commands; other agents are wired but untested or advisory.',
+        source: 'config/gates/default.json, docs/host-compatibility.md',
+      },
+      {
+        id: 'agent-elevation',
+        question: 'Can elevated actions be time-boxed and audited?',
+        answer: 'Yes for warn-class gates: an override names the gate and a reason, expires after at most 24 hours, is written to the audit trail and can be revoked early. Catastrophic, secret and self-protect gates refuse overrides. ThumbGate governs the agent\'s tool calls; it does not issue or revoke production credentials.',
+        source: 'scripts/unblock.js, docs/ENTERPRISE_SECURITY_TEAMS.md',
+      },
+      {
+        id: 'agent-siem',
+        question: 'Can gate decisions go to our SIEM, OpenTelemetry collector or paging tool?',
+        answer: 'Yes, on demand. thumbgate audit-export writes JSON lines, CEF or OTLP logs (CEF and OTLP carry rule id, verdict and tool name only, never the command or file paths). thumbgate blocks --notify posts new blocks to Slack, Teams, Discord, any https webhook or PagerDuty. The audit trail is hash-chained and thumbgate audit-verify detects edits. It is a local file, so ship it off the machine for tamper resistance.',
+        source: 'docs/ENTERPRISE_SECURITY_TEAMS.md',
+      },
+      {
+        id: 'agent-dependencies',
+        question: 'Does ThumbGate scan dependencies for known vulnerabilities?',
+        answer: 'No. It warns on package.json edits and, when THUMBGATE_RISKY_INSTALLS=1, on installs from URLs, custom registries and system-wide installs, and it flags likely typosquats. It does not look up CVEs; keep your dependency scanner in CI.',
+        source: 'config/gates/default.json, scripts/risky-install-check.js',
+      },
+      {
         id: 'health',
         question: 'How do we verify the live hosted build?',
         answer: 'GET https://thumbgate.ai/health returns version and buildSha. Production claims require that buildSha to match the intended main commit.',
@@ -180,6 +204,8 @@ footer{margin-top:40px;padding-top:20px;border-top:1px solid #e5e7eb;color:#6b72
 ${itemsHtml}
 <h2>Copy as markdown</h2>
 <pre>${escapeHtml(toMarkdown(pack))}</pre>
+<h2>For enterprise security teams</h2>
+<p>The four agent-control answers above (secrets, time-boxed elevation, SIEM and paging export, dependencies) are mapped to what ships and what does not in the <a href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/docs/ENTERPRISE_SECURITY_TEAMS.md">enterprise security teams guide</a>. Pair ThumbGate with OS-level isolation, your scanners and your monitoring.</p>
 <h2>Incident notification posture</h2>
 <p>For enterprise customers under a signed agreement that includes incident terms, the draft contractual target is notification within <strong>72 hours</strong> after confirming a personal-data or confidential hosted-content breach affecting that customer.</p>
 <h2>Vulnerability disclosure</h2>
