@@ -21,7 +21,8 @@ This command wraps existing ThumbGate capability — **no new logic**. It runs t
 2. For deeper runtime state, call the `check_operational_integrity` MCP tool to verify the server-side enforcement path is live, not just the local config.
 3. Summarize:
    - ✅ what's wired (hooks, MCP, store, statusline).
-   - ❌ what's missing, with the exact fix command (usually `npx thumbgate init`).
+   - ❌ what's missing, with the exact fix command the report gives.
+   - When the report says the ThumbGate Claude Code plugin is active, the hooks and MCP server come from the plugin: never tell the user to run `npx thumbgate init` or add a `.mcp.json` entry.
 4. If everything is green, say so plainly with the readiness status; if not, lead with the single highest-impact fix.
 
 ## Example
