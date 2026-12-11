@@ -8,6 +8,9 @@ const isCI = !!process.env.CI;
 
 module.exports = defineConfig({
   testDir: './tests/e2e',
+  // Browser specs only. tests/e2e/one-count.e2e.test.js is a node:test file (npm run test:statusline) that swaps
+  // HOME when loaded; collected here it moved every later test's browser cache and failed them all.
+  testMatch: '**/*.spec.js',
   fullyParallel: true,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
