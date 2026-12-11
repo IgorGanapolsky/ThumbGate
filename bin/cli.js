@@ -5636,6 +5636,14 @@ switch (COMMAND) {
     // Re-derive every recorded block from its rule with a small checker separate from the gate engine. Report only.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'block-proofs')).main(process.argv.slice(3));
     break;
+  case 'advisories': {
+    // `advisories sync`: ask OSV about the versions in package-lock.json and write the local list the opt-in
+    // known-bad-install check reads. The only network step; the gate itself never calls out.
+    const rest = process.argv.slice(3);
+    if (rest[0] !== 'sync') { console.error('Usage: thumbgate advisories sync [--lockfile package-lock.json] [--out .thumbgate/advisories.json]'); process.exitCode = 1; break; }
+    require(path.join(PKG_ROOT, 'scripts', 'advisories-sync')).main(rest.slice(1)).then((code) => { process.exitCode = code; });
+    break;
+  }
   case 'audit-verify':
     // Walk the audit-trail hash chain; exit 1 when a line was edited, deleted or reordered.
     process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'audit-trail')).auditVerifyMain(process.argv.slice(3));
