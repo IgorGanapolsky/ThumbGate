@@ -34,5 +34,5 @@ jobs:
           code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/entire \
             -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
           echo "entire hook: $code $(cat "$RUNNER_TEMP/post.txt")"
-          # 404 until the function ships with the next Netlify production deploy; 202 = not a final verdict.
+          # 404 = function not shipped yet (next Netlify production deploy); 424 = #entire missing or app not invited, which fails visibly; 202 = not a final verdict.
           case "$code" in 200|202|404) ;; *) exit 1 ;; esac

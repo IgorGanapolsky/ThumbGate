@@ -75,7 +75,7 @@ export default async (req) => {
   if (!bot) return new Response('slack bot token not configured', { status: 500 });
   try {
     const channel = await findChannel(bot, CHANNEL_NAME);
-    if (!channel) return new Response(`channel #${CHANNEL_NAME} not found: invite the ThumbGate app`, { status: 404 });
+    if (!channel) return new Response(`channel #${CHANNEL_NAME} not found: invite the ThumbGate app`, { status: 424 });
     if (!channel.is_member) await slack('conversations.join', bot, { channel: channel.id }).catch(() => null);
     await slack('chat.postMessage', bot, { channel: channel.id, unfurl_links: false, unfurl_media: false, ...payload }, true);
     return new Response('sent', { status: 200 });
