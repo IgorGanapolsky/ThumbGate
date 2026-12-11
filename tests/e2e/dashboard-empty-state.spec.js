@@ -10,6 +10,13 @@ async function openHostedDashboard(page, { total = 0 } = {}) {
   const dashboard = loadFixture('dashboard.json');
   dashboard.gateStats.totalGates = 43;
   dashboard.reviewDelta = { feedbackAdded: total, negativeAdded: 0, lessonsAdded: 8 };
+  const publicDir = path.join(__dirname, '..', '..', 'public');
+  // Static scripts the page loads (project-switcher.js, js/buyer-intent.js) come from public/.
+  await page.route(/^https:\/\/dashboard\.test\/[^?#]+\.js(\?.*)?$/, (route) => {
+    const file = path.join(publicDir, new URL(route.request().url()).pathname);
+    if (!file.startsWith(publicDir) || !fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
+    return route.fulfill({ contentType: 'application/javascript', body: fs.readFileSync(file, 'utf8') });
+  });
   await page.route('https://dashboard.test/dashboard', (route) => route.fulfill({ contentType: 'text/html', body: html }));
   await page.route('https://cdn.jsdelivr.net/**', (route) => route.abort());
   await page.route('https://plausible.io/**', (route) => route.abort());

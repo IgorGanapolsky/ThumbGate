@@ -26,7 +26,13 @@ export const caps = (env = process.env) => ({
   total: num(env.NEBIUS_TOTAL_CAP_USD, DEFAULT_TOTAL_CAP_USD),
   day: num(env.NEBIUS_DAY_CAP_USD, DEFAULT_DAY_CAP_USD),
 });
-export const costUsd = (inTok, outTok) => (inTok * IN_USD_PER_M + outTok * OUT_USD_PER_M) / 1e6;
+// Listed Token Factory price per 1M tokens (in/out) times 1.25 for DeepSeek V4.1 Flash ($0.60 / $2.40). Every other model keeps the
+// flat conservative price above, which is higher than any listed price, so the ledger never under-counts real spend.
+const MODEL_USD_PER_M = { 'deepseek-ai/DeepSeek-V4.1-Flash-1017': [0.75, 3] };
+export const costUsd = (inTok, outTok, model) => {
+  const [i, o] = MODEL_USD_PER_M[model] || [IN_USD_PER_M, OUT_USD_PER_M];
+  return (inTok * i + outTok * o) / 1e6;
+};
 export const dayOf = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
 export function redactDeep(value) {
@@ -52,7 +58,7 @@ export function prepare(payload) {
   const clean = redactDeep(body);
   // Upper bound for every billable input field (messages, tools, response_format, stop): one token per UTF-8 byte.
   const inTok = Buffer.byteLength(JSON.stringify(clean), 'utf8');
-  const reserve = costUsd(inTok, clean.max_tokens);
+  const reserve = costUsd(inTok, clean.max_tokens, clean.model);
   if (reserve > MAX_CALL_USD) return { error: `request too large (worst case $${reserve.toFixed(2)})`, status: 413 };
   return { body: clean, reserve };
 }
@@ -128,7 +134,7 @@ export async function chat(payload, { key, store, env = process.env, fetchImpl =
   let data = null;
   try { data = JSON.parse(raw); } catch { /* handled below */ }
   const u = data && data.usage;
-  const actual = u && Number.isFinite(u.prompt_tokens) ? costUsd(u.prompt_tokens, u.completion_tokens || 0) : prep.reserve;
+  const actual = u && Number.isFinite(u.prompt_tokens) ? costUsd(u.prompt_tokens, u.completion_tokens || 0, prep.body && prep.body.model) : prep.reserve;
   // Refund only when Nebius clearly rejected the request (4xx). A 5xx or an unreadable body may still have been billed.
   const rejected = res.status >= 400 && res.status < 500;
   const ledger = await settle(st, prep.reserve, res.ok ? actual : rejected ? 0 : prep.reserve, now);

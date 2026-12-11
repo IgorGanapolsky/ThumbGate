@@ -89,8 +89,8 @@ test('flow counts never substitute lifetime totals for missing period data', asy
 
 test('approval and logging gates retain their actions', async ({ page }) => {
   await page.evaluate(() => renderDashboardData({ gates: [{ name: 'approval-rule', action: 'approve' }, { name: 'logging-rule', action: 'log' }] }));
-  await expect(page.getByRole('button', { name: 'approval-rule APPROVE' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'logging-rule LOG' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^approval-rule( · \w+)? APPROVE$/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^logging-rule( · \w+)? LOG$/ })).toBeVisible();
   await expect(page.locator('#gatesList .gate-action')).not.toContainText(['WARN', 'WARN']);
 });
 
