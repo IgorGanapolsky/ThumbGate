@@ -159,6 +159,20 @@ function injectSiteFunnelScript(html, { pathname = '/', scriptAvailable = isSite
 }
 const { getUtmSourceSummary } = require('../../scripts/utm-source-summary');
 
+// OpenAI Ads pixel (AGENT-3841): the loader tag is added only on these pages and only when both
+// OPENAI_ADS_* env vars are set, so a local install and an unconfigured server render nothing.
+const { adsConfig: openAiAdsConfig, isSyntheticUserAgent, renderPixelLoader } = require('../../scripts/openai-ads');
+const OPENAI_ADS_PIXEL_SCRIPT_SRC = '/js/openai-ads-pixel.js';
+const OPENAI_ADS_PIXEL_PAGES = new Set(['/', '/pricing', '/how-it-works', '/checkout/pro']);
+function injectOpenAiAdsPixelScript(html, { pathname = '/', userAgent = '', env = process.env } = {}) {
+  if (typeof html !== 'string' || !html || html.includes(OPENAI_ADS_PIXEL_SCRIPT_SRC)) return html;
+  const normalized = String(pathname || '/').replace(/\/+$/, '') || '/';
+  if (!OPENAI_ADS_PIXEL_PAGES.has(normalized)) return html;
+  if (!openAiAdsConfig(env).enabled || isSyntheticUserAgent(userAgent)) return html;
+  if (!/<\/body>/i.test(html)) return html;
+  return html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `<script src="${OPENAI_ADS_PIXEL_SCRIPT_SRC}" defer></script>\n</body>`);
+}
+
 // A stable signing value keeps click tokens valid across instances and restarts:
 // THUMBGATE_CHECKOUT_TOKEN_SECRET, else derived from THUMBGATE_API_KEY, else random per process.
 function resolveCheckoutTokenSecret(env = process.env) {
@@ -747,6 +761,9 @@ const TRACKED_LINK_QUERY_KEYS = new Set([
   'seat_count',
   'landing_path',
   'referrer_host',
+  'oai_oppref',
+  'oai_obref',
+  'oai_source_url',
 ]);
 const TRACKED_LINK_TARGETS = Object.freeze({
   gpt: {
@@ -2111,6 +2128,19 @@ function buildReferrerAttribution(req) {
   };
 }
 
+// OpenAI Ads attribution carried to the Stripe session so the webhook can report the paid order.
+// Keys are only set when present; the browser sends obref only after the visitor opted in.
+function buildOpenAiAdsCheckoutMetadata(body = {}) {
+  const out = {};
+  const oppref = pickFirstText(body.oaiOppref);
+  const obref = pickFirstText(body.oaiObref);
+  const sourceUrl = pickFirstText(body.oaiSourceUrl);
+  if (oppref) out.oai_oppref = String(oppref).slice(0, 400);
+  if (obref) out.oai_obref = String(obref).slice(0, 400);
+  if (sourceUrl) out.oai_source_url = String(sourceUrl).slice(0, 450);
+  return out;
+}
+
 function buildCheckoutAttributionMetadata(body, req, traceId) {
   const rawMetadata = body && body.metadata && typeof body.metadata === 'object' ? body.metadata : {};
   const utmSource = pickFirstText(rawMetadata.utmSource, body.utmSource, rawMetadata.source, body.source);
@@ -2146,6 +2176,7 @@ function buildCheckoutAttributionMetadata(body, req, traceId) {
     landingPath: pickFirstText(rawMetadata.landingPath, body.landingPath, body.page),
     ctaId: pickFirstText(rawMetadata.ctaId, body.ctaId),
     ctaPlacement: pickFirstText(rawMetadata.ctaPlacement, body.ctaPlacement),
+    ...buildOpenAiAdsCheckoutMetadata(body),
     planId,
     billingCycle,
     seatCount,
@@ -3508,6 +3539,9 @@ function buildCheckoutBootstrapBody(parsed, req, journeyState = resolveJourneySt
     offerCode: pickFirstText(params.get('offer_code')),
     landingPath: pickFirstText(params.get('landing_path'), req.headers.referer ? '/' : '/'),
     referrerHost: pickFirstText(params.get('referrer_host')),
+    oaiOppref: pickFirstText(params.get('oai_oppref')),
+    oaiObref: pickFirstText(params.get('oai_obref')),
+    oaiSourceUrl: pickFirstText(params.get('oai_source_url')),
     ctaId: pickFirstText(params.get('cta_id'), 'pricing_pro'),
     ctaPlacement: pickFirstText(params.get('cta_placement'), 'pricing'),
     planId,
@@ -4214,6 +4248,9 @@ function sendHtml(res, statusCode, html, extraHeaders = {}, options = {}) {
   // Direct-to-Stripe Pro links and data-cta-id / install-copy events on public pages (injectSiteFunnelScript).
   if (options.funnel !== false && statusCode < 400 && res.req) {
     html = injectSiteFunnelScript(html, { pathname: requestPath });
+  }
+  if (statusCode < 400 && res.req) {
+    html = injectOpenAiAdsPixelScript(html, { pathname: requestPath, userAgent: res.req.headers && res.req.headers['user-agent'] });
   }
   // Microsoft Clarity on public pages only; scripts/clarity.js skips private paths and GPC/DNT visitors.
   if (options.clarity !== false && statusCode < 400 && res.req) {
@@ -8563,6 +8600,17 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
         });
       });
       proxyReq.on('error', () => sendJson(res, 502, { error: 'Analytics proxy failed' }));
+      return;
+    }
+
+    // OpenAI Ads pixel loader: empty unless OPENAI_ADS_PIXEL_ID and OPENAI_ADS_CAPI_KEY are set.
+    if (isGetLikeRequest && pathname === OPENAI_ADS_PIXEL_SCRIPT_SRC) {
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex',
+      });
+      res.end(isHeadRequest ? undefined : renderPixelLoader(process.env, req.headers['user-agent']));
       return;
     }
 

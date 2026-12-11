@@ -34,6 +34,7 @@ const {
 const { getTelemetryAnalytics, getTelemetrySourceDiagnostics } = require('./telemetry-analytics');
 const { getOwnerEmails } = require('./bot-detection');
 const { normalizeCampaignId } = require('./growth-campaigns');
+const { reportCompletedCheckout } = require('./openai-ads');
 const {
   PRO_MONTHLY_PRICE_ID,
   PRO_ANNUAL_PRICE_ID,
@@ -4786,6 +4787,8 @@ async function handleWebhook(rawBody, signature) {
       const packId = session.metadata?.packId || null;
       const customerName = session.customer_details?.name || null;
       const trialEndAt = computeTrialEndAt(session);
+      // OpenAI Ads measurement: no-op without its env vars, live mode only, never blocks the webhook.
+      void reportCompletedCheckout(session);
 
       const attribution = extractAttribution(session.metadata);
       if (!attribution.source) {

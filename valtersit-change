@@ -1,0 +1,4 @@
+website: https://thumbgate.ai/?utm_source=valtersit&utm_medium=directory&utm_campaign=it-projects
+github: https://github.com/IgorGanapolsky/ThumbGate
+country: United States
+description: The guardrail and learning layer for Claude Code. Your thumbs-downs become checks that run before the next matching command, and catastrophic commands and secret leaks are denied by default. Install as a Claude Code plugin (no npm needed). Free local gates, Pro $19/mo, Team $24/seat.
