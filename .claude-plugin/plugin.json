@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "description": "One 👎 becomes a hard rule the agent cannot bypass. Captures thumbs-down feedback, distills it into PreToolUse Pre-Action Checks, enforced across every future Claude Code session.",
+  "description": "Denies force-push, rm -rf on home and a SQL table drop before they run. Thumbs-down any other command once and it, and some rewordings, are flagged with your reason next time. Other checks warn by default.",
   "version": "1.99.3",
   "author": {
     "name": "Igor Ganapolsky",
