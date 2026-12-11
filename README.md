@@ -7,20 +7,39 @@
 </p>
 
 <p align="center">
-  <b>ThumbGate checks AI coding actions before they run: allow, warn or deny</b><br>
-  It checks every tool call your agent is about to make and stops the dangerous ones before they run.
+  <b>The guardrail and learning layer for Claude Code</b><br>
+  ThumbGate checks AI coding actions before they run: allow, warn or deny. It checks every tool call Claude Code is about to make and stops the dangerous ones.
 </p>
 
 <p align="center">
   <a href="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml"><img src="https://github.com/IgorGanapolsky/ThumbGate/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/package/thumbgate"><img src="https://img.shields.io/npm/v/thumbgate" alt="npm version" /></a>
   <a href="https://www.npmjs.com/package/thumbgate"><img src="https://img.shields.io/npm/dw/thumbgate" alt="npm weekly downloads" /></a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest"><img src="https://img.shields.io/github/v/release/IgorGanapolsky/ThumbGate" alt="Latest release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
 </p>
 
 [![Listed on ValtersIT IT Projects](https://www.valtersit.com/it-projects/badge.svg)](https://www.valtersit.com/it-projects/)
 
 > **Try it in your browser:** the free [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) is a Claude artifact. Write a pre-action rule, test it on sample commands, copy the JSON, or make your own copy in Claude. Two shorter demos: [which rule stops this command](https://claude.ai/artifact/ERxar5qPfy4qfa3f9uBvqo) and [turn a thumbs-down into a rule](https://claude.ai/artifact/WAwEJmqAPc85g58D2n9xvx). Profile: [claude.ai/u/thumbgate](https://claude.ai/u/thumbgate). Source: [`adapters/claude-explore/`](adapters/claude-explore/).
+
+## Install for Claude Code
+
+<p align="center"><img src="docs/media/claude-code-flow.png" alt="Claude Code proposes a command, the ThumbGate PreToolUse hook checks it first, and you stay the judge" width="100%" /></p>
+
+Inside Claude Code, add the plugin:
+
+```
+/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace
+```
+
+Or from a terminal (this works while npm is reviewing our publishing account):
+
+```bash
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
+```
+
+**Today:** catastrophic commands and secret leaks are denied from the first run, your thumbs-downs become checks, and `thumbgate stats`, `effect` and `improve` show whether the corrections stuck. **Coming, not shipped yet:** learning from every session without a thumb, predicting risky actions, and self-healing checks.
 
 ## What it does
 
@@ -33,7 +52,7 @@ ThumbGate is the local-first **Pre-Action Checks** engine for AI coding agents. 
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof, or states that something is open or running with no check, is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
-Works with **Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode**, and other MCP agents. [**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif)
+Built for **Claude Code**. It also works with Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP agents, at the support levels in [the table below](#install-for-your-agent). [**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif)
 
 
 ## A feedback loop, not a black box
@@ -56,19 +75,17 @@ The model is probabilistic; the check in front of it is not. A rule match decide
 
 ## Quick Start
 
-You need Node.js 18 or newer. Run these two commands in the project where your agent works:
+You need Node.js 18 or newer. Inside Claude Code, the two `/plugin` commands in [Install for Claude Code](#install-for-claude-code) are the whole setup. From a terminal, run these in the project where Claude Code works:
 
 ```bash
-npx thumbgate init      # finds your agent (Claude Code, Cursor, Codex, ...) and installs the hooks
-npx thumbgate doctor    # checks that the hooks are really wired
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent claude-code   # installs the PreToolUse hooks
+thumbgate doctor                     # checks that the hooks are really wired
 ```
 
-**If `npx thumbgate` gives you an older version:** npm is reviewing our publishing account, so new releases are not reaching the registry right now. Install the newest build from its GitHub release instead. It checks the tarball's SHA-256 before installing, and ThumbGate's own dependencies still come from npm:
+The script installs the newest GitHub release and checks the tarball's SHA-256 before installing; ThumbGate's own dependencies still come from npm. Set `THUMBGATE_VERSION=x.y.z` before `sh thumbgate-install.sh` to pin a version. The script supports macOS, Linux and WSL.
 
-```bash
-curl -fsSL https://thumbgate.ai/install.sh | sh   # or: THUMBGATE_VERSION=x.y.z to pin
-thumbgate init
-```
+**On native Windows, or if npm's global folder needs sudo,** use `npx thumbgate init --agent claude-code` and `npx thumbgate doctor` instead. npm is reviewing our publishing account, so [`thumbgate` on npm](https://www.npmjs.com/package/thumbgate) may give you an older release than the script until that review ends.
 
 Without the script, `npx github:IgorGanapolsky/ThumbGate#vX.Y.Z` also works on npm 10 and 11; npm 12 blocks Git installs unless you pass `--allow-git=all`.
 
@@ -161,7 +178,7 @@ Want a phased walkthrough with a verify step at every stage? Follow the [Progres
 
 | Agent | Command | Enforcement |
 |-------|---------|-------------|
-| **Claude Code** | `npx thumbgate init --agent claude-code` | 🛡️ Hard — PreToolUse |
+| **Claude Code** | `/plugin install thumbgate@thumbgate-marketplace` ([details](#install-for-claude-code)) | 🛡️ Hard — PreToolUse |
 | **Codex** | `npx thumbgate init --agent codex` | 🔌 Wired — `pre_tool_use` hook, not yet tested end to end with Codex's own payload |
 | **Gemini CLI** | `npx thumbgate init --agent gemini` | 🔌 Wired — PreToolUse hook, not yet tested end to end with Gemini CLI's own payload |
 | **ForgeCode** | `npx thumbgate init --agent forge` | 🛡️ Hard — `pre_tool_use` |
@@ -505,7 +522,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
-**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); All supported agents.
+**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
 
 **Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 

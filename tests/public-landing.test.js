@@ -630,7 +630,7 @@ test('homepage names the installers that ship', () => {
   assert.match(landingPage, /aria-label="Install ThumbGate for other agents"/);
   assert.match(landingPage, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(landingPage, /\/plugin install thumbgate@thumbgate-marketplace/);
-  assert.match(landingPage, /npx thumbgate init --agent claude/);
+  assert.match(landingPage, /thumbgate init --agent claude/);
   // One recommended path on the homepage (Igor's second review); every other agent's installer lives on /install.
   for (const agent of ['cursor', 'codex']) assert.match(installPage, new RegExp(`init --agent ${agent}`));
   assert.doesNotMatch(landingPage, /Cursor Marketplace listing is not live/);
@@ -686,13 +686,13 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
   // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
-  assert.match(landingPage, /ThumbGate — Corrections become checks before the next command/i);
-  assert.match(hero, /<h1>Thumbs-down a bad command once. Next time it's flagged before it runs\.<\/h1>/i);
+  assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
+  assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /Checks AI coding actions before they run · Claude Code first/);
+  assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /A local PreToolUse firewall: after a thumbs-down, the same command and some rewordings are flagged before they run\./i);
-  assert.match(hero, /the same command and some rewordings are flagged before they run/i);
+  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
+  assert.match(hero, /it, and some rewordings, are flagged before they run/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -711,7 +711,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /npx thumbgate init --agent claude/);
+  assert.match(hero, /data-copy-install[^>]*>Copy the free Claude Code install/);
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1071,7 +1071,8 @@ test('signed-in app nav removes Landing Page link, links logo to /, and shares o
 
 test('homepage has one install path with a check and a way to remove it', () => {
   const install = landingPage.slice(landingPage.indexOf('<section id="install">'), landingPage.indexOf('<section id="coverage">'));
-  assert.equal((install.match(/<code>npx thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.equal((install.match(/<code>curl -fsSL -o thumbgate-install\.sh https:\/\/thumbgate\.ai\/install\.sh &amp;&amp; sh thumbgate-install\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
+  assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /npx thumbgate gate-check<\/code>/);
