@@ -642,6 +642,7 @@
     .itab-steps { margin: 0; padding-left: 22px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; } .itab-steps li { min-width: 0; }
     #install .itab-steps pre.cc-cmd { white-space: pre; min-width: 0; }
     #install .itab-steps pre.cc-cmd code { overflow-x: auto; white-space: pre; }
+    .install-demo { margin: 16px 0 0; } .install-demo img { max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); } .install-demo figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .install-visuals { display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; margin: 24px 0 8px; align-items: start; }
     .install-flow { margin: 0; } .install-flow svg { width: 100%; height: auto; } .install-flow figcaption, .expect-cap { color: var(--muted); font-size: 12px; margin-top: 6px; }
     .expect-title { color: var(--green); font: 800 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 0.1em; text-transform: uppercase; }
@@ -898,6 +899,7 @@
               <li><strong>Check it works.</strong> Run this in any folder:
                 <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
             </ol>
+            <figure class="install-demo"><img src="/assets/install-demo.gif" width="640" height="337" loading="lazy" decoding="async" alt="Terminal recording: the install command runs, then the force-push check prints permissionDecision deny"><figcaption>Real run on 11 Dec 2026, output trimmed.</figcaption></figure>
           </div>
           <div class="itab-panel" id="ipanel-plugin">
             <ol class="itab-steps">
