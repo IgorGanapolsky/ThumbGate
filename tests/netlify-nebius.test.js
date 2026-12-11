@@ -57,7 +57,7 @@ test('chat settles the ledger with real token counts and sends the key to Nebius
   assert.equal(out.ok, true);
   assert.equal(calls[0].url, n.NEBIUS_URL);
   assert.equal(calls[0].init.headers.authorization, 'Bearer k');
-  const expected = n.costUsd(100, 50);
+  const expected = n.costUsd(100, 50, n.DEFAULT_MODEL);
   assert.ok(Math.abs(out.ledger.total - expected) < 1e-9);
   assert.equal((await n.chat(msg(), { store, fetchImpl: impl })).status, 503, 'no key, no call');
 });
@@ -122,7 +122,7 @@ test('daily total resets on a new UTC day while the running total stays', async 
   const a = await n.chat(msg(), { key: 'k', store, fetchImpl: impl, now: d1 });
   const b = await n.chat(msg(), { key: 'k', store, fetchImpl: impl, now: d1 + 86_400_000 });
   assert.ok(b.ledger.total > a.ledger.total);
-  assert.ok(Math.abs(b.ledger.dayTotal - n.costUsd(100, 50)) < 1e-9);
+  assert.ok(Math.abs(b.ledger.dayTotal - n.costUsd(100, 50, n.DEFAULT_MODEL)) < 1e-9);
 });
 
 test('/hooks/nebius needs the relay token, exposes the ledger and proxies chat completions', async () => {
@@ -171,4 +171,12 @@ test('toSse replays a finished completion as an OpenAI SSE stream', async () => 
   assert.equal(JSON.parse(lines[1].slice(6)).choices[0].finish_reason, 'stop');
   const tc = toSse({ choices: [{ message: { tool_calls: [{ id: 'a', type: 'function', function: { name: 'f', arguments: '{}' } }] }, finish_reason: 'tool_calls' }] });
   assert.equal(JSON.parse(tc.split('\n\n')[0].slice(6)).choices[0].delta.tool_calls[0].index, 0);
+});
+
+test('DeepSeek Flash is priced near its listed rate; unknown models keep the conservative flat price', async () => {
+  const n = await import(fn('lib/nebius.mjs'));
+  assert.ok(n.costUsd(1e6, 1e6, n.DEFAULT_MODEL) < 3.76);
+  assert.ok(n.costUsd(1e6, 1e6, n.DEFAULT_MODEL) >= 0.6 + 2.4, 'never below the listed price');
+  assert.equal(n.costUsd(1e6, 1e6, 'zai-org/GLM-5.4'), n.IN_USD_PER_M + n.OUT_USD_PER_M);
+  assert.equal(n.costUsd(1e6, 1e6), n.IN_USD_PER_M + n.OUT_USD_PER_M);
 });
