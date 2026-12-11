@@ -41,9 +41,18 @@ test('recorded hero transcript matches what the hooks do on a default install', 
   assert.notEqual(retried.permissionDecision, 'deny', 'one thumbs-down warns by default');
   assert.match(String(retried.additionalContext || ''), /\[GATE:auto-node-scripts-migrate-js-env-prod-[0-9a-f]+\] WARNING: Auto-promoted repeated executable action/);
 
+  // A fresh session (new session id) still gets the warning. The person's own words are NOT shown yet (checked 11 Dec 2026),
+  // so no page may say the warning carries "your reason" until that ships.
+  const fresh = cli('gate-check', { tool_name: 'Bash', tool_input: { command: `${migrate} --force` }, cwd: project, session_id: 's2-new-session' });
+  const freshOut = JSON.parse(String(fresh.stdout).trim().split('\n').filter(Boolean).pop() || '{}').hookSpecificOutput || {};
+  assert.match(String(freshOut.additionalContext || ''), /WARNING: Auto-promoted repeated executable action/, 'a new session still gets the warning');
+  for (const [name, text] of [['index', index], ['pricing', pricing]]) {
+    assert.doesNotMatch(text, /(warning|flagged)[^<.\n]{0,40}(with|shown|carries) your (own )?reason|shown your reason/i, `${name} does not claim the warning shows the user's words`);
+  }
+
   const hero = index.slice(index.indexOf('<!-- HERO -->'), index.indexOf('<section id="offers">'));
   assert.ok(hero.includes('[GATE:terraform-destroy]'), 'hero shows a catastrophic deny');
-  assert.match(hero, /# 2 · Claude retries\. It gets a warning with your reason:\n\$ [^\n]*\n"additionalContext":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] WARNING: Auto-promoted repeated executable action/);
+  assert.match(hero, /# 2 · Claude retries\. It gets a warning:\n\$ [^\n]*\n"additionalContext":"\[GATE:auto-node-scripts-migrate-js-env-prod-…\] WARNING: Auto-promoted repeated executable action/);
   assert.match(hero, /THUMBGATE_THUMBS_DOWN_BLOCKS=1 turns that warning into a deny/);
   assert.doesNotMatch(hero, /1\.63\.0|From the next release the retry/);
   assert.doesNotMatch(hero, /second thumbs-down makes it a deny/);
