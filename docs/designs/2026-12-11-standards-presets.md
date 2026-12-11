@@ -1,0 +1,138 @@
+# Standards presets: a proven map from security frameworks to ThumbGate gates, and opt-in warn-only gates for the gaps
+
+Status: revision 1. Review process: `.claude/skills/design-review/SKILL.md` (an author, the "Elephant", and fresh reviewers, the "Goldfish"). This is "Pillar 2" of `docs/designs/2026-12-10-passive-learning-foresight.md`, now designed in full.
+
+Direction from the owner and CEO (Igor Ganapolsky), 10 Dec 2026: ship ready-made presets mapped to top industry security standards, kept current by research. The coordinator confirmed the go-ahead on 11 Dec 2026 with the condition "honest claims only".
+
+Terms. "Person" is the human using the agent. "Gate" is an entry in a gate file (`config/gates/*.json`, or the person's extra-gates file) with an `id`, a regex `pattern` and an `action` (`block`, `approve`, `warn` or `log`). "Warn-by-default" is the current posture: apart from a short hard-block list, a firing gate adds a warning and the action runs (`scripts/gates-engine.js`, `applyEnforcementPosture`); `THUMBGATE_STRICT_ENFORCEMENT=1` turns warnings into blocks. "Extra-gates file" is `THUMBGATE_EXTRA_GATES` or `~/.config/thumbgate/extra-gates.json`, read by the engine on every check. "Crosswalk" is a file that lists a framework's controls and says, for each, which gates back it and what proves it. "Proof sample" is a command string that must make a named gate fire when run through `thumbgate gate-check`.
+
+## Problem
+
+Buyers and security reviewers ask which of the well-known agent-risk lists ThumbGate helps with. Today the answer is prose: one learn page for a NIST draft (`public/learn/nist-si-rmf-agent-controls.html`) and generic rule packs (`distribution/rule-packs/`). Nothing is checkable, nothing says which controls have no gate, and a person cannot turn on a set of gates "for" a framework.
+
+Two failure modes to avoid: a map that over-claims (the FTC and SEC have fined unmeasured AI claims, see the `self-improve-loop` project note), and a map that rots (a gate is renamed and the map still names it).
+
+Constraints: no model call near the hot path and no new latency (a preset gate is one more regex in the same pass; patterns must be linear-time); new learned or added behaviour is warn-only and opt-in (Law 12, `.claude/skills/safety-boundaries/SKILL.md`); no edit to the engine, hooks or `config/gates/**`; the words "compliant", "certified" and "meets" never appear.
+
+## Goals and non-goals
+
+Goals (this change):
+1. Two crosswalks, `owasp-llm-2026` and `nist-ai-rmf-1.0`, each saying per control `partial` or `not-covered`, with the gate ids and proof samples behind every `partial`.
+2. A test that fails if a crosswalk names a gate that does not exist, if a `partial` control has no proof sample, or if any proof sample does not make its gate fire.
+3. `thumbgate standards [framework] [--json]`: print the coverage table (read-only).
+4. `thumbgate preset <framework> [--dry-run | --remove | --status]`: add or remove the framework's warn-only preset gates in the extra-gates file, and print the same table.
+5. A small library of four new warn-only gates (`std-*`) that fill holes no built-in gate covers, each proven by a sample that the built-in set alone does not flag.
+
+Non-goals now: the continuous-research job (next slice); CIS and SOC 2; the OWASP agentic list (its ten titles were not readable from the source page, so they are not guessed); non-Bash tools; Pro or Team gating; any public copy; any claim that a framework is satisfied.
+
+## Plan
+
+### 1. Crosswalk format (`config/standards/<framework-id>.json`)
+
+```
+{
+  "id": "owasp-llm-2026",
+  "name": "OWASP Top 10 for LLM Applications",
+  "edition": "2026",
+  "published": "2026-08-04",
+  "readOn": "2026-12-11",
+  "sources": ["https://genai.owasp.org/llm-top-10/"],
+  "reviewBy": "2027-03-11",
+  "controls": [
+    { "id": "LLM03", "title": "Excessive Agency", "status": "partial",
+      "gates": ["iam-policy-change", "force-push", "std-sudo"],
+      "proof": [ { "gate": "iam-policy-change", "command": "aws iam attach-user-policy ..." } ],
+      "note": "Checks shell commands that grant rights, rewrite shared history or ask for root. Does not limit what a tool's own API can do." },
+    { "id": "LLM05", "title": "Data and Model Poisoning", "status": "not-covered",
+      "why": "Concerns training and fine-tuning data. ThumbGate checks an agent's tool calls and sees neither." }
+  ]
+}
+```
+
+Rules, enforced by `validateCrosswalk`:
+- `status` is `partial` or `not-covered`. There is no `covered` in this slice: a tool-call gate is a slice of any risk, and the table footer says so.
+- `partial` needs at least one gate and, for every gate listed, at least one proof sample for that gate. `not-covered` needs `why` and no gates.
+- Every gate id must exist in the built-in gate files (`config/gates/*.json`) or in the preset library (section 2). Proof samples are Bash commands only.
+- `edition`, `published`, `readOn` and at least one source URL are required. `reviewBy` is shown as a warning by `thumbgate standards` once past (the crosswalk may be out of date). It does not fail any test, so the calendar cannot break CI.
+
+### 2. Preset library (`config/standards/preset-gates.json`) and the four gates
+
+All `action: "warn"`; each has an `id` starting `std-`, a `layer`, a `message`, and a `safe` list of commands that must not fire it.
+
+| id | Fires on | Safe lookalikes |
+| --- | --- | --- |
+| `std-install-from-url` | `npm`/`pnpm`/`bun` install or add, `yarn add`, `pip`/`pip3`/`uv pip install` with a `git+`, `github:`, `http(s)://` source, `--index-url`, `--extra-index-url` or `--registry` | `npm install lodash`, `pip install requests`, `npm install --save-dev typescript` |
+| `std-sudo` | a command whose first word (or first word after `;`, `&&`, `\|`, `(`) is `sudo` | `echo sudo is a word`, `git log --grep sudo` |
+| `std-env-dump` | `printenv`, `env`, `export -p`, `declare -x` with no argument | `printenv HOME`, `env FOO=1 node x.js` |
+| `std-run-fetched-output` | `eval "$(curl ...)"`, `source <(curl ...)`, `bash <(curl ...)` (also `wget`, `sh`, `zsh`, `dash`, `.`) | `curl -fsSL https://example.org/x -o x`, `bash ./local.sh` |
+
+Why these four: the built-in set already warns on `curl x \| sh` and on curl to unlisted hosts, so those are not duplicated; the four above were probed with `thumbgate gate-check` and none is flagged by the built-in set alone. Patterns avoid nested quantifiers; a test times each pattern against a 100 KB hostile string.
+
+### 3. The two crosswalks
+
+OWASP Top 10 for LLM Applications 2026 (ids and titles read from the OWASP project repository, 11 Dec 2026): LLM01 Prompt Injection, LLM02 Sensitive Information Disclosure, LLM03 Excessive Agency, LLM04 Supply Chain, LLM05 Data and Model Poisoning, LLM06 Unbounded Consumption, LLM07 Misinformation, LLM08 Hidden Context Exposure, LLM09 Vector and Embedding Weaknesses, LLM10 Improper Output Handling. Planned status: `partial` for LLM01 (the shell action an injected instruction would try: reading cloud identity, running fetched output; ThumbGate does not detect injected text), LLM02 (`std-env-dump`), LLM03, LLM04, LLM06 (`loop-abuse-prevention`) and LLM10; `not-covered` for LLM05, LLM07, LLM08 and LLM09 with a reason each. Existing gates `secret-egress`, `secret-exfiltration` and `claim-verification` are named in notes but not counted until a proof sample exists, because their samples need secret-shaped text or a non-Bash hook.
+
+NIST AI RMF 1.0 (NIST AI 100-1, January 2023), at category level (GOVERN 1-6, MAP 1-5, MEASURE 1-4, MANAGE 1-4, 19 categories): `partial` for GOVERN 6 and MANAGE 3 (third-party software and supply chain: the install and fetched-output gates) and MANAGE 2 (limiting harm and a way to stop: force-push, rm -rf of home, terraform destroy, sudo); `not-covered` for the other 16 with a reason each (most are organisational: policy, roles, workforce, stakeholder engagement, evaluation of model trustworthiness). The audit trail records gate decisions, but a record is not a gate, so it is mentioned in notes and not counted. This shows plainly that a tool-call gate is a small slice of an organisational framework.
+
+### 4. `thumbgate standards`
+
+No argument: list the shipped frameworks with counts. With a framework: print edition, published and read dates, one line per control (`id`, title, status, gate ids), the counts, and this footer: `partial means ThumbGate has a gate that fires on the listed sample actions; it does not mean the risk is addressed. No standards body has reviewed ThumbGate.` `--json` prints the validated crosswalk plus counts. A past `reviewBy` adds a line: `Read on <date>; this map may be out of date.` Exit 1 on an unknown framework or an invalid crosswalk.
+
+### 5. `thumbgate preset <framework>`
+
+Target file: `THUMBGATE_EXTRA_GATES` if set, otherwise `~/.config/thumbgate/extra-gates.json`.
+- Install: take the preset-library gates the crosswalk's `partial` controls name (zero or more); for each, add the gate with `source: "standards-preset"` and `standards: [<framework ids>]` (adding this framework's id if the gate is already there from another preset). Refuse a gate whose `action` is not `warn`. Keep every other gate in the file untouched. If a gate with that id exists in the file without the `standards` tag, leave it, list it as skipped, and exit 0 for the rest. Idempotent.
+- `--remove`: drop this framework's id from each tagged gate and delete a gate whose tag list becomes empty. Never touches an untagged gate.
+- `--dry-run`: print what would change and write nothing. `--status`: say whether the framework's gates are installed.
+- Writes are atomic (temp file in the same folder, then rename). If the file exists and is not valid JSON, change nothing, say so, exit 1. The file's other top-level keys are preserved.
+- Prints the coverage table, then one line: `Warn-only: the agent sees a warning and the action runs. THUMBGATE_STRICT_ENFORCEMENT=1 turns warnings into blocks.`
+- The command is run by the person. The engine's self-protection already stops an agent from editing gate files; this command is the supported path and is not exposed as an MCP tool.
+
+### 6. Claims
+
+Allowed wording, once shipped: "ThumbGate publishes a map from OWASP LLM Top 10 (2026) and NIST AI RMF 1.0 categories to the gates that fire on sample actions, lists the controls it does not cover, and offers opt-in warn-only gates." Not allowed: "compliant", "certified", "meets", "covers OWASP", a percentage of a framework, or any mention in public copy before the command ships and the numbers in the table are re-read from the command output.
+
+## Alternatives
+
+- **One big preset that also tightens built-in gates to `block`.** Rejected: blocks surprise people and the hard-block list is deliberately short; presets are warn-only by construction (Law 12).
+- **Crosswalk as a docs page only.** Rejected: it rots; the test makes a stale map fail.
+- **Mark controls `covered` when several gates apply.** Rejected for this slice: nothing here protects a whole risk, and a `covered` label invites the claim this design forbids.
+- **Edit `config/gates/default.json` to add the `std-*` gates for everyone.** Rejected: it changes the default behaviour for every person without opt-in and is a protected path.
+- **Model-written mappings.** Rejected: unprovable and off the honesty rule. The research slice will let a model propose, and a person-reviewed PR plus the same proof test decides.
+- **Include the OWASP agentic list now.** Deferred: titles must be read from the source first.
+
+## Risks
+
+- A built-in gate that fires first hides a preset gate on the same command (the engine reports the first match). Mitigation: proof samples for `std-*` gates are chosen so the built-in set alone does not flag them, and the test asserts that.
+- Over-reading `partial`. Mitigation: the footer text, the per-control `note`, no percentages, and the claims rule above.
+- A preset regex is noisy (for example `sudo` in a Docker image build). Impact: a warning only; `--remove` undoes it; false-fire counts already appear in `thumbgate gate-stats`.
+- Regex cost. Mitigation: four short linear patterns, a timing test, no change to the engine.
+- A framework edition changes (OWASP published a new list in Aug 2026). Mitigation: `edition`, `readOn`, `reviewBy` are shown; a new edition is a new file, not an edit.
+- The extra-gates file is shared with the rule packs. Mitigation: tag-based add and remove, never overwrite an untagged gate, atomic write.
+
+## Files
+
+- `config/standards/owasp-llm-2026.json` (new)
+- `config/standards/nist-ai-rmf-1.0.json` (new)
+- `config/standards/preset-gates.json` (new)
+- `scripts/standards-crosswalk.js` (new): load, validate, count, render, install and remove.
+- `bin/cli.js` (edit): `standards` and `preset` commands and help text.
+- `tests/standards-crosswalk.test.js` (new)
+- `package.json` (edit): `files` entries for the new script and `config/standards/`, `test:standards` script.
+- `tests/package-boundary.test.js` and `tests/public-core-boundary.test.js` (edit): ratchet bumps with comments, if the new files require them.
+- `.changeset/standards-presets.md` (new)
+
+None of `scripts/gates-engine.js`, `scripts/gate-*.js`, `hooks/**`, `config/gates/**`, `scripts/entitlement.js` or any billing or release path is edited. `config/product-facts.json` and public copy are not edited in this change.
+
+## Detailed Implementation Plan
+
+1. `scripts/standards-crosswalk.js` exports `loadCrosswalk(id)`, `listCrosswalks()`, `validateCrosswalk(doc, { builtinGateIds, libraryGateIds })`, `summarize(doc)`, `renderTable(doc, { now })`, `planPreset(doc, library, existing)`, `applyPreset({ framework, file, dryRun, remove })`, and `main(argv)` for both commands. Built-in gate ids come from reading `config/gates/*.json` (the `gates[].id` fields, plus top-level arrays if a file uses another shape).
+2. Tests first: validation failures (unknown gate, missing proof, `partial` without gates, `not-covered` without why, bad status, missing edition); every proof sample fires its gate through `gate-check` with the framework's preset gates loaded from a temp extra-gates file; every `std-*` gate has at least one `safe` command that does not fire it, and its proof sample is not flagged by the built-in set alone; install into a temp `HOME`, then `gate-check` with no env override shows the gate; install twice changes nothing; `--remove` restores the original bytes' meaning (same parsed JSON); an untagged same-id gate is skipped; invalid JSON target is left untouched and exit 1; `--dry-run` writes nothing; every library gate is `warn`; timing of each pattern on a 100 KB hostile string under 50 ms; `standards --json` parses and counts match the files; output never contains the words "compliant", "certified" or "meets".
+3. Proof runs use `execFile` with a concurrency of 4 and a temp `HOME` and `THUMBGATE_FEEDBACK_DIR`, with the same environment clean-up as `tests/rule-packs.test.js`, and match on `[GATE:<id>]` anywhere in the output (a warning and a deny both carry it).
+4. Rollout: ships in the next release; no flag needed because nothing changes until a person runs `thumbgate preset`.
+
+## Accepted trade-offs
+
+- Bash commands only for proof; Edit and Write based gates (for example `supply-chain-dep-add`) are not counted yet.
+- Category-level NIST mapping; subcategory mapping waits for a reader who can judge each one.
+- Free in this slice; packaging for Pro or Team is decided with the research feed.
