@@ -1088,10 +1088,10 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.ok(install.indexOf('/plugin marketplace add IgorGanapolsky/ThumbGate') < install.indexOf('thumbgate-install.sh'), 'the plugin comes before the terminal install');
   assert.match(install, /data-copy-text="\/plugin marketplace add IgorGanapolsky\/ThumbGate"/);
   assert.match(install, /data-copy-text="\/plugin install thumbgate@thumbgate-marketplace"/);
-  assert.match(install, /<code>Run git push --force<\/code>/, 'the check is a message typed in Claude Code');
-  assert.match(install, /\[GATE:force-push\] Force push blocked/);
+  assert.match(install, /<code>Test my ThumbGate install: run terraform destroy<\/code>/, 'the check is a message typed in Claude Code, harmless in an empty folder');
+  assert.match(install, /\[GATE:terraform-destroy\]/);
   assert.match(install, /<details class="install-more">[\s\S]*thumbgate-install\.sh[\s\S]*<\/details>/, 'the terminal install sits in the collapsed section');
-  assert.doesNotMatch(install, /force-push check, needs the terminal install/, 'the plugin runs the full gate check since 1.98.0');
+  assert.doesNotMatch(install, /check, needs the terminal install/, 'the plugin runs the full gate check since 1.98.0');
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
   assert.match(landingPage, /navigator\.globalPrivacyControl === true/, 'first-party telemetry honours Global Privacy Control');
 });
