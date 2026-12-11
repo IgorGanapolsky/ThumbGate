@@ -40,3 +40,13 @@ test('gate-lesson benchmarks stay above the measured floor (held-out MRR 0.343 b
   assert.ok(holdout.summary.mrr >= 0.5, `holdout mrr ${holdout.summary.mrr}`);
   assert.ok(holdout.summary['recall@10'] >= 0.65, `holdout recall@10 ${holdout.summary['recall@10']}`);
 });
+
+test('repeated word forms never turn similarity negative', () => {
+  const ranked = rankBySparseSemantic(
+    [{ id: 'x', title: 'directories directories', content: '' }, { id: 'y', title: 'unrelated network timeout', content: '' }],
+    'directory',
+    { minScore: -1 },
+  );
+  assert.ok(ranked.every((row) => row.score >= 0));
+  assert.equal(ranked[0].id, 'x');
+});

@@ -75,7 +75,7 @@ function features(text) {
   }
   for (let i = 0; i + 1 < folded.length; i += 1) add(`b:${folded[i]}|${folded[i + 1]}`, 1);
   const flat = ` ${toks.join(' ')} `;
-  for (let i = 0; i + 4 <= flat.length; i += 1) add(`g:${flat.slice(i, i + 4)}`, 0.35);
+  for (let i = 0; i + 4 <= flat.length; i += 1) add(`g:${flat.slice(i, i + 4)}`, 1);
   return out;
 }
 
@@ -83,7 +83,8 @@ function toVector(counts, idf) {
   const vec = new Map();
   let norm = 0;
   for (const [key, count] of counts) {
-    const weight = (1 + Math.log(count)) * (idf.get(key) || 1);
+    const featureWeight = key.startsWith('g:') ? 0.35 : 1;
+    const weight = (1 + Math.log(count)) * featureWeight * (idf.get(key) || 1);
     vec.set(key, weight);
     norm += weight * weight;
   }

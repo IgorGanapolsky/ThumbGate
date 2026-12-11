@@ -95,7 +95,7 @@ test('pragmaticHybridSearch ranks force-push lesson for force-push query', () =>
     corpus,
     query: 'git push --force origin main',
     toolName: 'Bash',
-    options: { topK: 3, diversify: true },
+    options: { topK: 3, diversify: true, sparseSemantic: false },
   });
 
   assert.ok(results.length > 0);
