@@ -47,7 +47,7 @@ export function prepare(payload) {
   body.model = body.model || DEFAULT_MODEL;
   if (!ALLOWED_MODELS.has(body.model)) return { error: `model not allowed; use one of ${[...ALLOWED_MODELS].join(', ')}`, status: 400 };
   if (!Array.isArray(body.messages) || !body.messages.length) return { error: 'messages required', status: 400 };
-  body.max_tokens = Math.min(num(body.max_tokens, 1024), MAX_OUT_TOKENS);
+  body.max_tokens = Math.min(num(body.max_tokens, MAX_OUT_TOKENS), MAX_OUT_TOKENS);
   body.stream = false;
   const clean = redactDeep(body);
   // Upper bound for every billable input field (messages, tools, response_format, stop): one token per UTF-8 byte.
