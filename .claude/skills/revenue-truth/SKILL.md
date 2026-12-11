@@ -90,7 +90,7 @@ Then offer one specific resolution:
 
 > "To unlock live numbers for this session AND future sessions: paste a `THUMBGATE_OPERATOR_KEY` value into the harness env (the agent container's env, not Railway's server env). Generate one with `node bin/cli.js billing:setup` on a machine where the admin key is already configured, or copy the existing operator key from Railway's variables."
 
-Then stop. **Do not speculate. Do not quote forecasts as actuals.**
+Then, if the Stripe connector is available in this session, run `stripe-funnel-audit` for sales and checkout numbers read straight from Stripe, attributed by product. Otherwise stop. **Do not speculate. Do not quote forecasts as actuals.**
 
 ## Channel-attribution sanity check
 

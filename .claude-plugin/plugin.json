@@ -1,6 +1,6 @@
 {
   "name": "thumbgate",
-  "description": "Pre-Action Checks that deny force-push, rm -rf on home and a SQL table drop before they run. Thumbs-down any other command once and it, and some rewordings, are flagged with your reason next time. Other checks warn by default.",
+  "description": "Pre-Action Checks that deny force-push, rm -rf on home and a SQL table drop before they run. Thumbs-down any other command once and it, and some rewordings, are flagged next time. Other checks warn by default.",
   "version": "1.99.4",
   "author": {
     "name": "Igor Ganapolsky",
