@@ -29,10 +29,18 @@ export const caps = (env = process.env) => ({
 // Listed Token Factory price per 1M tokens (in/out) times 1.25 for DeepSeek V4.1 Flash ($0.60 / $2.40). Every other model keeps the
 // flat conservative price above, which is higher than any listed price, so the ledger never under-counts real spend.
 const MODEL_USD_PER_M = { 'deepseek-ai/DeepSeek-V4.1-Flash-1017': [0.75, 3] };
-export const costUsd = (inTok, outTok, model) => {
+// Cached prompt tokens bill at a fraction of the input price (DeepSeek lists $0.012 per 1M); the ledger charges 5x that, never below.
+const CACHED_USD_PER_M = { 'deepseek-ai/DeepSeek-V4.1-Flash-1017': 0.06 };
+export const costUsd = (inTok, outTok, model, cachedTok = 0) => {
   const [i, o] = MODEL_USD_PER_M[model] || [IN_USD_PER_M, OUT_USD_PER_M];
-  return (inTok * i + outTok * o) / 1e6;
+  const c = CACHED_USD_PER_M[model];
+  const cached = c === undefined ? 0 : Math.min(Math.max(0, cachedTok), inTok);
+  return ((inTok - cached) * i + cached * (c || 0) + outTok * o) / 1e6;
 };
+// A call killed mid-flight (function timeout) never settles. Its reservation is kept for this long, then trimmed to a
+// share of the worst case, so a few timeouts cannot lock the day out while real spend stays tiny.
+export const PENDING_TTL_MS = 10 * 60 * 1000;
+export const PENDING_KEEP = 0.3;
 export const dayOf = (now = Date.now()) => new Date(now).toISOString().slice(0, 10);
 
 export function redactDeep(value) {
@@ -65,7 +73,15 @@ export function prepare(payload) {
 
 const fresh = (cur, now) => {
   const day = dayOf(now);
-  return { total: Number(cur && cur.total) || 0, day, dayTotal: cur && cur.day === day ? Number(cur.dayTotal) || 0 : 0 };
+  const out = { total: Number(cur && cur.total) || 0, day, dayTotal: cur && cur.day === day ? Number(cur.dayTotal) || 0 : 0, pending: {} };
+  const sameDay = cur && cur.day === day;
+  for (const [id, p] of Object.entries((cur && cur.pending) || {})) {
+    if (now - p.ts < PENDING_TTL_MS) { out.pending[id] = p; continue; }
+    const drop = p.usd * (1 - PENDING_KEEP);
+    out.total = Math.max(0, out.total - drop);
+    if (sameDay) out.dayTotal = Math.max(0, out.dayTotal - drop);
+  }
+  return out;
 };
 
 // Atomic read-modify-write on the ledger: compare-and-swap on the blob's ETag, retried on conflict. Two overlapping
@@ -73,13 +89,13 @@ const fresh = (cur, now) => {
 // null to leave it untouched (a refusal). Fails closed (throws) if it cannot commit after several tries.
 async function mutate(store, now, fn) {
   for (let i = 0; i < 12; i += 1) {
-    const entry = await store.getWithMetadata('spend', { type: 'json', consistency: 'strong' });
+    const entry = await store.getWithMetadata('spend-v2', { type: 'json', consistency: 'strong' });
     const before = fresh(entry && entry.data, now);
     const after = fn({ ...before });
     if (after === null) return { ledger: before, committed: false };
     const w = entry && entry.etag
-      ? await store.setJSON('spend', after, { onlyIfMatch: entry.etag })
-      : await store.setJSON('spend', after, { onlyIfNew: true });
+      ? await store.setJSON('spend-v2', after, { onlyIfMatch: entry.etag })
+      : await store.setJSON('spend-v2', after, { onlyIfNew: true });
     if (w && w.modified) return { ledger: after, committed: true };
     await new Promise((r) => setTimeout(r, 15 + Math.random() * 60));
   }
@@ -89,22 +105,27 @@ async function mutate(store, now, fn) {
 // Take the worst-case cost up front. Returns {ok:false} when a cap would be crossed.
 export async function reserve(store, usd, env = process.env, now = Date.now()) {
   const c = caps(env);
+  const id = `${now}-${Math.random().toString(36).slice(2, 8)}`;
   let reason = '';
   const { ledger, committed } = await mutate(store, now, (l) => {
     if (l.total + usd > c.total) { reason = 'total cap'; return null; }
     if (l.dayTotal + usd > c.day) { reason = 'daily cap'; return null; }
     l.total += usd;
     l.dayTotal += usd;
+    l.pending = { ...l.pending, [id]: { usd, ts: now } };
     return l;
   });
-  return committed ? { ok: true, ledger, caps: c } : { ok: false, reason, ledger, caps: c };
+  return committed ? { ok: true, ledger, caps: c, id } : { ok: false, reason, ledger, caps: c };
 }
 
 // Replace the reservation with the real cost. Never goes below zero.
-export async function settle(store, reserved, actual, now = Date.now()) {
+export async function settle(store, reserved, actual, now = Date.now(), id) {
   const { ledger } = await mutate(store, now, (l) => {
-    l.total = Math.max(0, l.total - reserved + actual);
-    l.dayTotal = Math.max(0, l.dayTotal - reserved + actual);
+    // A reservation already trimmed after its TTL only owes the trimmed share.
+    const held = id && !l.pending[id] ? reserved * PENDING_KEEP : reserved;
+    if (id) { const { [id]: _gone, ...rest } = l.pending; l.pending = rest; }
+    l.total = Math.max(0, l.total - held + actual);
+    l.dayTotal = Math.max(0, l.dayTotal - held + actual);
     return l;
   });
   return ledger;
@@ -134,16 +155,16 @@ export async function chat(payload, { key, store, env = process.env, fetchImpl =
   let data = null;
   try { data = JSON.parse(raw); } catch { /* handled below */ }
   const u = data && data.usage;
-  const actual = u && Number.isFinite(u.prompt_tokens) ? costUsd(u.prompt_tokens, u.completion_tokens || 0, prep.body && prep.body.model) : prep.reserve;
+  const actual = u && Number.isFinite(u.prompt_tokens) ? costUsd(u.prompt_tokens, u.completion_tokens || 0, prep.body && prep.body.model, (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || 0) : prep.reserve;
   // Refund only when Nebius clearly rejected the request (4xx). A 5xx or an unreadable body may still have been billed.
   const rejected = res.status >= 400 && res.status < 500;
-  const ledger = await settle(st, prep.reserve, res.ok ? actual : rejected ? 0 : prep.reserve, now);
+  const ledger = await settle(st, prep.reserve, res.ok ? actual : rejected ? 0 : prep.reserve, now, r.id);
   if (!res.ok || !data) return { ok: false, status: 502, error: `nebius ${res.status}: ${redactDeep(raw).slice(0, 200)}`, ledger };
   return { ok: true, status: 200, data, ledger };
 }
 
 export async function status(store, env = process.env, now = Date.now()) {
-  const entry = await (store || (await defaultStore())).getWithMetadata('spend', { type: 'json', consistency: 'strong' });
+  const entry = await (store || (await defaultStore())).getWithMetadata('spend-v2', { type: 'json', consistency: 'strong' });
   const l = fresh(entry && entry.data, now);
   return { ...l, caps: caps(env), model_allowlist: [...ALLOWED_MODELS] };
 }
