@@ -20,6 +20,9 @@ export function formatEntire(report) {
   const conclusion = String(report?.conclusion || '');
   // neutral = "no trail tracks this branch" (gates do not apply): not a verdict worth a card.
   if (!conclusion || conclusion === 'skipped' || conclusion === 'neutral') return null;
+  // "CI checks have not passed" only means CI was still running or red at that moment; CI already reports that.
+  const raw = String(report.summary || '');
+  if (conclusion === 'failure' && /CI checks have not passed/i.test(raw) && !/❌[^\n]*\*\*Findings/i.test(raw)) return null;
   const name = clean(report.name || 'Entire Gates', 60);
   const summary = String(report.summary || '').replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<$2|$1>').replace(/\*\*/g, '*').slice(0, 1200);
   const prLink = Number.isInteger(pr) && pr > 0 ? `<https://github.com/${REPO}/pull/${pr}|PR #${pr}>` : 'main';
