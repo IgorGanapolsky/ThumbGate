@@ -3,6 +3,7 @@
   "version": 1,
   "verifiedOn": "2026-12-11",
   "publishedVersion": "1.93.0",
+  "listingCoverage": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
