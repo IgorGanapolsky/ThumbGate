@@ -857,7 +857,7 @@
       <div class="shell">
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Install in 3 steps. Check it in 1.</h2>
-        <p class="hero-note install-lede">Pick how you run Claude. <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer is needed for the terminal route; check with <code>node -v</code>.</p>
+        <p class="hero-note install-lede">Pick how you run Claude. Every route needs <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18 or newer; check with <code>node -v</code>. The desktop app does not install it.</p>
         <div class="install-tabs">
           <input type="radio" name="itab" id="itab-terminal" checked>
           <input type="radio" name="itab" id="itab-plugin">
@@ -870,7 +870,7 @@
           <div class="itab-panel" id="ipanel-terminal">
             <ol class="itab-steps">
               <li><strong>Install and set up</strong> from your project folder:
-                <pre class="cc-cmd"><code>curl -fsSL thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre></li>
+                <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre></li>
               <li><strong>Restart Claude Code.</strong> The status line at the bottom now shows <code>ThumbGate · Free</code>.</li>
               <li><strong>Check it works.</strong> Run this in any folder:
                 <pre class="cc-cmd"><code>echo '{"tool_name":"Bash","tool_input":{"command":"git push --force"}}' | thumbgate gate-check</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
@@ -893,7 +893,7 @@
                 <pre class="cc-cmd"><code>IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre></li>
               <li><strong>Check it works.</strong> In a new Code-tab session, ask Claude to run <code>git push --force --dry-run</code> in a scratch folder. ThumbGate should stop it.</li>
             </ol>
-            <p class="hero-note">Not yet verified by us in the app. It does not install Node.js. Not available in WSL or cloud sessions.</p>
+            <p class="hero-note">Not yet verified by us in the app. Not available in WSL or cloud sessions.</p>
           </div>
         </div>
         <div class="install-visuals">
@@ -1277,7 +1277,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 
 <script>
   (function () {
-    var BASE = 'curl -fsSL thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude';
+    var BASE = 'curl -fsSL https://thumbgate.ai/install.sh -o tg.sh && sh tg.sh && thumbgate init --agent claude';
     // Every copied install says where it came from (--ref <campaign or page>), so `thumbgate init` can report it.
     // A flag, not an environment variable, so the same command works in Windows shells too.
     var REF = String(new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
