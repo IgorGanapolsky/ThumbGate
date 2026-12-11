@@ -6052,14 +6052,11 @@ function renderCheckoutNotCompletedPage(runtimeConfig, reason = '') {
 
 function renderCheckoutCancelledPage(runtimeConfig) {
   const proDirectUrl = escapeHtmlAttribute(new URL('/go/pro-direct?utm_source=website&utm_medium=checkout_cancel_recovery&utm_campaign=pro_upgrade', runtimeConfig.appOrigin).toString());
-  const playbookUrl = escapeHtmlAttribute(new URL('/go/playbook-999?utm_source=website&utm_medium=checkout_cancel_recovery&utm_campaign=playbook_999', runtimeConfig.appOrigin).toString());
-  const bundle49Url = escapeHtmlAttribute(new URL('/go/bundle-49?utm_source=website&utm_medium=checkout_cancel_recovery&utm_campaign=bundle_49', runtimeConfig.appOrigin).toString());
   // The diagnostic and sprint offers are retired (410), so recovery points at current plans instead.
+  // Recovery only offers prices listed on /pricing; off-menu one-time offers are not sold here.
   const pricingUrl = escapeHtmlAttribute(new URL('/pricing', runtimeConfig.appOrigin).toString());
   const workflowSprintIntakeUrl = escapeHtmlAttribute(new URL('/#workflow-sprint-intake', runtimeConfig.appOrigin).toString());
   const recoveryOfferLinks = [
-    `<a href="${playbookUrl}" data-recovery-offer="playbook_999" data-offer-price="9.99">Buy $9.99 Playbook (One-Time, No Subscription)</a>`,
-    `<a href="${bundle49Url}" data-recovery-offer="bundle_49" data-offer-price="49">Buy $49 Production Bundle (One-Time Expense)</a>`,
     `<a href="${proDirectUrl}" data-recovery-offer="pro_direct" data-offer-price="19">1-Click Stripe Pro ($19/mo)</a>`,
     `<a id="send-workflow-first" href="${workflowSprintIntakeUrl}" data-recovery-offer="workflow_sprint_intake" data-offer-price="0">Send workflow first</a>`,
     `<a href="${pricingUrl}" data-recovery-offer="compare_plans" data-offer-price="0">Compare current plans</a>`,
@@ -6067,7 +6064,7 @@ function renderCheckoutCancelledPage(runtimeConfig) {
   const recoveryOfferCard = recoveryOfferLinks
     ? `<div class="card recovery-card">
       <h2>Need help deciding?</h2>
-      <p>If Pro is not the right next step, start smaller or send the workflow first. We can qualify the blocker and point you to the plan that fits.</p>
+      <p>If Pro is not the right next step, compare the current plans or send the workflow first. We can qualify the blocker and point you to the plan that fits.</p>
       <div class="actions">
         ${recoveryOfferLinks}
       </div>
