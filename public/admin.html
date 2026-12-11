@@ -627,6 +627,30 @@
           };
         });
       }
+      // Install to payment, from the first-party CLI telemetry behind /v1/metrics/real, so free local use is counted.
+      // Each step names its own unit: the early steps count installs, checkout steps count checkout visits, paid counts
+      // Stripe-reconciled orders. Read top to bottom it shows where people stop, not a single cohort's conversion rate.
+      function installToPaymentRows(real) {
+        const num = (v) => (Number.isFinite(v) ? v : null);
+        const windows = [['7 days', real?.last7Days, real?.paidOrders?.last7Days], ['30 days', real?.last30Days, real?.paidOrders?.last30Days]];
+        const steps = [
+          ['New CLI installs', 'installs', (w) => w?.activationFunnel?.cliInstalls],
+          ['First real block (activated)', 'installs', (w) => w?.activationFunnel?.activatedInstalls],
+          ['Saw the Pro offer after a block', 'installs', (w) => w?.activationFunnel?.upsellShownInstalls],
+          ['Opened checkout from that offer', 'checkout visits', (w) => w?.paidPath?.firstBlockCheckoutViews],
+          ['Of those, from the Claude Code plugin', 'checkout visits', (w) => w?.paidPath?.firstBlockCheckoutViewsByChannel?.claudeCodePlugin],
+          ['Started a Pro checkout, any source', 'checkout starts', (w) => w?.paidPath?.proCheckoutsStarted],
+        ];
+        const rows = steps.map(([step, unit, pick]) => {
+          const row = { step, unit };
+          for (const [name, w] of windows) row[name] = num(pick(w));
+          return row;
+        });
+        const paid = { step: 'Paid', unit: 'Stripe-reconciled orders' };
+        for (const [name, , orders] of windows) paid[name] = real?.paidOrders?.complete === false ? null : num(orders);
+        rows.push(paid);
+        return rows;
+      }
       // First screen: verified money, measured activation and the biggest evidenced obstacle, read from the same JSON an agent reads.
       function renderOverview(parent, data) {
         const mine = activeLoad;
@@ -635,7 +659,7 @@
         box.append(element('p', 'Loading money and recorded first API-key use…', 'muted'));
         const read = (url) =>
           fetch(url, { credentials: 'same-origin', cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-        Promise.all([read('/v1/admin/summary'), read('/v1/admin/analytics')]).then(([summary, analytics]) => {
+        Promise.all([read('/v1/admin/summary'), read('/v1/admin/analytics'), read('/v1/metrics/real')]).then(([summary, analytics, real]) => {
           if (mine !== activeLoad) return;
           box.replaceChildren();
           const fields = summary?.data?.fields;
@@ -648,6 +672,15 @@
               metricRows(fields, ['money.paying_customers', 'money.active_pro', 'money.mrr', 'money.cancelling_at_period_end', 'money.revenue_30d', 'money.subscription_invoices_30d', 'usage.active_installs_7d', 'usage.active_installs_30d', 'usage.activated_installs_30d', 'usage.returning_installs_30d']),
             );
           else box.append(element('p', 'The money summary is unavailable right now. No zero is inferred.', 'notice'));
+          box.append(element('h3', 'Install to payment · CLI telemetry'));
+          if (real)
+            table(
+              box,
+              [['Step', (r) => r.step], ['Past 7 days', (r) => r['7 days'] ?? 'Unknown'], ['Past 30 days', (r) => r['30 days'] ?? 'Unknown'], ['Counts', (r) => r.unit]],
+              installToPaymentRows(real),
+            );
+          else box.append(element('p', 'Install telemetry is unavailable right now. No zero is inferred.', 'notice'));
+          box.append(element('p', 'Installs with telemetry turned off are not seen, and your own machines and CI are left out. Installs, checkout visits and orders are different units, so read this for where people stop, not as one conversion rate. Source: /v1/metrics/real.', 'muted'));
           box.append(element('h3', 'Recorded first API-key use'));
           box.append(element('p', 'Free local use never calls an API key, so this funnel cannot see it. CLI installs that captured feedback, in the table above, are the activation measure for the free product.', 'muted'));
           if (funnel) {
