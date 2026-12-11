@@ -163,3 +163,17 @@ Files, exact: `package.json` `files` gets `scripts/standards-crosswalk.js` and `
 - Category-level NIST mapping; subcategory mapping waits for a reader who can judge each one.
 - `secret-egress`, `secret-exfiltration` and `claim-verification` are named in notes but not counted (samples need secret-shaped text or a non-Bash hook).
 - Free in this slice; packaging for Pro or Team is decided with the research feed.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 397c52bd8784190a216c23ae834ee5491ec14034c6610b7d449a4d513b7de83f
+author_run: session_01XTbxEWfjDDxZA8KKHshRhG
+stamped_at: 2026-12-11T00:49:56Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-11-standards-presets/comprehension.md
+report_sha256 comprehension: 63e87d05e6a2af801bb04df2251c4fe00d2e91b4bc8c70c82a0294cb73899db9
+review adversarial: docs/designs/reviews/2026-12-11-standards-presets/adversarial.md
+report_sha256 adversarial: 41b1cae275c0482ebc34ab4822e4145acf9591447249f7c9a441f986a6525842
+review readiness: docs/designs/reviews/2026-12-11-standards-presets/readiness.md
+report_sha256 readiness: 47eafc25c6acdc1df7a70be20341f60dfa40a3b025eb78021076adf33fe22765
+-->
