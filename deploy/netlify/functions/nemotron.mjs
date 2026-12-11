@@ -4,7 +4,7 @@
 //  2. a Slack-side agent POSTs JSON {prompt, model?} with Authorization: Bearer NEMOTRON_RELAY_TOKEN
 //     and gets {reply}.
 import { safeEqual, verifySlack, slackSafe } from './lib/wa.mjs';
-import { askFree, logAttempt, makeLimiter, redact } from './lib/nemotron.mjs';
+import { askFreeThenNebius, logAttempt, makeLimiter, redact } from './lib/nemotron.mjs';
 
 const allow = makeLimiter(20, 60_000);
 
@@ -22,7 +22,7 @@ export function safeResponseUrl(url) {
 }
 
 async function answerSlash(responseUrl, prompt) {
-  const out = await askFree({ prompt, key: process.env.OPENROUTER_API_KEY });
+  const out = await askFreeThenNebius({ prompt, key: process.env.OPENROUTER_API_KEY, nebiusKey: process.env.NEBIUS_API_KEY });
   logAttempt('slack-command', out.ok ? 'ok' : 'failed', { status: out.status || 200 });
   const text = out.ok
     ? `:brain: *Nemotron* (${out.model})\n>${slackSafe(redact(prompt), 300)}\n${slackSafe(redact(out.reply || '(empty reply)'), 2800)}`
@@ -50,7 +50,7 @@ export default async (req, context) => {
       logAttempt('relay', 'rate_limited');
       return json({ error: 'rate limited, try again in a minute' }, 429);
     }
-    const out = await askFree({ prompt: payload.prompt, model: payload.model, key: process.env.OPENROUTER_API_KEY });
+    const out = await askFreeThenNebius({ prompt: payload.prompt, model: payload.model, key: process.env.OPENROUTER_API_KEY, nebiusKey: process.env.NEBIUS_API_KEY });
     logAttempt('relay', out.ok ? 'ok' : 'failed', { status: out.status || 200 });
     return out.ok ? json({ model: out.model, reply: out.reply }) : json({ error: out.error }, out.status);
   }

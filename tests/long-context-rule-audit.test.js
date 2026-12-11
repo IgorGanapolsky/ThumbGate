@@ -94,6 +94,13 @@ test('NVIDIA_API_KEY selects Nemotron on build.nvidia.com, after SubQ and a cust
   assert.equal(audit.resolveProvider({}).name, 'none');
 });
 
+test('NEBIUS_API_KEY selects Nebius Token Factory ahead of SubQ, after a custom endpoint', () => {
+  const p = audit.resolveProvider({ NEBIUS_API_KEY: 'v1.test', SUBQ_API_KEY: 's' });
+  assert.deepEqual({ name: p.name, baseUrl: p.baseUrl, model: p.model }, { name: 'nebius', baseUrl: 'https://api.tokenfactory.us-north1.nebius.com/v1', model: 'zai-org/GLM-5.4' });
+  assert.equal(audit.resolveProvider({ NEBIUS_API_KEY: 'k', NEBIUS_MODEL: 'm/x' }).model, 'm/x');
+  assert.equal(audit.resolveProvider({ NEBIUS_API_KEY: 'k', THUMBGATE_AUDIT_BASE_URL: 'http://x/v1' }).name, 'custom');
+});
+
 test('parseFindings tolerates fenced JSON and rejects prose', () => {
   assert.equal(audit.parseFindings('```json\n{"findings":[{"category":"dead","ids":["a"],"confidence":2}]}\n```').findings[0].confidence, 1);
   assert.match(audit.parseFindings('no json here').parseError, /not JSON/);

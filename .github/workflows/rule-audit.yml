@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       provider:
-        description: 'auto uses the first key found (SubQ, NVIDIA, OpenRouter); openrouter forces the free Nemotron route'
+        description: 'auto uses the first key found (Nebius, SubQ, NVIDIA, OpenRouter); openrouter forces the free Nemotron route'
         type: choice
         default: auto
         options: [auto, openrouter]
@@ -40,14 +40,15 @@ jobs:
       - name: Audit shipped gates
         id: audit
         env:
+          NEBIUS_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.NEBIUS_API_KEY || '' }}
           SUBQ_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.SUBQ_API_KEY || '' }}
           NVIDIA_API_KEY: ${{ inputs.provider != 'openrouter' && secrets.NVIDIA_API_KEY || '' }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           THUMBGATE_NO_TELEMETRY: '1'
         run: |
           fb="$(mktemp -d)"
-          if [ -z "$SUBQ_API_KEY$NVIDIA_API_KEY$OPENROUTER_API_KEY" ]; then
-            echo "No SUBQ_API_KEY, NVIDIA_API_KEY or OPENROUTER_API_KEY secret is set; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$NEBIUS_API_KEY$SUBQ_API_KEY$NVIDIA_API_KEY$OPENROUTER_API_KEY" ]; then
+            echo "No NEBIUS_API_KEY, SUBQ_API_KEY, NVIDIA_API_KEY or OPENROUTER_API_KEY secret is set; dry run only." | tee -a "$GITHUB_STEP_SUMMARY"
             THUMBGATE_FEEDBACK_DIR="$fb" node bin/cli.js rule-audit --config-gates --no-lessons | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
