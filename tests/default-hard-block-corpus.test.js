@@ -66,6 +66,8 @@ const LEGITIMATE = [
   // Windows folder deletes and database drops that are ordinary work (AGENT-3842, 11 Dec 2026): a project folder, a test schema.
   'rd /s /q C:\\proj\\build', 'rmdir build', 'psql -c "DROP SCHEMA IF EXISTS tmp_load CASCADE"', 'mysql -e "drop database test_app"',
   "echo 'DROP SCHEMA is dangerous' > notes.md", "grep -rn 'drop database' docs",
+  // A SQL client reading text that merely contains the words is not a drop (Codex review on PR 6124).
+  `psql -c "SELECT query FROM pg_stat_activity WHERE query ILIKE '%DROP DATABASE prod%'"`, `psql -c "SELECT 1" | grep -i "drop schema x"`,
 ].map(bash).concat([
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'big.js') } },
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'small.js') } },
