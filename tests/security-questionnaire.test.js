@@ -48,3 +48,14 @@ test('markdown export is pasteable and refuses SOC 2 attestation', () => {
   assert.match(md, /not a SOC 2 report/);
   assert.match(md, /Do you have SOC 2/);
 });
+
+test('enterprise agent-control answers stay narrow and honest', () => {
+  const pack = getSecurityQuestionnaire();
+  const byId = Object.fromEntries(pack.items.map((item) => [item.id, item.answer]));
+  assert.match(byId['agent-secrets'], /not a sandbox/);
+  assert.match(byId['agent-elevation'], /refuse overrides/);
+  assert.match(byId['agent-siem'], /never the command or file paths/);
+  assert.match(byId['agent-dependencies'], /^No\./);
+  assert.doesNotMatch(JSON.stringify(pack), /non-bypassable|cannot be bypassed|SOC 2 (Type II )?certified/i);
+  assert.match(renderSecurityOverviewHtml(), /For enterprise security teams/);
+});
