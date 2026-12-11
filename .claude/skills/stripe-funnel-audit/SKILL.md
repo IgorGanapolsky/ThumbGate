@@ -25,8 +25,10 @@ On 2026-12-11 an agent reported account-wide charges as ThumbGate revenue and
 had to correct itself the next turn. Every number you report must name the
 product it covers, or say plainly that it is account-wide.
 
-ThumbGate's live products: read `/health` (`checks.checkoutPrices`) for the
-active price ids and their product id, rather than matching product names.
+ThumbGate's live products: read `/health` (`checks.checkoutPrices.prices[]`)
+for the active price ids and their product id, rather than matching product
+names. If `checks.checkoutPrices.status` is `unchecked`, the `prices` array is
+not there yet: retry later instead of guessing from names.
 
 ## 1. Sales and subscriptions (Stripe connector, `stripe_analytics`, livemode)
 
@@ -47,9 +49,13 @@ order by c.created
 ```
 
 ```sql
--- Subscriptions by status, joined to product through subscription items
-select status, count(*) as subs, max(created) as last_created
-from subscriptions group by 1 order by 2 desc
+-- ThumbGate subscriptions by status, joined to product through subscription items
+select s.status, count(distinct s.id) as subs, max(s.created) as last_created
+from subscriptions s
+join subscription_items si on si.subscription_id = s.id
+join prices pr on pr.id = si.price_id
+where pr.product_id in ('<thumbgate product ids from /health>')
+group by 1 order by 2 desc
 ```
 
 Charges without an invoice (one-time Checkout payments) show `product` null:

@@ -24,7 +24,9 @@ reports (old sessions keep the old name), so note renames in the PR.
 ## Steps
 
 1. Get ThumbGate's live price and product ids from `curl -s https://thumbgate.ai/health`
-   (`checks.checkoutPrices[].product`). Only touch those products. The Stripe
+   (`checks.checkoutPrices.prices[].product`). If `checks.checkoutPrices.status`
+   is `unchecked` there is no `prices` array yet: stop and retry later rather
+   than guessing ids from product names. Only touch those products. The Stripe
    account also holds other projects' products; never edit or archive those.
 2. Read each product with `stripe_api_read` `GetProductsId`. Compare against
    `https://thumbgate.ai/pricing` and the `/checkout/pro` page:
