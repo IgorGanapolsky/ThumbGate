@@ -44,10 +44,10 @@ describe('install-shim', () => {
     assert.ok(content.includes('npx --yes'), 'should use npx fallback');
   });
 
-  // Runs the installed shim with stub curl, npm, node-free tools on PATH. `curl` serves a tarball whose real hash is
-  // `served`, a .sha256 file saying `shaFile` and a latest.txt saying `pointer`.
-  function runShim({ pointer, shaFile, version = '99.0.0', npmBody = 'mkdir -p "$2/node_modules/.bin" && : > "$2/node_modules/.bin/thumbgate" && chmod +x "$2/node_modules/.bin/thumbgate"', pre } = {}) {
-    const { spawnSync } = require('child_process');
+  // Runs the installed shim with stub curl, npm and npx on PATH (real node and bash). `curl` serves latest.txt saying
+  // `version` and `pointer`, a .sha256 file saying `shaFile`, and a tarball whose real hash is `real`. The npm stub
+  // creates a package under --prefix whose bin prints runtime-ran and whose better-sqlite3 loads unless nativeOk is false.
+  function stubs({ pointer, shaFile, version = '99.0.0', nativeOk = true, npmDelay = 0 } = {}) {
     delete require.cache[require.resolve('../scripts/install-shim')];
     const { installShim } = require('../scripts/install-shim');
     const shim = installShim();
@@ -55,13 +55,19 @@ describe('install-shim', () => {
     fs.mkdirSync(bin, { recursive: true });
     const real = require('crypto').createHash('sha256').update('tarball\n').digest('hex');
     fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nout=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; https://*) url="$1";; esac; shift; done\ncase "$url" in *latest.txt) echo "${version} ${pointer || real}" > "$out";; *.sha256) echo "${shaFile || real}" > "$out";; *) echo tarball > "$out";; esac\n`, { mode: 0o755 });
-    // npm stub: `npm install --prefix DIR ... pkg.tgz` creates DIR/node_modules/.bin/thumbgate that prints runtime-ran.
-    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho call >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate"\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\nexit 0\n`, { mode: 0o755 });
+    const native = nativeOk ? 'mkdir -p "$d/node_modules/thumbgate/node_modules/better-sqlite3"; echo "module.exports = class { close() {} };" > "$d/node_modules/thumbgate/node_modules/better-sqlite3/index.js"' : ':';
+    fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/sh\necho call >> "$HOME/npm-calls"\nwhile [ $# -gt 0 ]; do case "$1" in --prefix) d="$2"; shift;; esac; shift; done\nsleep ${npmDelay}\nmkdir -p "$d/node_modules/.bin" "$d/node_modules/thumbgate"\necho '{"name":"thumbgate"}' > "$d/node_modules/thumbgate/package.json"\n${native}\nprintf '#!/bin/sh\\necho runtime-ran\\n' > "$d/node_modules/.bin/thumbgate"; chmod +x "$d/node_modules/.bin/thumbgate"\nexit 0\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'npx'), '#!/bin/sh\necho npx-fallback\n', { mode: 0o755 });
-    // node stub is not used: the real node runs, but better-sqlite3 is absent from the stub package, so tests set THUMBGATE_TEST_NATIVE to skip nothing; see native test below.
-    if (pre) pre(tmpDir);
-    return spawnSync('bash', [shim, 'gate-check'], { env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' });
+    return { shim, env: { ...process.env, HOME: tmpDir, PATH: `${bin}:${process.env.PATH}`, THUMBGATE_SHIM_WAIT_SECS: '3' } };
   }
+  function runShim(opts = {}) {
+    const { spawnSync } = require('child_process');
+    const { shim, env } = stubs(opts);
+    if (opts.pre) opts.pre(tmpDir);
+    return spawnSync('bash', [shim, 'gate-check'], { env, encoding: 'utf8' });
+  }
+  const npmCalls = () => (fs.existsSync(path.join(tmpDir, 'npm-calls')) ? fs.readFileSync(path.join(tmpDir, 'npm-calls'), 'utf8').trim().split('\n').length : 0);
+  const rt = (...p) => path.join(tmpDir, '.thumbgate', 'runtime', ...p);
 
   test('the channel address is fixed in the shim and not read from the environment', () => {
     delete require.cache[require.resolve('../scripts/install-shim')];
@@ -74,58 +80,96 @@ describe('install-shim', () => {
     assert.ok(content.indexOf('if channel_install; then') < content.indexOf('exec npx --yes'), 'channel comes before npx');
   });
 
-  test('with the channel unreachable the shim falls back to npx and pauses channel tries', () => {
+  test('a verified channel build is installed into the runtime dir and run', () => {
+    const r = runShim({});
+    assert.match(r.stdout, /runtime-ran/);
+    assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), true);
+    assert.equal(fs.existsSync(rt('rt')), false, 'no nested rt directory');
+    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'lock released');
+    assert.deepEqual(fs.readdirSync(path.join(tmpDir, '.thumbgate')).filter((n) => n.startsWith('shim-stage')), [], 'no stage left');
+  });
+
+  test('two hooks starting together install once and both run the channel build', () => {
+    const { spawn } = require('child_process');
+    const { shim, env } = stubs({ npmDelay: 2 });
+    const run = () => new Promise((resolve) => { let out = ''; const c = spawn('bash', [shim, 'gate-check'], { env }); c.stdout.on('data', (d) => { out += d; }); c.on('close', () => resolve(out)); });
+    return Promise.all([run(), run()]).then(([a, b]) => {
+      assert.match(a, /runtime-ran/);
+      assert.match(b, /runtime-ran/);
+      assert.equal(npmCalls(), 1, 'one installer');
+      assert.equal(fs.existsSync(rt('rt')), false, 'the loser never created a directory the winner then moved into');
+      assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), true);
+    });
+  });
+
+  test('a hook that loses the lock never deletes it', () => {
+    const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
+    assert.match(r.stdout, /npx-fallback/);
+    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), true, 'the holder lock survives');
+    assert.equal(npmCalls(), 0);
+    assert.equal(fs.existsSync(rt()), false, 'no runtime dir created for the winner to nest into');
+  });
+
+  test('a lock left by a killed installer expires', () => {
+    const r = runShim({ pre: (h) => { const l = path.join(h, '.thumbgate', 'channel-install.lock'); fs.mkdirSync(l, { recursive: true }); const old = new Date(Date.now() - 30 * 60 * 1000); fs.utimesSync(l, old, old); } });
+    assert.match(r.stdout, /runtime-ran/);
+  });
+
+  test('with the channel unreachable the shim falls back to npx, says so and pauses channel tries', () => {
     const r = runShim({ version: 'not-a-version' });
     assert.match(r.stdout, /npx-fallback/);
-    assert.match(r.stderr, /release channel not used/);
+    assert.match(r.stderr, /release channel build not installed/);
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-fail')), true, 'a failure stamp pauses retries');
     assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'channel-install.lock')), false, 'the lock is released');
+    const again = require('child_process').spawnSync('bash', [path.join(tmpDir, '.thumbgate', 'bin', 'thumbgate-hook'), 'x'], { env: stubs({}).env, encoding: 'utf8' });
+    assert.match(again.stdout, /npx-fallback/, 'the pause sends the next call straight to npx');
+    assert.equal(npmCalls(), 0);
+  });
+
+  test('a version string with look-alike separators is refused', () => {
+    const r = runShim({ version: '1x99y2' });
+    assert.match(r.stdout, /npx-fallback/);
+    assert.equal(npmCalls(), 0);
   });
 
   test('a tarball whose hash does not match the published hash is never installed', () => {
     const r = runShim({ pointer: 'a'.repeat(64), shaFile: 'a'.repeat(64) });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false, 'npm must not install an unverified tarball');
+    assert.equal(npmCalls(), 0, 'npm must not install an unverified tarball');
   });
 
   test('latest.txt and the .sha256 file disagreeing is refused even when the bytes match one of them', () => {
     const real = require('crypto').createHash('sha256').update('tarball\n').digest('hex');
     const r = runShim({ pointer: real, shaFile: 'b'.repeat(64) });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false);
+    assert.equal(npmCalls(), 0);
   });
 
   test('a build older than the one that wrote the shim is refused', () => {
     const r = runShim({ version: '0.0.1' });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false);
+    assert.equal(npmCalls(), 0);
   });
 
   test('an existing runtime directory is never replaced', () => {
     const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'runtime', 'keep'), { recursive: true }); } });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'runtime', 'keep')), true, 'existing contents survive');
-    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false);
+    assert.equal(fs.existsSync(rt('keep')), true, 'existing contents survive');
+    assert.equal(npmCalls(), 0);
   });
 
   test('a symlinked runtime directory is left alone', () => {
     const target = path.join(tmpDir, 'pinned');
     const r = runShim({ pre: (h) => { fs.mkdirSync(target); fs.mkdirSync(path.join(h, '.thumbgate'), { recursive: true }); fs.symlinkSync(target, path.join(h, '.thumbgate', 'runtime')); } });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.lstatSync(path.join(tmpDir, '.thumbgate', 'runtime')).isSymbolicLink(), true);
-  });
-
-  test('a held lock sends other hooks straight to npx', () => {
-    const r = runShim({ pre: (h) => { fs.mkdirSync(path.join(h, '.thumbgate', 'channel-install.lock'), { recursive: true }); } });
-    assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, 'npm-calls')), false);
+    assert.equal(fs.lstatSync(rt()).isSymbolicLink(), true);
+    assert.deepEqual(fs.readdirSync(target), []);
   });
 
   test('a runtime whose native module does not load is not installed', () => {
-    // The stub package has no better-sqlite3, so the native check fails and nothing is moved into place.
-    const r = runShim({});
+    const r = runShim({ nativeOk: false });
     assert.match(r.stdout, /npx-fallback/);
-    assert.equal(fs.existsSync(path.join(tmpDir, '.thumbgate', 'runtime', 'node_modules', '.bin', 'thumbgate')), false);
+    assert.equal(fs.existsSync(rt('node_modules', '.bin', 'thumbgate')), false);
   });
 
   test('shimInstalled returns false when no shim exists', () => {

@@ -83,9 +83,13 @@ CHANNEL_FAIL=${escapedFail}
 CHANNEL_LOCK=${escapedLock}
 CHANNEL_STAGE=""
 
+CHANNEL_LOCKED=0
+
 channel_cleanup() {
   [ -z "$CHANNEL_STAGE" ] || rm -rf "$CHANNEL_STAGE"
-  rmdir "$CHANNEL_LOCK" 2>/dev/null || true
+  CHANNEL_STAGE=""
+  # Only the hook that took the lock may release it.
+  if [ "$CHANNEL_LOCKED" = "1" ]; then rmdir "$CHANNEL_LOCK" 2>/dev/null || true; CHANNEL_LOCKED=0; fi
 }
 
 channel_fetch() {
@@ -104,6 +108,18 @@ channel_native_ok() {
   node -e 'new (require("module").createRequire(process.argv[1] + "/package.json")("better-sqlite3"))(":memory:").close()' "$1" >/dev/null 2>&1
 }
 
+# A hook that did not get the lock waits for the installer to finish (bounded) so it runs the same build.
+channel_wait_for_runtime() {
+  WAITED=0
+  while [ "$WAITED" -lt "\${THUMBGATE_SHIM_WAIT_SECS:-45}" ]; do
+    [ ! -x "$RUNTIME_BIN" ] || return 0
+    [ -d "$CHANNEL_LOCK" ] || return 1
+    sleep 1
+    WAITED=$((WAITED + 1))
+  done
+  [ -x "$RUNTIME_BIN" ]
+}
+
 channel_install() {
   [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ] || return 1
   command -v curl >/dev/null 2>&1 || return 1
@@ -111,16 +127,21 @@ channel_install() {
   command -v node >/dev/null 2>&1 || return 1
   # Paused after a failure so every hook call does not repeat the download.
   [ -z "$(find "$CHANNEL_FAIL" -mmin -60 2>/dev/null)" ] || return 1
-  # Never replace a runtime this function did not create: a symlink, a source checkout, an enterprise pin, or a
-  # directory another install is still filling are all left alone.
-  [ ! -L "$RUNTIME_DIR" ] || return 1
-  if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
   PARENT="$(dirname "$RUNTIME_DIR")"
   mkdir -p "$PARENT" || return 1
+  # A lock left by a killed installer expires after 10 minutes.
+  find "$CHANNEL_LOCK" -maxdepth 0 -type d -mmin +10 -exec rmdir {} + 2>/dev/null || true
+  # One installer at a time. The others wait for it, then use its runtime.
+  if ! mkdir "$CHANNEL_LOCK" 2>/dev/null; then channel_wait_for_runtime; return $?; fi
+  CHANNEL_LOCKED=1
+  trap channel_cleanup EXIT
+  trap 'channel_cleanup; exit 130' INT
+  trap 'channel_cleanup; exit 143' TERM
   find "$PARENT" -maxdepth 1 -name 'shim-stage.*' -mmin +60 -exec rm -rf {} + 2>/dev/null || true
-  # One installer at a time; the other hooks go straight to npm.
-  mkdir "$CHANNEL_LOCK" 2>/dev/null || return 1
-  trap channel_cleanup EXIT INT TERM
+  # Checked under the lock. Never replace a runtime this function did not create: a symlink, a source checkout, an
+  # enterprise pin and a directory another install is filling are all left alone. An empty directory is replaced.
+  [ ! -L "$RUNTIME_DIR" ] || return 1
+  if [ -e "$RUNTIME_DIR" ]; then rmdir "$RUNTIME_DIR" 2>/dev/null || return 1; fi
   CHANNEL_STAGE="$(mktemp -d "$PARENT/shim-stage.XXXXXX")" || return 1
   if channel_fetch_and_install; then return 0; fi
   touch "$CHANNEL_FAIL" 2>/dev/null || true
@@ -131,7 +152,7 @@ channel_fetch_and_install() {
   channel_fetch "$CHANNEL_BASE/latest.txt" "$CHANNEL_STAGE/latest.txt" || return 1
   VERSION="$(cut -d' ' -f1 "$CHANNEL_STAGE/latest.txt" | head -n 1)" || return 1
   POINTER="$(cut -d' ' -f2 "$CHANNEL_STAGE/latest.txt" | head -n 1 | tr 'A-F' 'a-f')" || return 1
-  printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || return 1
+  printf '%s' "$VERSION" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' || return 1
   printf '%s' "$POINTER" | grep -Eq '^[0-9a-f]{64}$' || return 1
   # Never install a build older than the one that wrote this shim.
   node -e 'const p=(v)=>v.split(".").map(Number);const [a,b]=[p(process.argv[1]),p(process.argv[2])];for(let i=0;i<3;i++){if(a[i]!==b[i])process.exit(a[i]>b[i]?0:1)}process.exit(0)' "$VERSION" "$CHANNEL_FLOOR" || return 1
@@ -151,7 +172,8 @@ channel_fetch_and_install() {
   fi
   channel_native_ok "$PKG" || return 1
   [ -x "$CHANNEL_STAGE/rt/node_modules/.bin/thumbgate" ] || return 1
-  # The target was absent or empty above and the lock is ours, so this rename cannot replace a runtime.
+  # Under the lock, with the target absent: a rename, never a move into an existing directory.
+  [ ! -e "$RUNTIME_DIR" ] || return 1
   mv "$CHANNEL_STAGE/rt" "$RUNTIME_DIR" || return 1
   [ -x "$RUNTIME_BIN" ]
 }
@@ -163,10 +185,11 @@ if channel_install; then
 fi
 channel_cleanup
 trap - EXIT INT TERM
-printf '%s\n' "thumbgate: release channel not used; running the npm build, which may be older than the newest release." >&2
+if [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ]; then
+  printf '%s\n' "thumbgate: release channel build not installed; running the npm build, which may be older than the newest release." >&2
+fi
 
-# Fallback: install + exec via npx
-mkdir -p "$RUNTIME_DIR"
+# Fallback: npx installs and runs thumbgate@latest
 exec npx --yes --package thumbgate@latest -- thumbgate "$@"
 `;
 }
