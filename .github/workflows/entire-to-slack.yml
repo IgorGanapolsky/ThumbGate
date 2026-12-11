@@ -1,0 +1,38 @@
+name: Entire to Slack
+
+# Sends each finished "Entire Gates" check (entire.com) to Slack #entire through the
+# Netlify function deploy/netlify/functions/entire-to-slack.mjs. Free: GitHub-hosted
+# minutes on a public repo plus a Netlify function. No webhook secret is stored in
+# GitHub; the function checks this run's OIDC token. Only final verdicts post.
+
+on:
+  check_run:
+    types: [completed]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  post:
+    if: github.event.check_run.app.slug == 'entire' && github.event.check_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Post to Slack #entire
+        env:
+          NAME: ${{ github.event.check_run.name }}
+          CONCLUSION: ${{ github.event.check_run.conclusion }}
+          TITLE: ${{ github.event.check_run.output.title }}
+          SUMMARY: ${{ github.event.check_run.output.summary }}
+          URL: ${{ github.event.check_run.html_url }}
+          PR: ${{ github.event.check_run.pull_requests[0].number }}
+        run: |
+          token=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=thumbgate-netlify" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).value||""))')
+          body=$(node -e 'process.stdout.write(JSON.stringify({ name: process.env.NAME, conclusion: process.env.CONCLUSION, title: process.env.TITLE, summary: process.env.SUMMARY, url: process.env.URL, pr: Number(process.env.PR) || 0 }))')
+          code=$(curl -sS -o "$RUNNER_TEMP/post.txt" -w '%{http_code}' -X POST https://thumbgate.netlify.app/hooks/entire \
+            -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
+          echo "entire hook: $code $(cat "$RUNNER_TEMP/post.txt")"
+          # 404 until the function ships with the next Netlify production deploy; 202 = not a final verdict.
+          case "$code" in 200|202|404) ;; *) exit 1 ;; esac
