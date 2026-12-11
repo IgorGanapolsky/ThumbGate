@@ -1,6 +1,6 @@
 // OpenAI-compatible, spend-guarded front door to Nebius Token Factory, for agents that need an inference fallback
 // (Hermes on Railway sets it as a custom provider). POST /hooks/nebius/v1/chat/completions with
-// Authorization: Bearer NEBIUS_RELAY_TOKEN. GET /hooks/nebius/status shows the ledger. Caps: see lib/nebius.mjs.
+// Authorization: Bearer NEBIUS_RELAY_TOKEN (or NEMOTRON_RELAY_TOKEN). GET /hooks/nebius/status shows the ledger. Caps: see lib/nebius.mjs.
 import { safeEqual } from './lib/wa.mjs';
 import { chat, status } from './lib/nebius.mjs';
 import { logAttempt, makeLimiter } from './lib/nemotron.mjs';
@@ -10,7 +10,8 @@ const json = (obj, code = 200) => new Response(JSON.stringify(obj), { status: co
 
 export default async (req) => {
   const bearer = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const token = process.env.NEBIUS_RELAY_TOKEN;
+  // NEBIUS_RELAY_TOKEN when set, else the existing NEMOTRON_RELAY_TOKEN, so agents that already hold it need nothing new.
+  const token = process.env.NEBIUS_RELAY_TOKEN || process.env.NEMOTRON_RELAY_TOKEN;
   if (!bearer || !token || !safeEqual(bearer, token)) {
     logAttempt('nebius', 'denied');
     return new Response('unauthorized', { status: 401 });

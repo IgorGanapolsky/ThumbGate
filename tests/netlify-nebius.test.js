@@ -97,6 +97,10 @@ test('/hooks/nebius needs the relay token, exposes the ledger and proxies chat c
   assert.equal(wrong.status, 401);
   assert.deepEqual(mod.config.path, ['/hooks/nebius/v1/chat/completions', '/hooks/nebius/status']);
   delete process.env.NEBIUS_RELAY_TOKEN;
+  process.env.NEMOTRON_RELAY_TOKEN = 'nemo-token';
+  const viaNemo = await mod.default(new Request('https://x/hooks/nebius/other', { method: 'POST', headers: { authorization: 'Bearer nemo-token' } }));
+  assert.equal(viaNemo.status, 404, 'the Nemotron relay token authenticates (route check comes after auth)');
+  delete process.env.NEMOTRON_RELAY_TOKEN;
   const none = await mod.default(new Request('https://x/hooks/nebius/status', { headers: { authorization: 'Bearer ' } }));
   assert.equal(none.status, 401, 'an unset token never authenticates');
 });
