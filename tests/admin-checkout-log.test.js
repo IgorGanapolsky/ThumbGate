@@ -54,6 +54,15 @@ test('a row carries source, plan and outcome, and never the email or customer', 
   assert.ok(!text.includes('buyer@example.com') && !text.includes('cus_secret'), 'no personal data');
 });
 
+test('a referrer that is not a URL, or the unknown sentinel, is dropped, never echoed', () => {
+  const bad = checkoutLogRow(session({ metadata: { uaClass: 'browser', referrer: 'buyer@example.com', landingPage: 'unknown' } }), 'person');
+  assert.equal(bad.referrerHost, null);
+  assert.equal(bad.landingPath, null);
+  assert.ok(!JSON.stringify(bad).includes('buyer@example.com'));
+  const unknown = checkoutLogRow(session({ metadata: { uaClass: 'browser', referrer: 'unknown' } }), 'person');
+  assert.equal(unknown.referrerHost, null);
+});
+
 test('collectMoney lists people and unclassified sessions, newest first, and leaves bots and the owner out', async () => {
   const rows = [
     session({ created: nowSeconds - 7200, status: 'complete', payment_status: 'paid', metadata: { uaClass: 'browser', utmSource: 'website', planId: 'pro' } }),

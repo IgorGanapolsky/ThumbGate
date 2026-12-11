@@ -954,7 +954,7 @@
           return;
         }
         const when = (iso) => (iso ? new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET' : 'Not recorded');
-        const from = (r) => [r.source, r.medium, r.campaign].filter(Boolean).join(' / ') + (r.referrerHost ? ' · via ' + r.referrerHost : '');
+        const from = (r) => [r.source, r.medium, r.campaign].filter(Boolean).join(' / ') + (r.referrerHost ? ' · via ' + r.referrerHost : '') + ' · landed on ' + (r.landingPath || 'not recorded');
         table(
           parent,
           [
@@ -966,7 +966,7 @@
           ],
           log.rows,
         );
-        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the session has no browser check on record. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
+        parent.append(element('p', 'Read from Stripe. Bots and your own checkouts are left out. "Not classified" means the browser check is missing or was inconclusive for that session. Stripe does not keep why a buyer did not pay, so a card decline and simply leaving look the same.' + (log.total > log.shown ? ' Showing the newest ' + log.shown + ' of ' + log.total + '.' : '') + (log.complete ? '' : ' The Stripe list was cut short, so older sessions may be missing.'), 'muted'));
       }
       function minutesWords(m) {
         if (m < 60) return Math.round(m) + ' min';

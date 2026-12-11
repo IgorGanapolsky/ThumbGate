@@ -595,7 +595,10 @@ const shortText = (value, max = 60) => {
   const text = String(value || '').trim().replace(/[^\w./:@+-]+/g, '_').slice(0, max);
   return text || null;
 };
-const hostOf = (value) => { try { return new URL(String(value)).hostname.slice(0, 60) || null; } catch { return shortText(value); } };
+// A referrer that is not a URL (it can be any header text, even an email) is dropped, never echoed.
+const hostOf = (value) => { try { return new URL(String(value)).hostname.slice(0, 60) || null; } catch { return null; } };
+// billing.js writes 'unknown' when the click carried no attribution; that is a missing value, not a source.
+const known = (value) => (value && String(value).trim().toLowerCase() !== 'unknown' ? value : null);
 const pathOf = (value) => { try { return new URL(String(value), 'https://thumbgate.ai').pathname.slice(0, 60); } catch { return null; } };
 function checkoutOutcome(row) {
   if (row.payment_status === 'paid') return 'paid';
@@ -613,8 +616,8 @@ function checkoutLogRow(row, who) {
     source: channelOf(row),
     medium: shortText(meta.utmMedium),
     campaign: shortText(meta.utmCampaign),
-    referrerHost: meta.referrer ? hostOf(meta.referrer) : null,
-    landingPath: meta.landingPage ? pathOf(meta.landingPage) : null,
+    referrerHost: known(meta.referrer) ? hostOf(meta.referrer) : null,
+    landingPath: known(meta.landingPage) ? pathOf(meta.landingPage) : null,
     plan: shortText(meta.planId || meta.packId) || (row.mode === 'subscription' ? 'subscription' : row.mode || null),
     amount: Number.isSafeInteger(row.amount_total) ? row.amount_total : null,
     currency: /^[a-z]{3}$/i.test(row.currency || '') ? row.currency.toUpperCase() : null,
