@@ -71,3 +71,17 @@ After release, count warnings per id in the decision log and the `unblock` or ov
 *   Regex over the command line is a tripwire. Encoded or assembled payloads (`eval "$(echo ... | base64 -d)"`) evade it. The message says so.
 *   A legitimate `cdk destroy` of a throwaway stack will warn. It does not block unless the person opts in.
 *   `reverse-shell` can match `cat 0<>/dev/tcp/host/80` style opens. Warning only.
+
+<!-- design-review
+verdict: GO
+doc_sha256: f9c97d1cb78a741447e2f462ecaab7e8c69082196d026fdbb6b10517177e2017
+author_run: session_01XTbxEWDyRCSZrJt4wabmNS
+stamped_at: 2026-12-11T17:59:13Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-11-kiro-deny-packs/comprehension.md
+report_sha256 comprehension: abb24156df910f47971e0b8d3cfbf09677cbcde8c02829e0b0ffecb4939d75ab
+review adversarial: docs/designs/reviews/2026-12-11-kiro-deny-packs/adversarial.md
+report_sha256 adversarial: ec901b0801c135f56db81768888ca3c0bd134e3d9d0673735304f9671bb13e66
+review readiness: docs/designs/reviews/2026-12-11-kiro-deny-packs/readiness.md
+report_sha256 readiness: 684acfc928f6892bf57b2fbb8cb63fc4f56b43eee817cb68bffaed7aef3acd1b
+-->
