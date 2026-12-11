@@ -3307,6 +3307,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
   }
   return {
     title: 'Start ThumbGate Pro',
+    blurb: 'Free keeps 3 learned checks active. Pro keeps all of them active in Claude Code, plus recall and search of every lesson. Your Pro key appears on the next screen right after payment.',
     price: '$19',
     unit: '/mo',
     directAction: '/go/pro-direct',
