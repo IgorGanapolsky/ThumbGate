@@ -1114,8 +1114,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.01 -> 13.03 MB (2026-12-10): public/install.sh (about 6 KB) and the learn pages merged from main.
   // 13.00 -> 13.01 MB (2026-12-10): scripts/rule-preview.js (about 5 KB) for `thumbgate rule-preview`.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
-  manifest.unpackedSize <= 13_150_000,
-  `npm package should stay <= 13.15 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
+  manifest.unpackedSize <= 13_200_000,
+  `npm package should stay <= 13.20 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
