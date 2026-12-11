@@ -532,7 +532,13 @@ function summarizeActivationFunnel(entries = []) {
   const runtimeSkew = new Set();
   const autoUpdated = new Set();
   const autoUpdateFailed = new Set();
-  const funnel = { cliCheckoutViews: 0, cliCheckoutClicks: 0, cliCheckoutPaidPageViews: 0, firstBlockCheckoutViews: 0 };
+  const funnel = {
+    cliCheckoutViews: 0,
+    cliCheckoutClicks: 0,
+    cliCheckoutPaidPageViews: 0,
+    firstBlockCheckoutViews: 0,
+    firstBlockCheckoutViewsByChannel: { claudeCodePlugin: 0, other: 0 },
+  };
   // Day-1 return and pricing views for activated installs (activation = a gate fired).
   const firstActivatedAt = new Map();
   const lastSeenAt = new Map();
@@ -589,7 +595,12 @@ function summarizeActivationFunnel(entries = []) {
     if (!isCliAttributed(e)) continue;
     if (CHECKOUT_VIEW_EVENTS.has(type)) {
       funnel.cliCheckoutViews += 1;
-      if (String(e.utmMedium || '').toLowerCase() === 'first_block') funnel.firstBlockCheckoutViews += 1;
+      if (String(e.utmMedium || '').toLowerCase() === 'first_block') {
+        funnel.firstBlockCheckoutViews += 1;
+        // Server-side, so it needs no CLI usage ping: the plugin's link carries utm_term=claude_code_plugin.
+        const channel = String(e.utmTerm || '').toLowerCase() === 'claude_code_plugin' ? 'claudeCodePlugin' : 'other';
+        funnel.firstBlockCheckoutViewsByChannel[channel] += 1;
+      }
     }
     if (CHECKOUT_CLICK_EVENTS.has(type)) funnel.cliCheckoutClicks += 1;
     if (CHECKOUT_PAID_EVENTS.has(type)) funnel.cliCheckoutPaidPageViews += 1;
@@ -635,7 +646,8 @@ function summarizeActivationFunnel(entries = []) {
  * Every count is server-side or a gate fire, so it does not depend on the opt-in CLI usage pings
  * (those are off by default, which is why `upsellShownInstalls` undercounts).
  *  - firstBlockInstalls: installs whose first gate fire reached us.
- *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block).
+ *  - firstBlockCheckoutViews: Pro checkout page views from the first-block link (utm_medium=first_block),
+ *    split by firstBlockCheckoutViewsByChannel into the Claude Code plugin (utm_term=claude_code_plugin) and other.
  *  - proCheckoutsStarted: Pro Pay-button submissions (pro_checkout_direct_stripe), all sources.
  *  - paidOrdersAllProducts: Stripe-reconciled paid orders, any product (null when unknown);
  *    paidOrdersComplete says whether reconciliation finished. No paid rate is computed from it.
@@ -667,6 +679,8 @@ function summarizePaidPath(entries = [], paidOrders = null, paidOrdersComplete =
   return {
     firstBlockInstalls: funnel.activatedInstalls,
     firstBlockCheckoutViews: funnel.firstBlockCheckoutViews,
+    // Of those, the views from the Claude Code plugin's link (utm_term=claude_code_plugin) and from anywhere else.
+    firstBlockCheckoutViewsByChannel: { ...funnel.firstBlockCheckoutViewsByChannel },
     proCheckoutsStarted,
     paidOrdersAllProducts: paid,
     paidOrdersComplete: Boolean(paidOrdersComplete) && paid !== null,
