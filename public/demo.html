@@ -141,7 +141,7 @@ footer { padding:24px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <div class="time">Chapter 1 of 5</div>
       <h2>Install in the project where your agent works.</h2>
       <p><code>init</code> finds your agent and wires ThumbGate in. Claude Code, Codex and Gemini CLI get a hard pre-tool hook, and Cursor gets one for shell commands. Cline, OpenCode and other MCP agents get the checks as an advisory <code>gate_check</code> tool the model can skip, so the blocks below are guaranteed only where a hook is installed. <code>doctor</code> confirms the wiring and prints <code>Overall: READY</code>.</p>
-      <p class="why">No account, no API key and no cloud service are needed for the checks. They run on your machine.</p>
+      <p class="why">No account, no API key and no cloud service are needed for the checks. They run on your machine. This npm command installs an older build; for the newest, see <a href="/install">the install steps</a>, or the <a href="/grok">Grok Build quick start</a>.</p>
       <button class="copy" type="button" data-copy="npx thumbgate init" data-cta="demo_copy_init"><span>npx thumbgate init</span><span class="tag">Copy</span></button>
       <div class="nav-row"><button class="btn primary" type="button" data-next>Next: a built-in block →</button></div>
     </div>

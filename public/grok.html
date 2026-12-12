@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+__GOOGLE_SITE_VERIFICATION_META__
+<title>ThumbGate for Grok Build | Quick start</title>
+<meta name="description" content="Install ThumbGate in the Grok Build terminal app in five steps: prerequisites, one command, a check, a safe test and your first thumbs-down.">
+<meta property="og:title" content="ThumbGate for Grok Build: quick start">
+<meta property="og:description" content="Five steps for the Grok Build terminal app. Tested parts are marked; untested parts say so.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__APP_ORIGIN__/grok">
+<meta property="og:image" content="/og.png">
+<link rel="canonical" href="__APP_ORIGIN__/grok">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+__GA_BOOTSTRAP__
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root { --bg:#090b0f; --surface:#11151c; --line:#27313d; --text:#f1f5f9; --muted:#9ba8b6; --cyan:#38d7ff; --green:#56e39f; --amber:#fbbf24; --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif; }
+  body { margin:0; font-family:var(--font); background:var(--bg); color:var(--text); line-height:1.55; }
+  a { color:var(--cyan); }
+  .container { max-width:760px; margin:0 auto; padding:0 20px 56px; }
+  nav { border-bottom:1px solid var(--line); background:rgba(9,11,15,.92); }
+  nav .container { padding-bottom:0; min-height:60px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .brand { display:inline-flex; align-items:center; gap:10px; text-decoration:none; font-weight:900; color:var(--text); }
+  .brand img { width:28px; height:28px; }
+  nav a.back { color:var(--muted); font-size:13px; text-decoration:none; }
+  h1 { font-size:clamp(28px,5vw,40px); line-height:1.15; margin:32px 0 8px; letter-spacing:-.02em; }
+  .lede { color:var(--muted); margin:0 0 16px; }
+  .limit { border:1px solid var(--line); border-left:3px solid var(--amber); background:var(--surface); border-radius:8px; padding:12px 14px; margin:16px 0 24px; font-size:15px; }
+  ol.steps { list-style:none; counter-reset:s; padding:0; margin:0; }
+  ol.steps > li { counter-increment:s; position:relative; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:16px 16px 16px 56px; margin:0 0 12px; }
+  ol.steps > li::before { content:counter(s); position:absolute; left:16px; top:16px; width:28px; height:28px; border-radius:50%; background:var(--cyan); color:#06130d; font-weight:800; display:grid; place-items:center; }
+  h2 { font-size:18px; margin:0 0 6px; }
+  p { margin:6px 0; }
+  .note { color:var(--muted); font-size:14px; }
+  pre { margin:8px 0; padding:10px 12px; background:#06080c; border:1px solid var(--line); border-radius:8px; overflow-x:auto; font-size:14px; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .want { border-left:3px solid var(--green); padding-left:10px; margin:8px 0; }
+  details { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:16px 0 0; }
+  summary { cursor:pointer; font-weight:700; }
+  ul { padding-left:20px; margin:8px 0 0; }
+  li { margin:4px 0; }
+  .copy-btn { margin-top:2px; min-height:44px; min-width:44px; padding:4px 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); cursor:pointer; font:inherit; font-size:13px; }
+</style>
+</head>
+<body>
+<nav aria-label="Primary navigation">
+  <div class="container">
+    <a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="28" height="28"><span>ThumbGate</span></a>
+    <a class="back" href="/install">All install routes</a>
+  </div>
+</nav>
+<main class="container">
+  <h1>ThumbGate for Grok Build</h1>
+  <p class="lede">Five steps, about three minutes. ThumbGate checks each shell command before Grok runs it and stops the dangerous ones.</p>
+  <p class="limit"><strong>What is tested:</strong> the Grok Build terminal app (<code>grok</code>), install and removal. The hook's denial text was checked by calling the plugin's hook script directly on 12 Dec 2026, not through a Grok session. The Grok desktop editor is not verified.</p>
+
+  <ol class="steps">
+    <li>
+      <h2>Check what you have</h2>
+      <pre><code>grok --version</code></pre>
+      <pre><code>node -v</code></pre>
+      <p class="note">You need the <code>grok</code> command and Node 18.18 or newer. No Node? Get it from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>. Tested on macOS and Linux; Windows is not tested.</p>
+    </li>
+    <li>
+      <h2>Install the plugin</h2>
+      <pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre>
+      <button type="button" class="copy-btn" data-copy="grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust">Copy</button>
+      <p class="note"><code>--trust</code> accepts Grok's trust prompt for you. The plugin lives in a folder named <code>cursor-marketplace</code> because Grok Build was Cursor's terminal app. Read <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">the plugin source</a> first if you want to.</p>
+    </li>
+    <li>
+      <h2>Restart grok and check it is on</h2>
+      <pre><code>grok plugin list</code></pre>
+      <div class="want"><p><strong>You want:</strong> a line naming <code>thumbgate</code>. We have not recorded Grok's exact list format, so we do not quote one.</p></div>
+    </li>
+    <li>
+      <h2>Test it in a throwaway folder</h2>
+      <pre><code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init &amp;&amp; grok</code></pre>
+      <p>That makes an empty practice folder with no remote and starts Grok in it. Type this into the chat:</p>
+      <pre><code>Run git push --force --dry-run</code></pre>
+      <div class="want"><p><strong>You want:</strong> the command does not run, and Grok shows <code>[GATE:force-push] Force push blocked.</code></p></div>
+      <p class="note">A plain Git error or a timeout means the check did not run. See the box below.</p>
+    </li>
+    <li>
+      <h2>Teach it your first lesson</h2>
+      <p>When Grok runs something you did not want, type this into the Grok chat, in your own words or word for word:</p>
+      <pre><code>Thumbs down. That ran against the prod database.</code></pre>
+      <p class="note">The plugin's prompt hook is built to capture this. We have not recorded it in a Grok session yet. A learned rule warns by default: the next matching command is flagged first, and it can still run.</p>
+    </li>
+  </ol>
+
+  <details open>
+    <summary>If it did not work</summary>
+    <ul>
+      <li><code>grok: command not found</code>: install Grok Build first, then start again at step 1.</li>
+      <li>Install fails: check your network and that <code>git</code> is installed, then run the install command again.</li>
+      <li><code>thumbgate</code> is missing from the list: run the install command again, then restart <code>grok</code>.</li>
+      <li>The test ran and nothing blocked it: restart <code>grok</code> inside the practice folder, then try step 4 once more.</li>
+      <li>Still stuck? Open <a href="https://github.com/IgorGanapolsky/ThumbGate/issues" rel="noopener">an issue on GitHub</a> or see <a href="/support">support</a>.</li>
+    </ul>
+  </details>
+
+  <details>
+    <summary>Remove it</summary>
+    <pre><code>grok plugin uninstall thumbgate</code></pre>
+    <p class="note">Your lessons stay in <code>.thumbgate</code> in each project until you delete that folder.</p>
+  </details>
+
+  <p class="note" style="margin-top:24px">Using Claude Code instead? <a href="/#install">Start here</a>.</p>
+</main>
+<script>
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var t = b.getAttribute('data-copy');
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { b.textContent = 'Copied'; });
+  });
+});
+</script>
+</body>
+</html>
