@@ -52,7 +52,7 @@ ThumbGate is built on Node.js >=18.18.0 and runs locally on each developer's mac
 
 **SQLite + FTS5 Lesson Database**: When an agent makes a mistake, the developer gives a thumbs-down with context. ThumbGate stores this as a lesson in a local SQLite database with full-text search. Lessons are retrieved at the start of every agent session via the `recall` MCP tool, so the agent enters each session already aware of known failure patterns.
 
-**Thompson Sampling for Adaptive Checks**: Checks use Thompson Sampling (a Bayesian multi-armed bandit algorithm) to tune their own sensitivity. Checks that block too aggressively accumulate negative feedback and are dialed back. Checks that catch real failures are reinforced. This prevents check fatigue without manual tuning.
+**Checks you can measure and tune**: `thumbgate effect` shows whether each lesson stopped a mistake repeating. `thumbgate improve` proposes loosening a check that is often overridden and tightening one that keeps firing; nothing changes until you run `thumbgate improve --apply`. Session-start foresight reminds the agent about failed commands, declined calls and reverts that repeat across recent sessions (advisory). Learned checks warn by default.
 
 **Per-machine rules**: Lessons and rules live on the machine that learned them. A team owner on a Team plan or a 14-day pilot (https://thumbgate.ai/pilot) can share warn or deny rules with teammates' machines (`thumbgate team`), with an owner-only audit history.
 
@@ -280,6 +280,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | --- | --- | --- |
 | Claude Code | PreToolUse hook on every tool call | Denied and Warning, tested end to end |
 | Cursor | beforeShellExecution and preToolUse hooks | Shell commands: Denied and Warning, tested end to end. Other tools: Advisory |
+| Grok Build terminal app | The ThumbGate plugin's beforeShellExecution hook, which grok reads | Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory |
 | Codex, Gemini CLI | The same gate-check command in each agent's hook | Wired, not yet tested end to end with each agent's own payload |
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |

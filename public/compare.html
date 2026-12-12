@@ -88,7 +88,7 @@
       "name": "Can ThumbGate learn from mistakes automatically?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. When your AI agent makes a mistake, you give a thumbs-down with context. After repeated failures with the same pattern, ThumbGate auto-generates a prevention rule and wires it as a pre-action check. Checks adapt their sensitivity over time using Thompson Sampling, a Bayesian multi-armed bandit algorithm."
+        "text": "Yes. When your AI agent makes a mistake, you give a thumbs-down with context. After repeated failures with the same pattern, ThumbGate promotes the pattern into a pre-action check, and an automatically learned check that stops matching expires. thumbgate improve shows which checks you keep overriding or never override and proposes loosening or tightening them; nothing changes until you run it with --apply."
       }
     }
   ]
@@ -248,7 +248,7 @@
 <h2>Why ThumbGate Wins</h2>
 <ul>
   <li><strong>Enforcement, not suggestions.</strong> Prompt rules in CLAUDE.md or .cursorrules are instructions the agent can ignore. ThumbGate intercepts tool calls at the PreToolUse hook level, flags and logs risky actions, and hard-blocks the most dangerous classes (secret exfiltration, supply-chain installs, rm -rf-class deletes) before they execute — with force-push, off-scope edits, and skip-tests escalated to hard blocks under strict enforcement mode.</li>
-  <li><strong>Learns and adapts automatically.</strong> Every thumbs-down becomes a data point. After repeated failures with the same pattern, ThumbGate auto-generates a prevention rule. Checks adapt their sensitivity over time using Thompson Sampling -- aggressive checks that over-block get tuned down, effective checks get reinforced.</li>
+  <li><strong>Learns from your corrections.</strong> Every thumbs-down is saved as a lesson. After repeated failures with the same pattern, ThumbGate promotes the pattern into a check, and stale automatically learned checks expire. <code>thumbgate stats</code> and <code>thumbgate effect</code> show whether corrections stuck; <code>thumbgate improve</code> proposes loosening or tightening checks and changes nothing until you run it with <code>--apply</code>. It learns from your feedback and does not retrain the model.</li>
   <li><strong>Works across all major AI coding agents.</strong> One install command covers Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, and OpenCode. No per-agent configuration needed.</li>
   <li><strong>Prevention is cheaper than recovery.</strong> Manual code review catches mistakes after the PR. Git revert catches them after the push. ThumbGate catches them before the tool call executes -- saving the time, context switches, and cleanup cost of undoing damage.</li>
 </ul>
@@ -401,7 +401,7 @@
 
 <div class="card">
   <h3>Can ThumbGate learn from mistakes automatically?</h3>
-  <p>Yes. When your AI agent makes a mistake, give a thumbs-down with context. In the current Claude auto-capture path, vague negative signals can reuse up to 8 prior recorded entries plus the failed tool call, then stay linked to a 60-second follow-up session. After repeated failures with the same pattern, ThumbGate auto-generates a prevention rule and wires it as a pre-action check. Checks adapt over time using Thompson Sampling, a Bayesian multi-armed bandit algorithm.</p>
+  <p>Yes. When your AI agent makes a mistake, give a thumbs-down with context. In the current Claude auto-capture path, vague negative signals can reuse up to 8 prior recorded entries plus the failed tool call, then stay linked to a 60-second follow-up session. One thumbs-down becomes a learned check that warns before the next matching command, even in a new session. <code>thumbgate improve</code> proposes loosening or tightening checks from your overrides, and nothing changes until you run it with --apply.</p>
 </div>
 
 </div>

@@ -5309,6 +5309,7 @@ function renderSitemapXml(runtimeConfig) {
     { path: '/pricing', changefreq: 'weekly', priority: '0.9' },
     { path: '/pilot', changefreq: 'monthly', priority: '0.8' },
     { path: '/demo', changefreq: 'monthly', priority: '0.8' },
+    { path: '/grok', changefreq: 'monthly', priority: '0.7' },
     { path: '/operator-framework', changefreq: 'weekly', priority: '0.9' },
     { path: '/peter', changefreq: 'weekly', priority: '0.9' },
     { path: '/install', changefreq: 'weekly', priority: '0.9' },
@@ -5388,7 +5389,7 @@ function renderSitemapXml(runtimeConfig) {
     ...THUMBGATE_SEO_SITEMAP_ENTRIES,
   ];
   // Auto-include every hand-written SEO page so /sitemap.xml can never drift out
-  // of sync with public/compare/*.html or public/guides/*.html. Crawlers and AI
+  // of sync with public/compare, guides or learn/*.html. Crawlers and AI
   // answer engines only surface pages they can discover, so a buyer-intent page
   // missing from the sitemap is invisible on its query. De-duped against entries
   // already declared above (e.g. seo-gsd specs), which keep explicit priorities.
@@ -5397,6 +5398,7 @@ function renderSitemapXml(runtimeConfig) {
     const seoDirectories = [
       { dir: 'compare', route: '/compare', priority: '0.85' },
       { dir: 'guides', route: '/guides', priority: '0.85' },
+      { dir: 'learn', route: '/learn', priority: '0.85' },
       { dir: 'blog', route: '/blog', priority: '0.8' },
       { dir: 'reports', route: '/reports', priority: '0.8' },
     ];
@@ -9820,6 +9822,24 @@ async function addContext(){
         });
       } catch {
         sendJson(res, 404, { error: 'Demo page not found' });
+      }
+      return;
+    }
+
+    // Grok Build quick start (12 Dec 2026): five steps for the Grok terminal app.
+    if (isGetLikeRequest && (pathname === '/grok' || pathname === '/grok.html' || pathname === '/grok/')) {
+      try {
+        servePublicMarketingPage({
+          req,
+          res,
+          parsed,
+          hostedConfig,
+          isHeadRequest,
+          renderHtml: (runtimeConfig, pageContext) => loadPublicMarketingTemplateHtml(path.join(PUBLIC_DIR, 'grok.html'), runtimeConfig, pageContext),
+          extraTelemetry: { pageType: 'grok_quickstart' },
+        });
+      } catch {
+        sendJson(res, 404, { error: 'Grok quick start not found' });
       }
       return;
     }

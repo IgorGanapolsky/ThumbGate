@@ -335,9 +335,12 @@ test('persistent-memory article has three memory types table', () => {
   assert.match(html, /Procedural/);
 });
 
-test('persistent-memory article covers Thompson Sampling', () => {
+test('persistent-memory article explains how memory turns into checks without a Thompson Sampling claim', () => {
+  // 12 Dec 2026 audit: Thompson Sampling is not in the gate path, so the article says how promotion really works.
   const html = readFile(path.join(learnDir, 'ai-agent-persistent-memory.html'));
-  assert.match(html, /Thompson Sampling/);
+  assert.match(html, /How memory turns into checks/);
+  assert.match(html, /THUMBGATE_THUMBS_DOWN_BLOCKS=1/);
+  assert.doesNotMatch(html, /uses Thompson Sampling/);
 });
 
 test('persistent-memory article mentions SQLite and FTS5', () => {

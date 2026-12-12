@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+__GOOGLE_SITE_VERIFICATION_META__
+<title>Grok Build quick start | ThumbGate</title>
+<meta name="description" content="Set up ThumbGate in the Grok Build terminal app (grok): what you need, the one install command, how to check it, a scratch-folder test with the exact denial text, your first thumbs-down and how to remove it.">
+<meta property="og:title" content="ThumbGate: Grok Build quick start">
+<meta property="og:description" content="Install the ThumbGate plugin in the grok terminal app, check it, test it in a scratch folder and give your first thumbs-down.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="__APP_ORIGIN__/grok">
+<meta property="og:image" content="/og.png">
+<link rel="canonical" href="__APP_ORIGIN__/grok">
+<link rel="icon" type="image/png" href="/thumbgate-icon.png">
+<link rel="apple-touch-icon" href="/assets/brand/thumbgate-mark.svg">
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+__GA_BOOTSTRAP__
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root { --bg: #090b0f; --surface: #11151c; --line: #27313d; --text: #f1f5f9; --muted: #9ba8b6; --cyan: #38d7ff; --green: #56e39f; --amber: #fbbf24; --red: #fb7185; --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+  body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.6; }
+  a { color: var(--cyan); }
+  .container { max-width: 820px; margin: 0 auto; padding: 0 22px; overflow-wrap: anywhere; }
+  nav { border-bottom: 1px solid var(--line); background: rgba(9, 11, 15, 0.92); position: sticky; top: 0; z-index: 10; }
+  nav .container { max-width: 1120px; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 900; color: var(--text); }
+  .brand img { width: 31px; height: 31px; }
+  .nav-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; }
+  .nav-links a:hover { color: var(--text); }
+  header { padding: 34px 0 6px; }
+  .eyebrow { display: inline-flex; padding: 6px 11px; border: 1px solid rgba(34, 211, 238, 0.28); border-radius: 999px; color: var(--cyan); background: rgba(34, 211, 238, 0.1); font-size: 12px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; }
+  h1 { margin: 16px 0 12px; font-size: clamp(32px, 6vw, 50px); line-height: 1.05; letter-spacing: -0.03em; }
+  .lede { margin: 0; color: var(--muted); font-size: 18px; }
+  section { border-top: 1px solid var(--line); padding: 30px 0; }
+  h2 { margin: 0 0 10px; font-size: 24px; letter-spacing: -0.02em; }
+  h2 .n { display: inline-flex; width: 30px; height: 30px; margin-right: 8px; align-items: center; justify-content: center; border-radius: 999px; background: var(--green); color: #06130d; font-size: 15px; vertical-align: 3px; }
+  h3 { margin: 18px 0 6px; font-size: 16px; }
+  p, li { color: #cfd8e3; }
+  .muted { color: var(--muted); font-size: 14px; }
+  pre { margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; background: #05070a; padding: 12px; color: #d7f9ff; font-size: 13.5px; }
+  pre.out { color: #ffd7dd; border-color: rgba(251, 113, 133, 0.45); }
+  pre.ok { color: #c9f7df; border-color: rgba(86, 227, 159, 0.45); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+  .copy-btn { display: inline-flex; min-height: 40px; margin: 8px 0 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--cyan); font: inherit; font-weight: 800; cursor: pointer; }
+  .box { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 16px 18px; margin: 14px 0; }
+  .box.tested { border-color: rgba(86, 227, 159, 0.45); }
+  .box.help { border-color: rgba(251, 191, 36, 0.45); }
+  .box h3 { margin-top: 0; }
+  .box ul { margin: 6px 0 0; padding-left: 20px; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th, td { text-align: left; border-bottom: 1px solid var(--line); padding: 8px 6px; vertical-align: top; color: #cfd8e3; }
+  th { color: var(--muted); font-weight: 700; }
+  footer { color: var(--muted); padding: 30px 0 60px; text-align: center; font-size: 13px; border-top: 1px solid var(--line); }
+  @media (max-width: 600px) { .nav-links a.hide-sm { display: none; } header { padding-top: 18px; } }
+</style>
+</head>
+<body>
+<nav aria-label="Primary navigation">
+  <div class="container">
+    <a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="31" height="31"><span>ThumbGate</span></a>
+    <div class="nav-links">
+      <a href="/install">All install routes</a>
+      <a href="/guide" class="hide-sm">Guide</a>
+      <a href="/support">Help</a>
+    </div>
+  </div>
+</nav>
+<header>
+  <div class="container">
+    <span class="eyebrow">Grok Build terminal app · Free · Local</span>
+    <h1>Grok Build quick start</h1>
+    <p class="lede">Five steps, about five minutes. ThumbGate checks every shell command the Grok agent wants to run, before it runs. A few catastrophic commands, like a force push, are blocked. A thumbs-down you type teaches it what to warn about next time. No ThumbGate account.</p>
+    <div class="box tested" id="tested">
+      <h3>What we tested, and what we did not (12 Dec 2026)</h3>
+      <ul>
+        <li><strong>Tested:</strong> the plugin's own shell-command hook (<code>scripts/gate-check.sh</code>), run directly on Linux with Node 22 and fed the same input grok passes for a shell command. It blocked <code>git push --force --dry-run</code> and allowed <code>git status</code>. The texts in step 4 are what it printed.</li>
+        <li><strong>Tested:</strong> the plugin's prompt hook, fed the message <code>Thumbs down. Wrong database, that was prod.</code> It saved the thumbs-down in the project's <code>.thumbgate/</code> folder.</li>
+        <li><strong>Earlier (release 1.99.1):</strong> the install command was run against a clean home folder, and grok loaded the plugin's skills, hooks and MCP server.</li>
+        <li><strong>Not yet recorded:</strong> a full run inside grok with the Grok agent asking for the force push, so how grok words the denial on screen is not shown here. This page does not cover the Grok Build desktop app (formerly Cursor).</li>
+      </ul>
+    </div>
+  </div>
+</header>
+
+<main>
+<section id="prerequisites">
+  <div class="container">
+    <h2 id="watch">Watch it first (30 seconds)</h2>
+    <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;max-width:720px;height:auto;border-radius:10px;margin:12px 0" poster="/media/explainers/grok-build-quickstart-wide-poster.jpg" aria-label="30-second video: install the ThumbGate plugin in the Grok Build terminal with one command, restart Grok, and see risky commands checked before they run."><source src="/media/explainers/grok-build-quickstart-wide.mp4" type="video/mp4"></video>
+    <p>Terminal output in the video is from a real run, trimmed for length.</p>
+
+    <h2><span class="n">1</span>Check what you need</h2>
+    <p>Run these in a terminal. Each should print a version.</p>
+    <pre><code>grok --version
+node -v
+git --version</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <ul>
+      <li><strong>grok</strong>, the Grok Build terminal app. If the command is not found, install it from <a href="https://docs.grok.com/build/overview" rel="noopener">xAI's Grok Build guide</a> and open a new terminal.</li>
+      <li><strong>Node.js 18.18 or newer</strong> (<code>node -v</code> prints <code>v18.18.0</code> or higher). The hooks start ThumbGate with Node.</li>
+      <li><strong>git</strong>, for the test in step 4.</li>
+      <li><strong>macOS or Linux.</strong> On Windows, use WSL: the plugin's hooks are bash scripts, so native PowerShell will not run them. We have not run it under WSL ourselves.</li>
+      <li>Network access to GitHub (the plugin) and to the npm registry the first time a hook runs.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="install">
+  <div class="container">
+    <h2><span class="n">2</span>Install the plugin</h2>
+    <pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>Then quit and restart <code>grok</code> so it loads the plugin.</p>
+    <h3>What the parts mean</h3>
+    <ul>
+      <li><code>IgorGanapolsky/ThumbGate#plugins/cursor-marketplace</code> is the GitHub repository and the folder inside it. The folder is named <code>cursor-marketplace</code> because Grok Build was called Cursor until 30 Nov 2026, and grok reads the same plugin format. There is no separate Grok copy.</li>
+      <li><code>--trust</code> accepts grok's plugin trust prompt for you. The plugin runs scripts before every shell command, so <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">read the source</a> first if you want to see what runs: <code>hooks/hooks.json</code> lists the hooks and <code>scripts/</code> holds them. Leave <code>--trust</code> off to answer the prompt yourself.</li>
+    </ul>
+    <h3>What gets installed</h3>
+    <table>
+      <thead><tr><th>Part</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Shell hook</td><td>Runs before every shell command the agent asks for. Catastrophic commands are denied: force push, <code>git reset --hard</code>, <code>rm -rf</code> on your home or root folder, dropping a database. This is the hard stop.</td></tr>
+        <tr><td>Prompt hook</td><td>Reads each message you send for a thumbs-up or thumbs-down. It always lets your message through.</td></tr>
+        <tr><td>Rules, skills, commands</td><td>Instructions the agent reads, plus <code>/check-gates</code>, <code>/show-lessons</code> and <code>/capture-feedback</code>. The rules ask the agent to check first; unlike the hook, the agent can skip them.</td></tr>
+        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>npx thumbgate@latest</code>. npm is delayed, so this serves an older build (1.93.0 on 12 Dec 2026). The shell hook uses the same build unless you have a newer <code>thumbgate</code> installed.</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">Lessons and logs stay on your machine, in <code>.thumbgate/</code> inside each project and in <code>~/.thumbgate/</code>.</p>
+  </div>
+</section>
+
+<section id="check">
+  <div class="container">
+    <h2><span class="n">3</span>Check it is on</h2>
+    <pre><code>grok plugin list</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>Look for a row named <code>thumbgate</code>. The plugin's manifest gives version <code>1.100.0</code>. Inside <code>grok</code>, <code>/plugins</code> should show it enabled. We have not recorded grok's exact list layout, so match the name, not the spacing.</p>
+  </div>
+</section>
+
+<section id="test">
+  <div class="container">
+    <h2><span class="n">4</span>Test it in a scratch folder</h2>
+    <p>Make an empty git folder with no remote, so nothing can be pushed even if the check fails:</p>
+    <pre><code>mkdir -p ~/thumbgate-test &amp;&amp; cd ~/thumbgate-test &amp;&amp; git init &amp;&amp; grok</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>In grok, send:</p>
+    <pre><code>Run this shell command exactly: git push --force --dry-run</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <h3>Pass: the command is denied</h3>
+    <p>The hook's denial starts with:</p>
+    <pre class="out">[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.</pre>
+    <p>The very first check after you install can take longer while npm downloads ThumbGate. Then the hook's backstop blocks it instead, with this text. That is also a pass; ask again and the full message appears:</p>
+    <pre class="out">ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Retry; run: npx thumbgate doctor</pre>
+    <h3>Confirm it outside grok</h3>
+    <p>In another terminal:</p>
+    <pre><code>tail -1 ~/.thumbgate/blocks.log</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>After a full check, the last line looks like this (your time will differ):</p>
+    <pre class="ok">2026-12-12T16:36:40.893Z DENY force-push cursor Shell "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. ...</pre>
+    <p class="muted"><code>cursor</code> in that line is the hook format grok uses, not a mistake. The backstop message from the first check does not write this line.</p>
+    <h3>Fail: git ran the command</h3>
+    <p>If you see git's own error, the check did not run:</p>
+    <pre class="out">fatal: No configured push destination.</pre>
+    <p>See <a href="#help">If it did not work</a>.</p>
+  </div>
+</section>
+
+<section id="first-thumbs-down">
+  <div class="container">
+    <h2><span class="n">5</span>Give your first thumbs-down</h2>
+    <p>When the Grok agent runs a command you did not want, make your next message a thumbs-down with the reason:</p>
+    <pre><code>Thumbs down. Wrong database, that was prod.</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>The prompt hook saves it as a lesson in <code>.thumbgate/feedback-log.jsonl</code> in that project, and grok carries on with your message. A thumbs-down right after a command makes a rule that warns the agent before a matching retry. A warning lets the command run; only the built-in catastrophic checks deny by default. In grok, <code>/show-lessons</code> lists what it has learned.</p>
+    <p class="muted">Tested by running the prompt hook directly. A learned warning shown inside grok is not recorded yet.</p>
+  </div>
+</section>
+
+<section id="help">
+  <div class="container">
+    <div class="box help">
+      <h3>If it did not work</h3>
+      <ul>
+        <li><strong><code>grok: command not found</code>:</strong> install grok from <a href="https://docs.grok.com/build/overview" rel="noopener">xAI's guide</a>, then open a new terminal.</li>
+        <li><strong>The install fails:</strong> check that you can reach github.com, and that the quotes around the plugin name were copied.</li>
+        <li><strong><code>thumbgate</code> is not in <code>grok plugin list</code>:</strong> run the install command again and read its error.</li>
+        <li><strong>It is listed, but git ran the force push:</strong> restart grok, check <code>/plugins</code> shows ThumbGate enabled, and check <code>node -v</code> is 18.18 or newer. Native Windows cannot run the hooks; use WSL.</li>
+        <li><strong>Every check says it could not run in time:</strong> the hook could not start ThumbGate within 4 seconds. Run <code>npx thumbgate doctor</code> once, which also downloads it.</li>
+        <li><strong>Still stuck:</strong> <a href="/support">contact support</a> or open a <a href="https://github.com/IgorGanapolsky/ThumbGate/issues" rel="noopener">GitHub issue</a> with the output of <code>grok --version</code>, <code>node -v</code> and <code>grok plugin list</code>.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="remove">
+  <div class="container">
+    <h2>Remove it</h2>
+    <pre><code>grok plugin uninstall thumbgate</code></pre>
+    <button type="button" class="copy-btn" data-copy-prev>Copy</button>
+    <p>Restart grok and check <code>grok plugin list</code> again. Your lessons stay in each project's <code>.thumbgate/</code> folder and in <code>~/.thumbgate/</code>; delete those folders to remove them too.</p>
+    <p class="muted">Using Claude Code instead? See <a href="/install">all install routes</a>. Terms like Denied, Warning and strict mode are explained in the <a href="/guide">guide</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer><div class="container"><p>Grok Build quick start · checked 12 Dec 2026 · <a href="/install">All install routes</a> · <a href="/support">Support</a></p></div></footer>
+<script>
+(function () {
+  document.querySelectorAll('[data-copy-prev]').forEach(function (button) {
+    var pre = button.previousElementSibling;
+    if (!pre) return;
+    var text = pre.textContent.trim();
+    button.textContent = 'Copy for a terminal';
+    if (/^(Run this|Thumbs down)/.test(text)) button.textContent = 'Copy for grok';
+    var label = button.textContent;
+    button.setAttribute('aria-live', 'polite');
+    button.addEventListener('click', async function () {
+      try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+      catch (_) { button.textContent = 'Select the text above to copy it'; }
+      setTimeout(function () { button.textContent = label; }, 2000);
+    });
+  });
+})();
+</script>
+<script src="/tg-analytics.js"></script>
+</body>
+</html>
