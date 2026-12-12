@@ -12,7 +12,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const MCP_VERSION_FILE = 'mcp-server-version.json';
-const CONVERGE_COMMAND = 'npx thumbgate@latest self-update';
+const CONVERGE_COMMAND = 'thumbgate update';
 
 function parseVersion(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));

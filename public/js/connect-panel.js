@@ -319,6 +319,9 @@
         // Terminal only (Igor, 12 Dec 2026): the desktop draft route is not offered until a real desktop run proves it.
         card.appendChild(text('strong', 'Claude Code · terminal (tested)'));
         card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.292+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
+        card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Not sure of your versions? Run '), text('code', 'claude --version'),
+          doc.createTextNode(' and '), text('code', 'node -v'), doc.createTextNode('. Too old? Run '), text('code', 'claude update'),
+          doc.createTextNode(', or get Node from '), el(doc, 'a', {href: 'https://nodejs.org', rel: 'noopener', text: 'nodejs.org'}), doc.createTextNode('.')]));
         buttons.append(copyButton('Copy terminal command', agent.initCmd, 'a terminal', null, 'command'));
         manual = null;
       } else {
@@ -345,8 +348,10 @@
       if (!claude) {
         verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
       }
-      var version = claude ? 'Claude Code 2.1.346' : 'Grok 2.0.15';
-      verification.appendChild(text('small', 'Tested Dec 11, 2026 on Linux · ' + version + ' · ThumbGate plugin 1.99.4' + (claude ? '.' : ' · npm fallback 1.93.0.')));
+      // Update only after re-running the install, check and removal on that release (evidence in the PR that changes it).
+      verification.appendChild(text('small', claude
+        ? 'Tested Dec 12, 2026 on Linux · Claude Code 2.1.346 · ThumbGate plugin 1.101.1.'
+        : 'Install test last run Dec 11, 2026 on Linux · Grok 2.0.15 · plugin 1.99.4 (the latest release is newer) · npm fallback 1.93.0.'));
       card.appendChild(verification);
       if (claude && manual) { manual.appendChild(review); card.appendChild(manual); }
       card.appendChild(text('small', 'Terminal install and removal tested.'));

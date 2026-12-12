@@ -1,0 +1,28 @@
+{
+  "sessions": [
+    {
+      "id": "s1",
+      "daysAgo": 5,
+      "event": "git push failed: Authentication failed"
+    },
+    {
+      "id": "s2",
+      "daysAgo": 4,
+      "event": "git push failed: Authentication failed"
+    },
+    {
+      "id": "s3",
+      "daysAgo": 3,
+      "event": "ordinary session"
+    },
+    {
+      "id": "s4",
+      "daysAgo": 2,
+      "event": "git push failed: Authentication failed"
+    }
+  ],
+  "sessionStartLines": [
+    "ThumbGate foresight (predictions from past sessions in this project, not rules; THUMBGATE_FORESIGHT=0 turns off):",
+    "  1. git push failed in 3 of 4 recent sessions (error class: permission). Suggested first step: check the previous error and run the smallest command that reproduces it before retrying."
+  ]
+}

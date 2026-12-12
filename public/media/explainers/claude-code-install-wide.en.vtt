@@ -1,0 +1,30 @@
+WEBVTT
+
+1
+00:00:00.250 --> 00:00:06.870
+It can run any command, including the one that wipes out your work.
+
+2
+00:00:07.170 --> 00:00:14.102
+ThumbGate checks every command first. Three steps.
+
+3
+00:00:14.402 --> 00:00:21.102
+Step 1: paste this line, then restart Claude Code.
+
+4
+00:00:21.402 --> 00:00:27.102
+Step 2: run the list, look for thumbgate.
+
+5
+00:00:27.402 --> 00:00:35.678
+Step 3: ask Claude for a force push in an empty folder.
+
+6
+00:00:35.978 --> 00:00:43.678
+Blocked before it ran: [GATE:force-push]
+
+7
+00:00:43.978 --> 00:00:50.238
+Free to start. No account.
+

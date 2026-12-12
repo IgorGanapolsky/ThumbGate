@@ -16,3 +16,7 @@ Every terminal line in `scenes.js` was copied from a real run on 2026-12-12 in a
 `thumbgate init`, `thumbgate capture --feedback=down ...` then `gate-check` in a second session (it prints "Recent mistakes ... do NOT repeat", so the video says warns), `gate-check` for `git push origin main` (denied by `protected-branch-push`), and `thumbgate decision-check`. The Monday "site goes down" lines are labelled as an illustrated example. The Grok install command is the one on /install#grok.
 
 Rules: lessons you teach it warn, only default destructive gates block; free to start, Pro $19/mo (quote only what /pricing says); no version claims beyond the lines shown. Re-record when output changes.
+
+## v2 (12 Dec 2026)
+
+The site now ships v2: `scenes2.js` + `render2.js` (+ `tts.py`) render narrated, captioned videos (free Edge neural voice via `pip install edge-tts`; behind a TLS proxy set SSL_CERT_FILE). Output: `public/media/explainers/{hero-30s,claude-code-install,learns-across-sessions,grok-build-install}-{wide,tall}.mp4` plus `.en.vtt` captions. v1 (`scenes.js`, `render.js`) is kept for reference.

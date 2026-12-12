@@ -24,9 +24,9 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="https://www.valtersit.com/it-projects/"><img src="https://www.valtersit.com/it-projects/badge.svg" alt="Listed on ValtersIT IT Projects" /></a>
 </p>
 
-## Watch it in 45 seconds
+## Watch it in 30 seconds
 
-<p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/learns-across-sessions-wide-poster.jpg" alt="Video: an AI deploys without tests, you give a thumbs-down and a reason, and the next session warns it first" width="80%" /></a></p>
+<p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/hero-30s-wide-poster.jpg" alt="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked" width="80%" /></a></p>
 
 Plain-language videos with real terminal output: [install and first block (30 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (45 s)](https://thumbgate.ai/how-it-works#watch) and the [Grok Build quick start](https://thumbgate.ai/install#grok).
 
@@ -67,7 +67,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 
 **Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet (coming):** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
 
-[**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
+[**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) (three clicks, real output) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
 
 ## How it learns
 
@@ -83,7 +83,14 @@ flowchart LR
 
 1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
-3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
+3. **Session 3, no thumb needed:** mistakes that recur across your recent Claude Code sessions (failures, reverts, declined calls, corrections) come back at session start. Real output of the formatter in `scripts/passive-learn.js` on sample history:
+
+   ```
+   ThumbGate foresight (predictions from past sessions in this project, not rules; THUMBGATE_FORESIGHT=0 turns off):
+     1. edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing; edits there were reverted before.
+   ```
+
+   Up to three lines, weighted toward recent sessions. Advisory: it blocks nothing.
 
 **Measured, with the misses** (10 scenarios we wrote, replay of the real hooks, two identical runs; not measured: whether the agent proposes the mistake less often):
 
@@ -95,7 +102,7 @@ flowchart LR
 | Near-miss commands falsely flagged | 5 of 20 (3 from the lesson, 2 from other checks) |
 | With the free limits left on | 3 of 10 lessons kept |
 
-Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · `node scripts/three-arm-benchmark.js`.
+Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js`.
 
 Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Free keeps 3 active learned rules; in our replay free kept 3 of 10 lessons, which is where Pro helps. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 

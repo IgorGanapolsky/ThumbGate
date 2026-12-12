@@ -182,9 +182,9 @@ async function checkUpdate(options = {}) {
           console.log('│      To update, run: git pull                          │');
         } else {
           console.log('│  👉  To install this update, run:                      │');
-          console.log('│      npm install -g thumbgate@latest                   │');
+          console.log('│      thumbgate update                                  │');
           console.log('│  👉  Or update in-place with:                          │');
-          console.log('│      npx thumbgate self-update                         │');
+          console.log('│      (a Claude plugin: claude plugin update thumbgate@thumbgate-marketplace)│');
         }
         console.log('└────────────────────────────────────────────────────────┘\n');
       }
@@ -210,7 +210,16 @@ async function checkUpdate(options = {}) {
 
 const SKEW_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const STATE_FILE = 'runtime-skew-reported.json';
-const UPDATE_COMMAND = 'npx thumbgate@latest self-update';
+// npm is frozen at 1.93.0 while the publisher account is suspended, so `npx thumbgate@latest self-update` would
+// leave hooks on that version. `thumbgate update` reads the GitHub release channel; a plugin updates through Claude Code.
+const UPDATE_COMMAND = 'thumbgate update';
+const PLUGIN_UPDATE_COMMAND = 'claude plugin update thumbgate@thumbgate-marketplace';
+
+function updateAdvice(env = process.env, root = PROJECT_ROOT) {
+  const norm = String(root).split(path.sep).join('/');
+  const plugin = /\/\.claude\/plugins\//.test(norm) || (env.CLAUDE_PLUGIN_ROOT && path.resolve(env.CLAUDE_PLUGIN_ROOT) === path.resolve(root));
+  return plugin ? `${PLUGIN_UPDATE_COMMAND}` + '` and then `/reload-plugins' : UPDATE_COMMAND;
+}
 
 function runtimeDir(env = process.env) {
   const home = env.HOME || env.USERPROFILE || os.homedir();
@@ -293,11 +302,11 @@ function buildSkewNotice(runtimeVersion, currentVersion, { updating = false } = 
   if (updating) {
     return `ThumbGate's hooks on this machine run v${runtimeVersion}; they are being updated to v${currentVersion} in the background `
       + `and pick it up on the next hook run. If the person asks about ThumbGate or its gates and the hooks still look old, `
-      + `\`${UPDATE_COMMAND}\` updates them by hand.`;
+      + `\`${updateAdvice()}\` updates them by hand.`;
   }
   return `ThumbGate's hooks on this machine run v${runtimeVersion}, but v${currentVersion} is installed for the MCP server, `
     + `so fixes since v${runtimeVersion} are not active in the hooks. If the person asks about ThumbGate or its gates, `
-    + `tell them once that \`${UPDATE_COMMAND}\` updates the hooks.`;
+    + `tell them once that \`${updateAdvice()}\` updates the hooks.`;
 }
 
 /**
@@ -369,23 +378,14 @@ function selfUpdate(options = {}) {
     return false;
   }
 
-  // Hooks run the cached runtime, not the global install, so update it first: a global install
-  // that fails for permissions (common without sudo) must not leave the hooks on the old build.
-  const runtime = refreshHookRuntime();
-  if (runtime.reason === 'install-failed') {
-    console.error('❌ Self-update incomplete: hooks still run the old runtime.');
+  // npm is frozen at 1.93.0 while the publisher account is suspended, so `npm install thumbgate@latest` would put an
+  // older build over a newer one. `thumbgate update` reads the GitHub release channel, refreshes the hook runtime
+  // and the global install, and never installs anything older than what it was asked for.
+  const { spawnSync } = require('child_process');
+  const updated = spawnSync(process.execPath, [path.join(PROJECT_ROOT, 'bin', 'cli.js'), 'update'], { stdio: 'inherit' });
+  if (updated.status !== 0) {
+    console.error('❌ Self-update incomplete: run `thumbgate update` to see why.');
     return false;
-  }
-  try {
-    console.log('Running: npm install -g thumbgate@latest');
-    execSync('npm install -g thumbgate@latest', { stdio: 'inherit' });
-  } catch (err) {
-    if (!runtime.refreshed) {
-      console.error(`❌ Self-update failed: ${err.message}`);
-      console.log('Please run: sudo npm install -g thumbgate@latest');
-      return false;
-    }
-    console.log(`⚠️  Global install skipped (${err.message}); the hooks are updated.`);
   }
   if (options.all) {
     try {
@@ -407,7 +407,7 @@ function selfUpdate(options = {}) {
       for (const c of rc.stale) console.log(`   - ${c.role} v${c.version} ${c.path || ''}`.trimEnd());
       const checkouts = rc.stale.filter((c) => c.path && fs.existsSync(path.join(c.path, '.git')));
       if (checkouts.length) console.log('   A checkout is updated with `git pull` in that folder, not with npm.');
-      if (rc.stale.length > checkouts.length) console.log('   A copy outside this npm prefix (another node install) needs `npm install -g thumbgate@latest` run with that npm; an MCP server picks the update up when its agent restarts.');
+      if (rc.stale.length > checkouts.length) console.log('   A copy outside this npm prefix (another node install) needs `thumbgate update` run with that npm; an MCP server picks the update up when its agent restarts.');
     }
   } catch { /* the report is advisory */ }
   console.log('✨ Self-update complete! Run `thumbgate version` to verify.');
