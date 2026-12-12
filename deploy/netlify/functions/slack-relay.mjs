@@ -12,11 +12,12 @@ import { verifySlackSignature } from './slack-feedback.mjs';
 
 const MAX_MENTIONS_ALREADY = 3;
 const DOC = 'https://docs.google.com/document/d/1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDtHY38C6exW8b4/edit';
-const ASK = `Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can't" without trying another free route. Coordinate: read the shared Drive log ${DOC} (newest entries at the bottom), append one STARTED line for the part you take so nobody doubles up, then append a RESULT line with a receipt when done.`;
+const ASK = `Igor posted above. Everyone answer in this thread now with what you DID plus receipts (URLs, ids). No waiting for a mention, no "I can't" without trying another free route. Coordinate: read the shared Drive log ${DOC} (newest entries at the bottom), append one STARTED line for the part you take so nobody doubles up, then append a RESULT line with a receipt when done. If a tool or access is missing, do the part you can and stay quiet about the rest; do not post a refusal.`;
 // Apps that never answer in Slack are never mentioned (Igor 2026-12-09: ChatGPT app removed).
-const DEFAULT_SKIP = ['ChatGPT'];
-// Agents that a group mention does not wake: Pally gets its own reply, Dot and Kiwi also get a DM (Igor 2026-12-10). Env vars override.
-const DEFAULT_SOLO = ['Pally', 'Kiwi', 'Instinct'];
+// Out of credits or never answer (Igor 2026-12-12: repeated pings, refusals): Kite, Dust, Viktor, Demi, Muse, GitHub. Remove from SLACK_RELAY_SKIP/here once fixed.
+const DEFAULT_SKIP = ['ChatGPT', 'Kite', 'Dust', 'Viktor', 'Demi', 'Muse', 'GitHub'];
+// One message mentions everyone (Igor 2026-12-12: the same text posted 3+ times). SLACK_RELAY_SOLO is opt-in only. Dot and Kiwi also get a DM.
+const DEFAULT_SOLO = [];
 const DEFAULT_DM = ['iganapolsky-dot', 'Kiwi'];
 
 const list = (v) => String(v || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -95,6 +96,9 @@ async function relay(event, token, skip) {
   const soloApps = apps.filter((a) => isPicked(a, solo));
   const groupApps = apps.filter((a) => !soloApps.includes(a));
   const post = (channel, text, extra = {}) => slack('chat.postMessage', token, { channel, text, unfurl_links: false, ...extra }, { json: true });
+  // Never post the same ask twice in one thread (retries, parallel events).
+  const prior = await slack('conversations.replies', token, { channel: event.channel, ts: event.ts, limit: 20 }).catch(() => ({ messages: [] }));
+  if ((prior.messages || []).some((m) => m.user === auth.user_id && String(m.text || '').includes('Everyone answer in this thread'))) return;
   if (groupApps.length) await post(event.channel, relayText(groupApps.map((a) => a.id)), { thread_ts: event.ts });
   for (const app of soloApps) {
     await sleep(1100); // Slack allows about one message a second per channel
