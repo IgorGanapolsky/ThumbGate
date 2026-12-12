@@ -753,7 +753,23 @@
     /* Phones: get both hero buttons above the fold (daily grade, 28 Nov 2026). */
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
-  </style>
+      .learns { padding: 56px 0; }
+    .learn-pillars { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .learn-pillars li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(16, 23, 34, 0.7); }
+    .learn-pillars strong { display: block; margin-bottom: 4px; }
+    .learn-pillars span { color: var(--muted); font-size: 14px; }
+    .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+    .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
+    .learn-card h3 { margin: 0 0 8px; font-size: 16px; }
+    .learn-card pre { margin: 0 0 10px; white-space: pre-wrap; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .learn-card .learn-ok { color: var(--green); }
+    .learn-note { color: var(--muted); font-size: 14px; margin: 0; }
+    .learn-loop { margin: 22px 0 8px; }
+    .learn-loop svg { width: 100%; height: auto; }
+    .learn-loop figcaption { color: var(--muted); font-size: 14px; }
+    @media (max-width: 640px) { .learn-pillars { grid-template-columns: 1fr 1fr; } .learn-pillars li { padding: 10px; } }
+    .learn-sub { margin: 24px 0 8px; font-size: 18px; }
+</style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
        Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
@@ -809,21 +825,22 @@
       <div class="shell hero-grid">
         <div class="hero-copy">
           <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
-          <div class="eyebrow">Built for Claude Code · checks tool calls before they run</div>
+          <div class="eyebrow">The guardrail and learning layer for Claude Code.</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <h1>The guardrail and learning layer for Claude Code.</h1>
-          <p class="hero-proof hero-benefit"><strong>Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</strong></p>
-          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Give any other command a thumbs-down once and ThumbGate warns you the next time Claude tries it, even in a new session. Other checks only warn. <a href="#coverage">See coverage</a>.</p>
+          <h1>Your coding agent shouldn't need the same correction twice.</h1>
+          <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
+          <p class="hero-lede">Thumbs-down a command once and it is flagged before it runs again, in any session. Mistakes that recur across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
-            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
+            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it learn in 30 seconds</a>
           </div>
           <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
+          <p class="hero-proof hero-proof-small">Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -864,23 +881,73 @@
       </div>
     </section>
 
-    <section id="see-it" class="loop-demo">
+    <section id="see-it" class="learns">
+      <span id="learns" aria-hidden="true"></span>
       <div class="shell">
-        <div class="section-kicker">See it in 10 seconds</div>
-        <h3 class="section-title">A bad command stops. A safe one passes.</h3>
-        <div class="demo-stage" role="img" aria-label="Demo: rm -rf ~ is BLOCKED with a red thumbs-down; npm test is ALLOWED with a green thumbs-up.">
-          <div class="demo-scene demo-a" aria-hidden="true">
-            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">rm -rf ~</span><span class="demo-cursor"></span></div>
-            <p class="demo-cap">Stopped before it ran.</p>
-            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>BLOCKED</div>
-          </div>
-          <div class="demo-scene demo-b" aria-hidden="true">
-            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">npm test</span><span class="demo-cursor"></span></div>
-            <p class="demo-cap">Safe command. Passes.</p>
-            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>ALLOWED</div>
-          </div>
+        <div class="section-kicker">Teach it once</div>
+        <span id="demo" aria-hidden="true"></span>
+        <h3 class="section-title">Watch it learn across three sessions.</h3>
+        <p class="section-lede">An example. The steps ship today; the mistakes are made up.</p>
+        <ol class="learn-pillars" aria-label="The four parts of the loop">
+          <li><strong>👎 Learn</strong><span>Say what went wrong.</span></li>
+          <li><strong>🧠 Remember</strong><span>Saved in <code>.thumbgate/</code>.</span></li>
+          <li><strong>🛡 Protect</strong><span>Matching actions are flagged first.</span></li>
+          <li><strong>📈 Improve</strong><span>Stats show if it stuck.</span></li>
+        </ol>
+        <div class="learn-sessions">
+          <article class="learn-card">
+            <h3>Session 1: the mistake</h3>
+            <pre><span class="t-dim">Claude Code</span>
+migrate --env prod --force
+
+<span class="t-dim">ThumbGate</span>
+No matching lesson yet.</pre>
+            <p><span class="t-dim">You</span> 👎 Wrong database. Do not migrate production without my approval.</p>
+            <pre class="learn-ok">✓ Lesson saved locally
+✓ Matching check created</pre>
+          </article>
+          <article class="learn-card">
+            <h3>Session 2: a brand new chat</h3>
+            <pre><span class="t-dim">Claude Code</span>
+migrate --env prod --force
+
+<span class="t-warn">⚠ ThumbGate: you corrected this before</span>
+"Wrong database. Do not migrate
+ production without my approval."</pre>
+            <p class="learn-note">Warns by default; strict mode denies. Some rewordings slip through.</p>
+          </article>
+          <article class="learn-card">
+            <h3>Session 3: it spots the pattern</h3>
+            <pre><span class="t-warn">Session-start briefing (advisory)</span>
+Edits under src/auth were reverted in
+3 of 5 recent sessions. Suggested first
+step: state your plan for the folder
+before editing.</pre>
+            <p class="learn-note">Built from recent Claude Code sessions. Advisory: it blocks nothing.</p>
+          </article>
         </div>
-        <p class="demo-caption">Illustration. By default <code>rm -rf ~</code> is denied the first time; a command you thumbs-down is flagged next time.</p>
+        <figure class="learn-loop">
+          <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
+            <defs><marker id="lp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker></defs>
+            <g font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#e8eef7" text-anchor="middle">
+              <rect x="6" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="71" y="64">Your 👎</text><text x="71" y="82" fill="#9ca8ba">with a reason</text>
+              <rect x="166" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="231" y="64">Saved lesson</text><text x="231" y="82" fill="#9ca8ba">in .thumbgate/</text>
+              <rect x="326" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="391" y="64">Check before</text><text x="391" y="82" fill="#9ca8ba">the next action</text>
+              <rect x="486" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="551" y="64">stats · effect</text><text x="551" y="82" fill="#9ca8ba">did it stick?</text>
+              <rect x="646" y="40" width="108" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="700" y="64">improve</text><text x="700" y="82" fill="#9ca8ba">you approve</text>
+            </g>
+            <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
+          </svg>
+          <figcaption><code>thumbgate improve</code> proposes loosening or tightening checks. Nothing changes until you run it with <code>--apply</code>.</figcaption>
+        </figure>
+        <h3 class="learn-sub">Does it get better? Measure it.</h3>
+        <ul class="why-list">
+          <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
+          <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
+          <li><strong>Stale learned gates expire.</strong></li>
+        </ul>
+        <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
+        <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
     </section>
 

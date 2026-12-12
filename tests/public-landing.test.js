@@ -661,8 +661,9 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  // 2600 (version checks and exact block-test commands, 12 Dec 2026); 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
-  assert.ok(words.length <= 2600,`visible homepage is ${words.length} words`);
+  // 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
+  // 2700: version checks and exact block-test commands (2600, 12 Dec 2026), then the three-session learning demo replaces the rm -rf demo (12 Dec 2026). 2800: the 45-second learning video block joined the three-session demo (12 Dec 2026).
+  assert.ok(words.length <= 2800,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -688,12 +689,12 @@ test('hero makes one promise, shows the default warning on a matching retry, and
 
   // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
-  assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
+  assert.match(hero, /<h1>Your coding agent shouldn't need the same correction twice\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
+  assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
-  assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
-  assert.match(hero, /warns you the next time Claude tries it, even in a new session/i);
+  assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
+  assert.match(hero, /flagged before it runs again, in any session/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -804,7 +805,7 @@ test('homepage keeps the thumbs branding and one Pro checkout card', () => {
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
   const heroStart = landingPage.indexOf('<!-- HERO -->');
-  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="try">'));
+  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="see-it"'));
   assert.doesNotMatch(heroBlock.replace(/<pre data-recorded-deny>[\s\S]*?<\/pre>/, ''), /👍|👎/, 'hero art uses vector thumbs, not stock emoji');
 });
 

@@ -322,8 +322,8 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h3>3. Rules become checks</h3>
 <p>Prevention rules are enforced as pre-action checks. The check fires at the <code>PreToolUse</code> hook level — inside the agent's runtime, before the tool call executes.</p>
 
-<h3>4. Checks adapt via Thompson Sampling</h3>
-<p>Checks that block too aggressively (high false-positive rate) get their confidence reduced automatically. Checks that catch real mistakes get reinforced. This is Bayesian multi-armed bandit optimization, not static rules.</p>
+<h3>4. You see whether it stuck</h3>
+<p><code>thumbgate effect</code> counts repeat mistakes per 100 and the blocks you overrode, and <code>thumbgate stats</code> shows your approval trend. <code>thumbgate improve</code> proposes loosening checks you keep overriding and tightening ones that are never overridden. By default it only proposes; nothing changes until you run it with <code>--apply</code>.</p>
 
 <h2>Memory That Persists Across Sessions</h2>
 <p>ThumbGate stores feedback in a local SQLite database with FTS5 full-text indexing. Lookups are sub-millisecond even at tens of thousands of entries. Old entries that contradict newer evidence are auto-pruned via Bayesian belief decay.</p>
@@ -350,7 +350,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
   <tr><td>Enforcement</td><td>Suggestion (can be ignored)</td><td>Flags + logs; hard-blocks critical / strict mode</td></tr>
   <tr><td>When they fire</td><td>At prompt load</td><td>Before a tool runs</td></tr>
   <tr><td>Auto-generated</td><td>No — hand-written</td><td>Yes — from feedback</td></tr>
-  <tr><td>Adaptive</td><td>No</td><td>Yes — Thompson Sampling</td></tr>
+  <tr><td>Adaptive</td><td>No</td><td>Proposes changes from your overrides (<code>thumbgate improve</code>)</td></tr>
   <tr><td>Persist across sessions</td><td>Only if in a file</td><td>SQLite + JSONL</td></tr>
 </table>
 
