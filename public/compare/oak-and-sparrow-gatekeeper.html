@@ -103,7 +103,7 @@
       "name": "Both say 'deterministic, no AI in the gate'. Why is that important?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "An enforcement layer that calls an LLM to decide whether to block introduces the same non-determinism the layer is supposed to fix. Both Gatekeeper and ThumbGate solve this the same way: pure pattern matching against a deterministic rule set. Gatekeeper's rules are derived from statutes (each rule maps to a specific legal citation). ThumbGate's rules are derived from operator feedback through Thompson Sampling auto-promotion (each rule must pass precision/recall thresholds before going live). Different sources of truth, same fast / auditable / no-LLM enforcement path."
+        "text": "An enforcement layer that calls an LLM to decide whether to block introduces the same non-determinism the layer is supposed to fix. Both Gatekeeper and ThumbGate solve this the same way: pure pattern matching against a deterministic rule set. Gatekeeper's rules are derived from statutes (each rule maps to a specific legal citation). ThumbGate's rules are derived from operator thumbs-downs (they warn by default, and a drafted check denies only after a backtest shows few false blocks). Different sources of truth, same fast / auditable / no-LLM enforcement path."
       }
     },
     {
@@ -166,7 +166,7 @@
           <tr>
             <td>Rule source</td>
             <td>93 deontic rules derived from active statutes (HIPAA, FERPA, CCPA/CPRA, COPPA, CPNI, PCI DSS, FINRA, EU AI Act, SB-1001 CA, Colorado AI Act). Each rule maps to a specific legal citation.</td>
-            <td>Operator feedback (👍/👎) auto-promoted via Thompson Sampling; LLM-generated candidates that must pass precision/recall gates before activation. Each rule traceable to the lesson that produced it.</td>
+            <td>Operator feedback (👍/👎) turned into learned checks that warn by default; drafted checks deny only after a backtest shows few false blocks. Each rule traceable to the lesson that produced it.</td>
           </tr>
           <tr>
             <td>Enforcement primitive</td>

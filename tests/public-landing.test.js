@@ -688,9 +688,9 @@ test('hero makes one promise, shows the default warning on a matching retry, and
 
   // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
-  assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
+  assert.match(hero, /<h1>Your coding agent shouldn't need the same correction twice\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
-  assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
+  assert.match(hero, /For Claude Code · learns from your corrections/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
   assert.match(hero, /warns you the next time Claude tries it, even in a new session/i);
@@ -725,6 +725,10 @@ test('homepage explains the product in four short steps', () => {
   const how = landingPage.slice(landingPage.indexOf('<section id="how-it-works">'), landingPage.indexOf('<section id="install">'));
   assert.ok(how.length > 0, 'how-it-works sits between the tester and the install steps');
   for (const step of ['Capture feedback', 'Remember locally', 'Rank and refine', 'Gate the next action']) assert.match(how, new RegExp(step));
+  // 12 Dec 2026 audit: the loop names what learns without a thumb (foresight) and that learned rules expire.
+  assert.match(how, /foresight/i);
+  assert.match(how, /expire after 90 days/);
+  assert.doesNotMatch(how, /Thompson Sampling|self-healing|self-improving/i);
   assert.match(how, /warns or denies it/);
   assert.ok(normalizeHtmlText(how).split(/\s+/).length < 110, 'four steps, not an essay');
 });

@@ -1,0 +1,5 @@
+---
+"thumbgate": patch
+---
+
+Homepage and README now lead with the learning loop: "Your coding agent shouldn't need the same correction twice." A recorded two-session run (allowed, thumbs-down, flagged in a new session) replaces the static block demo at the top, and "How it gets better over time" names what learns without a thumb (session-start foresight, advisory), the 90-day expiry on learned rules, and `effect` / `improve`. The README gets the same run plus a table of what runs on its own, what only warns and what is not shipped, a working demo link (the old `#demo` anchor did not exist), and no longer says the warning carries your reason. The hero banner drops "Infrastructure Firewall" and "Self-Improving Rules". /compare, the guide, llm-context, llms.txt, the blog index and 15 compare and learn pages stop claiming Thompson Sampling tunes or promotes checks, "learns and adapts automatically", a "self-improving firewall" and self-healing schema adapters; four new banned claims in config/product-facts.json keep those out.

@@ -7,9 +7,9 @@
   "buyer": "individual developers using Claude Code, Cursor and similar coding agents",
   "oneLine": "ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.",
   "positioning": {
-    "headline": "The guardrail and learning layer for Claude Code.",
+    "headline": "Your coding agent shouldn't need the same correction twice.",
     "title": "ThumbGate — The guardrail and learning layer for Claude Code",
-    "lede": "Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Give any other command a thumbs-down once and ThumbGate warns you the next time Claude tries it, even in a new session. Other checks only warn.",
+    "lede": "Give a command a thumbs-down once and ThumbGate warns you the next time Claude tries it, even in a new session. Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Other checks only warn.",
     "description": "ThumbGate is the guardrail and learning layer for Claude Code: your thumbs-downs on its commands become checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.",
     "packageDescription": "ThumbGate Pre-Action Checks, the guardrail and learning layer for Claude Code, deny catastrophic commands and secret leaks by default."
   },
@@ -158,7 +158,11 @@
     {"pattern": "cannot repeat this mistake", "why": "A learned rule warns by default and can be reworded around; say the saved mode, never that the agent cannot repeat it"},
     {"pattern": "synced across every machine", "why": "Rules synced across machines are not shipped"},
     {"pattern": "follows your whole team", "why": "Team-shared rules are not shipped"},
-    {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"}
+    {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"},
+    {"pattern": "self-improving firewall", "why": "Learning comes from your thumbs and repeated failures; nothing improves itself unsupervised (audit, 12 Dec 2026)"},
+    {"pattern": "learns and adapts automatically", "why": "Learned rules come from your thumbs-downs; foresight and self-improve only advise or propose (audit, 12 Dec 2026)"},
+    {"pattern": "(?:checks|gates|rules) (?:adapt|are tuned)[^.]{0,60}Thompson Sampling", "why": "Thompson Sampling is not in the gate path; it does not tune checks (audit, 12 Dec 2026)"},
+    {"pattern": "(?:promot\\w*|tuned?)[^.]{0,30}(?:via|through|using) Thompson Sampling|Thompson Sampling (?:auto-)?promot", "why": "Rules are promoted by counting thumbs-downs and repeat failures, not by Thompson Sampling (audit, 12 Dec 2026)"}
   ],
   "bannedClaimSurfaces": [
     "public/index.html",

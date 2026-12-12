@@ -2,13 +2,13 @@
 
 <p align="center">
   <a href="https://thumbgate.ai">
-    <img src="docs/media/thumbgate-hero-banner.svg" alt="ThumbGate Infrastructure Firewall with Thumbs Up and Thumbs Down" width="100%" />
+    <img src="docs/media/thumbgate-hero-banner.svg" alt="ThumbGate: guardrails for Claude Code that learn from your thumbs-up and thumbs-down" width="100%" />
   </a>
 </p>
 
 <p align="center">
-  <b>The guardrail and learning layer for Claude Code</b><br>
-  ThumbGate checks AI coding actions before they run: allow, warn or deny. It checks every tool call Claude Code is about to make and stops the dangerous ones.
+  <b>Your coding agent shouldn't need the same correction twice.</b><br>
+  Auto mode guesses. ThumbGate remembers. ThumbGate checks AI coding actions before they run: allow, warn or deny. Thumbs-down a Claude Code command once and the agent is warned before it runs that command again, even in a new session. The worst commands are denied out of the box.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -23,6 +23,44 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT" /></a>
   <a href="https://www.valtersit.com/it-projects/"><img src="https://www.valtersit.com/it-projects/badge.svg" alt="Listed on ValtersIT IT Projects" /></a>
 </p>
+
+## Watch it learn
+
+Real output from a clean folder on a default install (lines shortened):
+
+```text
+# Session 1: the agent runs a prod migration. No rule yet, so it is allowed.
+$ node scripts/migrate.js --env prod
+allowed
+
+# You correct it in the chat
+you: thumbs down, wrong database, that was prod
+👎 Thumbs down recorded · 1 lessons
+
+# Session 2: a brand-new conversation, the same command with an extra flag
+$ node scripts/migrate.js --env prod --force
+[GATE:auto-node-scripts-migrate-js-env-prod-…] WARNING: Auto-promoted repeated
+executable action (warn-by-default mode: logged, not blocked)
+```
+
+The warning reaches the agent before the command runs. It can still run: learned checks warn by default, and `THUMBGATE_THUMBS_DOWN_BLOCKS=1` makes them deny. Some rewordings get through. `tests/claude-first-claims.test.js` replays this on every change.
+
+### How it gets better over time
+
+1. **Teach:** type `thumbs down: <what went wrong>`. The lesson is saved in `.thumbgate/` in your repo.
+2. **Remember:** before the agent starts on a request, up to 3 matching past lessons are put in front of it.
+3. **Check:** the thumbs-down becomes a learned check. The next matching command, and some rewordings, is flagged before it runs, in any later session.
+4. **Notice:** foresight watches for failed commands, declined tool calls and reverts that repeat across 2 or more of your recent Claude Code sessions, and reminds the agent at session start (up to 3 reminders, most recent first). No thumb needed. `THUMBGATE_FORESIGHT=0` turns it off.
+5. **Tidy up:** rules learned automatically carry a 90-day expiry, and a foresight reminder retires after it has been shown 5 times.
+6. **Measure:** `thumbgate effect` shows whether each lesson stopped the mistake coming back. `thumbgate improve` proposes tightening or loosening each rule from its own record; nothing changes until you run `thumbgate improve --apply`.
+
+| What | Runs on its own? | Can it stop a command? |
+|---|---|---|
+| Built-in denies (force-push, `rm -rf` on home or root, `DROP TABLE`, secret leaks) | Yes | Yes, denied |
+| Checks learned from your thumbs-downs, including some rewordings | Yes | Warns by default; denies with `THUMBGATE_THUMBS_DOWN_BLOCKS=1` |
+| Lesson reminders and session-start foresight | Yes | No, advisory |
+| `stats`, `effect`, `improve --apply`, strict mode | When you run them | — |
+| Predicting brand-new risky actions, self-healing checks, model training | Not shipped | — |
 
 ## Install for Claude Code
 
@@ -51,14 +89,14 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 **ThumbGate checks an AI coding agent's actions before they run.** It is the local-first **Pre-Action Checks** engine for AI coding agents: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes can be caught before they happen.
 
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
-- **Warns after your 👎:** the agent is warned, with your reason, before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
+- **Warns after your 👎:** the agent is warned before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
 **Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet:** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
 
-[**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
+[**▶ 2-minute demo**](https://thumbgate.ai/demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
 
 ## See a block without risking anything
 
@@ -72,7 +110,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 ## Thumbs, holds and unblocking
 
-- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved. After three matching thumbs-downs it becomes a check.
+- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved and becomes a check that warns. After three matching thumbs-downs it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 - **👍:** type `thumbs up` to record what worked and release a hold.
 - **Release a hold:** `npx thumbgate holds release`.
 - **Lift a gate for an hour:** `npx thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
