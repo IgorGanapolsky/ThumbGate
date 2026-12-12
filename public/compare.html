@@ -245,6 +245,22 @@
 </table>
 </div>
 
+<h2>Against other pre-action guardrails</h2>
+<p style="color:var(--muted);">Most guardrails are static policy: someone writes the rule. ThumbGate's difference is narrow: it turns your thumbs-down into a check and shows whether it stuck. Rows below were checked against each project's own public pages on 12 Dec 2026; where a tool is stronger, we say so. Tools we could not find an official page for are left out.</p>
+<div style="overflow-x:auto;">
+<table class="comparison-table">
+  <tr><th>Tool</th><th>Turns your corrections into checks?</th><th>Shows whether a correction stuck?</th><th>Where it is stronger than ThumbGate</th></tr>
+  <tr><td>ThumbGate</td><td class="yes">Yes -- a thumbs-down becomes a lesson; repeats become checks (warn by default)</td><td class="yes">Yes -- <code>effect</code>, <code>effect --receipts</code>, <code>stats</code>; <code>improve</code> proposes, you apply</td><td>--</td></tr>
+  <tr><td>HOL Guard (<a href="https://hol.org/guard" rel="noopener">hol.org/guard</a>)</td><td class="no">No -- you choose allow once, always or block; rules and extensions are written or approved by people</td><td class="partial">Receipts for each decision</td><td>Large vetted extension catalog, package-install and MCP-server checks across several agents, a paid team policy tier. Local runtime is Apache-2.0.</td></tr>
+  <tr><td>SpecLock</td><td class="partial">Not from feedback. It extracts constraints from your docs and suggests missing ones with an LLM</td><td class="no">Not a feedback measure</td><td>Semantic matching of paraphrased violations, spec-to-lock extraction, CI merge blocking. Claude Code integration is a plugin and MCP server, plus a git pre-commit hook.</td></tr>
+  <tr><td>Pillar Security</td><td class="no">No -- policy detections; it also learns a per-agent behavioral baseline, not from your thumbs</td><td class="partial">Enterprise audit</td><td>Shadow-AI discovery, configuration posture, enterprise coverage across Claude Code, Cursor, Codex and Copilot. Commercial, demo only.</td></tr>
+  <tr><td>NVIDIA NeMo Guardrails hooks server</td><td class="no">No -- policy you write</td><td class="no">No</td><td>Policy as config with regex, CEL or an LLM-judged check per tool. It puts a model in the path when you choose that; ThumbGate's gate is deterministic.</td></tr>
+  <tr><td>Hand-written hooks and rules (Claude Code, Cursor)</td><td class="no">No -- hand-written</td><td class="no">No</td><td>Total control and no dependency; prompt-only rules can still be ignored.</td></tr>
+  <tr><td>Mem0</td><td class="partial">Remembers facts; does not enforce</td><td class="no">No</td><td>Cross-session memory and an SDK and framework ecosystem. It does not block tool calls.</td></tr>
+</table>
+</div>
+<p style="color:var(--muted);">Measured limits of ThumbGate's loop are on <a href="/learn/how-we-test-whether-learned-rules-help">the benchmark page</a>: 7 of 10 blind rewordings noticed, 5 of 20 near misses falsely flagged.</p>
+
 <h2>Why ThumbGate Wins</h2>
 <ul>
   <li><strong>Enforcement, not suggestions.</strong> Prompt rules in CLAUDE.md or .cursorrules are instructions the agent can ignore. ThumbGate intercepts tool calls at the PreToolUse hook level, flags and logs risky actions, and hard-blocks the most dangerous classes (secret exfiltration, supply-chain installs, rm -rf-class deletes) before they execute — with force-push, off-scope edits, and skip-tests escalated to hard blocks under strict enforcement mode.</li>
