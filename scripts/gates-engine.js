@@ -2989,6 +2989,15 @@ function isAgentHookSettingsFile(filePath) {
   return matchesAnyGlob(filePath, BREAK_GLASS_SETTINGS_GLOBS);
 }
 
+// A learned rule from a run command does not fire when the same words are only printed: `echo vercel --prod`
+// runs nothing. Only a bare echo/printf with no pipe, redirect, chain or substitution counts (three-arm benchmark).
+function isInertEchoOfLearnedCommand(gate, toolName, toolInput) {
+  if (toolName !== 'Bash' || !(gate.source === 'auto-promote' || /^auto-/.test(String(gate.id || '')))) return false;
+  const cmd = String((toolInput && toolInput.command) || '').trim();
+  const isBareEcho = (text) => /^(?:echo|printf)\s/.test(text) && !/[|;&<>`\n]|\$\(/.test(text);
+  return isBareEcho(cmd) && !isBareEcho(String(gate.trigger || '').replace(/^auto:/, '').trim());
+}
+
 function isBreakGlassSettingsBypass(gate, affectedFiles, options = {}) {
   if (!gate || !['task-scope-edit-boundary', 'protected-file-approval-required'].includes(gate.id)) {
     return false;
@@ -3987,6 +3996,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
         if (!isGhApiPrCreateCommand(String(toolInput.command || ''))) {
           return { matched: false, matchText, affectedFiles };
         }
+      } else if (isInertEchoOfLearnedCommand(gate, toolName, toolInput)) {
+        return { matched: false, matchText, affectedFiles };
       } else {
         const regex = compileGatePattern(gate);
         // Match command text, tool name, and light payload surfaces. MCP tools

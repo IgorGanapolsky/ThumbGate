@@ -27,6 +27,9 @@ const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-
   '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--']);
 // A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
 const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--help', '-help', '--version', '--check', '--plan']);
+// `npm run deploy:prod --dry-run` still runs the script (npm 10, checked 12 Dec 2026): for a package-manager script
+// run, only help and version stop it.
+const SCRIPT_RUN_STILL_RUNS = new Set(['--dry-run', '--dryrun', '--noop', '--check', '--plan']);
 // Short flags mean different things in different programs, so aliases are per program.
 const FLAG_ALIASES_BY_PROGRAM = {
   heroku: { '-a': '--app', '-r': '--remote' }, rm: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
@@ -248,7 +251,7 @@ function familyCovers(family, command) {
   const want = family.map(String);
   return familyOf(command).some((f) => f.tokens[0] === want[0]
     && want.every((t) => f.tokens.includes(t))
-    && !f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t)));
+    && !f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t) && !(f.tokens[0] === 'run' && SCRIPT_RUN_STILL_RUNS.has(t))));
 }
 
 module.exports = { familyOf, learnedFamily, familyCovers, TOKENIZER_VERSION };
