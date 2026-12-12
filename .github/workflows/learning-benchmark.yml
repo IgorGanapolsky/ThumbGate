@@ -1,0 +1,46 @@
+name: Learning benchmark history
+
+# Daily: run the three-arm replay and append one real data point to the
+# `benchmark-history` branch (never main). No synthetic points are written.
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: learning-benchmark
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Run benchmark and append a dated line
+        run: node scripts/benchmark-history.js --out=/tmp/new-line.jsonl
+      - name: Commit to benchmark-history branch
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin benchmark-history >/dev/null 2>&1; then
+            git fetch origin benchmark-history --depth=1
+            git checkout -B benchmark-history FETCH_HEAD
+          else
+            git checkout --orphan benchmark-history
+            git rm -rf . >/dev/null 2>&1 || true
+          fi
+          cat /tmp/new-line.jsonl >> benchmark-history.jsonl
+          git add benchmark-history.jsonl
+          git commit -m "chore: record learning benchmark $(date -u +%F)"
+          git push origin benchmark-history
