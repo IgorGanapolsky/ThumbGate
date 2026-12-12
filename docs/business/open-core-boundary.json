@@ -1,0 +1,148 @@
+{
+  "$comment": "Source of truth for ThumbGate's open-core line. Decision 2026-12-12; see MOAT.md. Rule: anything that runs on a developer's machine is free and MIT. Anything we charge for is enforced by a hosted server ThumbGate operates, so it cannot be unlocked by editing local JavaScript.",
+  "decision": "open-core-hosted-team",
+  "decidedOn": "2026-12-12",
+  "license": {
+    "runtime": "MIT",
+    "package": "thumbgate"
+  },
+  "rule": "Paid surfaces must be enforced server-side. A local entitlement check in MIT code is never counted as the moat.",
+  "free": [
+    {
+      "id": "pretool-gate-runtime",
+      "summary": "PreToolUse gate engine, hook runtime and gate-check CLI",
+      "paths": [
+        "scripts/gates-engine.js",
+        "scripts/hook-runtime.js",
+        "bin/cli.js"
+      ]
+    },
+    {
+      "id": "agent-adapters",
+      "summary": "Adapters and install wiring for Claude Code, Cursor, Codex, Gemini, Amp, Cline, OpenCode",
+      "paths": [
+        "adapters"
+      ]
+    },
+    {
+      "id": "built-in-gates",
+      "summary": "Starter gates for destructive commands, secret egress and force-push",
+      "paths": [
+        "config/gates/default.json"
+      ]
+    },
+    {
+      "id": "local-learning-loop",
+      "summary": "Thumbs feedback capture, lesson DB, local recall and auto-promotion of rules on one machine",
+      "paths": [
+        "scripts/auto-promote-gates.js"
+      ]
+    },
+    {
+      "id": "local-learned-models",
+      "summary": "Thompson sampling, risk scorer, Bayes gate, reward model and intervention policy running locally",
+      "paths": [
+        "scripts/thompson-sampling.js",
+        "scripts/risk-scorer.js",
+        "scripts/bayes-optimal-gate.js",
+        "scripts/agent-reward-model.js",
+        "scripts/intervention-policy.js"
+      ]
+    },
+    {
+      "id": "local-exporters",
+      "summary": "DPO, Hugging Face and Databricks export of your own local data",
+      "paths": [
+        "scripts/export-dpo-pairs.js",
+        "scripts/export-hf-dataset.js",
+        "scripts/export-databricks-bundle.js"
+      ]
+    },
+    {
+      "id": "local-dashboard",
+      "summary": "Single-machine stats and dashboard",
+      "paths": [
+        "scripts/dashboard.js"
+      ]
+    }
+  ],
+  "paid": [
+    {
+      "id": "org-policy-sync",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "Signed org policy bundles pushed from the hosted control plane to every teammate's agents"
+    },
+    {
+      "id": "fleet-learned-rules",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "One teammate's thumbs-down becomes a reviewed team-wide gate on every machine"
+    },
+    {
+      "id": "hosted-team-dashboard",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "Org view of blocks, near-misses and rule health across seats and agents"
+    },
+    {
+      "id": "hosted-audit-receipts",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "Append-only, server-signed record of every blocked or approved agent action, exportable as compliance evidence"
+    },
+    {
+      "id": "managed-rule-packs",
+      "tier": "team",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "Curated rule packs kept current against agent hook-API changes, delivered as signed updates"
+    },
+    {
+      "id": "personal-cloud-sync",
+      "tier": "pro",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "One developer's lessons and rules synced and backed up across machines"
+    },
+    {
+      "id": "sso-scim-rbac",
+      "tier": "enterprise",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "SAML SSO, SCIM provisioning and role-based admin"
+    },
+    {
+      "id": "managed-deployment",
+      "tier": "enterprise",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "MDM and managed-settings rollout kits so developers cannot disable the gates, plus SIEM export"
+    },
+    {
+      "id": "adapter-sla",
+      "tier": "enterprise",
+      "enforcement": "server",
+      "status": "not-ga",
+      "summary": "Contracted fix window when a supported agent changes its hook API"
+    }
+  ],
+  "retiredAsMoat": [
+    {
+      "id": "local-entitlement-gating",
+      "summary": "Ed25519 or prefix checks inside MIT code gating local models and exporters. Kept only as a convenience; never sold as protection.",
+      "paths": [
+        "scripts/entitlement.js",
+        "scripts/license.js"
+      ]
+    },
+    {
+      "id": "private-core-secrecy",
+      "summary": "ThumbGate-Core holds 4 non-public scripts and pre-release staging. It is not the moat."
+    }
+  ]
+}
