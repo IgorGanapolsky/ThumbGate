@@ -1,0 +1,38 @@
+name: Plugin version parity
+
+# Claude Code reads the plugin version from plugin.json, ahead of the marketplace entry. If package.json,
+# plugin.json and marketplace.json disagree, installed users silently never get the new code. The daily run also
+# checks the GitHub release channel that install.sh reads.
+
+on:
+  pull_request:
+    paths:
+      - 'package.json'
+      - '.claude-plugin/**'
+      - 'scripts/check-plugin-version-parity.js'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - '.claude-plugin/**'
+  schedule:
+    - cron: '41 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Files agree
+        run: node scripts/check-plugin-version-parity.js
+      - name: Release channel agrees (daily run only)
+        if: github.event_name == 'schedule'
+        run: node scripts/check-plugin-version-parity.js --live

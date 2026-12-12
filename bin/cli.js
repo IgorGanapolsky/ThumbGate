@@ -4390,6 +4390,10 @@ function sessionStart() {
   // After a silent background update, the person sees exactly one short line, once.
   let updateNotice = null;
   try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'runtime-auto-update')).consumeUpdateNotice(); } catch (_) { /* best-effort */ }
+  // Once a day: "newer version available" when the cached newest version is ahead of this copy.
+  if (!updateNotice) {
+    try { updateNotice = require(path.join(PKG_ROOT, 'scripts', 'update-command')).dailyNotice({ cliPath: path.join(PKG_ROOT, 'bin', 'cli.js') }); } catch (_) { /* best-effort */ }
+  }
   if (updateNotice && reminderLines.length === 0) {
     try { process.stdout.write(JSON.stringify({ systemMessage: updateNotice })); } catch (_) { /* non-critical */ }
   }
@@ -4796,6 +4800,8 @@ function help() {
   console.log('  claim-stop-check      Recheck configured factual claims before Claude stops');
   console.log('  observe-tool-result   Record swarm-claim.py exit 3, including a failed shell, and a Teams send that succeeded');
   console.log('  session-start         Refresh local ThumbGate session cache');
+  console.log('  update                Update ThumbGate the way it was installed (--check, --version X.Y.Z, --channel stable)');
+  console.log('  plan                  Show your plan, free limits and Pro (alias: upgrade; Pro dashboard: pro)');
   console.log('  foresight             Show mistakes that repeated across your Claude Code sessions (no thumbs needed)');
   console.log('');
 
@@ -6450,7 +6456,14 @@ switch (COMMAND) {
     pro();
     break;
   case 'upgrade':
+  case 'plan':
+    // `upgrade` is the plan and Pro screen (same as `plan`). Updating the install is `thumbgate update`.
+    console.log('To update ThumbGate itself, run: thumbgate update');
     upgradeCmd();
+    break;
+  case 'update':
+    require(path.join(PKG_ROOT, 'scripts', 'update-command')).runUpdate(process.argv.slice(3))
+      .then((code) => process.exit(code), (err) => { console.error(err && err.message ? err.message : err); process.exit(1); });
     break;
   case 'diagnostic':
   case 'workflow-diagnostic':
