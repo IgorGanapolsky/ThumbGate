@@ -751,7 +751,7 @@
     "third-author:audit": "node scripts/third-author-cli.js",
     "test:crypto-inventory": "node --test tests/crypto-inventory.test.js",
     "report:checkout-follow-up": "node scripts/checkout-follow-up.js",
-    "test:checkout-follow-up": "node --test tests/checkout-follow-up.test.js",
+    "test:checkout-follow-up": "node --test tests/checkout-follow-up.test.js tests/cohort-funnel.test.js",
     "test:third-author": "node --test tests/third-author-governance.test.js",
     "embeddinggemma:doctor": "node scripts/embeddinggemma-adapter.js",
     "test:embeddinggemma": "node --test tests/embeddinggemma-adapter.test.js",
