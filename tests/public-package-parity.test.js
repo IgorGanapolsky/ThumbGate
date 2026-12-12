@@ -90,7 +90,7 @@ describe('public/ package parity', () => {
       const stripped = content.replace(/Previously \$99\/seat/g, '');
       assert.ok(
         !/\$99\s*\/?\s*seat/i.test(stripped),
-        `${path.basename(filePath)} contains stale $99/seat pricing — Team is now $49/seat`,
+        `${path.basename(filePath)} contains stale $99/seat pricing — Team is now $24/seat`,
       );
     }
   });
@@ -104,7 +104,7 @@ describe('public/ package parity', () => {
       const stripped = content.replace(/Previously \$99\/seat/g, '');
       assert.ok(
         !/\$99\s*\/?\s*seat/i.test(stripped),
-        `${rel} contains stale $99/seat pricing — Team is now $49/seat (AI crawlers read this)`,
+        `${rel} contains stale $99/seat pricing — Team is now $24/seat (AI crawlers read this)`,
       );
     }
   });

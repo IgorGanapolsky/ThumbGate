@@ -115,9 +115,19 @@ test('POST /v1/billing/portal creates billing portal session for customer', asyn
 });
 
 test('GET /success page includes billing portal link and manage subscription button', async () => {
-  const res = await fetch(apiUrl('/success'));
+  // Only a Stripe-verified paid session renders the success page; stub that check.
+  const billing = require('../scripts/billing');
+  const original = billing.verifyPaidCheckoutSession;
+  billing.verifyPaidCheckoutSession = async () => ({ verified: true, reason: 'paid' });
+  let res;
+  let body;
+  try {
+    res = await fetch(apiUrl('/success?session_id=cs_test_portalstub12345'));
+    body = await res.text();
+  } finally {
+    billing.verifyPaidCheckoutSession = original;
+  }
   assert.equal(res.status, 200);
-  const body = await res.text();
   assert.match(body, /Manage subscription/i);
   assert.match(body, /href="\/portal"/);
   assert.match(body, /id="manage-portal-btn"/);

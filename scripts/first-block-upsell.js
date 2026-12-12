@@ -5,7 +5,7 @@
  * (the cap is hit), or, under the cap, on the first real deny ThumbGate makes on the machine (the moment it
  * just proved its value; from the second stop on, the line leads with the count). At most once per 7 days.
  * Under the cap the line says the check that fired stays free, so it never implies the block needs Pro.
- * Under the cap a warning alone never shows it.
+ * Under the cap a first warning shows it too (flagged, never counted as a stop).
  *
  * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
  *
@@ -159,7 +159,7 @@ function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(),
     if (CI_VARS.some((name) => env[name])) return { show: false, reason: 'ci' };
     if (env.THUMBGATE_SANDBOX_EVAL === '1') return { show: false, reason: 'sandbox' };
     const exemptReason = exempt(env);
-    const proofPath = exemptReason === 'under-cap' && kind === 'deny';
+    const proofPath = exemptReason === 'under-cap';
     if (exemptReason && !proofPath) return { show: false, reason: exemptReason };
 
     const dir = resolveStateDir(env, stateDir);
@@ -223,9 +223,12 @@ function proofOfValue({ gate, kind, env, now, dir, file, track }) {
   try {
     const state = readState(file);
     if (state && state.corrupt) return { show: false, reason: 'state-corrupt' };
-    const blocksSeen = (state && Number(state.blocksSeen) || 0) + 1;
+    // A warning is a real first moment too (hard denies became rare after the Dec 1 cut), but it was not a
+    // stop, so it never adds to the "stopped N" count and never leads with it.
+    const isWarn = kind === 'warn';
+    const blocksSeen = (state && Number(state.blocksSeen) || 0) + (isWarn ? 0 : 1);
     const last = state ? Number(state.lastShownAt) : NaN;
-    const due = blocksSeen >= FIRST_SHOW_BLOCKS && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
+    const due = (isWarn || blocksSeen >= FIRST_SHOW_BLOCKS) && !(Number.isFinite(last) && now - last < COOLDOWN_MS);
     const next = {
       firstShownAt: (state && state.firstShownAt) || (due ? new Date(now).toISOString() : null),
       lastShownAt: due ? now : (state ? state.lastShownAt : null),
@@ -238,7 +241,7 @@ function proofOfValue({ gate, kind, env, now, dir, file, track }) {
       fs.renameSync(tmp, file);
     } catch { return { show: false, reason: 'state-unwritable' }; }
     if (!due) return { show: false, reason: 'under-cap' };
-    return shown(gate, next.shownCount, track, env, kind, blocksSeen);
+    return shown(gate, next.shownCount, track, env, kind, isWarn ? 0 : blocksSeen);
   } finally {
     try { fs.unlinkSync(lock); } catch { /* already gone */ }
   }

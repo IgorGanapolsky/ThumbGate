@@ -1432,6 +1432,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
   if (!onboardingEmail) {
     console.log('  Get trial reminders: npx thumbgate init --email you@company.com');
   }
+  printTelemetryOptInNote();
 
   try {
     const { appendFunnelEvent } = require(path.join(PKG_ROOT, 'scripts', 'billing'));
@@ -1449,6 +1450,16 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
     // Avoid failing init if telemetry write cannot be performed.
   }
   telemetryPing(config.installId);
+}
+
+// Usage pings are opt-in (Igor, 2026-12-07), so say once at init how to turn them on.
+// Silent once the person has chosen either way; an explicit "off" is never asked again.
+function printTelemetryOptInNote(consent = require(path.join(PKG_ROOT, 'scripts', 'cli-telemetry'))) {
+  try {
+    if (consent.telemetryState().enabled || consent.telemetryRefused()) return false;
+    console.log('  Anonymous usage counts are off. To help improve ThumbGate: npx thumbgate telemetry on  (what is sent: npx thumbgate data-control)');
+    return true;
+  } catch (_) { return false; }
 }
 
 function capture() {
@@ -2797,7 +2808,7 @@ function checkUpdateCmd() {
 
 function selfUpdateCmd() {
   const { selfUpdate } = require(path.join(PKG_ROOT, 'scripts', 'check-update'));
-  const success = selfUpdate();
+  const success = selfUpdate({ all: process.argv.includes('--all') });
   process.exit(success ? 0 : 1);
 }
 

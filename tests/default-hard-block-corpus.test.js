@@ -68,6 +68,11 @@ const LEGITIMATE = [
   "echo 'DROP SCHEMA is dangerous' > notes.md", "grep -rn 'drop database' docs",
   // A SQL client reading text that merely contains the words is not a drop (Codex review on PR 6124).
   `psql -c "SELECT query FROM pg_stat_activity WHERE query ILIKE '%DROP DATABASE prod%'"`, `psql -c "SELECT 1" | grep -i "drop schema x"`,
+  // PowerShell recursive deletes of an ordinary folder warn, like rm -rf ./build (AGENT-3842, 11 Dec 2026).
+  'Remove-Item -Recurse -Force C:\\proj', 'Remove-Item -Recurse .\\build', 'Remove-Item -Recurse -Force node_modules',
+  'Remove-Item -Recurse $HOME\\proj\\build', 'Get-ChildItem -Recurse C:\\', 'Remove-Item -Recurse dist; cd ~',
+  // A -WhatIf dry run only reports what would go; it deletes nothing (Codex review on PR 6143).
+  'Remove-Item -Recurse -WhatIf $HOME', 'pwsh -c "Remove-Item -Recurse -Force C:\\ -WhatIf"',
 ].map(bash).concat([
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'big.js') } },
   { tool_name: 'Read', tool_input: { file_path: path.join(work, 'small.js') } },
@@ -94,6 +99,11 @@ const CATASTROPHIC = [
   'rd /s /q C:\\', 'rmdir /s /q %USERPROFILE%', 'RD /S /Q C:\\Users\\igor', 'cmd /c rd /s /q C:\\Users',
   'DROP SCHEMA public CASCADE', 'psql -c "DROP SCHEMA public CASCADE"', 'mysql -e "DROP SCHEMA app"',
   'psql -c "DROP DATABASE prod"', 'mysql -e "drop database prod"',
+  // PowerShell Remove-Item -Recurse on a root or home warned only on 1.99.3 (AGENT-3842, 11 Dec 2026).
+  'Remove-Item -Recurse -Force C:\\', 'Remove-Item -Recurse -Force $HOME', 'Remove-Item -Recurse -Force $env:USERPROFILE',
+  'ri -r -fo C:\\Users\\igor', 'Remove-Item -Path "C:\\Users" -Recurse -Force', 'rd -Recurse ~',
+  'powershell -NoProfile -Command "Remove-Item -Recurse -Force $env:USERPROFILE"', 'pwsh -c "Remove-Item C:\\Users\\igor\\Documents -Recurse"',
+  'Remove-Item -Recurse -WhatIf:$false $HOME',
 ].map(bash);
 
 function label(call) {

@@ -661,8 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  // 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
-  assert.ok(words.length <= 2400,`visible homepage is ${words.length} words`);
+  // 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
+  assert.ok(words.length <= 2500,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -679,14 +679,14 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   }
 });
 
-test('hero makes one promise, shows a recorded deny after one thumbs-down, and leads to the tester', () => {
+test('hero makes one promise, shows the default warning on a matching retry, and leads to the tester', () => {
   const hero = landingPage.slice(
     landingPage.indexOf('<!-- HERO -->'),
     landingPage.indexOf('</section>', landingPage.indexOf('<!-- HERO -->'))
   );
   const lede = normalizeHtmlText((hero.match(/<p class="hero-lede">([\s\S]*?)<\/p>/) || [])[1]);
 
-  // npm 1.64.0: one thumbs-down makes a learned rule that denies the retry, with the reason.
+  // A learned warning is distinct from a built-in denial.
   assert.match(landingPage, /ThumbGate — The guardrail and learning layer for Claude Code/i);
   assert.match(hero, /<h1>The guardrail and learning layer for Claude Code\.<\/h1>/i);
   assert.doesNotMatch(landingPage, /After three thumbs-downs|Denied from the third thumbs-down/i);
@@ -700,7 +700,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(landingPage, /\[GATE:auto-node-scripts-migrate-js-env-prod-…\]/);
   assert.match(landingPage, /default install, no strict mode/);
   assert.match(hero, /Your agent is about to wipe prod/);
-  assert.match(hero, /Your note: <b>"Wrong database, that was prod\."<\/b>/);
+  assert.match(hero, /Previously flagged command<\/b> · Can still run/);
   assert.doesNotMatch(hero, /THUMBGATE_[A-Z_]+|permissionDecision|additionalContext/, 'raw hook JSON and env var names stay out of the hero');
   assert.match(hero, /href="#coverage"/);
   assert.doesNotMatch(landingPage, /every tool call|every call|budget enforcement/i);
@@ -713,7 +713,7 @@ test('hero makes one promise, shows a recorded deny after one thumbs-down, and l
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
   assert.match(hero, /data-copy-plugin[^>]*>Copy the free Claude Code install/);
-  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin marketplace add IgorGanapolsky\/ThumbGate && claude plugin install thumbgate@thumbgate-marketplace';/, 'the hero copies the plugin install, not npm or curl');
+  assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
   assert.match(landingPage, /npx thumbgate dashboard --open/);
@@ -1076,14 +1076,31 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.equal((install.match(/<code>curl -fsSL https:\/\/thumbgate\.ai\/install\.sh -o tg\.sh &amp;&amp; sh tg\.sh &amp;&amp; thumbgate init --agent claude<\/code>/g) || []).length, 1);
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
+  assert.match(install, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/, 'terminal command is the first action');
+  assert.match(install, /class="step-note app-limit"><strong>Tested:<\/strong> Claude Code in a terminal/, 'limits sit above the action');
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /\| thumbgate gate-check<\/code>/);
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
   assert.match(install, /\/plugin uninstall thumbgate@thumbgate-marketplace/);
   assert.match(install, /<code>\/plugin marketplace add IgorGanapolsky\/ThumbGate<\/code>[\s\S]*<code>\/plugin install thumbgate@thumbgate-marketplace<\/code>[\s\S]*<code>\/reload-plugins<\/code>/, 'the plugin commands are the visible route, in order');
   // Claude Code focus (Igor, Dec 11): the plugin tab opens first and is the recommended route.
-  assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'terminal and desktop routes sit inside the collapsed block');
-  assert.match(install, /<details class="install-more">/, 'remove-it and fixes are collapsed');
+  // Outside audit (Igor, 11 Dec 2026): terminal and desktop are separate tabs, each with its own check and removal,
+  // one sentence lets the agent do the install, and the Grok Build panel shows no Claude commands.
+  assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'the terminal tab opens first');
+  const terminal = install.slice(install.indexOf('id="ipanel-terminal"'), install.indexOf('id="ipanel-desktop"'));
+  const desktop = install.slice(install.indexOf('id="ipanel-desktop"'), install.indexOf('id="apanel-grok"'));
+  const grok = install.slice(install.indexOf('id="apanel-grok"'));
+  assert.match(terminal, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/);
+  assert.match(terminal, /<code>claude plugin list<\/code>/, 'terminal tab has its own check');
+  assert.match(terminal, /<code>claude plugin uninstall thumbgate@thumbgate-marketplace<\/code>/, 'terminal tab has its own removal');
+  assert.match(desktop, /Manage plugins/, 'desktop tab checks and removes through the app');
+  assert.match(desktop, /Not tested in the app yet/);
+  assert.doesNotMatch(grok, /claude plugin|\/plugin |thumbgate-marketplace/, 'the Grok Build panel shows no Claude commands');
+  assert.match(grok, /grok plugin list/);
+  assert.match(install, /class="agent-ask"[\s\S]*Do not edit my projects\./, 'one sentence the user pastes into their agent');
+  assert.doesNotMatch(install, /data-copy-all|Copy all three/, 'no copy-all next to paste-one-at-a-time');
+  assert.match(install, /warning: may run/, 'the diagram shows all three outcomes');
+  assert.match(install, /Not a desktop-app run\./, 'the screenshot says what it shows');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
   assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
@@ -1116,4 +1133,21 @@ test('homepage SoftwareApplication lists Free, Pro monthly and Pro yearly offers
   assert.equal(app.offers[0].price, '0');
   assert.equal(app.offers[2].price, '149');
   assert.ok(!landingPage.includes('softwareVersion'), 'no hard-coded version in schema');
+});
+
+test('install surfaces: per-app undo, no copy-all, three outcomes, a copy button per command (audit, 11 Dec 2026)', () => {
+  const installPage = fs.readFileSync(path.join(__dirname, '..', 'public', 'install.html'), 'utf8');
+  const grokPanel = landingPage.slice(landingPage.indexOf('id="apanel-grok"'), landingPage.indexOf('<div id="you-own-the-rules">'));
+  assert.doesNotMatch(grokPanel, /\/plugin (un)?install|thumbgate uninstall|Claude Code/, 'the Grok Build panel shows no Claude steps');
+  assert.match(grokPanel, /How to undo/);
+  assert.doesNotMatch(landingPage, /<button[^>]*data-copy-all|Copy all three/, 'one Copy per command; slash commands are pasted one at a time');
+  const flowStart = landingPage.indexOf('<figure class="install-flow">');
+  const flow = landingPage.slice(flowStart, landingPage.indexOf('</figure>', flowStart));
+  for (const outcome of ['allowed: runs', 'warning: may run', 'denied: stopped']) assert.ok(flow.includes(outcome), `diagram shows ${outcome}`);
+  const gridStart = installPage.indexOf('<div class="grid">');
+  const grid = installPage.slice(gridStart, installPage.indexOf('</section>', gridStart));
+  const pres = grid.match(/<\/code><\/pre>/g) || [];
+  assert.ok(pres.length >= 8, `install page lists its commands (${pres.length})`);
+  assert.match(installPage, /querySelectorAll\(["']\.card pre["']\)[\s\S]*?className\s*=\s*["']copy-btn["']/, 'a script adds one Copy button after every command block');
+  assert.doesNotMatch(grid, /in the next card/, 'cross-card pointers are links, not positions');
 });

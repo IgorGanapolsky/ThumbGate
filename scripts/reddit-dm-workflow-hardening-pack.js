@@ -184,7 +184,7 @@ function buildFollowOnOffers(links = buildRevenueLinks()) {
   return [
     {
       label: 'Setup Sprint',
-      pricing: 'Discovery-led sprint, then Team at $49/seat/mo with a 3-seat minimum after qualification',
+      pricing: 'Discovery-led sprint, then Team at $24/seat/mo with a 2-seat minimum after qualification',
       buyer: 'Warm buyers who already named a repeated workflow failure and want one proof-backed fix loop.',
       cta: buildTrackedRedditLink(links.sprintLink, {
         utmCampaign: 'reddit_follow_on_sprint',

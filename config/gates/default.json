@@ -309,9 +309,9 @@
       "toolNames": [
         "Bash"
       ],
-      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)(?:\\s+/[a-z]+)*\\s+['\"]?(?:[a-z]:|[a-z]:\\\\Users|(?:%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\\$env:USERPROFILE|\\$HOME|~|[a-z]:\\\\Users\\\\[^\\\\\\s\"';&|]+)(?:\\\\[^\\\\\\s\"';&|]+)?)\\\\?\\*?['\"]?(?=\\s|$|[;&|)])",
+      "pattern": "(?im)(?:^|[;&|(]\\s*|\\b(?:bash|sh|zsh)\\s+-c\\s+['\"]\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:(?:sudo|command|exec|time|nohup)\\s+|env\\s+(?:\\S+=\\S*\\s+)*|\\S+=\\S*\\s+)*(?:rmdir|rd)(?=[^;&|\\n]*\\s/s\\b)(?:\\s+/[a-z]+)*\\s+['\"]?(?:[a-z]:|[a-z]:\\\\Users|(?:%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\\$env:USERPROFILE|\\$HOME|~|[a-z]:\\\\Users\\\\[^\\\\\\s\"';&|]+)(?:\\\\[^\\\\\\s\"';&|]+)?)\\\\?\\*?['\"]?(?=\\s|$|[;&|)])|(?:^|[;&|({]\\s*|\\b(?:powershell|pwsh)(?:\\.exe)?\\s+(?:-(?!c(?:ommand)?\\b)\\w+\\s+(?:[a-z]\\w*\\s+)?)*-c(?:ommand)?\\s+['\"]?\\s*|\\bcmd(?:\\.exe)?\\s+/[ck]\\s+['\"]?\\s*)(?:remove-item|ri|rd|rmdir|del|erase)(?![^;&|\\n]*\\s-(?:wi|wh(?:a(?:t(?:i(?:f)?)?)?)?)(?!:\\$false)(?=[\\s:'\";&|)}]|$))(?=[^;&|\\n]*\\s-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?(?=[\\s:'\";&|)}]|$))(?=[^;&|\\n]*\\s['\"]?(?:[a-z]:(?:[\\\\/]users)?|(?:%userprofile%|%homedrive%%homepath%|\\$env:userprofile|\\$env:homedrive\\$env:homepath|\\$home|~|[a-z]:[\\\\/]users[\\\\/][^\\\\/\\s\"';&|]+)(?:[\\\\/][^\\\\/\\s\"';&|]+)?)[\\\\/]?\\*?['\"]?(?=\\s|$|[;&|)}]))",
       "action": "block",
-      "message": "rmdir /s or rd /s against a drive root, C:\\Users, the home folder or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home.",
+      "message": "A recursive folder delete (rmdir /s, rd /s, or PowerShell Remove-Item -Recurse) against a drive root, C:\\Users, the home folder or a top-level home folder is blocked because it can wipe a whole account. Name the folder you mean, at least two levels under home.",
       "severity": "critical",
       "compliance": [
         "NIST-CM-5",

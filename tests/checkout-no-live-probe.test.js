@@ -513,21 +513,12 @@ test('/go/pro-direct deflects ?probe=1 and blocked synthetic emails to /checkout
     assert.equal(plusConfirm.status, 200);
     assert.equal(plusConfirm.headers.get('location'), null);
 
-    const bundleRes = await getRedirect('/go/bundle-49?customer_email=dev%40acme.io');
-    assert.equal(bundleRes.status, 302);
-    assert.match(bundleRes.location, /\/checkout\/pro\b/);
-    assert.doesNotMatch(bundleRes.location, /stripe\.com/i);
-    assert.doesNotMatch(bundleRes.location, /prefilled_email/i);
-
-    const playbookRes = await getRedirect('/go/playbook-999?prefilled_email=founder%2Btag%40agent-startup.io');
-    assert.equal(playbookRes.status, 302);
-    assert.match(playbookRes.location, /\/checkout\/pro\b/);
-    assert.doesNotMatch(playbookRes.location, /stripe\.com/i);
-
-    const humanBundle = await getRedirect('/go/bundle-49?customer_email=cto%40customer-corp.io');
-    assert.equal(humanBundle.status, 302);
-    assert.match(humanBundle.location, /^https:\/\/buy\.stripe\.com\//);
-    assert.match(humanBundle.location, /prefilled_email=cto%40customer-corp\.io/i);
+    // Retired one-time offers never reach Stripe, with or without an email.
+    for (const retired of ['/go/bundle-49?customer_email=cto%40customer-corp.io', '/go/playbook-999?prefilled_email=founder%2Btag%40agent-startup.io']) {
+      const res = await getRedirect(retired);
+      assert.equal(res.status, 410);
+      assert.doesNotMatch(res.location || '', /stripe\.com/i);
+    }
 
     const liveDiagnosticRes = await fetch(`http://127.0.0.1:${handle.port}/go/diagnostic-pay`, {
       method: 'POST',

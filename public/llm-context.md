@@ -253,11 +253,11 @@ thumbgate-dashboard
 ```
 
 <!-- product-facts:facts-md:start -->
-## Product facts (verified 2026-12-01, npm 1.64.0)
+## Product facts (verified 2026-12-11, npm 1.93.0)
 
 Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command.
 
-- **Warning**: The agent sees the check and your reason. The command can still run.
+- **Warning**: The agent sees a warning before execution. The command can still run.
 - **Denied**: The hook stops the command before it runs.
 - **Strict mode**: THUMBGATE_STRICT_ENFORCEMENT=1. Checks that only warn by default deny instead, except a rule learned from a single thumbs-down.
 - **Advisory**: The agent is asked to run the check itself, so nothing stops a command it skips.
@@ -269,7 +269,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
 | Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
 | `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
-| A command you gave a thumbs-down, right after and each time it runs again | Warning. The agent is shown your reason; the command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
+| A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
 | Claude Code runs a deploy (a push, a merge, `kubectl apply`, `aws ecs update-service`) and says it is deployed or live with no health or status read after it (Stop hook) | Reply sent back once to add proof. It checks that proof is present, not that it is true. | Same as default | Free | Shipped (1.45.0) |

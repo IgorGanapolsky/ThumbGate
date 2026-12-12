@@ -22,6 +22,15 @@ test('owner and internal-audit sessions are excluded even from a browser', () =>
   assert.equal(classifySession(session({ metadata: { uaClass: 'browser', source: 'internal_audit' } }), { ownerEmails: OWNERS }), 'internal');
 });
 
+test('agent QA walks tagged in the session metadata are internal, ordinary site traffic is not', () => {
+  for (const metadata of [{ source: 'qa_walk' }, { utmSource: 'qa_check' }, { source: 'claude_verify' }, { source: 'eden_verify', utmMedium: 'synthetic' }, { source: 'cli', utmMedium: 'qa_test' }, { source: 'website', utmMedium: 'claude_qa' }]) {
+    assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ...metadata } }), { ownerEmails: OWNERS }), 'internal', JSON.stringify(metadata));
+  }
+  for (const metadata of [{ source: 'website', utmMedium: 'checkout_interstitial' }, { source: 'connect_panel', utmMedium: 'owned_page' }, { source: 'quora' }, { source: 'verifyhub' }]) {
+    assert.equal(classifySession(session({ metadata: { uaClass: 'browser', ...metadata } }), { ownerEmails: OWNERS }), 'human', JSON.stringify(metadata));
+  }
+});
+
 test('the count separates real browsers from crawler-era sessions and reports both', () => {
   const sessions = [
     ...Array.from({ length: 5 }, () => session({ metadata: {} })),

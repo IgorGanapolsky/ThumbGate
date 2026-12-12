@@ -246,7 +246,7 @@ function buildFollowOnOffers(links = buildRevenueLinks()) {
     {
       key: 'sprint',
       label: 'Setup Sprint',
-      pricing: 'Intake-led sprint, then Team at $49/seat/mo with 3-seat minimum after qualification',
+      pricing: 'Intake-led sprint, then Team at $24/seat/mo with a 2-seat minimum after qualification',
       buyer: 'Teams that already know their Roo migration touches one production workflow with approval boundaries, rollback risk, or bad handoffs.',
       cta: buildTrackedRooLink(links.sprintLink, {
         utmCampaign: 'roo_follow_on_sprint',

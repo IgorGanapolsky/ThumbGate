@@ -1,19 +1,18 @@
 # ThumbGate for VS Code-Compatible IDEs
 
-![ThumbGate blocks risky AI agent actions before they run](assets/marketplace-hero.png)
+ThumbGate adds local feedback capture and advisory MCP tools for AI coding agents in VS Code-compatible IDEs.
 
-ThumbGate adds a local MCP guardrail layer for AI coding agents. It captures thumbs up/down feedback, turns repeated mistakes into local prevention rules, and checks risky tool calls before they run.
+<!-- product-facts:listing-coverage:start -->
+Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end. MCP-only clients are advisory. See the [host matrix](https://thumbgate.ai/host-matrix).
+<!-- product-facts:listing-coverage:end -->
 
-Works through VS Code's MCP provider API plus a `.vscode/mcp.json` fallback for VS Code-compatible IDEs, including Open VSX and Antigravity-style forks.
+The extension uses VS Code's MCP provider API and can write a `.vscode/mcp.json` fallback for compatible IDEs, including Antigravity-style forks. It is distributed through VS Code Marketplace and Open VSX.
 
 ## Why Install
 
-- **Block repeat mistakes before tool use** — catch known-bad shell, deploy, publish, and file-edit patterns before they execute.
 - **Capture feedback where the work happens** — use command palette actions for positive and negative feedback.
 - **Keep the runtime fresh** — the extension launches `thumbgate@latest`, so npm runtime fixes can reach installed users without a marketplace metadata refresh.
 - **Stay local-first** — the default MCP server runs locally over stdio.
-
-![ThumbGate feedback-to-gate flow](assets/marketplace-flow.png)
 
 ## Commands
 
@@ -43,6 +42,6 @@ Then run `MCP: List Servers` and start ThumbGate.
 
 ## Learn More
 
-- Product site, pricing and setup guide: [thumbgate.ai](https://thumbgate.ai/?utm_source=vscode&utm_medium=marketplace&utm_campaign=vscode_extension)
+- Product site, pricing and setup guide: [ThumbGate](https://thumbgate.ai/)
 - Install in one command: `npx thumbgate init`
 - Source and issues: [github.com/IgorGanapolsky/ThumbGate](https://github.com/IgorGanapolsky/ThumbGate)

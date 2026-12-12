@@ -1,7 +1,7 @@
 {
   "name": "thumbgate",
-  "version": "1.99.3",
-  "description": "ThumbGate — 👍👎 feedback that teaches your AI agent. Thumbs down a mistake, it never happens again.",
+  "version": "1.99.4",
+  "description": "Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, untested end to end.",
   "homepage": "https://thumbgate.ai",
   "transport": "stdio",
   "discovery": {

@@ -198,7 +198,7 @@ function buildFollowOnOffers(links = buildRevenueLinks()) {
     {
       key: 'sprint',
       label: 'Setup Sprint',
-      pricing: 'Intake-led sprint, then Team at $49/seat/mo with a 3-seat minimum after qualification',
+      pricing: 'Intake-led sprint, then Team at $24/seat/mo with a 2-seat minimum after qualification',
       buyer: 'Teams that already named one repeated workflow failure, one owner, and one approval boundary.',
       cta: buildTrackedLinkedinLink(links.sprintLink, {
         utmCampaign: 'linkedin_follow_on_sprint',

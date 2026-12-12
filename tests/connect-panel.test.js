@@ -86,14 +86,46 @@ test('every question with a rule points at a real rule', () => {
   }
 });
 
-test('starter prompts install through the init command and ask for a first blocked action', () => {
-  for (const agent of C.AGENTS) {
+test('each link opens exactly the reviewable draft for its target and requires approval', () => {
+  const [claude, grok, ...adapters] = C.AGENTS;
+  assert.deepEqual(C.AGENTS.map(a => a.id), ['claude-code', 'grok', 'codex', 'cursor']);
+  assert.equal(claude.initCmd, 'claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate');
+  assert.equal(grok.initCmd, "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust");
+  assert.equal(claude.remove, 'claude plugin uninstall thumbgate@thumbgate-marketplace');
+  assert.equal(grok.remove, 'grok plugin uninstall thumbgate');
+  for (const agent of [claude, grok]) {
     const prompt = C.starterPrompt(agent);
-    assert.ok(prompt.includes(agent.initCmd));
-    assert.ok(prompt.includes('npx thumbgate init --agent '));
-    assert.ok(/first blocked action/.test(prompt));
+    const link = new URL(C.draftLink(agent));
+    assert.equal(link.protocol, agent === claude ? 'claude:' : 'cursor:');
+    assert.equal(link.searchParams.get(agent === claude ? 'q' : 'text'), prompt);
+    assert.ok(prompt.includes(agent.initCmd) && prompt.includes(agent.list));
+    assert.ok(prompt.indexOf('Only after I approve') < prompt.indexOf(agent.initCmd));
+    assert.match(prompt, /ask for approval/);
+    assert.doesNotMatch(prompt, /npx|git push|rm -rf/);
   }
-  assert.deepEqual(C.AGENTS.map((a) => a.id), ['claude-code', 'codex', 'cursor']);
+  assert.match(C.starterPrompt(claude), /claude --version.*2\.1\.292.*18\.18.*all my projects/);
+  assert.match(C.starterPrompt(grok), /terminal app only.*--trust/);
+  for (const adapter of adapters) {
+    assert.ok(!C.draftLink(adapter));
+    assert.match(C.starterPrompt(adapter), /older npm adapter/);
+    assert.ok(C.starterPrompt(adapter).includes(adapter.initCmd));
+  }
+});
+
+test('the three entry pages agree on the installer and separate desktop from terminal', () => {
+  const home = read('public', 'index.html');
+  const install = read('public', 'install.html');
+  const pricing = read('public', 'pricing.html');
+  for (const page of [home, install, pricing]) assert.match(page, /src="\/js\/connect-panel\.js"/);
+  assert.ok(home.includes("var PLUGIN_CMD = '" + C.AGENTS[0].initCmd + "'"));
+  for (const agent of C.AGENTS.slice(0, 2)) {
+    assert.ok(home.includes('data-setup-for="' + agent.id + '"'));
+    assert.ok(home.includes('<code>' + agent.initCmd + '</code>'));
+  }
+  assert.match(install, /data-install-picker/);
+  assert.doesNotMatch(install, /No terminal\?|buy the diagnostic/i);
+  assert.doesNotMatch(pricing, /holds it before it can run again|npx thumbgate init --agent claude/);
+  assert.doesNotMatch(home, /gets your words back|a warning with your reason|No removal command tested/i);
 });
 
 test('pages mount the panel and the preview, and pricing shows the annual saving from the offer constants', () => {

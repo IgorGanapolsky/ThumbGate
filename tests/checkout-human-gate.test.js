@@ -543,6 +543,31 @@ describe('server wiring and session creation', () => {
     assert.equal(stripe.calls[0].after_expiration.recovery.enabled, true);
   });
 
+  // AGENT-3845: the /checkout/pro Pay form appends oai_* only after the visitor allowed ad measurement
+  // (scripts/openai-ads.js tgOaiAddFields); the server must carry them into the Stripe session metadata.
+  it('POST /go/pro-direct carries the OpenAI Ads ids from the Pay form into the Stripe metadata', async () => {
+    const res = await navigationPost('/go/pro-direct', {
+      click_token: await freshToken(),
+      oai_oppref: 'op_test_1',
+      oai_obref: 'ob_test_1',
+      oai_source_url: 'https://thumbgate.ai/checkout/pro',
+    });
+    assert.equal(res.status, 303, `gate reason: ${res.headers['x-thumbgate-gate-reason']}`);
+    const call = stripe.calls[stripe.calls.length - 1];
+    assert.equal(call.metadata.oai_oppref, 'op_test_1');
+    assert.equal(call.metadata.oai_obref, 'ob_test_1');
+    assert.equal(call.metadata.oai_source_url, 'https://thumbgate.ai/checkout/pro');
+  });
+
+  it('POST /go/pro-direct without the OpenAI Ads ids sends none to Stripe', async () => {
+    const res = await navigationPost('/go/pro-direct', { click_token: await freshToken() });
+    assert.equal(res.status, 303, `gate reason: ${res.headers['x-thumbgate-gate-reason']}`);
+    const call = stripe.calls[stripe.calls.length - 1];
+    for (const key of ['oai_oppref', 'oai_obref', 'oai_source_url']) {
+      assert.equal(Object.hasOwn(call.metadata, key), false, `${key} must be absent without consent`);
+    }
+  });
+
   it('POST /go/pro-direct without a token goes to the confirm page and creates nothing', async () => {
     const res = await navigationPost('/go/pro-direct', {});
     assert.equal(res.status, 302);
@@ -677,11 +702,11 @@ describe('server wiring and session creation', () => {
     assert.ok(![...new URL(curl.headers.location || '/', origin).searchParams.keys()].includes('gate_notice'), 'a non-browser agent gets no notice');
   });
 
-  it('one-time packs and operator links are unchanged', async () => {
+  it('retired one-time packs answer 410 instead of reaching Stripe', async () => {
     const res = await fetch(`${origin}/go/playbook-999`, { redirect: 'manual', headers: NAV_HEADERS });
-    assert.ok(/^https:\/\/buy\.stripe\.com\//.test(res.headers.get('location') || '') || /\/checkout\/pro/.test(res.headers.get('location') || ''), 'playbook keeps its existing behaviour');
-    const before = res.headers.get('location');
-    assert.ok(before, 'redirect present');
+    assert.equal(res.status, 410);
+    assert.equal(res.headers.get('location'), null);
+    assert.match(await res.text(), /\/pricing/);
   });
 
   it('billing checkout needs a token', async () => {

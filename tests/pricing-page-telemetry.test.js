@@ -74,3 +74,16 @@ test('pricing keeps CLI attribution on pings and checkout links so the funnel co
   const organic = sanitizeTelemetryPayload({ event: 'checkout_start', page: '/pricing', source: 'pricing', props: {} }, {});
   assert.equal(summarizeActivationFunnel([organic]).cliCheckoutClicks, 0);
 });
+
+test('pricing Team seat form sends checkout_start on a valid submit and shows seats x $24 before checkout', () => {
+  assert.match(pricingHtml, /data-team-seats-form/);
+  assert.match(pricingHtml, /form\.addEventListener\('submit'[\s\S]*?checkout_start/);
+  assert.match(pricingHtml, /id="team-seat-total"/);
+  assert.match(pricingHtml, /\(n \* 24\)/);
+  assert.doesNotMatch(pricingHtml, /shared guardrails/i);
+});
+
+test('pricing Team seat form defaults to two seats, requires a quantity and clears the sticky nav', () => {
+  assert.match(pricingHtml, /name="seat_count" type="number" min="2" max="100" value="2" required/);
+  assert.match(pricingHtml, /#team-seats \{ scroll-margin-top:92px; \}/);
+});

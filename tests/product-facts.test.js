@@ -19,6 +19,30 @@ test('every committed surface carries current product-facts blocks and no banned
   assert.deepEqual(facts.run({ write: false }), []);
 });
 
+test('listing manifests agree on ThumbGate identity, website and tested hosts', () => {
+  const readJson = (file) => JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+  const npm = readJson('package.json');
+  const registry = readJson('server.json');
+  const card = readJson('.well-known/mcp/server-card.json');
+  const extension = readJson('plugins/vscode-extension/package.json');
+
+  assert.equal(npm.name, 'thumbgate');
+  assert.equal(npm.homepage, 'https://thumbgate.ai');
+  assert.equal(registry.name, npm.mcpName);
+  assert.equal(registry.title, 'ThumbGate');
+  assert.equal(registry.websiteUrl, npm.homepage);
+  assert.equal(registry.packages[0].identifier, npm.name);
+  assert.equal(card.name, npm.name);
+  assert.equal(card.homepage, npm.homepage);
+  assert.equal(extension.name, npm.name);
+  assert.equal(extension.displayName, registry.title);
+  assert.equal(new URL(extension.homepage).origin, npm.homepage, 'the extension may add UTM tags but must point at the same site');
+  assert.ok(data.listingCoverage.length <= 100, 'registry description limit');
+  assert.equal(registry.description, data.listingCoverage);
+  assert.equal(card.description, data.listingCoverage);
+  assert.ok(extension.description.includes(data.listingCoverage));
+});
+
 test('every verdict starts with a standard term', () => {
   for (const row of data.capabilities) {
     assert.match(row.default, VERDICT_TERMS, `${row.id} default`);

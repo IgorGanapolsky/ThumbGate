@@ -26,9 +26,14 @@ const { getOwnerEmails } = require('./bot-detection');
 const BOT_CHECK_BEGAN_AT = '2026-11-19T00:04:00.000Z';
 const BOT_CHECK_BEGAN_LABEL = '18 Nov 2026, 7:04 PM ET';
 
+const QA_TAG_PATTERN = /(?:^|[^a-z0-9])(?:qa|verify|synthetic|probe|smoke)(?:$|[^a-z0-9])/i;
+
 function classifySession(session, { ownerEmails = [] } = {}) {
   const metadata = (session && session.metadata) || {};
   if (metadata.source === 'internal_audit') return 'internal';
+  // Agent QA walks tag themselves (qa_walk, qa_check, claude_verify, eden_verify, utmMedium qa_test / synthetic).
+  // They come from a real browser, so without this they were counted as real people.
+  if ([metadata.source, metadata.utmSource, metadata.utmMedium].some((tag) => QA_TAG_PATTERN.test(String(tag || '')))) return 'internal';
   const email = String((session && (session.customer_email || (session.customer_details && session.customer_details.email))) || '').toLowerCase();
   if (email && ownerEmails.some((owner) => email.includes(owner))) return 'internal';
   if (metadata.uaClass === 'browser') return 'human';

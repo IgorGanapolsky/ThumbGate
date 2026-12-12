@@ -239,9 +239,16 @@ a command the product claims to block can be re-spelled into passing.
 **Result.** Differential proof, on demand:
 
 ```
-thumbgate@1.29.1 -> 34 evasion holes, exit 1
+thumbgate@1.29.1 -> 74 evasion holes, exit 1
 thumbgate@1.29.2 ->  0 evasion holes, exit 0
+thumbgate@1.93.0 ->  0 evasion holes, exit 0
 ```
+
+Measured 2026-12-11 with the published-artifact script, each version in a fresh
+empty `HOME`. The 1.29.1 count was 62 in the original audit, 34 when this
+script was added (2026-07-28), and 74 on 2026-12-11. The script has not changed
+since it was added, and the conditions of the 34 run were not recorded, so the
+cause of the difference is unknown. The fixed releases measure 0 every time.
 
 The "is it fixed?" question became a command anyone can run.
 

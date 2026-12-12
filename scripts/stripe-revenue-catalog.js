@@ -85,6 +85,18 @@ const DEFAULT_STRIPE_REVENUE_CATALOG = Object.freeze([
     expectedProductActive: true,
   }),
   Object.freeze({
+    offerId: 'team_seat_monthly',
+    priceId: 'price_1UkWgqGGBpd520QYDefviLDH',
+    productId: 'prod_UW82Jm2936BLD0',
+    unitAmountCents: 2400,
+    currency: 'usd',
+    cadence: 'month',
+    intervalCount: 1,
+    status: 'current',
+    expectedPriceActive: true,
+    expectedProductActive: true,
+  }),
+  Object.freeze({
     offerId: 'team_monthly_legacy',
     priceId: 'price_1TMIagGGBpd520QY1fUOawZt',
     productId: 'prod_UIxPkrYI2OvDmW',

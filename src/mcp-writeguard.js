@@ -329,19 +329,8 @@ const SUBQ_MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const SUBQ_MAX_TOTAL_IMAGE_BYTES = 8 * 1024 * 1024;
 const SUBQ_DEFAULT_FREE_TOKEN_CAP = 95_000_000;
 
+// Only offers listed on /pricing. The $9.99 Playbook and $49 Bundle were removed (2026-12-11): not on /pricing.
 const STRIPE_OFFER_CATALOG = Object.freeze({
-  playbook_999: Object.freeze({
-    offerId: 'playbook_999', productPagePath: '/cancel', priceUsd: 9.99, billingType: 'one_time', proofPath: '/eval-scorecard',
-    headline: 'Buy $9.99 Playbook (One-Time, No Subscription)', ctaLabel: 'Buy $9.99 Playbook (One-Time, No Subscription)',
-    rationale: 'If Pro is not the right next step, start smaller or send the workflow first.',
-    checkoutPath: '/go/playbook-999?utm_source=website&utm_medium=objection_rescue&utm_campaign=playbook_999',
-  }),
-  bundle_49: Object.freeze({
-    offerId: 'bundle_49', productPagePath: '/cancel', priceUsd: 49, billingType: 'one_time', proofPath: '/case-studies',
-    headline: 'Buy $49 Production Bundle (One-Time Expense)', ctaLabel: 'Buy $49 Production Bundle (One-Time Expense)',
-    rationale: 'If Pro is not the right next step, start smaller or send the workflow first.',
-    checkoutPath: '/go/bundle-49?utm_source=website&utm_medium=objection_rescue&utm_campaign=bundle_49',
-  }),
   pro_19: Object.freeze({
     offerId: 'pro_19', productPagePath: '/pro', priceUsd: 19, billingType: 'subscription', proofPath: '/pro',
     headline: 'Keep every lesson your agent learned, and ask it what went wrong before.', ctaLabel: 'Start Pro',
@@ -357,8 +346,6 @@ const STRIPE_OFFER_CATALOG = Object.freeze({
 });
 
 const OFFER_CHOICE_DESCRIPTIONS = Object.freeze({
-  playbook_999: `${STRIPE_OFFER_CATALOG.playbook_999.headline} ${STRIPE_OFFER_CATALOG.playbook_999.rationale}`,
-  bundle_49: `${STRIPE_OFFER_CATALOG.bundle_49.headline} ${STRIPE_OFFER_CATALOG.bundle_49.rationale}`,
   pro_19: `${STRIPE_OFFER_CATALOG.pro_19.headline} ${STRIPE_OFFER_CATALOG.pro_19.rationale}`,
   compare_plans: `${STRIPE_OFFER_CATALOG.compare_plans.headline} ${STRIPE_OFFER_CATALOG.compare_plans.rationale}`,
 });
@@ -857,13 +844,11 @@ function deterministicOfferFallback(reasonCode = '', reasonText = '') {
   if (code === 'need_team_plan' || /\b(team|org|enterprise|sso|soc2|audit|custom|seat|company)\b/.test(combined)) {
     return { ...STRIPE_OFFER_CATALOG.compare_plans, confidence: 0.9, source: 'deterministic_fallback', probabilities: { compare_plans: 0.9 } };
   }
-  if (code === 'price_unclear' || /\b(subscription|monthly|recurring|expense|card|procurement|one[- ]time|bundle)\b/.test(combined)) {
-    return { ...STRIPE_OFFER_CATALOG.bundle_49, confidence: 0.88, source: 'deterministic_fallback', probabilities: { bundle_49: 0.88 } };
+  if (code === 'need_more_proof' || /\b(proof|benchmark|memory|lesson)\b/.test(combined)) {
+    return { ...STRIPE_OFFER_CATALOG.pro_19, confidence: 0.8, source: 'deterministic_fallback', probabilities: { pro_19: 0.8 } };
   }
-  if (code === 'need_more_proof' || code === 'not_urgent' || code === 'too_expensive' || /\b(proof|benchmark|try|cheap|budget|solo|student|later|playbook)\b/.test(combined)) {
-    return { ...STRIPE_OFFER_CATALOG.playbook_999, confidence: 0.9, source: 'deterministic_fallback', probabilities: { playbook_999: 0.9 } };
-  }
-  return { ...STRIPE_OFFER_CATALOG.bundle_49, confidence: 0.75, source: 'deterministic_fallback', probabilities: { bundle_49: 0.75 } };
+  // Price, budget and subscription objections go to /pricing: free CLI, Pro monthly or $149/yr.
+  return { ...STRIPE_OFFER_CATALOG.compare_plans, confidence: 0.75, source: 'deterministic_fallback', probabilities: { compare_plans: 0.75 } };
 }
 
 const OFFER_DECISION_CACHE = new Map();

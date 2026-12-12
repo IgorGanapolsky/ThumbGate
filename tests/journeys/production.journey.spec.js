@@ -49,7 +49,7 @@ test('landing page shows the pitch, the install command and a working Pro button
   const errors = trackPageErrors(page);
   await page.goto(`${BASE}/?probe=1`);
   await expect(page.locator('h1').first()).toBeVisible();
-  await expect(page.locator('body')).toContainText('npx thumbgate init');
+  await expect(page.locator('body')).toContainText('install.sh');
   const pro = page.locator('a[href^="/checkout/pro"]').first();
   await expect(pro).toBeVisible();
   // Follow it: a renamed or broken destination must fail here, not only on the pricing page.

@@ -95,7 +95,11 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     firstBlockCheckoutViews: 2,
     firstBlockCheckoutViewsByChannel: { claudeCodePlugin: 1, other: 1 },
     funnelStages: { demoDoneInstalls: 0, hookVerifiedInstalls: 0, realWarnInstalls: 0, realDenyInstalls: 1, realWarnOrDenyInstalls: 1, returnedLaterDayInstalls: 0 },
+    coverage: funnel.coverage,
   });
+  // Pings are opt-in since 1.85.0, so the funnel says its counts are a floor.
+  assert.equal(funnel.coverage.optInSinceVersion, '1.85.0');
+  assert.match(funnel.coverage.note, /floor/);
 });
 
 test('summarizeActivationFunnel reports upgrade-capable activations and hook-runtime update results', () => {
