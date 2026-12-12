@@ -37,8 +37,16 @@ const MANUAL_STEP_PATTERNS = [
   /\bcan\s+you\s+(?:paste|run|click|open|upload|copy|send|share|install|restart|sign|log)\b/i,
   /\bcould\s+you\s+(?:paste|run|click|open|upload|copy|send|share|install|restart|sign|log)\b/i,
   /\brun\s+(?:this|the following)\s+(?:command|on your)\b/i,
+  // Status-list hand-offs (field report, 12 Dec 2026): "these items still need you", "it needs your login",
+  // "that's your call", "- Reconnect Blueticks in your connector settings". None matched the patterns above.
+  /\b(?:still\s+)?need(?:s|ing)?\s+(?:you|the\s+(?:user|owner|operator))\b/i,
+  /\bneeds?\s+your\s+(?:login|log-?in|sign-?in|account|password|credentials?|hands?|action|input|help)\b/i,
+  /\b(?:it'?s|that'?s|this\s+is)\s+(?:all\s+)?your\s+call\b/i,
+  /^\s*(?:[-*•]\s+|\d+[.)]\s+)?(?:\*\*)?(?:reconnect|re-?authori[sz]e|top\s+up|sign\s+in\s+to|log\s+in\s+to)\b/i,
 ];
 const MANUAL_STEP_EXEMPT = /\b(?:2fa|two[-\s]factor|mfa|one[-\s]time\s+code|verification\s+code|passkey|authenticator)\b/i;
+// "Nothing needs you" reports the opposite of a hand-off.
+const NOTHING_NEEDS_YOU = /\b(?:nothing|no\s+(?:action|step|task|item)s?)\s+(?:else\s+)?(?:still\s+)?needs?\s+(?:you|the\s+(?:user|owner|operator))\b/i;
 
 
 function readStdin() {
@@ -64,10 +72,23 @@ function loadConfig(options = {}) {
 
 // The 2FA exemption covers only the sentence that asks for the code, so an
 // unrelated manual step elsewhere in the same reply is still caught.
+// Quoted or code text names a phrase rather than asking for it: a reply that explains the gate ('it looked for
+// "please paste"') must not trip it (field report, 12 Dec 2026). Same rule as stripQuotedAndCode in claim-gate-stop.js.
+function stripQuotedAndCode(text) {
+  const out = [];
+  let inFence = false;
+  for (const line of String(text || '').split('\n')) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+    if (inFence || /^\s*>/.test(line)) continue;
+    out.push(line.replace(/`[^`]*`/g, ' ').replace(/["“][^"”]{3,200}["”]/g, ' '));
+  }
+  return out.join('\n');
+}
+
 function findManualStep(text) {
-  const sentences = String(text || '').split(/(?<=[.!?])\s+|\n+/);
+  const sentences = stripQuotedAndCode(text).split(/(?<=[.!?])\s+|\n+/);
   for (const sentence of sentences) {
-    if (!sentence || MANUAL_STEP_EXEMPT.test(sentence)) continue;
+    if (!sentence || MANUAL_STEP_EXEMPT.test(sentence) || NOTHING_NEEDS_YOU.test(sentence)) continue;
     for (const p of MANUAL_STEP_PATTERNS) {
       const m = sentence.match(p);
       if (m) return m[0];
@@ -154,10 +175,32 @@ function lastAssistantText(transcriptPath) {
   return '';
 }
 
+/**
+ * `--only-under=<dir>` (what cloud-setup wires into user-level settings): the gate is on only when the session works
+ * inside <dir>, so other projects on the same machine keep their own behaviour (Codex review on #6203).
+ */
+function onlyUnderRoot(argv = []) {
+  const arg = argv.find((a) => String(a).startsWith('--only-under='));
+  return arg ? path.resolve(arg.slice('--only-under='.length)) : null;
+}
+
+function isInside(dir, root) {
+  if (!dir) return false;
+  const rel = path.relative(root, path.resolve(dir));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function gateEnabled(payload, options = {}) {
+  const env = options.env || process.env;
+  const root = onlyUnderRoot(options.argv || process.argv.slice(3));
+  if (root) return isInside(payload.cwd || env.CLAUDE_PROJECT_DIR, root);
+  return loadConfig({ cwd: payload.cwd, env }).enabled;
+}
+
 async function main(mode = process.argv[2], options = {}) {
   const payload = parseJson(options.stdin !== undefined ? options.stdin : readStdin(), {});
   const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
-  if (!loadConfig({ cwd: payload.cwd, env: options.env }).enabled) { out({}); return 0; }
+  if (!gateEnabled(payload, options)) { out({}); return 0; }
   try {
     if (mode === 'pre' && REPLY_TOOLS.has(payload.tool_name)) {
       const r = evaluateReply(payload.tool_name, payload.tool_input || {}, payload, options);
@@ -177,6 +220,7 @@ module.exports = {
   REPLY_TOOLS,
   MANUAL_STEP_PATTERNS,
   loadConfig,
+  gateEnabled,
   findManualStep,
   replyTextFromInput,
   currentTurnEvidence,

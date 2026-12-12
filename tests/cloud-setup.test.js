@@ -242,3 +242,24 @@ test('cloud-setup installs the repo git hooks in a ThumbGate checkout, and leave
   const other = sandbox();
   assert.equal(cloud.setupCloud({ home: other.home, projectDir: other.proj, rules: false, env: cleanEnv() }).gitHooks, null, 'not a ThumbGate checkout');
 });
+
+test('in the ThumbGate repo, cloud-setup also wires the reply gate once, and leaves other projects alone', () => {
+  const { home, proj } = sandbox();
+  assert.equal(cloud.wireReplyDiscipline({ home, projectDir: proj }), null, 'not a ThumbGate checkout');
+  const first = cloud.wireReplyDiscipline({ home, projectDir: ROOT, dryRun: false });
+  assert.equal(first.changed, true);
+  assert.deepEqual(first.added.map((a) => a.lifecycle), ['Stop', 'PreToolUse']);
+  const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
+  assert.match(settings.hooks.Stop[0].hooks[0].command, /^node ".*reply-discipline-gates\.js" stop --only-under=".+"$/);
+  assert.equal(cloud.wireReplyDiscipline({ home, projectDir: ROOT }).changed, false, 'second run changes nothing');
+  // The wired Stop command blocks a reply that hands the person work.
+  const transcript = path.join(home, 't.jsonl');
+  const reply = { type: 'assistant', message: { content: [{ type: 'text', text: 'Done. These items still need you: reconnect the connector.' }] } };
+  fs.writeFileSync(transcript, `${JSON.stringify(reply)}\n`);
+  const cmd = settings.hooks.Stop[0].hooks[0].command;
+  const run = (cwd) => JSON.parse(execFileSync('bash', ['-c', cmd], { input: JSON.stringify({ transcript_path: transcript, cwd }), encoding: 'utf8', env: cleanEnv() }));
+  assert.equal(run(ROOT).decision, 'block', 'inside the ThumbGate checkout');
+  assert.equal(run(path.join(ROOT, 'scripts')).decision, 'block', 'in a subfolder of the checkout');
+  assert.equal(run(proj).decision, undefined, 'another project keeps its own behaviour');
+  assert.equal(run(`${ROOT}-other`).decision, undefined, 'a sibling folder with the same prefix is not inside');
+});
