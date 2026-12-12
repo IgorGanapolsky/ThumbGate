@@ -3417,7 +3417,9 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <main>
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
-<div class="price"><span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small></div>
+<div class="price">${planView.team
+  ? `<span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small>`
+  : `${planView.price}<small>${planView.unit}</small>`}</div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
