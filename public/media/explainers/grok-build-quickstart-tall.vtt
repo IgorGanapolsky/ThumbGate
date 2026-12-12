@@ -1,0 +1,33 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.007
+Using the Grok Build terminal app? ThumbGate checks every shell command the agent wants to run, before
+
+2
+00:00:03.007 --> 00:00:06.914
+it runs.
+
+3
+00:00:06.914 --> 00:00:12.295
+Step one. Install the plugin with this one command. Then quit and restart grok.
+
+4
+00:00:12.295 --> 00:00:19.473
+Step two. In an empty git folder, ask the agent to force-push. The plugin's hook denies it.
+
+5
+00:00:19.473 --> 00:00:25.621
+Step three. In another terminal, look at the block log. The denied force push is the last line.
+
+6
+00:00:25.621 --> 00:00:28.796
+The first check can be slow while ThumbGate downloads. A force push is still blocked. Ask again for the full
+
+7
+00:00:28.796 --> 00:00:32.872
+message.
+
+8
+00:00:32.872 --> 00:00:36.500
+Full steps and fixes are at thumbgate.ai/grok.

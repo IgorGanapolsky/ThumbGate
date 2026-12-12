@@ -1,0 +1,29 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.315
+ThumbGate checks every command your AI coding agent wants to run, before it runs. Here is the whole setup in
+
+2
+00:00:03.315 --> 00:00:07.529
+Claude Code.
+
+3
+00:00:07.529 --> 00:00:13.979
+Step one. Paste one command in your terminal to install the plugin. Then restart Claude Code.
+
+4
+00:00:13.979 --> 00:00:19.767
+Step two. Run claude plugin list. ThumbGate should say enabled.
+
+5
+00:00:19.767 --> 00:00:26.913
+Step three. In an empty test folder, ask Claude to force-push. ThumbGate blocks it before git runs.
+
+6
+00:00:26.913 --> 00:00:32.685
+Safe commands, like git status, run as normal.
+
+7
+00:00:32.685 --> 00:00:38.961
+ThumbGate is free and runs on your machine. Full steps are at thumbgate.ai/install.

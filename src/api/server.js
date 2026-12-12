@@ -569,6 +569,7 @@ const STATIC_MIME_BY_EXT = Object.freeze({
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.mp4': 'video/mp4',
+  '.vtt': 'text/vtt; charset=utf-8',
   '.webm': 'video/webm',
   '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg',

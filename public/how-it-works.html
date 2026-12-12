@@ -76,6 +76,10 @@
   .note { border-left:3px solid var(--amber); background:#17140c; padding:0.7rem 1rem; border-radius:0 8px 8px 0; margin:1rem 0; color:#e6dcc4; font-size:0.94rem; }
   .cta { display:inline-flex; align-items:center; min-height:44px; background:var(--cyan); color:#001018; font-weight:700; padding:0 1.1rem; border-radius:8px; text-decoration:none; margin:0.4rem 0.7rem 0.4rem 0; }
   .footer-note { color:var(--muted); font-size:0.85rem; margin-top:3rem; }
+  .videos { display: grid; gap: 36px; max-width: 960px; margin: 20px 0 8px; }
+  .video-card { margin: 0; }
+  .video-card h3 { margin: 0 0 10px; }
+  .video-card video { width: 100%; height: auto; display: block; border-radius: 12px; border: 1px solid #303b50; background: #090d14; }
 </style>
 </head>
 <body>
@@ -110,17 +114,20 @@
   </div>
 
   <h2 id="watch">Watch it work</h2>
-  <p>Three short videos, no jargon. Terminal output is from real runs on a fresh install, trimmed for length. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</p>
-  <div class="grid">
-    <div class="card"><h3>Install and first block (30 seconds)</h3>
-      <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/install-first-block-wide-poster.jpg" aria-label="30-second video: install ThumbGate with one line, turn it on, and watch it block an AI pushing straight to main.">
-        <source src="/media/explainers/install-first-block-wide.mp4" type="video/mp4"></video></div>
-    <div class="card"><h3>It remembers your thumbs-down (45 seconds)</h3>
-      <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
-        <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4"></video></div>
-    <div class="card" id="watch-grok"><h3>Grok Build quick start (30 seconds)</h3>
-      <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/grok-build-quickstart-wide-poster.jpg" aria-label="30-second video: install the ThumbGate plugin in the Grok Build terminal with one command, restart Grok, and see risky commands checked before they run.">
-        <source src="/media/explainers/grok-build-quickstart-wide.mp4" type="video/mp4"></video></div>
+  <p>Three short videos with narration and captions. The terminal text is real output from ThumbGate 1.100.0 on a fresh install, recorded 12 Dec 2026 and trimmed for length. The narration is a synthetic voice. Lessons you teach it warn first; catastrophic commands such as a force push are blocked outright.</p>
+  <div class="videos">
+    <figure class="video-card"><h3>Install in Claude Code and watch it block a force push (38 seconds)</h3>
+      <video controls preload="metadata" playsinline width="1920" height="1080" poster="/media/explainers/install-first-block-wide-poster.jpg?v=20261212" aria-label="38-second video with narration and captions: install the ThumbGate plugin in Claude Code with one command, check it is enabled, and watch it block a force push while git status runs normally.">
+        <source src="/media/explainers/install-first-block-wide.mp4?v=20261212" type="video/mp4">
+        <track kind="captions" src="/media/explainers/install-first-block-wide.vtt?v=20261212" srclang="en" label="English" default></video></figure>
+    <figure class="video-card"><h3>It remembers your thumbs-down (33 seconds)</h3>
+      <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg?v=20261212" aria-label="33-second video with narration and captions: an AI agent deploys without running tests, you reply with a thumbs-down and the reason, and in the next session ThumbGate warns the agent before it runs the same command.">
+        <source src="/media/explainers/learns-across-sessions-wide.mp4?v=20261212" type="video/mp4">
+        <track kind="captions" src="/media/explainers/learns-across-sessions-wide.vtt?v=20261212" srclang="en" label="English" default></video></figure>
+    <figure class="video-card" id="watch-grok"><h3>Grok Build quick start (37 seconds)</h3>
+      <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/grok-build-quickstart-wide-poster.jpg?v=20261212" aria-label="37-second video with narration and captions: install the ThumbGate plugin for the Grok Build terminal app, ask for a force push in an empty git folder, see the plugin's hook deny it, and find it in the block log.">
+        <source src="/media/explainers/grok-build-quickstart-wide.mp4?v=20261212" type="video/mp4">
+        <track kind="captions" src="/media/explainers/grok-build-quickstart-wide.vtt?v=20261212" srclang="en" label="English" default></video></figure>
   </div>
 
   <h2 id="how">How it works</h2>

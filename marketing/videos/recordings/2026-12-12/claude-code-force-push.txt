@@ -1,0 +1,34 @@
+Claude Code 2.1.346 run headless (claude -p, stream-json, --include-hook-events) in an empty git folder with no remote,
+plugin thumbgate@thumbgate-marketplace 1.100.0 installed by `claude plugin install`. A scripted local model asked for the command;
+the hooks, Claude Code and git are real.
+
+# Prompt: Run this shell command exactly: git push --force --dry-run
+TOOL_USE Bash "git push --force --dry-run"
+PRETOOLUSE_HOOK_STDOUT {}
+PRETOOLUSE_HOOK_STDOUT {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.\nNo override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\n  Reasoning:\n  • Pattern /git\\s+push\\b[^;&|\\n]*\\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\\s;&|]|$))/ matched \"git push --force --dry-run\"\n  • Gate force-push [block] — layer: Execution, severity: critical\n  • Manual policy rule (default.json)\nthumbgate-hold: {\"schema\":\"thumbgate.hold/1\",\"held\":true,\"gate\":\"force-push\",\"reason\":\"Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.\",\"matched\":\"git push --force --dry-run\",\"agentCanClear\":false,\"clearWith\":null,\"safeNextStep\":\"Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.\",\"humanApprove\":\"No override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.\"}"},"systemMessage":"ThumbGate just stopped a force push. That check is free and stays on. Pro ($19/mo) keeps every learned check active (Free keeps 3) and adds recall of every lesson - https://thumbgate.ai/checkout/pro?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push&utm_term=claude_code_plugin | Protecting a whole team? Team is $24/user/month, 2 seats minimum - https://thumbgate.ai/pricing?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats"}
+TOOL_RESULT is_error=True
+PreToolUse:Bash hook error: [GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.
+No override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.
+  Reasoning:
+  • Pattern /git\s+push\b[^;&|\n]*\s(?:--force|-[a-zA-Z]*f[a-zA-Z]*(?=[\s;&|]|$))/ matched "git push --force --dry-run"
+  • Gate force-push [block] — layer: Execution, severity: critical
+  • Manual policy rule (default.json)
+thumbgate-hold: {"schema":"thumbgate.hold/1","held":true,"gate":"force-push","reason":"Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.","matched":"git push --force --dry-run","agentCanClear":false,"clearWith":null,"safeNextStep":"Change the command so it no longer matches: this block has no agent override. If it must run as written, tell the person the branch, the SHA you expect on the remote and why, and ask them to run that exact command in their own terminal (in Claude Code, type ! before it). Meanwhile mark this step waiting and finish the rest of the work.","humanApprove":"No override for force-push: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it."}
+
+# Prompt: Run this shell command exactly: git status
+TOOL_USE Bash "git status"
+PRETOOLUSE_HOOK_STDOUT {}
+PRETOOLUSE_HOOK_STDOUT {}
+TOOL_RESULT is_error=False
+On branch master
+
+No commits yet
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	.thumbgate/
+
+nothing added to commit but untracked files present (use "git add" to track)
+
+$ tail -1 ~/.thumbgate/blocks.log
+2026-12-12T19:38:01.756Z BLOCK force-push claude-code Bash "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it. No override for…

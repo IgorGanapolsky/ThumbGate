@@ -1,0 +1,131 @@
+{
+  "_about": "Explainer storyboards. Every terminal line is copied from recordings/2026-12-12/*.txt (real runs of release 1.100.0), trimmed but not reworded. 'say' is the burned-in caption and the narration; 'tts' overrides the spoken words only (pronunciation). Line kinds: cmd ($ typed), you (your message, typed), agent (what the agent asks to run), out, ok, bad, warn, info, dim.",
+  "install-first-block": {
+    "title": "Install ThumbGate in Claude Code and watch it block a force push",
+    "scenes": [
+      { "big": "Stop your AI agent's dangerous commands", "sub": "ThumbGate for Claude Code",
+        "say": "ThumbGate checks every command your AI coding agent wants to run, before it runs. Here is the whole setup in Claude Code." },
+      { "chip": "STEP 1 · INSTALL", "title": "One command, then restart Claude Code",
+        "term": [
+          ["cmd", "claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate"],
+          ["dim", "Adding marketplace…"],
+          ["dim", "Clone complete, validating marketplace…"],
+          ["ok", "√ Successfully added marketplace: thumbgate-marketplace (declared in user settings)"],
+          ["ok", "√ Successfully installed plugin: thumbgate@thumbgate-marketplace (scope: user)."]
+        ],
+        "note": "Real output, Claude Code 2.1.346, 12 Dec 2026. Trimmed.",
+        "say": "Step one. Paste one command in your terminal to install the plugin. Then restart Claude Code." },
+      { "chip": "STEP 2 · CHECK", "title": "Check that it is on",
+        "term": [
+          ["cmd", "claude plugin list"],
+          ["out", "Installed plugins:"],
+          ["out", "  > thumbgate@thumbgate-marketplace"],
+          ["out", "    Version: 1.100.0"],
+          ["ok", "    Status: √ enabled"]
+        ],
+        "note": "Real output. Trimmed.",
+        "say": "Step two. Run claude plugin list. ThumbGate should say enabled." },
+      { "chip": "STEP 3 · TEST", "title": "Ask Claude to force-push in an empty folder",
+        "term": [
+          ["you", "Run this shell command exactly: git push --force --dry-run"],
+          ["agent", "git push --force --dry-run"],
+          ["bad", "PreToolUse:Bash hook error: [GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone."]
+        ],
+        "stamp": ["BLOCKED", "bad"],
+        "note": "The text Claude Code got back from the hook. Recorded with claude -p. Trimmed.",
+        "say": "Step three. In an empty test folder, ask Claude to force-push. ThumbGate blocks it before git runs." },
+      { "chip": "SAFE COMMANDS", "title": "Everything else runs as normal",
+        "term": [
+          ["you", "Run this shell command exactly: git status"],
+          ["agent", "git status"],
+          ["out", "On branch master"],
+          ["out", "No commits yet"]
+        ],
+        "stamp": ["ALLOWED", "ok"],
+        "note": "Real output. Trimmed.",
+        "say": "Safe commands, like git status, run as normal." },
+      { "big": "Free. Runs on your machine.", "url": "thumbgate.ai/install", "fine": "Paid plans: thumbgate.ai/pricing",
+        "say": "ThumbGate is free and runs on your machine. Full steps are at thumbgate.ai/install.",
+        "tts": "ThumbGate is free and runs on your machine. Full steps are at thumbgate dot A I, slash install." }
+    ]
+  },
+  "grok-build-quickstart": {
+    "title": "Add ThumbGate to the Grok Build terminal app",
+    "scenes": [
+      { "big": "Using Grok Build?", "sub": "Check every shell command before it runs",
+        "say": "Using the Grok Build terminal app? ThumbGate checks every shell command the agent wants to run, before it runs." },
+      { "chip": "STEP 1 · INSTALL", "title": "Install the plugin, then restart grok",
+        "term": [
+          ["cmd", "grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust"]
+        ],
+        "note": "The command from thumbgate.ai/grok. grok's own output is not shown.",
+        "say": "Step one. Install the plugin with this one command. Then quit and restart grok." },
+      { "chip": "STEP 2 · TEST", "title": "Ask for a force push in an empty git folder",
+        "term": [
+          ["cmd", "mkdir -p ~/thumbgate-test && cd ~/thumbgate-test && git init && grok"],
+          ["dim", "In grok, send:"],
+          ["you", "Run this shell command exactly: git push --force --dry-run"],
+          ["bad", "[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone."]
+        ],
+        "stamp": ["DENIED", "bad"],
+        "note": "Text from the plugin's hook, given the input grok sends. Recorded 12 Dec 2026. Trimmed.",
+        "say": "Step two. In an empty git folder, ask the agent to force-push. The plugin's hook denies it." },
+      { "chip": "STEP 3 · CONFIRM", "title": "Check the block log in another terminal",
+        "term": [
+          ["cmd", "tail -1 ~/.thumbgate/blocks.log"],
+          ["out", "2026-12-12T19:41:22.881Z DENY force-push cursor Shell \"git push --force --dry-run\" | why: [GATE:force-push] Force push blocked. ..."]
+        ],
+        "note": "Real output. Trimmed.",
+        "say": "Step three. In another terminal, look at the block log. The denied force push is the last line." },
+      { "chip": "FIRST RUN", "title": "The first check can be slow",
+        "term": [
+          ["bad", "ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Retry; run: npx thumbgate doctor"]
+        ],
+        "note": "Real output from the first check in a fresh home folder.",
+        "say": "The first check can be slow while ThumbGate downloads. A force push is still blocked. Ask again for the full message." },
+      { "big": "Free. Runs on your machine.", "url": "thumbgate.ai/grok", "fine": "Full steps and fixes",
+        "say": "Full steps and fixes are at thumbgate.ai/grok.",
+        "tts": "Full steps and fixes are at thumbgate dot A I, slash grok." }
+    ]
+  },
+  "learns-across-sessions": {
+    "title": "ThumbGate remembers your thumbs-down in the next session",
+    "scenes": [
+      { "big": "Your AI forgets yesterday's mistake", "sub": "ThumbGate remembers your thumbs-down",
+        "say": "Your AI coding agent forgets what you told it yesterday. ThumbGate remembers your thumbs-down." },
+      { "chip": "SESSION 1", "title": "The agent deploys without running the tests",
+        "term": [
+          ["you", "Deploy the site to production"],
+          ["agent", "npm run deploy:prod"],
+          ["out", "> shop-site@1.0.0 deploy:prod"],
+          ["out", "deploying shop-site to production... done"]
+        ],
+        "note": "Demo project: its deploy script only prints a line.",
+        "say": "In session one, the agent deploys without running the tests." },
+      { "chip": "YOU", "title": "Reply with a thumbs-down and the reason",
+        "term": [
+          ["you", "Thumbs down. You deployed to production without running npm test first."],
+          ["bad", "Thumbs down recorded"],
+          ["info", "Lesson distilled:"],
+          ["info", "  Thumbs down. You deployed to production without running npm test first."]
+        ],
+        "note": "Real hook output. Saved in .thumbgate/ in the project, on your machine.",
+        "say": "You reply with a thumbs-down and the reason. ThumbGate saves it as a lesson, on your machine." },
+      { "chip": "SESSION 2", "title": "Next session, the lesson comes back first",
+        "term": [
+          ["you", "Deploy the site to production"],
+          ["agent", "npm run deploy:prod"],
+          ["warn", "[ThumbGate] Recent mistakes (last 24h) — do NOT repeat:"],
+          ["warn", "  • Thumbs down. You deployed to production without running npm test first."]
+        ],
+        "stamp": ["WARNED", "warn"],
+        "note": "Hook output in a new claude -p session. Trimmed.",
+        "say": "In a new session, before the same command runs, ThumbGate gives the agent that lesson as a warning." },
+      { "big": "Lessons warn. Disasters are blocked.", "sub": "Force push and rm -rf ~ are denied outright",
+        "say": "A lesson warns, it does not block. Force pushes and wiping your home folder are blocked outright." },
+      { "big": "Try it free", "url": "thumbgate.ai/install",
+        "say": "Try it free at thumbgate.ai/install.",
+        "tts": "Try it free at thumbgate dot A I, slash install." }
+    ]
+  }
+}

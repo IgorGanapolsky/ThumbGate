@@ -543,6 +543,9 @@
     .hero-thumbs button.down:focus-visible { outline: 2px solid #ff7a8c; outline-offset: 3px; }
     .hero-thumbs button.down.is-lit { box-shadow: 0 0 0 1px rgba(255, 100, 124, 0.45), 0 0 22px rgba(255, 100, 124, 0.35); }
     .loop-demo { padding: 48px 0 8px; scroll-margin-top: 92px; }
+    .hero-video { margin: clamp(28px, 4vw, 44px) auto 0; max-width: 960px; }
+    .hero-video video { width: 100%; height: auto; display: block; border-radius: 16px; border: 1px solid #303b50; background: #090d14; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
+    .hero-video figcaption { margin-top: 10px; font-size: 13px; opacity: 0.75; text-align: center; }
     .watch-demo { padding: 56px 0; }
     .watch-demo .watch-main { margin: 22px 0 0; max-width: 960px; }
     .watch-demo video { width: 100%; height: auto; display: block; border-radius: 16px; border: 1px solid #303b50; background: #090d14; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
@@ -832,7 +835,7 @@
           <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. Mistakes recurring across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
-            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it learn in 30 seconds</a>
+            <a class="button-pro" href="#hero-video" data-cta-id="hero_try_preview">Watch it learn (33 seconds)</a>
             <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
           </div>
           <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
@@ -873,6 +876,15 @@
             <p class="flow-payoff">The check runs before the next matching command, even in a new session.</p>
             <p class="flow-fine">A thumbs-up is saved as a lesson too. <a href="#coverage">What it flags, and what it does not</a>.</p>
           </div>
+        </figure>
+      </div>
+      <div class="shell">
+        <figure class="hero-video" id="hero-video">
+          <video controls preload="metadata" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg?v=20261212" aria-label="33-second video with narration and captions: an AI agent deploys without running tests, you reply with a thumbs-down and the reason, and in the next session ThumbGate warns the agent before it runs the same command.">
+            <source src="/media/explainers/learns-across-sessions-wide.mp4?v=20261212" type="video/mp4">
+            <track kind="captions" src="/media/explainers/learns-across-sessions-wide.vtt?v=20261212" srclang="en" label="English" default>
+          </video>
+          <figcaption>Real hook output from Claude Code with ThumbGate 1.100.0, trimmed. Narration is a synthetic voice. <a href="/how-it-works#watch">More videos</a>.</figcaption>
         </figure>
       </div>
     </section>
@@ -956,15 +968,16 @@ before editing.</pre>
 
     <section id="watch" class="watch-demo">
       <div class="shell">
-        <div class="section-kicker">Watch it in 45 seconds</div>
-        <h3 class="section-title">It remembers your thumbs-down</h3>
+        <div class="section-kicker">Watch the setup (38 seconds)</div>
+        <h3 class="section-title">Install in Claude Code and watch it block a force push</h3>
         <figure class="watch-main">
-          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
-            <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
+          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/install-first-block-wide-poster.jpg?v=20261212" aria-label="38-second video with narration and captions: install the ThumbGate plugin in Claude Code with one command, check it is enabled, and watch it block a force push while git status runs normally.">
+            <source src="/media/explainers/install-first-block-wide.mp4?v=20261212" type="video/mp4">
+            <track kind="captions" src="/media/explainers/install-first-block-wide.vtt?v=20261212" srclang="en" label="English" default>
           </video>
         </figure>
         <ul class="watch-more">
-          <li><a href="/how-it-works#watch">Watch the install</a></li>
+          <li><a href="/how-it-works#watch">All videos</a></li>
           <li><a href="/how-it-works#watch-grok">Watch the Grok Build setup</a></li>
           <li><a href="/pricing?utm_source=site&amp;utm_medium=video&amp;utm_campaign=watch_section">See Pro</a></li>
         </ul>

@@ -1,0 +1,25 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:05.532
+Your AI coding agent forgets what you told it yesterday. ThumbGate remembers your thumbs-down.
+
+2
+00:00:05.532 --> 00:00:11.096
+In session one, the agent deploys without running the tests.
+
+3
+00:00:11.096 --> 00:00:17.146
+You reply with a thumbs-down and the reason. ThumbGate saves it as a lesson, on your machine.
+
+4
+00:00:17.146 --> 00:00:23.642
+In a new session, before the same command runs, ThumbGate gives the agent that lesson as a warning.
+
+5
+00:00:23.642 --> 00:00:29.465
+A lesson warns, it does not block. Force pushes and wiping your home folder are blocked outright.
+
+6
+00:00:29.465 --> 00:00:33.279
+Try it free at thumbgate.ai/install.

@@ -1,0 +1,22 @@
+$ claude --version
+2.1.346 (Claude Code)
+
+$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+Adding marketplace…
+Cloning via HTTPS: https://github.com/IgorGanapolsky/ThumbGate.git
+Refreshing marketplace cache (timeout: 120s)…
+Cloning repository (timeout: 120s): https://github.com/IgorGanapolsky/ThumbGate.git
+Clone complete, validating marketplace…
+√ Successfully added marketplace: thumbgate-marketplace (declared in user settings)
+Installing plugin "thumbgate@thumbgate-marketplace"...√ Successfully installed plugin: thumbgate@thumbgate-marketplace (scope: user). The packages it lists were not installed, because its package.json sets overrides, which this install does not apply. If it needs those packages, parts of it may not work. Updating or reinstalling this version of the plugin will not install them while that is still true
+
+$ claude plugin list
+Installed plugins:
+
+  > thumbgate@thumbgate-marketplace
+    Version: 1.100.0
+    Scope: user
+    Status: √ enabled
+    Note: Default commands/ folder is ignored because the manifest sets "commands"
+    Note: The packages it lists were not installed, because its package.json sets overrides, which this install does not apply
+
