@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.101.0
+
+### Minor Changes
+
+- 36cfd30: `thumbgate update` finds how ThumbGate was installed and updates it that way (plugin, installer, global), with `--check`, `--version` to roll back and `--channel stable` for releases a day old. Session start prints a once-a-day "newer version available" line, the status line sees channel releases, `install.sh` takes `--version` and `--channel stable`, a CI check keeps package.json, plugin.json and marketplace.json versions equal, and /install explains turning on plugin auto-update.
+
+### Patch Changes
+
+- 347785f: Homepage shows a four-row ladder (learns, proposes, warns, denies) and the README benchmark paragraph is now a table.
+- 3a6b6b1: The benchmark summary on the README and homepage now leads with the held-out result and states 5 of 20 near-miss false alarms (3 from the lesson, 2 from other checks).
+- b3f58c7: Compare page adds a checked table against HOL Guard, SpecLock, Pillar, NeMo hooks, hand-written hooks and Mem0 that names where each is stronger; homepage adds a one-line differentiator.
+- a0ef1ca: Explainer videos on the homepage and How it works: a 30-second install and first block, a 45-second "it remembers your thumbs-down" story and a Grok Build quick start, recorded from real runs with captions burned in.
+- ecddd6f: Grok Build quick start (/grok): quotes the exact texts the plugin's hook printed when run directly (the force-push denial, the backstop a slow first check prints, the blocks.log line that confirms a block, git's own error when the check did not run), adds the WSL note, what the plugin installs, a first thumbs-down and a dated tested box. The agent table now lists the Grok Build terminal app, and /grok joins the post-deploy check.
+- 0b0ab72: Grok Build quick-start video on /install and /grok.
+- b98892f: Homepage gains a five-step "How the system improves" list and the README gains corrections-compound and see-if-it-stuck bullets, with the rule-corpus-not-model honesty line.
+- 1714318: Adapter, plugin and README-details install steps now lead with the install script, which installs the newest GitHub release, and label `npx` as the route that gets npm's older 1.93.0 copy.
+- fadaacd: Install section for newcomers: version checks with fixes, an exact practice-folder block test, plain thumbs-down instructions, matching free limits, and no first-screen jargon.
+- 96feeea: The sitemap now lists every indexable /learn page (it covered compare, guides, blog and reports only, so 22 learn pages such as "What is ThumbGate" were invisible to crawlers). New page: /learn/block-dangerous-claude-code-commands, a tested PreToolUse hook that blocks rm -rf, force-push and DROP TABLE. Removed the retired $1,800 diagnostic offer from one learn page.
+- 33e391f: Learned rules now stop applying as soon as their 90-day expiry passes. Before, the expiry only took effect after the next thumbs-down rewrote the rules file, so an expired rule kept warning until then. The gate now skips expired learned rules when it loads them (a rule that fired within the last 90 days still stays), with no network call and no file write in the hook.
+- fcba82f: Follow-up to the learning-loop homepage: the homepage's session-2 example no longer shows the warning quoting your words (the real warning names the command, not your reason), and the README stops saying the warning carries "your reason", says one thumbs-down already makes a warning check (three mark it to block), says learned rules carry a 90-day expiry, and adds a table of what runs on its own, what only warns and what is not shipped. llm-context, llms.txt, onboarding, five compare pages, five learn articles and the pre-action-checks guide stop claiming Thompson Sampling tunes or promotes checks and that ThumbGate has self-healing schema adapters. Five banned claims in config/product-facts.json keep these out of the main surfaces.
+- 7364c25: Homepage and README now lead with "Your coding agent shouldn't need the same correction twice", a three-session learning demo, the advisory session-start briefing and the stats, effect and improve loop. The compare, guide and partner pages no longer say checks adapt with Thompson Sampling, and older self-improving firewall wording is gone.
+- 9d0b124: Upgrade line after a block: besides Pro, it now offers Team ("Protecting a whole team? Team is $24/user/month, 2 seats minimum") with a link to the /pricing seat picker. Still one line, at most once per 7 days, and each showing is recorded with `offers: pro,team`. No trial is promised in the terminal.
+- 83fcdbe: The anti-babysitting reply gate now catches status-list hand-offs ("these items still need you", "it needs your login", "that's your call", a bullet that starts "Reconnect…" or "Top up…"), and still lets approval questions and "nothing needs you" through. Inside the ThumbGate repo, `thumbgate cloud-setup` now also wires that reply gate, so running it after a repo is attached mid-session restores every hook.
+- cfc821c: Learn page near-miss numbers now match the three-arm table (5 of 20, 3 from the lesson), the hero says the next match is warned, and `thumbgate improve` no longer implies stored-as-block learned rules deny by default.
+- 4a4f9d7: Document THUMBGATE_SELF_TUNE=apply, show real effect/improve output from the replay, tie the free-limit finding to Pro, and record the replay daily.
+- 65b9d2f: Pricing: add a "Copy quote for approval" button to the Team seat form so developers can get manager approval without opening checkout.
+- c88dc70: Team: one purchase path. The home page, install guide and pricing stage card all go to the /pricing seat picker (the home page no longer calls Team "request only"). The Team confirmation page now has its own seat picker (2 seats, $48/month by default), keeps the chosen seats on Back and refresh, and has "Copy quote for approval".
+- 2f72d3f: Adds a reproducible three-arm learning benchmark (no ThumbGate, default rules, accumulated feedback, free limits, deny mode) and publishes its results with every miss on the testing page, the README and the homepage.
+- 2cc67f5: RECENT-THUMBS.md now drops any thumb that mentions an operator-local private term (THUMBGATE_PRIVATE_TERMS or ~/.thumbgate/private-terms.txt), so notes about private work never reach a committed file.
+- 31fc740: thumbgate.ai now serves /.well-known/toolradar-verify.txt so the Toolradar directory listing can verify site ownership.
+- 5166031: Telemetry: when the upgrade line was due but could not be shown (the hook's full check failed and the hard-block floor answered, the state folder could not be written, or the deny had no gate id), opted-in installs now send `first_block_upsell_skipped` with the reason, and `/v1/metrics/real` reports `upsellSkippedInstalls` and `upsellSkippedByReason`. Nothing new is shown to anyone.
+
 ## 1.100.0
 
 ### Minor Changes
