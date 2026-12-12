@@ -165,6 +165,23 @@ function maybeUpsellSilenced(env) {
   return env.THUMBGATE_NO_UPSELL === '1' || CI_VARS.some((name) => env[name]) || env.THUMBGATE_SANDBOX_EVAL === '1';
 }
 
+// A deny that bypasses maybeUpsell (no gate id, floor deny) counts as a skip only when the line was due: not
+// silenced, not paid/creator/owner, and not inside the 7-day cooldown of the last showing.
+function skipWasDue(env, options = {}) {
+  if (maybeUpsellSilenced(env)) return false;
+  try {
+    const reason = (options.exempt || defaultExempt)(env);
+    if (reason && reason !== 'under-cap') return false;
+  } catch { /* unknown: treat as due */ }
+  try {
+    const dir = resolveStateDir(env, options.stateDir);
+    const state = dir ? readState(path.join(dir, STATE_FILE)) : null;
+    const last = state && !state.corrupt ? Number(state.lastShownAt) : NaN;
+    if (Number.isFinite(last) && (options.now || Date.now()) - last < COOLDOWN_MS) return false;
+  } catch { /* unreadable: treat as due */ }
+  return true;
+}
+
 function maybeUpsell(options = {}) {
   const result = decideUpsell(options);
   try {
@@ -298,7 +315,7 @@ function attachUpsell(response, options = {}) {
       // A deny with no [GATE:id] prefix never carries the line; record that it was skipped so the funnel can see it.
       try {
         const env = options.env || process.env;
-        if (!maybeUpsellSilenced(env)) (options.track || defaultTrack)('first_block_upsell_skipped', { gateId: null, kind: 'deny', reason: 'no-gate-id' }, env);
+        if (skipWasDue(env, options)) (options.track || defaultTrack)('first_block_upsell_skipped', { gateId: null, kind: 'deny', reason: 'no-gate-id' }, env);
       } catch { /* best-effort */ }
       return response;
     }
@@ -320,7 +337,7 @@ function attachUpsell(response, options = {}) {
 function noteFloorDeny(output, options = {}) {
   try {
     const env = options.env || process.env;
-    if (maybeUpsellSilenced(env)) return false;
+    if (!skipWasDue(env, options)) return false;
     const parsed = typeof output === 'string' ? JSON.parse(output) : output;
     const hook = (parsed && parsed.hookSpecificOutput) || {};
     if (hook.permissionDecision !== 'deny' && parsed.decision !== 'block') return false;

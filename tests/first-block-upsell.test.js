@@ -322,12 +322,21 @@ test('a floor deny (full check failed or timed out) records a skip; an allow or 
   const sent = [];
   const track = (type, meta) => sent.push({ type, meta });
   const floor = JSON.stringify({ decision: 'block', reason: 'Force push blocked.', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Force push blocked.' } });
-  assert.equal(noteFloorDeny(floor, { env: {}, track }), true);
+  assert.equal(noteFloorDeny(floor, { env: {}, track, exempt: notExempt, stateDir: freshDir() }), true);
+  // Paid installs and installs inside the 7-day cooldown were never due: no skip.
+  assert.equal(noteFloorDeny(floor, { env: {}, track, exempt: () => 'paid', stateDir: freshDir() }), false);
+  const shownDir = freshDir();
+  fs.writeFileSync(path.join(shownDir, STATE_FILE), JSON.stringify({ lastShownAt: T0, shownCount: 1 }));
+  assert.equal(noteFloorDeny(floor, { env: {}, track, exempt: notExempt, stateDir: shownDir, now: T0 + DAY }), false);
+  assert.equal(noteFloorDeny(floor, { env: {}, track, exempt: notExempt, stateDir: shownDir, now: T0 + 8 * DAY }), true);
   assert.equal(noteFloorDeny(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'allow' } }), { env: {}, track }), false);
   assert.equal(noteFloorDeny(floor, { env: { CI: '1' }, track }), false);
   assert.equal(noteFloorDeny(floor, { env: { THUMBGATE_NO_UPSELL: '1' }, track }), false);
   assert.equal(noteFloorDeny('not json', { env: {}, track }), false);
-  assert.deepEqual(sent, [{ type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'full-check-unavailable' } }]);
+  assert.deepEqual(sent, [
+    { type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'full-check-unavailable' } },
+    { type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'full-check-unavailable' } },
+  ]);
 });
 
 test('a deny with no [GATE:id] prefix keeps its output and records a no-gate-id skip', () => {
@@ -337,4 +346,6 @@ test('a deny with no [GATE:id] prefix keeps its output and records a no-gate-id 
   const out = attachUpsell(response, { env: {}, track, stateDir: freshDir(), exempt: notExempt });
   assert.equal(out.systemMessage, undefined);
   assert.deepEqual(sent, [{ type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'no-gate-id' } }]);
+  attachUpsell({ hookSpecificOutput: { ...response.hookSpecificOutput } }, { env: {}, track, stateDir: freshDir(), exempt: () => 'owner' });
+  assert.equal(sent.length, 1, 'an owner install was never due');
 });
