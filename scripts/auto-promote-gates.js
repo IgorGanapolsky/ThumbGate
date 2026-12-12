@@ -743,6 +743,15 @@ function buildGateRule(group, actionOverride) {
  * `expiresAt: null` is treated as "permanent" (used by force-promote /
  * legacy gates without TTL data).
  */
+function isGateExpired(gate, now = Date.now(), ttlMs = getRuleTtlMs()) {
+  if (!gate || typeof gate !== 'object' || gate.expiresAt == null) return false;
+  const expiresMs = Date.parse(gate.expiresAt);
+  if (!Number.isFinite(expiresMs) || now < expiresMs) return false;
+  // A gate that fired within the TTL window stays live (expireGates renews it on disk).
+  const lastFiredMs = gate.lastFiredAt ? Date.parse(gate.lastFiredAt) : NaN;
+  return !(Number.isFinite(lastFiredMs) && now - lastFiredMs < ttlMs);
+}
+
 function expireGates(data, now = Date.now()) {
   const safeData = data && typeof data === 'object'
     ? { version: data.version || 1, gates: Array.isArray(data.gates) ? data.gates : [], promotionLog: Array.isArray(data.promotionLog) ? data.promotionLog : [] }
@@ -1138,6 +1147,7 @@ module.exports = {
   normalizeCommandSignature,
   isNegative,
   expireGates,
+  isGateExpired,
   recordGateFire,
   getRuleTtlDays,
   getRuleTtlMs,
