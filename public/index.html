@@ -929,6 +929,15 @@ before editing.</pre>
           </svg>
           <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
+        <h3>How the system improves</h3>
+        <ol class="improve-steps">
+          <li><strong>Capture.</strong> Thumbs-down a mistake with a reason; it is saved as a lesson in <code>.thumbgate/</code>.</li>
+          <li><strong>Auto-promote.</strong> Repeats of the same pattern become an active check, with no rule writing.</li>
+          <li><strong>Measure.</strong> <code>thumbgate effect --receipts</code> lists each correction and whether it came back.</li>
+          <li><strong>Tune.</strong> <code>thumbgate improve</code> proposes changes; nothing happens until <code>--apply</code>.</li>
+          <li><strong>Foresight.</strong> Session start lists mistakes that repeated across recent sessions (advisory).</li>
+        </ol>
+        <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model.</p>
         <h3>Does it get better? Measure it.</h3>
         <table class="ladder"><tbody>
           <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
