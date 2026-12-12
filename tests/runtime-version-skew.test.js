@@ -185,6 +185,17 @@ test('doctor names the plugin as the hook source and gives the plugin update com
     assert.match(summary.recommendation, new RegExp(`Hooks run from the ThumbGate Claude Code plugin \\(${PLUGIN_TEST_VERSION.replace(/\./g, '\\.')}\\)`));
     assert.match(summary.recommendation, /claude plugin update thumbgate@thumbgate-marketplace/);
     assert.doesNotMatch(summary.recommendation, /npx|self-update/);
+    assert.match(summary.recommendation, /the plugin's hooks do not use it/);
+    // Older hooks still in settings next to the plugin do run the runtime copy.
+    fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'thumbgate@thumbgate-marketplace': [{}] } }));
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: '.*', hooks: [{ type: 'command', command: 'npx thumbgate gate-check' }] }] } }));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-proj-'));
+    const legacy = summarizeHookRuntime(home, PLUGIN_TEST_VERSION, { plugin: { active: true, source: 'plugin-copy' }, projectRoot: project });
+    fs.rmSync(project, { recursive: true, force: true });
+    assert.equal(legacy.legacyHooks, true);
+    assert.equal(legacy.stale, true);
+    assert.match(legacy.recommendation, /still run 1\.93\.0 from ~\/\.thumbgate\/runtime[\s\S]*thumbgate migrate-to-plugin/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

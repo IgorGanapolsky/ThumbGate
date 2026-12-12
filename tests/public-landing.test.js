@@ -699,7 +699,9 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.equal((lede.replace(/\s*See coverage\s*\.?\s*$/i, '').match(/[.!?](?:\s|$)/g) || []).length, 1, `hero lede is one sentence: ${lede}`);
   assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
   assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
-  assert.match(landingPage, /2 thumbs a day after a 7-day full Pro trial/, 'free limits stay in the pricing section');
+  const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
+  assert.match(freePlan, /2 thumbs a day after a 7-day full Pro trial/, 'free limits stay in the Free pricing card');
+  assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -1109,7 +1111,12 @@ test('homepage has one install path with a check and a way to remove it', () => 
   // and the slash commands and install script sit under one "Other ways to install".
   assert.doesNotMatch(install, /Step-by-step instructions/);
   assert.match(landingPage, /#install \[data-ready\] ~ \.install-fallback \{ display: none; \}/);
-  assert.match(install, /<div data-setup-for="claude-code"><\/div>[\s\S]*class="install-tabs install-fallback"/);
+  // The fallback must be a later sibling of the setup host, or the ~ selector never hides it.
+  const host = install.indexOf('<div data-setup-for="claude-code"></div>');
+  const fallback = install.indexOf('<div class="install-tabs install-fallback"');
+  assert.ok(host !== -1 && fallback > host, 'the fallback comes after the setup host');
+  const between = install.slice(host + '<div data-setup-for="claude-code"></div>'.length, fallback);
+  assert.equal((between.match(/<div\b/g) || []).length, (between.match(/<\/div>/g) || []).length, 'no wrapper opens between the host and the fallback');
   const other = install.slice(install.indexOf('<summary>Other ways to install</summary>'), install.indexOf('</details>', install.indexOf('<summary>Other ways to install</summary>')));
   assert.match(other, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(other, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh/);
