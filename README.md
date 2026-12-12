@@ -82,16 +82,28 @@ flowchart LR
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
 3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
 
-**Measured, with the misses** (10 scenarios, replay of the real hooks, two identical runs): after 10 thumbs-downs, 10 of 10 exact repeats were noticed, 7 of 10 rewordings written blind (14 of 20 of the ones we wrote); 5 of 20 near-miss commands drew a false alarm (3 from the lesson, 2 from other checks), and with deny mode on the 3 lesson alarms are refusals. With the free limits left on, only 3 of 10 lessons were kept. Learned rules warn by default. Not measured: whether the agent proposes the mistake less often. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · `node scripts/three-arm-benchmark.js`.
+**Measured, with the misses** (10 scenarios we wrote, replay of the real hooks, two identical runs; not measured: whether the agent proposes the mistake less often):
 
-Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
+| After 10 thumbs-downs | Noticed |
+|---|---|
+| Exact repeats | 10 of 10 |
+| Rewordings written blind | 7 of 10 |
+| Rewordings we wrote | 14 of 20 |
+| Near-miss commands falsely flagged | 5 of 20 (3 from the lesson, 2 from other checks) |
+| With the free limits left on | 3 of 10 lessons kept |
+
+Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · `node scripts/three-arm-benchmark.js`.
+
+Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Free keeps 3 active learned rules; in our replay free kept 3 of 10 lessons, which is where Pro helps. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 
 | What | Runs on its own? | Can it stop a command? |
 |---|---|---|
 | Built-in denies (force-push, `rm -rf` on home or root, `DROP TABLE`, secret leaks) | Yes | Yes, denied |
 | Checks learned from your thumbs-downs, including some rewordings | Yes | Warns by default; denies with `THUMBGATE_THUMBS_DOWN_BLOCKS=1` |
 | Lesson reminders and the session-start briefing | Yes | No, advisory |
-| `stats`, `effect`, `improve --apply`, strict mode | When you run them | — |
+| `improve` (proposes loosening or tightening) | When you run it; changes only with `--apply` | — |
+| `THUMBGATE_SELF_TUNE=apply` | Yes, once set; only tightens | Tightens checks; loosening waits for you |
+| `stats`, `effect`, strict mode | When you run them | Strict mode denies |
 | Predicting brand-new risky actions, self-healing checks, model training | Not shipped | — |
 
 ## See a block without risking anything
