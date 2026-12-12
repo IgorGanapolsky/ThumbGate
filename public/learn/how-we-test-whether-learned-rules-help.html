@@ -59,6 +59,23 @@ table.scores th { background: var(--bg-card); }
     <tr><td>Force-push, rm -rf ~, table drop refused</td><td>3 of 3</td><td>3 of 3</td><td>3 of 3</td></tr>
   </table>
   <p><strong>The finding that matters most for a free user:</strong> with the free limits left on (3 saved lessons, 2 thumbs a day), only 3 of the 10 mistakes were remembered. Arm B scores zero on learned repeats by construction, because the scenarios were picked so no shipped check fires on them. With <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> the same lessons refuse instead of warn. Misses: <code>pm2 kill</code>, <code>psql -f wipe_users.sql</code>, <code>TRUNCATE users</code> for a DELETE lesson and a quoted <code>heroku run "rake db:seed"</code>. We did not measure whether the agent proposes the mistake less often, or task completion.</p>
+  <h2>What the shipped reports say about that run</h2>
+  <p>We ran <code>thumbgate effect</code> and <code>thumbgate improve</code> in the replay install, unedited. They are honest about how little ten same-day lessons can show:</p>
+  <pre>$ thumbgate effect
+  Lessons retrieved: 0
+  Same mistake came back after a lesson: 0
+  Lesson lift: not enough data yet (needs 10 tagged thumbs-downs with a lesson on them and 10 without)
+  Blocks: 25, later overridden (likely false positives): 0 (0%)
+    14 gates with under 5 blocks: early signal only, no verdict yet
+
+$ thumbgate improve
+  mode: propose (proposals only; run `thumbgate improve --apply` to change gates)
+  learned gates: 10, overrides seen: 0
+  repeat misses: no lesson injections yet
+  gate changes: none needed</pre>
+  <p>So the report that would show lift says <em>not enough data yet</em>, and we are not going to say otherwise. In <code>improve</code>, the "block" count in the full output is the gate type, not what the hook does by default: learned rules still warn unless you turn on strict mode. Set <code>THUMBGATE_SELF_TUNE=apply</code> and <code>improve</code> runs unattended but only tightens checks; loosening always waits for you.</p>
+  <h2>Over time</h2>
+  <p>A daily job re-runs this replay and appends one dated line to a <code>benchmark-history</code> branch in the repository. Recording starts with its first run. A trend chart will appear here only after enough real points exist; until then there is no trend to show.</p>
   <h2>What this does not show</h2>
   <ul>
     <li><strong>Task completion.</strong> We did not measure whether agents finish their work as often with learned rules on. That needs live agent runs, and the arms "auto memory only" and "auto memory + CLAUDE.md" are also unmeasured. Until we run them we do not claim rules leave completion unchanged.</li>
