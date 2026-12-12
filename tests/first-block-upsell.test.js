@@ -9,6 +9,7 @@ const path = require('node:path');
 const {
   COOLDOWN_MS,
   PRICING_URL,
+  TEAM_URL,
   STATE_FILE,
   buildLine,
   PROOF_BLOCKS,
@@ -43,7 +44,7 @@ test('shown once on the first real block, naming what was stopped, with the chec
   const stateDir = freshDir();
   const result = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: notExempt });
   assert.equal(result.show, true);
-  assert.match(result.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push$/);
+  assert.match(result.line, /^ThumbGate just stopped a force push\. That check is free and stays on\. Pro \(\$19\/mo\) keeps every learned check active \(Free keeps 3\) and adds recall of every lesson - https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_upsell&utm_content=force-push \| Protecting a whole team\? Team is \$24\/user\/month, 2 seats minimum - https:\/\/thumbgate\.ai\/pricing\?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats$/);
   assert.ok(result.line.includes(PRICING_URL));
   assert.ok(!result.line.includes('\n'), 'one line');
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 1000, stateDir, exempt: notExempt });
@@ -199,7 +200,8 @@ test('the upsell link is clickable, opens checkout directly, and names the gate'
   assert.match(PRICING_URL, /^https:\/\/thumbgate\.ai\/checkout\/pro\?utm_source=cli&utm_medium=first_block/);
   assert.equal(upsellUrl('force-push'), `${PRICING_URL}&utm_content=force-push`);
   assert.equal(upsellUrl('unknown-gate-sk-123'), PRICING_URL, 'only fixed gate ids reach the URL');
-  assert.ok(buildLine('force-push').endsWith(`${PRICING_URL}&utm_content=force-push`));
+  assert.ok(buildLine('force-push').includes(`${PRICING_URL}&utm_content=force-push | `));
+  assert.ok(buildLine('force-push').endsWith(TEAM_URL));
 });
 
 test('each showing reports first_block_upsell_shown; quiet paths report nothing', () => {
@@ -210,8 +212,8 @@ test('each showing reports first_block_upsell_shown; quiet paths report nothing'
   assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + DAY, stateDir, exempt: notExempt, track }).show, false);
   assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + 8 * DAY, stateDir, exempt: notExempt, track }).show, true);
   assert.deepEqual(calls, [
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny' } },
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 2, kind: 'deny' } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny', offers: 'pro,team' } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 2, kind: 'deny', offers: 'pro,team' } },
   ]);
 });
 
@@ -241,8 +243,8 @@ test('under the rule cap, the line shows on the first real stop, then leads with
   assert.equal(later.show, true);
   assert.match(later.line, /^ThumbGate has now stopped 3 risky tool calls on this machine, latest a hard reset that would discard your work\. That check is free/);
   assert.deepEqual(calls, [
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny', path: 'first_real_block', blocksSeen: 1 } },
-    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'git-reset-hard', shownCount: 2, kind: 'deny', path: 'proof_of_value', blocksSeen: 3 } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'force-push', shownCount: 1, kind: 'deny', offers: 'pro,team', path: 'first_real_block', blocksSeen: 1 } },
+    { eventType: 'first_block_upsell_shown', metadata: { gateId: 'git-reset-hard', shownCount: 2, kind: 'deny', offers: 'pro,team', path: 'proof_of_value', blocksSeen: 3 } },
   ]);
   assert.equal(FIRST_SHOW_BLOCKS, 1);
   assert.equal(PROOF_BLOCKS, 2);
@@ -255,7 +257,7 @@ test('from the Claude Code plugin, the link and the ping carry a fixed channel t
   const env = { CLAUDE_PLUGIN_ROOT: '/home/someone/.claude/plugins/cache/thumbgate' };
   const r = maybeUpsell({ gate: 'force-push', env, now: T0, stateDir, exempt: () => 'under-cap', track });
   assert.equal(r.show, true);
-  assert.ok(r.line.endsWith(`${PRICING_URL}&utm_content=force-push&utm_term=${PLUGIN_CHANNEL}`));
+  assert.ok(r.line.includes(`${PRICING_URL}&utm_content=force-push&utm_term=${PLUGIN_CHANNEL} | `));
   assert.ok(!r.line.includes('someone'), 'the plugin path never reaches the link');
   assert.equal(calls[0].metadata.channel, 'claude_code_plugin');
   assert.equal(upsellChannel({}), null);
@@ -290,4 +292,20 @@ test('under the rule cap, a held lock (parallel hook) stays quiet instead of dou
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
   assert.equal(again.show, true, 'a stale lock is cleared and the first real stop shows the line');
   assert.equal(fs.existsSync(lock), false, 'lock released');
+});
+
+// Dec 12, 2026: right after a block, the one line offers Pro and the Team seat picker (one Team path), with no
+// trial promised in the terminal. Each showing is recorded with offers=pro,team.
+test('the post-block line offers Pro and Team, links Team to the /pricing seat picker, and records both offers', () => {
+  const sent = [];
+  const r = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir: freshDir(), exempt: notExempt, track: (type, meta) => sent.push({ type, meta }) });
+  assert.equal(r.show, true);
+  assert.match(r.line, /Pro \(\$19\/mo\)/);
+  assert.match(r.line, /Team is \$24\/user\/month, 2 seats minimum - https:\/\/thumbgate\.ai\/pricing\?[^ ]*#team-seats$/);
+  assert.doesNotMatch(r.line, /trial/i, 'no trial is promised in the terminal');
+  assert.ok(!r.line.includes('\n'), 'still one line');
+  assert.equal(TEAM_URL, 'https://thumbgate.ai/pricing?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].type, 'first_block_upsell_shown');
+  assert.equal(sent[0].meta.offers, 'pro,team');
 });

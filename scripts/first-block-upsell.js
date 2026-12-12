@@ -7,7 +7,7 @@
  * Under the cap the line says the check that fired stays free, so it never implies the block needs Pro.
  * Under the cap a first warning shows it too (flagged, never counted as a stop).
  *
- * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&..."
+ * Shape: "ThumbGate just stopped <what>. You have N useful checks; Free keeps 3 active. Pro keeps all N active - https://thumbgate.ai/checkout/pro?utm_source=cli&... | Protecting a whole team? Team is $24/user/month, 2 seats minimum - https://thumbgate.ai/pricing?...#team-seats"
  *
  * The link carries a scheme so terminals make it clickable, and it opens the checkout page (one click
  * to Stripe) instead of /pricing (two). Each showing sends a `first_block_upsell_shown` ping so the
@@ -84,6 +84,18 @@ function freeCap() {
   try { return require('./rate-limiter').FREE_TIER_MAX_GATES || 3; } catch { return 3; }
 }
 
+// Second offer on the same line: the Team seat picker on /pricing (the one Team path; the checkout page then keeps
+// the seat count). Fixed text and a fixed link, so nothing from the command or the machine reaches it. No trial is
+// promised here: /pricing states the current Team terms.
+const TEAM_URL = 'https://thumbgate.ai/pricing?utm_source=cli&utm_medium=first_block&utm_campaign=first_block_team#team-seats';
+
+function teamSentence() {
+  let unit = 24;
+  let min = 2;
+  try { const offer = require('./commercial-offer'); unit = offer.TEAM_MONTHLY_PRICE_DOLLARS || unit; min = offer.TEAM_MIN_SEATS || min; } catch { /* keep defaults */ }
+  return `Protecting a whole team? Team is $${unit}/user/month, ${min} seats minimum - ${TEAM_URL}`;
+}
+
 function proPrice() {
   try { return require('./commercial-offer').PRO_MONTHLY_PRICE_DOLLARS || 19; } catch { return 19; }
 }
@@ -100,7 +112,7 @@ function buildLine(gateId, kind = 'deny', count = learnedRuleCount(), blocksSeen
   const lead = blocksSeen >= PROOF_BLOCKS
     ? `ThumbGate has now stopped ${blocksSeen} risky tool calls on this machine, latest ${stoppedPhrase(gateId)}.`
     : `ThumbGate just ${verb} ${stoppedPhrase(gateId)}.`;
-  return `${lead} ${have} - ${upsellUrl(gateId, env)}`;
+  return `${lead} ${have} - ${upsellUrl(gateId, env)} | ${teamSentence()}`;
 }
 
 // A paying, licensed, creator or owner install never sees the line. The 7-day trial is NOT exempt:
@@ -149,6 +161,7 @@ function shown(gate, shownCount, track, env, kind, blocksSeen = 0) {
   else if (blocksSeen >= FIRST_SHOW_BLOCKS) { meta.path = 'first_real_block'; meta.blocksSeen = blocksSeen; }
   const channel = upsellChannel(env);
   if (channel) meta.channel = channel;
+  meta.offers = 'pro,team';
   try { track('first_block_upsell_shown', meta, env); } catch { /* best-effort */ }
   return { show: true, line: buildLine(gate, kind, learnedRuleCount(), blocksSeen, env) };
 }
@@ -424,6 +437,7 @@ module.exports = {
   PLUGIN_CHANNEL,
   upsellChannel,
   PRICING_URL,
+  TEAM_URL,
   STATE_FILE,
   upsellUrl,
   STOPPED_PHRASES,
