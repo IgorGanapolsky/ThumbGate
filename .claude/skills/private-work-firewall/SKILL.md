@@ -22,9 +22,12 @@ The terms list lives only on the operator's machine, never in a repo:
 - `~/.thumbgate/private-terms.txt`, one term per line, `#` for comments.
 - `THUMBGATE_PRIVATE_TERMS`, comma-separated, for a one-off shell.
 
-`scripts/feedback-loop.js` drops any thumb that mentions one of these terms
-before it is written to `RECENT-THUMBS.md`. If the file is missing, the filter
-does nothing, so a cloud session cannot rely on it. Never copy the terms into
+Once IgorGanapolsky/ThumbGate#6169 is on `main`, `scripts/feedback-loop.js`
+drops any thumb that mentions one of these terms before it is written to
+`RECENT-THUMBS.md`. Until then it does not read either source: filter
+work-related thumbs by hand and never treat `RECENT-THUMBS.md` as sanitized.
+Even after it merges, a missing terms file means the filter does nothing, so a
+cloud session cannot rely on it. Never copy the terms into
 a repo, a PR, a commit message or a public issue, even to explain a change.
 Describe them generically ("an employer domain", "a ticket key").
 
