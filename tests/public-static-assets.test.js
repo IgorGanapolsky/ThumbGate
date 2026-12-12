@@ -178,7 +178,8 @@ test('landing page explains pre-action enforcement instead of passive logging', 
   assert.match(html, /Gate the next action/);
   assert.match(html, /allowed, warned, or denied/);
   assert.match(coverageRow(html, 'Sending a secret out'), /<td>Denied<\/td><td>Denied<\/td><\/tr>$/);
-  assert.match(html, /Other flagged actions only warn unless you turn on strict mode/);
+  // The hero lede was shortened in #6182 (12 Dec 2026): "Other checks only warn." Strict mode is explained in the coverage terms.
+  assert.match(html, /Other checks only warn\./);
 });
 
 test('homepage and pricing surfaces expose canonical and LLM context links', async () => {
