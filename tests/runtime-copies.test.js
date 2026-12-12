@@ -32,7 +32,7 @@ test('the field-report machine is reported as mixed, naming each stale copy and 
   const roles = report.stale.map((c) => `${c.role}=${c.version}`).sort();
   assert.deepEqual(roles, ['cli on PATH=1.90.8', 'global npm install=1.90.4', 'mcp server (last started)=1.90.4']);
   assert.match(report.summary, /Mixed ThumbGate versions/);
-  assert.match(report.summary, /self-update/);
+  assert.match(report.summary, /thumbgate update/);
   assert.match(copies.formatRuntimeReport(report), /mcp server \(last started\)\s+1\.90\.4/);
 });
 

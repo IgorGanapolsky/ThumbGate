@@ -130,7 +130,62 @@ function runCommand(cmd, args, { dryRun = false, stdio = 'inherit' } = {}) {
   return spawnSync(cmd, args, { stdio, shell: process.platform === 'win32' });
 }
 
-async function installFromChannel(version, { dryRun, env }) {
+function npmRootGlobal() {
+  const r = spawnSync('npm', ['root', '-g'], { encoding: 'utf8', shell: process.platform === 'win32' });
+  return r.status === 0 ? String(r.stdout || '').trim() : '';
+}
+
+/** better-sqlite3 must load from the installed package; npm 12 can skip its install script without saying so. */
+function nativeLoads(pkgDir) {
+  const r = spawnSync(process.execPath, ['-e', 'const D=require("module").createRequire(process.argv[1]+"/package.json")("better-sqlite3");new D(":memory:").close()', pkgDir], { stdio: 'ignore' });
+  return r.status === 0;
+}
+
+/** `npm install -g` of the verified tarball with the installer's recovery: retry without scripts, then build better-sqlite3. */
+function installGlobal(file, { dryRun }) {
+  const base = ['install', '-g', '--no-audit', '--no-fund', '--loglevel=error'];
+  console.log(`  $ npm ${[...base, file].join(' ')}`);
+  if (dryRun) return 0;
+  const shell = process.platform === 'win32';
+  let r = spawnSync('npm', [...base, file], { encoding: 'utf8', shell });
+  if (r.status !== 0) {
+    if (/EALLOWSCRIPTS|allow-scripts/i.test(`${r.stderr || ''}`)) {
+      console.log('  npm refused dependency install scripts; retrying without them and building better-sqlite3');
+      r = spawnSync('npm', [...base, '--ignore-scripts', file], { encoding: 'utf8', shell });
+    }
+    if (r.status !== 0) {
+      process.stderr.write(r.stderr || '');
+      console.error('npm could not install it. If it is a permissions error, use a Node version manager or set a user npm prefix, then run this again.');
+      return r.status || 1;
+    }
+  }
+  const pkgDir = path.join(npmRootGlobal(), 'thumbgate');
+  if (!nativeLoads(pkgDir)) {
+    const bin = path.join(pkgDir, 'node_modules', '.bin');
+    const cwd = path.join(pkgDir, 'node_modules', 'better-sqlite3');
+    let built = spawnSync('prebuild-install', [], { cwd, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }, stdio: 'ignore', shell });
+    if (built.status !== 0) built = spawnSync('npm', ['rebuild', 'better-sqlite3', '--ignore-scripts=false', '--loglevel=error'], { cwd: pkgDir, stdio: 'ignore', shell });
+    if (!nativeLoads(pkgDir)) console.log('  warning: better-sqlite3 did not load; ThumbGate will run with reduced features until it is rebuilt');
+  }
+  return 0;
+}
+
+/** Hooks hand off to ~/.thumbgate/runtime when it is newer, so it moves with the update (and with a rollback). */
+function refreshRuntimeCopy(file, version, { dryRun, env }) {
+  const dir = path.join(home(env), '.thumbgate', 'runtime');
+  if (!fs.existsSync(dir)) return { present: false, ok: true };
+  console.log(`  runtime copy: ${dir}`);
+  if (dryRun) return { present: true, ok: true };
+  const au = require('./runtime-auto-update');
+  const result = au.refreshRuntime(dir, version, {
+    allowDowngrade: true,
+    install: (staging, v) => au.defaultInstall(staging, v, undefined, file),
+  });
+  if (!result.ok) console.error(`  runtime copy was not updated (${result.reason}); the previous one is kept.`);
+  return { present: true, ok: result.ok };
+}
+
+async function installFromChannel(version, { dryRun, env, method }) {
   const { channelSha, downloadVerified } = require('./channel-update');
   const sha = await channelSha(version, { env });
   if (!sha) { console.error(`Version ${version} is not on the GitHub release channel (or it was withdrawn).`); return 1; }
@@ -138,11 +193,12 @@ async function installFromChannel(version, { dryRun, env }) {
   try {
     const file = dryRun ? path.join(dir, `thumbgate-${version}.tgz`) : await downloadVerified(dir, version, sha, { env });
     console.log(`  SHA-256 ${dryRun ? 'to verify' : 'verified'}: ${sha}`);
-    const r = runCommand('npm', ['install', '-g', '--no-audit', '--no-fund', '--loglevel=error', file], { dryRun });
-    if (r.status !== 0) {
-      console.error('npm could not install it. If it is a permissions error, use a Node version manager or set a user npm prefix, then run this again.');
-      return r.status || 1;
+    if (method !== 'runtime') {
+      const code = installGlobal(file, { dryRun });
+      if (code !== 0) return code;
     }
+    const rt = refreshRuntimeCopy(file, version, { dryRun, env });
+    if (method === 'runtime' && !rt.ok) return 1;
     return 0;
   } catch (err) {
     console.error(`Update failed before installing anything: ${err.message}`);
@@ -206,7 +262,7 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
     return 0;
   }
   // global (install.sh, npm install -g) and runtime copies update from the verified GitHub tarball.
-  const code = await installFromChannel(target, { dryRun, env });
+  const code = await installFromChannel(target, { dryRun, env, method });
   if (code === 0) console.log(`Done. Check with: thumbgate version`);
   return code;
 }

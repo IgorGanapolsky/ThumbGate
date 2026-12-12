@@ -210,7 +210,16 @@ async function checkUpdate(options = {}) {
 
 const SKEW_REPORT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const STATE_FILE = 'runtime-skew-reported.json';
-const UPDATE_COMMAND = 'npx thumbgate@latest self-update';
+// npm is frozen at 1.93.0 while the publisher account is suspended, so `npx thumbgate@latest self-update` would
+// leave hooks on that version. `thumbgate update` reads the GitHub release channel; a plugin updates through Claude Code.
+const UPDATE_COMMAND = 'thumbgate update';
+const PLUGIN_UPDATE_COMMAND = 'claude plugin update thumbgate@thumbgate-marketplace';
+
+function updateAdvice(env = process.env, root = PROJECT_ROOT) {
+  const norm = String(root).split(path.sep).join('/');
+  const plugin = /\/\.claude\/plugins\//.test(norm) || (env.CLAUDE_PLUGIN_ROOT && path.resolve(env.CLAUDE_PLUGIN_ROOT) === path.resolve(root));
+  return plugin ? `${PLUGIN_UPDATE_COMMAND}` + '` and then `/reload-plugins' : UPDATE_COMMAND;
+}
 
 function runtimeDir(env = process.env) {
   const home = env.HOME || env.USERPROFILE || os.homedir();
@@ -293,11 +302,11 @@ function buildSkewNotice(runtimeVersion, currentVersion, { updating = false } = 
   if (updating) {
     return `ThumbGate's hooks on this machine run v${runtimeVersion}; they are being updated to v${currentVersion} in the background `
       + `and pick it up on the next hook run. If the person asks about ThumbGate or its gates and the hooks still look old, `
-      + `\`${UPDATE_COMMAND}\` updates them by hand.`;
+      + `\`${updateAdvice()}\` updates them by hand.`;
   }
   return `ThumbGate's hooks on this machine run v${runtimeVersion}, but v${currentVersion} is installed for the MCP server, `
     + `so fixes since v${runtimeVersion} are not active in the hooks. If the person asks about ThumbGate or its gates, `
-    + `tell them once that \`${UPDATE_COMMAND}\` updates the hooks.`;
+    + `tell them once that \`${updateAdvice()}\` updates the hooks.`;
 }
 
 /**
