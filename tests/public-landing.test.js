@@ -695,6 +695,13 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
   assert.match(hero, /its next match is warned before it runs, in any session/i);
+  // Review, 12 Dec 2026: one sentence under the headline; caveats and plan limits live lower on the page.
+  assert.equal((lede.replace(/\s*See coverage\s*\.?\s*$/i, '').match(/[.!?](?:\s|$)/g) || []).length, 1, `hero lede is one sentence: ${lede}`);
+  assert.doesNotMatch(hero, /advisory reminders|strict mode|2 thumbs a day|keeps 3 rules/i, 'no caveats or plan limits in the hero');
+  assert.match(landingPage, /Other checks warn by default and deny in strict mode/, 'the strict-mode caveat stays under the coverage table');
+  const freePlan = landingPage.slice(landingPage.indexOf('<article id="free-plan"'), landingPage.indexOf('</article>', landingPage.indexOf('<article id="free-plan"')));
+  assert.match(freePlan, /2 thumbs a day after a 7-day full Pro trial/, 'free limits stay in the Free pricing card');
+  assert.match(freePlan, /The first 3 are active/, 'the 3-rule limit stays in the Free pricing card');
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -1100,6 +1107,21 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.doesNotMatch(grok, /claude plugin|\/plugin |thumbgate-marketplace/, 'the Grok Build panel shows no Claude commands');
   assert.match(grok, /grok plugin list/);
   assert.match(install, /class="agent-ask"[\s\S]*Do not edit my projects\./, 'one sentence the user pastes into their agent');
+  // Review, 12 Dec 2026: one path on screen. The step list is the no-script fallback, hidden once the setup card renders,
+  // and the slash commands and install script sit under one "Other ways to install".
+  assert.doesNotMatch(install, /Step-by-step instructions/);
+  assert.match(landingPage, /#install \[data-ready\] ~ \.install-fallback \{ display: none; \}/);
+  // The fallback must be a later sibling of the setup host, or the ~ selector never hides it.
+  const host = install.indexOf('<div data-setup-for="claude-code"></div>');
+  const fallback = install.indexOf('<div class="install-tabs install-fallback"');
+  assert.ok(host !== -1 && fallback > host, 'the fallback comes after the setup host');
+  const between = install.slice(host + '<div data-setup-for="claude-code"></div>'.length, fallback);
+  assert.equal((between.match(/<div\b/g) || []).length, (between.match(/<\/div>/g) || []).length, 'no wrapper opens between the host and the fallback');
+  const other = install.slice(install.indexOf('<summary>Other ways to install</summary>'), install.indexOf('</details>', install.indexOf('<summary>Other ways to install</summary>')));
+  assert.match(other, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
+  assert.match(other, /curl -fsSL https:\/\/thumbgate\.ai\/install\.sh/);
+  assert.match(other, /href="\/grok"/, 'Grok Build stays one click away');
+  assert.equal((install.match(/<summary>[^<]*(?:slash commands|install script)/gi) || []).length, 0, 'no separate folds per route');
   assert.doesNotMatch(install, /data-copy-all|Copy all three/, 'no copy-all next to paste-one-at-a-time');
   assert.match(install, /warning: may run/, 'the diagram shows all three outcomes');
   assert.match(install, /Not a desktop-app run\./, 'the screenshot says what it shows');

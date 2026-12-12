@@ -675,7 +675,7 @@
     #install .tg-setup { margin: 12px 0; border: 1px solid var(--line); border-radius: 14px; padding: clamp(14px,3vw,24px); background: var(--panel); }
     #install .app-limit { color: var(--muted); }
     #install .agent-ask { overflow-wrap: anywhere; }
-    #install [data-ready] ~ .agent-ask, #install [data-ready] ~ .app-limit { display: none; }
+    #install [data-ready] ~ .agent-ask, #install [data-ready] ~ .app-limit, #install [data-ready] ~ .install-fallback { display: none; }
     #install .install-tabs { margin-top: 1rem; }
     #install .install-fold > summary { line-height: 1.4; }
     #install .install-fold pre.cc-cmd code { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -859,7 +859,7 @@
           </svg>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session; other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. <a href="#coverage">See coverage</a>.</p>
           <figure class="hero-video">
             <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="Video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
               <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
@@ -873,7 +873,6 @@
           </div>
           <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
           <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
-          <p class="hero-proof hero-proof-small">Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -1002,11 +1001,12 @@
 
     <section id="watch" class="watch-demo">
       <div class="shell">
-        <div class="section-kicker">Watch it in 45 seconds</div>
-        <h3 class="section-title">It remembers your thumbs-down</h3>
+        <div class="section-kicker">Watch it in 30 seconds</div>
+        <h3 class="section-title">A force push, blocked</h3>
         <figure class="watch-main">
-          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
-            <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
+          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.jpg" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
+            <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
+            <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
           </video>
         </figure>
         <ul class="watch-more">
@@ -1072,9 +1072,7 @@
               <p>Paste into Claude Code and approve only after review.</p>
               <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing for all projects, then run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, check claude plugin list and tell me to restart. Do not edit my projects.</code></pre>
             </div>
-            <details class="install-fold">
-              <summary>Step-by-step instructions</summary>
-            <div class="install-tabs" role="group" aria-label="Which Claude app?">
+            <div class="install-tabs install-fallback" role="group" aria-label="Which Claude app?">
               <input type="radio" name="itab" id="itab-terminal" checked>
                             <div class="itab-labels">
                 <label for="itab-terminal">Claude Code in a terminal</label>
@@ -1100,20 +1098,19 @@
                     <pre class="cc-cmd"><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Your lessons stay in <code>.thumbgate</code> until you delete it.</p></li>
                 </ol>
-                <details class="install-fold">
-                  <summary>Already inside Claude Code? Use slash commands</summary>
-                  <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                  <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                  <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                  <p>Paste them one at a time. Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
-                </details>
-                <details class="install-fold">
-                  <summary>Without the plugin: the install script</summary>
-                  <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-                  <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
-                </details>
               </div>
-                          </div>
+            </div>
+            <details class="install-fold install-other">
+              <summary>Other ways to install</summary>
+              <p><strong>Already inside Claude Code?</strong> Use the slash commands instead.</p>
+              <pre class="cc-cmd"><code>/plugin marketplace add IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <pre class="cc-cmd"><code>/plugin install thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <pre class="cc-cmd"><code>/reload-plugins</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+              <p>Paste them one at a time. Remove: <code>/plugin uninstall thumbgate@thumbgate-marketplace</code></p>
+              <p><strong>Without the plugin:</strong> the install script.</p>
+              <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
+              <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
+              <p><strong>Grok Build?</strong> Pick Grok Build above, or see the <a href="/grok">Grok Build quick start</a>.</p>
             </details>
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>
             <div class="install-visuals">

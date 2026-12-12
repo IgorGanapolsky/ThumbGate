@@ -339,11 +339,46 @@ function summarizeGitScale(projectRoot) {
 
 // The hooks run their own cached copy in ~/.thumbgate/runtime, which `npm i -g` does not touch,
 // so a stale copy keeps enforcing old behaviour while `thumbgate --version` shows the new one.
-function summarizeHookRuntime(homeDir, packageVersion) {
+const PLUGIN_UPDATE_ADVICE = 'To update the plugin: `claude plugin update thumbgate@thumbgate-marketplace`, then `/reload-plugins`.';
+
+function summarizeHookRuntime(homeDir, packageVersion, { plugin = null, projectRoot = null } = {}) {
   if (!homeDir) return { checked: false };
   const { readRuntimeVersion, isOlder } = require('./check-update');
   const dir = path.join(homeDir, '.thumbgate', 'runtime');
   const runtimeVersion = readRuntimeVersion(dir);
+  // A Claude Code plugin runs its hooks from its own files, so ~/.thumbgate/runtime (often a leftover npm copy,
+  // frozen at 1.93.0) is not what the hooks run, and the npm self-update cannot move it past 1.93.0 (review, 12 Dec 2026).
+  if (plugin && plugin.active) {
+    const self = plugin.source === 'plugin-copy' || require('./plugin-install').runningAsPlugin();
+    // Older hooks still in Claude Code settings next to the plugin do run that runtime copy (scripts/plugin-dedupe.js).
+    let legacyHooks = false;
+    try { legacyHooks = require('./plugin-dedupe').findDuplicates({ home: homeDir, projectDir: projectRoot || process.cwd() }).length > 0; } catch { /* optional */ }
+    // Keep drift checks that have nothing to do with the runtime copy (dead LaunchAgents, old Cursor extensions,
+    // other installs); leave the runtime out of version skew unless older hooks still run it.
+    let drift = null;
+    try { drift = require('./install-drift').scanInstalls({ home: homeDir, packageVersion }); } catch { /* optional */ }
+    if (drift && !legacyHooks) drift = { ...drift, behind: drift.behind.filter((c) => c.kind !== 'runtime') };
+    const drifted = Boolean(drift && (drift.behind.length || drift.staleExtensions.length || drift.deadLaunchAgents.length));
+    let note = '';
+    if (runtimeVersion && legacyHooks) {
+      note = ` Older ThumbGate hooks in your Claude Code settings still run ${runtimeVersion} from ~/.thumbgate/runtime, so each command is checked twice; run \`thumbgate migrate-to-plugin\` yourself in a terminal to keep the plugin only.`;
+    } else if (runtimeVersion) {
+      note = ` A separate copy (${runtimeVersion}) is in ~/.thumbgate/runtime; the plugin's hooks do not use it.`;
+    }
+    const driftNote = drifted ? ` Other ThumbGate copies differ: ${require('./install-drift').describeDrift(drift).join(' ')}` : '';
+    return {
+      checked: true,
+      present: Boolean(runtimeVersion),
+      plugin: true,
+      runtimeVersion,
+      packageVersion,
+      stale: Boolean(runtimeVersion && legacyHooks && isOlder(runtimeVersion, packageVersion)),
+      legacyHooks,
+      drift,
+      drifted,
+      recommendation: `Hooks run from the ThumbGate Claude Code plugin${self ? ` (${packageVersion})` : ''}.${note}${driftNote} ${PLUGIN_UPDATE_ADVICE}`,
+    };
+  }
   if (!runtimeVersion) {
     // No hook runtime: the other copies (global, checkout, Cursor extension, LaunchAgents) can still disagree.
     let other = null;
@@ -400,7 +435,7 @@ function generateAgentReadinessReport(options = {}) {
 
   const preToolUseHookRegistered = detectPreToolUseHookRegistered(projectRoot, fs.existsSync, fs.readFileSync, homeDir) || plugin.preToolUse;
   const gitScale = summarizeGitScale(projectRoot);
-  const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version);
+  const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version, { plugin, projectRoot });
   const progressiveSignoff = evaluateProgressiveSignoff({
     projectRoot,
     ...(options && options.progressiveSignoff ? options.progressiveSignoff : {}),
@@ -478,7 +513,9 @@ function reportToText(report) {
     lines.push(`Git scale: ${report.gitScale.ready ? 'healthy' : 'needs_attention'}`);
     lines.push(`  Recommendation: ${report.gitScale.recommendation}`);
   }
-  if (report.hookRuntime && report.hookRuntime.present) {
+  if (report.hookRuntime && report.hookRuntime.plugin) {
+    lines.push(`Hooks: ${report.hookRuntime.recommendation}`);
+  } else if (report.hookRuntime && report.hookRuntime.present) {
     lines.push(`Hook runtime: ${report.hookRuntime.runtimeVersion} (${report.hookRuntime.stale ? 'stale' : (report.hookRuntime.drifted ? 'other copies differ' : 'current')})`);
   }
   lines.push(`Permissions: ${report.permissions.profile} (${report.permissions.tier})`);
