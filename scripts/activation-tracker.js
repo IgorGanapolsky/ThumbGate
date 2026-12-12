@@ -527,6 +527,9 @@ function summarizeActivationFunnel(entries = []) {
   const activated = new Set();
   const upsellCapable = new Set();
   const upsellShown = new Set();
+  // Installs where the line was due but the machine kept it from showing, by reason (first_block_upsell_skipped).
+  const upsellSkipped = new Set();
+  const upsellSkippedByReason = Object.create(null);
   const limitHit = new Set();
   const ruleCapHit = new Set();
   const runtimeSkew = new Set();
@@ -580,11 +583,17 @@ function summarizeActivationFunnel(entries = []) {
     if (e.installId && (e.clientType === 'cli' || e.client === 'cli')) installs.add(e.installId);
     // Only hook-side versions count: the MCP server pings with its own (newer) version from the
     // same install id, which says nothing about the hooks. A successful background refresh does.
-    const hookVersion = FIRST_BLOCK_EVENT_NAMES.has(type) || type === 'first_block_upsell_shown'
+    const hookVersion = FIRST_BLOCK_EVENT_NAMES.has(type) || type === 'first_block_upsell_shown' || type === 'first_block_upsell_skipped'
       || (type === 'runtime_auto_update' && (e.reasonCode || e.reason) === 'updated');
     if (e.installId && hookVersion && versionAtLeast(e.version || e.pkgVersion, UPSELL_MIN_VERSION)) upsellCapable.add(e.installId);
     if (e.installId && FIRST_BLOCK_EVENT_NAMES.has(type)) activated.add(e.installId);
     if (e.installId && type === 'first_block_upsell_shown') upsellShown.add(e.installId);
+    if (e.installId && type === 'first_block_upsell_skipped') {
+      upsellSkipped.add(e.installId);
+      const raw = String(e.reasonCode || e.reason || '');
+      const reason = /^[a-z-]{1,40}$/.test(raw) ? raw : 'other';
+      (upsellSkippedByReason[reason] ||= new Set()).add(e.installId);
+    }
     if (e.installId && type === 'cli_limit_hit') limitHit.add(e.installId);
     if (e.installId && type === 'rule_cap_hit') ruleCapHit.add(e.installId);
     if (e.installId && type === 'runtime_version_skew') runtimeSkew.add(e.installId);
@@ -624,6 +633,9 @@ function summarizeActivationFunnel(entries = []) {
     // Activated installs that sent any ping from a version that shows the upgrade line.
     upsellCapableActivatedInstalls: [...activated].filter((id) => upsellCapable.has(id)).length,
     upsellShownInstalls: upsellShown.size,
+    // The line was due but never reached the person (machine reason), and why. Not shown, so not in upsellShown.
+    upsellSkippedInstalls: [...upsellSkipped].filter((id) => !upsellShown.has(id)).length,
+    upsellSkippedByReason: Object.fromEntries(Object.entries(upsellSkippedByReason).map(([k, ids]) => [k, ids.size])),
     limitHitInstalls: limitHit.size,
     // Free installs that learned a rule past the free cap (saved, not enforced): the Pro moment.
     ruleCapHitInstalls: ruleCapHit.size,
