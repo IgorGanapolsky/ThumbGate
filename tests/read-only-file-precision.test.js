@@ -51,6 +51,9 @@ function gateCheck(toolName, toolInput, cwd, env = {}) {
         THUMBGATE_NO_TELEMETRY: '1',
         THUMBGATE_NO_RATE_LIMIT: '1',
         THUMBGATE_NO_NUDGE: '1',
+        // Every call here must show its own verdict; the per-session warn budget (scripts/warn-budget.js)
+        // would hide repeats when a Claude Code session id leaks in from the environment.
+        THUMBGATE_WARN_BUDGET: 'off',
         ...env,
       },
       encoding: 'utf8',
