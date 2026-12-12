@@ -351,6 +351,33 @@ const RECENT_THUMBS_CAP = 200;
 const THUMB_EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const THUMB_PHONE_RE = /(?:\+\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g;
 
+// Private terms: names of an employer, client, colleague or internal system that must never
+// reach a committed file. They live ONLY on the operator's machine (never in this repo):
+// THUMBGATE_PRIVATE_TERMS (comma-separated) and ~/.thumbgate/private-terms.txt (one per line,
+// '#' comments). A thumb that mentions one is dropped whole: redacting a word would still
+// publish the rest of a sentence about that work.
+function loadPrivateTerms() {
+  const terms = [];
+  const add = (raw) => {
+    const term = String(raw || '').trim();
+    if (!term || term.startsWith('#')) return;
+    // Any run of whitespace inside a term matches any run in the text, because
+    // scrubThumbSentence() later collapses "Acme\nCorp" into "Acme Corp".
+    const escaped = term.split(/\s+/)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('\\s+');
+    try { terms.push(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i')); } catch { /* skip */ }
+  };
+  (process.env.THUMBGATE_PRIVATE_TERMS || '').split(',').forEach(add);
+  try {
+    const home = process.env.HOME || process.env.USERPROFILE || '';
+    const file = process.env.THUMBGATE_PRIVATE_TERMS_FILE
+      || (home ? path.join(home, '.thumbgate', 'private-terms.txt') : '');
+    if (file && fs.existsSync(file)) fs.readFileSync(file, 'utf8').split('\n').forEach(add);
+  } catch { /* an unreadable terms file must not break capture */ }
+  return terms;
+}
+
 function recentThumbsOutputPath() {
   const scope = tenantDataScope();
   if (scope) return assertScopedDataPath(path.join(scope.feedbackDir, 'RECENT-THUMBS.md'));
@@ -400,10 +427,19 @@ function thumbWord(signal) {
   return null;
 }
 
-function renderRecentThumbLine(record) {
+function mentionsPrivateTerm(record, terms) {
+  if (!terms.length) return false;
+  // Check each field on its own so a term never matches across two fields.
+  const fields = [record.whatWentWrong, record.context, record.whatWorked, record.whatToChange]
+    .filter(Boolean).map(String);
+  return fields.some((text) => terms.some((re) => re.test(text)));
+}
+
+function renderRecentThumbLine(record, privateTerms = loadPrivateTerms()) {
   if (!record || typeof record !== 'object') return null;
   const word = thumbWord(record.signal);
   if (!word) return null;
+  if (mentionsPrivateTerm(record, privateTerms)) return null;
   const wrong = scrubThumbSentence(record.whatWentWrong || record.context || record.whatWorked || '');
   if (!wrong) return null;
   const claim = scrubThumbSentence(record.whatToChange || '') || 'No corrected claim was recorded.';
@@ -416,8 +452,9 @@ function renderRecentThumbs(records) {
     .sort((a, b) => (b.at - a.at) || (b.index - a.index));
   const lines = [];
   const seen = new Set();
+  const privateTerms = loadPrivateTerms();
   for (const item of ranked) {
-    const line = renderRecentThumbLine(item.record);
+    const line = renderRecentThumbLine(item.record, privateTerms);
     if (!line) continue;
     const id = item.record && item.record.id ? String(item.record.id) : '';
     if ((id && seen.has(`id:${id}`)) || seen.has(line)) continue;
