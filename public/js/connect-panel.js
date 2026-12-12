@@ -346,7 +346,7 @@
         verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
       }
       var version = claude ? 'Claude Code 2.1.346' : 'Grok 2.0.15';
-      verification.appendChild(text('small', 'Tested Dec 11, 2026 on Linux · ' + version + ' · ThumbGate plugin 1.99.4' + (claude ? '.' : ' · npm fallback 1.93.0.')));
+      verification.appendChild(text('small', 'Install test last run Dec 11, 2026 on Linux · ' + version + ' · plugin 1.99.4 (the latest release is newer)' + (claude ? '.' : ' · npm fallback 1.93.0.')));
       card.appendChild(verification);
       if (claude && manual) { manual.appendChild(review); card.appendChild(manual); }
       card.appendChild(text('small', 'Terminal install and removal tested.'));

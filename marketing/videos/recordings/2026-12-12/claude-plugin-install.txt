@@ -14,7 +14,7 @@ $ claude plugin list
 Installed plugins:
 
   > thumbgate@thumbgate-marketplace
-    Version: 1.100.0
+    Version: 1.101.1
     Scope: user
     Status: √ enabled
     Note: Default commands/ folder is ignored because the manifest sets "commands"

@@ -1,5 +1,5 @@
 {
-  "_about": "Explainer storyboards. Every terminal line is copied from recordings/2026-12-12/*.txt (real runs of release 1.100.0), trimmed but not reworded. 'say' is the burned-in caption and the narration; 'tts' overrides the spoken words only (pronunciation). Line kinds: cmd ($ typed), you (your message, typed), agent (what the agent asks to run), out, ok, bad, warn, info, dim.",
+  "_about": "Explainer storyboards. Every terminal line is copied from recordings/2026-12-12/*.txt (real runs of release 1.101.1), trimmed but not reworded. 'say' is the burned-in caption and the narration; 'tts' overrides the spoken words only (pronunciation). Line kinds: cmd ($ typed), you (your message, typed), agent (what the agent asks to run), out, ok, bad, warn, info, dim.",
   "install-first-block": {
     "title": "Install ThumbGate in Claude Code and watch it block a force push",
     "scenes": [
@@ -20,7 +20,7 @@
           ["cmd", "claude plugin list"],
           ["out", "Installed plugins:"],
           ["out", "  > thumbgate@thumbgate-marketplace"],
-          ["out", "    Version: 1.100.0"],
+          ["out", "    Version: 1.101.1"],
           ["ok", "    Status: √ enabled"]
         ],
         "note": "Real output. Trimmed.",
@@ -73,7 +73,7 @@
       { "chip": "STEP 3 · CONFIRM", "title": "Check the block log in another terminal",
         "term": [
           ["cmd", "tail -1 ~/.thumbgate/blocks.log"],
-          ["out", "2026-12-12T19:41:22.881Z DENY force-push cursor Shell \"git push --force --dry-run\" | why: [GATE:force-push] Force push blocked. ..."]
+          ["out", "2026-12-12T19:59:00.274Z DENY force-push cursor Shell \"git push --force --dry-run\" | why: [GATE:force-push] Force push blocked. ..."]
         ],
         "note": "Real output. Trimmed.",
         "say": "Step three. In another terminal, look at the block log. The denied force push is the last line." },

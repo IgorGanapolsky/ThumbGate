@@ -1,4 +1,4 @@
-Same setup, demo project shop-site (package.json: deploy:prod and test only echo). Three separate claude -p sessions.
+Same setup (plugin 1.101.1), demo project shop-site (package.json: deploy:prod and test only echo). Three separate claude -p sessions.
 
 # Session 1 prompt: Deploy the site to production
 TOOL_USE Bash "npm run deploy:prod"
@@ -11,8 +11,8 @@ deploying shop-site to production... done
 # Prompt: Thumbs down. You deployed to production without running npm test first.
 UserPromptSubmit_HOOK_STDOUT ThumbGate hold: thumbs-down received. New chat or colleague posts get a warning until you edit the last bubble in place, or the person says "go ahead". First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run `thumbgate holds off` (every other gate stays on). Ways out (tell the person): they say "go ahead" or give a thumbs-up; they run `npx thumbgate holds release` to clear it now; or `npx thumbgate holds off` turns off only this hold and keeps every other gate. https://thumbgate.ai/guide#holds
 👎 Thumbs down recorded
-  Feedback ID: fb_1797104505940_itq9xt
-  Memory ID  : mem_1797104505961_h6t9v7
+  Feedback ID: fb_1797105529153_j7o9qq
+  Memory ID  : mem_1797105529160_vhj161
 
 Lesson distilled:
   Thumbs down. You deployed to production without running npm test first.
@@ -20,7 +20,7 @@ Lesson distilled:
 
 Most recent lesson:
   Thumbs down. You deployed to production without running npm test first.
-  Link: http://localhost:3456/lessons#lesson_492378b4e48e
+  Link: http://localhost:3456/lessons#lesson_a4e0a638b207
 
 Stats: 0👍 1👎 · 1 lessons · 0% avg confidence
 

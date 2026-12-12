@@ -1,15 +1,15 @@
-Grok Build plugin hook (plugins/cursor-marketplace/scripts/gate-check.sh from the marketplace clone at 1.100.0), fed the JSON grok sends
+Grok Build plugin hook (plugins/cursor-marketplace/scripts/gate-check.sh from the marketplace clone at 1.101.1), fed the JSON grok sends
 for a shell command, in a fresh HOME. grok itself was not run. The hook starts npx thumbgate@latest (npm serves 1.93.0).
 The first calls timed out at the 4 s budget while npm downloaded ThumbGate; the backstop denied the force push:
 
 {"permission":"deny","user_message":"ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Retry; run: npx thumbgate doctor", ...}
 
 After the download finished:
-=== git push --force --dry-run | exit=2 | .527831223s
-{"permission":"deny","user_message":"[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it.\nNo override for force-push: change the command. If it truly must run as written, ask the p
-=== git status | exit=0 | .320711795s
+=== git push --force --dry-run | exit=2
+{"permission":"deny","user_message":"[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them
+=== git status | exit=0
 {"permission":"allow"}
 
 
 $ tail -1 ~/.thumbgate/blocks.log
-2026-12-12T19:41:22.881Z DENY force-push cursor Shell "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it. No override for…
+2026-12-12T19:59:00.274Z DENY force-push cursor Shell "git push --force --dry-run" | why: [GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone. Instead, push a new branch or add a commit that reverts the change. If a force push is truly needed, tell the person why and let them run it. No override for…

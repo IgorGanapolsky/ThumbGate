@@ -13,7 +13,7 @@ Outputs: `<video>-<fmt>.mp4`, `.vtt` captions and `-poster.jpg`, kept in `public
 
 ## Where the terminal text comes from
 
-Every terminal line is copied, trimmed but not reworded, from `recordings/2026-12-12/`, real runs of release 1.100.0 in a fresh home folder:
+Every terminal line is copied, trimmed but not reworded, from `recordings/2026-12-12/`, real runs of release 1.101.1 in a fresh home folder:
 
 - `claude-plugin-install.txt`: `claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate` and `claude plugin list` (Claude Code 2.1.346).
 - `claude-code-force-push.txt`: Claude Code run headless (`claude -p`, stream-json with hook events) in an empty git folder; a scripted local model asked for `git push --force --dry-run` and `git status`. The hooks, Claude Code and git are real.

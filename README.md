@@ -28,7 +28,7 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
 
 <p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/learns-across-sessions-wide-poster.jpg" alt="Video: an AI deploys without tests, you give a thumbs-down and a reason, and the next session warns it first" width="80%" /></a></p>
 
-Narrated videos with captions and real terminal output: [install and first block (38 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (33 s)](https://thumbgate.ai/how-it-works#watch) and the [Grok Build quick start](https://thumbgate.ai/install#grok).
+Narrated videos with captions and real terminal output: [install and first block (39 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (33 s)](https://thumbgate.ai/how-it-works#watch) and the [Grok Build quick start](https://thumbgate.ai/install#grok).
 
 ## Install for Claude Code
 
@@ -67,7 +67,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 
 **Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet (coming):** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
 
-[**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
+[**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) (three clicks, real output) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
 
 ## How it learns
 
@@ -83,7 +83,14 @@ flowchart LR
 
 1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
-3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
+3. **Session 3, no thumb needed:** mistakes that recur across your recent Claude Code sessions (failures, reverts, declined calls, corrections) come back at session start. Real output of the formatter in `scripts/passive-learn.js` on sample history:
+
+   ```
+   ThumbGate foresight (predictions from past sessions in this project, not rules; THUMBGATE_FORESIGHT=0 turns off):
+     1. edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing; edits there were reverted before.
+   ```
+
+   Up to three lines, weighted toward recent sessions. Advisory: it blocks nothing.
 
 **Measured, with the misses** (10 scenarios we wrote, replay of the real hooks, two identical runs; not measured: whether the agent proposes the mistake less often):
 
