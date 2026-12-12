@@ -124,6 +124,44 @@ function wireClaudeUserHooks({ home, projectDir, dryRun = false } = {}) {
   return { changed: Boolean(result.changed), settingsPath, added: result.added || [] };
 }
 
+/**
+ * Inside the ThumbGate repo, also wire the owner's anti-babysitting reply gate (scripts/reply-discipline-gates.js).
+ * The environment setup script wires it only when the repo is cloned at container start; a repo attached later in
+ * the session got nothing, so hand-offs like "these items still need you" went through unchecked (12 Dec 2026).
+ * Claude Code picks up user-level hook changes mid-session, so running cloud-setup after attaching is enough.
+ */
+const REPLY_GATE_PRE_MATCHER = 'mcp__hearthbot__post_message|mcp__hearthbot__request_decision|mcp__hearthbot__edit_message';
+
+function wireReplyDiscipline({ home, projectDir, dryRun = false } = {}) {
+  const script = path.join(projectDir, 'scripts', 'reply-discipline-gates.js');
+  if (!isThumbgateRepo(projectDir) || !fs.existsSync(script)) return null;
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  let settings = {};
+  if (fs.existsSync(settingsPath)) {
+    try { settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8')); } catch {
+      return { changed: false, settingsPath, added: [], error: `Could not parse ${settingsPath}; left it unchanged.` };
+    }
+  }
+  settings.hooks = settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {};
+  const wired = (lifecycle) => JSON.stringify(settings.hooks[lifecycle] || []).includes('reply-discipline-gates.js');
+  const command = (mode) => `THUMBGATE_PR_DISCIPLINE=1 node "${script}" ${mode}`;
+  const added = [];
+  if (!wired('Stop')) {
+    settings.hooks.Stop = [...(settings.hooks.Stop || []), { hooks: [{ type: 'command', command: command('stop') }] }];
+    added.push({ lifecycle: 'Stop', command: command('stop') });
+  }
+  if (!wired('PreToolUse')) {
+    settings.hooks.PreToolUse = [...(settings.hooks.PreToolUse || []), { matcher: REPLY_GATE_PRE_MATCHER, hooks: [{ type: 'command', command: command('pre') }] }];
+    added.push({ lifecycle: 'PreToolUse', command: command('pre') });
+  }
+  if (!added.length) return { changed: false, settingsPath, added };
+  if (!dryRun) {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+    fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n');
+  }
+  return { changed: true, dryRun, settingsPath, added };
+}
+
 function refreshRules({ projectDir }) {
   try {
     const { refreshExistingExports } = require('./cloud-rules-export');
@@ -199,7 +237,10 @@ function setupCloud(options = {}) {
   const projectDir = path.resolve(options.projectDir || process.cwd());
   const dryRun = Boolean(options.dryRun);
   const report = { home, projectDir, dryRun, cloud: isCloudSession(env) };
-  if (options.claude !== false) report.claude = wireClaudeUserHooks({ home, projectDir, dryRun });
+  if (options.claude !== false) {
+    report.claude = wireClaudeUserHooks({ home, projectDir, dryRun });
+    report.replyGate = wireReplyDiscipline({ home, projectDir, dryRun });
+  }
   if (options.cursor) {
     report.cursor = wireCursorProjectHooks({ projectDir, dryRun, runner: options.runner, version: options.version });
     report.cursorMcp = wireCursorProjectMcp({ projectDir, dryRun, runner: options.runner, version: options.version });
@@ -218,6 +259,11 @@ function formatReport(report) {
     if (report.claude.error) lines.push(`  Claude Code hooks: ${report.claude.error}`);
     else lines.push(`  Claude Code hooks: ${report.claude.changed ? `wired in ${report.claude.settingsPath}` : `already wired in ${report.claude.settingsPath}`}`);
     for (const a of report.claude.added) lines.push(`    + ${a.lifecycle}: ${a.command}`);
+  }
+  if (report.replyGate) {
+    if (report.replyGate.error) lines.push(`  Reply gate (anti-babysitting): ${report.replyGate.error}`);
+    else lines.push(`  Reply gate (anti-babysitting): ${report.replyGate.changed ? 'wired' : 'already wired'}`);
+    for (const a of report.replyGate.added) lines.push(`    + ${a.lifecycle}: ${a.command}`);
   }
   if (report.cursor) {
     if (report.cursor.error) lines.push(`  Cursor hooks: ${report.cursor.error}`);
@@ -253,7 +299,7 @@ function main(argv = process.argv.slice(2)) {
   const opts = parseArgs(argv);
   const report = setupCloud(opts);
   process.stdout.write(opts.json ? `${JSON.stringify(report, null, 2)}\n` : `${formatReport(report)}\n`);
-  const failed = (report.cursor && report.cursor.error) || (report.cursorMcp && report.cursorMcp.error) || (report.claude && report.claude.error);
+  const failed = (report.cursor && report.cursor.error) || (report.cursorMcp && report.cursorMcp.error) || (report.claude && report.claude.error) || (report.replyGate && report.replyGate.error);
   return failed ? 1 : 0;
 }
 
@@ -266,6 +312,7 @@ module.exports = {
   forwardingBlocker,
   wireCursorProjectHooks,
   wireClaudeUserHooks,
+  wireReplyDiscipline,
   cursorRunner,
   isCloudSession,
   isThumbgateRepo,

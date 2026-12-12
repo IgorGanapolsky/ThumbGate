@@ -37,8 +37,16 @@ const MANUAL_STEP_PATTERNS = [
   /\bcan\s+you\s+(?:paste|run|click|open|upload|copy|send|share|install|restart|sign|log)\b/i,
   /\bcould\s+you\s+(?:paste|run|click|open|upload|copy|send|share|install|restart|sign|log)\b/i,
   /\brun\s+(?:this|the following)\s+(?:command|on your)\b/i,
+  // Status-list hand-offs (field report, 12 Dec 2026): "these items still need you", "it needs your login",
+  // "that's your call", "- Reconnect Blueticks in your connector settings". None matched the patterns above.
+  /\b(?:still\s+)?need(?:s|ing)?\s+(?:you|the\s+(?:user|owner|operator))\b/i,
+  /\bneeds?\s+your\s+(?:login|log-?in|sign-?in|account|password|credentials?|hands?|action|input|help)\b/i,
+  /\b(?:it'?s|that'?s|this\s+is)\s+(?:all\s+)?your\s+call\b/i,
+  /^\s*(?:[-*•]\s+|\d+[.)]\s+)?(?:\*\*)?(?:reconnect|re-?authori[sz]e|top\s+up|sign\s+in\s+to|log\s+in\s+to)\b/i,
 ];
 const MANUAL_STEP_EXEMPT = /\b(?:2fa|two[-\s]factor|mfa|one[-\s]time\s+code|verification\s+code|passkey|authenticator)\b/i;
+// "Nothing needs you" reports the opposite of a hand-off.
+const NOTHING_NEEDS_YOU = /\b(?:nothing|no\s+(?:action|step|task|item)s?)\s+(?:else\s+)?(?:still\s+)?needs?\s+(?:you|the\s+(?:user|owner|operator))\b/i;
 
 
 function readStdin() {
@@ -67,7 +75,7 @@ function loadConfig(options = {}) {
 function findManualStep(text) {
   const sentences = String(text || '').split(/(?<=[.!?])\s+|\n+/);
   for (const sentence of sentences) {
-    if (!sentence || MANUAL_STEP_EXEMPT.test(sentence)) continue;
+    if (!sentence || MANUAL_STEP_EXEMPT.test(sentence) || NOTHING_NEEDS_YOU.test(sentence)) continue;
     for (const p of MANUAL_STEP_PATTERNS) {
       const m = sentence.match(p);
       if (m) return m[0];

@@ -30,6 +30,31 @@ test('replies that hand the person manual steps are denied; 2FA is exempt', () =
   assert.equal(card.deny, true, 'decision cards are checked too');
 });
 
+test('status-list hand-offs are caught; approval questions and reports are not', () => {
+  // Real lines from a 12 Dec 2026 cloud session that the owner thumbed down.
+  for (const text of [
+    'These items still need you:',
+    'Buy more Linear AI credits; that\'s a paid purchase, so it\'s your call.',
+    '- Reconnect Blueticks (WhatsApp) in your claude.ai connector settings.',
+    'Remove or merge the duplicate dev.to post; it needs your login.',
+    'Items needing the owner, already reported.',
+    '2. Top up the agent credits.',
+  ]) {
+    assert.ok(gates.findManualStep(text), text);
+  }
+  for (const text of [
+    'Nothing needs you.',
+    'Want me to send this draft to Dana by email?',
+    'It needs your OK before I post it.',
+    'I queued it on your Mac: issue 6202.',
+    'Reconnected the connector and retried the send.',
+    'Signed in to dev.to through the Mac loop and unpublished the copy.',
+    'No action needs you right now.',
+  ]) {
+    assert.equal(gates.findManualStep(text), null, text);
+  }
+});
+
 test('a completion claim in a reply needs proof from this turn', () => {
   const transcript = path.join(tmp('tg-rdg-'), 't.jsonl');
   const user = { type: 'user', message: { content: [{ type: 'text', text: 'ship it' }] } };
