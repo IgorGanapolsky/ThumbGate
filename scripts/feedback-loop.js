@@ -361,7 +361,11 @@ function loadPrivateTerms() {
   const add = (raw) => {
     const term = String(raw || '').trim();
     if (!term || term.startsWith('#')) return;
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Any run of whitespace inside a term matches any run in the text, because
+    // scrubThumbSentence() later collapses "Acme\nCorp" into "Acme Corp".
+    const escaped = term.split(/\s+/)
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('\\s+');
     try { terms.push(new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i')); } catch { /* skip */ }
   };
   (process.env.THUMBGATE_PRIVATE_TERMS || '').split(',').forEach(add);
@@ -425,9 +429,10 @@ function thumbWord(signal) {
 
 function mentionsPrivateTerm(record, terms) {
   if (!terms.length) return false;
-  const text = [record.whatWentWrong, record.context, record.whatWorked, record.whatToChange]
-    .filter(Boolean).join('\n');
-  return terms.some((re) => re.test(text));
+  // Check each field on its own so a term never matches across two fields.
+  const fields = [record.whatWentWrong, record.context, record.whatWorked, record.whatToChange]
+    .filter(Boolean).map(String);
+  return fields.some((text) => terms.some((re) => re.test(text)));
 }
 
 function renderRecentThumbLine(record, privateTerms = loadPrivateTerms()) {
