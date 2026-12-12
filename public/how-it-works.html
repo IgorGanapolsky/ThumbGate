@@ -109,6 +109,17 @@
     <div class="card"><h3>Honest levels</h3><p>Hooks can deny. MCP alone can only advise. The table below says which one you get in each agent.</p></div>
   </div>
 
+  <h2 id="watch">Watch it work</h2>
+  <p>Two short videos, no jargon. Terminal output is from real runs on a fresh install, trimmed for length. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</p>
+  <div class="grid">
+    <div class="card"><h3>Install and first block (30 seconds)</h3>
+      <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/install-first-block-wide-poster.jpg" aria-label="30-second video: install ThumbGate with one line, turn it on, and watch it block an AI pushing straight to main.">
+        <source src="/media/explainers/install-first-block-wide.mp4" type="video/mp4"></video></div>
+    <div class="card"><h3>It remembers your thumbs-down (45 seconds)</h3>
+      <video controls preload="none" playsinline width="1920" height="1080" style="width:100%;height:auto;border-radius:10px" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
+        <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4"></video></div>
+  </div>
+
   <h2 id="how">How it works</h2>
   <p>Four parts do the work. Your agent makes a tool call. A hook hands the call to the gate before it runs. The gate checks it against the rules stored in your repo and answers allow, warn or deny. When you type a thumbs-down, another hook records it, and that is how new rules get made.</p>
 
