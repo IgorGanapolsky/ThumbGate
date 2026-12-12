@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.101.1
+
+### Patch Changes
+
+- 5700e2f: `self-update`, the update-available box and the doctor advice now go through `thumbgate update` (GitHub release channel, or the plugin marketplace for plugin installs) instead of npm, which is frozen at 1.93.0 and would have put an older build over a newer one.
+- 1f4aba4: Adds an interactive replay of real recorded hook results with a session-start foresight demo, and a canonical "How ThumbGate improves its rules" page, linked from the homepage and README.
+
 ## 1.101.0
 
 ### Minor Changes
