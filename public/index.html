@@ -720,6 +720,7 @@
     }
     .compare th, .compare td { border-bottom: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; color: var(--muted); }
     .compare th { color: var(--text); font-weight: 800; }
+    .hero-video { margin: 0 0 16px; max-width: 650px; } .hero-video video { width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 10px; background: #0b1017; display: block; }
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
@@ -829,12 +830,19 @@
           </svg>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
-          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. Mistakes recurring across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session; other checks warn by default and deny in strict mode. <a href="#coverage">See coverage</a>.</p>
+          <figure class="hero-video">
+            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="Video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
+              <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
+              <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
+            </video>
+          </figure>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
-            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it learn in 30 seconds</a>
+            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
             <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
           </div>
+          <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
           <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
           <p class="hero-proof hero-proof-small">Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
@@ -949,6 +957,7 @@ before editing.</pre>
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
         <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 7 of 10 blind rewordings were noticed, with 5 of 20 near misses falsely flagged; free limits kept 3 of 10 lessons. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free keeps your first 3 learned rules.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
@@ -1656,5 +1665,6 @@ $ ... "terraform destroy" | thumbgate gate-check
   }).catch(function () {});
 })();
 </script>
+<script>document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('hero-play'),v=document.getElementById('hero-video');if(b&&v){b.addEventListener('click',function(){v.scrollIntoView({behavior:'smooth',block:'center'});v.play();});}});</script>
 </body>
 </html>
