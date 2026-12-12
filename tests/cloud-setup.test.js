@@ -250,13 +250,16 @@ test('in the ThumbGate repo, cloud-setup also wires the reply gate once, and lea
   assert.equal(first.changed, true);
   assert.deepEqual(first.added.map((a) => a.lifecycle), ['Stop', 'PreToolUse']);
   const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
-  assert.match(settings.hooks.Stop[0].hooks[0].command, /^THUMBGATE_PR_DISCIPLINE=1 node ".*reply-discipline-gates\.js" stop$/);
+  assert.match(settings.hooks.Stop[0].hooks[0].command, /^node ".*reply-discipline-gates\.js" stop --only-under=".+"$/);
   assert.equal(cloud.wireReplyDiscipline({ home, projectDir: ROOT }).changed, false, 'second run changes nothing');
   // The wired Stop command blocks a reply that hands the person work.
   const transcript = path.join(home, 't.jsonl');
   const reply = { type: 'assistant', message: { content: [{ type: 'text', text: 'Done. These items still need you: reconnect the connector.' }] } };
   fs.writeFileSync(transcript, `${JSON.stringify(reply)}\n`);
   const cmd = settings.hooks.Stop[0].hooks[0].command;
-  const out = execFileSync('bash', ['-c', cmd], { input: JSON.stringify({ transcript_path: transcript, cwd: proj }), encoding: 'utf8' });
-  assert.equal(JSON.parse(out).decision, 'block');
+  const run = (cwd) => JSON.parse(execFileSync('bash', ['-c', cmd], { input: JSON.stringify({ transcript_path: transcript, cwd }), encoding: 'utf8', env: cleanEnv() }));
+  assert.equal(run(ROOT).decision, 'block', 'inside the ThumbGate checkout');
+  assert.equal(run(path.join(ROOT, 'scripts')).decision, 'block', 'in a subfolder of the checkout');
+  assert.equal(run(proj).decision, undefined, 'another project keeps its own behaviour');
+  assert.equal(run(`${ROOT}-other`).decision, undefined, 'a sibling folder with the same prefix is not inside');
 });

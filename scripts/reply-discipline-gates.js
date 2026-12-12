@@ -175,10 +175,32 @@ function lastAssistantText(transcriptPath) {
   return '';
 }
 
+/**
+ * `--only-under=<dir>` (what cloud-setup wires into user-level settings): the gate is on only when the session works
+ * inside <dir>, so other projects on the same machine keep their own behaviour (Codex review on #6203).
+ */
+function onlyUnderRoot(argv = []) {
+  const arg = argv.find((a) => String(a).startsWith('--only-under='));
+  return arg ? path.resolve(arg.slice('--only-under='.length)) : null;
+}
+
+function isInside(dir, root) {
+  if (!dir) return false;
+  const rel = path.relative(root, path.resolve(dir));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function gateEnabled(payload, options = {}) {
+  const env = options.env || process.env;
+  const root = onlyUnderRoot(options.argv || process.argv.slice(3));
+  if (root) return isInside(payload.cwd || env.CLAUDE_PROJECT_DIR, root);
+  return loadConfig({ cwd: payload.cwd, env }).enabled;
+}
+
 async function main(mode = process.argv[2], options = {}) {
   const payload = parseJson(options.stdin !== undefined ? options.stdin : readStdin(), {});
   const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
-  if (!loadConfig({ cwd: payload.cwd, env: options.env }).enabled) { out({}); return 0; }
+  if (!gateEnabled(payload, options)) { out({}); return 0; }
   try {
     if (mode === 'pre' && REPLY_TOOLS.has(payload.tool_name)) {
       const r = evaluateReply(payload.tool_name, payload.tool_input || {}, payload, options);
@@ -198,6 +220,7 @@ module.exports = {
   REPLY_TOOLS,
   MANUAL_STEP_PATTERNS,
   loadConfig,
+  gateEnabled,
   findManualStep,
   replyTextFromInput,
   currentTurnEvidence,

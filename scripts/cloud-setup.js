@@ -144,7 +144,8 @@ function wireReplyDiscipline({ home, projectDir, dryRun = false } = {}) {
   }
   settings.hooks = settings.hooks && typeof settings.hooks === 'object' ? settings.hooks : {};
   const wired = (lifecycle) => JSON.stringify(settings.hooks[lifecycle] || []).includes('reply-discipline-gates.js');
-  const command = (mode) => `THUMBGATE_PR_DISCIPLINE=1 node "${script}" ${mode}`;
+  // Scoped at run time: user-level hooks fire in every project, so the gate only acts inside this checkout.
+  const command = (mode) => `node "${script}" ${mode} --only-under="${projectDir}"`;
   const added = [];
   if (!wired('Stop')) {
     settings.hooks.Stop = [...(settings.hooks.Stop || []), { hooks: [{ type: 'command', command: command('stop') }] }];
