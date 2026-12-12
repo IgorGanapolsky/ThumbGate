@@ -763,6 +763,7 @@
     .learn-loop { margin: 22px 0 8px; }
     .learn-loop svg { width: 100%; height: auto; }
     .learn-loop figcaption { color: var(--muted); font-size: 14px; }
+.ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder th{text-align:left;padding:6px 14px 6px 0;white-space:nowrap;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -929,11 +930,13 @@ before editing.</pre>
           <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
         <h3>Does it get better? Measure it.</h3>
-        <ul class="why-list">
-          <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
-          <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
-          <li><strong>Learned rules carry a 90-day expiry.</strong></li>
-        </ul>
+        <table class="ladder"><tbody>
+          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
+          <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
+          <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
+          <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
+        </tbody></table>
+        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
         <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 7 of 10 blind rewordings were noticed, with 5 of 20 near misses falsely flagged; free limits kept 3 of 10 lessons. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
