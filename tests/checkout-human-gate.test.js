@@ -702,11 +702,11 @@ describe('server wiring and session creation', () => {
     assert.ok(![...new URL(curl.headers.location || '/', origin).searchParams.keys()].includes('gate_notice'), 'a non-browser agent gets no notice');
   });
 
-  it('one-time packs and operator links are unchanged', async () => {
+  it('retired one-time packs answer 410 instead of reaching Stripe', async () => {
     const res = await fetch(`${origin}/go/playbook-999`, { redirect: 'manual', headers: NAV_HEADERS });
-    assert.ok(/^https:\/\/buy\.stripe\.com\//.test(res.headers.get('location') || '') || /\/checkout\/pro/.test(res.headers.get('location') || ''), 'playbook keeps its existing behaviour');
-    const before = res.headers.get('location');
-    assert.ok(before, 'redirect present');
+    assert.equal(res.status, 410);
+    assert.equal(res.headers.get('location'), null);
+    assert.match(await res.text(), /\/pricing/);
   });
 
   it('billing checkout needs a token', async () => {
