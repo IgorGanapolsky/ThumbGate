@@ -1077,7 +1077,7 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /\/plugin marketplace add IgorGanapolsky\/ThumbGate/);
   assert.match(install, /Restart Claude Code/);
   assert.match(install, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/, 'terminal command is the first action');
-  assert.match(install, /class="step-note app-limit"><strong>Tested:<\/strong> Claude Code in a terminal/, 'limits sit above the action');
+  assert.match(install, /class="step-note app-limit"><strong>For:<\/strong> Claude Code in a terminal/, 'limits sit above the action');
   assert.match(install, /ThumbGate · Free/);
   assert.match(install, /\| thumbgate gate-check<\/code>/);
   assert.doesNotMatch(install, /\| npx thumbgate gate-check/);
@@ -1087,14 +1087,15 @@ test('homepage has one install path with a check and a way to remove it', () => 
   // Outside audit (Igor, 11 Dec 2026): terminal and desktop are separate tabs, each with its own check and removal,
   // one sentence lets the agent do the install, and the Grok Build panel shows no Claude commands.
   assert.match(install, /<input type="radio" name="itab" id="itab-terminal" checked>/, 'the terminal tab opens first');
-  const terminal = install.slice(install.indexOf('id="ipanel-terminal"'), install.indexOf('id="ipanel-desktop"'));
-  const desktop = install.slice(install.indexOf('id="ipanel-desktop"'), install.indexOf('id="apanel-grok"'));
+  const terminal = install.slice(install.indexOf('id="ipanel-terminal"'), install.indexOf('id="apanel-grok"'));
   const grok = install.slice(install.indexOf('id="apanel-grok"'));
   assert.match(terminal, /<code>claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate<\/code>/);
   assert.match(terminal, /<code>claude plugin list<\/code>/, 'terminal tab has its own check');
   assert.match(terminal, /<code>claude plugin uninstall thumbgate@thumbgate-marketplace<\/code>/, 'terminal tab has its own removal');
-  assert.match(desktop, /Manage plugins/, 'desktop tab checks and removes through the app');
-  assert.match(desktop, /Not tested in the app yet/);
+  // Igor, 12 Dec 2026: nothing labelled unverified. The desktop route is off the first screen until a real desktop run proves it.
+  assert.doesNotMatch(install, /unverified|not tested yet|not verified/i, 'no unproven route on the install section');
+  assert.doesNotMatch(install, /itab-desktop|ipanel-desktop/, 'no desktop tab');
+  assert.match(install, /<code>\[GATE:force-push\] Force push blocked\.<\/code>/, 'the exact denial text is shown');
   assert.doesNotMatch(grok, /claude plugin|\/plugin |thumbgate-marketplace/, 'the Grok Build panel shows no Claude commands');
   assert.match(grok, /grok plugin list/);
   assert.match(install, /class="agent-ask"[\s\S]*Do not edit my projects\./, 'one sentence the user pastes into their agent');
@@ -1103,7 +1104,6 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /Not a desktop-app run\./, 'the screenshot says what it shows');
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
-  assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
   assert.match(install, /nodejs\.org[^>]*>nodejs\.org<\/a>/, 'install section names the Node requirement');
   assert.doesNotMatch(install, /npx thumbgate uninstall/, 'removal does not depend on npx');
   assert.doesNotMatch(install, /needs the terminal install/, 'the plugin runs the force-push check since PR 6085');
