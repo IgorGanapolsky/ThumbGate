@@ -23,7 +23,7 @@ test('home, install and pricing all send Team to the same seat picker', () => {
   const pricing = read('pricing.html');
   // The stage card no longer skips the seat picker with a fixed two-seat checkout link.
   assert.doesNotMatch(pricing, /href="\/checkout\/pro\?plan_id=team/);
-  assert.match(pricing, /href="#team-seats"[^>]*data-cta-id="pricing_stage_team_seats"[^>]*>Choose seats: 2 seats is \$48\/month after the trial</);
+  assert.match(pricing, /href="#team-seats"[^>]*data-cta-id="pricing_stage_team_seats"[^>]*>Choose Team seats: \$24\/user\/month, 2 seats minimum</);
   assert.match(pricing, /id="team-seat-count"[^>]*value="2"/);
   assert.match(pricing, /searchParams|URLSearchParams\(window\.location\.search\)\.get\('seat_count'\)/);
 });
@@ -46,9 +46,9 @@ test('the Team confirmation page shows the chosen seats and links Back to pricin
   assert.match(html, /Copy quote for approval/);
 });
 
-test('the Pro confirmation page points Team buyers to the seat picker and has no seat controls', () => {
+test('the Pro confirmation page points Team buyers to the Team page, which has the seat picker', () => {
   const html = teamPage('plan_id=pro');
-  assert.match(html, /href="\/pricing#team-seats"[^>]*>choose your seats</);
+  assert.match(html, /href="\/checkout\/pro\?plan_id=team&amp;seat_count=2"[^>]*>choose your seats</);
   assert.doesNotMatch(html, /id="team-seat-count"/);
   assert.doesNotMatch(html, /Copy quote for approval/);
 });
