@@ -135,3 +135,70 @@ test('refreshHookRuntime creates the runtime folder when hooks are pinned, so th
   assert.ok(fs.existsSync(missing));
   assert.deepEqual(runs[0].slice(0, 4), ['npm', 'install', '--prefix', missing]);
 });
+
+// Review, 12 Dec 2026: inside Claude Code the plugin said its hooks ran v1.93.0 (a leftover npm copy in
+// ~/.thumbgate/runtime) and pointed at an npm update that cannot go past 1.93.0. Plugin hooks run from the plugin.
+const { spawnSync } = require('node:child_process');
+const PLUGIN_TEST_ROOT = path.join(__dirname, '..');
+const PLUGIN_TEST_VERSION = require('../package.json').version;
+
+
+function homeWithOldRuntime() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-msg-'));
+  const pkg = path.join(home, '.thumbgate', 'runtime', 'node_modules', 'thumbgate');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'thumbgate', version: '1.93.0' }));
+  return home;
+}
+
+function initialize(home, extraEnv) {
+  const res = spawnSync(process.execPath, [path.join(PLUGIN_TEST_ROOT, 'adapters', 'mcp', 'server-stdio.js')], {
+    input: `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`,
+    env: { PATH: process.env.PATH, HOME: home, THUMBGATE_NO_AUTO_UPDATE: '1', THUMBGATE_NO_TELEMETRY: '1', ...extraEnv },
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const line = String(res.stdout).split('\n').find((l) => l.includes('"id":1'));
+  return JSON.parse(line).result;
+}
+
+test('the plugin MCP server does not claim its hooks run an older ~/.thumbgate/runtime', () => {
+  const home = homeWithOldRuntime();
+  try {
+    const plugin = initialize(home, { CLAUDE_PLUGIN_ROOT: PLUGIN_TEST_ROOT });
+    assert.equal(plugin.serverInfo.version, PLUGIN_TEST_VERSION);
+    assert.equal(plugin.instructions, undefined, 'no hook-version notice when running as the plugin');
+    const npmCopy = initialize(home, {});
+    assert.match(npmCopy.instructions, /run v1\.93\.0/, 'a non-plugin copy still reports a stale hook runtime');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('doctor names the plugin as the hook source and gives the plugin update command', () => {
+  const { summarizeHookRuntime } = require('../scripts/agent-readiness');
+  const home = homeWithOldRuntime();
+  try {
+    const summary = summarizeHookRuntime(home, PLUGIN_TEST_VERSION, { plugin: { active: true, source: 'plugin-copy' } });
+    assert.equal(summary.stale, false);
+    assert.equal(summary.drifted, false);
+    assert.match(summary.recommendation, new RegExp(`Hooks run from the ThumbGate Claude Code plugin \\(${PLUGIN_TEST_VERSION.replace(/\./g, '\\.')}\\)`));
+    assert.match(summary.recommendation, /claude plugin update thumbgate@thumbgate-marketplace/);
+    assert.doesNotMatch(summary.recommendation, /npx|self-update/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('runningAsPlugin matches CLAUDE_PLUGIN_ROOT through a symlink', () => {
+  const { runningAsPlugin } = require('../scripts/plugin-install');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-plugin-link-'));
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(PLUGIN_TEST_ROOT, link);
+  try {
+    assert.equal(runningAsPlugin({ CLAUDE_PLUGIN_ROOT: link }, PLUGIN_TEST_ROOT), true);
+    assert.equal(runningAsPlugin({}, PLUGIN_TEST_ROOT), PLUGIN_TEST_ROOT.split(path.sep).join('/').includes('/.claude/plugins/'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

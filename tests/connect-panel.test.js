@@ -149,3 +149,13 @@ test('the tester runs the sample on an empty first click and never says "warned"
   assert.equal((summaryLine.match(/ warned/g) || []).length, 1, 'one "warned" count in the summary');
   assert.ok(C.AGENTS.every((a) => !/--agent claude-code/.test(a.initCmd)), 'the tester shows the same install command as the homepage');
 });
+
+test('the Claude card names the release it was tested on and how to fix old versions (review, 12 Dec 2026)', () => {
+  const src = read('public', 'js', 'connect-panel.js');
+  const stamp = (src.match(/'Tested [^']*ThumbGate plugin (\d+\.\d+\.\d+)\.'/) || [])[1];
+  assert.ok(stamp, 'the Claude card has a tested stamp');
+  const [a, b, c] = stamp.split('.').map(Number);
+  const [x, y, z] = require(path.join(root, 'package.json')).version.split('.').map(Number);
+  assert.ok(a < x || (a === x && (b < y || (b === y && c <= z))), `stamp ${stamp} is not newer than the package`);
+  assert.match(src, /'claude update'/, 'the card says how to fix an old Claude Code');
+});

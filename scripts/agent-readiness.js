@@ -339,11 +339,29 @@ function summarizeGitScale(projectRoot) {
 
 // The hooks run their own cached copy in ~/.thumbgate/runtime, which `npm i -g` does not touch,
 // so a stale copy keeps enforcing old behaviour while `thumbgate --version` shows the new one.
-function summarizeHookRuntime(homeDir, packageVersion) {
+const PLUGIN_UPDATE_ADVICE = 'To update the plugin: `claude plugin update thumbgate@thumbgate-marketplace`, then `/reload-plugins`.';
+
+function summarizeHookRuntime(homeDir, packageVersion, { plugin = null } = {}) {
   if (!homeDir) return { checked: false };
   const { readRuntimeVersion, isOlder } = require('./check-update');
   const dir = path.join(homeDir, '.thumbgate', 'runtime');
   const runtimeVersion = readRuntimeVersion(dir);
+  // A Claude Code plugin runs its hooks from its own files, so ~/.thumbgate/runtime (often a leftover npm copy,
+  // frozen at 1.93.0) is not what the hooks run, and the npm self-update cannot move it past 1.93.0 (review, 12 Dec 2026).
+  if (plugin && plugin.active) {
+    const self = plugin.source === 'plugin-copy' || require('./plugin-install').runningAsPlugin();
+    const leftover = runtimeVersion ? ` An unused older copy (${runtimeVersion}) is still in ~/.thumbgate/runtime.` : '';
+    return {
+      checked: true,
+      present: Boolean(runtimeVersion),
+      plugin: true,
+      runtimeVersion,
+      packageVersion,
+      stale: false,
+      drifted: false,
+      recommendation: `Hooks run from the ThumbGate Claude Code plugin${self ? ` (${packageVersion})` : ''}, not ~/.thumbgate/runtime.${leftover} ${PLUGIN_UPDATE_ADVICE}`,
+    };
+  }
   if (!runtimeVersion) {
     // No hook runtime: the other copies (global, checkout, Cursor extension, LaunchAgents) can still disagree.
     let other = null;
@@ -400,7 +418,7 @@ function generateAgentReadinessReport(options = {}) {
 
   const preToolUseHookRegistered = detectPreToolUseHookRegistered(projectRoot, fs.existsSync, fs.readFileSync, homeDir) || plugin.preToolUse;
   const gitScale = summarizeGitScale(projectRoot);
-  const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version);
+  const hookRuntime = summarizeHookRuntime(homeDir, options.packageVersion || require('../package.json').version, { plugin });
   const progressiveSignoff = evaluateProgressiveSignoff({
     projectRoot,
     ...(options && options.progressiveSignoff ? options.progressiveSignoff : {}),
@@ -478,7 +496,9 @@ function reportToText(report) {
     lines.push(`Git scale: ${report.gitScale.ready ? 'healthy' : 'needs_attention'}`);
     lines.push(`  Recommendation: ${report.gitScale.recommendation}`);
   }
-  if (report.hookRuntime && report.hookRuntime.present) {
+  if (report.hookRuntime && report.hookRuntime.plugin) {
+    lines.push(`Hooks: ${report.hookRuntime.recommendation}`);
+  } else if (report.hookRuntime && report.hookRuntime.present) {
     lines.push(`Hook runtime: ${report.hookRuntime.runtimeVersion} (${report.hookRuntime.stale ? 'stale' : (report.hookRuntime.drifted ? 'other copies differ' : 'current')})`);
   }
   lines.push(`Permissions: ${report.permissions.profile} (${report.permissions.tier})`);
