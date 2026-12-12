@@ -51,7 +51,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 **ThumbGate checks an AI coding agent's actions before they run.** It is the local-first **Pre-Action Checks** engine for AI coding agents: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes can be caught before they happen.
 
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
-- **Holds after your 👎:** the command your agent just ran is held until you say go ahead.
+- **Warns after your 👎:** the agent is warned, with your reason, before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
@@ -72,7 +72,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 ## Thumbs, holds and unblocking
 
-- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The last command is held until you say "go ahead", and the lesson is saved. After three matching thumbs-downs it becomes a check.
+- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved. After three matching thumbs-downs it becomes a check.
 - **👍:** type `thumbs up` to record what worked and release a hold.
 - **Release a hold:** `npx thumbgate holds release`.
 - **Lift a gate for an hour:** `npx thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
