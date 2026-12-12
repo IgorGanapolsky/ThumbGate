@@ -45,7 +45,7 @@ Gate result: **warn**, not block.
     deletion (DROP DATABASE/SCHEMA ...). Confirm the target is a test or staging
     catalog and that a snapshot exists.
 
-Only catastrophic commands hard-block by default. This one warns, because plenty of people legitimately drop a staging database. The agent is told not to run it without your confirmation.
+Only catastrophic commands hard-block by default. This one warns, because plenty of people legitimately drop a staging database. A warning is advisory: the agent receives it as context, but the hook does not stop the command by itself. Treat it as a nudge, not a barrier. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) turns warnings into blocks.
 
 ## The gate caught me too
 

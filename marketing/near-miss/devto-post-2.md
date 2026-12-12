@@ -48,7 +48,7 @@ Result: **warn**, not block.
 existing tokens
 ```
 
-This one is a warning on purpose. Plenty of repos track a `.env.example`, and a hard block on the filename would be noisy. A warning means the agent has to get your confirmation first.
+This one is a warning on purpose. Plenty of repos track a `.env.example`, and a hard block on the filename would be noisy. A warning is advisory: the agent receives it as context, but the hook does not stop the command by itself. Strict mode (`THUMBGATE_STRICT_ENFORCEMENT=1`) turns warnings into blocks.
 
 ## What this does not do
 

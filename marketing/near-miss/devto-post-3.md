@@ -2,7 +2,7 @@ The expensive agent mistakes are not exotic. They are `terraform destroy` in the
 
 I build ThumbGate, an open-source PreToolUse hook for Claude Code, Cursor and similar agents. I replayed three of those commands through `gate-check` on purpose to capture what it says. Nothing was executed.
 
-![Flow: the agent proposes an infrastructure command, the gate returns block or warn, and a person decides](https://raw.githubusercontent.com/IgorGanapolsky/ThumbGate/claude/project-thread-cpcnpi/marketing/near-miss/infra-flow.png)
+![Flow: the agent proposes an infrastructure command, the gate returns a block or an advisory warning](https://raw.githubusercontent.com/IgorGanapolsky/ThumbGate/claude/project-thread-cpcnpi/marketing/near-miss/infra-flow.png)
 
 ## 1. terraform destroy
 
@@ -49,11 +49,11 @@ Result: **warn**.
 Human approval required before this action can proceed.
 ```
 
-A warning, not a block, because resetting a local dev database is routine. The agent is told it needs your confirmation. If you want it to hard-block, ThumbGate has a strict mode, set with `THUMBGATE_STRICT_ENFORCEMENT=1`.
+A warning, not a block, because resetting a local dev database is routine. A warning is advisory: the agent receives it as context, but the hook does not stop the command by itself, even though the message says approval is required. If you want it to hard-block, ThumbGate has a strict mode, set with `THUMBGATE_STRICT_ENFORCEMENT=1`.
 
 ## The pattern behind the three
 
-Hard blocks have no agent override, so the agent cannot talk its way past them. Warnings are logged and need a person. The split is deliberate: only commands that are catastrophic by default are hard blocks.
+Hard blocks have no agent override, so the agent cannot talk its way past them. Warnings are logged and shown to the agent, but they are advisory and do not pause execution. The split is deliberate: only commands that are catastrophic by default are hard blocks.
 
 ## Try it
 
