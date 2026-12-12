@@ -35,6 +35,7 @@
     "!public/js/site-funnel.js",
     "!src/webmcp-governance.js",
     "!scripts/repeat-mistake-benchmark.js",
+    "!scripts/three-arm-benchmark.js",
     ".claude-plugin/plugin.json",
     ".claude/commands/",
     "!.claude/commands/egm-*.md",

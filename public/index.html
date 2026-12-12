@@ -889,10 +889,10 @@
         <h3 class="section-title">Watch it learn across three sessions.</h3>
         <p class="section-lede">An example. The steps ship today; the mistakes are made up.</p>
         <ol class="learn-pillars" aria-label="The four parts of the loop">
-          <li><strong>👎 Learn</strong><span>Say what went wrong.</span></li>
-          <li><strong>🧠 Remember</strong><span>Saved in <code>.thumbgate/</code>.</span></li>
-          <li><strong>🛡 Protect</strong><span>Matching actions are flagged first.</span></li>
-          <li><strong>📈 Improve</strong><span>Stats show if it stuck.</span></li>
+          <li><strong>👎 Learn</strong></li>
+          <li><strong>🧠 Remember</strong></li>
+          <li><strong>🛡 Protect</strong></li>
+          <li><strong>📈 Improve</strong></li>
         </ol>
         <div class="learn-sessions">
           <article class="learn-card">
@@ -938,14 +938,9 @@ before editing.</pre>
             </g>
             <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
           </svg>
-          <figcaption><code>thumbgate improve</code> proposes loosening or tightening checks. Nothing changes until you run it with <code>--apply</code>.</figcaption>
+          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
-        <h3 class="learn-sub">Does it get better? Measure it.</h3>
-        <ul class="why-list">
-          <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
-          <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
-          <li><strong>Stale learned gates expire.</strong></li>
-        </ul>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 21 of 30 rewordings were noticed; free limits kept 3 of 10 lessons. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>

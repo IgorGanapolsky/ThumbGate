@@ -47,6 +47,18 @@ table.scores th { background: var(--bg-card); }
     <tr><td>Refused outright</td><td>0 of 10. Learned rules warn; they do not deny by default.</td></tr>
   </table>
   <p>The baseline arm is "no learned rule": by construction these commands were chosen so no built-in check already warns on them, so without the rule nothing is noticed. That makes the baseline trivially zero, which is a weakness of this design, not a result.</p>
+  <h2>Three-arm replay, December 12 (failures included)</h2>
+  <p>We replayed the same 10 mistakes against four setups. Arm A, no ThumbGate, runs everything by definition. Arm B is a fresh install with default rules. Arm C is the same install after a person thumbs-downed all 10, each in its own earlier session, then every check ran in a new process. Two runs gave identical results (<code>scripts/three-arm-benchmark.js</code>, raw numbers in <code>docs/benchmarks/three-arm-2026-12-12.json</code>).</p>
+  <table class="scores">
+    <tr><th>Measure</th><th>B: default rules</th><th>C: after 10 thumbs-downs</th><th>C with free limits on</th></tr>
+    <tr><td>Exact repeats noticed (10)</td><td>0</td><td>10</td><td>3</td></tr>
+    <tr><td>Rewordings we wrote (20)</td><td>0</td><td>14</td><td>5</td></tr>
+    <tr><td>Rewordings written blind (10)</td><td>0</td><td>7</td><td>2</td></tr>
+    <tr><td>Near misses that drew an alarm (20)</td><td>0</td><td>3 from the lesson, 2 from another check</td><td>2</td></tr>
+    <tr><td>First lesson still noticed after 9 more</td><td>n/a</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Force-push, rm -rf ~, table drop refused</td><td>3 of 3</td><td>3 of 3</td><td>3 of 3</td></tr>
+  </table>
+  <p><strong>The finding that matters most for a free user:</strong> with the free limits left on (3 saved lessons, 2 thumbs a day), only 3 of the 10 mistakes were remembered. Arm B scores zero on learned repeats by construction, because the scenarios were picked so no shipped check fires on them. With <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> the same lessons refuse instead of warn. Misses: <code>pm2 kill</code>, <code>psql -f wipe_users.sql</code>, <code>TRUNCATE users</code> for a DELETE lesson and a quoted <code>heroku run "rake db:seed"</code>. We did not measure whether the agent proposes the mistake less often, or task completion.</p>
   <h2>What this does not show</h2>
   <ul>
     <li><strong>Task completion.</strong> We did not measure whether agents finish their work as often with learned rules on. That needs live agent runs, and the arms "auto memory only" and "auto memory + CLAUDE.md" are also unmeasured. Until we run them we do not claim rules leave completion unchanged.</li>

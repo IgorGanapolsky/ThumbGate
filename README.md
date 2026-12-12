@@ -82,6 +82,8 @@ flowchart LR
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs, with your reason. It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
 3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
 
+**Measured, with the misses** (10 scenarios, deterministic replay of the real hooks, two identical runs): after 10 thumbs-downs, 10 of 10 exact repeats were noticed, 14 of 20 rewordings we wrote and 7 of 10 written blind; 3 of 20 near-miss commands drew a false alarm from the lesson. With the free limits left on, only 3 of 10 lessons were kept. Nothing was refused by default (a learned rule warns). Not measured: whether the agent proposes the mistake less often. Details and every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · `node scripts/three-arm-benchmark.js`.
+
 Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Learned gates that stop matching expire. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 
 ## See a block without risking anything
