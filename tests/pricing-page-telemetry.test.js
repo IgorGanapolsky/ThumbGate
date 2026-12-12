@@ -82,3 +82,8 @@ test('pricing Team seat form sends checkout_start on a valid submit and shows se
   assert.match(pricingHtml, /\(n \* 24\)/);
   assert.doesNotMatch(pricingHtml, /shared guardrails/i);
 });
+
+test('pricing Team seat form defaults to two seats, requires a quantity and clears the sticky nav', () => {
+  assert.match(pricingHtml, /name="seat_count" type="number" min="2" max="100" value="2" required/);
+  assert.match(pricingHtml, /#team-seats \{ scroll-margin-top:92px; \}/);
+});
