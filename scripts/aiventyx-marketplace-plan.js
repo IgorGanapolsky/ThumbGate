@@ -153,7 +153,7 @@ function buildAiventyxListings(links = buildPublicAiventyxRevenueLinks()) {
       name: 'ThumbGate Teams',
       dashboardStatus: 'submit as team/service listing',
       category: AI_CODING_CATEGORY,
-      pricingModel: 'Setup Sprint, then Team at $49/seat/mo with 3-seat minimum after qualification',
+      pricingModel: 'Setup Sprint, then Team at $24/seat/mo with a 2-seat minimum after qualification',
       APIEndpoint: links.appOrigin,
       primaryCTA: buildTrackedMarketplaceLink(links.sprintLink, teamsTracking),
       headline: 'Harden one AI-agent workflow before scaling it team-wide.',

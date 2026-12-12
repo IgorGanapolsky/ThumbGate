@@ -406,7 +406,7 @@ function buildFollowOnOffers(links = buildRevenueLinks()) {
     {
       key: 'teams',
       label: 'Setup Sprint',
-      pricingModel: 'Setup Sprint, then Team at $49/seat/mo with 3-seat minimum after qualification',
+      pricingModel: 'Setup Sprint, then Team at $24/seat/mo with a 2-seat minimum after qualification',
       buyer: 'Teams who already named one repeated Codex-adjacent workflow failure and need rollout proof.',
       cta: buildTrackedCodexLink(links.sprintLink, sprintTracking),
     },

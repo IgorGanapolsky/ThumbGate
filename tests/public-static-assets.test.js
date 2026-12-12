@@ -269,7 +269,8 @@ test('GET /install serves the verified distribution and buyer path page', async 
     assert.match(html, /hermes-gate/);
     assert.match(html, /\/pilot\?utm_source=install_page/);
     assert.doesNotMatch(html, /href="\/diagnostic/, "no links to the retired /diagnostic page");
-    assert.match(html, /14-day team pilot/);
+    assert.match(html, /14-day free trial/);
+    assert.match(html, /pricing\?utm_source=install_page[^"]*#team-seats/);
     assert.doesNotMatch(html, /\$499|Setup Sprint/);
   }
 });

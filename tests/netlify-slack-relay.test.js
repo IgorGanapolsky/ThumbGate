@@ -103,6 +103,7 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
     return { json: async () => out };
   };
   process.env.SLACK_USER_TOKEN = 'u';
+  process.env.SLACK_RELAY_SOLO = 'pally';
   process.env.SLACK_SIGNING_SECRET = 's';
   process.env.SLACK_BOT_TOKEN = 't';
   try {
@@ -118,6 +119,38 @@ test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async (
   } finally {
     global.fetch = realFetch;
     delete process.env.SLACK_USER_TOKEN;
+    delete process.env.SLACK_RELAY_SOLO;
+  }
+});
+
+test('default relay posts exactly one message and skips agents that cannot work', async () => {
+  const calls = [];
+  const realFetch = global.fetch;
+  const users = { UB: { name: 'pally' }, UK: { name: 'kite' }, UT: { name: 'tembo' } };
+  global.fetch = async (url, opts) => {
+    const method = String(url).split('/api/')[1];
+    const body = opts.headers['content-type'].startsWith('application/json') ? JSON.parse(opts.body) : Object.fromEntries(new URLSearchParams(opts.body));
+    calls.push({ method, body });
+    const out = { ok: true };
+    if (method === 'auth.test') out.user_id = 'USELF';
+    if (method === 'conversations.members') out.members = ['USELF', 'UB', 'UK', 'UT'];
+    if (method === 'users.info') out.user = { is_bot: true, ...users[body.user] };
+    return { json: async () => out };
+  };
+  process.env.SLACK_SIGNING_SECRET = 's';
+  process.env.SLACK_BOT_TOKEN = 't';
+  try {
+    const { default: handler } = await import(modUrl);
+    const ts = String(Math.floor(Date.now() / 1000));
+    const raw = JSON.stringify({ type: 'event_callback', event: human });
+    const sig = `v0=${createHmac('sha256', 's').update(`v0:${ts}:${raw}`).digest('hex')}`;
+    await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }), {});
+    const posts = calls.filter((c) => c.method === 'chat.postMessage');
+    assert.equal(posts.length, 1);
+    assert.ok(posts[0].body.text.startsWith('<@UB> <@UT>'));
+    assert.ok(!posts[0].body.text.includes('<@UK>'));
+  } finally {
+    global.fetch = realFetch;
   }
 });
 

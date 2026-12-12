@@ -51,6 +51,6 @@ thumbgate dashboard                                    # open the local dashboar
 
 - **Free CLI** — 3 captures/day, 1 rule, 1 agent. MIT open source.
 - **Pro ($19/mo or $149/yr)** — unlimited captures + rules, personal local dashboard, DPO export.
-- **Team ($49/seat/mo)** — shared hosted lesson DB, org dashboard, workflow governance.
+- **Team ($24/seat/mo, 2-seat minimum)** — shared hosted lesson DB, org dashboard, workflow governance.
 
 Dashboard + live tokens-saved counter: https://thumbgate-production.up.railway.app/dashboard
