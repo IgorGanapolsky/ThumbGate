@@ -24,9 +24,9 @@ Claude Code and Cursor shell gates tested. Codex and Gemini CLI hooks wired, unt
   <a href="https://www.valtersit.com/it-projects/"><img src="https://www.valtersit.com/it-projects/badge.svg" alt="Listed on ValtersIT IT Projects" /></a>
 </p>
 
-## Watch it in 45 seconds
+## Watch it in 30 seconds
 
-<p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/learns-across-sessions-wide-poster.jpg" alt="Video: an AI deploys without tests, you give a thumbs-down and a reason, and the next session warns it first" width="80%" /></a></p>
+<p align="center"><a href="https://thumbgate.ai/how-it-works#watch"><img src="https://thumbgate.ai/media/explainers/hero-30s-wide-poster.jpg" alt="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked" width="80%" /></a></p>
 
 Plain-language videos with real terminal output: [install and first block (30 s)](https://thumbgate.ai/how-it-works#watch), [it remembers your thumbs-down (45 s)](https://thumbgate.ai/how-it-works#watch) and the [Grok Build quick start](https://thumbgate.ai/install#grok).
 
