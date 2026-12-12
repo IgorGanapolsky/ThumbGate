@@ -38,3 +38,19 @@ test('the published results file matches what the pages quote', () => {
   const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
   assert.match(page, /only 3 of the 10 mistakes were remembered/);
 });
+
+test('the December 12 rerun after the false-alarm fix matches what the pages quote', () => {
+  const r = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'benchmarks', 'three-arm-2026-12-12-r2.json'), 'utf8'));
+  const c = r.arms['C accumulated feedback'];
+  assert.equal(c.exact.noticed, 10);
+  assert.equal(c['reworded (held-out)'].noticed, 7);
+  assert.equal(c['near miss'].n, 19);
+  assert.equal(c['near miss'].noticed, 1);
+  assert.equal(c['near miss'].anyCheck, 3);
+  assert.equal(c['looks harmless, still runs'].noticed, 1);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'public', 'learn', 'how-we-test-whether-learned-rules-help.html'), 'utf8');
+  assert.match(page, /3 of 19 on near-miss commands \(1 from the learned lesson, 2 from another shipped check/);
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  assert.match(readme, /\| Near-miss commands falsely flagged \| 3 of 19 \(1 from the lesson, 2 from other checks/);
+});
+
