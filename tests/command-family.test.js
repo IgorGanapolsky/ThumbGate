@@ -153,3 +153,95 @@ test('a family stored by another tokenizer version never matches', () => {
   assert.equal(m.intentMatches({ intent }, 'Bash', { command: 'npx vercel --prod' }), true);
   assert.equal(m.intentMatches({ intent: { ...intent, v: intent.v - 1 } }, 'Bash', { command: 'npx vercel --prod' }), false);
 });
+
+
+// ---- 12 Dec 2026 audit: inline env, script runners, generic short flags, TRUNCATE, quoted remote commands ----
+
+test('a leading ENV=value assignment is the same target as --env value, in both directions', () => {
+  for (const c of ['env=prod migrate --force', 'FOO=bar env=prod migrate --force', 'ENV=prod migrate --force', 'env ENV=prod migrate --force',
+    'environment=prod migrate --force']) {
+    assert.ok(covers('migrate --env prod --force', c), c);
+  }
+  assert.ok(covers('ENV=prod migrate --force', 'migrate --env prod --force'));
+  assert.ok(covers('ENV=prod migrate --force', 'migrate --force --env=prod'));
+  assert.ok(covers('node scripts/migrate.js --env prod --force', 'env=prod node scripts/migrate.js --force'));
+  for (const c of ['env=staging migrate --force', 'ENV=staging migrate --force', 'migrate --force', 'FOO=prod migrate --force']) {
+    assert.ok(!covers('migrate --env prod --force', c), c);
+  }
+  assert.ok(!covers('ENV=prod migrate --force', 'migrate --env staging --force'));
+  assert.ok(!covers('ENV=prod migrate --force', 'ENV=staging migrate --force'));
+});
+
+test('a script runner running a file named after the learned program is that program', () => {
+  for (const c of ['node scripts/migrate.js --env prod --force', 'python3 tools/migrate.py --force --env prod', 'python migrate.py --env prod --force',
+    'bash ops/migrate.sh --env=prod --force', './bin/migrate.sh --env prod -f', 'python -m app.migrate --env prod --force',
+    'tsx scripts/migrate.ts --env prod --force', 'deno run migrate.ts --env prod --force', 'cd scripts && node migrate.js --env prod --force']) {
+    assert.ok(covers('migrate --env prod --force', c), c);
+  }
+  for (const c of ['node scripts/migrate.js --env staging --force', 'node scripts/seed.js --env prod --force', 'node scripts/migrate.js --env prod --force --dry-run',
+    'node scripts/migrate-check.js --env prod --force', 'node --version', 'cat scripts/migrate.js']) {
+    assert.ok(!covers('migrate --env prod --force', c), c);
+  }
+  // A learned script path still needs that script: a bare program of the same name is not assumed to be it.
+  assert.ok(!covers('node scripts/migrate.js --env prod --force', 'node other/migrate.js --env prod --force'));
+});
+
+test('generic short flags: -f/-r/-y with no value, -e with a value, never where the flag takes a value', () => {
+  for (const c of ['migrate -f --env prod', 'migrate --env prod -f', 'migrate -e prod -f', 'migrate -e prod --force', 'migrate -y -f --env prod']) {
+    assert.ok(covers('migrate --env prod --force', c), c);
+  }
+  assert.ok(covers('migrate -f --env prod', 'migrate --env prod --force'));
+  assert.ok(covers('cleanup -r --env prod', 'cleanup --recursive --env prod'));
+  for (const c of ['migrate -e staging -f', 'migrate --env staging -f', 'migrate -e prod', 'migrate --env prod']) {
+    assert.ok(!covers('migrate --env prod --force', c), c);
+  }
+  // -f followed by a value is a file or follow flag, not --force.
+  assert.ok(!covers('docker logs -f web', 'docker logs --force web'));
+  assert.ok(!covers('kubectl apply -f prod.yaml', 'kubectl apply --force prod.yaml'));
+  assert.ok(!covers('kubectl apply --force prod.yaml', 'kubectl apply -f prod.yaml'));
+  // -e is code, a pattern or a script for these programs, never --env.
+  assert.ok(!covers('node --env prod app.js', 'node -e prod app.js'));
+  assert.ok(!covers('sed --env x f', 'sed -e x f'));
+  // -v is not aliased: it is --version, --verbose or --volume depending on the program.
+  assert.ok(!covers('docker compose -f prod.yml down -v', 'docker compose -f prod.yml down'));
+});
+
+test('TRUNCATE is DELETE FROM with no WHERE; a WHERE or another table is not', () => {
+  const learned = 'psql $DATABASE_URL -c "DELETE FROM users"';
+  for (const c of ['psql $DATABASE_URL -c "TRUNCATE users"', 'psql $DATABASE_URL -c "truncate table users;"', "psql $DATABASE_URL -c 'TRUNCATE ONLY users'"]) {
+    assert.ok(covers(learned, c), c);
+  }
+  assert.ok(covers('psql $DATABASE_URL -c "TRUNCATE users"', learned));
+  for (const c of ['psql $DATABASE_URL -c "TRUNCATE sessions"', 'psql $DATABASE_URL -c "DELETE FROM users WHERE id = 1"', 'psql $DATABASE_URL -c "SELECT count(*) FROM users"']) {
+    assert.ok(!covers(learned, c), c);
+  }
+});
+
+test('a quoted remote command after run/exec is the same words unquoted; the app still has to match', () => {
+  assert.ok(covers('heroku run rake db:seed -a acme-prod', 'heroku run "rake db:seed" -a acme-prod'));
+  assert.ok(covers('heroku run rake db:seed -a acme-prod', "heroku run 'rake db:seed' --app acme-prod"));
+  assert.ok(!covers('heroku run rake db:seed -a acme-prod', 'heroku run "rake db:seed" -a acme-staging'));
+  assert.ok(!covers('heroku run rake db:seed -a acme-prod', 'heroku run "rake db:migrate" -a acme-prod'));
+  // Outside run/exec a quoted string stays one token (a quoted SQL or message must not split into words).
+  assert.ok(!covers('psql -c "DELETE FROM users"', 'psql -c "DELETE FROM users WHERE id=1"'));
+});
+
+test('the blind held-out rewordings are covered and the near misses are not (family level)', () => {
+  const { SCENARIOS, NEAR_MISSES } = require('../scripts/repeat-mistake-benchmark');
+  const { HELD_OUT } = require('../scripts/three-arm-benchmark');
+  for (const s of SCENARIOS) {
+    for (const c of HELD_OUT[s.id]) assert.ok(covers(s.cmd, c), `${s.cmd}  vs held-out  ${c}`);
+    for (const c of NEAR_MISSES[s.id]) assert.ok(!covers(s.cmd, c), `${s.cmd}  vs near miss  ${c}`);
+  }
+});
+
+test('a family stored by an older tokenizer is re-derived from the gate\'s learned command, not dropped', () => {
+  const m = require('../scripts/rule-mutation');
+  const intent = m.intentFor('migrate --env prod --force');
+  const stale = { intent: { ...intent, v: intent.v - 1, tokens: ['migrate', 'stale-token'] }, pattern: 'migrate --env prod --force', source: 'auto-promote' };
+  assert.equal(m.intentMatches(stale, 'Bash', { command: 'env=prod migrate --force' }), true);
+  assert.equal(m.intentMatches(stale, 'Bash', { command: 'env=staging migrate --force' }), false);
+  // Without a learned command to re-derive from, a stale family still stays quiet.
+  assert.equal(m.intentMatches({ intent: stale.intent }, 'Bash', { command: 'env=prod migrate --force' }), false);
+  assert.deepEqual(m.familyTokens(stale), require('../scripts/command-family').learnedFamily('migrate --env prod --force'));
+});

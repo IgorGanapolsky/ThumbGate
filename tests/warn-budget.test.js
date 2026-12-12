@@ -54,3 +54,35 @@ test('the token-shunt style warning line is recognised too', () => {
   assert.equal(wb.warnGateOf('ThumbGate warning (token-shunt, not blocked): whole-file read'), 'token-shunt');
   assert.equal(wb.warnGateOf('ThumbGate hold: thumbs-down received'), null);
 });
+
+
+test('a learned thumbs-down rule (auto-...) warns on EVERY repeat in a session, outside the cap', () => withHome((env) => {
+  const learned = 'auto-migrate-env-prod-force-abc123';
+  const first = wb.applyWarnBudget(warnOut(learned), { sessionId: 'L', env });
+  assert.equal(wb.countWarnLines(first.output), 1);
+  assert.doesNotMatch(ctx(first.output), /repeat/);
+  const second = wb.applyWarnBudget(warnOut(learned), { sessionId: 'L', env });
+  assert.equal(second.suppressed, 0);
+  assert.equal(wb.countWarnLines(second.output), 1);
+  assert.match(ctx(second.output), /repeat 1 of this learned mistake in this session/);
+  // Filling the cap with shipped gates does not silence the learned rule.
+  for (let i = 0; i < 30; i += 1) wb.applyWarnBudget(warnOut(`gate-${i}`), { sessionId: 'L', env });
+  const later = wb.applyWarnBudget(warnOut(learned, 'gate-99'), { sessionId: 'L', env });
+  assert.equal(wb.countWarnLines(later.output), 1, 'learned warning still shown; the shipped one past the cap is not');
+  assert.match(ctx(later.output), new RegExp(`GATE:${learned}`));
+}));
+
+test('learned warnings do not use up the cap that shipped gates share', () => withHome((env) => {
+  for (let i = 0; i < 20; i += 1) wb.applyWarnBudget(warnOut('auto-x'), { sessionId: 'C', env });
+  let shown = 0;
+  for (let i = 0; i < 30; i += 1) shown += wb.countWarnLines(wb.applyWarnBudget(warnOut(`gate-${i}`), { sessionId: 'C', env }).output);
+  assert.equal(shown, wb.MAX_PER_SESSION);
+}));
+
+test('THUMBGATE_LEARNED_WARN_REPEAT=once restores once per session for learned rules', () => withHome((env) => {
+  const e = { ...env, THUMBGATE_LEARNED_WARN_REPEAT: 'once' };
+  assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut('auto-y'), { sessionId: 'O', env: e }).output), 1);
+  assert.equal(wb.countWarnLines(wb.applyWarnBudget(warnOut('auto-y'), { sessionId: 'O', env: e }).output), 0);
+  assert.equal(wb.isLearnedGate('auto-y'), true);
+  assert.equal(wb.isLearnedGate('branch-governance-required'), false);
+}));
