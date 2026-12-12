@@ -204,7 +204,7 @@
           </div>
           <div class="stage-answer" data-stage-answer="team_rollout" hidden>
             <p>Team is $24 per user per month with a 14-day free trial. Pick your seat count and enter a card; you are charged on day 14 and can cancel anytime before then. Shared warn and deny rules sync to every machine, the owner gets Slack or webhook alerts for secret-leak blocks and break-glass overrides, and a hash-chained audit log shows who changed what.</p>
-            <a class="button" href="/checkout/pro?plan_id=team&amp;seat_count=2" data-offer-link data-stage-cta data-revenue-cta data-cta-id="pricing_stage_team_checkout" data-cta-placement="stage_picker" data-plan-id="team" data-segment="team_rollout">Start 14-day free trial, then $24/user/month</a>
+            <a class="button" href="#team-seats" data-stage-cta data-cta-id="pricing_stage_team_seats" data-cta-placement="stage_picker" data-plan-id="team" data-segment="team_rollout">Choose seats: 2 seats is $48/month after the trial</a>
           </div>
         </div>
 
@@ -401,6 +401,12 @@
         const n = seatsOf();
         total.textContent = n ? n + ' seats: $' + (n * 24) + '/month after the trial, $0 today.' : 'Enter 2 to 100 seats.';
       }
+      // Coming back from the confirmation page (?seat_count=N#team-seats) keeps the seat count the buyer chose.
+      try {
+        const back = new URLSearchParams(window.location.search).get('seat_count');
+        const v = Number(back);
+        if (back && Number.isFinite(v) && v > 0) input.value = String(Math.min(100, Math.max(2, Math.round(v))));
+      } catch (_) { /* keep the default of 2 */ }
       input.addEventListener('input', render);
       render();
       const copyBtn = form.querySelector('[data-team-copy-quote]');
