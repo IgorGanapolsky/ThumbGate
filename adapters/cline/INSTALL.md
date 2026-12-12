@@ -14,8 +14,11 @@ Lessons stay local, on your disk. No cloud service, nothing to orphan if a vendo
 ## One-command install
 
 ```sh
-npx thumbgate init --agent cline
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent cline
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent cline`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 The installer:
 

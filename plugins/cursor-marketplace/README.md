@@ -94,8 +94,11 @@ If a manual submission form asks for `Name`, use `ThumbGate` instead of the slug
 Use the existing project bootstrap:
 
 ```bash
-npx thumbgate init --agent cursor
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent cursor
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent cursor`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 Or copy the plugin MCP config into `.cursor/mcp.json`:
 
