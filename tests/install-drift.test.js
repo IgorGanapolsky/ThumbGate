@@ -63,7 +63,7 @@ test('doctor reports other copies even when the runtime matches the running pack
     assert.equal(summary.stale, false);
     assert.equal(summary.drifted, true);
     assert.match(summary.recommendation, /other copies differ/);
-    assert.match(summary.recommendation, /self-update --all/);
+    assert.match(summary.recommendation, /thumbgate update/);
   } finally {
     process.env.PATH = saved;
   }
