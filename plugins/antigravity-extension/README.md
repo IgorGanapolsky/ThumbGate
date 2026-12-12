@@ -14,8 +14,11 @@ Pre-action gates and reliability memory for AI coding agents in Google Antigravi
 Antigravity uses VS Code-compatible extensions. Install the ThumbGate VSIX:
 
 ```bash
-npx thumbgate init --agent antigravity
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent antigravity
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent antigravity`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 Or install the VSIX manually from the [latest release](https://github.com/IgorGanapolsky/ThumbGate/releases/latest).
 

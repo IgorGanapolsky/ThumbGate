@@ -48,9 +48,12 @@ test('store and read round-trip one line per request', () => {
   }
 });
 
-test('the home page and the pricing page link to /pilot, and the form posts to the intake route', () => {
+test('the home page sends Team to the seat picker, the pricing page links to /pilot, and the form posts to the intake route', () => {
   const root = path.resolve(__dirname, '..', 'public');
-  assert.match(fs.readFileSync(path.join(root, 'index.html'), 'utf8'), /href="\/pilot"[^>]*>Team pilot: request only, 14 days</);
+  // One Team path (Dec 12): the home page no longer calls Team "request only"; it goes to the self-serve seat picker.
+  const home = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(home, /href="\/pricing#team-seats"[^>]*>Team: \$24\/user\/month, 14-day free trial</);
+  assert.doesNotMatch(home, /request only, 14 days/);
   assert.match(fs.readFileSync(path.join(root, 'pricing.html'), 'utf8'), /href="\/pilot[^"]*"[^>]*>Request a 14-day pilot</);
   const page = fs.readFileSync(path.join(root, 'pilot.html'), 'utf8');
   assert.match(page, /action="\/v1\/intake\/pilot-request"/);
