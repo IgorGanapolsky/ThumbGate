@@ -3875,7 +3875,11 @@ async function gateCheck() {
     process.stdout.write(output + '\n');
     try { require(path.join(PKG_ROOT, 'scripts', 'block-log')).logHookVerdict({ host: 'claude-code', input, output }); } catch (_) { /* logging never blocks */ }
     // The full check may still be running; the verdict is out, so stop instead of holding the tool call.
-    if (timedOut) process.exit(0);
+    // A floor deny never carries the upgrade line: record that it was skipped (telemetry only, nothing shown).
+    if (timedOut) {
+      try { require(path.join(PKG_ROOT, 'scripts', 'first-block-upsell')).noteFloorDeny(output); } catch (_) { /* best-effort */ }
+      process.exit(0);
+    }
     // Opt-in: record this verdict in the signed ledger and as an AER-1 receipt (scripts/aer1-receipts.js). After the verdict is out.
     try { require(path.join(PKG_ROOT, 'scripts', 'aer1-receipts')).emitAer1ForVerdict({ input, output }); } catch (_) { /* receipts never block */ }
     // Bar 7 of the proof scorecard: time from process start to verdict, per tool call.
