@@ -104,3 +104,37 @@ test('a capture append rewrites the same scrubbed file', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('thumbs that mention a private term are dropped whole, and no term is needed to render the rest', () => {
+  const { renderRecentThumbs } = require('../scripts/feedback-loop.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recent-thumbs-private-'));
+  const termsFile = path.join(dir, 'terms.txt');
+  fs.writeFileSync(termsFile, '# comment\nAcme Corp\n');
+  const previous = {
+    terms: process.env.THUMBGATE_PRIVATE_TERMS,
+    file: process.env.THUMBGATE_PRIVATE_TERMS_FILE,
+  };
+  const records = [
+    { id: 'a', signal: 'down', timestamp: '2026-01-01T10:00:00Z', whatWentWrong: 'Posted in the acme corp channel by mistake.', whatToChange: 'Check the channel.' },
+    { id: 'b', signal: 'down', timestamp: '2026-01-01T11:00:00Z', whatWentWrong: 'Asked Zed to review instead of doing it.', whatToChange: 'Do it myself.' },
+    { id: 'c', signal: 'down', timestamp: '2026-01-01T12:00:00Z', whatWentWrong: 'Skipped the tests.', whatToChange: 'Run them and ask Zed nothing.' },
+    { id: 'd', signal: 'down', timestamp: '2026-01-01T13:00:00Z', whatWentWrong: 'Nonacme Corporation is a different word.', whatToChange: 'Keep whole-word matching.' },
+  ];
+  try {
+    delete process.env.THUMBGATE_PRIVATE_TERMS;
+    process.env.THUMBGATE_PRIVATE_TERMS_FILE = path.join(dir, 'missing.txt');
+    assert.equal(renderRecentThumbs(records).split('\n').filter((l) => l.startsWith('- ')).length, 4);
+
+    process.env.THUMBGATE_PRIVATE_TERMS_FILE = termsFile; // file term, case-insensitive
+    process.env.THUMBGATE_PRIVATE_TERMS = 'Zed, (broken'; // env terms; a regex-looking term is literal
+    const out = renderRecentThumbs(records);
+    const lines = out.split('\n').filter((l) => l.startsWith('- '));
+    assert.equal(lines.length, 1, out);
+    assert.match(lines[0], /Nonacme Corporation/); // whole-word: 'Acme Corp' must not match inside 'Nonacme Corporation'
+    assert.doesNotMatch(out, /\bacme corp\b|\bzed\b|channel/i);
+  } finally {
+    for (const [key, name] of [['terms', 'THUMBGATE_PRIVATE_TERMS'], ['file', 'THUMBGATE_PRIVATE_TERMS_FILE']]) {
+      if (previous[key] === undefined) delete process.env[name]; else process.env[name] = previous[key];
+    }
+  }
+});
