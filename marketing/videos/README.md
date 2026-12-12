@@ -9,7 +9,7 @@ python3 marketing/videos/render_terminal.py <install-first-block|learns-across-s
 # without --voice the video gets a silent track and captions only
 ```
 
-Outputs: `<video>-<fmt>.mp4`, `.vtt` captions and `-poster.jpg`, kept in `public/media/explainers/` (served at `/media/explainers/`, not in the npm package). Storyboards are in `storyboards.json`: `say` is both the burned-in caption and the narration.
+Outputs: `<video>-<fmt>.mp4`, `.generated.vtt` captions and `-poster.jpg`, kept in `public/media/explainers/` (served at `/media/explainers/`, not in the npm package). Storyboards are in `storyboards.json`: `say` is both the burned-in caption and the narration.
 
 ## Where the terminal text comes from
 

@@ -317,7 +317,7 @@ def main():
                     '-shortest', '-movflags', '+faststart', base + '.mp4'], check=True)
     os.remove(base + '.video.mp4')
     os.remove(audio)
-    open(base + '.vtt', 'w').write('\n'.join(vtt))
+    open(base + '.generated.vtt', 'w').write('\n'.join(vtt))
     # poster: the first terminal scene, fully drawn
     pi = next((i for i, p in enumerate(plan) if p['scene'].get('stamp')), 1)
     p = plan[pi]
