@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>How to Block Dangerous Claude Code Commands With a PreToolUse Hook — ThumbGate</title>
+<script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
+<meta name="description" content="Block rm -rf, force-push and DROP TABLE before Claude Code runs them: a 12-line PreToolUse hook you can copy, and when a maintained gate is worth it.">
+<meta property="og:title" content="How to Block Dangerous Claude Code Commands With a PreToolUse Hook">
+<meta property="og:description" content="A copyable PreToolUse hook that blocks dangerous Bash commands before Claude Code runs them, and what it does not cover.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://thumbgate.ai/learn/block-dangerous-claude-code-commands">
+<meta property="og:image" content="https://thumbgate.ai/og.png">
+<meta name="twitter:image" content="https://thumbgate.ai/og.png">
+<link rel="canonical" href="https://thumbgate.ai/learn/block-dangerous-claude-code-commands">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "How to Block Dangerous Claude Code Commands With a PreToolUse Hook",
+  "description": "A copyable PreToolUse hook that blocks dangerous Bash commands before Claude Code runs them, and what it does not cover.",
+  "author": {
+    "@type": "Person",
+    "name": "Igor Ganapolsky",
+    "url": "https://github.com/IgorGanapolsky"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "ThumbGate",
+    "url": "https://thumbgate.ai"
+  },
+  "datePublished": "2026-12-12",
+  "dateModified": "2026-12-12",
+  "mainEntityOfPage": "https://thumbgate.ai/learn/block-dangerous-claude-code-commands",
+  "about": [
+    {"@type": "Thing", "name": "Claude Code PreToolUse hook"},
+    {"@type": "Thing", "name": "blocking dangerous shell commands"},
+    {"@type": "Thing", "name": "AI coding agent safety"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "How do I stop Claude Code from running a dangerous command?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Register a PreToolUse hook on the Bash tool in .claude/settings.json. Claude Code sends the pending command to the hook as JSON on stdin before running it. If the hook exits with status 2, the command does not run and the hook's stderr is shown to the agent."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Is a rule in CLAUDE.md enough?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. A rule in CLAUDE.md is advice the model reads; it can be dropped when the context is compacted and the model can reason past it. A PreToolUse hook runs outside the model, so the command is stopped whatever the agent decided."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "What does ThumbGate add over a hand-written hook?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ThumbGate denies force-push, rm -rf ~ and DROP TABLE on non-test tables by default, and turns a thumbs-down on any other command into a check that runs before the next matching command. Other checks warn by default and deny in strict mode."
+      }
+    }
+  ]
+}
+</script>
+
+<link rel="stylesheet" href="/learn/learn.css">
+</head>
+<body>
+
+<nav>
+  <a href="/" class="brand"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="ThumbGate" class="logo-mark" width="28" height="28"><span class="logo-text">ThumbGate</span></a>
+  <a href="/guide">Setup Guide</a>
+  <a href="/learn">Learn</a>
+  <a href="/dashboard">Dashboard</a>
+  <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a>
+</nav>
+
+<div class="container">
+  <div class="breadcrumb"><a href="/learn">Learn</a> / Block Dangerous Claude Code Commands</div>
+  <h1>How to Block Dangerous Claude Code Commands With a PreToolUse Hook</h1>
+  <p style="color:var(--muted);">3 min read &middot; Claude Code</p>
+
+  <div class="tldr"><strong>TL;DR:</strong> Put a <code>PreToolUse</code> hook on the <code>Bash</code> tool. Claude Code hands it the command before running it; exit <code>2</code> and the command never runs. Below is a hook you can copy today, then the cases it misses.</div>
+
+  <h2>Why a hook, not a CLAUDE.md rule</h2>
+  <p>A line in <code>CLAUDE.md</code> is advice. It can be lost when the conversation is compacted, it does not reach subagents, and a model under pressure can reason past it. A hook is a program Claude Code runs outside the model. A non-zero exit status is not something the agent can argue with.</p>
+
+  <h2>Step 1: register the hook</h2>
+  <p>Add this to <code>.claude/settings.json</code> in your project (or <code>~/.claude/settings.json</code> for every project):</p>
+  <pre><code>{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": ".claude/hooks/block-dangerous.sh" }
+        ]
+      }
+    ]
+  }
+}</code></pre>
+
+  <h2>Step 2: write the hook</h2>
+  <pre><code>#!/usr/bin/env bash
+# .claude/hooks/block-dangerous.sh
+# Claude Code pipes the pending tool call to stdin as JSON.
+payload="$(cat)"
+command="$(printf '%s' "$payload" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tool_input"].get("command",""))')"
+
+if printf '%s' "$command" | grep -Eiq 'rm +-[a-z]*r[a-z]*f? +(/|~)( |$)|git +push +.*(-f|--force)( |$)|drop +(table|database)'; then
+  # stderr goes back to the agent, so say why and what to do instead.
+  echo "Blocked: this command can destroy work that is hard to get back. Ask the user first." &gt;&amp;2
+  exit 2   # 2 = block the tool call
+fi
+exit 0</code></pre>
+  <p>Run <code>chmod +x .claude/hooks/block-dangerous.sh</code>, then test it on its own before you trust it:</p>
+  <pre><code>echo '{"tool_input":{"command":"git push --force origin main"}}' | .claude/hooks/block-dangerous.sh; echo "exit=$?"</code></pre>
+  <p>You should see the message and <code>exit=2</code>. A hook that fails open looks exactly like a hook that works until the day it matters.</p>
+
+  <h2>What this hook does not cover</h2>
+  <ul>
+    <li><strong>Rewordings.</strong> <code>rm -r -f ~</code>, a variable that expands to <code>/</code>, or the same command inside <code>bash -c "…"</code> slip past one regex.</li>
+    <li><strong>Your own mistakes.</strong> The list is fixed. The command that hurt <em>you</em> last week is not on it unless you add it by hand.</li>
+    <li><strong>Other agents.</strong> Cursor and Codex have their own hook formats; one script does not cover them.</li>
+  </ul>
+
+  <h2>When a maintained gate is worth it</h2>
+  <p>ThumbGate is a free, MIT-licensed PreToolUse gate for this job. Force-push, <code>rm -rf ~</code> and <code>DROP TABLE</code> on non-test tables are denied by default. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode.</p>
+  <p>Install it as a Claude Code plugin, then restart Claude Code:</p>
+  <pre><code>/plugin marketplace add IgorGanapolsky/ThumbGate
+/plugin install thumbgate@thumbgate-marketplace</code></pre>
+
+  <h2>FAQ</h2>
+  <h3>How do I stop Claude Code from running a dangerous command?</h3>
+  <p>Register a <code>PreToolUse</code> hook on the <code>Bash</code> tool in <code>.claude/settings.json</code>. If the hook exits with status 2, the command does not run and the hook's stderr is shown to the agent.</p>
+  <h3>Is a rule in CLAUDE.md enough?</h3>
+  <p>No. It is advice the model reads, and it can be dropped or reasoned past. A hook runs outside the model.</p>
+  <h3>What does ThumbGate add over a hand-written hook?</h3>
+  <p>Default denials for the commands above, plus a thumbs-down on any other command becoming a check before the next matching command.</p>
+
+  <div class="related">
+    <h3>Related guides</h3>
+    <a href="/guides/claude-code-hooks">Claude Code Hooks Explained: Events, Matchers, and Exit Codes &rarr;</a>
+    <a href="/learn/stop-ai-agent-force-push">How to Stop AI Agents From Force-Pushing to Main &rarr;</a>
+    <a href="/learn/claude-code-dropped-my-database">Claude Code dropped my database table &rarr;</a>
+  </div>
+</div>
+
+</body>
+</html>

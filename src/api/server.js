@@ -5388,7 +5388,7 @@ function renderSitemapXml(runtimeConfig) {
     ...THUMBGATE_SEO_SITEMAP_ENTRIES,
   ];
   // Auto-include every hand-written SEO page so /sitemap.xml can never drift out
-  // of sync with public/compare/*.html or public/guides/*.html. Crawlers and AI
+  // of sync with public/compare, guides or learn/*.html. Crawlers and AI
   // answer engines only surface pages they can discover, so a buyer-intent page
   // missing from the sitemap is invisible on its query. De-duped against entries
   // already declared above (e.g. seo-gsd specs), which keep explicit priorities.
@@ -5397,6 +5397,7 @@ function renderSitemapXml(runtimeConfig) {
     const seoDirectories = [
       { dir: 'compare', route: '/compare', priority: '0.85' },
       { dir: 'guides', route: '/guides', priority: '0.85' },
+      { dir: 'learn', route: '/learn', priority: '0.85' },
       { dir: 'blog', route: '/blog', priority: '0.8' },
       { dir: 'reports', route: '/reports', priority: '0.8' },
     ];
