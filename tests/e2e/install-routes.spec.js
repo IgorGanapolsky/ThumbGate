@@ -25,27 +25,32 @@ for (const path of ['/#install', '/install', '/pricing#connect-panel']) {
       const active = page.locator('.tg-setup:visible');
       await expect(active).toHaveCount(1);
       await expect(active).toHaveAttribute('data-client', client.id);
-      await expect(active.locator('a[href^="claude:"], a[href^="cursor:"]')).toHaveAttribute('href', draftLink(client));
-      const handoff = active.locator('a[href^="claude:"], a[href^="cursor:"]');
-      await handoff.evaluate(a => a.addEventListener('click', e => e.preventDefault(), { once: true }));
+      // The tested terminal command is the main action for both clients.
       await page.evaluate(() => { window.copyDenied = false; });
-      // The tested terminal command is the main action for both clients; the editor or desktop draft sits in a fold.
       await active.getByText(grok ? 'Copy Grok terminal command' : 'Copy terminal command').click();
       await expect.poll(() => page.evaluate(() => window.copied)).toBe(client.initCmd);
-      await active.locator('summary').first().click();
-      await handoff.click();
-      await expect(active.getByRole('status')).toContainText('No draft?');
-      const copy = active.locator('[data-copy-prompt]');
-      await copy.click();
-      await expect.poll(() => page.evaluate(() => window.copied)).toBe(starterPrompt(client));
-      await page.evaluate(() => { window.copyDenied = true; });
-      await copy.click();
-      const draft = active.locator('[data-prompt-for]');
-      await expect(draft).toBeVisible();
-      await expect(draft).toHaveText(starterPrompt(client));
+      const handoff = active.locator('a[href^="claude:"], a[href^="cursor:"]');
+      if (grok) {
+        // Only Grok keeps an editor draft, folded away. Claude is terminal only until a desktop run proves it.
+        await expect(handoff).toHaveAttribute('href', draftLink(client));
+        await active.locator('summary').first().click();
+        await handoff.evaluate(a => a.addEventListener('click', e => e.preventDefault(), { once: true }));
+        await handoff.click();
+        await expect(active.getByRole('status')).toContainText('No draft?');
+        const copy = active.locator('[data-copy-prompt]');
+        await copy.click();
+        await expect.poll(() => page.evaluate(() => window.copied)).toBe(starterPrompt(client));
+        await page.evaluate(() => { window.copyDenied = true; });
+        await copy.click();
+        const draft = active.locator('[data-prompt-for]');
+        await expect(draft).toBeVisible();
+        await expect(draft).toHaveText(starterPrompt(client));
+      } else {
+        await expect(handoff).toHaveCount(0);
+      }
       // Check and removal stay open next to the terminal command.
       await expect(active.getByText(client.remove, { exact: true })).toBeVisible();
-      await expect(active.getByText(grok ? /only the fallback ran/ : /Manage plugins/)).toBeVisible();
+      await expect(active.getByText(grok ? /only the fallback ran/ : client.list, { exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     }
   });
