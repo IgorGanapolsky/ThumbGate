@@ -8,8 +8,11 @@ agent harness. Its model gets one `bash` tool and no approval prompt or sandbox;
 ## Set up
 
 ```bash
-npx thumbgate init --agent freehand
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent freehand
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent freehand`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 This adds one `pre_bash` entry to `$FREEHAND_HOME/config.json` (else `~/.freehand/config.json`). Other keys and hooks
 are kept, running it twice adds nothing, and a file that is not valid JSON is left alone. Freehand reads hooks only

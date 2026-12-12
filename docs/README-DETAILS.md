@@ -123,6 +123,8 @@ Want a phased walkthrough with a verify step at every stage? Follow the [Progres
 
 ## Install for your agent
 
+The commands in the tables below are written with `npx`, which runs npm's copy of ThumbGate. npm is frozen at 1.93.0 while it reviews our publishing account. For the newest release, install once with the script above and run the same command without `npx`, for example `thumbgate init --agent codex`.
+
 | Agent | Command | Enforcement |
 |-------|---------|-------------|
 | **Claude Code** | `/plugin install thumbgate@thumbgate-marketplace` ([details](#install-for-claude-code)) | 🛡️ Hard — PreToolUse |

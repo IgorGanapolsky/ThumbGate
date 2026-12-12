@@ -4,7 +4,7 @@ ThumbGate ships a Codex plugin surface, a CLI-first setup path, and a portable r
 
 ## Release surfaces
 
-- Primary install command: `npx thumbgate init --agent codex`
+- Primary install command: `thumbgate init --agent codex` after the install script below (`npx thumbgate init --agent codex` gives npm's older 1.93.0)
 - Latest portable bundle: `https://github.com/IgorGanapolsky/ThumbGate/releases/latest/download/thumbgate-codex-plugin.zip`
 - Versioned bundle pattern: `https://github.com/IgorGanapolsky/ThumbGate/releases/download/v<VERSION>/thumbgate-codex-plugin-v<VERSION>.zip`
 - Source plugin manifest: `plugins/codex-profile/.codex-plugin/plugin.json`
@@ -36,8 +36,11 @@ The bundled marketplace catalog rewrites the plugin path to `./`, so the extract
 ### Fastest supported path: CLI setup
 
 ```bash
-npx thumbgate init --agent codex
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent codex
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent codex`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 That writes the MCP server block to `~/.codex/config.toml` and the Codex hook/status-line bundle to `~/.codex/config.json`. It is the path to advertise because it works from a terminal, survives Codex restarts, and does not depend on users guessing how Desktop imports a zip.
 

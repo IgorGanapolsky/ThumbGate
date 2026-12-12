@@ -55,8 +55,11 @@ claude mcp add thumbgate -- npx --yes --package thumbgate thumbgate serve
 Or bootstrap from the package:
 
 ```bash
-npx thumbgate init
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 Claude Code users can also add the repo marketplace immediately while Anthropic review is pending:
 

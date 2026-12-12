@@ -8,8 +8,11 @@ agent can adjust. ThumbGate's `pax-gate` speaks exactly that contract.
 ## Set up
 
 ```bash
-npx thumbgate init --agent pax
+curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh
+thumbgate init --agent pax
 ```
+
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent pax`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
 
 This adds one `before_tool` entry to `.clai/settings.json` (existing hooks are kept, and running it twice
 adds nothing). Pax keeps project hooks off until you approve them, so start Pax and run:
