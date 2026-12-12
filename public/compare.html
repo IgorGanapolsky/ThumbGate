@@ -401,7 +401,7 @@
 
 <div class="card">
   <h3>Can ThumbGate learn from mistakes automatically?</h3>
-  <p>Yes. When your AI agent makes a mistake, give a thumbs-down with context. In the current Claude auto-capture path, vague negative signals can reuse up to 8 prior recorded entries plus the failed tool call, then stay linked to a 60-second follow-up session. After repeated failures with the same pattern, ThumbGate auto-generates a prevention rule and wires it as a pre-action check. <code>thumbgate improve</code> proposes loosening or tightening checks from your overrides, and nothing changes until you run it with --apply.</p>
+  <p>Yes. When your AI agent makes a mistake, give a thumbs-down with context. In the current Claude auto-capture path, vague negative signals can reuse up to 8 prior recorded entries plus the failed tool call, then stay linked to a 60-second follow-up session. One thumbs-down becomes a learned check that warns before the next matching command, even in a new session. <code>thumbgate improve</code> proposes loosening or tightening checks from your overrides, and nothing changes until you run it with --apply.</p>
 </div>
 
 </div>

@@ -887,13 +887,7 @@
         <div class="section-kicker">Teach it once</div>
         <span id="demo" aria-hidden="true"></span>
         <h3 class="section-title">Watch it learn across three sessions.</h3>
-        <p class="section-lede">An example. The steps ship today; the mistakes are made up.</p>
-        <ol class="learn-pillars" aria-label="The four parts of the loop">
-          <li><strong>👎 Learn</strong><span>Say what went wrong.</span></li>
-          <li><strong>🧠 Remember</strong><span>Saved in <code>.thumbgate/</code>.</span></li>
-          <li><strong>🛡 Protect</strong><span>Matching actions are flagged first.</span></li>
-          <li><strong>📈 Improve</strong><span>Stats show if it stuck.</span></li>
-        </ol>
+        <p class="section-lede">An example; every step ships today.</p>
         <div class="learn-sessions">
           <article class="learn-card">
             <h3>Session 1: the mistake</h3>
@@ -911,9 +905,9 @@ No matching lesson yet.</pre>
             <pre><span class="t-dim">Claude Code</span>
 migrate --env prod --force
 
-<span class="t-warn">⚠ ThumbGate: you corrected this before</span>
-"Wrong database. Do not migrate
- production without my approval."</pre>
+<span class="t-warn">⚠ ThumbGate flagged this before it ran</span>
+[GATE:auto-migrate-env-prod-…] WARNING:
+previously corrected command</pre>
             <p class="learn-note">Warns by default; strict mode denies. Some rewordings slip through.</p>
           </article>
           <article class="learn-card">
@@ -944,7 +938,7 @@ before editing.</pre>
         <ul class="why-list">
           <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
           <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
-          <li><strong>Stale learned gates expire.</strong></li>
+          <li><strong>Learned rules carry a 90-day expiry.</strong></li>
         </ul>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>

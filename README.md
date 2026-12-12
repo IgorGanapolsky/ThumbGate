@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Your coding agent shouldn't need the same correction twice.</b><br>
-  ThumbGate is the guardrail and learning layer for Claude Code. Thumbs-down a mistake once and the next matching action is flagged before it runs, in any session. It checks AI coding actions before they run: allow, warn or deny.
+  ThumbGate is the guardrail and learning layer for Claude Code. Thumbs-down a mistake once and the next matching action is flagged before it runs, in any session. ThumbGate checks AI coding actions before they run: allow, warn or deny.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -57,7 +57,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 **ThumbGate checks an AI coding agent's actions before they run.** It is the local-first **Pre-Action Checks** engine for AI coding agents: it runs in the PreToolUse hook to evaluate the proposed tool call before execution, so costly mistakes can be caught before they happen.
 
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
-- **Warns after your 👎:** the agent is warned, with your reason, before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
+- **Warns after your 👎:** the agent is warned before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
@@ -79,10 +79,18 @@ flowchart LR
 ```
 
 1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
-2. **Session 2, a brand-new chat:** the same command is flagged before it runs, with your reason. It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
+2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
 3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
 
-Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Learned gates that stop matching expire. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
+Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
+
+| What | Runs on its own? | Can it stop a command? |
+|---|---|---|
+| Built-in denies (force-push, `rm -rf` on home or root, `DROP TABLE`, secret leaks) | Yes | Yes, denied |
+| Checks learned from your thumbs-downs, including some rewordings | Yes | Warns by default; denies with `THUMBGATE_THUMBS_DOWN_BLOCKS=1` |
+| Lesson reminders and the session-start briefing | Yes | No, advisory |
+| `stats`, `effect`, `improve --apply`, strict mode | When you run them | — |
+| Predicting brand-new risky actions, self-healing checks, model training | Not shipped | — |
 
 ## See a block without risking anything
 
@@ -96,7 +104,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 ## Thumbs, holds and unblocking
 
-- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved. After three matching thumbs-downs it becomes a check.
+- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved as a check that warns. After three matching thumbs-downs it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 - **👍:** type `thumbs up` to record what worked and release a hold.
 - **Release a hold:** `npx thumbgate holds release`.
 - **Lift a gate for an hour:** `npx thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
