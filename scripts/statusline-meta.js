@@ -40,7 +40,14 @@ function newerPublishedVersion(version, env = process.env) {
   try {
     const { stateFile, readState } = require('./runtime-auto-update');
     const { isOlder } = require('./check-update');
-    const latest = String(readState(stateFile(env)).latestVersion || '');
+    let latest = String(readState(stateFile(env)).latestVersion || '');
+    // The release channel is ahead of npm while npm publishing is suspended; take the newer of the two.
+    try {
+      const { stateFile: noticeFile, compare } = require('./update-command');
+      const seen = String(JSON.parse(fs.readFileSync(noticeFile(env), 'utf8')).latestVersion || '');
+      const ok = (v) => /^\d+\.\d+\.\d+$/.test(v);
+      if (ok(seen) && (!ok(latest) || compare(latest, seen) < 0)) latest = seen;
+    } catch { /* no channel check yet */ }
     return /^\d+\.\d+\.\d+$/.test(latest) && /^\d+\.\d+\.\d+$/.test(version) && isOlder(version, latest) ? latest : '';
   } catch {
     return '';

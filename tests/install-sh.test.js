@@ -131,3 +131,23 @@ test('the tarball workflow keeps its four jobs and only publish can write', () =
   assert.equal((yaml.match(/contents: write/g) || []).length, 1, 'only one job holds contents: write');
   assert.match(yaml, /^  publish:[\s\S]*?permissions:\n      contents: write/m);
 });
+
+test('install.sh --version pins and --channel stable picks the newest release that is a day old', () => {
+  const dir = channel();
+  const pinned = spawnSync('sh', [script, '--version', '9.9.9'], { encoding: 'utf8', env: { ...process.env, THUMBGATE_BASE_URL: `file://${dir}`, THUMBGATE_DRY_RUN: '1' } });
+  assert.equal(pinned.status, 0, pinned.stderr);
+  assert.match(pinned.stderr, /verified thumbgate 9\.9\.9/);
+
+  const json = path.join(dir, 'release.json');
+  fs.writeFileSync(json, JSON.stringify({ assets: [
+    { name: 'thumbgate-9.9.9.tgz', created_at: '2020-01-01T00:00:00Z' },
+    { name: 'thumbgate-9.9.10.tgz', created_at: new Date().toISOString() },
+  ] }));
+  const stable = spawnSync('sh', [script, '--channel', 'stable'], { encoding: 'utf8', env: { ...process.env, THUMBGATE_BASE_URL: `file://${dir}`, THUMBGATE_DRY_RUN: '1', THUMBGATE_RELEASE_JSON: json } });
+  assert.equal(stable.status, 0, stable.stderr);
+  assert.match(stable.stderr, /verified thumbgate 9\.9\.9,/);
+
+  const bad = spawnSync('sh', [script, '--channel', 'nightly'], { encoding: 'utf8', env: { ...process.env, THUMBGATE_BASE_URL: `file://${dir}`, THUMBGATE_DRY_RUN: '1' } });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /channel must be latest or stable/);
+});
