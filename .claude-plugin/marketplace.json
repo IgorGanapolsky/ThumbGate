@@ -1,6 +1,6 @@
 {
   "name": "thumbgate-marketplace",
-  "version": "1.99.4",
+  "version": "1.100.0",
   "owner": {
     "name": "Igor Ganapolsky",
     "email": "ig5973700@gmail.com"
@@ -11,7 +11,7 @@
       "description": "Pre-Action Checks that deny force-push, rm -rf on home and a SQL table drop before they run. Thumbs-down any other command once and it, and some rewordings, are flagged next time. Other checks warn by default.",
       "longDescription": "ThumbGate is a tripwire, not a memory layer. When you thumbs-down an agent action — a force-push that overwrote a teammate's commit, a destructive SQL drop, a refactor you already rejected — ThumbGate captures the pattern, distills a one-sentence lesson, and installs it as a PreToolUse check. The next time the agent reaches for the same tool call shape, the hook fires before execution and Claude sees a warning. Learned rules warn by default; force-push, rm -rf on home and SQL table drops are denied.\n\nThe check lives in the hook, not in the model's context, so it still runs when the model forgets or switches sessions. Some actions fall outside its coverage: see thumbgate.ai/#coverage. Same rule works in Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, and OpenCode.\n\n33 pre-action checks shipped (force-push, destructive SQL, mass-delete, npm publish from wrong branch, deploy without verification). Budget enforcement (action count + time limits) prevents runaway agent sessions. NIST / SOC2 / OWASP / CWE compliance tags on every rule for enterprise teams. DPO training-pair export for teams running their own fine-tunes.\n\nFree tier: 2 feedback captures/day, 3 active auto-promoted prevention rules, fully offline. Pro ($19/mo): every learned rule active, unlimited thumbs, recall, lesson search and DPO export.",
       "source": "./",
-      "version": "1.99.4",
+      "version": "1.100.0",
       "author": {
         "name": "Igor Ganapolsky",
         "email": "ig5973700@gmail.com",
