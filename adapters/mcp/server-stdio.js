@@ -2138,6 +2138,13 @@ async function handleRequest(message) {
     // Old hook runtimes never self-upgrade, so the (usually @latest) MCP server is the one
     // place that can notice the gap. It starts a detached background refresh (at most once a day,
     // THUMBGATE_NO_AUTO_UPDATE=1 opts out) and never waits for it. Best-effort.
+    // A Claude Code plugin runs its hooks from its own files, not ~/.thumbgate/runtime, so a leftover older runtime
+    // there says nothing about the hooks, and npm (frozen at 1.93.0) cannot update it anyway (review, 12 Dec 2026:
+    // the plugin told people its hooks ran v1.93.0). Older hooks in settings next to the plugin get their own
+    // session-start line (scripts/plugin-dedupe.js).
+    try {
+      if (require('../../scripts/plugin-install').runningAsPlugin(process.env, path.join(__dirname, '..', '..'))) return result;
+    } catch { /* fall through to the runtime check */ }
     try {
       const skewLib = require('../../scripts/check-update');
       const skew = skewLib.detectSkew({ currentVersion: SERVER_INFO.version });
