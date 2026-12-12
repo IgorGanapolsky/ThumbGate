@@ -95,7 +95,7 @@ flowchart LR
 | Near-miss commands falsely flagged | 5 of 20 (3 from the lesson, 2 from other checks) |
 | With the free limits left on | 3 of 10 lessons kept |
 
-Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · `node scripts/three-arm-benchmark.js`.
+Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js`.
 
 Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Free keeps 3 active learned rules; in our replay free kept 3 of 10 lessons, which is where Pro helps. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 

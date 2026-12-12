@@ -37,6 +37,7 @@
     "!scripts/repeat-mistake-benchmark.js",
     "!scripts/three-arm-benchmark.js",
     "!scripts/benchmark-history.js",
+    "!scripts/passive-learn-demo.js",
     ".claude-plugin/plugin.json",
     ".claude/commands/",
     "!.claude/commands/egm-*.md",
