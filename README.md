@@ -2,13 +2,13 @@
 
 <p align="center">
   <a href="https://thumbgate.ai">
-    <img src="docs/media/thumbgate-hero-banner.svg" alt="ThumbGate Infrastructure Firewall with Thumbs Up and Thumbs Down" width="100%" />
+    <img src="docs/media/thumbgate-hero-banner.svg" alt="ThumbGate: your coding agent shouldn't need the same correction twice" width="100%" />
   </a>
 </p>
 
 <p align="center">
-  <b>The guardrail and learning layer for Claude Code</b><br>
-  ThumbGate checks AI coding actions before they run: allow, warn or deny. It checks every tool call Claude Code is about to make and stops the dangerous ones.
+  <b>Your coding agent shouldn't need the same correction twice.</b><br>
+  ThumbGate is the guardrail and learning layer for Claude Code. Thumbs-down a mistake once and the next matching action is flagged before it runs, in any session.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -56,9 +56,27 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
-**Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet:** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
+**Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet (coming):** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
 
 [**▶ 90-second demo**](https://thumbgate.ai/#demo?utm_source=github&utm_medium=readme&utm_campaign=demo_video) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
+
+## How it learns
+
+```mermaid
+flowchart LR
+  A["👎 Your thumbs-down, with a reason"] --> B["Lesson saved in .thumbgate/"]
+  B --> C["Check before the next matching action"]
+  C --> D["stats and effect: did it stick?"]
+  D --> E["improve proposes changes, you approve"]
+  E --> C
+  F["Recent sessions: failures, reverts, declined calls"] --> G["Advisory briefing at session start"]
+```
+
+1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
+2. **Session 2, a brand-new chat:** the same command is flagged before it runs, with your reason. It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
+3. **Session 3:** mistakes that recur across your recent Claude Code sessions come back as an advisory briefing, for example *"Edits under src/auth were reverted in 3 of 5 recent sessions. Suggested first step: state your plan for the folder before editing."* (an example). Up to three lines; it blocks nothing.
+
+Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Learned gates that stop matching expire. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 
 ## See a block without risking anything
 
