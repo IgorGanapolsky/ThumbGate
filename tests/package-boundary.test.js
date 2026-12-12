@@ -1116,8 +1116,9 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
   // 13.01 -> 13.03 MB (2026-12-10): scripts/install-drift.js (doctor/self-update drift detection, 8.8 KB by wc -c) now ships in the package; npm pack --dry-run --json measured 13,136,950 bytes unpacked on 2026-12-11.
   // 12.77 -> 12.90 MB (2026-12-09): main measured 12.88 MB against the 12.77 ceiling (merged PRs raced it); plus agent identity on live AER-1 receipts (about 2 KB).
   // 13.15 -> 13.20 MB (2026-12-11): main measured 13.152 MB against the 13.15 ceiling after the OpenAI Ads measurement scripts (about 15 KB).
-  manifest.unpackedSize <= 13_200_000,
-  `npm package should stay <= 13.20 MB unpacked, got ${manifest.unpackedSize}`
+  // 13.20 -> 13.21 MB (2026-12-12): main measured 13.199 MB; recording why a due upgrade line was skipped (first_block_upsell_skipped, about 4 KB) took it to 13.203 MB.
+  manifest.unpackedSize <= 13_210_000,
+  `npm package should stay <= 13.21 MB unpacked, got ${manifest.unpackedSize}`
 );
 
   for (const file of requiredRuntimeFiles) {
