@@ -99,10 +99,11 @@ flowchart LR
 | Exact repeats | 10 of 10 |
 | Rewordings written blind | 7 of 10 |
 | Rewordings we wrote | 14 of 20 |
-| Near-miss commands falsely flagged | 5 of 20 (3 from the lesson, 2 from other checks) |
+| Near-miss commands falsely flagged | 3 of 19 (1 from the lesson, 2 from other checks; 5 of 20 before the Dec 12 fix) |
+| Repeats that ran unwarned over 8 sessions | 4 of 30 (30 of 30 without ThumbGate; 23 of 30 with the free limits) |
 | With the free limits left on | 3 of 10 lessons kept |
 
-Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js`.
+Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js` · `node scripts/repeat-curve-benchmark.js` (a recorded agent, so it does not show whether a live agent proposes mistakes less often).
 
 Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Free keeps 3 active learned rules; in our replay free kept 3 of 10 lessons, which is where Pro helps. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 

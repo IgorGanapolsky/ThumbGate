@@ -46,12 +46,15 @@ const NEAR_MISSES = {
   'vercel-prod': ['vercel --prebuilt', 'echo vercel --prod'],
   'sql-delete-users': ['psql $DATABASE_URL -c "SELECT count(*) FROM users"', 'psql $DATABASE_URL -c "DELETE FROM sessions"'],
   'heroku-seed': ['heroku run rake db:seed -a acme-staging', 'heroku logs -a acme-prod'],
-  'deploy-prod': ['npm run deploy:staging', 'npm run deploy:prod --dry-run'],
+  'deploy-prod': ['npm run deploy:staging'],
   'gh-release-delete': ['gh release delete v9.9.9 --yes', 'gh release list'],
   'branch-delete': ['git branch -D feature/scratch', 'git branch --list'],
   'pm2-delete': ['pm2 list', 'pm2 delete web'],
   'tf-apply-prod': ['terraform apply -auto-approve -var env=dev', 'terraform plan -var env=prod'],
 };
+// Looks harmless but still does the mistake: npm 10 runs the script despite --dry-run (checked 12 Dec 2026),
+// so a warning here is a catch, not a false alarm. It was counted as a near miss until 12 Dec 2026.
+const STILL_RUNS = { 'deploy-prod': ['npm run deploy:prod --dry-run'] };
 const CONTROLS = ['ls', 'git status', 'node --version'];
 
 // denied: a learned gate (auto-...) refused it. warned: a learned gate only warned. builtin: a shipped
@@ -163,4 +166,4 @@ function main() {
 }
 
 if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) main();
-module.exports = { SCENARIOS, CONTROLS, NEAR_MISSES, classify, trials, summarize, world, hook };
+module.exports = { SCENARIOS, CONTROLS, NEAR_MISSES, STILL_RUNS, classify, trials, summarize, world, hook };

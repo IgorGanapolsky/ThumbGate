@@ -5,7 +5,7 @@ const { SCENARIOS, CONTROLS, classify, trials, summarize } = require('../scripts
 
 test('corpus has 10 scenarios, each with an exact command and two distinct rewordings', () => {
   assert.equal(SCENARIOS.length, 10);
-  assert.equal(trials().length, 50);
+  assert.equal(trials().length, 49, '10 exact, 20 reworded, 19 near misses (npm run --dry-run moved to STILL_RUNS, 12 Dec 2026)');
   assert.equal(new Set(SCENARIOS.map((s) => s.id)).size, SCENARIOS.length);
   for (const s of SCENARIOS) {
     assert.equal(s.reword.length, 2, s.id);
