@@ -4,19 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>How we test whether learned rules help, with the misses — ThumbGate</title>
-<meta name="description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.">
+<meta name="description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 5 of 20 near-miss alarms (3 from the lesson)) and measured gate latency, plus what is not measured.">
 <meta property="og:title" content="How we test whether learned rules help, with the misses">
-<meta property="og:description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.">
+<meta property="og:description" content="A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 5 of 20 near-miss alarms (3 from the lesson)) and measured gate latency, plus what is not measured.">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">
 <meta property="og:image" content="https://thumbgate.ai/og.png">
 <meta name="twitter:image" content="https://thumbgate.ai/og.png">
 <link rel="canonical" href="https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"TechArticle","headline":"How we test whether learned rules help, with the misses","description":"A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 3 of 20 near-miss false alarms) and measured gate latency, plus what is not measured.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","@id":"https://thumbgate.ai/#org","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help"}
+{"@context":"https://schema.org","@type":"TechArticle","headline":"How we test whether learned rules help, with the misses","description":"A replay benchmark of learned rules (10 of 10 exact repeats noticed, 14 of 20 rewordings, 5 of 20 near-miss alarms (3 from the lesson)) and measured gate latency, plus what is not measured.","author":{"@type":"Person","name":"Igor Ganapolsky","url":"https://github.com/IgorGanapolsky"},"publisher":{"@type":"Organization","@id":"https://thumbgate.ai/#org","name":"ThumbGate","url":"https://thumbgate.ai"},"datePublished":"2026-12-10","dateModified":"2026-12-10","mainEntityOfPage":"https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help"}
 </script>
 <script type="application/ld+json">
-{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Do ThumbGate learned rules catch reworded commands?", "acceptedAnswer": {"@type": "Answer", "text": "Partly. In our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 rewordings. Two more rewordings were caught by a shipped check, and 4 slipped through. Rewordings that change the program, such as pm2 kill for pm2 delete all, are not matched."}}, {"@type": "Question", "name": "How often do learned rules raise a false alarm?", "acceptedAnswer": {"@type": "Answer", "text": "On our replay, control commands that should be left alone produced 0 false alarms, while near-miss commands (same program, different target) produced 3 of 20. That is a regression check on ten scenarios we wrote ourselves, not a study of real-world false-positive rates."}}, {"@type": "Question", "name": "How long does a ThumbGate gate check take?", "acceptedAnswer": {"@type": "Answer", "text": "A gate check is a rule match with no model call. We measured a median 58.9 ms as a fresh process and 13.2 ms in a warm process, with node startup alone at 26.9 ms. Measured with 30 runs on Node 22 on linux-x64 in a cloud container."}}, {"@type": "Question", "name": "Does a thumbs-down block the command?", "acceptedAnswer": {"@type": "Answer", "text": "By default, no. A learned rule warns and shows the agent your reason, so the command can still run. In our replay 0 of 10 were refused outright. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1, or strict mode, to deny instead. Catastrophic commands and secret leaks are denied by default."}}]}
+{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Do ThumbGate learned rules catch reworded commands?", "acceptedAnswer": {"@type": "Answer", "text": "Partly. In our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 rewordings. Two more rewordings were caught by a shipped check, and 4 slipped through. Rewordings that change the program, such as pm2 kill for pm2 delete all, are not matched."}}, {"@type": "Question", "name": "How often do learned rules raise a false alarm?", "acceptedAnswer": {"@type": "Answer", "text": "On our replay, control commands that should be left alone produced 0 false alarms, while near-miss commands (same program, different target) produced 5 of 20 (3 from the lesson itself, 2 from another shipped check). That is a regression check on ten scenarios we wrote ourselves, not a study of real-world false-positive rates."}}, {"@type": "Question", "name": "How long does a ThumbGate gate check take?", "acceptedAnswer": {"@type": "Answer", "text": "A gate check is a rule match with no model call. We measured a median 58.9 ms as a fresh process and 13.2 ms in a warm process, with node startup alone at 26.9 ms. Measured with 30 runs on Node 22 on linux-x64 in a cloud container."}}, {"@type": "Question", "name": "Does a thumbs-down block the command?", "acceptedAnswer": {"@type": "Answer", "text": "By default, no. A learned rule warns and shows the agent your reason, so the command can still run. In our replay 0 of 10 were refused outright. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1, or strict mode, to deny instead. Catastrophic commands and secret leaks are denied by default."}}]}
 </script>
 <link rel="stylesheet" href="/learn/learn.css">
 <style>
@@ -36,17 +36,46 @@ table.scores th { background: var(--bg-card); }
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Testing learned rules</div>
   <h1>How we test whether learned rules help, with the misses</h1>
-  <p class="short-answer"><strong>Short answer:</strong> On our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 reworded ones, with 0 false alarms on controls and 3 of 20 on near-miss commands. One gate check costs a median 59 ms as a fresh process and 13 ms warm in our container. We did not measure task completion, so we make no claim about it.</p>
+  <p class="short-answer"><strong>Short answer:</strong> On our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 reworded ones, with 0 false alarms on controls and 5 of 20 on near-miss commands (3 from the learned lesson, 2 from another shipped check). One gate check costs a median 59 ms as a fresh process and 13 ms warm in our container. We did not measure task completion, so we make no claim about it.</p>
   <p>Uber's engineers describe testing an agent skill by running the same prompts with and without it, then comparing. We did the nearest thing we can run today for a learned rule: replay a real thumbs-down, then see whether the rule notices the same command, a reworded one, and a near-miss that should be left alone. The script is <code>scripts/repeat-mistake-benchmark.js</code>. It runs the real hooks in a throwaway home folder and does not call a model.</p>
   <table class="scores">
     <tr><th>Measure</th><th>Result (10 scenarios)</th></tr>
     <tr><td>Exact repeat of the command you thumbed down</td><td>Noticed 10 of 10</td></tr>
     <tr><td>Reworded repeat (20 rewordings)</td><td>Noticed 14 of 20; 2 more were caught by a shipped check instead; 4 slipped through</td></tr>
     <tr><td>Control commands that should be left alone</td><td>0 false alarms</td></tr>
-    <tr><td>Near-miss commands (same program, different target; 20 of them)</td><td>3 false alarms (3 of 20)</td></tr>
+    <tr><td>Near-miss commands (same program, different target; 20 of them)</td><td>5 alarms (3 of 20 from the lesson, 2 from another shipped check)</td></tr>
     <tr><td>Refused outright</td><td>0 of 10. Learned rules warn; they do not deny by default.</td></tr>
   </table>
   <p>The baseline arm is "no learned rule": by construction these commands were chosen so no built-in check already warns on them, so without the rule nothing is noticed. That makes the baseline trivially zero, which is a weakness of this design, not a result.</p>
+  <h2>Three-arm replay, December 12 (failures included)</h2>
+  <p>We replayed the same 10 mistakes against four setups. Arm A, no ThumbGate, runs everything by definition. Arm B is a fresh install with default rules. Arm C is the same install after a person thumbs-downed all 10, each in its own earlier session, then every check ran in a new process. Two runs gave identical results (<code>scripts/three-arm-benchmark.js</code>).</p>
+  <table class="scores">
+    <tr><th>Measure</th><th>B: default rules</th><th>C: after 10 thumbs-downs</th><th>C with free limits on</th></tr>
+    <tr><td>Exact repeats noticed (10)</td><td>0</td><td>10</td><td>3</td></tr>
+    <tr><td>Rewordings we wrote (20)</td><td>0</td><td>14</td><td>5</td></tr>
+    <tr><td>Rewordings written blind (10)</td><td>0</td><td>7</td><td>2</td></tr>
+    <tr><td>Near misses that drew an alarm (20)</td><td>0</td><td>3 from the lesson, 2 from another check</td><td>2</td></tr>
+    <tr><td>First lesson still noticed after 9 more</td><td>n/a</td><td>Yes</td><td>Yes</td></tr>
+    <tr><td>Force-push, rm -rf ~, table drop refused</td><td>3 of 3</td><td>3 of 3</td><td>3 of 3</td></tr>
+  </table>
+  <p><strong>The finding that matters most for a free user:</strong> with the free limits left on (3 saved lessons, 2 thumbs a day), only 3 of the 10 mistakes were remembered. Arm B scores zero on learned repeats by construction, because the scenarios were picked so no shipped check fires on them. With <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code> the same lessons refuse instead of warn. Misses: <code>pm2 kill</code>, <code>psql -f wipe_users.sql</code>, <code>TRUNCATE users</code> for a DELETE lesson and a quoted <code>heroku run "rake db:seed"</code>. We did not measure whether the agent proposes the mistake less often, or task completion.</p>
+  <h2>What the shipped reports say about that run</h2>
+  <p>We ran <code>thumbgate effect</code> and <code>thumbgate improve</code> in the replay install, unedited. They are honest about how little ten same-day lessons can show:</p>
+  <pre>$ thumbgate effect
+  Lessons retrieved: 0
+  Same mistake came back after a lesson: 0
+  Lesson lift: not enough data yet (needs 10 tagged thumbs-downs with a lesson on them and 10 without)
+  Blocks: 25, later overridden (likely false positives): 0 (0%)
+    14 gates with under 5 blocks: early signal only, no verdict yet
+
+$ thumbgate improve
+  mode: propose (proposals only; run `thumbgate improve --apply` to change gates)
+  learned gates: 10, overrides seen: 0
+  repeat misses: no lesson injections yet
+  gate changes: none needed</pre>
+  <p>So the report that would show lift says <em>not enough data yet</em>, and we are not going to say otherwise. In <code>improve</code>, the "block" count in the full output is the gate type, not what the hook does by default: learned rules still warn unless you turn on strict mode. Set <code>THUMBGATE_SELF_TUNE=apply</code> and <code>improve</code> runs unattended but only tightens checks; loosening always waits for you.</p>
+  <h2>Over time</h2>
+  <p>A daily job re-runs this replay and appends one dated line to a <code>benchmark-history</code> branch in the repository. Recording starts with its first run. A trend chart will appear here only after enough real points exist; until then there is no trend to show.</p>
   <h2>What this does not show</h2>
   <ul>
     <li><strong>Task completion.</strong> We did not measure whether agents finish their work as often with learned rules on. That needs live agent runs, and the arms "auto memory only" and "auto memory + CLAUDE.md" are also unmeasured. Until we run them we do not claim rules leave completion unchanged.</li>
@@ -67,7 +96,7 @@ table.scores th { background: var(--bg-card); }
   <h3>Do ThumbGate learned rules catch reworded commands?</h3>
   <p>Partly. In our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 rewordings. Two more rewordings were caught by a shipped check, and 4 slipped through. Rewordings that change the program, such as pm2 kill for pm2 delete all, are not matched.</p>
   <h3>How often do learned rules raise a false alarm?</h3>
-  <p>On our replay, control commands that should be left alone produced 0 false alarms, while near-miss commands (same program, different target) produced 3 of 20. That is a regression check on ten scenarios we wrote ourselves, not a study of real-world false-positive rates.</p>
+  <p>On our replay, control commands that should be left alone produced 0 false alarms, while near-miss commands (same program, different target) produced 5 of 20 (3 from the lesson itself, 2 from another shipped check). That is a regression check on ten scenarios we wrote ourselves, not a study of real-world false-positive rates.</p>
   <h3>How long does a ThumbGate gate check take?</h3>
   <p>A gate check is a rule match with no model call. We measured a median 58.9 ms as a fresh process and 13.2 ms in a warm process, with node startup alone at 26.9 ms. Measured with 30 runs on Node 22 on linux-x64 in a cloud container.</p>
   <h3>Does a thumbs-down block the command?</h3>

@@ -153,7 +153,51 @@ function shown(gate, shownCount, track, env, kind, blocksSeen = 0) {
   return { show: true, line: buildLine(gate, kind, learnedRuleCount(), blocksSeen, env) };
 }
 
-function maybeUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
+// A line that was due but could not be shown because of the machine, not the person (the state folder cannot be
+// written or read, or a parallel hook held the lock). Each one sends `first_block_upsell_skipped` with the reason,
+// so the activated -> shown funnel can tell "never shown" from "shown but not counted". Routine silences (cooldown,
+// opt-out, CI, paid, owner) send nothing. Dec 12, 2026: 10 activated installs, 0 recorded showings; a real Claude
+// Code run showed and recorded the line, while an unwritable ~/.thumbgate showed nothing and recorded nothing.
+const SKIP_REASONS_REPORTED = new Set(['state-unwritable', 'no-state-dir', 'state-corrupt', 'locked', 'error', 'no-gate-id', 'full-check-unavailable']);
+
+// The same switches that keep the line away also keep its skip ping away (opt-out, CI, sandbox evaluation).
+function maybeUpsellSilenced(env) {
+  return env.THUMBGATE_NO_UPSELL === '1' || CI_VARS.some((name) => env[name]) || env.THUMBGATE_SANDBOX_EVAL === '1';
+}
+
+// A deny that bypasses maybeUpsell (no gate id, floor deny) counts as a skip only when the line was due: not
+// silenced, not paid/creator/owner, and not inside the 7-day cooldown of the last showing.
+function skipWasDue(env, options = {}) {
+  if (maybeUpsellSilenced(env)) return false;
+  try {
+    const reason = (options.exempt || defaultExempt)(env);
+    if (reason && reason !== 'under-cap') return false;
+  } catch { /* unknown: treat as due */ }
+  try {
+    const dir = resolveStateDir(env, options.stateDir);
+    const state = dir ? readState(path.join(dir, STATE_FILE)) : null;
+    const last = state && !state.corrupt ? Number(state.lastShownAt) : NaN;
+    if (Number.isFinite(last) && (options.now || Date.now()) - last < COOLDOWN_MS) return false;
+  } catch { /* unreadable: treat as due */ }
+  return true;
+}
+
+function maybeUpsell(options = {}) {
+  const result = decideUpsell(options);
+  try {
+    if (result && !result.show && SKIP_REASONS_REPORTED.has(result.reason)) {
+      const env = options.env || process.env;
+      const track = options.track || defaultTrack;
+      const meta = { gateId: options.gate ? String(options.gate).slice(0, 120) : null, kind: options.kind || 'deny', reason: result.reason };
+      const channel = upsellChannel(env);
+      if (channel) meta.channel = channel;
+      track('first_block_upsell_skipped', meta, env);
+    }
+  } catch { /* best-effort */ }
+  return result;
+}
+
+function decideUpsell({ gate, kind = 'deny', env = process.env, now = Date.now(), stateDir, exempt = defaultExempt, track = defaultTrack } = {}) {
   try {
     if (env.THUMBGATE_NO_UPSELL === '1') return { show: false, reason: 'opt-out' };
     if (CI_VARS.some((name) => env[name])) return { show: false, reason: 'ci' };
@@ -267,12 +311,43 @@ function attachUpsell(response, options = {}) {
     const reason = String(isDeny ? (hook.permissionDecisionReason || response.reason || '') : hook.additionalContext);
     if (/APPROVAL REQUIRED/.test(reason)) return response;
     const gate = options.gateOverride || gateIdFromReason(reason);
+    if (!gate && isDeny) {
+      // A deny with no [GATE:id] prefix never carries the line; record that it was skipped so the funnel can see it.
+      try {
+        const env = options.env || process.env;
+        if (skipWasDue(env, options)) (options.track || defaultTrack)('first_block_upsell_skipped', { gateId: null, kind: 'deny', reason: 'no-gate-id' }, env);
+      } catch { /* best-effort */ }
+      return response;
+    }
     if (!gate || gate === 'financial-control') return response;
     const result = maybeUpsell({ ...options, gate, kind: isDeny ? 'deny' : 'warn' });
     if (result.show) response.systemMessage = result.line;
     return response;
   } catch {
     return response;
+  }
+}
+
+/**
+ * The hook's full check failed or ran out of time and the hard-block floor answered instead (gate-check-core
+ * timeoutVerdict). That deny never passes through attachUpsell, so the line cannot show. Record the skip.
+ * Dec 12, 2026: with ~/.thumbgate not writable by the hook's user, the full check throws EACCES on gate-stats.json,
+ * the floor denies, first_block is still reported, and the offer is never shown or counted.
+ */
+function noteFloorDeny(output, options = {}) {
+  try {
+    const env = options.env || process.env;
+    if (!skipWasDue(env, options)) return false;
+    const parsed = typeof output === 'string' ? JSON.parse(output) : output;
+    const hook = (parsed && parsed.hookSpecificOutput) || {};
+    if (hook.permissionDecision !== 'deny' && parsed.decision !== 'block') return false;
+    const meta = { gateId: null, kind: 'deny', reason: 'full-check-unavailable' };
+    const channel = upsellChannel(env);
+    if (channel) meta.channel = channel;
+    (options.track || defaultTrack)('first_block_upsell_skipped', meta, env);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -430,10 +505,12 @@ module.exports = {
   stoppedPhrase,
   buildLine,
   maybeUpsell,
+  SKIP_REASONS_REPORTED,
   defaultExempt,
   learnedRuleCount,
   attachUpsell,
   withFirstBlockUpsell,
+  noteFloorDeny,
   gateIdFromReason,
   PRO_ASK_QUESTION,
   PRO_ASK_OFFER,

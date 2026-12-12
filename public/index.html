@@ -754,10 +754,6 @@
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
       .learns { padding: 56px 0; }
-    .learn-pillars { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-    .learn-pillars li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(16, 23, 34, 0.7); }
-    .learn-pillars strong { display: block; margin-bottom: 4px; }
-    .learn-pillars span { color: var(--muted); font-size: 14px; }
     .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
     .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
     .learn-card h3 { margin: 0 0 8px; font-size: 16px; }
@@ -767,8 +763,7 @@
     .learn-loop { margin: 22px 0 8px; }
     .learn-loop svg { width: 100%; height: auto; }
     .learn-loop figcaption { color: var(--muted); font-size: 14px; }
-    @media (max-width: 640px) { .learn-pillars { grid-template-columns: 1fr 1fr; } .learn-pillars li { padding: 10px; } }
-    .learn-sub { margin: 24px 0 8px; font-size: 18px; }
+.ladder{border-collapse:collapse;margin:12px 0;font-size:15px}.ladder th{text-align:left;padding:6px 14px 6px 0;white-space:nowrap;color:#fff;vertical-align:top}.ladder td{padding:6px 0;color:#c5ceda}
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -834,7 +829,7 @@
           </svg>
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
-          <p class="hero-lede">Thumbs-down a command once and it is flagged before it runs again, in any session. Mistakes that recur across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. Mistakes recurring across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it learn in 30 seconds</a>
@@ -932,14 +927,17 @@ before editing.</pre>
             </g>
             <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
           </svg>
-          <figcaption><code>thumbgate improve</code> proposes loosening or tightening checks. Nothing changes until you run it with <code>--apply</code>.</figcaption>
+          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
-        <h3 class="learn-sub">Does it get better? Measure it.</h3>
-        <ul class="why-list">
-          <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
-          <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
-          <li><strong>Learned rules carry a 90-day expiry.</strong></li>
-        </ul>
+        <h3>Does it get better? Measure it.</h3>
+        <table class="ladder"><tbody>
+          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
+          <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
+          <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
+          <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
+        </tbody></table>
+        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 7 of 10 blind rewordings were noticed, with 5 of 20 near misses falsely flagged; free limits kept 3 of 10 lessons. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
@@ -1194,6 +1192,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <ul class="pro-charge">
             <li>Every default Denied check: force-push, <code>rm -rf</code> on home, a SQL table drop, secrets sent out.</li>
             <li>Learned rules from your thumbs-downs. The first 3 are active; a fourth is saved but inactive at the plan limit.</li>
+            <li>Optional unattended tuning: <code>THUMBGATE_SELF_TUNE=apply</code> tightens checks on its own; loosening always waits for you.</li>
             <li>Foresight at session start: mistakes that repeated across your recent Claude Code sessions, no thumb needed (advisory).</li>
             <li>The local dashboard and 2 thumbs a day after a 7-day full Pro trial.</li>
           </ul>
@@ -1202,7 +1201,7 @@ $ ... "terraform destroy" | thumbgate gate-check
           <aside id="why-pro" class="checkout-card why-pro plan-card" data-primary-checkout aria-labelledby="pro-plan-title">
             <div class="section-kicker">ThumbGate Pro</div>
             <h3 class="section-title" id="pro-plan-title">Pro is about memory.</h3>
-            <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
+            <p><strong>Every learned rule stays active.</strong> Free keeps your first 3. A fourth thumbs-down is saved, but nothing checks it: in our replay, free kept 3 of 10 lessons. If you correct your agent every week, that is where Pro starts to pay. Recall and lesson search let you ask what you already taught it.</p>
             <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
