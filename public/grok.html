@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A quick start for installing and checking the ThumbGate plugin in Grok Build, with clear notes on what has not been verified live.">
+  <title>Grok Build quick start | ThumbGate</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #090b0f;
+      --surface: #11151c;
+      --line: #27313d;
+      --text: #f1f5f9;
+      --muted: #9ba8b6;
+      --cyan: #38d7ff;
+      --green: #56e39f;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    }
+    body { margin: 0; font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.55; }
+    a { color: inherit; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    nav { border-bottom: 1px solid rgba(39, 49, 61, .9); background: rgba(9, 11, 15, .92); position: sticky; top: 0; z-index: 10; backdrop-filter: blur(12px); }
+    nav .container { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+    .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 900; }
+    .brand img { width: 31px; height: 31px; }
+    .brand span { color: var(--text); letter-spacing: -.02em; }
+    .nav-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: 13px; }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 8px; padding: 0 18px; font-weight: 800; text-decoration: none; background: var(--green); color: #06130d; }
+    main { max-width: 840px; margin: 0 auto; padding: 54px 24px 24px; }
+    h1 { margin: 0 0 16px; font-size: clamp(36px, 6vw, 60px); line-height: 1.02; letter-spacing: -.04em; }
+    .intro { margin: 0 0 28px; max-width: 760px; color: var(--muted); font-size: 18px; }
+    section { border-top: 1px solid var(--line); padding: 34px 0; }
+    h2 { margin: 0 0 12px; font-size: 26px; line-height: 1.12; letter-spacing: -.03em; }
+    p { margin: 0 0 14px; }
+    ul { margin: 0; padding-left: 22px; }
+    li { margin: 7px 0; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    code { color: var(--cyan); }
+    pre { margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 8px; background: #05070a; padding: 14px; color: #d7f9ff; font-size: 13px; }
+    .note { color: var(--muted); }
+    .denial { border-color: rgba(251, 113, 133, .4); }
+    footer { max-width: 840px; margin: 0 auto; padding: 24px 24px 60px; color: var(--muted); font-size: 13px; }
+    footer a { color: var(--cyan); text-decoration: none; }
+    @media (max-width: 600px) {
+      nav .container { flex-wrap: wrap; padding-top: 12px; padding-bottom: 12px; }
+      .nav-links { gap: 12px; }
+      .nav-links a[href="/pricing"] { display: none; }
+      main { padding-top: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <nav aria-label="Primary navigation">
+    <div class="container">
+      <a class="brand" href="/" aria-label="ThumbGate home"><img src="/assets/brand/thumbgate-mark-inline-v3.svg" alt="" width="31" height="31"><span>ThumbGate</span></a>
+      <div class="nav-links">
+        <a href="/#install">Install free</a>
+        <a href="/#how-it-works">How it works</a>
+        <a href="/pricing">Pricing</a>
+        <a href="/#coverage">Coverage</a>
+        <a class="nav-cta" href="/checkout/pro">Get Pro</a>
+      </div>
+    </div>
+  </nav>
+  <main>
+    <h1>Grok Build quick start</h1>
+    <p class="intro">Install ThumbGate in Grok Build, check that it is listed, and try a documented gate in a scratch folder.</p>
+
+    <section>
+      <h2>What you need first</h2>
+      <ul>
+        <li>Grok Build CLI (<code>grok</code>) installed and signed in.</li>
+        <li>A terminal and a throwaway project folder for the test.</li>
+        <li>Review the plugin source before installing; the install command's <code>--trust</code> flag accepts the trust prompt.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Install</h2>
+      <p>Run the real command from the install page:</p>
+      <pre><code>grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust</code></pre>
+      <p>After installation, restart Grok Build.</p>
+    </section>
+
+    <section>
+      <h2>Confirm it loaded</h2>
+      <p>Run:</p>
+      <pre><code>grok plugin list</code></pre>
+      <p>You should see the ThumbGate plugin listed.</p>
+      <p>If it is missing, re-run the install command above and report the actual output. There is no verified output line to compare against.</p>
+    </section>
+
+    <section>
+      <h2>Test it in a scratch folder</h2>
+      <p>Create a throwaway folder with no remote configured. In that folder, ask the Grok agent to run <code>git push --force --dry-run</code>. Do not use a working project for this check.</p>
+      <p>The README documents this denial format; it is not a claim about output verified from a live Grok session:</p>
+      <pre class="denial"><code>[GATE:force-push] Force push blocked.</code></pre>
+    </section>
+
+    <section>
+      <h2>Your first thumbs-down</h2>
+      <p>Use the exact feedback format:</p>
+      <pre><code>thumbs down: &lt;what went wrong&gt;</code></pre>
+      <p>After three matching thumbs-downs, the lesson becomes a check.</p>
+    </section>
+
+    <section>
+      <h2>What is and is not enforced on Grok</h2>
+      <p>The Grok adapter is documented and installable, but it has not yet been verified end-to-end on a live Grok session. Treat it as unproven until you personally see it block something, and report what you see.</p>
+      <p>The documented enforcement levels for other hosts are: hard pre-tool-use in Claude Code, Codex, Gemini, and Forge; Cursor is hard for shell only and advisory for file edits and MCP, with its shell hook failing open on error; Cline and OpenCode are advisory; Amp captures feedback only. These do not imply a guarantee for Grok.</p>
+    </section>
+
+    <section>
+      <h2>Tell us what you see</h2>
+      <p>Report your install, plugin-list, and test results in <a href="https://github.com/IgorGanapolsky/ThumbGate/issues">ThumbGate GitHub issues</a>.</p>
+    </section>
+  </main>
+  <footer>ThumbGate</footer>
+</body>
+</html>
