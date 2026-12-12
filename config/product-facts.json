@@ -158,7 +158,12 @@
     {"pattern": "cannot repeat this mistake", "why": "A learned rule warns by default and can be reworded around; say the saved mode, never that the agent cannot repeat it"},
     {"pattern": "synced across every machine", "why": "Rules synced across machines are not shipped"},
     {"pattern": "follows your whole team", "why": "Team-shared rules are not shipped"},
-    {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"}
+    {"pattern": "block all in strict mode", "why": "A rule learned from one thumbs-down still warns in strict mode"},
+    {"pattern": "self-improving firewall", "why": "Learning comes from your thumbs and repeated failures; nothing improves itself unsupervised (audit, 12 Dec 2026)"},
+    {"pattern": "learns and adapts automatically", "why": "Learned rules come from your thumbs-downs; foresight and improve only advise or propose (audit, 12 Dec 2026)"},
+    {"pattern": "(?:checks|gates|rules) (?:adapt|are tuned)[^.]{0,60}Thompson Sampling", "why": "Thompson Sampling is not in the gate path; it does not tune checks (audit, 12 Dec 2026)"},
+    {"pattern": "(?:promot\\w*|tuned?)[^.]{0,30}(?:via|through|using) Thompson Sampling|Thompson Sampling (?:auto-)?promot", "why": "Rules are promoted by counting thumbs-downs and repeat failures, not by Thompson Sampling (audit, 12 Dec 2026)"},
+    {"pattern": "flagged before it runs, with your reason|warned, with your reason", "why": "The warning does not carry the person's words yet (tests/claude-first-claims.test.js, 11 Dec 2026)"}
   ],
   "bannedClaimSurfaces": [
     "public/index.html",

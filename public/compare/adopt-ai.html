@@ -95,7 +95,7 @@
         "name": "How does ThumbGate handle structured schema validation drift?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "ThumbGate uses structured adapters with self-healing capabilities to intercept LLM responses at the boundary of downstream integrations. If an upgrade introduces parameter deviations, ThumbGate's adapters automatically attempt key-mapping alignment, type coercion, and schema sanitization, logging telemetry warnings rather than throwing fatal application crashes."
+          "text": "ThumbGate does not validate or repair LLM output schemas. It checks the tool call an agent is about to make, before it runs, through each agent's own hook adapter. Pair it with a schema-validation tool for output drift."
         }
       }
     ]
@@ -155,12 +155,12 @@
               <tr>
                 <td><strong>Seam Validation</strong></td>
                 <td>Strict JSON schema adherence validation post-generation.</td>
-                <td>Self-healing structured adapters with fallback parsing and alignment.</td>
+                <td>Not covered: ThumbGate checks tool calls, not output schemas.</td>
               </tr>
               <tr>
                 <td><strong>Rule Generation</strong></td>
                 <td>Manual prompt refining and gold-standard evaluation sets.</td>
-                <td>Auto-promotes thumbs-down feedback into local regex & semantic rules.</td>
+                <td>Turns thumbs-down feedback into local learned checks that warn by default.</td>
               </tr>
               <tr>
                 <td><strong>Execution Layer</strong></td>
@@ -189,8 +189,8 @@
             <p>No. Adopt AI and its founders focus on prompt telemetry and evaluation-driven CI gates. ThumbGate operates at the local IDE agent hook layer. By deploying both, engineering teams evaluate model performance offline while enforcing hard safety boundaries in real-time execution.</p>
           </details>
           <details class="faq-item">
-            <summary>How do self-healing structured adapters work?</summary>
-            <p>If an LLM update changes output format (e.g. returning strings instead of floats or nesting lists), the structured adapter catches the validation error, coerces types, maps alternate names, and sanitizes the output rather than letting the downstream application crash.</p>
+            <summary>Does ThumbGate repair malformed LLM output?</summary>
+            <p>No. ThumbGate checks the tool call an agent is about to make, before it runs. It does not validate or repair output formats, so pair it with a schema-validation tool for that.</p>
           </details>
         </div>
       </div>
