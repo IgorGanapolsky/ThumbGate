@@ -237,7 +237,16 @@ async function runUpdate(argv = [], { env = process.env, pkgRoot = PKG_ROOT } = 
     console.log(compare(current, target) < 0 ? `Update available: ${target}. Run: thumbgate update` : `Up to date (${current}).`);
     return 0;
   }
-  if (!pinned && compare(current, target) >= 0) { console.log(`Already on the newest ${channel} version (${current}).`); return 0; }
+  if (!pinned && compare(current, target) >= 0) {
+    console.log(`Already on the newest ${channel} version (${current}).`);
+    // The hook runtime copy can lag behind an up-to-date install; hooks run it, so bring it forward too.
+    const rtVersion = readJson(path.join(home(env), '.thumbgate', 'runtime', 'package.json')).version;
+    if (rtVersion && compare(rtVersion, current) < 0 && method !== 'plugin' && method !== 'source') {
+      console.log(`  hook runtime is ${rtVersion}; updating it to ${current}`);
+      return installFromChannel(current, { dryRun, env, method: 'runtime' });
+    }
+    return 0;
+  }
 
   console.log(`Updating ${current} → ${target}`);
   if (method === 'source') {

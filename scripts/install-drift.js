@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const FIX_COMMAND = 'thumbgate update';
+const FIX_COMMAND = 'thumbgate self-update --all';
 
 function parseVersion(v) {
   const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));
