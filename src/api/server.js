@@ -3300,9 +3300,9 @@ function renderTeamSeatControls(team) {
   const min = Number(team.minSeats);
   const trialOn = team.trialOn === true;
   const quoteTail = trialOn
-    ? 'after a 14-day free trial ($0 today, cancel anytime before day 14)'
+    ? 'after a 14-day free trial (card required, $0 today, cancel anytime before day 14)'
     : '(charged at checkout)';
-  return `<div class="team-seats"><label for="team-seat-count">Seats</label> <input id="team-seat-count" type="number" min="${min}" max="100" value="${Number(team.seats)}" inputmode="numeric" style="width:5em;padding:8px;border:1px solid #374151;border-radius:6px;background:#111827;color:#fff;font-size:15px"> <span class="choice-note" id="team-seat-note">${min} seats minimum, $${unit} per seat per month.</span></div>
+  return `<div class="team-seats"><label for="team-seat-count">Seats</label> <input id="team-seat-count" type="number" min="${min}" max="100" value="${Number(team.seats)}" inputmode="numeric" form="team-confirm" required style="width:5em;padding:8px;border:1px solid #374151;border-radius:6px;background:#111827;color:#fff;font-size:15px"> <span class="choice-note" id="team-seat-note">${min} seats minimum, $${unit} per seat per month.</span></div>
 <button type="button" class="secondary" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button>
 <p class="choice-note" id="team-copy-status" role="status" aria-live="polite"></p>
 <script>
@@ -3310,32 +3310,63 @@ function renderTeamSeatControls(team) {
   var UNIT = ${unit}, MIN = ${min}, TRIAL = ${trialOn ? 'true' : 'false'}, TAIL = ${JSON.stringify(quoteTail)};
   var input = document.getElementById('team-seat-count');
   if (!input) return;
-  function seatsOf(){ var v = Number(input.value); return Number.isFinite(v) && v > 0 ? Math.min(100, Math.max(MIN, Math.round(v))) : 0; }
+  var copy = document.getElementById('team-copy-quote');
+  var status = document.getElementById('team-copy-status');
+  var revision = 0;
+  function seatsOf(){
+    var v = Number(input.value);
+    return Number.isInteger(v) && v >= MIN && v <= 100 ? v : 0;
+  }
   function apply(){
-    var n = seatsOf() || MIN;
+    var n = seatsOf();
+    revision++;
+    status.textContent = '';
+    var cta = document.getElementById('checkout-cta');
+    var hidden = document.querySelector('form.direct input[name=seat_count]');
+    if (hidden) hidden.value = n ? String(n) : '';
+    if (cta) cta.disabled = !n;
+    if (copy) copy.disabled = !n;
+    if (!n) {
+      document.getElementById('team-price').textContent = '';
+      document.getElementById('team-unit').textContent = 'Enter a whole number from ' + MIN + ' to 100.';
+      if (cta) cta.textContent = 'Enter a valid seat count';
+      return 0;
+    }
     var total = n * UNIT;
     document.getElementById('team-price').textContent = '$' + total;
     document.getElementById('team-unit').textContent = TRIAL ? '/mo for ' + n + ' seats, after the trial' : '/mo for ' + n + ' seats';
-    var cta = document.getElementById('checkout-cta');
     if (cta) cta.textContent = TRIAL ? 'Start 14-day free trial, then $' + total + '/mo \u2192' : 'Pay $' + total + '/mo with Stripe \u2192';
-    var hidden = document.querySelector('form.direct input[name=seat_count]');
-    if (hidden) hidden.value = String(n);
     var back = document.getElementById('team-back');
     if (back) back.setAttribute('href', '/pricing?seat_count=' + n + '#team-seats');
     try { var u = new URL(window.location.href); u.searchParams.set('seat_count', String(n)); window.history.replaceState(null, '', u.toString()); } catch (_) {}
     return n;
   }
   input.addEventListener('input', apply);
-  input.addEventListener('change', function(){ input.value = String(apply()); });
-  apply();
-  var copy = document.getElementById('team-copy-quote');
-  var status = document.getElementById('team-copy-status');
+  // Attach after parsing the form, which appears below this script.
+  function bindTeamForm(){
+    var form = input.form;
+    if (form) form.addEventListener('submit', function(event){
+      if (!seatsOf()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        input.reportValidity();
+      }
+    }, true);
+    apply();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindTeamForm, { once: true });
+  else bindTeamForm();
+  if (window.addEventListener) window.addEventListener('pageshow', function(){ input.readOnly = false; apply(); });
   if (copy) copy.addEventListener('click', function(){
     var n = apply();
+    if (!n) return;
+    var version = revision;
     var text = 'ThumbGate Team quote: ' + n + ' seats x $' + UNIT + '/user/month = $' + (n * UNIT) + '/month ' + TAIL + '. Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
-    function done(msg){ status.textContent = msg; }
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ done('Quote copied. Nothing was charged.'); }, function(){ done(text); });
-    else done(text);
+    function done(msg){ if (revision === version && seatsOf() === n) status.textContent = msg; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ done('Quote copied. Nothing was charged.'); }, function(){ done(text); });
+      else done(text);
+    } catch (_) { done(text); }
   });
 })();
 </script>`;
@@ -3389,7 +3420,7 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <div class="price"><span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small></div>
 ${planView.team ? renderTeamSeatControls(planView.team) : ''}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
-<form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
+<form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe"${planView.team ? ' id="team-confirm"' : ''}>
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
 <input type="hidden" name="customer_email" value="${escapeHtmlAttribute(normalizeCheckoutCustomerEmail(prefilledEmail) || '')}">
@@ -3471,6 +3502,8 @@ ${planView.team
         return;
       }
       if (form.getAttribute('data-busy') === '1') return;
+      var seats = document.getElementById('team-seat-count');
+      if (seats) seats.readOnly = true;
       form.setAttribute('data-busy', '1');
       submitted = true;
       sendTelemetry('checkout_interstitial_cta_clicked', telemetry(form));
@@ -3491,6 +3524,7 @@ ${planView.team
         form.setAttribute('data-ready', '1');
         form.submit();
       }).catch(function() {
+        if (seats) seats.readOnly = false;
         form.removeAttribute('data-busy');
         buttons.forEach(function(btn) { btn.disabled = false; });
         showGateNote('Could not confirm the click. Please try again.');
