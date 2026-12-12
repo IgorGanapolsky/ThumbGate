@@ -122,6 +122,12 @@ window.setT=function(t){
     let vtt = 'WEBVTT\n\n';
     scenes.forEach((s, i) => { vtt += `${i + 1}\n${ts(s.start)} --> ${ts(s.start + s.dur - 0.05)}\n${strip(s.head)}${s.sub ? '\n' + s.sub : ''}${s.sub2 ? '\n' + s.sub2.text : ''}\n\n`; });
     fs.writeFileSync(`${base}.vtt`, vtt);
+    // Mux WebVTT as a selectable soft-caption track, retaining the standalone VTT.
+    const captioned = `${base}-captioned.mp4`;
+    if (fs.existsSync(captioned)) fs.unlinkSync(captioned);
+    execFileSync('ffmpeg', ['-i', `${base}.mp4`, '-i', `${base}.vtt`, '-c', 'copy', '-c:s', 'mov_text',
+      '-metadata:s:s:0', 'language=eng', captioned], { stdio: 'inherit' });
+    fs.renameSync(captioned, `${base}.mp4`);
   }
   await browser.close();
   console.log('done', base, total + 's');
