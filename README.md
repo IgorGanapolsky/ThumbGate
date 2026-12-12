@@ -59,6 +59,9 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
 - **Warns after your 👎:** the agent is warned before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
+- **Corrections compound:** a thumbs-down becomes a lesson, and repeated ones auto-promote into checks.
+- **You can see if it stuck:** `thumbgate effect` and `effect --receipts` show whether each correction came back.
+- **Tuning stays yours:** `thumbgate improve` proposes changes and applies none until `--apply`. It improves the rule corpus; it does not retrain the model.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 

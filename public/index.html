@@ -929,6 +929,16 @@ before editing.</pre>
           </svg>
           <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
+        <p class="hero-note">Most guardrails are static policy. ThumbGate turns your corrections into checks and shows whether they stuck. <a href="/compare">Compared honestly</a>.</p>
+        <h3>How the system improves</h3>
+        <ol class="improve-steps">
+          <li><strong>Capture.</strong> Thumbs-down a mistake with a reason; it is saved as a lesson in <code>.thumbgate/</code>.</li>
+          <li><strong>Auto-promote.</strong> Repeats of the same pattern become an active check, with no rule writing.</li>
+          <li><strong>Measure.</strong> <code>thumbgate effect --receipts</code> lists each correction and whether it came back.</li>
+          <li><strong>Tune.</strong> <code>thumbgate improve</code> proposes changes; nothing happens until <code>--apply</code>.</li>
+          <li><strong>Foresight.</strong> Session start lists mistakes that repeated across recent sessions (advisory).</li>
+        </ol>
+        <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model.</p>
         <h3>Does it get better? Measure it.</h3>
         <table class="ladder"><tbody>
           <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
@@ -1210,7 +1220,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 </ul>
 <!-- product-facts:pro-charge:end -->
             <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
-            <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pilot" data-pilot-link="home" data-cta-id="home_team_pilot">Team pilot: request only, 14 days</a></p>
+            <p class="offer-links"><a href="/install">Start with the free CLI</a> · <a href="/pricing">Free vs Pro table</a> · <a href="/guides/founder-30-day-proof">Our own 30 days with it (founder, not a customer)</a> · <a href="/pricing#team-seats" data-cta-id="home_team_seats">Team: $24/user/month, 14-day free trial</a></p>
           </aside>
         </div>
       </div>
