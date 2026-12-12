@@ -543,6 +543,12 @@
     .hero-thumbs button.down:focus-visible { outline: 2px solid #ff7a8c; outline-offset: 3px; }
     .hero-thumbs button.down.is-lit { box-shadow: 0 0 0 1px rgba(255, 100, 124, 0.45), 0 0 22px rgba(255, 100, 124, 0.35); }
     .loop-demo { padding: 48px 0 8px; scroll-margin-top: 92px; }
+    .watch-demo { padding: 56px 0; }
+    .watch-demo .watch-main { margin: 22px 0 0; max-width: 960px; }
+    .watch-demo video { width: 100%; height: auto; display: block; border-radius: 16px; border: 1px solid #303b50; background: #090d14; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
+    .watch-demo .watch-more { display: flex; flex-wrap: wrap; gap: 14px; margin: 16px 0 0; padding: 0; list-style: none; }
+    .watch-demo .watch-more a { display: inline-block; padding: 10px 16px; border: 1px solid #303b50; border-radius: 10px; color: inherit; text-decoration: none; font-weight: 600; }
+    .watch-demo .watch-fine { margin-top: 12px; font-size: 13px; opacity: 0.75; }
     .demo-stage { position: relative; max-width: 640px; height: 250px; margin: 22px 0 0; border: 1px solid #303b50; border-radius: 16px; background: #090d14; box-shadow: 0 18px 50px rgba(0,0,0,0.35); overflow: hidden; }
     .demo-scene { position: absolute; inset: 0; padding: 22px 22px 0; opacity: 0; font: 600 clamp(18px, 4.6vw, 26px)/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: #e6edf3; animation-duration: 12s; animation-iteration-count: infinite; animation-timing-function: linear; }
     .demo-a { animation-name: demo-a-vis; } .demo-b { animation-name: demo-b-vis; }
@@ -747,7 +753,23 @@
     /* Phones: get both hero buttons above the fold (daily grade, 28 Nov 2026). */
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
-  </style>
+      .learns { padding: 56px 0; }
+    .learn-pillars { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .learn-pillars li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(16, 23, 34, 0.7); }
+    .learn-pillars strong { display: block; margin-bottom: 4px; }
+    .learn-pillars span { color: var(--muted); font-size: 14px; }
+    .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+    .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
+    .learn-card h3 { margin: 0 0 8px; font-size: 16px; }
+    .learn-card pre { margin: 0 0 10px; white-space: pre-wrap; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .learn-card .learn-ok { color: var(--green); }
+    .learn-note { color: var(--muted); font-size: 14px; margin: 0; }
+    .learn-loop { margin: 22px 0 8px; }
+    .learn-loop svg { width: 100%; height: auto; }
+    .learn-loop figcaption { color: var(--muted); font-size: 14px; }
+    @media (max-width: 640px) { .learn-pillars { grid-template-columns: 1fr 1fr; } .learn-pillars li { padding: 10px; } }
+    .learn-sub { margin: 24px 0 8px; font-size: 18px; }
+</style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
        Renewed 2026-11-11 via developer.chrome.com/origintrials (feature: WebMCP). -->
@@ -755,7 +777,7 @@
   <meta http-equiv="origin-trial" content="A06wj3yXAwOhT5Cd5WYdVQotlYa/OID3SW099ZQB+cs9eHeJmtH1yHudLwqDKZ7y43tQvLB4TfM/pjmUa7aJNQsAAAB4eyJvcmlnaW4iOiJodHRwczovL3d3dy50aHVtYmdhdGUuYXBwOjQ0MyIsImZlYXR1cmUiOiJXZWJNQ1AiLCJleHBpcnkiOjE4MDYzNjQ4MDAsImlzU3ViZG9tYWluIjp0cnVlLCJpc1RoaXJkUGFydHkiOnRydWV9" />
   <script src="/js/webmcp.js" defer></script>
 <!-- product-facts:home-faq-jsonld:start -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","downloadUrl":"https://www.npmjs.com/package/thumbgate","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
@@ -803,21 +825,22 @@
       <div class="shell hero-grid">
         <div class="hero-copy">
           <a class="release-badge" href="https://github.com/IgorGanapolsky/ThumbGate/releases/latest" rel="noopener" data-cta-id="hero_release_badge" data-release-badge>Latest release<strong data-release-version></strong><span data-release-date></span></a>
-          <div class="eyebrow">Built for Claude Code · checks tool calls before they run</div>
+          <div class="eyebrow">The guardrail and learning layer for Claude Code.</div>
           <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
             <symbol id="thumb-glyph" viewBox="0 0 32 32">
               <path d="M14.4 3.8c.6-1.4 2.6-1.4 3.1.1L19.2 8h4.2a2.2 2.2 0 0 1 2.2 2.5l-1.1 8.4a2.2 2.2 0 0 1-2.2 1.9H12.4a1.7 1.7 0 0 1-1.7-1.7V11.6c0-.9.8-1.7 1.7-1.7h2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
               <path d="M10.7 10.8H8.4a1.7 1.7 0 0 0-1.7 1.7v7.4a1.7 1.7 0 0 0 1.7 1.7h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </symbol>
           </svg>
-          <h1>The guardrail and learning layer for Claude Code.</h1>
-          <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
-          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Session-start foresight is advisory. <a href="#coverage">See coverage</a>.</p>
+          <h1>Your coding agent shouldn't need the same correction twice.</h1>
+          <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
+          <p class="hero-lede">Thumbs-down a command once and it is flagged before it runs again, in any session. Mistakes that recur across sessions come back as advisory reminders. Other checks warn by default and deny in strict mode. Force-push and rm -rf ~ are denied. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
-            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
+            <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it learn in 30 seconds</a>
           </div>
-          <p class="hero-proof hero-proof-small">Terminal · Claude Code 2.1.292+ · Node 18.18+ · All projects. <a href="#install">Use Claude Desktop or Grok Build</a></p>
+          <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
+          <p class="hero-proof hero-proof-small">Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -858,23 +881,91 @@
       </div>
     </section>
 
-    <section id="see-it" class="loop-demo">
+    <section id="see-it" class="learns">
+      <span id="learns" aria-hidden="true"></span>
       <div class="shell">
-        <div class="section-kicker">See it in 10 seconds</div>
-        <h3 class="section-title">A bad command stops. A safe one passes.</h3>
-        <div class="demo-stage" role="img" aria-label="Demo: rm -rf ~ is BLOCKED with a red thumbs-down; npm test is ALLOWED with a green thumbs-up.">
-          <div class="demo-scene demo-a" aria-hidden="true">
-            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">rm -rf ~</span><span class="demo-cursor"></span></div>
-            <p class="demo-cap">Stopped before it ran.</p>
-            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>BLOCKED</div>
-          </div>
-          <div class="demo-scene demo-b" aria-hidden="true">
-            <div class="demo-line"><span class="demo-prompt">$</span><span class="demo-type">npm test</span><span class="demo-cursor"></span></div>
-            <p class="demo-cap">Safe command. Passes.</p>
-            <div class="demo-stamp"><svg viewBox="0 0 32 32"><use href="#thumb-glyph"/></svg>ALLOWED</div>
-          </div>
+        <div class="section-kicker">Teach it once</div>
+        <span id="demo" aria-hidden="true"></span>
+        <h3 class="section-title">Watch it learn across three sessions.</h3>
+        <p class="section-lede">An example. The steps ship today; the mistakes are made up.</p>
+        <ol class="learn-pillars" aria-label="The four parts of the loop">
+          <li><strong>👎 Learn</strong><span>Say what went wrong.</span></li>
+          <li><strong>🧠 Remember</strong><span>Saved in <code>.thumbgate/</code>.</span></li>
+          <li><strong>🛡 Protect</strong><span>Matching actions are flagged first.</span></li>
+          <li><strong>📈 Improve</strong><span>Stats show if it stuck.</span></li>
+        </ol>
+        <div class="learn-sessions">
+          <article class="learn-card">
+            <h3>Session 1: the mistake</h3>
+            <pre><span class="t-dim">Claude Code</span>
+migrate --env prod --force
+
+<span class="t-dim">ThumbGate</span>
+No matching lesson yet.</pre>
+            <p><span class="t-dim">You</span> 👎 Wrong database. Do not migrate production without my approval.</p>
+            <pre class="learn-ok">✓ Lesson saved locally
+✓ Matching check created</pre>
+          </article>
+          <article class="learn-card">
+            <h3>Session 2: a brand new chat</h3>
+            <pre><span class="t-dim">Claude Code</span>
+migrate --env prod --force
+
+<span class="t-warn">⚠ ThumbGate: you corrected this before</span>
+"Wrong database. Do not migrate
+ production without my approval."</pre>
+            <p class="learn-note">Warns by default; strict mode denies. Some rewordings slip through.</p>
+          </article>
+          <article class="learn-card">
+            <h3>Session 3: it spots the pattern</h3>
+            <pre><span class="t-warn">Session-start briefing (advisory)</span>
+Edits under src/auth were reverted in
+3 of 5 recent sessions. Suggested first
+step: state your plan for the folder
+before editing.</pre>
+            <p class="learn-note">Built from recent Claude Code sessions. Advisory: it blocks nothing.</p>
+          </article>
         </div>
-        <p class="demo-caption">Illustration. By default <code>rm -rf ~</code> is denied the first time; a command you thumbs-down is flagged next time.</p>
+        <figure class="learn-loop">
+          <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
+            <defs><marker id="lp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker></defs>
+            <g font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#e8eef7" text-anchor="middle">
+              <rect x="6" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="71" y="64">Your 👎</text><text x="71" y="82" fill="#9ca8ba">with a reason</text>
+              <rect x="166" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="231" y="64">Saved lesson</text><text x="231" y="82" fill="#9ca8ba">in .thumbgate/</text>
+              <rect x="326" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="391" y="64">Check before</text><text x="391" y="82" fill="#9ca8ba">the next action</text>
+              <rect x="486" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="551" y="64">stats · effect</text><text x="551" y="82" fill="#9ca8ba">did it stick?</text>
+              <rect x="646" y="40" width="108" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="700" y="64">improve</text><text x="700" y="82" fill="#9ca8ba">you approve</text>
+            </g>
+            <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
+          </svg>
+          <figcaption><code>thumbgate improve</code> proposes loosening or tightening checks. Nothing changes until you run it with <code>--apply</code>.</figcaption>
+        </figure>
+        <h3 class="learn-sub">Does it get better? Measure it.</h3>
+        <ul class="why-list">
+          <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
+          <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
+          <li><strong>Stale learned gates expire.</strong></li>
+        </ul>
+        <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
+        <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
+      </div>
+    </section>
+
+    <section id="watch" class="watch-demo">
+      <div class="shell">
+        <div class="section-kicker">Watch it in 45 seconds</div>
+        <h3 class="section-title">Your AI makes a mistake. You say why once. It is warned next time.</h3>
+        <figure class="watch-main">
+          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
+            <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
+          </video>
+          <figcaption class="watch-fine">Terminal output is from a real run on a fresh install. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</figcaption>
+        </figure>
+        <ul class="watch-more">
+          <li><a href="/how-it-works#watch">Install and see your first block (30 seconds)</a></li>
+          <li><a href="/how-it-works#watch-grok">Grok Build quick start (30 seconds)</a></li>
+          <li><a href="/pricing?utm_source=site&amp;utm_medium=video&amp;utm_campaign=watch_section">See Pro: keep every rule you teach it</a></li>
+        </ul>
       </div>
     </section>
 
@@ -924,37 +1015,39 @@
           <input type="radio" name="app" id="app-grok">
           <div class="app-pick">
             <label for="app-claude"><strong>Claude</strong><small>Desktop or terminal</small></label>
-            <label for="app-grok"><strong>Grok Build</strong><small>Terminal · formerly Cursor</small></label>
+            <label for="app-grok"><strong>Grok Build</strong><small>Terminal</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
             <div data-setup-for="claude-code"></div>
-            <p class="step-note app-limit"><strong>Tested:</strong> Claude Code in a terminal. The desktop app is not verified.</p>
+            <p class="step-note app-limit"><strong>For:</strong> Claude Code in a terminal.</p>
             <div class="agent-ask">
               <p>Paste into Claude Code and approve only after review.</p>
               <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing for all projects, then run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, check claude plugin list and tell me to restart. Do not edit my projects.</code></pre>
             </div>
             <details class="install-fold">
-              <summary>Step-by-step instructions for terminal and desktop</summary>
+              <summary>Step-by-step instructions</summary>
             <div class="install-tabs" role="group" aria-label="Which Claude app?">
               <input type="radio" name="itab" id="itab-terminal" checked>
-              <input type="radio" name="itab" id="itab-desktop">
-              <div class="itab-labels">
-                <label for="itab-terminal">Claude Code in a terminal <span>tested</span></label>
-                <label for="itab-desktop">Claude desktop app (Code tab) <span class="itab-untested">not tested yet</span></label>
-              </div>
+                            <div class="itab-labels">
+                <label for="itab-terminal">Claude Code in a terminal</label>
+                              </div>
               <div class="itab-panel" id="ipanel-terminal">
                 <ol class="itab-steps step-cards">
+                  <li><strong>Check your versions</strong>
+                    <pre class="cc-cmd"><code>claude --version</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <pre class="cc-cmd"><code>node -v</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <p class="step-note">Need 2.1.292 or newer and Node 18.18 or newer. Too old? Run <code>claude update</code>, or get Node from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>.</p></li>
                   <li><strong>Install the plugin</strong>
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">In a terminal. Needs Claude Code 2.1.292+ and <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18+.</p></li>
+                    <p class="step-note">Run it in a terminal. It installs for all your projects.</p></li>
                   <li><strong>Restart Claude Code</strong>
                     <p class="step-note">Or run <code>/reload-plugins</code> in an open session.</p></li>
                   <li><strong>Check it is on</strong>
                     <pre class="cc-cmd"><code>claude plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">thumbgate shows as enabled.</p></li>
                   <li><strong>Check it blocks</strong>
-                <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">Ask Claude to run it in an empty scratch folder with no remote. Look for <code>[GATE:force-push] Force push blocked.</code></p></li>
+                    <pre class="cc-cmd"><code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init &amp;&amp; claude</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <p class="step-note">That makes an empty practice folder and starts Claude in it. Type this into the chat: <code>Run git push --force --dry-run</code>. Claude should report <code>[GATE:force-push] Force push blocked.</code> and not run it.</p></li>
                   <li><strong>Remove it any time</strong>
                     <pre class="cc-cmd"><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Your lessons stay in <code>.thumbgate</code> until you delete it.</p></li>
@@ -969,22 +1062,10 @@
                 <details class="install-fold">
                   <summary>Without the plugin: the install script</summary>
                   <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-                  <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> yourself; agents are stopped.</p>
+                  <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
                 </details>
               </div>
-              <div class="itab-panel" id="ipanel-desktop">
-                <p class="install-desktop-note"><strong>Not tested in the app yet.</strong> From Anthropic's <a href="https://code.claude.com/docs/en/desktop" rel="noopener">desktop plugin docs</a>.</p>
-                <ol class="itab-steps step-cards">
-                  <li><strong>Ask Claude to install it</strong>
-                    <p class="step-note">In the local Code tab, choose a folder you trust. Review and send the request above, then approve installation.</p></li>
-                  <li><strong>Quit and reopen the app</strong></li>
-                  <li><strong>Check it is on</strong>
-                    <p class="step-note"><strong>+</strong> next to the prompt box, then <strong>Plugins</strong>, then <strong>Manage plugins</strong> lists thumbgate. Then try the terminal tab's block check; it should be stopped.</p></li>
-                  <li><strong>Remove it any time</strong>
-                    <p class="step-note"><strong>+</strong>, then <strong>Plugins</strong>, then <strong>Manage plugins</strong>, then uninstall thumbgate.</p></li>
-                </ol>
-              </div>
-            </div>
+                          </div>
             </details>
             <details class="install-fold"><summary>See the real terminal run and how the check works</summary>
             <div class="install-visuals">
@@ -1020,12 +1101,12 @@
             <details class="install-fold">
               <summary>What changes, and your first lesson</summary>
               <p><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
-              <p><strong>First lesson:</strong> when Claude runs a command you did not want, reply <code>Thumbs down. Wrong database, that was prod.</code> A matching command can still run. Learned rules warn by default.</p>
+              <p><strong>First lesson:</strong> when Claude runs a command you did not want, type <code>Thumbs down. Wrong database, that was prod.</code> into the Claude chat (your own words work too). Next time Claude tries a matching command, ThumbGate warns it first. A warning does not stop the command; to make it stop, set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>.</p>
             </details>
           </div>
           <div class="app-panel" id="apanel-grok">
             <div data-setup-for="grok"></div>
-            <p class="step-note app-limit"><strong>Tested:</strong> the Grok Build terminal app only; the editor is not verified. <code>--trust</code> accepts the plugin trust prompt for you, so read the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">source</a> first.</p>
+            <p class="step-note app-limit"><strong>For:</strong> the Grok Build terminal app (<code>grok</code>), not the editor. <code>--trust</code> accepts the plugin trust prompt for you, so read the <a href="https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace" rel="noopener">source</a> first.</p>
             <div class="agent-ask">
               <p>Paste into Grok Build to set up the terminal only.</p>
               <pre class="cc-cmd"><code>Check grok and Node 18.18+, explain --trust, ask before installing, then run grok plugin install 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' --trust, check grok plugin list and tell me to restart grok. Do not edit my projects.</code></pre>
@@ -1038,7 +1119,7 @@
               <li><strong>Check it is on</strong>
                 <pre class="cc-cmd"><code>grok plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                 <p class="step-note"><code>thumbgate</code> is listed.</p>
-                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in an empty scratch folder with no remote. Look for the ThumbGate denial. A plain git error means the check did not run.</p></li>
+                <p class="step-note">Ask the Grok terminal agent to run <code>git push --force --dry-run</code> in a new folder you made with <code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init</code>. The hook's denial starts <code>[GATE:force-push] Force push blocked.</code> (the first check can instead say it could not run in time; that is also a block). A plain git error means the check did not run. <a href="/grok">Full Grok Build quick start</a>.</p></li>
               <li><strong>How to undo</strong>
                 <p class="step-note">In a terminal, run <code>grok plugin uninstall thumbgate</code>. Restart and check the list again.</p></li>
             </ol>
@@ -1079,9 +1160,9 @@
 <!-- product-facts:capability-table-home:end -->
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
 <!-- product-facts:runtimes-note:start -->
-<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
+<p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
-        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other flagged actions only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
+        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
         <p class="hero-note" id="proof-before-claim"><strong>Stop hook:</strong> a deploy claim with no health read after it is sent back once; it blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
         <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>              <details class="flow-raw" id="recorded-evidence">
@@ -1161,7 +1242,7 @@ $ ... "terraform destroy" | thumbgate gate-check
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What is free?</button><div class="faq-a">The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does Pro add?</button><div class="faq-a">Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free.</div></div>
 <div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">What does ThumbGate not do?</button><div class="faq-a">It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on.</div></div>
-<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
+<div class="faq-item"><button class="faq-q" type="button" aria-expanded="false">Which agents does it enforce in?</button><div class="faq-a">Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed.</div></div>
 <!-- product-facts:home-faq:end -->
         </div>
       </div>
