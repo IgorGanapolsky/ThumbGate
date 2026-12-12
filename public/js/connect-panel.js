@@ -316,19 +316,16 @@
       var steps = claude ? ['Copy', 'Run in terminal', 'Restart Claude Code'] : ['Copy', 'Run in terminal', 'Restart grok'];
       var guide = el(doc, 'ol', {'class': 'tg-steps', 'aria-label': 'Setup steps'}, steps.map(function (step) { return text('li', step); }));
       if (claude) {
-        // Terminal first (Igor's outside audit, 11 Dec 2026): it is the tested route. The desktop draft is second and unverified.
+        // Terminal only (Igor, 12 Dec 2026): the desktop draft route is not offered until a real desktop run proves it.
         card.appendChild(text('strong', 'Claude Code · terminal (tested)'));
         card.appendChild(text('p', 'One command installs the plugin for all your projects. Requires Claude Code 2.1.292+ and Node 18.18+. It adds the marketplace without a second confirmation.'));
         buttons.append(copyButton('Copy terminal command', agent.initCmd, 'a terminal', null, 'command'));
-        manual = fold('Claude Desktop instead (unverified)', [
-          text('p', 'Opens a draft in the local Code tab for you to review, send and approve. We have not verified this route yet.'),
-          el(doc, 'div', {'class': 'tg-row'}, [open, copy])
-        ]);
+        manual = null;
       } else {
         card.appendChild(text('strong', 'Grok Build · terminal only'));
         card.appendChild(el(doc, 'p', {}, [doc.createTextNode('Requires grok and Node 18.18+. Review the '),
           el(doc, 'a', {href: 'https://github.com/IgorGanapolsky/ThumbGate/tree/main/plugins/cursor-marketplace', text: 'plugin source'}),
-          doc.createTextNode(' first. The command accepts trust for you. Editor protection is unverified.')]));
+          doc.createTextNode(' first. The command accepts trust for you. This sets up the terminal app only.')]));
         buttons.append(copyButton('Copy Grok terminal command', agent.initCmd, 'a terminal', null, 'command'));
         review.querySelector('summary').textContent = 'Use the editor to prepare terminal setup';
         review.insertBefore(text('p', 'Review the draft in Grok Build, send it and approve. This sets up the terminal only.'), request);
@@ -341,20 +338,18 @@
         code(agent.list),
         text('p', 'In a new session, ask ' + agent.target + ' to run this in an empty scratch folder with no remote.'),
         code('git push --force --dry-run'),
-        text('p', 'Look for a ThumbGate force-push denial. A Git error, a timeout or a generic refusal leaves the check unverified.'),
+        text('p', 'You should see exactly: [GATE:force-push] Force push blocked. If you see a Git error or a timeout instead, the check did not run: restart and try again.'),
         text('p', 'To remove this plugin, run in a terminal, restart and check the list again.'),
         code(agent.remove)
       ]);
-      if (claude) {
-        verification.appendChild(text('p', 'In Desktop, open + → Plugins → Manage plugins to check or remove ThumbGate. Use local Code, not Chat or Cowork.'));
-      } else {
+      if (!claude) {
         verification.appendChild(text('p', '“Could not run its full check in time” means only the fallback ran. The first check may download an older npm runtime. Retry after the download finishes.'));
       }
       var version = claude ? 'Claude Code 2.1.346' : 'Grok 2.0.15';
       verification.appendChild(text('small', 'Tested Dec 11, 2026 on Linux · ' + version + ' · ThumbGate plugin 1.99.4' + (claude ? '.' : ' · npm fallback 1.93.0.')));
       card.appendChild(verification);
-      if (claude) { manual.appendChild(review); card.appendChild(manual); }
-      card.appendChild(text('small', 'Terminal install and removal tested. Desktop link unverified.'));
+      if (claude && manual) { manual.appendChild(review); card.appendChild(manual); }
+      card.appendChild(text('small', 'Terminal install and removal tested.'));
     } else {
       card.appendChild(text('p', 'Older npm build. ' + (agent.id === 'codex' ? 'Codex verification is pending.' : 'Shell checks only. Other tools are advisory.')));
       buttons.appendChild(copyButton('Copy request for ' + agent.target, request.textContent, agent.target, review, 'draft'));

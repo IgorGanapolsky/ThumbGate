@@ -1,0 +1,18 @@
+# Explainer videos
+
+Free tools only: headless Chromium (Playwright) draws each frame, ffmpeg encodes MP4. No screen recorder, no paid editor.
+
+```bash
+node marketing/videos/render.js <install-first-block|learns-across-sessions|grok-build-quickstart> <wide|tall> [outDir]
+# wide = 1920x1080 (site, YouTube, X, LinkedIn); tall = 1080x1920 (Shorts, Reels, TikTok)
+# --poster-only --at=<seconds> renders one frame to check layout
+```
+
+Outputs live in `public/media/explainers/` (served at `/media/explainers/`, not in the npm package).
+
+## Where the terminal text comes from
+
+Every terminal line in `scenes.js` was copied from a real run on 2026-12-12 in a clean sandbox (release 1.100.0, installed with `curl -fsSL https://thumbgate.ai/install.sh | sh`):
+`thumbgate init`, `thumbgate capture --feedback=down ...` then `gate-check` in a second session (it prints "Recent mistakes ... do NOT repeat", so the video says warns), `gate-check` for `git push origin main` (denied by `protected-branch-push`), and `thumbgate decision-check`. The Monday "site goes down" lines are labelled as an illustrated example. The Grok install command is the one on /install#grok.
+
+Rules: lessons you teach it warn, only default destructive gates block; free to start, Pro $19/mo (quote only what /pricing says); no version claims beyond the lines shown. Re-record when output changes.
