@@ -153,10 +153,9 @@ node .claude/scripts/feedback/capture-feedback.js \
     <strong>The promotion pipeline:</strong> Thumbs-down event &rarr; feedback log entry &rarr; lesson promoted to SQLite &rarr; prevention rule generated &rarr; PreToolUse check active for every future session, with no additional setup.
   </div>
 
-  <h2>Thompson Sampling for memory-informed decisions</h2>
-  <p>Not every prevention rule has the same confidence level. A rule derived from one thumbs-down event is weaker than a rule reinforced by a dozen. ThumbGate uses Thompson Sampling — a multi-armed bandit algorithm — to handle this uncertainty.</p>
-  <p>For each check, the system maintains a Beta distribution over outcomes. As thumbs-up and thumbs-down feedback accumulates, the distribution tightens. A high-confidence check is surfaced as a stronger warning by default — and enforced as a hard block for catastrophic actions (secret exfiltration, rm -rf) or under strict mode. A check still gathering signal issues a lighter warning and lets the agent reconsider.</p>
-  <p>This matters for memory because it means the system learns your preferences rather than requiring you to manually tune thresholds. You give feedback. The check calibrates. The agent adapts.</p>
+  <h2>How memory turns into checks</h2>
+  <p>Not every rule deserves the same weight. One thumbs-down makes a learned check that warns before the next matching command. Three matching thumbs-downs mark it to block, which applies when you set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>. Catastrophic actions (secret exfiltration, rm -rf on home or root) are denied from the start.</p>
+  <p>You can see whether it works: <code>thumbgate effect</code> shows whether each lesson stopped the mistake coming back, and <code>thumbgate improve</code> proposes loosening or tightening a check from its own record. Nothing changes until you run it with <code>--apply</code>.</p>
   <p>A thumbs-up does not lift a rule that is already in place. In the current release it is saved as a success lesson, and the rule keeps checking matching calls.</p>
 
   <h2>Setup: persistent memory in two minutes</h2>

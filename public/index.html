@@ -754,10 +754,6 @@
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
       .learns { padding: 56px 0; }
-    .learn-pillars { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-    .learn-pillars li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(16, 23, 34, 0.7); }
-    .learn-pillars strong { display: block; margin-bottom: 4px; }
-    .learn-pillars span { color: var(--muted); font-size: 14px; }
     .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
     .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
     .learn-card h3 { margin: 0 0 8px; font-size: 16px; }
@@ -767,8 +763,6 @@
     .learn-loop { margin: 22px 0 8px; }
     .learn-loop svg { width: 100%; height: auto; }
     .learn-loop figcaption { color: var(--muted); font-size: 14px; }
-    @media (max-width: 640px) { .learn-pillars { grid-template-columns: 1fr 1fr; } .learn-pillars li { padding: 10px; } }
-    .learn-sub { margin: 24px 0 8px; font-size: 18px; }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -887,13 +881,7 @@
         <div class="section-kicker">Teach it once</div>
         <span id="demo" aria-hidden="true"></span>
         <h3 class="section-title">Watch it learn across three sessions.</h3>
-        <p class="section-lede">An example. The steps ship today; the mistakes are made up.</p>
-        <ol class="learn-pillars" aria-label="The four parts of the loop">
-          <li><strong>👎 Learn</strong><span>Say what went wrong.</span></li>
-          <li><strong>🧠 Remember</strong><span>Saved in <code>.thumbgate/</code>.</span></li>
-          <li><strong>🛡 Protect</strong><span>Matching actions are flagged first.</span></li>
-          <li><strong>📈 Improve</strong><span>Stats show if it stuck.</span></li>
-        </ol>
+        <p class="section-lede">An example; every step ships today.</p>
         <div class="learn-sessions">
           <article class="learn-card">
             <h3>Session 1: the mistake</h3>
@@ -911,9 +899,9 @@ No matching lesson yet.</pre>
             <pre><span class="t-dim">Claude Code</span>
 migrate --env prod --force
 
-<span class="t-warn">⚠ ThumbGate: you corrected this before</span>
-"Wrong database. Do not migrate
- production without my approval."</pre>
+<span class="t-warn">⚠ ThumbGate flagged this before it ran</span>
+[GATE:auto-migrate-env-prod-…] WARNING:
+previously corrected command</pre>
             <p class="learn-note">Warns by default; strict mode denies. Some rewordings slip through.</p>
           </article>
           <article class="learn-card">
@@ -938,14 +926,15 @@ before editing.</pre>
             </g>
             <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
           </svg>
-          <figcaption><code>thumbgate improve</code> proposes loosening or tightening checks. Nothing changes until you run it with <code>--apply</code>.</figcaption>
+          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
-        <h3 class="learn-sub">Does it get better? Measure it.</h3>
+        <h3>Does it get better? Measure it.</h3>
         <ul class="why-list">
           <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
           <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
-          <li><strong>Stale learned gates expire.</strong></li>
+          <li><strong>Learned rules carry a 90-day expiry.</strong></li>
         </ul>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 21 of 30 rewordings were noticed; free limits kept 3 of 10 lessons. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
@@ -954,17 +943,16 @@ before editing.</pre>
     <section id="watch" class="watch-demo">
       <div class="shell">
         <div class="section-kicker">Watch it in 45 seconds</div>
-        <h3 class="section-title">Your AI makes a mistake. You say why once. It is warned next time.</h3>
+        <h3 class="section-title">It remembers your thumbs-down</h3>
         <figure class="watch-main">
           <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="45-second video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
             <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
           </video>
-          <figcaption class="watch-fine">Terminal output is from a real run on a fresh install. Lessons you teach it warn first; dangerous commands such as a push to main are blocked outright.</figcaption>
         </figure>
         <ul class="watch-more">
-          <li><a href="/how-it-works#watch">Install and see your first block (30 seconds)</a></li>
-          <li><a href="/how-it-works#watch-grok">Grok Build quick start (30 seconds)</a></li>
-          <li><a href="/pricing?utm_source=site&amp;utm_medium=video&amp;utm_campaign=watch_section">See Pro: keep every rule you teach it</a></li>
+          <li><a href="/how-it-works#watch">Watch the install</a></li>
+          <li><a href="/how-it-works#watch-grok">Watch the Grok Build setup</a></li>
+          <li><a href="/pricing?utm_source=site&amp;utm_medium=video&amp;utm_campaign=watch_section">See Pro</a></li>
         </ul>
       </div>
     </section>
