@@ -72,8 +72,21 @@ function loadConfig(options = {}) {
 
 // The 2FA exemption covers only the sentence that asks for the code, so an
 // unrelated manual step elsewhere in the same reply is still caught.
+// Quoted or code text names a phrase rather than asking for it: a reply that explains the gate ('it looked for
+// "please paste"') must not trip it (field report, 12 Dec 2026). Same rule as stripQuotedAndCode in claim-gate-stop.js.
+function stripQuotedAndCode(text) {
+  const out = [];
+  let inFence = false;
+  for (const line of String(text || '').split('\n')) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+    if (inFence || /^\s*>/.test(line)) continue;
+    out.push(line.replace(/`[^`]*`/g, ' ').replace(/["“][^"”]{3,200}["”]/g, ' '));
+  }
+  return out.join('\n');
+}
+
 function findManualStep(text) {
-  const sentences = String(text || '').split(/(?<=[.!?])\s+|\n+/);
+  const sentences = stripQuotedAndCode(text).split(/(?<=[.!?])\s+|\n+/);
   for (const sentence of sentences) {
     if (!sentence || MANUAL_STEP_EXEMPT.test(sentence) || NOTHING_NEEDS_YOU.test(sentence)) continue;
     for (const p of MANUAL_STEP_PATTERNS) {

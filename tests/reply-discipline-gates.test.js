@@ -50,6 +50,8 @@ test('status-list hand-offs are caught; approval questions and reports are not',
     'Reconnected the connector and retried the send.',
     'Signed in to dev.to through the Mac loop and unpublished the copy.',
     'No action needs you right now.',
+    'It looked for wording like "you need to" and "please paste", not "these items still need you".',
+    'The gate matches `please paste` and `that\'s your call`.',
   ]) {
     assert.equal(gates.findManualStep(text), null, text);
   }
