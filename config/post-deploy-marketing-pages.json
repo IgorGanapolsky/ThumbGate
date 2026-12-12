@@ -116,6 +116,11 @@
       "route": "/case-studies",
       "sentinel": "Case studies",
       "description": "Dogfood case studies proof page"
+    },
+    {
+      "route": "/grok",
+      "sentinel": "Grok Build quick start",
+      "description": "Grok Build terminal quick start: install, check, scratch-folder test, first thumbs-down"
     }
   ]
 }
