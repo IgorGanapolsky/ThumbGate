@@ -837,57 +837,8 @@ const TRACKED_LINK_TARGETS = Object.freeze({
     allowCustomerEmail: true,
     prefillStripeEmail: true,
   },
-  'bundle-49': {
-    fallbackHref: 'https://buy.stripe.com/dRm3cv1M85v819v6i73sJ12',
-    external: true,
-    botDeflectPath: '/checkout/pro',
-    ctaId: 'pro_checkout_bundle_49',
-    ctaPlacement: 'checkout_interstitial',
-    eventType: 'cta_click',
-    defaults: {
-      utm_source: 'website',
-      utm_medium: 'checkout_interstitial',
-      utm_campaign: 'bundle_49',
-      plan_id: 'bundle_49',
-      billing_cycle: 'one_time',
-    },
-    allowCustomerEmail: true,
-    prefillStripeEmail: true,
-  },
-  'playbook-10': {
-    fallbackHref: 'https://buy.stripe.com/8x2fZh3UgbTw19v21R3sJ11',
-    external: true,
-    botDeflectPath: '/checkout/pro',
-    ctaId: 'pro_checkout_playbook_10',
-    ctaPlacement: 'checkout_interstitial',
-    eventType: 'cta_click',
-    defaults: {
-      utm_source: 'website',
-      utm_medium: 'checkout_interstitial',
-      utm_campaign: 'playbook_10',
-      plan_id: 'playbook_10',
-      billing_cycle: 'one_time',
-    },
-    allowCustomerEmail: true,
-    prefillStripeEmail: true,
-  },
-  'playbook-999': {
-    fallbackHref: 'https://buy.stripe.com/8x2fZh3UgbTw19v21R3sJ11',
-    external: true,
-    botDeflectPath: '/checkout/pro',
-    ctaId: 'pro_checkout_playbook_999',
-    ctaPlacement: 'checkout_interstitial',
-    eventType: 'cta_click',
-    defaults: {
-      utm_source: 'website',
-      utm_medium: 'checkout_interstitial',
-      utm_campaign: 'playbook_999',
-      plan_id: 'playbook_999',
-      billing_cycle: 'one_time',
-    },
-    allowCustomerEmail: true,
-    prefillStripeEmail: true,
-  },
+  // bundle-49, playbook-10 and playbook-999 are retired (410 below): never on /pricing, their Stripe
+  // Payment Links were deactivated 2026-12-12 after zero paid checkouts.
   'founding-100': {
     fallbackHref: PRO_CHECKOUT_URL,
     external: true,
@@ -8216,7 +8167,7 @@ function createUnscopedApiServer({ ownerAdminDependencies = {} } = {}) {
     const goSlugMatch = pathname.match(/^\/go\/([^/]+)\/?$/);
     const retiredGoSlug = goSlugMatch ? normalizeTrackedLinkSlug(goSlugMatch[1]) : '';
     if (retiredOfferPages.has(retiredPath)
-      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic)$/.test(retiredGoSlug)
+      || /^(?:diagnostic(?:-499|-direct|-pay)?|sprint|operator-diagnostic|bundle-49|playbook-10|playbook-999)$/.test(retiredGoSlug)
       || /^\/checkout\/(?:sprint|diagnostic|workflow-sprint)$/.test(retiredPath)) {
       res.writeHead(410, {
         'Content-Type': 'application/json; charset=utf-8',

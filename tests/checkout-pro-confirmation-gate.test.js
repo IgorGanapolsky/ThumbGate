@@ -252,7 +252,7 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.equal(interstitial.isBot, 'true');
   });
 
-  it('routes /go/playbook-999 and /go/bundle-49 to Stripe Payment Links for browser navigations and deflects probes', async () => {
+  it('retires /go/playbook-999, /go/playbook-10 and /go/bundle-49 with 410 and a /pricing pointer', async () => {
     const http = require('node:http');
     const getRaw = (urlPath, headers) =>
       new Promise((resolve, reject) => {
@@ -271,16 +271,13 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
       'sec-fetch-dest': 'document',
       referer: `${origin}/checkout/pro`,
     };
-    const pbRes = await getRaw('/go/playbook-999', navHeaders);
-    assert.equal(pbRes.status, 302);
-    assert.match(pbRes.location, /^https:\/\/buy\.stripe\.com\/8x2fZh3UgbTw19v21R3sJ11/);
-
-    const bdRes = await getRaw('/go/bundle-49', navHeaders);
-    assert.equal(bdRes.status, 302);
-    assert.match(bdRes.location, /^https:\/\/buy\.stripe\.com\/dRm3cv1M85v819v6i73sJ12/);
-
-    const probeRes = await getRaw('/go/playbook-999', { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT });
-    assert.equal(probeRes.status, 302);
-    assert.match(probeRes.location, /\/checkout\/pro/);
+    // Off-menu one-time offers are not on /pricing; their Stripe links are deactivated.
+    for (const slug of ['playbook-999', 'playbook-10', 'bundle-49', 'Playbook-999']) {
+      const res = await getRaw(`/go/${slug}`, navHeaders);
+      assert.equal(res.status, 410, `/go/${slug} must be retired`);
+      assert.equal(res.location, '');
+    }
+    const probeRes = await getRaw('/go/bundle-49', { 'user-agent': BROWSER_UA, accept: BROWSER_ACCEPT });
+    assert.equal(probeRes.status, 410);
   });
 });
