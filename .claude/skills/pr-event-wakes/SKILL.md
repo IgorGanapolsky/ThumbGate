@@ -32,6 +32,8 @@ only when something changed that he needs.
    - A review thread is open. Verify the finding, fix or answer it, resolve it.
    - The PR is still a draft and its tests pass locally. Mark it ready
      (`cloud-pr-landing`). Drafts never get the ship gate's review.
+     Exception: a PR that weakens a safety gate stays a draft until the
+     operator's own message names it (`safety-boundaries`).
    - A merge conflict exists. Merge the base into the head. Never rebase or
      force-push a shared branch.
 

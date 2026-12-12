@@ -38,8 +38,11 @@ an answer. Deliver the change, then reply once.
 2. If it can't (a login only his browser holds), reply once with the finished
    asset attached and ask the partner to swap it in. Offer to upload it
    instead if they prefer. Don't send him a to-do.
-3. Send the reply from the same address as the rest of the thread, then trash
-   the thread and verify it left the inbox (`igor-email-handling`).
+3. Run `outreach-do-not-contact` on the reply recipients. On a match, do not
+   send, and record `SKIPPED (do-not-contact: <who>)`.
+4. Reply in the channel that carried the request. For email, send from the
+   same address as the rest of the thread, then trash the thread and verify
+   it left the inbox (`igor-email-handling`).
 
 ## 4. Partnerships
 

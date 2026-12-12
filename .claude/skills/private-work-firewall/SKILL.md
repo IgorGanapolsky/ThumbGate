@@ -33,8 +33,12 @@ Describe them generically ("an employer domain", "a ticket key").
 
 ## 2. Before you commit or open a PR
 
-1. Scan the diff, not just the files you meant to change:
-   `git diff --cached | grep -n -i -E -f <terms-file>`. In a cloud session
+1. Scan the diff, not just the files you meant to change. Match terms as
+   literal strings and skip comment lines in the terms file:
+   `grep -v '^#' <terms-file> | grep -v '^$' > /tmp/terms.txt`, then
+   `git diff --cached | grep -n -i -F -f /tmp/terms.txt` before committing,
+   and `git diff origin/main...HEAD | grep -n -i -F -f /tmp/terms.txt` for
+   what the branch already holds before opening the PR. In a cloud session
    with no terms file, ask yourself what each name, domain and ticket key in
    the diff refers to.
 2. Read the PR title, body and commit messages with the same eye. They are
