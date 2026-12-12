@@ -3240,6 +3240,7 @@ function resolveCheckoutIntentPlanView(parsed, includeAttribution = false) {
         plan_id: 'team', seat_count: String(seats),
       }, parsed, includeAttribution),
       ctaLabel: trialOn ? `Start 14-day free trial, then $${monthly}/mo →` : `Pay $${monthly}/mo with Stripe →`,
+      team: { seats, unitPrice: offer.TEAM_MONTHLY_PRICE_DOLLARS, minSeats: offer.TEAM_MIN_SEATS, trialOn },
     };
   }
   const requestedCycle = String(parsed?.searchParams?.get('billing_cycle') || 'monthly').trim().toLowerCase();
@@ -3290,6 +3291,55 @@ function checkoutGateNoticeCode(reason) {
   return null;
 }
 
+// Team confirmation page: the seat count can be changed here (it used to be fixed by the link, and the only
+// "choose your seats" link reset it to 2), it is written back to the URL so Back and refresh keep it, and the
+// quote can be copied as plain text for a manager's approval without opening Stripe.
+function renderTeamSeatControls(team) {
+  const unit = Number(team.unitPrice);
+  const min = Number(team.minSeats);
+  const trialOn = team.trialOn === true;
+  const quoteTail = trialOn
+    ? 'after a 14-day free trial ($0 today, cancel anytime before day 14)'
+    : '(charged at checkout)';
+  return `<div class="team-seats"><label for="team-seat-count">Seats</label> <input id="team-seat-count" type="number" min="${min}" max="100" value="${Number(team.seats)}" inputmode="numeric" style="width:5em;padding:8px;border:1px solid #374151;border-radius:6px;background:#111827;color:#fff;font-size:15px"> <span class="choice-note" id="team-seat-note">${min} seats minimum, $${unit} per seat per month.</span></div>
+<button type="button" class="secondary" id="team-copy-quote" data-team-copy-quote>Copy quote for approval</button>
+<p class="choice-note" id="team-copy-status" role="status" aria-live="polite"></p>
+<script>
+(function(){
+  var UNIT = ${unit}, MIN = ${min}, TRIAL = ${trialOn ? 'true' : 'false'}, TAIL = ${JSON.stringify(quoteTail)};
+  var input = document.getElementById('team-seat-count');
+  if (!input) return;
+  function seatsOf(){ var v = Number(input.value); return Number.isFinite(v) && v > 0 ? Math.min(100, Math.max(MIN, Math.round(v))) : 0; }
+  function apply(){
+    var n = seatsOf() || MIN;
+    var total = n * UNIT;
+    document.getElementById('team-price').textContent = '$' + total;
+    document.getElementById('team-unit').textContent = TRIAL ? '/mo for ' + n + ' seats, after the trial' : '/mo for ' + n + ' seats';
+    var cta = document.getElementById('checkout-cta');
+    if (cta) cta.textContent = TRIAL ? 'Start 14-day free trial, then $' + total + '/mo \u2192' : 'Pay $' + total + '/mo with Stripe \u2192';
+    var hidden = document.querySelector('form.direct input[name=seat_count]');
+    if (hidden) hidden.value = String(n);
+    var back = document.getElementById('team-back');
+    if (back) back.setAttribute('href', '/pricing?seat_count=' + n + '#team-seats');
+    try { var u = new URL(window.location.href); u.searchParams.set('seat_count', String(n)); window.history.replaceState(null, '', u.toString()); } catch (_) {}
+    return n;
+  }
+  input.addEventListener('input', apply);
+  input.addEventListener('change', function(){ input.value = String(apply()); });
+  apply();
+  var copy = document.getElementById('team-copy-quote');
+  var status = document.getElementById('team-copy-status');
+  if (copy) copy.addEventListener('click', function(){
+    var n = apply();
+    var text = 'ThumbGate Team quote: ' + n + ' seats x $' + UNIT + '/user/month = $' + (n * UNIT) + '/month ' + TAIL + '. Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
+    function done(msg){ status.textContent = msg; }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function(){ done('Quote copied. Nothing was charged.'); }, function(){ done(text); });
+    else done(text);
+  });
+})();
+</script>`;
+}
+
 function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = {}) {
   const plausibleDomain = escapeHtmlAttribute(resolvePlausibleDataDomain({ host: 'thumbgate.ai' }));
   const noticeCode = String(options.gateNotice || parsed?.searchParams?.get('gate_notice') || '');
@@ -3335,20 +3385,24 @@ a{display:block;text-decoration:none}a.secondary,button.secondary{box-sizing:bor
 <main>
 <div class="brand"><span class="brand-mark"></span><span>ThumbGate</span></div>
 <h1>${planView.title}</h1>
-<div class="price">${planView.price}<small>${planView.unit}</small></div>
+<div class="price"><span id="team-price">${planView.price}</span><small id="team-unit">${planView.unit}</small></div>
+${planView.team ? renderTeamSeatControls(planView.team) : ''}
 <p>${planView.blurb || 'Every learned rule stays active (free keeps 3), plus recall, lesson search and exports. Your Pro key appears on the next screen right after payment.'}</p>
 <form action="${planView.directAction}" method="POST" class="direct" data-i="pro_checkout_direct_stripe">
 ${Object.entries(planView.directFields).map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtmlAttribute(v)}">`).join('')}
 ${hiddenInputs}
 <input type="hidden" name="customer_email" value="${escapeHtmlAttribute(normalizeCheckoutCustomerEmail(prefilledEmail) || '')}">
 <input type="hidden" name="click_token" value="">
-<button type="submit" class="primary" rel="nofollow">${planView.ctaLabel}</button>
+<button type="submit" class="primary" rel="nofollow" id="checkout-cta">${planView.ctaLabel}</button>
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
 <p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days of the first charge (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
-<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
-<p class="back"><a href="/">← Back to thumbgate.ai</a></p>
+${planView.team
+    ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
+<p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`
+    : `<p class="choice-note">The free CLI keeps working either way. Buying for a team? Team is $24/user/month after a 14-day free trial: <a href="/checkout/pro?plan_id=team&amp;seat_count=2" style="display:inline;color:#22d3ee">choose your seats</a>. Pro is for one developer; a hosted org dashboard is not generally available.</p>
+<p class="back"><a href="/">← Back to thumbgate.ai</a></p>`}
 </main>
 <script>
 (function(){
