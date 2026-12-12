@@ -811,13 +811,13 @@
             </symbol>
           </svg>
           <h1>The guardrail and learning layer for Claude Code.</h1>
-          <p class="hero-proof hero-benefit"><strong>Free remembers 3 lessons. Pro remembers all of them.</strong></p>
-          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Thumbs-down any other command once and it, and some rewordings, are flagged before they run. Other checks warn by default and deny in strict mode. Session-start foresight is advisory. <a href="#coverage">See coverage</a>.</p>
+          <p class="hero-proof hero-benefit"><strong>Free keeps 3 rules and records 2 thumbs a day, after a 7-day Pro trial. Pro has no limits.</strong></p>
+          <p class="hero-lede">Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied. Give any other command a thumbs-down once and ThumbGate warns you the next time Claude tries it, even in a new session. Other checks only warn. <a href="#coverage">See coverage</a>.</p>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <a class="button-pro" href="#see-it" data-cta-id="hero_try_preview">Watch it block rm -rf</a>
           </div>
-          <p class="hero-proof hero-proof-small">Terminal · Claude Code 2.1.292+ · Node 18.18+ · All projects. <a href="#install">Use Claude Desktop or Grok Build</a></p>
+          <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="#install">Using Grok Build instead?</a></p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -924,7 +924,7 @@
           <input type="radio" name="app" id="app-grok">
           <div class="app-pick">
             <label for="app-claude"><strong>Claude</strong><small>Desktop or terminal</small></label>
-            <label for="app-grok"><strong>Grok Build</strong><small>Terminal · formerly Cursor</small></label>
+            <label for="app-grok"><strong>Grok Build</strong><small>Terminal</small></label>
           </div>
           <div class="app-panel" id="apanel-claude">
             <div data-setup-for="claude-code"></div>
@@ -944,17 +944,21 @@
               </div>
               <div class="itab-panel" id="ipanel-terminal">
                 <ol class="itab-steps step-cards">
+                  <li><strong>Check your versions</strong>
+                    <pre class="cc-cmd"><code>claude --version</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <pre class="cc-cmd"><code>node -v</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <p class="step-note">Need 2.1.292 or newer and Node 18.18 or newer. Too old? Run <code>claude update</code>, or get Node from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>.</p></li>
                   <li><strong>Install the plugin</strong>
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">In a terminal. Needs Claude Code 2.1.292+ and <a href="https://nodejs.org" rel="noopener">Node.js</a> 18.18+.</p></li>
+                    <p class="step-note">Run it in a terminal. It installs for all your projects.</p></li>
                   <li><strong>Restart Claude Code</strong>
                     <p class="step-note">Or run <code>/reload-plugins</code> in an open session.</p></li>
                   <li><strong>Check it is on</strong>
                     <pre class="cc-cmd"><code>claude plugin list</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">thumbgate shows as enabled.</p></li>
                   <li><strong>Check it blocks</strong>
-                <pre class="cc-cmd"><code>git push --force --dry-run</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
-                    <p class="step-note">Ask Claude to run it in an empty scratch folder with no remote. Look for <code>[GATE:force-push] Force push blocked.</code></p></li>
+                    <pre class="cc-cmd"><code>mkdir ~/tg-test &amp;&amp; cd ~/tg-test &amp;&amp; git init &amp;&amp; claude</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
+                    <p class="step-note">That makes an empty practice folder and starts Claude in it. Type this into the chat: <code>Run git push --force --dry-run</code>. Claude should report <code>[GATE:force-push] Force push blocked.</code> and not run it.</p></li>
                   <li><strong>Remove it any time</strong>
                     <pre class="cc-cmd"><code>claude plugin uninstall thumbgate@thumbgate-marketplace</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Your lessons stay in <code>.thumbgate</code> until you delete it.</p></li>
@@ -969,7 +973,7 @@
                 <details class="install-fold">
                   <summary>Without the plugin: the install script</summary>
                   <pre class="cc-cmd"><code>curl -fsSL https://thumbgate.ai/install.sh -o tg.sh &amp;&amp; sh tg.sh &amp;&amp; thumbgate init --agent claude</code> <button type="button" class="copy-cmd" data-copy-install data-cta-id="hero_install_copy">Copy</button></pre>
-                  <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> yourself; agents are stopped.</p>
+                  <p>Run it in your project folder, then restart Claude Code (status line: <code>ThumbGate · Free</code>). Check, nothing runs: <code>echo '{"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}' | thumbgate gate-check</code> prints <code>"permissionDecision":"deny"</code>. Remove: run <code>thumbgate uninstall</code> in your terminal.</p>
                 </details>
               </div>
               <div class="itab-panel" id="ipanel-desktop">
@@ -1020,7 +1024,7 @@
             <details class="install-fold">
               <summary>What changes, and your first lesson</summary>
               <p><strong>What this changes:</strong> Claude Code settings on your machine, for every project: hooks that stop risky commands before they run. Free local CLI under the MIT license, no account, no cloud required for the enforcement path.</p>
-              <p><strong>First lesson:</strong> when Claude runs a command you did not want, reply <code>Thumbs down. Wrong database, that was prod.</code> A matching command can still run. Learned rules warn by default.</p>
+              <p><strong>First lesson:</strong> when Claude runs a command you did not want, type <code>Thumbs down. Wrong database, that was prod.</code> into the Claude chat (your own words work too). Next time Claude tries a matching command, ThumbGate warns it first. A warning does not stop the command; to make it stop, set <code>THUMBGATE_THUMBS_DOWN_BLOCKS=1</code>.</p>
             </details>
           </div>
           <div class="app-panel" id="apanel-grok">
@@ -1081,7 +1085,7 @@
 <!-- product-facts:runtimes-note:start -->
 <p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
-        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other flagged actions only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
+        <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
         <p class="hero-note" id="proof-before-claim"><strong>Stop hook:</strong> a deploy claim with no health read after it is sent back once; it blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
         <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>              <details class="flow-raw" id="recorded-evidence">

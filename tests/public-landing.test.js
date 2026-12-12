@@ -661,8 +661,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 1820: one line under the install block links the free video course (27 Nov 2026).
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
-  // 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
-  assert.ok(words.length <= 2500,`visible homepage is ${words.length} words`);
+  // 2600 (version checks and exact block-test commands, 12 Dec 2026); 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
+  assert.ok(words.length <= 2600,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -693,7 +693,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(hero, /Built for Claude Code · checks tool calls before they run/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push, rm -rf ~ and DROP TABLE on non-test tables are denied\./i);
-  assert.match(hero, /it, and some rewordings, are flagged before they run/i);
+  assert.match(hero, /warns you the next time Claude tries it, even in a new session/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');
@@ -1104,7 +1104,7 @@ test('homepage has one install path with a check and a way to remove it', () => 
   assert.match(install, /"permissionDecision":"deny"/);
   assert.match(install, /<code>thumbgate uninstall<\/code>/);
   assert.match(install, /Claude desktop app \(Code tab\)/, 'install section has a Claude desktop app route');
-  assert.match(install, /Node\.js<\/a> 18\.18/, 'install section names the Node requirement');
+  assert.match(install, /nodejs\.org[^>]*>nodejs\.org<\/a>/, 'install section names the Node requirement');
   assert.doesNotMatch(install, /npx thumbgate uninstall/, 'removal does not depend on npx');
   assert.doesNotMatch(install, /needs the terminal install/, 'the plugin runs the force-push check since PR 6085');
   assert.doesNotMatch(landingPage, /data-agent-prompt/, 'no second install route on the homepage');
