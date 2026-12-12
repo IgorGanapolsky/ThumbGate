@@ -754,10 +754,6 @@
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
       .learns { padding: 56px 0; }
-    .learn-pillars { list-style: none; margin: 18px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
-    .learn-pillars li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(16, 23, 34, 0.7); }
-    .learn-pillars strong { display: block; margin-bottom: 4px; }
-    .learn-pillars span { color: var(--muted); font-size: 14px; }
     .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
     .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
     .learn-card h3 { margin: 0 0 8px; font-size: 16px; }
@@ -767,8 +763,6 @@
     .learn-loop { margin: 22px 0 8px; }
     .learn-loop svg { width: 100%; height: auto; }
     .learn-loop figcaption { color: var(--muted); font-size: 14px; }
-    @media (max-width: 640px) { .learn-pillars { grid-template-columns: 1fr 1fr; } .learn-pillars li { padding: 10px; } }
-    .learn-sub { margin: 24px 0 8px; font-size: 18px; }
 </style>
   <!-- WebMCP-ready: read-only agent tools via document.modelContext -->
   <!-- WebMCP origin trial: renewed tokens below cover https://thumbgate.app and https://www.thumbgate.app (subdomains, third-party), expire 2027-03-30.
@@ -934,7 +928,7 @@ before editing.</pre>
           </svg>
           <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
         </figure>
-        <h3 class="learn-sub">Does it get better? Measure it.</h3>
+        <h3>Does it get better? Measure it.</h3>
         <ul class="why-list">
           <li><strong>Repeat mistakes per 100:</strong> <code>thumbgate effect</code>.</li>
           <li><strong>Approval trend:</strong> <code>thumbgate stats</code>.</li>
