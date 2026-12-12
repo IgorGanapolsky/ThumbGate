@@ -2,7 +2,7 @@
   "name": "thumbgate",
   "displayName": "ThumbGate",
   "description": "ThumbGate checks shell commands before they run. Give a command a thumbs-down to flag matching retries. Learned rules warn by default.",
-  "version": "1.99.4",
+  "version": "1.100.0",
   "author": {
     "name": "Igor Ganapolsky",
     "url": "https://github.com/IgorGanapolsky"

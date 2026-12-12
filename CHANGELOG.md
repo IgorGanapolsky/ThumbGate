@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.100.0
+
+### Minor Changes
+
+- 48b757a: `thumbgate doctor` now lists every copy (hook runtime, global npm, ~/.thumbgate/checkout, Cursor extension) and flags any that differ. `thumbgate self-update --all` fast-forwards a clean checkout, prunes older Cursor extension folders and disables LaunchAgents whose target is gone.
+
+### Patch Changes
+
+- 6e00ac9: The checkout cancel page and the offer recommender (`/v1/billing/recommend-offer`) no longer offer the $9.99 Playbook or the $49 Production Bundle. Neither is on /pricing. Recovery now points at Pro, the current plans, or sending the workflow first; the recommender picks only Pro or the current plans.
+- c61e9f9: Owner console: checkout sessions opened by agent QA walks (tagged qa, verify, synthetic, probe or smoke in the session's source fields) are counted as owner and test, not as real people.
+- f0c5f4d: thumbgate.ai now lets Microsoft Clarity's recorder script load after a visitor accepts analytics. The site's own security policy was blocking it on every page, so Clarity recorded no visits.
+- 595dc0b: The one-time Pro line now also shows on an install's first gate warning (worded "flagged", never counted as a stop), not only on the first hard deny, since hard denies became rare after the Dec 1 cut. The line still says the check that fired stays free.
+- 254208f: `thumbgate init` now ends with one line on how to turn on anonymous usage counts (`npx thumbgate telemetry on`), shown only to people who never chose; an explicit "off", `DO_NOT_TRACK=1` or `THUMBGATE_NO_TELEMETRY=1` keeps it silent. `/v1/metrics/real` now says in its activation funnel that counts are a floor: since 1.85.0 installs report only after opting in, so a low "returned later" number is missing data, not churn.
+- e8daad8: Install pages: one sentence to paste into your agent comes first; Claude Code in a terminal and the Claude desktop app are separate tabs, each with its own check and removal; the Grok Build panel shows only Grok commands; no "copy all" button; the diagram shows the warn outcome; the screenshot caption says it is a terminal run. /install leads with Claude Code, gives every command a copy button and a check and removal line, and no longer scrolls sideways on a phone.
+- e903fde: Install copy buttons now say where to paste ("Copied. Paste into Claude Code") and the install section states which version each route delivers.
+- 73622b3: Honesty fixes from the install audit: no page says a learned warning shows your own words (a new-session check found it does not yet), the Grok button says it runs the terminal install, the Claude request checks the CLI version, and /pricing points to the install steps instead of npm.
+- 407759b: Install section: limits shown above each action, terminal-first Claude command with slash commands folded, allowed/warning/denied diagram labels. /install: npm quickstart below the plugin and labelled older build, Claude Desktop MCP card marked advisory with the MCPB bundle pending verification.
+- 3e9882f: Install section: "Open in the Claude desktop app" (claude://code/new) and "Open in Grok Build" (cursor deeplink) buttons that pre-fill an install request, with a copy fallback. Both labelled not click-tested.
+- 8c5962f: Install section: Claude-only recovery steps no longer show under Grok Build, the diagram shows the warn outcome, the copy-all button is gone, and /install gets a copy button per card plus a single-column mobile fix.
+- bbcb705: Add a regression test for the install surfaces: Grok Build shows no Claude steps, no copy-all button, three outcomes in the diagram, a Copy button per command.
+- 6a029a0: Install page: the team section now sends people to the self-service Team seat selector on /pricing (14-day trial, card required, $24/user/month) with the pilot as a secondary link. The selector defaults to 2 seats, requires a quantity and clears the sticky nav when jumped to.
+- 3953442: `/go/playbook-999`, `/go/playbook-10` and `/go/bundle-49` now answer 410 with a pointer to `/pricing`, like the other retired offers. These one-time offers were never on `/pricing`, never had a paid checkout, and their Stripe Payment Links are deactivated.
+- 60ceb6c: Use the same reviewable Claude Desktop and Grok terminal setup requests across install, homepage and pricing. Include tested removal commands and check a learned warning in a second session.
+- aecaa58: Team checkout is configured with the $24 per seat per month Stripe price, matching the price the site shows. The old $49 price stays in Stripe for anyone already on it.
+- a62375a: Pricing page: the Team seat form now records a checkout_start event on a valid submit (its button has no link, so the click handler missed it) and shows the calculated monthly total (seats x $24, $0 today during the 14-day trial) before checkout.
+- 0310468: Install widget (homepage and /install): the tested terminal command is the main Claude action, the check and removal steps are always visible, and "Open Claude Desktop" moves into a second, unverified option.
+
 ## 1.99.4
 
 ### Patch Changes
