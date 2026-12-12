@@ -267,7 +267,8 @@ function formatReport(report) {
   const lines = [];
   lines.push('ThumbGate self-improvement cycle');
   lines.push(`  mode: ${report.mode}${report.mode === 'propose' ? ' (proposals only; run `thumbgate improve --apply` to change gates)' : ''}`);
-  lines.push(`  learned gates: ${s.learnedGates} (${s.blockGates} block, ${s.warnGates} warn), overrides seen: ${s.overrides}`);
+  lines.push(`  learned gates: ${s.learnedGates} (${s.blockGates} stored as block, ${s.warnGates} as warn), overrides seen: ${s.overrides}`);
+  if (s.blockGates > 0) lines.push('  note: a learned rule stored as block still only warns unless strict mode or THUMBGATE_THUMBS_DOWN_BLOCKS=1 is on');
   const rate = s.repeatMissesPer100 == null ? 'no lesson injections yet' : `${s.repeatMissesPer100} per 100 lesson injections (${s.repeatMisses} of ${s.lessonInjections})`;
   lines.push(`  repeat misses: ${rate}`);
   if (report.trend.change != null) {
