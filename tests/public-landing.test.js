@@ -709,7 +709,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(landingPage, /permissionDecision":"deny/);
   assert.doesNotMatch(hero, /Illustrative example|0\.5ms|0\.4ms/);
   assert.doesNotMatch(hero, /Cline|OpenCode|Amp\b/);
-  assert.match(hero, /href="#see-it" data-cta-id="hero_try_preview"/);
+  assert.match(hero, /id="hero-play" data-cta-id="hero_try_preview"/);
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
