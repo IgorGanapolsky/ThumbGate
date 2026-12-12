@@ -694,7 +694,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(hero, /The guardrail and learning layer for Claude Code/);
   assert.doesNotMatch(landingPage, /self-improving (?:product|ThumbGate) loop|self-improving firewall/i);
   assert.match(hero, /Force-push and rm -rf ~ are denied\./i);
-  assert.match(hero, /flagged before it runs again, in any session/i);
+  assert.match(hero, /its next match is warned before it runs, in any session/i);
   assert.doesNotMatch(landingPage, /even reworded|most rewordings/i, 'the hero must not promise what the coverage table says is not caught');
   assert.doesNotMatch(landingPage, /Claude Code will not run it again/i);
   assert.doesNotMatch(hero, /never blocks your normal work|unchecked claims/i, 'one promise: the gate');

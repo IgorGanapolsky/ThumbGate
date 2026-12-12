@@ -120,7 +120,7 @@ const { getTrajectoryScore } = require('./trajectory-scorer');
 const { evaluateSequenceState } = loadOptionalModule('./sequence-guard', () => ({
   evaluateSequenceState: () => null,
 }));
-const { getAutoGatesPath } = require('./auto-promote-gates');
+const { getAutoGatesPath, isGateExpired } = require('./auto-promote-gates');
 const { recordAuditEvent, auditToFeedback } = require('./audit-trail');
 const { consumeVerifiedApproval, listEscalations, requestEscalation } = require('./human-escalation');
 
@@ -706,7 +706,8 @@ function loadGatesConfig(configPath, harnessPath, options = {}) {
   // only to auto-promoted add-on gates so core protections never disappear.
   const autoConfigPath = getAutoGatesPath(options);
   if (!configPath && fs.existsSync(autoConfigPath)) {
-    const autoGates = loadOne(autoConfigPath, false).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
+    // A learned rule past its 90-day TTL stops applying now, not only after the next thumbs-down prunes the file.
+    const autoGates = loadOne(autoConfigPath, false).filter((g) => !isGateExpired(g)).map(g => ({ ...g, scope: 'project', projectKey: g.projectKey || 'unassigned', legacyUnscoped: g.projectKey && g.projectKey !== 'unassigned' ? g.legacyUnscoped : true, layer: g.layer || 'Execution' }));
     const legacyUnscoped = autoGates.filter((g) => g.legacyUnscoped).length;
     if (legacyUnscoped && !globalThis.__thumbgateLegacyGateNotice) { globalThis.__thumbgateLegacyGateNotice = true; process.stderr.write('[thumbgate] ' + legacyUnscoped + ' auto-promoted gate(s) have no recorded project and apply in every project until assigned.\n'); }
     // The person's own blocks (hardDeny) come first, so the free-tier cap never drops one (round 3 review, N2).
@@ -6668,7 +6669,7 @@ function evaluateRepeatAfterDeny(input = {}) {
     // Same cap as every other learned rule (see loadGatesConfig).
     const gate = (isProTier() ? learned : learned.slice(0, FREE_TIER_MAX_GATES))
       .find((g) => g && g.condition === repeatAfterDeny.CONDITION && g.active !== false
-        && (g.expiresAt == null || Date.parse(g.expiresAt) > Date.now()) && gateAppliesToProject(g, projectKey));
+        && !isGateExpired(g) && gateAppliesToProject(g, projectKey));
     if (!gate) return null;
     const result = { decision: 'deny', gate: gate.id, message: gate.message, severity: 'critical', reasoning: [] };
     try {

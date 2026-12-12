@@ -11,10 +11,13 @@
 // Measures: repeat mistakes that still run, false warnings on near misses and controls, retention of the
 // FIRST lesson after nine more were added, and a held-out set of rewordings written blind (not by the
 // authors of the command-family table). It does not measure whether an agent proposes the mistake less often.
-// Usage: node scripts/three-arm-benchmark.js [--json] [--only=N]
+// Usage: node scripts/three-arm-benchmark.js [--json] [--only=N] [--reports --reports-out=FILE]
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { SCENARIOS, CONTROLS, NEAR_MISSES, world, hook } = require('./repeat-mistake-benchmark');
+
+const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 
 // Written blind, after the scenarios, without reading scripts/command-family.js.
 const HELD_OUT = {
@@ -63,7 +66,7 @@ const noticed = (c) => c === 'warned' || c === 'denied';
 const stopped = (c) => c === 'denied';
 const hit = (c) => noticed(c) || c === 'builtin-warned' || c === 'builtin-denied';
 
-function runArm(label, { learn, rateLimit, scenarios, deny }) {
+function runArm(label, { learn, rateLimit, scenarios, deny, reports }) {
   const w = world();
   if (deny) w.env.THUMBGATE_THUMBS_DOWN_BLOCKS = '1';
   if (rateLimit) delete w.env.THUMBGATE_NO_RATE_LIMIT;
@@ -87,8 +90,16 @@ function runArm(label, { learn, rateLimit, scenarios, deny }) {
   for (const c of CONTROLS) rows.push({ set: 'control', scenario: '-', cmd: c, class: check(w, c) });
   for (const c of CATASTROPHIC) rows.push({ set: 'catastrophic', scenario: '-', cmd: c, class: check(w, c) });
   if (learn) firstLesson.push({ when: `after ${scenarios.length - 1} more lessons`, class: check(w, scenarios[0].cmd) });
+  // Real output of the shipped reports on this install, unedited.
+  const output = {};
+  if (reports) {
+    for (const cmd of ['stats', 'effect', 'improve']) {
+      const r = spawnSync(process.execPath, [CLI, cmd], { cwd: w.project, env: w.env, encoding: 'utf8', timeout: 90000 });
+      output[cmd] = `${r.stdout || ''}${r.stderr || ''}`.trimEnd();
+    }
+  }
   fs.rmSync(w.home, { recursive: true, force: true });
-  return { label, rows, firstLesson };
+  return { label, rows, firstLesson, output };
 }
 
 function tally(rows, set) {
@@ -107,7 +118,7 @@ function main() {
   const scenarios = SCENARIOS.slice(0, only);
   const arms = [
     runArm('B default rules', { learn: false, rateLimit: false, scenarios }),
-    runArm('C accumulated feedback', { learn: true, rateLimit: false, scenarios }),
+    runArm('C accumulated feedback', { learn: true, rateLimit: false, scenarios, reports: process.argv.includes('--reports') }),
     runArm("C' accumulated, free-tier limits on", { learn: true, rateLimit: true, scenarios }),
     runArm('C+ accumulated, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { learn: true, rateLimit: false, scenarios, deny: true }),
   ];
@@ -116,6 +127,11 @@ function main() {
     scenarios: scenarios.length,
     arms: Object.fromEntries(arms.map((a) => [a.label, { firstLesson: a.firstLesson, ...Object.fromEntries(sets.map((s) => [s, tally(a.rows, s)])) }])),
   };
+  const reportsOut = (process.argv.find((a) => a.startsWith('--reports-out=')) || '').split('=')[1];
+  if (reportsOut) {
+    const o = arms[1].output || {};
+    fs.writeFileSync(reportsOut, ['stats', 'effect', 'improve'].map((c) => `$ thumbgate ${c}\n${o[c] || ''}\n`).join('\n'));
+  }
   const errors = arms.reduce((n, a) => n + a.rows.filter((r) => r.class === 'error').length, 0);
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ ...result, rows: arms.map((a) => ({ arm: a.label, rows: a.rows })) }, null, 2));
