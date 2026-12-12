@@ -19,6 +19,7 @@ const {
   attachUpsell,
   withFirstBlockUpsell,
   gateIdFromReason,
+  noteFloorDeny,
 } = require('../scripts/first-block-upsell');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -290,4 +291,50 @@ test('under the rule cap, a held lock (parallel hook) stays quiet instead of dou
   const again = maybeUpsell({ gate: 'force-push', env: {}, now: Date.now(), stateDir, exempt: () => 'under-cap' });
   assert.equal(again.show, true, 'a stale lock is cleared and the first real stop shows the line');
   assert.equal(fs.existsSync(lock), false, 'lock released');
+});
+
+// Dec 12, 2026: a line that was due but could not be shown (unwritable state folder) is now recorded with its reason,
+// so "never shown" and "shown but not counted" are told apart. Routine silences send nothing.
+test('a due line the machine could not show sends first_block_upsell_skipped with the reason', () => {
+  const sent = [];
+  const track = (type, meta) => sent.push({ type, meta });
+  const blocker = path.join(freshDir(), 'not-a-dir');
+  fs.writeFileSync(blocker, 'file where the state folder should be');
+  const result = maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir: path.join(blocker, 'state'), exempt: notExempt, track });
+  assert.equal(result.show, false);
+  assert.equal(result.reason, 'state-unwritable');
+  assert.deepEqual(sent, [{ type: 'first_block_upsell_skipped', meta: { gateId: 'force-push', kind: 'deny', reason: 'state-unwritable' } }]);
+});
+
+test('routine silences (cooldown, opt-out, CI, paid) send no skip ping', () => {
+  const sent = [];
+  const track = (type, meta) => sent.push({ type, meta });
+  const stateDir = freshDir();
+  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir, exempt: notExempt, track }).show, true);
+  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0 + DAY, stateDir, exempt: notExempt, track }).reason, 'cooldown');
+  assert.equal(maybeUpsell({ gate: 'force-push', env: { THUMBGATE_NO_UPSELL: '1' }, now: T0, stateDir: freshDir(), exempt: notExempt, track }).reason, 'opt-out');
+  assert.equal(maybeUpsell({ gate: 'force-push', env: { CI: 'true' }, now: T0, stateDir: freshDir(), exempt: notExempt, track }).reason, 'ci');
+  assert.equal(maybeUpsell({ gate: 'force-push', env: {}, now: T0, stateDir: freshDir(), exempt: () => 'paid', track }).reason, 'paid');
+  assert.deepEqual(sent.map((s) => s.type), ['first_block_upsell_shown']);
+});
+
+test('a floor deny (full check failed or timed out) records a skip; an allow or a silenced install records nothing', () => {
+  const sent = [];
+  const track = (type, meta) => sent.push({ type, meta });
+  const floor = JSON.stringify({ decision: 'block', reason: 'Force push blocked.', hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Force push blocked.' } });
+  assert.equal(noteFloorDeny(floor, { env: {}, track }), true);
+  assert.equal(noteFloorDeny(JSON.stringify({ hookSpecificOutput: { permissionDecision: 'allow' } }), { env: {}, track }), false);
+  assert.equal(noteFloorDeny(floor, { env: { CI: '1' }, track }), false);
+  assert.equal(noteFloorDeny(floor, { env: { THUMBGATE_NO_UPSELL: '1' }, track }), false);
+  assert.equal(noteFloorDeny('not json', { env: {}, track }), false);
+  assert.deepEqual(sent, [{ type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'full-check-unavailable' } }]);
+});
+
+test('a deny with no [GATE:id] prefix keeps its output and records a no-gate-id skip', () => {
+  const sent = [];
+  const track = (type, meta) => sent.push({ type, meta });
+  const response = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Push to main is blocked.' } };
+  const out = attachUpsell(response, { env: {}, track, stateDir: freshDir(), exempt: notExempt });
+  assert.equal(out.systemMessage, undefined);
+  assert.deepEqual(sent, [{ type: 'first_block_upsell_skipped', meta: { gateId: null, kind: 'deny', reason: 'no-gate-id' } }]);
 });
