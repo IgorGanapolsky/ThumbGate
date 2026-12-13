@@ -20,7 +20,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getFeedbackPaths, readJSONL } = require('./feedback-loop');
+const { getFeedbackPaths } = require('./feedback-loop');
 const { loadModel, saveModel, updateModel, samplePosteriors, getReliability } = require('./thompson-sampling');
 const { buildResearchBrief } = require('./hf-papers');
 const { ensureDir, readJsonl } = require('./fs-utils');

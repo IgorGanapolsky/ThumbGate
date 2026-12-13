@@ -11,7 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { scanForPii, redactPii, gateDpoExport } = require('./pii-scanner');
+const { redactPii, gateDpoExport } = require('./pii-scanner');
 const { resolveFeedbackDir } = require('./feedback-paths');
 const { tokenizeFormatPreservingVaultless } = require('./secret-redaction');
 

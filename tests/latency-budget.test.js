@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { LatencyTracker, PROFILES } = require('../src/latency-budget.js');
+const { LatencyTracker } = require('../src/latency-budget.js');
 
 test('Latency Budget: initializes with standard profiles', () => {
   const std = new LatencyTracker('standard_agent');
