@@ -9,7 +9,7 @@
 ## Setup
 
 1. Ensure `.env` contains `GEMINI_API_KEY`.
-2. Optionally copy `.env.paperbanana.example` to `.env.paperbanana` and tune model/cost knobs.
+2. Optionally copy `docs/paperbanana.env.example` to `.env.paperbanana` and tune model/cost knobs.
 3. Install PaperBanana (`pipx install paperbanana` or `python3 -m pip install --user paperbanana`).
 4. Run:
 

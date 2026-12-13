@@ -59,15 +59,12 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
 - **Warns after your 👎:** the agent is warned before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
-- **Corrections compound:** a thumbs-down becomes a lesson, and repeated ones auto-promote into checks.
-- **You can see if it stuck:** `thumbgate effect` and `effect --receipts` show whether each correction came back.
-- **Tuning stays yours:** `thumbgate improve` proposes changes and applies none until `--apply`. It improves the rule corpus; it does not retrain the model.
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
 **Shipped today:** the default denies, thumbs-down holds and learned checks, and `thumbgate stats`, `effect` and `improve` to show whether corrections stuck. Foresight at session start lists mistakes that repeated across your recent Claude Code sessions; it is advisory and blocks nothing. **Not shipped yet (coming):** predicting risky actions before they run, self-healing checks, and the Claude Desktop extension.
 
-[**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) (three clicks, real output) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs) (write and test a rule in your browser)
+[**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs)
 
 ## How it learns
 
@@ -103,9 +100,9 @@ flowchart LR
 | Repeats that ran unwarned over 8 sessions | 4 of 30 (30 of 30 without ThumbGate; 23 of 30 with the free limits) |
 | With the free limits left on | 3 of 10 lessons kept |
 
-Learned rules warn by default; with deny mode on, the lesson alarms become refusals. Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js` · `node scripts/repeat-curve-benchmark.js` (a recorded agent, so it does not show whether a live agent proposes mistakes less often).
+Every miss: [benchmark](https://thumbgate.ai/learn/how-we-test-whether-learned-rules-help) · [interactive replay](https://thumbgate.ai/learn/learning-replay) · [how rules improve](https://thumbgate.ai/learn/how-thumbgate-improves-its-rules) · `node scripts/three-arm-benchmark.js` · `node scripts/repeat-curve-benchmark.js` (a recorded agent, so it does not show whether a live agent proposes mistakes less often).
 
-Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Free keeps 3 active learned rules; in our replay free kept 3 of 10 lessons, which is where Pro helps. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
+Does it stick? `thumbgate effect` counts repeat mistakes per 100 and blocks you overrode, `thumbgate stats` shows your approval trend, and `thumbgate improve` proposes loosening or tightening checks (nothing changes until `--apply`). Set `THUMBGATE_SELF_TUNE=apply` for unattended tuning that only tightens; loosening always waits for you. Rules learned automatically carry a 90-day expiry. ThumbGate learns from your feedback and session outcomes; it does not retrain the model.
 
 | What | Runs on its own? | Can it stop a command? |
 |---|---|---|
@@ -129,7 +126,7 @@ You get `"permissionDecision":"deny"` and `[GATE:force-push] Force push blocked.
 
 ## Thumbs, holds and unblocking
 
-- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead" (set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse it), and the lesson is saved as a check that warns. After three matching thumbs-downs it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
+- **👎 in Claude Code:** type `thumbs down: <what went wrong>`. The agent is warned before it repeats that command until you say "go ahead", and the lesson is saved as a check that warns. After three matching thumbs-downs it is marked to block, which applies when `THUMBGATE_THUMBS_DOWN_BLOCKS=1` is set.
 - **👍:** type `thumbs up` to record what worked and release a hold.
 - **Release a hold:** `npx thumbgate holds release`.
 - **Lift a gate for an hour:** `npx thumbgate unblock <gate-id> --reason "why"`. Catastrophic, secret and self-protect gates cannot be lifted; change the command instead.
