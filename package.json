@@ -1769,11 +1769,11 @@
   "overrides": {
     "adm-zip": "0.6.1",
     "@google/genai": {
-      "protobufjs": "7.6.5"
+      "protobufjs": "7.6.6"
     },
     "brace-expansion": "5.0.12",
     "onnxruntime-web": {
-      "protobufjs": "7.6.5"
+      "protobufjs": "7.6.6"
     },
     "express@4.22.1": {
       "path-to-regexp": "0.1.13"
