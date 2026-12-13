@@ -59,7 +59,7 @@ jobs:
           # 404 = function not shipped yet (next Netlify production deploy); 424 = #entire missing or app not invited, which fails visibly; 202 = not a final verdict.
           case "$code" in 200|202|404) ;; *)
             case "$(cat "$RUNNER_TEMP/post.txt")" in
-              *account_inactive*|*invalid_auth*|*token_revoked*|*not_authed*) echo "::error title=Slack bot token is dead::SLACK_BOT_TOKEN on the thumbgate Netlify site no longer authenticates. Reinstall the ThumbGate Slack app and update that env var, then redeploy. No repo change fixes this." ;;
+              *account_inactive*|*invalid_auth*|*token_revoked*|*not_authed*) echo "::warning title=Slack bot token is dead::SLACK_BOT_TOKEN on the thumbgate Netlify site no longer authenticates. Reinstall the ThumbGate Slack app and update that env var, then redeploy. No repo change fixes this. This job passes so the commit is not marked red for a notifier outage; Slack posts stay off until it is fixed." ; exit 0 ;;
             esac
             exit 1 ;;
           esac
