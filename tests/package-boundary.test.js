@@ -203,7 +203,7 @@ test('npm package ships a slim runtime boundary instead of repo/dev surfaces', (
     // (X/Twitter retired from active distribution 2026-04-20).
     'scripts/reddit-dm-outreach.js',
     'scripts/reddit-monitor-cron.sh',
-    'sales/apollo-buyer-search.json',
+    'docs/commercial/sales/apollo-buyer-search.json',
     'scripts/perplexity-command-center.js',
     'scripts/perplexity-marketing.js',
     'scripts/build-claude-mcpb.js',
