@@ -6,7 +6,7 @@
  */
 
 const path = require('node:path');
-const { LatencyTracker, PROFILES } = require('../src/latency-budget.js');
+const { LatencyTracker } = require('../src/latency-budget.js');
 
 function parseArgs(args) {
   const options = {

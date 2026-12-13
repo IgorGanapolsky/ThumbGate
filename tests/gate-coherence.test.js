@@ -14,7 +14,7 @@ const {
   getDefaultProbes,
   runCoherenceAnalysis,
 } = require('../scripts/gate-coherence');
-const { validateSpec, loadSpecDir, allSpecsToGateConfigs } = require('../scripts/spec-gate');
+const { validateSpec, allSpecsToGateConfigs } = require('../scripts/spec-gate');
 
 const TEST_SPEC = {
   name: 'test-safety',

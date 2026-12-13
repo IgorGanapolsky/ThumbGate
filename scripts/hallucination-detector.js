@@ -10,7 +10,6 @@
  */
 
 const { constructContextPack } = require('./contextfs');
-const { matchSkillPacks } = require('./skill-packs');
 
 // ---------------------------------------------------------------------------
 // 1. Claim Decomposition & Verification

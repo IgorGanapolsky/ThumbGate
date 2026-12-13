@@ -7,7 +7,6 @@ const os = require('os');
 const { resolveFeedbackDir } = require('./feedback-paths');
 const { parseFeedbackFile, classifySignal, analyzeWithLLM, analyze, promoteToGates } = require('./feedback-to-rules');
 const { inferStructuredLessonLLM, inferStructuredLesson, createLesson } = require('./lesson-inference');
-const { isAvailable } = require('./llm-client');
 
 const MAX_ENTRIES_PER_RUN = 20;
 const DELAY_BETWEEN_CALLS_MS = 500;

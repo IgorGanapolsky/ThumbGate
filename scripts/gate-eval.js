@@ -30,7 +30,7 @@ const path = require('node:path');
 const { readJsonl, appendJsonl } = require('./fs-utils');
 const { resolveFeedbackDir } = require('./feedback-paths');
 const { expandFixturePlaceholders } = require('./secret-fixture-tokens');
-const { evaluateAction, loadSpecDir, validateSpec } = require('./spec-gate');
+const { evaluateAction, loadSpecDir } = require('./spec-gate');
 
 const EVAL_DIR = path.join(__dirname, '..', 'config', 'evals');
 const EVAL_RESULTS_FILE = 'gate-eval-results.jsonl';

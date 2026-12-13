@@ -1192,7 +1192,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // --wire-hooks only mode: skip scaffolding, just wire hooks
   if (args['wire-hooks']) {
-    const { wireHooks, parseFlags: parseHookFlags } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
+    const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
     if (hookResult.error) {
       console.error(hookResult.error);
@@ -5746,7 +5746,7 @@ switch (COMMAND) {
       process.exit(1);
     }
     const { initDB: initDBReview } = require(path.join(PKG_ROOT, 'scripts', 'lesson-db'));
-    const { findStaleLessons, restoreLesson, autoArchive: autoArchiveReview } = require(path.join(PKG_ROOT, 'scripts', 'lesson-rotation'));
+    const { findStaleLessons } = require(path.join(PKG_ROOT, 'scripts', 'lesson-rotation'));
     const reviewDb = initDBReview();
     const stale = findStaleLessons(reviewDb);
     if (stale.length === 0) {

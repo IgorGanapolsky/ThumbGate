@@ -16,7 +16,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { tagUrlsInText } = require('../utm');
 const { loadLocalEnv } = require('../load-env');
-const { validateContentForPlatforms, truncateForPlatform } = require('../platform-limits');
+const { validateContentForPlatforms } = require('../platform-limits');
 const { runStep, idempotencyKey } = require('../../durability/step');
 
 const ZERNIO_UTM = { source: 'zernio', medium: 'social', campaign: 'organic' };

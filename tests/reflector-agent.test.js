@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-const { describe, it, before, after } = require('node:test');
+const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

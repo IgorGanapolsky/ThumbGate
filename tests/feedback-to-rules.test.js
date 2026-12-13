@@ -1,7 +1,7 @@
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { parseFeedbackFile, classifySignal, analyze, toRules, normalize } = require('../scripts/feedback-to-rules');
+const { classifySignal, analyze, toRules, normalize } = require('../scripts/feedback-to-rules');
 
 describe('feedback-to-rules', () => {
   it('classifySignal returns negative for known negative signals', () => {
