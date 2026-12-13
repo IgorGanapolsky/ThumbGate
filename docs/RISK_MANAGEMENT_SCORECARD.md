@@ -24,8 +24,8 @@ Each dimension score is the plain average of its rows below.
 
 | Criterion (SaferAI no.) | Score | Evidence | What would raise it |
 | --- | --- | --- | --- |
-| Known risks classified (1.1.1) | 90 | `config/risk-taxonomy.json` maps all 55 gates in `config/gates/default.json` to 10 named risks; `tests/risk-taxonomy.test.js` fails when a gate is added without a risk; `docs/THREAT_MODEL.md` "What the hook DOES enforce" | Classify the thumbs-down mistake classes against the same taxonomy |
-| Exclusions justified (1.1.2) | 90 | `docs/THREAT_MODEL.md` "What the hook does NOT contain (honest limits)": `curl \| bash`, write-then-run, package-script wrappers, subprocess handoff, egress; `scripts/risk-register.js` lists unclassified thumbs-downs instead of dropping them | Keep the list current as new bypass classes are found |
+| Known risks classified (1.1.1) | 90 | `config/risk-taxonomy.json` maps all 55 gates in `config/gates/default.json` to 10 named risks; `tests/risk-taxonomy.test.js` fails when a gate is added without a risk; `THREAT_MODEL.md` "What the hook DOES enforce" | Classify the thumbs-down mistake classes against the same taxonomy |
+| Exclusions justified (1.1.2) | 90 | `THREAT_MODEL.md` "What the hook does NOT contain (honest limits)": `curl \| bash`, write-then-run, package-script wrappers, subprocess handoff, egress; `scripts/risk-register.js` lists unclassified thumbs-downs instead of dropping them | Keep the list current as new bypass classes are found |
 | Internal red teaming (1.2.1) | 50 | `tests/redteam-5-attacks.test.js` (5 scripted attacks: secret exfiltration, destructive command, scope breach, unauthorized financial, helper-script evasion); `tests/gate-evasion-matrix.test.js` (a denied command must stay denied however it is spelled) | Open-ended red teaming, not only scripted scenarios |
 | Third-party red teaming (1.2.2) | 0 | None | Invite an outside tester; publish their findings |
 | Risk modeling and prioritisation (1.3) | 50 | `config/risk-taxonomy.json`: each named risk has a severity, a harm model, its KRI and its KCI; a test requires every critical risk to have a blocking or approval gate; `thumbgate risk-register` orders mistake classes by severity x likelihood | Quantify likelihood per risk from the audit trail, not only thumbs-downs |
@@ -43,7 +43,7 @@ Each dimension score is the plain average of its rows below.
 
 | Criterion | Score | Evidence | What would raise it |
 | --- | --- | --- | --- |
-| Mitigations defined, with proof of sufficiency (3.1) | 50 | Gate patterns in `config/gates/default.json`; evasion property test `tests/gate-evasion-matrix.test.js`; `docs/THREAT_MODEL.md` says a hook alone is not containment and recommends a sandbox underneath | Measure the containment layer too, not only the policy layer |
+| Mitigations defined, with proof of sufficiency (3.1) | 50 | Gate patterns in `config/gates/default.json`; evasion property test `tests/gate-evasion-matrix.test.js`; `THREAT_MODEL.md` says a hook alone is not containment and recommends a sandbox underneath | Measure the containment layer too, not only the policy layer |
 | Third-party verification (3.1.x.3) | 0 | None | Outside review of the gates and the evasion matrix |
 | Monitoring of KRIs (3.2.1) | 75 | `thumbgate scorecard --record` writes `scorecard-history.jsonl` and compares with a week earlier | Alert when a bar regresses, not only on request |
 | Monitoring of KCIs (3.2.2) | 75 | `scripts/lesson-to-check.js` re-backtests enabled checks on every run and demotes one whose overrides pass 2%; demotions are logged to `lesson-check-false-positives.jsonl` | Report demotions in the risk register |
@@ -57,7 +57,7 @@ Each dimension score is the plain average of its rows below.
 | Advisory and challenge (4.2) | 25 | Elephant-Goldfish reviews: fresh-context reviewers with no author context challenge each design (`docs/designs/reviews/`) | A human second reviewer for critical-class changes |
 | Audit (4.3) | 25 | Append-only `audit-trail.jsonl`; `npm run rulesets:check` flags branch-protection drift (`config/main-branch-ruleset.json`) | External audit |
 | Oversight (4.4) | 0 | Single-maintainer project; no board or outside body | An advisory reviewer outside the project |
-| Transparency (4.6) | 75 | Public repository; `docs/THREAT_MODEL.md`, `SECURITY.md` (how to report a bypass), `VERIFICATION_EVIDENCE.md` | Publish incident write-ups |
+| Transparency (4.6) | 75 | Public repository; `THREAT_MODEL.md`, `SECURITY.md` (how to report a bypass), `VERIFICATION_EVIDENCE.md` | Publish incident write-ups |
 
 ## Use in marketing
 

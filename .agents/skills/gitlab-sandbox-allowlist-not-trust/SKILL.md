@@ -35,7 +35,7 @@ HARD fail closed. REFUSE SKU clones. ECI: maintenance of existing egress rails o
 - https://about.gitlab.com/blog/ai-agent-sandbox/
 - `scripts/allowlist-bridge-honesty.js`
 - `scripts/agent-egress-policy.js` (`STATIC_ALLOW_BRIDGE`, `ALLOWLIST_BRIDGE_CREDENTIAL`)
-- `docs/THREAT_MODEL.md` policy-vs-containment
+- `THREAT_MODEL.md` policy-vs-containment
 - `/high-roi-steal-and-finish` · `/eci-thumbgate-ip-wall`
 
 ## Examples (show, don't tell)

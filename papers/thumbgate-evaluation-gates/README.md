@@ -5,7 +5,7 @@ ArXiv-oriented source for ThumbGate evaluation framework.
 ## Build
 
 ```bash
-cd docs/papers/thumbgate-evaluation-gates
+cd papers/thumbgate-evaluation-gates
 tectonic main.tex
 # or: pdflatex main.tex && pdflatex main.tex
 ```
