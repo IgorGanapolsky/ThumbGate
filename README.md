@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Your coding agent shouldn't need the same correction twice.</b><br>
-  ThumbGate is the guardrail and learning layer for Claude Code. Thumbs-down a mistake once and the next matching action is flagged before it runs, in any session. ThumbGate checks AI coding actions before they run: allow, warn or deny.
+  ThumbGate is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check. Repeated patterns auto-promote. Measurement shows whether it stuck. You (or a restricted auto-tighten) decide what changes. The next matching action is flagged before it runs, in any session.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -59,6 +59,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 - **Blocks the worst commands out of the box:** secret leaks, force-push, `git reset --hard`, `rm -rf` on home or root, `DROP TABLE`.
 - **Warns after your 👎:** the agent is warned before it repeats the command you marked wrong, until you say go ahead. It is a warning by default; set `THUMBGATE_THUMBS_DOWN_BLOCKS=1` to refuse the repeat instead.
 - **Learns from your thumbs-downs:** a 👎 with a reason becomes a lesson the agent sees before a matching action, and repeated ones become checks.
+- **Improves under your control:** measurement (`effect`, `stats`) shows whether corrections stuck; `improve` proposes loosen/tighten changes you approve with `--apply` (or restricted auto-tighten via `THUMBGATE_SELF_TUNE=apply`).
 - **Checks some claims:** in Claude Code, a reply that says "deployed" with no proof is sent back to the agent.
 - **Runs on your machine:** no account and no cloud needed for the checks.
 
@@ -66,7 +67,7 @@ Other agents (Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode and other MCP clie
 
 [**▶ Teach it a rule in your browser**](https://thumbgate.ai/?utm_source=github&utm_medium=readme&utm_campaign=teach_demo#demo) · [GIF walkthrough](docs/media/thumbgate-demo.gif) · [Gate Rule Builder](https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs)
 
-## How it learns
+## How it learns (and improves)
 
 ```mermaid
 flowchart LR
@@ -77,6 +78,8 @@ flowchart LR
   E --> C
   F["Recent sessions: failures, reverts, declined calls"] --> G["Advisory briefing at session start"]
 ```
+
+**How the system improves:** ThumbGate improves the local rule corpus on your machine. A thumbs-down becomes a lesson. Repeated matching failures auto-promote into active checks. `thumbgate effect` and `stats` measure whether the same mistake came back. `thumbgate improve` proposes loosening checks you keep overriding and tightening ones that keep firing; nothing changes until you run it with `--apply`. Optional `THUMBGATE_SELF_TUNE=apply` tightens only. The underlying model is never retrained. Free keeps 3 active learned rules; Pro keeps all. Rules expire after 90 days by default.
 
 1. **Session 1:** your agent runs `migrate --env prod --force`. You reply 👎 *Wrong database. Do not migrate production without my approval.* A lesson and a matching check are saved locally.
 2. **Session 2, a brand-new chat:** the same command is flagged before it runs (the warning names the command; it does not quote your words yet). It warns by default and the command can still run; strict mode denies it. Some rewordings slip through.
