@@ -9,6 +9,8 @@ export { AUDIENCE, REPO };
 
 const WORKFLOWS = ['entire-to-slack.yml'];
 export const CHANNEL_NAME = process.env.SLACK_ENTIRE_CHANNEL || 'entire';
+const postedChecks = new Map();
+const DEDUPE_TTL_MS = 24*60*60*1000;
 
 export const verifyOidc = (token, jwks, now) => verifyWorkflowOidc(token, jwks, WORKFLOWS, now);
 
@@ -87,14 +89,28 @@ export default async (req) => {
   } catch {
     return new Response('bad json', { status: 400 });
   }
+  const checkRunId = report?.checkRunId;
+  if (!Number.isSafeInteger(checkRunId) || checkRunId <= 0) return new Response('bad check run id', { status: 400 });
+  const conclusion = String(report?.conclusion || '');
+  if (!['success', 'failure', 'neutral'].includes(conclusion)) return new Response('quiet: unsupported conclusion', { status: 202 });
   const payload = formatEntire(report);
   if (!payload) return new Response('quiet: not a final verdict', { status: 202 });
   const bot = process.env.SLACK_BOT_TOKEN;
   if (!bot) return new Response('slack bot token not configured', { status: 500 });
+  const now = Date.now();
+  for (const [key, expiresAt] of postedChecks) {
+    if (expiresAt <= now) postedChecks.delete(key);
+  }
+  const dedupeKey = `${report.pr}:${checkRunId}`;
+  if (postedChecks.has(dedupeKey)) {
+    return new Response(JSON.stringify({ posted: false, deduped: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+  postedChecks.set(dedupeKey, now + DEDUPE_TTL_MS);
   try {
     await post(bot, CHANNEL_NAME, payload);
     return new Response('sent', { status: 200 });
   } catch (err) {
+    postedChecks.delete(dedupeKey);
     return new Response(String(err.message || err).slice(0, 200), { status: err.code === 'no_channel' ? 424 : 502 });
   }
 };
