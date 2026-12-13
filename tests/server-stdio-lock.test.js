@@ -1,7 +1,7 @@
 // tests/server-stdio-lock.test.js
 'use strict';
 
-const { test, beforeEach, afterEach, mock } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');

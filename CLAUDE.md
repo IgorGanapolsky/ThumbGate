@@ -88,5 +88,5 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 ## Reference Pointers (Load on Demand)
 
-- **Everything else** (Claw, distribution, moat, Graphify, session hygiene, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`.
+- **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`.
 - **Recent thumbs:** Read RECENT-THUMBS.md first; it lives in private `IgorGanapolsky/ThumbGate-Core`, not in this public tree.

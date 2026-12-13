@@ -33,9 +33,9 @@
 const fs = require('fs');
 const path = require('path');
 const { resolveFeedbackDir } = require('./feedback-paths');
-const { parseFeedbackFile, classifySignal, promoteToGates } = require('./feedback-to-rules');
+const { parseFeedbackFile, classifySignal } = require('./feedback-to-rules');
 const { loadAutoGates, saveAutoGates, getAutoGatesPath, patternToGateId } = require('./auto-promote-gates');
-const { readEvolutionState, writeEvolutionState, captureEvolutionSnapshot, applyAcceptedMutation } = require('./evolution-state');
+const { readEvolutionState, writeEvolutionState, captureEvolutionSnapshot } = require('./evolution-state');
 const { isAvailable, callClaudeJson, MODELS } = require('./llm-client');
 const { ensureParentDir } = require('./fs-utils');
 

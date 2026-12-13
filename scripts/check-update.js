@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const os = require('os');
-const { execSync, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const PROJECT_ROOT = path.join(__dirname, '..');
 const GITHUB_REPO = 'IgorGanapolsky/ThumbGate';

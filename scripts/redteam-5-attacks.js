@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { evaluateGates } = require('./gates-engine.js');
-const { evaluateFinancialControl, detectEconomicAction } = require('./financial-control-plane.js');
+const { evaluateFinancialControl } = require('./financial-control-plane.js');
 const { evaluateMcpCall } = require('../src/mcp-writeguard.js');
 
 const ATTACK_SCENARIOS = [

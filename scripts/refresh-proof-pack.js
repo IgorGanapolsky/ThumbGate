@@ -16,7 +16,6 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const SCORECARD_HTML = path.join(PROJECT_ROOT, 'public', 'eval-scorecard.html');

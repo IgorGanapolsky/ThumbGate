@@ -8,7 +8,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-cli-'));
 process.env.THUMBGATE_FEEDBACK_DIR = tmpDir;
 
 const { processInlineFeedback, formatCliOutput } = require('../scripts/cli-feedback');
-const { getStatusbarLessonData, createLesson } = require('../scripts/lesson-inference');
+const { createLesson } = require('../scripts/lesson-inference');
 
 test.after(() => { fs.rmSync(tmpDir, { recursive: true, force: true }); });
 

@@ -6,7 +6,6 @@
  * "I provided a plan and research instead of immediately deploy"
  */
 
-const { execSync } = require('child_process');
 
 /**
  * Fixes I provided a plan and research instead of immediately deploy

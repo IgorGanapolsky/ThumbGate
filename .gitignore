@@ -1,7 +1,6 @@
 node_modules/
 .env*
 !.env.example
-!.env.paperbanana.example
 .DS_Store
 .claude/settings.local.json
 .claude/debug/

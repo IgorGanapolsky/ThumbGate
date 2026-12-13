@@ -14,7 +14,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const backupModule = require('../scripts/state-backup.js');
 
 function makeHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-state-'));
