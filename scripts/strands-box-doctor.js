@@ -12,7 +12,7 @@
 
 const { performance } = require('node:perf_hooks');
 const { createBoxSession, evaluateBoxAction, EVENT_FS_READ, EVENT_HTTP_REQUEST, EVENT_FS_DELETE } = require('../adapters/strands/strands-box-diode');
-const { normalizeToCanonicalAction, evaluateCrossHarnessInvariants, calculateTransferScorecard } = require('./multi-harness-invariants');
+const { calculateTransferScorecard } = require('./multi-harness-invariants');
 
 function runStrandsBoxDiagnostics() {
   const start = performance.now();

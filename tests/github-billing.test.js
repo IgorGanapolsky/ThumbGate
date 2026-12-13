@@ -6,7 +6,7 @@
  * Tests for GitHub Marketplace integration in scripts/billing.js and API server.
  */
 
-const { test, describe, before, after, beforeEach, afterEach } = require('node:test');
+const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');

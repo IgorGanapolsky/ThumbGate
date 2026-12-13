@@ -1,4 +1,4 @@
-const { describe, test, beforeEach, afterEach } = require('node:test');
+const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 
 // Always test without ambient provider credentials to avoid real calls.

@@ -104,7 +104,6 @@ async function pollGitHub(db) {
   const { views, clones, referrers, repoStats } = await fetchGitHubTraffic(token, repo);
 
   // Lazy-require sibling modules so they can be built/tested independently.
-  const { normalizeGitHubMetric: normalizeMetric } = require('../normalizer');
   const { upsertMetric, upsertFollowerSnapshot } = require('../store');
 
   const repoName = repo.split('/').pop();

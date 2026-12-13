@@ -29,9 +29,9 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { classifyFailureType, calculateTaskOutcomeMetrics } = require('./task-outcomes');
+const { classifyFailureType } = require('./task-outcomes');
 const { evaluateHarnessCeiling, partitionAcceptedEdits } = require('./rrsi-regularizer');
-const { diagnoseFailureIntervention, RAIL_MAP: OMP_RAILS } = require('./omp-coordination-honesty');
+const { diagnoseFailureIntervention } = require('./omp-coordination-honesty');
 
 const SOURCE_PAPER = 'arXiv:2610.11655 (Tian et al., Oct 2026)';
 const SOURCE_TITLE = 'Harness Evolution Hits a Ceiling: When Weight Training Should Begin';
