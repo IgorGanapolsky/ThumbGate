@@ -6,6 +6,11 @@
 // MAX_PER_SESSION warnings the rest of the session is quiet. Blocks are never touched. The gate still
 // counts every fire (gate-stats, audit trail), so its false-fire rate stays measurable.
 //
+// Learned rules are the exception (12 Dec 2026 audit): a warning from a rule the person taught with a thumbs-down
+// (gate id auto-...) is the repeat mistake ThumbGate exists to catch, so it shows on EVERY repeat in the session and never
+// counts toward or is hidden by the cap. Before, the agent's second attempt at the same mistake in one session got an
+// empty hook answer. THUMBGATE_LEARNED_WARN_REPEAT=once restores the old once-per-session behaviour for learned rules.
+//
 // THUMBGATE_WARN_BUDGET=off shows every warning; a number sets the per-session cap.
 
 const fs = require('node:fs');
@@ -40,6 +45,15 @@ function budget(env) {
   if (['off', '0', 'false', 'none'].includes(raw)) return null;
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : MAX_PER_SESSION;
+}
+
+// A rule learned from a person's thumbs-down (auto-promoted gate), not a shipped check.
+function isLearnedGate(gate) {
+  return /^auto-/.test(String(gate || ''));
+}
+
+function learnedRepeatsShown(env) {
+  return String(env.THUMBGATE_LEARNED_WARN_REPEAT || '').trim().toLowerCase() !== 'once';
 }
 
 function warnGateOf(line) {
@@ -78,10 +92,20 @@ function applyWarnBudget(output, { sessionId, env = process.env, now = Date.now(
 
   let suppressed = 0;
   let noted = false;
+  let annotated = false;
   const kept = [];
+  const learnedAlways = learnedRepeatsShown(env);
   for (const line of lines) {
     const gate = warnGateOf(line);
     if (!gate) { kept.push(line); continue; }
+    if (learnedAlways && isLearnedGate(gate)) {
+      session.learned ||= {};
+      session.learned[gate] = (session.learned[gate] || 0) + 1;
+      const n = session.learned[gate];
+      if (n > 1) annotated = true;
+      kept.push(n > 1 ? `${line} (repeat ${n - 1} of this learned mistake in this session)` : line);
+      continue;
+    }
     if (session.gates[gate] || session.shown >= cap) {
       session.gates[gate] = (session.gates[gate] || 0) + 1;
       suppressed += 1;
@@ -94,9 +118,9 @@ function applyWarnBudget(output, { sessionId, env = process.env, now = Date.now(
   }
   session.suppressed += suppressed;
   writeState(state, env);
-  if (!suppressed && !noted) return { output, suppressed: 0 };
+  if (!suppressed && !noted && !annotated) return { output, suppressed: 0 };
   hso.additionalContext = kept.filter((line) => line.trim()).join('\n');
   return { output: JSON.stringify(parsed), suppressed };
 }
 
-module.exports = { MAX_PER_SESSION, WARN_LINE, warnGateOf, countWarnLines, applyWarnBudget, statePath };
+module.exports = { MAX_PER_SESSION, WARN_LINE, warnGateOf, isLearnedGate, countWarnLines, applyWarnBudget, statePath };

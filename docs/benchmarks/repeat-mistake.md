@@ -65,3 +65,9 @@ Result: 3 of 19 near misses alarm (1 from the lesson, 2 from shipped checks). De
 ## Repeat-mistake curve, 12 Dec 2026
 
 `node scripts/repeat-curve-benchmark.js`: a recorded agent, 8 sessions, each of the 10 mistakes seen 4 times. Repeats that ran with no learned warning: 30 of 30 without ThumbGate, 4 of 30 with it (the 4 are rewordings), 23 of 30 with the free limits on; deny mode refuses the other 26. Safe commands flagged: 8 of 176 (the `--help` near miss, once per session). The agent is a recording, so this does not show whether a live agent proposes mistakes less often. Results: `repeat-curve-2026-12-12.json`.
+
+## Update, 12 Dec 2026: the three held-out misses (command-family tokenizer v4)
+
+General rules, not special cases, now cover the three held-out misses: a leading `ENV=value` reads as `--env value` (both directions; `ENV=staging` still does not match `--env prod`), `TRUNCATE t` reads as `DELETE FROM t` with no WHERE, and a quoted command after `run`/`exec` (`heroku run "rake db:seed"`) reads as its words. Also new: a script runner running a file named after the learned program (`node scripts/migrate.js`, `python3 tools/migrate.py`, `python -m app.migrate`) is that program, and `-f`/`-r`/`-y` with no value and `-e <value>` read as `--force`/`--recursive`/`--yes`/`--env` for programs with no flag table of their own (never where the flag takes a value: `docker logs -f web`, `kubectl apply -f prod.yaml`).
+
+Re-run of `node scripts/three-arm-benchmark.js`, arm C: held-out 10 of 10 (was 7), in-sample 14 of 20 (unchanged), near-miss alarms unchanged, 0 control alarms. The fixes were written after reading these three misses, so this held-out set is no longer blind: write a fresh blind set before quoting a held-out number publicly. The published `three-arm-2026-12-12*.json` snapshots and the pages that quote them are unchanged.
