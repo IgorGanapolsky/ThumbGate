@@ -1469,12 +1469,9 @@ function capture() {
   const { captureFeedback, analyzeFeedback, feedbackSummary, writePreventionRules } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { checkLimit } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
 
-  const { getUsage } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
-  const capLimit = checkLimit('capture_feedback');
-  if (!capLimit.allowed && (args.stats || args.summary)) {
-    limitNudge('capture_feedback', capLimit);
-    process.exit(1);
-  }
+  // --stats and --summary only read your own data: they neither spend a free-tier capture nor get refused once the
+  // daily capture count is used up (before, two looks at your stats used up the day and the third exited 1).
+  const capLimit = (args.stats || args.summary) ? { allowed: true } : checkLimit('capture_feedback');
   trackEvent('cli_capture', { command: 'capture' });
 
   if (args.stats) {
