@@ -62,9 +62,11 @@ test('anonymizeExample strips paths, emails, and secret literals', () => {
 test('thumbgate proof --days 30 --json is rerunnable from the audit trail and prints no secrets', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-proof-'));
   const auditPath = path.join(tmp, 'audit-trail.jsonl');
+  // The CLI filters by --days 30 against the real clock, so the rows must be recent.
+  const recent = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
   fs.writeFileSync(auditPath, [
-    record({ toolInput: { command: 'git push --force origin main' } }),
-    record({ source: 'cron', sessionId: 'nightly-cron', gateId: 'force-push' }),
+    record({ timestamp: recent, toolInput: { command: 'git push --force origin main' } }),
+    record({ timestamp: recent, source: 'cron', sessionId: 'nightly-cron', gateId: 'force-push' }),
   ].map((row) => JSON.stringify(row)).join('\n'));
 
   const cli = spawnSync(process.execPath, [
@@ -85,7 +87,7 @@ test('thumbgate proof --days 30 --json is rerunnable from the audit trail and pr
 
   const second = runProofCli(['--days', '30', '--json'], {
     silent: true,
-    now: NOW,
+    now: new Date().toISOString(),
     paths: { auditTrailPath: auditPath },
   });
   assert.equal(second.realAgentToolCallsBlocked, parsed.realAgentToolCallsBlocked);
