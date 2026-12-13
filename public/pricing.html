@@ -395,28 +395,40 @@
       if (!form) return;
       const input = form.querySelector('#team-seat-count');
       const total = form.querySelector('#team-seat-total');
-      // Same rule as normalizeSeatCount() in scripts/commercial-offer.js: Number(), rounded, 2 to 100 seats.
-      const seatsOf = function () { const v = Number(input.value); return Number.isFinite(v) && v > 0 ? Math.min(100, Math.max(2, Math.round(v))) : 0; };
+      const seatsOf = () => input.validity.valid ? input.valueAsNumber : 0;
+      const copyBtn = form.querySelector('[data-team-copy-quote]');
+      const copyStatus = form.querySelector('#team-copy-status');
+      let revision = 0;
       function render() {
+        revision += 1;
+        if (copyStatus) copyStatus.textContent = '';
         const n = seatsOf();
-        total.textContent = n ? n + ' seats: $' + (n * 24) + '/month after the trial, $0 today.' : 'Enter 2 to 100 seats.';
+        total.textContent = n ? n + ' seats: $' + (n * 24) + '/month after the trial, $0 today.' : 'Enter a whole number from 2 to 100.';
+        if (copyBtn) copyBtn.disabled = !n;
       }
       // Coming back from the confirmation page (?seat_count=N#team-seats) keeps the seat count the buyer chose.
       try {
         const back = new URLSearchParams(window.location.search).get('seat_count');
         const v = Number(back);
-        if (back && Number.isFinite(v) && v > 0) input.value = String(Math.min(100, Math.max(2, Math.round(v))));
+        if (back !== null) input.value = /^[0-9]+$/.test(back) && v >= 2 && v <= 100 ? String(v) : '';
       } catch (_) { /* keep the default of 2 */ }
       input.addEventListener('input', render);
+      window.addEventListener('pageshow', render);
+      form.addEventListener('reset', () => setTimeout(render, 0));
       render();
-      const copyBtn = form.querySelector('[data-team-copy-quote]');
-      const copyStatus = form.querySelector('#team-copy-status');
       if (copyBtn) copyBtn.addEventListener('click', function () {
-        const n = seatsOf() || 2;
-        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial ($0 today, cancel anytime before day 14). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
-        const done = function (msg) { copyStatus.textContent = msg; };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done('Quote copied.'); }, function () { done(text); });
-        else done(text);
+        const n = seatsOf();
+        if (!n) { render(); input.reportValidity(); return; }
+        const version = ++revision;
+        const text = 'ThumbGate Team quote: ' + n + ' seats x $24/user/month = $' + (n * 24) + '/month after a 14-day free trial (card required, $0 today, cancel anytime before day 14). Includes shared warn and deny rules, Slack or webhook alerts, and an audit log. Start here once approved: https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=' + n;
+        const done = function (msg) {
+          if (version === revision && n === seatsOf()) copyStatus.textContent = msg;
+        };
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { done('Quote copied for ' + n + ' seats.'); }, function () { done(text); });
+          } else done(text);
+        } catch (_) { done(text); }
       });
       form.addEventListener('submit', function () {
         const n = seatsOf();
