@@ -17,7 +17,7 @@ This directory is the single source of truth for **Spec-Driven Development (SDD)
 
 Every feature specification under `specs/NNN-<slug>/spec.md` is validated by `validateSpecDrivenScaffold()` (`scripts/rrsi-doctor.js`) and MUST contain all 6 blocks:
 
-1. **Constitution Reference:** Pointer to the governing invariant in `AGENTS.md` or `THREAT_MODEL.md`.
+1. **Constitution Reference:** Pointer to the governing invariant in `AGENTS.md` or `docs/THREAT_MODEL.md`.
 2. **EARS Acceptance Criteria:** Deterministic clauses in EARS syntax (`WHEN <trigger>, WHILE <precondition>, THE SYSTEM SHALL <response>`).
 3. **Explicit Out-of-Scope Boundaries (Non-Goals):** Forbidden scope and anti-patterns.
 4. **Locked Architectural Decisions:** Storage, cryptography, and latency constraints (`<5ms` p95 `PreToolUse`).
