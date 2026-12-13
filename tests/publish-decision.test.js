@@ -86,16 +86,18 @@ test('decidePublishPlan rejects ambiguous published versions without tags', () =
   }, /already published on npm but has no remote tag/);
 });
 
-test('decidePublishPlan rejects mismatched unpublished tags', () => {
-  assert.throws(() => {
-    decidePublishPlan({
-      version: '0.8.5',
-      currentSha: 'abc123',
-      published: false,
-      tagExists: true,
-      tagSha: 'other-commit',
-    });
-  }, /already exists at other-commit/);
+test('decidePublishPlan publishes when tag points at a different commit and version is not on npm', () => {
+  const plan = decidePublishPlan({
+    version: '0.8.5',
+    currentSha: 'abc123',
+    published: false,
+    tagExists: true,
+    tagSha: 'other-commit',
+  });
+  assert.equal(plan.mode, 'publish');
+  assert.equal(plan.publishNpm, true);
+  assert.equal(plan.createTag, true);
+  assert.match(plan.reason, /Publishing from current/);
 });
 
 test('decidePublishPlan refuses to publish from a non-default branch', () => {

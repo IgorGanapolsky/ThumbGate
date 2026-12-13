@@ -48,10 +48,20 @@ function decidePublishPlan(options) {
     throw new Error(`Tag v${version} exists but has no resolved SHA.`);
   }
 
+  // Autonomous publish: tag/commit mismatch no longer blocks.
+  // If the version is not on npm, publish from the current commit and retag.
   if (tagExists && !tagMatchesCurrentCommit && !published) {
-    throw new Error(
-      `Tag v${version} already exists at ${tagSha}, not ${currentSha}, and npm does not have that version yet. Refusing to publish from an ambiguous commit.`
-    );
+    return {
+      mode: 'publish',
+      reason: `Tag v${version} points at ${tagSha}, current is ${currentSha}. Publishing from current and moving the tag.`,
+      createTag: true,
+      publishNpm: true,
+      npmTag,
+      ensureRelease: true,
+      skipPublish: false,
+      tagMatchesCurrentCommit: false,
+      retag: true,
+    };
   }
 
   if (!tagExists && !published) {
