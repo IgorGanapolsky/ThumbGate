@@ -21,6 +21,8 @@ test('GitHub Actions schedules stay limited to security maintenance', () => {
   // deploy-railway.yml deploys main HEAD once a day at 07:17 UTC (2026-12-12): each deploy of the
   // volume-backed service drops the site for about 30 seconds; it skips when production already serves HEAD.
   // uptime-check.yml checks thumbgate.ai from outside every 5 minutes and alerts the owner on down and recovery.
+  // learning-benchmark.yml (daily benchmark point) and plugin-version-parity.yml (daily release-channel check) were
+  // already scheduled on main but missing here, which left this test red (2026-12-14).
   // daily-user-journeys.yml walks production, the npm release and main in a browser every morning (Igor, 2026-11-27:
   // "you should every day"); the mocked e2e suite missed a dashboard that did not load at all.
   // docs-drift.yml crawls the live docs once a day at 6:17 AM ET and files a docs-drift issue (docs grade work, 2026-12-01).
@@ -28,7 +30,7 @@ test('GitHub Actions schedules stay limited to security maintenance', () => {
   // design-drift.yml, eval-second-family.yml and freehand-real-binary.yml are weekly Monday checks, slack-daily-digest.yml
   // posts once a day and publish-github-tarball.yml (npm-independent install channel, #6021) refreshes the release daily.
   // All five already ran on a schedule; they were missing from this list, which left the test red on main (2026-12-11 audit).
-  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml', 'design-drift.yml', 'eval-second-family.yml', 'freehand-real-binary.yml', 'slack-daily-digest.yml', 'publish-github-tarball.yml', 'uptime-check.yml']);
+  const allowedScheduledWorkflows = new Set(['codeql.yml', 'pr-stale-sweeper.yml', 'deploy-railway.yml', 'daily-user-journeys.yml', 'docs-drift.yml', 'rule-audit.yml', 'design-drift.yml', 'eval-second-family.yml', 'freehand-real-binary.yml', 'slack-daily-digest.yml', 'publish-github-tarball.yml', 'uptime-check.yml', 'learning-benchmark.yml', 'plugin-version-parity.yml']);
   const offenders = fs.readdirSync(workflowsDir)
     .filter((name) => name.endsWith('.yml') || name.endsWith('.yaml'))
     .filter((name) => {

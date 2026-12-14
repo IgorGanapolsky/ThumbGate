@@ -8,14 +8,14 @@ REPO        = IgorGanapolsky/ThumbGate
 CORE_REPO   = IgorGanapolsky/ThumbGate-Core
 NPM_PKG     = thumbgate
 VERSION     = package.json  (source of truth: scripts/sync-version.js propagates release surfaces)
-DEPLOY      = Railway auto-deploys from main via Docker (2-5 min rebuild)
+DEPLOY      = Railway, daily at 07:17 UTC (deploy-railway.yml)
 ```
 
 ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcement firewall for AI coding agents: it captures feedback, promotes lessons to memory, generates prevention rules, and blocks known-bad tool calls via PreToolUse hooks.
 
 ## Autonomy Directive
 
-- **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge, and deploy autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded strictly by branch protection).
+- **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
 - **Why:** Asking the human to run commands or QA breaks the Leave-Work-at-Work contract and wastes executive attention on work the agent has tools to finish.
 
 ## Own the Repo: Zero Backlog (Igor, 2026-12-01)
@@ -25,7 +25,7 @@ ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcem
 
 ## Deployment Verification Gate
 
-- **Rule:** Say `"done"`, `"deployed"`, `"live"`, or `"shipped"` only after waiting for the post-merge Railway rebuild (`sleep 180`) and showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (a signed-out `/dashboard` redirects to sign-in since 2026-11-19; this is the same check `.github/workflows/deploy-verify.yml` runs).
+- **Rule:** Say `"done"`, `"deployed"`, `"live"`, or `"shipped"` only after the daily `deploy-railway.yml` run shipped the commit, showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (as `deploy-verify.yml` does). Dispatch `-f urgent=true -f reason=...` only for a broken buyer path or security fix: each deploy drops the site ~30s.
 - **Why:** On 2026-03-26 the agent claimed `"deployed"` three times without checking live production while containers were failing to rebuild.
 
 ## NEVER Bypass Branch Protection (ABSOLUTE)
