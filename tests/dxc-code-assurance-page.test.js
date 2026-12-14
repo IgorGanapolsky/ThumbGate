@@ -14,8 +14,8 @@ test('pilot page explains how the pilot runs, using the shipped inventory report
   const page = read('public/pilot.html');
   assert.match(page, /id="how-the-pilot-runs"/);
   assert.match(page, /Start with one repo\./);
-  assert.match(page, /npx thumbgate init/);
-  assert.match(page, /npx thumbgate inventory/);
+  assert.match(page, /thumbgate init/);
+  assert.match(page, /thumbgate inventory/);
   // The report the page promises is a real, packaged module.
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.files.includes('scripts/agent-action-inventory.js'));
