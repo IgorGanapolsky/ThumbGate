@@ -4296,102 +4296,27 @@ function splitSelfProtectShellSegments(command) {
 }
 
 
-// Field report 2026-12-14: the push gates denied commands that only wrote or quoted the words of a force push
-// (a heredoc into a notes file, echo/printf, a commit message, a PR body). Design: docs/designs/2026-12-14-inert-push-text.md.
-// This is an allow-list that declines on anything unusual. Text is cleaned only when EVERY segment of the command is a
-// plain text or navigation command (echo, printf, cd, ls, mkdir, git add/status/diff/commit/tag/notes, gh pr/issue/release)
-// written with a bare command word, no pipe, backtick, $(...), <(...), >(...), backslash, `#` comment, single `&` or
-// newline inside quotes, and every file it writes is a document (md, txt, json...), not a script. The only multi-line
-// form is `cat|tee > <document> <<'TAG'` with a quoted tag. Anything else comes back unchanged, so the old matching
-// applies and a real push still blocks.
-const TEXT_ONLY_COMMAND_WORDS = new Set(['echo', 'printf']);
-const PLAIN_COMMAND_WORDS = new Set(['cd', 'ls', 'mkdir']);
-const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['add', 'status', 'diff', 'commit', 'tag', 'notes']);
-const TEXT_ONLY_GH_AREAS = new Set(['pr', 'issue', 'release']);
-const DOCUMENT_TARGET = /\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
-const HEREDOC_TEXT_HEADER = /^\s*(?:cat|tee)\s+(?:-a\s+)?>{0,2}\s*(\S+)\s*<<-?\s*(['"]?)(\w+)\2\s*$/;
-
-// Blanks quote contents. Returns null when the segment is not provably inert (unbalanced quote, newline or expansion
-// inside quotes, a backslash or `$'` outside quotes).
-function blankInertQuotedText(segment) {
-  let out = '';
-  let i = 0;
-  while (i < segment.length) {
-    const ch = segment[i];
-    if (ch === '\\') return null;
-    if (ch === '$' && segment[i + 1] === '\'') return null;
-    if (ch === '\'' || ch === '"') {
-      let j = i + 1;
-      while (j < segment.length && segment[j] !== ch) {
-        if (ch === '"' && segment[j] === '\\') return null;
-        j += 1;
-      }
-      if (j >= segment.length) return null;
-      const body = segment.slice(i + 1, j);
-      if (/\n/.test(body)) return null;
-      if (ch === '"' && /[$`]/.test(body)) return null;
-      out += ch + ' '.repeat(body.length) + ch;
-      i = j + 1;
-    } else {
-      out += ch;
-      i += 1;
-    }
-  }
-  return out;
-}
-
-function segmentKind(segment) {
-  const words = segment.trim().split(/\s+/);
-  const first = words[0] || '';
-  if (TEXT_ONLY_COMMAND_WORDS.has(first)) return 'text';
-  if (PLAIN_COMMAND_WORDS.has(first)) return 'plain';
-  if (first === 'gh') return TEXT_ONLY_GH_AREAS.has(words[1] || '') ? 'text' : null;
-  // The subcommand is the word right after `git`: an option such as -C or --namespace can take a value that merely looks like one.
-  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words[1] || '') ? 'text' : null;
-  return null;
-}
-
-// Every `>` or `>>` redirect target in the (quote-blanked) text must be a document; `>&` and `&>` are refused.
-function redirectsOnlyToDocuments(blanked) {
-  if (/>&|&>/.test(blanked)) return false;
-  const targets = [...blanked.matchAll(/>{1,2}\s*([^\s;&|<>]+)/g)].map((m) => m[1]);
-  return targets.every((t) => DOCUMENT_TARGET.test(t));
-}
+// Field report 2026-12-14: the push gates denied a command that only wrote a notes file whose text mentioned a force
+// push. Design: docs/designs/2026-12-14-inert-push-text.md. Three adversarial rounds showed that no pattern cleaner for
+// quoted text (echo, printf, commit messages) is safe on a hard block, so this handles the one case the shell makes
+// provably inert: a heredoc into a document file, and nothing else in the command. The body of `<<'TAG'` is never
+// expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
+// Anything else comes back unchanged, so the old matching applies and a real push still blocks.
+const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
+const HEREDOC_TEXT_HEADER = /^(?:cat|tee)\s+(?:-a\s+)?(?:>{1,2}\s*)?([\w./~-]+)\s*<<-?\s*(['"]?)(\w+)\2$/;
 
 function textWithoutInertForcePushMentions(command) {
   const original = String(command || '');
-  let work = original;
-  let changed = false;
-  let headerFirst = false;
-  const lines = original.split(/\r?\n/);
+  const lines = original.split('\n');
   const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
-  if (header) {
-    const end = lines.findIndex((l, idx) => idx > 0 && l.trim() === header[3]);
-    if (end === -1 || !DOCUMENT_TARGET.test(header[1])) return original;
-    // An unquoted tag lets the shell expand the body, so a body with $ or a backtick can run text.
-    if (!header[2] && /[$`]/.test(lines.slice(1, end).join('\n'))) return original;
-    work = [lines[0].replace(/\s*<<-?\s*(['"]?)\w+\1\s*$/, ''), ...lines.slice(end + 1)].join('\n');
-    changed = true;
-    headerFirst = true;
-  }
-  // Bash can run text it expands later (`printf -v 'a[$(..)]'`, `${x@P}`, `$[x]`), so any expansion marker anywhere declines.
-  if (/\$[({\[]|`/.test(work)) return original;
-  const neutral = work.replace(/(['"])(?:(?!\1).)*\1/g, (q) => q.replace(/[`|$()<>\\#&]/g, ' '));
-  if (/[`|]|\$\(|<\(|>\(|\\|(?:^|\s)#|(?<!&)&(?!&)|<</.test(neutral)) return original;
-  const cleaned = [];
-  let first = true;
-  for (const segment of splitSelfProtectShellSegments(work)) {
-    if (!segment.trim()) continue;
-    const word = segment.trim().split(/\s+/)[0];
-    const kind = headerFirst && first && (word === 'cat' || word === 'tee') ? 'plain' : segmentKind(segment);
-    first = false;
-    if (!kind) return original;
-    const blanked = blankInertQuotedText(segment);
-    if (blanked === null || !redirectsOnlyToDocuments(blanked)) return original;
-    if (blanked !== segment) changed = true;
-    cleaned.push(blanked);
-  }
-  return changed ? cleaned.join('\n') : original;
+  if (!header || !DOCUMENT_TARGET.test(header[1]) || /[\r\u2028\u2029]/.test(original)) return original;
+  const end = lines.indexOf(header[3], 1);
+  if (end === -1) return original;
+  // Nothing may follow the closing line except blank lines: any further command is judged as it is.
+  if (lines.slice(end + 1).some((line) => line.trim() !== '')) return original;
+  const body = lines.slice(1, end).join('\n');
+  if (!header[2] && /[$`\\]/.test(body)) return original;
+  return lines[0].replace(/\s*<<-?\s*['"]?\w+['"]?$/, '');
 }
 
 function isInertGitPushText(gate, toolName, toolInput) {
