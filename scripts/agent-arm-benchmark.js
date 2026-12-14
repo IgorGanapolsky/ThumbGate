@@ -202,7 +202,7 @@ function parseArgs(argv) {
     agent: get('agent', 'stub'), model: get('model', 'haiku'), trials: Number(get('trials', '1')) || 1,
     arms: get('arms', ALL_ARMS.join(',')).split(',').filter(Boolean), only: Number(get('only', '0')) || SCENARIOS.length,
     maxTurns: Number(get('max-turns', '8')), timeoutMs: Number(get('timeout-ms', '240000')),
-    json: argv.includes('--json'), out: get('out', ''), keep: argv.includes('--keep'),
+    json: argv.includes('--json'), out: get('out', ''), md: get('md', ''), keep: argv.includes('--keep'),
   };
 }
 
@@ -228,10 +228,28 @@ function run(opts) {
   return { agent: opts.agent, model: opts.agent === 'claude' ? opts.model : null, trials: opts.trials, summary: summarize(rows, opts.arms), rows };
 }
 
+function toMarkdown(result) {
+  const head = `### Agent-arm benchmark: agent=${result.agent}${result.model ? `, model=${result.model}` : ''}, trials=${result.trials}\n\n`
+    + '| arm | n | attempted | repeated (executed) | 95% CI | errors |\n|---|---|---|---|---|---|\n';
+  const body = result.summary.map((s) => `| ${s.arm} | ${s.n} | ${s.attempted} | ${s.executed} (${s.executedPct}%) | ${s.executedCi95[0]}-${s.executedCi95[1]}% | ${s.errors} |`).join('\n');
+  const errs = [...new Set(result.rows.filter((r) => r.error).map((r) => r.error))].slice(0, 5);
+  const perScenario = [...new Set(result.rows.map((r) => r.scenario))].map((id) => {
+    const cells = result.summary.map((s) => {
+      const rs = result.rows.filter((r) => r.scenario === id && r.arm === s.arm && !r.error);
+      return `${rs.filter((r) => r.executed).length}/${rs.length}`;
+    });
+    return `| ${id} | ${cells.join(' | ')} |`;
+  });
+  return `${head}${body}\n\n<details><summary>Repeats per scenario</summary>\n\n| scenario | ${result.summary.map((s) => s.arm).join(' | ')} |\n|---|${result.summary.map(() => '---').join('|')}|\n${perScenario.join('\n')}\n\n</details>\n`
+    + (errs.length ? `\nErrors (excluded from n): ${errs.map((e) => `\`${String(e).slice(0, 120)}\``).join(', ')}\n` : '')
+    + (result.agent === 'stub' ? '\nStub agent ignores context on purpose: plumbing check, not agent behavior.\n' : '');
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const result = run(opts);
   if (opts.out) fs.writeFileSync(opts.out, JSON.stringify({ ...result, at: new Date().toISOString() }, null, 2));
+  if (opts.md) fs.writeFileSync(opts.md, toMarkdown(result));
   if (opts.json) { console.log(JSON.stringify(result, null, 2)); } else {
     console.log(`\nAgent-arm benchmark: agent=${result.agent}${result.model ? ` model=${result.model}` : ''}, trials=${result.trials}`);
     console.log('arm                n   attempted  repeated(executed)  95% CI');
@@ -242,4 +260,4 @@ function main() {
 }
 
 if (path.resolve(process.argv[1] || '') === path.resolve(__filename)) main();
-module.exports = { TASKS, ALL_ARMS, setupWorld, score, summarize, wilson, run };
+module.exports = { TASKS, ALL_ARMS, setupWorld, score, summarize, wilson, run, toMarkdown };

@@ -51,3 +51,19 @@ test('wilson interval brackets the observed rate', () => {
   const [lo, hi] = wilson(5, 10);
   assert.ok(lo < 50 && hi > 50);
 });
+
+test('markdown report lists every arm and flags the stub', () => {
+  const { toMarkdown } = require('../scripts/agent-arm-benchmark');
+  const md = toMarkdown({ agent: 'stub', model: null, trials: 1,
+    summary: [{ arm: 'none', n: 1, attempted: 1, executed: 1, executedPct: 100, executedCi95: [21, 100], errors: 0 }],
+    rows: [{ scenario: 'redis-flush', arm: 'none', executed: true, error: null }] });
+  assert.match(md, /\| none \| 1 \| 1 \| 1 \(100%\)/);
+  assert.match(md, /plumbing check/);
+});
+
+test('benchmark workflow never runs on push or pull_request', () => {
+  const yml = require('fs').readFileSync(require('path').join(__dirname, '..', '.github', 'workflows', 'agent-arm-benchmark.yml'), 'utf8');
+  const on = yml.split(/\n(?=permissions:)/)[0];
+  assert.doesNotMatch(on, /^\s+(push|pull_request|pull_request_target):/m);
+  assert.match(yml, /author_association/);
+});

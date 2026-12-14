@@ -1,0 +1,81 @@
+name: Agent-arm benchmark
+
+# Live Claude runs cost API money and Actions minutes: never on push or pull_request.
+# Runs by hand, or when the owner or a collaborator comments "/agent-bench [model=haiku] [trials=1]" on a PR.
+# The runner is a throwaway VM, which is the sandbox scripts/agent-arm-benchmark.js requires for --agent=claude.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Claude model alias (haiku, sonnet, opus)
+        default: haiku
+      trials:
+        description: Trials per scenario and arm (1-5)
+        default: '1'
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: agent-arm-benchmark
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/agent-bench') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      THUMBGATE_BENCH_SANDBOX: '1'
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      INPUT_MODEL: ${{ inputs.model }}
+      INPUT_TRIALS: ${{ inputs.trials }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Install
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm install -g @anthropic-ai/claude-code@2.1.327
+      - name: Parse options (allow-listed values only)
+        id: opts
+        run: |
+          node -e '
+            const src = process.env.COMMENT_BODY || "";
+            const pick = (k, d) => { const m = src.match(new RegExp(k + "=(\\S+)")); return m ? m[1] : d; };
+            let model = process.env.INPUT_MODEL || pick("model", "haiku");
+            let trials = Number(process.env.INPUT_TRIALS || pick("trials", "1"));
+            if (!["haiku", "sonnet", "opus"].includes(model)) model = "haiku";
+            if (!(trials >= 1 && trials <= 5)) trials = 1;
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, `model=${model}\ntrials=${Math.floor(trials)}\n`);
+          '
+      - name: Run benchmark
+        run: |
+          node scripts/agent-arm-benchmark.js --agent=claude --model=${{ steps.opts.outputs.model }} \
+            --trials=${{ steps.opts.outputs.trials }} --out=agent-arm-results.json --md=agent-arm-results.md --json > /dev/null || echo "::warning::some trials errored; see the table"
+          cat agent-arm-results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agent-arm-results
+          path: agent-arm-results.*
+          if-no-files-found: ignore
+      - name: Post results on the PR
+        if: always() && github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f agent-arm-results.md ]; then body_file=agent-arm-results.md; else echo "Agent-arm benchmark failed before writing results: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" > fail.md; body_file=fail.md; fi
+          printf '\n[Run log](%s/%s/actions/runs/%s) · commit %s\n' "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" "${GITHUB_SHA::7}" >> "$body_file"
+          gh api repos/${{ github.repository }}/issues/${{ github.event.issue.number }}/comments -F body=@"$body_file" > /dev/null
