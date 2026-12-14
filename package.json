@@ -1400,7 +1400,7 @@
     "verify:marketing-pages": "node scripts/verify-marketing-pages-deployed.js",
     "test:install-email-capture": "node --test tests/install-email-capture.test.js",
     "test:install-shim": "node --test tests/install-shim.test.js",
-    "test:update-command": "node --test tests/update-command.test.js tests/plugin-dedupe.test.js",
+    "test:update-command": "node --test tests/update-command.test.js tests/plugin-dedupe.test.js tests/build-claude-plugin-dist.test.js",
     "test:install-sh": "node --test tests/install-sh.test.js",
     "test:channel-update": "node --test tests/channel-update.test.js",
     "test:hook-runtime-subcommands": "node --test tests/hook-runtime-subcommands.test.js",
