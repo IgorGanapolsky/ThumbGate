@@ -87,7 +87,7 @@
         <h2>Pre-Action Steerage Over Post-Factum Blame</h2>
         <p>Rather than failing a CI build 15 minutes later, ThumbGate intercepts the agent's MCP call <em>before</em> execution and returns a structured redirection directly into the model's prompt context:</p>
 
-        <pre><code>$ echo '{"tool_name": "bash", "tool_input": {"command": "npm i fast-charts@4.2.1"}}' | npx thumbgate gate-check
+        <pre><code>$ echo '{"tool_name": "bash", "tool_input": {"command": "npm i fast-charts@4.2.1"}}' | thumbgate gate-check
 {
   "hookEventName": "PreToolUse",
   "permissionDecision": "deny",
@@ -104,7 +104,7 @@
         <h2>Instant Inspection with Finding Fingerprints</h2>
         <p>Every decision is recorded in an immutable local ledger with a unique finding fingerprint. Audit any finding in one command:</p>
 
-        <pre><code>$ npx thumbgate explain TG-LIC-3284B1
+        <pre><code>$ thumbgate explain TG-LIC-3284B1
 
 ============================================================
 ThumbGate Finding Evidence: TG-LIC-3284B1
@@ -129,7 +129,7 @@ Remediation:
 
         <h2>Get Started in 30 Seconds</h2>
         <p>Install ThumbGate into your agent harness or CI pipeline today:</p>
-        <pre><code>npx thumbgate third-author --audit</code></pre>
+        <pre><code>thumbgate third-author --audit</code></pre>
       </section>
 
       <footer class="post-footer">

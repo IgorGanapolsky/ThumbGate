@@ -45,7 +45,7 @@
     {
       "@type": "Question",
       "name": "How do I check how ThumbGate fits my auto mode setup?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate doctor. Its Claude Code auto mode section shows whether your default mode is pinned or auto mode is turned off, lists allow rules broad enough to run any code (which auto mode sets aside), and says whether ThumbGate's auto-approve can skip the classifier."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Run thumbgate doctor. Its Claude Code auto mode section shows whether your default mode is pinned or auto mode is turned off, lists allow rules broad enough to run any code (which auto mode sets aside), and says whether ThumbGate's auto-approve can skip the classifier."}
     }
   ]
 }
@@ -66,7 +66,7 @@
   <h1>Auto mode is the default in Claude Code. What a pre-action gate still adds</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Anthropic made auto mode the default for new Claude Code sessions on Pro, Max, Ultra and Team plans. A classifier now reviews tool calls instead of asking you. Hooks still run first. We changed ThumbGate to follow the same rule auto mode uses for broad allow rules, and added an auto mode section to <code>npx thumbgate doctor</code>.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Anthropic made auto mode the default for new Claude Code sessions on Pro, Max, Ultra and Team plans. A classifier now reviews tool calls instead of asking you. Hooks still run first. We changed ThumbGate to follow the same rule auto mode uses for broad allow rules, and added an auto mode section to <code>thumbgate doctor</code>.</div>
 
   <h2>What Anthropic shipped</h2>
   <p>From Anthropic's article (linked below). The numbers are Anthropic's own; we did not reproduce them.</p>
@@ -96,9 +96,9 @@
 
   <h2>Try it</h2>
   <ol>
-    <li>Install or update: <code>npx thumbgate init</code>.</li>
-    <li>Check the fit: <code>npx thumbgate doctor</code>, and read the "Claude Code auto mode" section.</li>
-    <li>Optional: <code>npx thumbgate auto-approve on</code> to turn your 👍 into fewer interruptions, without skipping the classifier on code runners.</li>
+    <li>Install or update: <code>thumbgate init</code>.</li>
+    <li>Check the fit: <code>thumbgate doctor</code>, and read the "Claude Code auto mode" section.</li>
+    <li>Optional: <code>thumbgate auto-approve on</code> to turn your 👍 into fewer interruptions, without skipping the classifier on code runners.</li>
   </ol>
 
   <h2>What this does not do</h2>
@@ -119,7 +119,7 @@
   <div class="cta-box">
     <h2>Fewer prompts, your own rules</h2>
     <p>Pre-action gates built from your own thumbs-down, checked before every tool call, in auto mode too.</p>
-    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-install">thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide?utm_source=auto_mode&amp;utm_medium=learn&amp;utm_campaign=auto_mode_default">Setup guide</a>
       <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">MCP pre-action checks explained</a>
@@ -136,7 +136,7 @@
 
 <div class="sticky-cta">
   <span>Auto mode on, your rules still checked</span>
-  <code>npx thumbgate init</code>
+  <code>thumbgate init</code>
   <a href="/guide?utm_source=auto_mode&amp;utm_medium=learn&amp;utm_campaign=auto_mode_default">Setup guide</a>
 </div>
 
