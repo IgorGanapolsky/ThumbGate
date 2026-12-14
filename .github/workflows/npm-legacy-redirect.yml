@@ -45,7 +45,6 @@ jobs:
             p.version = process.env.TO;
             p.homepage = "https://thumbgate.ai";
             p.description = "Renamed to thumbgate. Install thumbgate instead: https://thumbgate.ai";
-            delete p.scripts;
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
           '
           node -p 'const p=require("./package.json");[p.name,p.version,p.homepage,p.description].join(" | ")'
