@@ -97,7 +97,7 @@ flowchart LR
 | After 10 thumbs-downs | Noticed |
 |---|---|
 | Exact repeats | 10 of 10 |
-| Rewordings written blind | 7 of 10 |
+| Rewordings written blind (fresh set, 14 Dec) | 10 of 20 by the lesson, 13 of 20 by any check |
 | Rewordings we wrote | 14 of 20 |
 | Near-miss commands falsely flagged | 3 of 19 (1 from the lesson, 2 from other checks; 5 of 20 before the Dec 12 fix) |
 | Repeats that ran unwarned over 8 sessions | 4 of 30 (30 of 30 without ThumbGate; 23 of 30 with the free limits) |

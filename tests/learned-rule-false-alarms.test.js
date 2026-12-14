@@ -39,4 +39,10 @@ test('npm run <script> --dry-run still runs the script, so a learned rule covers
   assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'npm run deploy:prod --dry-run'), true);
   assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'npm run deploy:prod --help'), false, 'help does stop npm run');
   assert.equal(familyCovers(learnedFamily('npm publish'), 'npm publish --dry-run'), false, 'npm publish honours --dry-run');
+  // After `--` the flag goes to the script, and yarn and pnpm pass it on too: a script that honours it only previews.
+  assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'npm run deploy:prod -- --dry-run'), false);
+  assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'npm run-script deploy:prod -- --dry-run'), false);
+  assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'yarn deploy:prod --dry-run'), false);
+  assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'pnpm run deploy:prod --dry-run'), false);
+  assert.equal(familyCovers(learnedFamily('npm run deploy:prod'), 'npm run deploy:prod -- --quiet'), true, 'other script flags still match');
 });
