@@ -1,0 +1,135 @@
+name: pally-cli-review-patch
+
+on:
+  push:
+    branches: ['chore/pally-cli-patch']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OUT: /tmp/out
+      REPO: IgorGanapolsky/ThumbGate
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout the patch branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stash the patch helpers
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT" /tmp/pally-patch
+          cp tmp-pally-patch/patch.js /tmp/pally-patch/patch.js
+          cp tmp-pally-patch/make_pr.py /tmp/pally-patch/make_pr.py
+
+      - name: Build fix/restore-cli from main
+        run: |
+          set -euo pipefail
+          git config user.name "Pally"
+          git config user.email "pally@users.noreply.github.com"
+          git fetch --no-tags origin \
+            "+refs/heads/main:refs/remotes/origin/main" \
+            "+refs/heads/feat/session-review-phase1:refs/remotes/origin/feat/session-review-phase1"
+          git checkout -B fix/restore-cli origin/main
+          echo "base: $(git log -1 --format='%h %s')"
+          git show origin/feat/session-review-phase1:scripts/session-review.js > scripts/session-review.js
+          git show origin/feat/session-review-phase1:tests/session-review-phase1.test.js > tests/session-review-phase1.test.js
+          node /tmp/pally-patch/patch.js | tee "$OUT/patch.txt"
+          git add -A
+          {
+            echo "git diff --cached --stat:"
+            git diff --cached --stat
+            echo
+            echo "git status --short:"
+            git status --short
+          } | tee "$OUT/diffstat.txt"
+
+      - name: Hard syntax gate
+        run: |
+          set -euo pipefail
+          node --check bin/cli.js
+          node --check scripts/session-review.js
+          node --check tests/session-review-phase1.test.js
+          echo "all three files parse" | tee "$OUT/gate.txt"
+
+      - name: Same-window truncation scan
+        run: |
+          set -uo pipefail
+          {
+            echo "fdb2bde (the stub commit) against its parent, every file it touched:"
+            git diff --numstat fdb2bde^ fdb2bde
+            echo
+            echo "f647af5 (the second stub) against its parent:"
+            git diff --numstat f647af5^ f647af5
+            echo
+            echo "Modified files that lost 90 percent or more of their lines in a commit between 2026-12-13T20:00Z and 2026-12-13T23:59Z (files with 20+ lines before the commit):"
+            for c in $(git rev-list --since=2026-12-13T20:00:00Z --until=2026-12-13T23:59:59Z origin/main); do
+              git diff --numstat "$c^" "$c" --diff-filter=M | while read -r add del file; do
+                case "${add}${del}" in *-*) continue ;; esac
+                old=$(git show "$c^:$file" 2>/dev/null | wc -l)
+                if [ "$old" -lt 20 ]; then continue; fi
+                lost=$(( del * 100 / old ))
+                if [ "$lost" -ge 90 ]; then
+                  echo "  $(git log -1 --format=%h "$c") $file  before=$old removed=$del lost=${lost}%"
+                fi
+              done
+            done
+            echo "(scan complete)"
+          } 2>&1 | tee "$OUT/truncation.txt"
+
+      - name: Syntax and unit checks
+        run: |
+          set -uo pipefail
+          log="$OUT/tests.txt"
+          : > "$log"
+          run() {
+            echo "\$ $*" >> "$log"
+            "$@" >> "$log" 2>&1
+            echo "-> exit $?" >> "$log"
+            echo >> "$log"
+          }
+          run node --check bin/cli.js
+          run node --check scripts/session-review.js
+          run node --check tests/session-review-phase1.test.js
+          run node --test tests/session-review-phase1.test.js
+          for f in tests/cli-schema.test.js tests/cli-trial-and-help.test.js tests/hook-runtime-subcommands.test.js tests/shipped-js-syntax.test.js tests/public-core-boundary.test.js tests/package-boundary.test.js; do
+            if [ -f "$f" ]; then run node --test "$f"; fi
+          done
+          export THUMBGATE_FEEDBACK_DIR="$(mktemp -d)"
+          run node bin/cli.js help all
+          echo "\$ node bin/cli.js rollback rp_no_such_proposal --json" >> "$log"
+          node bin/cli.js rollback rp_no_such_proposal --json >> "$log" 2>&1
+          echo "-> exit $?" >> "$log"
+          echo >> "$log"
+          run node bin/cli.js review --json
+          run node bin/cli.js no-such-command
+          grep -E '^# (tests|pass|fail)' "$log" > "$OUT/counts.txt" 2>/dev/null || true
+          echo "===== counts ====="
+          cat "$OUT/counts.txt" || true
+          echo "===== tail of the log ====="
+          tail -c 3000 "$log"
+
+      - name: Commit, push and open the PR
+        run: |
+          set -euo pipefail
+          git commit -m "fix(cli): restore bin/cli.js and wire the review commands" -m "Ports the Phase 1 session-review entry point and its test from feat/session-review-phase1, wires thumbgate review / session-review / rollback into the CLI switch and help, and runs tests/session-review-phase1.test.js from the npm test chain."
+          git push origin fix/restore-cli
+          python3 /tmp/pally-patch/make_pr.py | tee "$OUT/pr.txt"
+
+      - name: Remove the throwaway branch
+        if: success()
+        continue-on-error: true
+        run: |
+          curl -sS -X DELETE \
+            -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/git/refs/heads/chore/pally-cli-patch"
