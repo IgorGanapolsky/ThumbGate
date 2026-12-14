@@ -496,15 +496,28 @@ function activeHolds(state, now) {
 // Holds
 // ---------------------------------------------------------------------------
 
+/** Did the rated reply run this recorded action? Same tool, and for a shell command the same acting words. */
+function ranInRatedTurn(action, ratedCalls) {
+  return ratedCalls.some((call) => {
+    if (!call || call.name !== action.toolName) return false;
+    if (!action.signature || !call.summary) return true;
+    return sameAction(action.signature, shellSignature(call.summary));
+  });
+}
+
 /**
  * A person's thumbs-down: hold the action that drew it. Returns the hold.
- * @param {{feedbackDir: string, sessionId?: string, reason?: string, now?: number}} opts
+ * @param {{feedbackDir: string, sessionId?: string, reason?: string, now?: number, ratedCalls?: Array<{name: string, summary?: string}>}} opts
  */
-function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now() }) {
+function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(), ratedCalls }) {
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
   if (!holdsEnabled(state)) return null;
-  const recent = state.actions.filter((a) => !a.readOnly && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  const inWindow = state.actions.filter((a) => !a.readOnly && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  // A thumb rates one reply. When the caller knows that reply's calls, only an action that reply ran can be held; a
+  // thumb on words alone holds nothing (field report 14 Dec 2026: a thumbs-down landed on an unrelated command).
+  const recent = Array.isArray(ratedCalls) ? inWindow.filter((a) => ranInRatedTurn(a, ratedCalls)) : inWindow;
+  if (Array.isArray(ratedCalls) && !recent.length) return null;
   const last = recent[recent.length - 1] || null;
   const base = {
     id: `hold_${now.toString(36)}`,
