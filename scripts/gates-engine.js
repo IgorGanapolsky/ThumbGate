@@ -3996,6 +3996,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
         if (!isGhApiPrCreateCommand(String(toolInput.command || ''))) {
           return { matched: false, matchText, affectedFiles };
         }
+      } else if (isInertGitPushText(gate, toolName, toolInput)) {
+        return { matched: false, matchText, affectedFiles };
       } else if (isInertEchoOfLearnedCommand(gate, toolName, toolInput)) {
         return { matched: false, matchText, affectedFiles };
       } else {
@@ -4291,6 +4293,55 @@ function splitSelfProtectShellSegments(command) {
   }
   if (current) segments.push(current);
   return segments;
+}
+
+
+// Field report 2026-12-14: the force-push gate denied commands that only wrote or quoted the words "git push --force"
+// (a heredoc into a file, echo/printf, a commit message, a PR body). The text of a heredoc body or of a quoted argument to
+// a text-only command is not a push. Quoted text that can still run ($(...) or backticks) is kept, and every
+// other command shape keeps the old match, so a real push in any position still blocks.
+const TEXT_ONLY_COMMAND_WORDS = new Set(['echo', 'printf', 'gh']);
+const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'tag', 'notes', 'log', 'grep']);
+function blankInertQuotedText(segment) {
+  let out = '';
+  let i = 0;
+  while (i < segment.length) {
+    const ch = segment[i];
+    if (ch === '\'' || ch === '"') {
+      let j = i + 1;
+      while (j < segment.length && segment[j] !== ch) {
+        if (ch === '"' && segment[j] === '\\') j += 1;
+        j += 1;
+      }
+      const body = segment.slice(i + 1, j);
+      const expands = ch === '"' && /\$\(|`/.test(body);
+      out += expands ? segment.slice(i, j + 1) : ch + ' '.repeat(body.length) + (j < segment.length ? ch : '');
+      i = j + 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+function textWithoutInertForcePushMentions(command) {
+  const stripped = stripNonInterpreterHeredocBodies(command);
+  return splitSelfProtectShellSegments(stripped).map((segment) => {
+    const words = segment.trim().replace(/^(?:\w+=\S*\s+)+/, '').split(/\s+/);
+    const first = (words[0] || '').replace(/^.*\//, '');
+    const textOnly = TEXT_ONLY_COMMAND_WORDS.has(first)
+      || (first === 'git' && TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || ''));
+    return textOnly ? blankInertQuotedText(segment) : segment;
+  }).join('\n');
+}
+
+function isInertGitPushText(gate, toolName, toolInput) {  if ((gate.source && gate.source !== 'harness') || toolName !== 'Bash' || !gate.pattern) return false;
+  if (!/^git\\s\+push/.test(String(gate.pattern).replace(/^\(\?[a-z]+\)/, ''))) return false;
+  try {
+    return !compileGatePattern(gate).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
+  } catch {
+    return false;
+  }
 }
 
 function extractRedirectTargetsFromSegment(segment) {
@@ -4716,6 +4767,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     if (!Array.isArray(gate.toolNames) || !gate.toolNames.includes(toolName)) return null;
     if (!matchText || !gate.pattern) return null;
     try {
+      if (isInertGitPushText(gate, toolName, toolInput)) return null;
       const regex = compileGatePattern(gate);
       if (!patternMatchesCommand(regex, matchText)) return null;
     } catch {
@@ -5010,6 +5062,12 @@ function sentinelWhy(report) {
   const drivers = Array.isArray(report && report.drivers) ? report.drivers : [];
   const top = drivers.slice().sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, 2).map((d) => d.key).filter(Boolean);
   return top.length ? ` Why: ${top.join(', ')}.` : '';
+}
+
+// The workflow sentinel classifies raw command text, so it needs the same inert-text cleanup as the push gates.
+function sentinelToolInput(toolName, toolInput) {
+  if (toolName !== 'Bash' || !toolInput || typeof toolInput.command !== 'string' || !/git\s+push/.test(toolInput.command)) return toolInput;
+  return { ...toolInput, command: textWithoutInertForcePushMentions(toolInput.command) };
 }
 
 function buildSentinelGateResult(report) {
@@ -5414,7 +5472,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   }
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
+  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
@@ -5748,7 +5806,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
+  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
@@ -7601,7 +7659,9 @@ function canonicalRetryInput(toolName, toolInput) {
   if (toolName !== 'Bash') return null;
   const original = String((toolInput && toolInput.command) || '');
   if (!original) return null;
-  const canonical = canonicalizeCommandForGates(original);
+  // Flattening a heredoc onto one line would put its body back in command position, so clean inert push text first.
+  const base = /git\s+push/.test(original) ? textWithoutInertForcePushMentions(original) : original;
+  const canonical = canonicalizeCommandForGates(base);
   if (!canonical || canonical === original) return null;
   return { ...toolInput, command: canonical, originalCommand: original };
 }
@@ -8053,6 +8113,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  textWithoutInertForcePushMentions,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
   isDefaultHardBlock,
