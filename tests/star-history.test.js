@@ -109,11 +109,11 @@ test('parseArgs rejects an unsafe repo slug', () => {
   assert.throws(() => parseArgs(['--repo', '../etc/passwd']), /Invalid --repo/);
 });
 
-test('README surfaces live star and npm-download badges without hardcoded star counts', () => {
+test('README surfaces a live star badge without hardcoded star counts', () => {
   const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
   assert.match(readme, /img\.shields\.io\/github\/stars\/IgorGanapolsky\/ThumbGate/);
-  // The lead line changed with the honest-copy rewrite (#5547); keep a lead, not a slogan.
-  assert.match(readme, /ThumbGate checks AI coding actions before they run/);
+  // Keep a plain lead, not a slogan: the README states it as a pre-execution gate that checks actions before they run.
+  assert.match(readme, /checks AI coding actions before they run/);
   assert.match(readme, /stargazers\/history/);
   assert.doesNotMatch(readme, /\b26 stars\b/);
   assert.match(readme, /Stars are not npm installs and not revenue/);
