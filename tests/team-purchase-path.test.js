@@ -55,7 +55,7 @@ test('the Pro confirmation page points Team buyers to the Team page, which has t
 
 // Runs the page's own inline Team script against a tiny DOM stand-in.
 function runTeamScript(html, startUrl) {
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script[^>]*>/gi)].map((m) => m[1]);
   const code = scripts.find((s) => s.includes('team-seat-count'));
   assert.ok(code, 'team script present');
   const el = (value = '') => {
