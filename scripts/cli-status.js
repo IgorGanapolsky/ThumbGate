@@ -26,7 +26,7 @@ function generateAgentStatus(options = {}) {
   const projectDir = options.projectDir || process.cwd();
 
   // Feedback paths
-  const { getFeedbackPaths, readJSONL, analyzeFeedback } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
+  const { getFeedbackPaths, readJSONL } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const paths = getFeedbackPaths();
 
   // Feedback entries

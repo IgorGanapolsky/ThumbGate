@@ -98,11 +98,22 @@ test('changing seats on the confirmation page updates price, the Stripe field, t
   assert.equal(page.hidden.value, '7');
   assert.match(page.url(), /seat_count=7/);
   assert.equal(page.ids['team-back'].attrs.href, '/pricing?seat_count=7#team-seats');
-  // Below the minimum is raised to 2 seats, never 0 or 1.
-  page.ids['team-seat-count'].value = '1';
+  for (const invalid of ['1', '', '3.5', '101', '0', '-2']) {
+    page.ids['team-seat-count'].value = invalid;
+    page.ids['team-seat-count'].listeners.input.forEach((fn) => fn());
+    assert.equal(page.hidden.value, '');
+    assert.equal(page.ids['team-price'].textContent, '');
+    assert.equal(page.ids['checkout-cta'].disabled, true);
+    assert.equal(page.ids['team-copy-quote'].disabled, true);
+    page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
+    assert.equal(page.copied.length, 0);
+  }
+  page.ids['team-seat-count'].value = '100';
   page.ids['team-seat-count'].listeners.input.forEach((fn) => fn());
-  assert.equal(page.hidden.value, '2');
-  assert.equal(page.ids['team-price'].textContent, '$48');
+  assert.equal(page.ids['checkout-cta'].disabled, false);
+  assert.equal(page.ids['team-copy-quote'].disabled, false);
+  assert.equal(page.hidden.value, '100');
+  assert.equal(page.ids['team-price'].textContent, '$2400');
 });
 
 test('Copy quote for approval copies plain text and opens nothing', async () => {
@@ -113,6 +124,28 @@ test('Copy quote for approval copies plain text and opens nothing', async () => 
   assert.equal(page.copied.length, 1);
   assert.match(page.copied[0], /^ThumbGate Team quote: 3 seats x \$24\/user\/month = \$72\/month /);
   assert.match(page.copied[0], /https:\/\/thumbgate\.ai\/checkout\/pro\?plan_id=team&seat_count=3$/);
+  if (page.copied[0].includes('14-day free trial')) assert.match(page.copied[0], /card required/);
   assert.doesNotMatch(page.copied[0], /<|>/, 'plain text only');
   assert.equal(page.ids['team-copy-status'].textContent, 'Quote copied. Nothing was charged.');
+});
+
+test('changing seats clears a pending copy result even after returning to the original value', async () => {
+  const page = runTeamScript(teamPage('plan_id=team&seat_count=3'), 'https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=3');
+  const input = page.ids['team-seat-count'];
+  page.ids['team-copy-quote'].listeners.click.forEach((fn) => fn());
+  for (const value of ['4', '3']) {
+    input.value = value;
+    input.listeners.input.forEach((fn) => fn());
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(page.ids['team-copy-status'].textContent, '');
+});
+
+test('pricing validates quantities before copying and discloses the card requirement', () => {
+  const html = read('pricing.html');
+  const source = html.slice(html.indexOf('// Team seat form:'), html.indexOf("form.addEventListener('submit'", html.indexOf('// Team seat form:')));
+  assert.match(source, /input.validity.valid/);
+  assert.match(source, /copyBtn.disabled = !n/);
+  assert.match(source, /card required/);
+  assert.doesNotMatch(source, /Math\.round|seatsOf\(\) \|\| 2/);
 });

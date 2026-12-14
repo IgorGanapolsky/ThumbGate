@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { captureFeedback, getFeedbackPaths, readJSONL } = require('../scripts/feedback-loop');
+const { captureFeedback, readJSONL } = require('../scripts/feedback-loop');
 const assert = require('assert');
 
 const tmpDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'thumbgate-bayes-test-'));

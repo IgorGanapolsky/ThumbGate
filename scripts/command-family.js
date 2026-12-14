@@ -14,7 +14,8 @@
  */
 
 // Bump when any table or rule below changes what a command reduces to: stored families from another version stop matching.
-const TOKENIZER_VERSION = 3;
+// v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
+const TOKENIZER_VERSION = 4;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
@@ -27,6 +28,9 @@ const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-
   '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--']);
 // A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
 const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--help', '-help', '--version', '--check', '--plan']);
+// `npm run deploy:prod --dry-run` still runs the script (npm 10, checked 12 Dec 2026): for a package-manager script
+// run, only help and version stop it.
+const SCRIPT_RUN_STILL_RUNS = new Set(['--dry-run', '--dryrun', '--noop', '--check', '--plan']);
 // Short flags mean different things in different programs, so aliases are per program.
 const FLAG_ALIASES_BY_PROGRAM = {
   heroku: { '-a': '--app', '-r': '--remote' }, rm: { '-r': '--recursive', '-R': '--recursive', '-f': '--force' },
@@ -34,6 +38,19 @@ const FLAG_ALIASES_BY_PROGRAM = {
   mv: { '-f': '--force' },
 };
 const LONG_ALIASES = { '--environment': '--env' };
+// Short flags that mean the same thing in almost every CLI, used for programs with no table above. Only applied to a
+// flag that takes no value here (the next word is another flag, or there is none): `docker logs -f web` keeps `-f`
+// (follow), `kubectl apply -f prod.yaml` keeps `-f` (file), while `migrate -f --env prod` reads as `--force`.
+// `-v` is left alone on purpose: it is --version, --verbose or --volume depending on the program.
+const GENERIC_BOOLEAN_SHORT = { '-f': '--force', '-r': '--recursive', '-y': '--yes' };
+// `-e prod` is `--env prod` for migration and deploy CLIs, but code or a pattern for these.
+const E_IS_NOT_ENV = new Set(['node', 'nodejs', 'perl', 'ruby', 'python', 'python3', 'sed', 'bash', 'sh', 'zsh', 'grep', 'egrep',
+  'rg', 'echo', 'awk', 'deno', 'bun', 'tsx', 'ts-node', 'ssh', 'xargs', 'jq', 'git', 'psql', 'mysql', 'sqlite3', 'osascript']);
+// A runner that executes a script file: `node scripts/migrate.js`, `python3 tools/migrate.py`, `bash ops/migrate.sh`.
+const SCRIPT_RUNNERS = new Set(['node', 'nodejs', 'python', 'python3', 'bash', 'sh', 'zsh', 'tsx', 'ts-node', 'ruby', 'deno', 'bun']);
+const SCRIPT_FILE = /^(?:[\w.@-]+\/)*([\w-]+)\.(?:js|mjs|cjs|ts|mts|cts|py|sh|bash|rb)$/i;
+// The word after these is a whole command for the remote side: `heroku run "rake db:seed"` == `heroku run rake db:seed`.
+const REMOTE_RUN_WORDS = new Set(['run', 'run:detached', 'exec']);
 // Argument order is part of the meaning (cp a b is not cp b a), so these programs get no family.
 const ORDERED_PROGRAMS = new Set(['cp', 'mv', 'ln', 'rsync', 'scp', 'rename', 'diff']);
 const BUNDLE_PROGRAMS = new Set(['rm', 'git', 'cp', 'mv']);
@@ -44,6 +61,30 @@ const MIN_TOKENS = 2;
 
 function aliasFlag(prog, flag) {
   return (FLAG_ALIASES_BY_PROGRAM[prog] || {})[flag] || LONG_ALIASES[flag] || flag;
+}
+
+// A short flag no program table knows, read as its common long form when that is safe (see GENERIC_BOOLEAN_SHORT).
+function genericShortAlias(prog, flag, next) {
+  if (FLAG_ALIASES_BY_PROGRAM[prog] && FLAG_ALIASES_BY_PROGRAM[prog][flag]) return flag;
+  const nextIsValue = Boolean(next) && (next.quoted || !next.text.startsWith('-'));
+  if (GENERIC_BOOLEAN_SHORT[flag] && !nextIsValue) return GENERIC_BOOLEAN_SHORT[flag];
+  if (flag === '-e' && nextIsValue && !E_IS_NOT_ENV.has(prog)) return '--env';
+  return flag;
+}
+
+// `TRUNCATE users` empties the table exactly like `DELETE FROM users` with no WHERE: one spelling.
+function canonicalSql(text) {
+  const m = /^truncate\s+(?:table\s+)?(?:only\s+)?([\w."]+)$/.exec(text);
+  return m ? `delete from ${m[1]}` : text;
+}
+
+// `ENV=prod cmd` picks the target the way `cmd --env prod` does: reduce both to --env, prod and their pair.
+function envAssignmentTokens(text) {
+  const at = text.indexOf('=');
+  const name = text.slice(0, at).toLowerCase().replace(/_/g, '-');
+  const flag = LONG_ALIASES[`--${name}`] || `--${name}`;
+  const v = cleanValue(text.slice(at + 1), false, '', false);
+  return v ? [flag, v, `pair:${flag} ${v}`] : [flag];
 }
 
 function splitSegments(command) {
@@ -82,7 +123,7 @@ function words(segment) {
 // word (`fold`) or an all-caps keyword is case-insensitive, because commands like redis-cli FLUSHALL are.
 function cleanValue(text, quoted, cwd, fold) {
   let t = String(text).trim();
-  if (quoted && /\s/.test(t)) return t.toLowerCase().replace(/[;\s]+$/g, '').replace(/\s+/g, ' ');
+  if (quoted && /\s/.test(t)) return canonicalSql(t.toLowerCase().replace(/[;\s]+$/g, '').replace(/\s+/g, ' '));
   t = t.replace(/^["']|["']$/g, '').replace(/;+$/, '');
   if (/^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/.test(t)) return `$${t.replace(/[${}]/g, '').toLowerCase()}`;
   if (t.startsWith('--')) return t.toLowerCase();
@@ -129,7 +170,7 @@ function segmentTokens(segment, state, outerEnv = []) {
   let ws = words(segment);
   const env = [...outerEnv];
   while (ws.length && (WRAPPERS.has(ws[0].text) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text))) {
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text)) env.push(`env:${ws[0].text}`);
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0].text)) env.push(...envAssignmentTokens(ws[0].text));
     ws = ws.slice(1);
   }
   if (!ws.length) return null;
@@ -177,7 +218,12 @@ function segmentTokens(segment, state, outerEnv = []) {
       raw.slice(1).split('').forEach((ch) => tokens.push(aliasFlag(prog, `-${ch}`)));
       return;
     }
+    if (w.quoted && /\s/.test(raw) && idx > 0 && REMOTE_RUN_WORDS.has(rest[idx - 1].text) && !rest[idx - 1].quoted) {
+      words(raw).forEach((x, j) => { const v = value(x, j === 0); if (v) tokens.push(v); });
+      return;
+    }
     let t = value(w, idx < 2);
+    if (!w.quoted && /^-[A-Za-z]$/.test(t)) t = genericShortAlias(prog, t, rest[idx + 1]);
     if (!t || NOISE_FLAGS.has(t) || /^\d*>[>&]?\S*$/.test(t)) return; // redirections (2>&1, >/dev/null) are not part of the action
     if (t.startsWith('-') && t.includes('=')) { // --app=x and -var=a=b: flag, then value
       const at = t.indexOf('=');
@@ -210,6 +256,34 @@ const EFFECT_RULES = [
   },
 ];
 
+// `node scripts/migrate.js --force` runs the `migrate` the person thumbs-downed as `migrate --force`: one more family
+// named after the script file. Only for candidates (familyOf): a learned `node scripts/migrate.js` still needs that file.
+function scriptFamily(f) {
+  const t = f.tokens;
+  let file = '';
+  let skip = 1;
+  if (SCRIPT_RUNNERS.has(t[0])) {
+    let i = 1;
+    if ((t[0] === 'deno' || t[0] === 'bun') && t[1] === 'run') i = 2;
+    if ((t[0] === 'python' || t[0] === 'python3') && t[1] === '-m' && /^[\w.]+$/.test(t[2] || '')) {
+      file = `${t[2].split('.').pop()}.py`;
+      skip = 3;
+    } else {
+      file = t[i] || '';
+      skip = i + 1;
+    }
+  } else if (t[0].includes('/')) {
+    file = t[0];
+  }
+  const m = SCRIPT_FILE.exec(file);
+  if (!m) return null;
+  const name = m[1].toLowerCase();
+  const lead = t.slice(0, skip);
+  const leadPairs = new Set(lead.map((x, i) => `pair:${x} ${t[i + 1]}`));
+  const rest = t.slice(skip).filter((x) => !leadPairs.has(x));
+  return { prog: name, tokens: [name, ...rest] };
+}
+
 function expandShell(segments) {
   const out = [];
   for (const seg of segments) {
@@ -227,6 +301,8 @@ function familyOf(command) {
   const extra = [];
   for (const f of base) {
     for (const rule of EFFECT_RULES) if (rule.test(f.tokens)) extra.push(rule.make(f.tokens));
+    const script = scriptFamily(f);
+    if (script) extra.push(script);
   }
   return [...base, ...extra];
 }
@@ -248,7 +324,12 @@ function familyCovers(family, command) {
   const want = family.map(String);
   return familyOf(command).some((f) => f.tokens[0] === want[0]
     && want.every((t) => f.tokens.includes(t))
-    && !f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t)));
+    && !hasStopFlag(f, want));
+}
+
+// The family carries a flag that stops it from doing the learned thing, one the learned command did not have.
+function hasStopFlag(f, want) {
+  return f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t) && !(f.tokens[0] === 'run' && SCRIPT_RUN_STILL_RUNS.has(t)));
 }
 
 module.exports = { familyOf, learnedFamily, familyCovers, TOKENIZER_VERSION };

@@ -23,12 +23,6 @@ test('relayableMessage accepts a top-level human message and rejects loops', asy
   assert.ok(relayableMessage(human, ['C1']));
 });
 
-test('relayText mentions every app', async () => {
-  const { relayText } = await import(modUrl);
-  const text = relayText(['U2', 'U3']);
-  assert.ok(text.startsWith('<@U2> <@U3> '));
-});
-
 test('handler verifies the signature and answers the url_verification challenge', async () => {
   process.env.SLACK_SIGNING_SECRET = 's3';
   delete process.env.SLACK_BOT_TOKEN;
@@ -43,146 +37,116 @@ test('handler verifies the signature and answers the url_verification challenge'
   assert.equal(bad.status, 401);
 });
 
-test('reads are form-encoded and membership pages are followed', async () => {
-  process.env.SLACK_SIGNING_SECRET = 's3';
-  process.env.SLACK_BOT_TOKEN = 'dummy-credential';
-  delete process.env.SLACK_RELAY_CHANNELS;
+test('respect direct, group and broadcast mentions, private messages and app events', async () => {
+  const { relayableMessage, relayText } = await import(modUrl);
+  for (const text of ['<@U2>', '<@W1|name>', '<!subteam^S2|group>', '<!here>', '<!channel>', '<!everyone>']) {
+    assert.equal(relayableMessage({ ...human, text }), null);
+  }
+  for (const patch of [{ channel: 'D1' }, { channel_type: 'mpim' }, { app_id: 'A' }, { bot_profile: {} }]) {
+    assert.equal(relayableMessage({ ...human, ...patch }), null);
+  }
+  assert.doesNotMatch(relayText(['U2', 'U3']), /<@/);
+});
+
+async function simulate(t, options = {}) {
+  const { default: handler } = await import(modUrl);
+  const previous = { ...process.env };
+  t.after(() => { process.env = previous; });
+  Object.assign(process.env, {
+    SLACK_SIGNING_SECRET: 'test', SLACK_BOT_TOKEN: 'bot', SLACK_USER_TOKEN: 'never',
+    SLACK_RELAY_CHANNELS: options.channels ?? 'C1', SLACK_RELAY_OWNER: options.owner || '',
+    SLACK_RELAY_SKIP: options.skip || '', SLACK_RELAY_DM: 'Kiwi', SLACK_RELAY_AS_USER: 'Instinct',
+    SLACK_RELAY_SOLO: 'Pally',
+  });
+  const posts = [];
   const calls = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const method = String(url).split('/').pop();
-    calls.push({ method, type: init.headers['content-type'], body: String(init.body) });
-    const ok = (o) => new Response(JSON.stringify({ ok: true, ...o }));
-    if (method === 'auth.test') return ok({ user_id: 'USELF' });
-    if (method === 'conversations.members') return ok(/cursor=p2/.test(String(init.body)) ? { members: ['UBOT2'] } : { members: ['UHUMAN', 'UBOT1'], response_metadata: { next_cursor: 'p2' } });
-    if (method === 'users.info') return ok({ user: { is_bot: /UBOT/.test(String(init.body)), name: 'a' } });
+  const users = options.users || { U1: 'human', U2: 'kiwi', U3: 'pally', U4: 'instinct' };
+  const ok = (data) => Response.json({ ok: true, ...data });
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const method = url.split('/').pop();
+    calls.push([method, init.headers.authorization, init.headers['content-type']]);
+    const params = new URLSearchParams(init.body);
+    if (method === 'conversations.info') return ok({ channel: { name: options.channelName } });
+    if (method === 'auth.test') return ok({ user_id: 'U0' });
+    if (method === 'conversations.members') return ok(params.get('cursor') === 'next'
+      ? { members: Object.keys(users) } : { members: ['U0'], response_metadata: { next_cursor: 'next' } });
+    if (method === 'users.info') {
+      const id = params.get('user');
+      return ok({ user: { name: users[id], is_bot: id !== 'U1', deleted: options.deleted === id } });
+    }
+    if (method === 'conversations.replies') {
+      if (options.historyError) return ok({ ok: false, error: 'missing_scope' });
+      return ok(params.get('cursor') === 'more'
+        ? { messages: options.history || posts.map(({ text }) => ({ user: 'U0', text })) }
+        : { messages: [], response_metadata: { next_cursor: 'more' } });
+    }
+    if (method === 'chat.postMessage') posts.push(JSON.parse(init.body));
     return ok({});
-  };
-  try {
-    const { default: handler } = await import(modUrl);
-    const body = JSON.stringify({ type: 'event_callback', event: human });
+  });
+  async function send(patch = {}, extra = {}) {
+    const body = JSON.stringify({ type: 'event_callback', event: { ...human, ...patch } });
     const ts = String(Math.floor(Date.now() / 1000));
-    const sig = `v0=${createHmac('sha256', 's3').update(`v0:${ts}:${body}`).digest('hex')}`;
-    const res = await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }));
+    const sig = 'v0=' + createHmac('sha256', 'test').update('v0:' + ts + ':' + body).digest('hex');
+    const res = await handler(new Request('https://x/hooks/slack-relay', {
+      method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig, ...extra },
+    }));
     assert.equal(res.status, 200);
-    const read = calls.find((c) => c.method === 'conversations.members');
-    assert.equal(read.type, 'application/x-www-form-urlencoded');
-    assert.match(read.body, /channel=C1/);
-    const post = calls.find((c) => c.method === 'chat.postMessage');
-    assert.match(post.body, /<@UBOT1> <@UBOT2>/);
-    assert.match(post.body, /"thread_ts":"1.1"/);
-  } finally {
-    globalThis.fetch = realFetch;
-    delete process.env.SLACK_BOT_TOKEN;
+  }
+  return { posts, calls, send };
+}
+
+test('audio gets one owner across concurrent events, redelivery and retries, no user sends', async (t) => {
+  const { posts, calls, send } = await simulate(t);
+  const file = { subtype: 'file_share', text: '', files: [{ id: 'F1' }] };
+  await Promise.all([send(file), send(file)]);
+  await send(file);
+  await send({ ts: '2.1' }, { 'x-slack-retry-num': '1' });
+  await send({ text: '<@U2> take this', ts: '2.2' });
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].channel, 'C1');
+  assert.equal(posts[0].thread_ts, human.ts);
+  assert.deepEqual(posts[0].text.match(/<@[^>]+>/g), ['<@U4>']);
+  assert.match(posts[0].text, /ACCEPTED.*BLOCKED.*VERIFIED/);
+  assert.doesNotMatch(posts[0].text, /https:|Everyone answer/);
+  for (const [method, token, type] of calls) {
+    assert.equal(token, 'Bearer bot');
+    assert.notEqual(method, 'conversations.open');
+    assert.match(type, method === 'chat.postMessage' ? /application\/json/ : /form-urlencoded/);
   }
 });
 
-test('relay text points every agent at the shared Drive coordination log', async () => {
-  const { relayText } = await import(modUrl);
-  const text = relayText(['U9']);
-  assert.match(text, /^<@U9> /);
-  assert.match(text, /1TCdfHIUgEgH7fwZ-Slq5svWOKOV5WDtHY38C6exW8b4/);
-  assert.match(text, /STARTED/);
-  assert.match(text, /RESULT/);
-});
-
-test('SLACK_RELAY_SOLO and SLACK_RELAY_DM give each agent its own wake', async () => {
-  const calls = [];
-  const realFetch = global.fetch;
-  const users = { UB: { name: 'pally' }, UC: { name: 'iganapolsky-dot' }, UD: { name: 'tembo' } };
-  global.fetch = async (url, opts) => {
-    const method = String(url).split('/api/')[1];
-    const body = opts.headers['content-type'].startsWith('application/json') ? JSON.parse(opts.body) : Object.fromEntries(new URLSearchParams(opts.body));
-    calls.push({ method, body });
-    const out = { ok: true };
-    if (method === 'auth.test') out.user_id = 'USELF';
-    if (method === 'conversations.members') out.members = ['USELF', 'UB', 'UC', 'UD'];
-    if (method === 'users.info') out.user = { is_bot: true, ...users[body.user] };
-    if (method === 'conversations.open') out.channel = { id: 'D9' };
-    if (method === 'chat.getPermalink') out.permalink = 'https://x/p';
-    return { json: async () => out };
-  };
-  process.env.SLACK_USER_TOKEN = 'u';
-  process.env.SLACK_RELAY_SOLO = 'pally';
-  process.env.SLACK_SIGNING_SECRET = 's';
-  process.env.SLACK_BOT_TOKEN = 't';
-  try {
-    const { default: handler } = await import(modUrl);
-    const ts = String(Math.floor(Date.now() / 1000));
-    const raw = JSON.stringify({ type: 'event_callback', event: human });
-    const sig = `v0=${createHmac('sha256', 's').update(`v0:${ts}:${raw}`).digest('hex')}`;
-    await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }), {});
-    const posts = calls.filter((c) => c.method === 'chat.postMessage');
-    assert.ok(posts.some((p) => p.body.thread_ts && p.body.text.startsWith('<@UC> <@UD>') && !p.body.text.includes('<@UB>')));
-    assert.ok(posts.some((p) => p.body.thread_ts && p.body.text.startsWith('<@UB>') && !p.body.text.includes('<@UD>')));
-    assert.ok(posts.some((p) => p.body.channel === 'D9' && p.body.text.includes('https://x/p')));
-  } finally {
-    global.fetch = realFetch;
-    delete process.env.SLACK_USER_TOKEN;
-    delete process.env.SLACK_RELAY_SOLO;
-  }
-});
-
-test('default relay posts exactly one message and skips agents that cannot work', async () => {
-  const calls = [];
-  const realFetch = global.fetch;
-  const users = { UB: { name: 'pally' }, UK: { name: 'kite' }, UT: { name: 'tembo' } };
-  global.fetch = async (url, opts) => {
-    const method = String(url).split('/api/')[1];
-    const body = opts.headers['content-type'].startsWith('application/json') ? JSON.parse(opts.body) : Object.fromEntries(new URLSearchParams(opts.body));
-    calls.push({ method, body });
-    const out = { ok: true };
-    if (method === 'auth.test') out.user_id = 'USELF';
-    if (method === 'conversations.members') out.members = ['USELF', 'UB', 'UK', 'UT'];
-    if (method === 'users.info') out.user = { is_bot: true, ...users[body.user] };
-    return { json: async () => out };
-  };
-  process.env.SLACK_SIGNING_SECRET = 's';
-  process.env.SLACK_BOT_TOKEN = 't';
-  try {
-    const { default: handler } = await import(modUrl);
-    const ts = String(Math.floor(Date.now() / 1000));
-    const raw = JSON.stringify({ type: 'event_callback', event: human });
-    const sig = `v0=${createHmac('sha256', 's').update(`v0:${ts}:${raw}`).digest('hex')}`;
-    await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body: raw, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }), {});
-    const posts = calls.filter((c) => c.method === 'chat.postMessage');
+for (const opts of [{ owner: 'U0' }, { owner: 'U1' }, { owner: 'U9' }, { skip: 'Instinct' },
+  { skip: 'U4' }, { deleted: 'U4' }, { users: { U1: 'instinct', U2: 'instinct', U3: 'instinct' } },
+  { owner: 'U3,U4' }]) {
+  test('ineligible owner stays unassigned ' + JSON.stringify(opts), async (t) => {
+    const { posts, send } = await simulate(t, opts);
+    await send();
+    await send();
     assert.equal(posts.length, 1);
-    assert.ok(posts[0].body.text.startsWith('<@UB> <@UT>'));
-    assert.ok(!posts[0].body.text.includes('<@UK>'));
-  } finally {
-    global.fetch = realFetch;
-  }
+    assert.match(posts[0].text, /^Unassigned/);
+    assert.doesNotMatch(posts[0].text, /<@/);
+  });
+}
+test('one configured bot can be selected, even with legacy settings', async (t) => {
+  const { posts, send } = await simulate(t, { owner: 'U3', channels: '', channelName: 'agent-cockpit' });
+  await send();
+  assert.equal(posts.length, 1);
+  assert.match(posts[0].text, /^<@U3>/);
 });
-
-test('apps the person already @mentioned are left out of the relay mention', async () => {
-  const { mentionedIds } = await import(modUrl);
-  assert.deepEqual([...mentionedIds('hi <@UBOT1> and <@W2>, plain @name')].sort(), ['UBOT1', 'W2']);
-  process.env.SLACK_SIGNING_SECRET = 's3';
-  process.env.SLACK_BOT_TOKEN = 'dummy-credential';
-  delete process.env.SLACK_RELAY_CHANNELS;
-  const calls = [];
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => {
-    const method = String(url).split('/').pop();
-    calls.push({ method, body: String(init.body) });
-    const ok = (o) => new Response(JSON.stringify({ ok: true, ...o }));
-    if (method === 'auth.test') return ok({ user_id: 'USELF' });
-    if (method === 'conversations.members') return ok({ members: ['UHUMAN', 'UBOT1', 'UBOT2'] });
-    if (method === 'users.info') return ok({ user: { is_bot: /UBOT/.test(String(init.body)), name: 'a' } });
-    return ok({});
-  };
-  try {
-    const { default: handler } = await import(modUrl);
-    const body = JSON.stringify({ type: 'event_callback', event: { ...human, text: 'hey <@UBOT1> do this' } });
-    const ts = String(Math.floor(Date.now() / 1000));
-    const sig = `v0=${createHmac('sha256', 's3').update(`v0:${ts}:${body}`).digest('hex')}`;
-    const res = await handler(new Request('https://x/hooks/slack-relay', { method: 'POST', body, headers: { 'x-slack-request-timestamp': ts, 'x-slack-signature': sig } }));
-    assert.equal(res.status, 200);
-    const post = calls.find((c) => c.method === 'chat.postMessage');
-    assert.match(post.body, /<@UBOT2>/);
-    assert.doesNotMatch(post.body, /<@UBOT1>/);
-  } finally {
-    globalThis.fetch = realFetch;
-    delete process.env.SLACK_BOT_TOKEN;
-  }
+test('no implicit routing to other channels', async (t) => {
+  const { posts, send } = await simulate(t, { channels: '', channelName: 'general' });
+  await send();
+  assert.equal(posts.length, 0);
+});
+test('existing legacy response on next page prevents another wake', async (t) => {
+  const { posts, send } = await simulate(t, { history: [{ user: 'U0', text: 'Everyone answer in this thread' }] });
+  await send();
+  assert.equal(posts.length, 0);
+});
+test('missing thread access fails closed and reports the API dependency', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const { posts, send } = await simulate(t, { historyError: true });
+  await send();
+  assert.equal(posts.length, 0);
+  assert.match(log.mock.calls[0].arguments[0], /conversations.replies: missing_scope/);
 });

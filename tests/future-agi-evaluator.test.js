@@ -10,7 +10,7 @@ const {
   handleDoctor,
   mainCli,
 } = require('../scripts/future-agi-evaluator.js');
-const { selectHarness, selectHarnessName } = require('../scripts/harness-selector.js');
+const { selectHarness } = require('../scripts/harness-selector.js');
 
 test('Future AGI Evaluator - doctor output passes cleanly', () => {
   let captured = '';

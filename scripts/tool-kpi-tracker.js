@@ -5,7 +5,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { resolveFeedbackDir } = require('./feedback-paths');
-const { readJsonl } = require('./fs-utils');
 
 const TOOL_CALL_OUTCOMES = Object.freeze({
   SUCCESSFUL: 'successful',

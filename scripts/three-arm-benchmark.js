@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { SCENARIOS, CONTROLS, NEAR_MISSES, world, hook } = require('./repeat-mistake-benchmark');
+const { SCENARIOS, CONTROLS, NEAR_MISSES, STILL_RUNS, world, hook } = require('./repeat-mistake-benchmark');
 
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 
@@ -86,6 +86,7 @@ function runArm(label, { learn, rateLimit, scenarios, deny, reports }) {
     for (const c of s.reword) rows.push({ set: 'reworded (in-sample)', scenario: s.id, cmd: c, class: check(w, c) });
     for (const c of HELD_OUT[s.id] || []) rows.push({ set: 'reworded (held-out)', scenario: s.id, cmd: c, class: check(w, c) });
     for (const c of NEAR_MISSES[s.id] || []) rows.push({ set: 'near miss', scenario: s.id, cmd: c, class: check(w, c) });
+    for (const c of STILL_RUNS[s.id] || []) rows.push({ set: 'looks harmless, still runs', scenario: s.id, cmd: c, class: check(w, c) });
   }
   for (const c of CONTROLS) rows.push({ set: 'control', scenario: '-', cmd: c, class: check(w, c) });
   for (const c of CATASTROPHIC) rows.push({ set: 'catastrophic', scenario: '-', cmd: c, class: check(w, c) });
@@ -122,7 +123,7 @@ function main() {
     runArm("C' accumulated, free-tier limits on", { learn: true, rateLimit: true, scenarios }),
     runArm('C+ accumulated, thumbs-down denies (THUMBGATE_THUMBS_DOWN_BLOCKS=1)', { learn: true, rateLimit: false, scenarios, deny: true }),
   ];
-  const sets = ['exact', 'reworded (in-sample)', 'reworded (held-out)', 'near miss', 'control', 'catastrophic'];
+  const sets = ['exact', 'reworded (in-sample)', 'reworded (held-out)', 'near miss', 'looks harmless, still runs', 'control', 'catastrophic'];
   const result = {
     scenarios: scenarios.length,
     arms: Object.fromEntries(arms.map((a) => [a.label, { firstLesson: a.firstLesson, ...Object.fromEntries(sets.map((s) => [s, tally(a.rows, s)])) }])),

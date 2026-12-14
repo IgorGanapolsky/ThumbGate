@@ -140,9 +140,9 @@ test('end to end: a learned block gate that hits earlier safe actions is propose
   const feedbackDir = path.join(home, 'feedback');
   fs.mkdirSync(feedbackDir, { recursive: true });
   const gatesPath = path.join(feedbackDir, 'auto-promoted-gates.json');
-  fs.writeFileSync(gatesPath, JSON.stringify({ version: 1, gates: [gate('auto-echo-safe', 'block', { pattern: 'echo SAFE_MARKER' })], promotionLog: [] }));
+  fs.writeFileSync(gatesPath, JSON.stringify({ version: 1, gates: [gate('auto-echo-safe', 'block', { pattern: 'touch SAFE_MARKER' })], promotionLog: [] }));
   fs.writeFileSync(path.join(feedbackDir, 'audit-trail.jsonl'), [
-    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'echo SAFE_MARKER_XYZ' } },
+    { decision: 'allow', toolName: 'Bash', toolInput: { command: 'touch SAFE_MARKER_XYZ' } },
     { decision: 'allow', toolName: 'Bash', toolInput: { command: 'ls -la' } },
   ].map((r) => JSON.stringify(r)).join('\n') + '\n');
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), 'improve', '--json', ...args], {

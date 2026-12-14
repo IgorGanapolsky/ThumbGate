@@ -1192,7 +1192,7 @@ function init(cliArgs = parseArgs(process.argv.slice(3))) {
 
   // --wire-hooks only mode: skip scaffolding, just wire hooks
   if (args['wire-hooks']) {
-    const { wireHooks, parseFlags: parseHookFlags } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
+    const { wireHooks } = require(path.join(PKG_ROOT, 'scripts', 'auto-wire-hooks'));
     const hookResult = wireHooks({ agent: args.agent, dryRun: args['dry-run'], ...claudeHookTarget({ project: args.project === true, agent: args.agent || 'unknown' }) });
     if (hookResult.error) {
       console.error(hookResult.error);
@@ -1469,12 +1469,9 @@ function capture() {
   const { captureFeedback, analyzeFeedback, feedbackSummary, writePreventionRules } = require(path.join(PKG_ROOT, 'scripts', 'feedback-loop'));
   const { checkLimit } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
 
-  const { getUsage } = require(path.join(PKG_ROOT, 'scripts', 'rate-limiter'));
-  const capLimit = checkLimit('capture_feedback');
-  if (!capLimit.allowed && (args.stats || args.summary)) {
-    limitNudge('capture_feedback', capLimit);
-    process.exit(1);
-  }
+  // --stats and --summary only read your own data: they neither spend a free-tier capture nor get refused once the
+  // daily capture count is used up (before, two looks at your stats used up the day and the third exited 1).
+  const capLimit = (args.stats || args.summary) ? { allowed: true } : checkLimit('capture_feedback');
   trackEvent('cli_capture', { command: 'capture' });
 
   if (args.stats) {
@@ -5049,6 +5046,7 @@ const SUBCOMMAND_HELP = {
   'risk-register': 'Usage: npx thumbgate risk-register [--json] [--strict] [--days N]\n\nGroup your thumbs-downs from the last 30 days into mistake classes (same command or same specific tag), rate each by declared severity (config/risk-tolerance.json) and count, and list every class over its tolerance with no blocking check: critical needs a block after 1 thumbs-down, high after 2, moderate after 3. Lessons, warnings and linked tests are not blocks. ~/.thumbgate/risk-tolerance.json can add tags and patterns, tighten (never loosen) a tolerance, and record an owned, expiring risk acceptance. --strict exits 2 while any class is over tolerance. Alias: tolerance.',
   foresight: 'Usage: npx thumbgate foresight [--scan] [--eval] [--reset] [--json]\n\nShow what has gone wrong more than once across this project\'s Claude Code sessions, with no thumbs needed. It reads the project\'s own session transcripts, the audit trail (overrides made by a human) and thumbs-down, counts failed commands, declined tool calls, reverts and corrections, and shows up to 3 lines at session start for mistakes that appeared in 2+ sessions. Advisory text only: it makes no rule, runs no model and never touches the gate. --scan reads new sessions now (session-start does it in the background about hourly); --eval backtests it on your stored sessions (how often a repeat was flagged before it recurred, not fewer mistakes); --reset deletes the stored signals for this project. THUMBGATE_FORESIGHT=0 turns it off.',
   improve: 'Usage: npx thumbgate improve [--apply] [--snapshot] [--json]\n\nRun the self-improvement cycle. Each learned gate is checked against its own evidence: a block gate that would have blocked earlier safe actions, or that a person overrode in a third of 6+ fires, is proposed for warn; a warn gate that fired 3+ times, was never overridden and has strong trigger evidence is proposed for block. Gates change with --apply; THUMBGATE_SELF_TUNE=apply applies tightening unattended but never loosens a gate. Hand-made gates are never changed. One snapshot a day of the repeat-miss rate (thumbs-downs that recur after a lesson was injected, per 100 injections) goes to self-improvement-history.jsonl. session-start runs the cycle once a day; THUMBGATE_SELF_IMPROVE=0 turns that off.',
+  review: 'Usage: npx thumbgate review [--apply] [--json]\n\nSession-end outer-loop review. Scans recent evidence and proposes procedural skills into .thumbgate/pending-review.json. Nothing is written unless --apply or THUMBGATE_SESSION_REVIEW=apply. Skills land under .thumbgate/skills/. No LLM in the gate path.',
   'cloud-setup': 'Usage: npx thumbgate cloud-setup [--cursor] [--no-claude] [--project=dir] [--dry-run] [--json]\n\nMake ThumbGate enforce in cloud agents. Wires user-level Claude Code hooks (gate-check, thumbs capture, session start) for Claude Code cloud sessions and project threads; run it from the cloud environment setup script. --cursor also writes project .cursor/hooks.json for Cursor cloud agents (commit it). Refreshes exported rules. A thumbs-down typed in a cloud chat is captured there, and forwarded to the hosted store when THUMBGATE_API_KEY is set. Catastrophic commands and secrets block; everything else warns.',
   'why-blocked': 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--json] | --verify <receipt.json>\n\nExplains the newest recorded block as a short trace: the rule, the exact text it matched and where, whether a separate checker agrees, and the next step. --json prints a receipt that --verify re-checks later. Report only.',
   'audit-verify': 'Usage: npx thumbgate audit-verify [--file <audit-trail.jsonl>] [--json]\n\nWalks the audit log\'s hash chain (prevHash/entryHash on every line written by this version). Exits 1 when a line was edited, deleted, inserted or reordered. Not detected: truncating the end of the file, or rewriting the whole file with a fresh valid chain. Lines written before the chain existed are skipped as legacy.',
@@ -5749,7 +5747,7 @@ switch (COMMAND) {
       process.exit(1);
     }
     const { initDB: initDBReview } = require(path.join(PKG_ROOT, 'scripts', 'lesson-db'));
-    const { findStaleLessons, restoreLesson, autoArchive: autoArchiveReview } = require(path.join(PKG_ROOT, 'scripts', 'lesson-rotation'));
+    const { findStaleLessons } = require(path.join(PKG_ROOT, 'scripts', 'lesson-rotation'));
     const reviewDb = initDBReview();
     const stale = findStaleLessons(reviewDb);
     if (stale.length === 0) {
@@ -5993,6 +5991,10 @@ switch (COMMAND) {
   case 'improve':
   case 'self-improve':
     require(path.join(PKG_ROOT, 'scripts', 'self-improve')).improveCmd(process.argv.slice(3));
+    break;
+  case 'review':
+  case 'session-review':
+    require(path.join(PKG_ROOT, 'scripts', 'session-review')).reviewCmd(process.argv.slice(3));
     break;
   case 'verify-stop':
     // Stop hook: run the project's verify command and send failures back to the agent (opt-in, .thumbgate/verify.json).

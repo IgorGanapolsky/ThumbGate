@@ -353,6 +353,3 @@ describe('proof-common', () => {
   });
 });
 
-// Import at end to avoid issues with the describe block
-const { listGateTemplates } = require('../scripts/gate-templates');
-const { loadCatalog, recommendCandidates } = require('../scripts/model-candidates');

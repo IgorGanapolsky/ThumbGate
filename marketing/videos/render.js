@@ -5,7 +5,7 @@
 // is copied from real runs, see scenes.js.
 //   node render.js <video> <wide|tall> [outDir] [--poster-only]
 const { chromium } = require('playwright');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { videos } = require('./scenes.js');

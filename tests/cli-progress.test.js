@@ -2,7 +2,6 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { EventEmitter } = require('node:events');
 const { createCliProgress, isProgressEnabled } = require('../scripts/cli-progress');
 
 function fakeStream({ tty = false } = {}) {

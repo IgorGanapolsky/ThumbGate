@@ -1,7 +1,7 @@
 'use strict';
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { validatePlan, countTableRows, countContracts, countValidationScenarios, getStatus } = require('../scripts/plan-gate');
+const { validatePlan, countTableRows, countContracts, countValidationScenarios } = require('../scripts/plan-gate');
 
 describe('plan-gate', () => {
   const VALID_PLAN = `
