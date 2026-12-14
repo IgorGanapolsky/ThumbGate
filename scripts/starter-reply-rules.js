@@ -32,6 +32,20 @@ function callName(call) {
   return name.startsWith('mcp__') ? name.split('__').pop() : name;
 }
 
+// A call counts as a possible receipt only if it looks like the action (a send, post, upload, submit or booking tool, or a
+// shell command that reaches out). The hook sees the call, not its result, so a failed send still counts; the rule
+// narrows the gap, it does not close it.
+const ACTION_TOOL = /send|mail|post|publish|submit|upload|book|file|reply|message|slack|create|comment/i;
+const ACTION_COMMAND = /\b(?:curl|wget|gh\s+(?:api|pr|issue)|sendmail|mail|mutt|scp|rsync|git\s+push|npm\s+publish)\b/i;
+
+function hasActionReceiptCall(calls) {
+  return ranAnyCall(calls, (name, call) => {
+    if (READ_TOOLS.has(name) || NON_RECEIPT.has(name)) return false;
+    if (name === 'Bash') return ACTION_COMMAND.test(String((call && call.summary) || ''));
+    return ACTION_TOOL.test(name);
+  });
+}
+
 function ranAnyCall(calls, predicate) {
   return Array.isArray(calls) && calls.some((call) => predicate(callName(call), call));
 }
@@ -50,9 +64,8 @@ function evaluateStarterReplyRules(text, calls = []) {
   }
 
   const action = outsideActionClaim(reply);
-  const hasReceipt = ranAnyCall(calls, (name) => !READ_TOOLS.has(name) && !NON_RECEIPT.has(name));
-  if (action && !hasReceipt) {
-    reminders.push(`Starter rule 3: the reply says "${action}" but this turn ran no command or tool call that could return a receipt. Quote the receipt (sent-mail id, link, screenshot, confirmation) or say it is not done.`);
+  if (action && !hasActionReceiptCall(calls)) {
+    reminders.push(`Starter rule 3: the reply says "${action}" but this turn ran no tool call that could return a receipt for it. Quote the receipt (sent-mail id, link, screenshot, confirmation) or say it is not done.`);
   }
 
   return reminders;
