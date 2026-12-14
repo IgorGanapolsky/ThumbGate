@@ -3981,14 +3981,12 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
         const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
-        // No answered turn found means the rated reply is unknown, so keep the old behaviour.
-        if (rated && rated.reply && Array.isArray(rated.calls)) ratedCalls = rated.calls;
-        if (rated && rated.reply) ratedReply = String(rated.reply).slice(0, 100);
+        ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
       } catch (_) { ratedCalls = undefined; }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
       const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
       const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
-      if (!hold) return ratedReply ? `ThumbGate: thumbs-down received.${attached} No action that reply ran is held.` : null;
+      if (!hold) return ratedReply && sendGate.holdsActive(feedbackDir) ? `ThumbGate: thumbs-down received.${attached} No action that reply ran is held.` : null;
       // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
       let refuses = false;
       try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }

@@ -501,8 +501,30 @@ function ranInRatedTurn(action, ratedCalls) {
   return ratedCalls.some((call) => {
     if (!call || call.name !== action.toolName) return false;
     if (!action.signature || !call.summary) return true;
-    return sameAction(action.signature, shellSignature(call.summary));
+    // The transcript keeps 400 characters of a command; a longer one cannot be compared word for word.
+    if (String(call.summary).length >= 400) return true;
+    // An inline script's signature ends in a hash of its full code, which a shortened copy cannot reproduce.
+    const bare = (sig) => String(sig).replace(/ #[0-9a-f]{10}(?=\n|$)/g, '');
+    return sameAction(bare(action.signature), bare(shellSignature(call.summary)));
   });
+}
+
+/**
+ * What a thumbs-down rated, from the transcript's rated turn. A turn that made calls or wrote text is known (it may have
+ * run nothing); no turn at all is unknown, so the caller keeps the old latest-action behaviour.
+ * @returns {{ratedCalls: Array|undefined, ratedReply: string}}
+ */
+function ratedAttachment(rated) {
+  const known = Boolean(rated && (rated.reply || (Array.isArray(rated.calls) && rated.calls.length)));
+  return {
+    ratedCalls: known && Array.isArray(rated.calls) ? rated.calls : undefined,
+    ratedReply: rated && rated.reply ? String(rated.reply).slice(0, 100) : '',
+  };
+}
+
+/** Are thumbs-down holds on for this project? Used to word the confirmation honestly. */
+function holdsActive(feedbackDir) {
+  return Boolean(feedbackDir) && enabled() && holdsEnabled(readState(feedbackDir));
 }
 
 /**
@@ -704,6 +726,9 @@ module.exports = {
   isOutboundCall,
   isReleasePrompt,
   placeHold,
+  ratedAttachment,
+  holdsActive,
+  ranInRatedTurn,
   releaseHolds,
   recordApproval,
   describeAction,

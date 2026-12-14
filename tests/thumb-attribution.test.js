@@ -63,3 +63,31 @@ test('two chat sends by the same tool cannot be told apart, so the thumb holds n
   const hold = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'thumbs down', ratedCalls: [{ name: 'mcp__teams__send_chat_message', summary: '' }] });
   assert.equal(hold, null);
 });
+
+test('ratedAttachment: no turn is unknown, a text-only or tool-only turn is known', () => {
+  assert.equal(sendGate.ratedAttachment(null).ratedCalls, undefined);
+  assert.equal(sendGate.ratedAttachment({ reply: '', calls: [] }).ratedCalls, undefined);
+  assert.deepEqual(sendGate.ratedAttachment({ reply: 'hello', calls: [] }).ratedCalls, []);
+  const toolOnly = sendGate.ratedAttachment({ reply: '', calls: [{ name: 'Bash', summary: 'ls' }] });
+  assert.equal(toolOnly.ratedCalls.length, 1);
+  assert.equal(sendGate.ratedAttachment({ reply: 'x'.repeat(300), calls: [] }).ratedReply.length, 100);
+});
+
+test('a long inline script still matches its shortened transcript copy', () => {
+  const { feedbackDir, record } = setup();
+  const body = 'print("x")\n'.repeat(60);
+  const command = `python3 - <<'PY'\n${body}PY`;
+  record(command);
+  const hold = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: command.slice(0, 400) }] });
+  assert.ok(hold, 'the rated inline script is held even though the transcript copy is cut');
+});
+
+test('holdsActive is false when thumbs-down holds are off', () => {
+  const { feedbackDir } = setup();
+  assert.equal(sendGate.holdsActive(feedbackDir), true);
+  const prev = process.env.THUMBGATE_THUMBS_DOWN_HOLD;
+  process.env.THUMBGATE_THUMBS_DOWN_HOLD = '0';
+  try { assert.equal(sendGate.holdsActive(feedbackDir), false); } finally {
+    if (prev === undefined) delete process.env.THUMBGATE_THUMBS_DOWN_HOLD; else process.env.THUMBGATE_THUMBS_DOWN_HOLD = prev;
+  }
+});
