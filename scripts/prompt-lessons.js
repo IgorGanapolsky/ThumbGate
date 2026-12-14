@@ -78,12 +78,18 @@ function scorePromptLesson(lesson, terms, weights = null) {
   const tags = specificTags(lesson.tags);
   let score = 0;
   let tagHit = false;
+  let matched = 0;
+  let longTagHit = false;
   for (const term of terms) {
     const weight = weights && weights.get(term) ? weights.get(term) : 1;
-    if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2 * weight; tagHit = true; }
+    if (tags.some((tag) => tag === term || tag.includes(term))) { score += 2 * weight; tagHit = true; matched += 1; if (term.length >= 7) longTagHit = true; }
     // A long word (an identifier like "stockservice") says more than a short common one ("review", "ready").
-    else if (hasWord(text, term)) score += (term.length >= 8 ? 2 : 1) * weight;
+    else if (hasWord(text, term)) { score += (term.length >= 8 ? 2 : 1) * weight; matched += 1; }
   }
+  // 14 Dec 2026 field report: real-estate, tax and notebook lessons were shown during PR work because one tag word
+  // ("price", "score") also appears in code talk. A lone tag hit now needs a distinctive word (7+ letters, like
+  // "dotloop"); a short one needs a second shared word, unless the prompt itself has only one or two words.
+  if (tagHit && matched < 2 && !longTagHit && terms.length > 2) return score >= 3 ? score : 0;
   // 9 Dec 2026 field report: a Jira lesson and a file lesson were pasted into unrelated work because each shared two
   // ordinary words ("review", "ready") with the prompt. Without a tag hit, a match now needs three words' worth:
   // three ordinary shared words, or one long identifier plus one more.
