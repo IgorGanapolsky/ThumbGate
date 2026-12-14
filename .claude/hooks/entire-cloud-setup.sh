@@ -22,8 +22,9 @@ if ! command -v entire >/dev/null 2>&1; then
 fi
 command -v entire >/dev/null 2>&1 || { log "entire not on PATH after install"; exit 0; }
 # Hooks and later shells may not have ~/.local/bin on PATH; link it where they will find it.
-if [ -w /usr/local/bin ] && ! [ -e /usr/local/bin/entire ]; then
-  ln -s "$BIN/entire" /usr/local/bin/entire 2>>"$LOG" && log "linked /usr/local/bin/entire"
+found="$(command -v entire)"
+if [ -n "$found" ] && [ -x "$found" ] && [ -w /usr/local/bin ] && ! [ -e /usr/local/bin/entire ]; then
+  ln -s "$found" /usr/local/bin/entire 2>>"$LOG" && log "linked /usr/local/bin/entire -> $found"
 fi
 # entire needs a git identity when no Entire login exists; local to this clone only.
 git config user.email >/dev/null 2>&1 || git config --local user.email "noreply@anthropic.com"
