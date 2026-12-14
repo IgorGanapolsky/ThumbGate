@@ -1,6 +1,7 @@
 import type { Env, JsonRpcRequest, JsonRpcResponse, ToolResult } from './types';
 import { validateAuth } from './auth';
 import { handleCheckout, handleWebhook } from './billing';
+import { handleCheckoutSuccess } from './checkout-success';
 import { handleSandboxExecute } from './sandbox';
 import { FREE_TOOLS, isFreeTool, executeFree } from './tools/free';
 import { PAID_TOOLS, isPaidTool, executePaid } from './tools/paid';
@@ -58,10 +59,7 @@ export default {
           break;
 
         case url.pathname === '/billing/success':
-          response = new Response(
-            '<html><body><h1>Subscription active!</h1><p>Your API key has been provisioned. Check your email or retrieve it via the API.</p></body></html>',
-            { headers: { 'Content-Type': 'text/html' } },
-          );
+          response = await handleCheckoutSuccess(request, env);
           break;
 
         case url.pathname === '/billing/cancel':
