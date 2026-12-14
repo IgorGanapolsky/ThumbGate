@@ -52,6 +52,8 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The repository's pre-commit hook lives in main's tree and is gone once the branch tree replaces it.
+          git config core.hooksPath /dev/null
           if git ls-remote --exit-code --heads origin claude-plugin-dist >/dev/null 2>&1; then
             git fetch --depth=1 origin claude-plugin-dist
             git switch --detach FETCH_HEAD
