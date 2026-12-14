@@ -35,7 +35,7 @@ test('the denial texts on the page are the ones the hook and the gate print', ()
   assert.match(defaults, /Force push blocked\. It rewrites remote history and can destroy other people's commits, and it cannot be undone\./);
   assert.match(page, /\[GATE:force-push\] Force push blocked\. It rewrites remote history and can destroy other people's commits, and it cannot be undone\./);
   const hook = read('plugins/cursor-marketplace/scripts/gate-check.sh');
-  const floor = 'ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Retry; run: npx thumbgate doctor';
+  const floor = 'ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check.';
   assert.ok(hook.includes(floor), 'the backstop text is still in gate-check.sh');
   assert.ok(page.includes(floor), 'the page quotes the backstop text exactly');
   assert.match(page, /DENY force-push cursor Shell "git push --force --dry-run"/);
@@ -62,4 +62,25 @@ test('the agent table names the Grok Build terminal app', () => {
   const facts = JSON.parse(read('config/product-facts.json'));
   assert.ok(facts.runtimes.some((r) => r.name === 'Grok Build terminal app'));
   assert.match(read('public/llm-context.md'), /Grok Build terminal app/);
+});
+
+// 14 Dec 2026: a fresh Grok Build setup waited ~14 s for npm on the first checks, and `npx thumbgate doctor` did not help.
+test('the plugin hook runs ThumbGate from the repository it was installed from, with no npm and no shim', () => {
+  const os = require('node:os');
+  const { spawnSync } = require('node:child_process');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-grok-fresh-'));
+  const work = path.join(home, 'w');
+  fs.mkdirSync(work);
+  try {
+    const hook = path.join(ROOT, 'plugins', 'cursor-marketplace', 'scripts', 'gate-check.sh');
+    const env = { PATH: path.dirname(process.execPath) + ':/usr/bin:/bin', HOME: home, GROK_PLUGIN_ROOT: path.join(ROOT, 'plugins', 'cursor-marketplace'), npm_config_offline: 'true' };
+    const res = spawnSync('bash', [hook], { input: JSON.stringify({ command: 'git push --force --dry-run', cwd: work }), env, encoding: 'utf8', timeout: 20000 });
+    assert.equal(res.status, 2);
+    assert.match(res.stdout, /\[GATE:force-push\] Force push blocked\./, 'the full check ran, not the backstop');
+    assert.equal(fs.existsSync(path.join(home, '.npm')), false, 'nothing was fetched from npm');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+  assert.doesNotMatch(page, /npx thumbgate doctor/, 'the page no longer sends people to doctor for a slow first check');
+  assert.doesNotMatch(read('plugins/cursor-marketplace/scripts/gate-check.sh'), /npx thumbgate doctor/);
 });
