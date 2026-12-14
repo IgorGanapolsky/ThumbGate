@@ -206,7 +206,7 @@ function buildOssPrOpportunityScoutPlan(rawOptions = {}) {
       'gh issue list --repo <owner/repo> --label "good first issue" --state open',
       'gh issue list --repo <owner/repo> --search "bounty OR bug bounty OR regression"',
       'gh repo fork <owner/repo> --clone',
-      'npx thumbgate require-evidence-for-claim --claim "fix is ready" before opening the PR',
+      'thumbgate require-evidence-for-claim --claim "fix is ready" before opening the PR',
     ],
     marketingAngle: {
       headline: 'ThumbGate promotes itself by shipping proof-backed fixes, not drive-by ads.',

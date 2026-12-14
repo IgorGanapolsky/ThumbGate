@@ -1,7 +1,7 @@
 'use strict';
 
 // block-report — every block ThumbGate made, what happened next, and how many were false blocks.
-// `npx thumbgate blocks [--since=7d] [--json] [--all]`
+// `thumbgate blocks [--since=7d] [--json] [--all]`
 //
 // Source: the append-only audit trail (<store>/audit-trail.jsonl, scripts/audit-trail.js). Every gate
 // decision is already appended there; this report reads it, it never writes or rewrites it.
@@ -230,7 +230,7 @@ function blocksCmd(argv = []) {
   const sinceText = arg('since');
   const sinceMs = sinceText === undefined ? 7 * DAY : parseSince(sinceText);
   if (!sinceMs) {
-    process.stderr.write('Usage: npx thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]]   (--since takes 90m, 12h, 7d or 2w; --notify posts new blocks to THUMBGATE_BLOCK_WEBHOOK)\n');
+    process.stderr.write('Usage: thumbgate blocks [--since=7d] [--all] [--json] [--notify [--dry-run]]   (--since takes 90m, 12h, 7d or 2w; --notify posts new blocks to THUMBGATE_BLOCK_WEBHOOK)\n');
     process.exitCode = 1;
     return null;
   }

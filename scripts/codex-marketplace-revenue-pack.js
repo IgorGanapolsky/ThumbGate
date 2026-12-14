@@ -191,7 +191,7 @@ function buildOperatorQueue(links = buildCodexRevenueLinks()) {
     {
       key: 'solo_repeat_mistake',
       persona: 'Solo Codex operator with one repeated tool or file-edit mistake',
-      evidence: 'README.md promotes npx thumbgate init --agent codex and public/codex-plugin.html keeps the direct plugin path visible.',
+      evidence: 'README.md promotes thumbgate init --agent codex and public/codex-plugin.html keeps the direct plugin path visible.',
       proofTrigger: 'They can name one repeat they would pay to block before the next tool call.',
       proofAsset: VERIFICATION_EVIDENCE_LINK,
       recommendedMotion: 'Install the plugin or run the CLI, prove one blocked repeat, then offer Pro.',

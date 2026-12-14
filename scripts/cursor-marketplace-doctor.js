@@ -170,7 +170,7 @@ async function runDoctor(options = {}, deps = {}) {
     },
     manualInstall: {
       supported: true,
-      command: 'npx thumbgate init --agent cursor',
+      command: 'thumbgate init --agent cursor',
     },
     nextActions: listing.live ? [
       'Update public copy to say Cursor Marketplace listing is live.',

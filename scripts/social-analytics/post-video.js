@@ -84,7 +84,7 @@ v1.4.1: Thompson Sampling · LanceDB vector search · SQLite+FTS5 lesson DB
 
 See this week's blocked actions + token savings: https://thumbgate-production.up.railway.app/numbers
 Source (MIT): https://github.com/IgorGanapolsky/ThumbGate
-npx thumbgate serve
+thumbgate serve
 
 #ClaudeCode #AIAgents #DevTools #Shorts`,
 

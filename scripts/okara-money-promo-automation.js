@@ -375,7 +375,7 @@ function buildAutomationPack({
       {
         channel: 'Reddit/Threads/Bluesky/X',
         audience: 'Builders using Claude Code, Codex, Cursor, Gemini CLI, Amp, OpenCode, and MCP tools',
-        text: 'If your AI coding agent repeats the same mistake, do not just add another prompt rule. Capture the failure once, turn it into a local pre-action check, and block the next repeat before it runs. ThumbGate is free to try: npx thumbgate init',
+        text: 'If your AI coding agent repeats the same mistake, do not just add another prompt rule. Capture the failure once, turn it into a local pre-action check, and block the next repeat before it runs. ThumbGate is free to try: thumbgate init',
       },
     ],
     nextMoneyAction: {

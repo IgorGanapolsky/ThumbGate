@@ -122,22 +122,22 @@ test('thumbgate trial: Pro API key reports active license', () => {
 // ---------------------------------------------------------------------------
 
 const helpCases = [
-  ['capture',      /Usage: npx thumbgate capture/],
-  ['feedback',     /Usage: npx thumbgate feedback/],
-  ['stats',        /Usage: npx thumbgate stats/],
-  ['trial',        /Usage: npx thumbgate trial/],
-  ['pro',          /Usage: npx thumbgate pro/],
-  ['diagnostic',   /Usage: npx thumbgate diagnostic/],
-  ['subscribe',    /Usage: npx thumbgate subscribe/],
-  ['lessons',      /Usage: npx thumbgate lessons/],
-  ['search',       /Usage: npx thumbgate search/],
-  ['gate-check',   /Usage: npx thumbgate gate-check/],
-  ['export-dpo',   /Usage: npx thumbgate export-dpo/],
-  ['status',       /Usage: npx thumbgate status/],
-  ['watch',        /Usage: npx thumbgate watch/],
-  ['compact',      /Usage: npx thumbgate compact/],
-  ['context-packs',/Usage: npx thumbgate context-packs/],
-  ['suggest',      /Usage: npx thumbgate suggest/],
+  ['capture',      /Usage: thumbgate capture/],
+  ['feedback',     /Usage: thumbgate feedback/],
+  ['stats',        /Usage: thumbgate stats/],
+  ['trial',        /Usage: thumbgate trial/],
+  ['pro',          /Usage: thumbgate pro/],
+  ['diagnostic',   /Usage: thumbgate diagnostic/],
+  ['subscribe',    /Usage: thumbgate subscribe/],
+  ['lessons',      /Usage: thumbgate lessons/],
+  ['search',       /Usage: thumbgate search/],
+  ['gate-check',   /Usage: thumbgate gate-check/],
+  ['export-dpo',   /Usage: thumbgate export-dpo/],
+  ['status',       /Usage: thumbgate status/],
+  ['watch',        /Usage: thumbgate watch/],
+  ['compact',      /Usage: thumbgate compact/],
+  ['context-packs',/Usage: thumbgate context-packs/],
+  ['suggest',      /Usage: thumbgate suggest/],
 ];
 
 for (const [cmd, expect] of helpCases) {
@@ -158,7 +158,7 @@ test('thumbgate stats -h short flag also triggers the interceptor', () => {
   try {
     const result = runCli(['stats', '-h'], unlicensedEnv(home));
     assert.equal(result.status, 0, `stats -h should exit 0; stderr=${result.stderr}`);
-    assert.match(result.stdout, /Usage: npx thumbgate stats/);
+    assert.match(result.stdout, /Usage: thumbgate stats/);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

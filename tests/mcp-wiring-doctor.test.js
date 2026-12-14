@@ -307,7 +307,7 @@ test('a fresh folder where capture works gets one warning line, not an error', (
     assert.equal(report.overall, 'warning');
     assert.equal(report.mcp.projectMcpPresent, false);
     assert.equal(report.findings.length, 1);
-    assert.match(report.findings[0], /Missing project \.mcp\.json.*npx thumbgate init --agent claude-code/);
+    assert.match(report.findings[0], /Missing project \.mcp\.json.*thumbgate init --agent claude-code/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

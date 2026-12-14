@@ -14,7 +14,7 @@
  *
  * One Policy, Three Checkpoints:
  *   - Checkpoint 1: MCP / PreToolUse Gate (<0.5ms on CPU; blocks bad installs before execution; suggests permissive alternatives).
- *   - Checkpoint 2: Git Pre-Commit Hook (blocks commit; points to `npx thumbgate explain <FINDING-ID>`).
+ *   - Checkpoint 2: Git Pre-Commit Hook (blocks commit; points to `thumbgate explain <FINDING-ID>`).
  *   - Checkpoint 3: PR Gate (posts verdict: pass, warn, require approval, block).
  *
  * Four Risks, One Record (The BOM Quadrant):
@@ -342,7 +342,7 @@ function evaluatePreCommit({ stagedFiles = [], repoRoot = process.cwd() }) {
     findingsCount: findings.length,
     criticalCount: criticalFindings.length,
     findings,
-    remediationCommand: findings.length > 0 ? `npx thumbgate explain ${findings[0].findingId}` : null
+    remediationCommand: findings.length > 0 ? `thumbgate explain ${findings[0].findingId}` : null
   };
 }
 

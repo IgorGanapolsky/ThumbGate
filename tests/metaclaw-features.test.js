@@ -56,7 +56,7 @@ test('formatDailyDigest empty dashboard', () => {
 test('formatDailyDigest lists held steps waiting on a person, and omits the section when none', () => {
   const base = { activeAgents: 1, totalAgents: 1, totalToolCalls: 5, totalBlocked: 0, totalWarned: 0, totalAllowed: 5, orgAdherenceRate: 100, topBlockedGates: [], riskAgents: [] };
   const withHolds = digest.formatDailyDigest({ ...base, openHolds: [{ what: 'rm -rf build', since: '2026-12-09T10:00:00Z' }] }).message;
-  assert.ok(withHolds.includes('Waiting on a person (1):')); assert.ok(withHolds.includes('rm -rf build (since 2026-12-09)')); assert.ok(withHolds.includes('npx thumbgate holds release'));
+  assert.ok(withHolds.includes('Waiting on a person (1):')); assert.ok(withHolds.includes('rm -rf build (since 2026-12-09)')); assert.ok(withHolds.includes('thumbgate holds release'));
   assert.ok(!digest.formatDailyDigest({ ...base, openHolds: [] }).message.includes('Waiting on a person'));
   assert.deepEqual(digest.listOpenHolds({ feedbackDir: '/nonexistent/thumbgate-test-dir' }), []);
 });

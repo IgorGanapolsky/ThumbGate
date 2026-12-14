@@ -84,7 +84,7 @@ function unblockStatus({ cwd, feedbackDir, env = process.env } = {}) {
 
 function unblockGate({ gateId, reason, by, ttl, cwd, feedbackDir, file } = {}) {
   const id = String(gateId || '').trim();
-  if (!id) return { ok: false, error: 'Name the gate to unblock. Run `npx thumbgate unblock` to see which one fired.' };
+  if (!id) return { ok: false, error: 'Name the gate to unblock. Run `thumbgate unblock` to see which one fired.' };
   if (ttl !== undefined && ttl !== null && parseTtl(ttl) === undefined) {
     return { ok: false, error: `Cannot read --ttl "${ttl}". Use a number with m, h or d, for example 30m or 2h (default 1h, 24h at most).` };
   }
@@ -121,10 +121,10 @@ function formatStatus(status) {
   if (status.blockedGates.length) {
     lines.push('Gates that have refused calls:');
     for (const g of status.blockedGates) {
-      lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → npx thumbgate unblock ${g.gate} --reason "<why>"`}`);
+      lines.push(`  - ${g.gate}: ${g.blocked}${g.hard ? '  (hard block, change the command instead)' : `  → thumbgate unblock ${g.gate} --reason "<why>"`}`);
     }
   }
-  if (status.holds.length) lines.push('Release the holds: npx thumbgate unblock holds');
+  if (status.holds.length) lines.push('Release the holds: thumbgate unblock holds');
   return lines.join('\n');
 }
 
@@ -155,7 +155,7 @@ function runCli(argv = [], opts = {}) {
   // A thumbs-down hold is the person's own objection: only the person releases it (their terminal, the dashboard, or a go-ahead in chat).
   if (HOLD_ALIASES.has(String(gateId).trim().toLowerCase()) && !opts.asPerson
     && require('./person-approval').shellCallerLooksLikeAgent(process.env, process.stdin, process.stdout)) {
-    error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `npx thumbgate holds release` in their own terminal.');
+    error('A thumbs-down hold is the person\'s to release. Tell the person which step is held and ask them to say "go ahead" in chat, or to run `thumbgate holds release` in their own terminal.');
     return 2;
   }
   const result = unblockGate({ gateId, reason: args.reason, by: args.by, ttl: args.ttl, cwd, file: args._[1] });

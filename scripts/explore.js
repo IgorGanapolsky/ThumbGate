@@ -185,7 +185,7 @@ function renderLessons(state) {
   if (items.length === 0) {
     const suffix = state.query
       ? ` Matching "${state.query}".`
-      : ' Run: npx thumbgate capture';
+      : ' Run: thumbgate capture';
     write(`\n  ${A.gy}No lessons found.${suffix}${A.r}\n`);
     return;
   }
@@ -232,7 +232,7 @@ function renderStats(state) {
   const stats = state.data.stats;
   if (!stats) {
     write(`\n  ${A.gy}No stats available. Run some feedback captures first.${A.r}\n`);
-    write(`  ${A.d}npx thumbgate capture --feedback=down --context="..." --what-went-wrong="..."${A.r}\n`);
+    write(`  ${A.d}thumbgate capture --feedback=down --context="..." --what-went-wrong="..."${A.r}\n`);
     return;
   }
   write('\n');
@@ -270,7 +270,7 @@ function renderRules(state) {
 
   if (items.length === 0) {
     write(`\n  ${A.gy}No prevention rules yet.${A.r}\n`);
-    write(`  ${A.d}Run: npx thumbgate feedback:rules${A.r}\n`);
+    write(`  ${A.d}Run: thumbgate feedback:rules${A.r}\n`);
     return;
   }
 

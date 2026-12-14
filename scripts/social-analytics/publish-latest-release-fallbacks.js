@@ -63,7 +63,7 @@ function buildRedditProjectThreadComment() {
   return [
     'Disclosure: I maintain ThumbGate.',
     '',
-    '`thumbgate@1.28.0` adds a guided `npx thumbgate quickstart`, opt-in fail-closed approval gates for autonomous runs (`THUMBGATE_AUTONOMOUS=1`), a Hermes `pre_tool_call` adapter, and regression checks before feedback-derived rules can hard-block.',
+    '`thumbgate@1.28.0` adds a guided `thumbgate quickstart`, opt-in fail-closed approval gates for autonomous runs (`THUMBGATE_AUTONOMOUS=1`), a Hermes `pre_tool_call` adapter, and regression checks before feedback-derived rules can hard-block.',
     '',
     `Release notes and MIT-licensed source: ${releaseUrl}`,
     '',

@@ -125,8 +125,8 @@ test('sendTrialWelcomeEmail POSTs to Resend with correct headers, reply_to, and 
   // License key + activation command present in both bodies.
   assert.ok(body.html && body.html.includes('tg_09239a0a433649ba442467567af1825b'));
   assert.ok(body.text && body.text.includes('tg_09239a0a433649ba442467567af1825b'));
-  assert.ok(body.html.includes('npx thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
-  assert.ok(body.text.includes('npx thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
+  assert.ok(body.html.includes('thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
+  assert.ok(body.text.includes('thumbgate pro --activate --key=tg_09239a0a433649ba442467567af1825b'));
 
   // Greeting uses the first name, not "Hi there".
   assert.ok(body.html.includes('Hi Igor,'), 'html greeting must use first name');
@@ -379,7 +379,7 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
     customerName: 'Ada Lovelace',
     trialEndAt: new Date(Date.UTC(2026, 3, 24)),
   });
-  assert.equal(activationCommand, 'npx thumbgate pro --activate --key=tg_abc');
+  assert.equal(activationCommand, 'thumbgate pro --activate --key=tg_abc');
   assert.equal(trialEndLabel, 'Apr 24, 2026');
   assert.equal(greeting, 'Hi Ada,');
   assert.equal(unsubscribeEmail, 'igor@igorganapolsky.com');
@@ -387,7 +387,7 @@ test('renderTrialWelcomeBodies embeds license key, activation command, dashboard
   assert.ok(businessAddress.length > 0);
   for (const fragment of [
     'tg_abc',
-    'npx thumbgate pro --activate --key=tg_abc',
+    'thumbgate pro --activate --key=tg_abc',
     'https://thumbgate-production.up.railway.app/dashboard',
     'ThumbGate Pro',
     'Apr 24, 2026',

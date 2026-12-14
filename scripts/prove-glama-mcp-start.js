@@ -5,7 +5,7 @@
  * prove-glama-mcp-start.js
  *
  * Hard pin against the recurring Glama "Build failed for ThumbGate" class:
- * registries must start stdio MCP via `npx -y thumbgate serve`, never guess
+ * registries must start stdio MCP via `thumbgate serve`, never guess
  * `npm start` (HTTP API).
  *
  * Exit 0 only when manifests + package files contract holds.
@@ -116,7 +116,7 @@ function checkContract() {
   });
   checks.push({
     id: 'readme_documents_serve',
-    ok: readme.includes('npx -y thumbgate serve')
+    ok: readme.includes('thumbgate serve')
       && readme.includes('Do **not** use `npm start` for MCP'),
     detail: 'README documents Glama/MCP stdio start',
   });

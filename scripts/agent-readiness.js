@@ -191,7 +191,7 @@ function detectStopHookRegistered(projectRoot, existsSync, readFileSync, homeDir
   });
 }
 
-// `npx thumbgate init` writes hooks machine-wide (~/.claude/settings.json) by default and
+// `thumbgate init` writes hooks machine-wide (~/.claude/settings.json) by default and
 // per-project (<repo>/.claude/settings.json) with --project, so look in every settings file
 // Claude Code reads. ~/.claude/settings.local.json is NOT one of them: hooks there never
 // run, so it must not count as wired (older inits wrote there).
@@ -461,8 +461,8 @@ function generateAgentReadinessReport(options = {}) {
   if (!preToolUseHookRegistered) {
     const unread = legacyUnreadHookFile(homeDir, fs.existsSync, fs.readFileSync);
     warnings.push(unread
-      ? `ThumbGate hooks are in ${unread}, which Claude Code does not read, so they never run. Run \`npx thumbgate init\` again to move them to ~/.claude/settings.json.`
-      : 'No ThumbGate PreToolUse hook found in .claude/settings.json, .claude/settings.local.json or ~/.claude/settings.json. Run `npx thumbgate init` before expecting gates to fire.'
+      ? `ThumbGate hooks are in ${unread}, which Claude Code does not read, so they never run. Run \`thumbgate init\` again to move them to ~/.claude/settings.json.`
+      : 'No ThumbGate PreToolUse hook found in .claude/settings.json, .claude/settings.local.json or ~/.claude/settings.json. Run `thumbgate init` before expecting gates to fire.'
     );
   }
   if (!gitScale.skipped && !gitScale.ready) {

@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * `npx thumbgate uninstall`: take ThumbGate out of Claude Code (and Cursor) without touching anything else.
+ * `thumbgate uninstall`: take ThumbGate out of Claude Code (and Cursor) without touching anything else.
  *
  * Removes every hook entry whose command mentions thumbgate, a ThumbGate status line and the ThumbGate MCP server from
  *   ~/.claude/settings.json, ~/.claude/settings.local.json, <project>/.claude/settings.json,
@@ -11,8 +11,8 @@
  *
  * It is meant to be run by you in a terminal. Run from inside an agent, ThumbGate's own guard denies it, on purpose.
  *
- *   npx thumbgate uninstall            remove the hooks and status line
- *   npx thumbgate uninstall --dry-run  show what would change
+ *   thumbgate uninstall            remove the hooks and status line
+ *   thumbgate uninstall --dry-run  show what would change
  */
 
 const fs = require('node:fs');
@@ -21,7 +21,7 @@ const path = require('node:path');
 
 const MENTIONS_THUMBGATE = /thumbgate/i;
 
-// What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (npx thumbgate serve,
+// What launches ThumbGate's MCP server: the thumbgate package or CLI as its own word (thumbgate serve,
 // thumbgate@latest, .bin/thumbgate), the ~/.thumbgate runtime, or the repo's adapters/mcp/server-stdio.js.
 // A path that merely contains a folder named ThumbGate (a filesystem server's root) is not a launcher.
 const THUMBGATE_LAUNCHER = [

@@ -63,7 +63,7 @@ test('init says once how to turn pings on, and stays silent after an explicit no
   spawnSync('git', ['init', '-q'], { cwd });
   const base = { PATH: process.env.PATH, HOME: h, USERPROFILE: h, NODE_TEST_CONTEXT: '1' };
   const init = (extra = {}) => spawnSync(process.execPath, [CLI, 'init'], { cwd, env: { ...base, ...extra }, encoding: 'utf8', timeout: 120000 });
-  const note = /Anonymous usage counts are off\. To help improve ThumbGate: npx thumbgate telemetry on/;
+  const note = /Anonymous usage counts are off\. To help improve ThumbGate: thumbgate telemetry on/;
   assert.match(init().stdout, note, 'never chose: show how to opt in');
   assert.doesNotMatch(init({ DO_NOT_TRACK: '1' }).stdout, note, 'DO_NOT_TRACK is a no');
   setTelemetry(false, { HOME: h });

@@ -441,7 +441,7 @@ function holdsEnabled(state) {
 }
 
 const HOLD_DOC_URL = 'https://thumbgate.ai/guide#holds';
-const HOLD_EXITS = `Ways out (tell the person): they say "go ahead" or give a thumbs-up; they run \`npx thumbgate holds release\` to clear it now; or \`npx thumbgate holds off\` turns off only this hold and keeps every other gate. ${HOLD_DOC_URL}`;
+const HOLD_EXITS = `Ways out (tell the person): they say "go ahead" or give a thumbs-up; they run \`thumbgate holds release\` to clear it now; or \`thumbgate holds off\` turns off only this hold and keeps every other gate. ${HOLD_DOC_URL}`;
 
 /** Turn only the thumbs-down hold off or on for this project, and clear what is held when turning it off. */
 function setHoldsEnabled({ feedbackDir, enabled: on, now = Date.now() }) {
@@ -461,16 +461,16 @@ function listHolds({ feedbackDir, now = Date.now() }) {
 /** Plain text for `thumbgate doctor`: each current hold and the one command that clears it. */
 function formatHolds({ holdsOff, holds }) {
   const lines = ['Holds (pauses after a thumbs-down)'];
-  if (holdsOff) lines.push('  holds: OFF for this project (`npx thumbgate holds on` turns them back on)');
+  if (holdsOff) lines.push('  holds: OFF for this project (`thumbgate holds on` turns them back on)');
   if (!holds.length) {
     lines.push('  none held right now');
     return lines.join('\n');
   }
   for (const hold of holds) {
     const what = hold.kind === 'post' ? `new chat posts${hold.chatKey ? ` (${hold.chatKey})` : ''}` : (hold.signature ? `\`${shownAction(hold.signature)} …\`` : hold.toolName);
-    lines.push(`  held: ${what}  clear it: npx thumbgate holds release`);
+    lines.push(`  held: ${what}  clear it: thumbgate holds release`);
   }
-  lines.push('  `npx thumbgate holds release` clears every hold at once.');
+  lines.push('  `thumbgate holds release` clears every hold at once.');
   return lines.join('\n');
 }
 

@@ -24,14 +24,14 @@
  *
  * Usage:
  *   node scripts/hosted-feedback-sync.js [--dry-run] [--json] [--base-url URL]
- *   npx thumbgate sync-hosted
+ *   thumbgate sync-hosted
  *
  * The other direction (this machine -> the signed-in hosted dashboard) lives in the
  * "Push" half of this file and is opt-in per account:
- *   npx thumbgate sync login     link this machine: approve the code in the signed-in browser
- *   npx thumbgate sync push      send feedback, lessons, blocks and warnings (first run is the backfill)
- *   npx thumbgate sync status    what is linked and what is still pending
- *   npx thumbgate sync logout    forget the link on this machine
+ *   thumbgate sync login     link this machine: approve the code in the signed-in browser
+ *   thumbgate sync push      send feedback, lessons, blocks and warnings (first run is the backfill)
+ *   thumbgate sync status    what is linked and what is still pending
+ *   thumbgate sync logout    forget the link on this machine
  * After login the session-start and prompt hooks run `sync auto` detached, throttled to one run per 10 minutes.
  */
 
@@ -693,7 +693,7 @@ async function pushLocalToHosted(options = {}) {
       }
       if (res.status === 401) {
         writePushState({ ...state, lastResult: 'token_rejected' }, options);
-        return { ok: false, error: 'token_rejected', perKind, hint: 'Run: npx thumbgate sync login' };
+        return { ok: false, error: 'token_rejected', perKind, hint: 'Run: thumbgate sync login' };
       }
       if (!res.ok) {
         writePushState({ ...state, lastResult: `http_${res.status}` }, options);
@@ -744,7 +744,7 @@ async function syncCommand(argv = []) {
   }
   if (sub === 'purge') {
     const link = readLink(options);
-    if (!link) { say('Not linked. Run: npx thumbgate sync login'); return 1; }
+    if (!link) { say('Not linked. Run: thumbgate sync login'); return 1; }
     const baseUrl = String(link.baseUrl || resolveSyncBaseUrl(options)).replace(/\/+$/, '');
     let res;
     try { res = await postJson(`${baseUrl}/v1/sync/purge`, { confirm: 'purge-device-rows' }, { token: link.token, fetchImpl: options.fetchImpl }); } catch (err) { res = { ok: false, error: String((err && err.message) || err) }; }
@@ -762,7 +762,7 @@ async function syncCommand(argv = []) {
     const state = readPushState(options);
     const sent = Object.fromEntries(Object.keys(SYNC_KINDS).map((k) => [k, (state.ids[k] || []).length]));
     const result = { linked: Boolean(link), email: link && link.email, baseUrl: link && link.baseUrl, lastPushAt: state.lastPushAt, lastResult: state.lastResult, sent };
-    say(json ? JSON.stringify(result) : link ? `Linked${link.email ? ` as ${link.email}` : ''} to ${link.baseUrl}. Last push: ${state.lastPushAt || 'never'} (${state.lastResult || 'n/a'}). Sent: ${sent.feedback} feedback, ${sent.lesson} lessons, ${sent.gate} block/warn events.` : 'Not linked. Run: npx thumbgate sync login');
+    say(json ? JSON.stringify(result) : link ? `Linked${link.email ? ` as ${link.email}` : ''} to ${link.baseUrl}. Last push: ${state.lastPushAt || 'never'} (${state.lastResult || 'n/a'}). Sent: ${sent.feedback} feedback, ${sent.lesson} lessons, ${sent.gate} block/warn events.` : 'Not linked. Run: thumbgate sync login');
     return 0;
   }
   say('Usage: thumbgate sync <login|push|status|purge|logout> [--json] [--no-open] [--dry-run]');
@@ -770,7 +770,7 @@ async function syncCommand(argv = []) {
 }
 
 function formatPush(result) {
-  if (result.skipped) return 'Not linked. Run: npx thumbgate sync login';
+  if (result.skipped) return 'Not linked. Run: thumbgate sync login';
   if (!result.ok) return `Push failed: ${result.error}${result.hint ? ` (${result.hint})` : ''}`;
   const k = result.perKind;
   return `${result.backfill ? 'Backfill' : 'Push'} to ${result.baseUrl}${result.dryRun ? ' (dry run)' : ''}: ${k.feedback.accepted} feedback, ${k.lesson.accepted} lessons, ${k.gate.accepted} block/warn events accepted (${k.feedback.pending + k.lesson.pending + k.gate.pending} pending before, ${k.feedback.duplicates + k.lesson.duplicates + k.gate.duplicates} already there).`;

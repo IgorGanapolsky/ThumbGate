@@ -69,7 +69,7 @@ function grantBreakGlassFromPrompt(prompt, { breakGlassEmergency, now = Date.now
   const until = new Date((entry && entry.expiresAt) || now + 5 * 60 * 1000);
   return {
     entry,
-    message: `ThumbGate: break glass is open until ${until.toISOString().slice(11, 16)} UTC. Hook-settings edits and PR checks are allowed; gate config and learned-rule files stay protected. Not lifted: a hold from a thumbs-down (clear it with \`npx thumbgate holds release\`).`,
+    message: `ThumbGate: break glass is open until ${until.toISOString().slice(11, 16)} UTC. Hook-settings edits and PR checks are allowed; gate config and learned-rule files stay protected. Not lifted: a hold from a thumbs-down (clear it with \`thumbgate holds release\`).`,
   };
 }
 
@@ -85,7 +85,7 @@ function shellCallerLooksLikeAgent(env = process.env, stdin = process.stdin, std
   return AGENT_ENV_MARKERS.some((name) => String((env || {})[name] || '').trim() !== '');
 }
 
-const BREAK_GLASS_CLI_REFUSAL = 'ThumbGate: break glass is for the person. Type `break glass: <reason>` in your chat, or run `npx thumbgate break-glass --reason "..."` in your own terminal.';
+const BREAK_GLASS_CLI_REFUSAL = 'ThumbGate: break glass is for the person. Type `break glass: <reason>` in your chat, or run `thumbgate break-glass --reason "..."` in your own terminal.';
 
 module.exports = {
   parseApproval,

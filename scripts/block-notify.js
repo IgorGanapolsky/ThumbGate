@@ -1,7 +1,7 @@
 'use strict';
 
 // block-notify — push new blocks to a chat or ticket webhook, once each.
-// `npx thumbgate blocks --notify [--since=1d] [--dry-run]`
+// `thumbgate blocks --notify [--since=1d] [--dry-run]`
 //
 // Idea taken (7 Dec 2026) from the way security-review tools tell a team about a new finding the moment it
 // appears instead of waiting for someone to open a report. Off unless THUMBGATE_BLOCK_WEBHOOK is set to an
@@ -127,7 +127,7 @@ function buildMessage(blocks, { now = Date.now() } = {}) {
   });
   if (gates.length > MAX_GATES) lines.push(`- and ${gates.length - MAX_GATES} more gates`);
   lines.push(`${open} still open (the block held). Open means nobody overrode it and the call was not re-run and allowed.`);
-  lines.push('Details on the machine that blocked them: npx thumbgate blocks, npx thumbgate why-blocked.');
+  lines.push('Details on the machine that blocked them: thumbgate blocks, thumbgate why-blocked.');
   return { title, message: lines.join('\n'), count: blocks.length, open };
 }
 

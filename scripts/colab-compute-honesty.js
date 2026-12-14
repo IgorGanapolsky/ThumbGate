@@ -269,7 +269,7 @@ function buildColabComputeHonestyReport(rawOptions = {}) {
       'Do not buy Pro/Pro+/CU from an agent session.',
       'Pair with gates require-compute-unit-proof and refuse-colab-sku-clone.',
     ],
-    exampleCommand: 'npx thumbgate colab-compute-honesty --json --map-only',
+    exampleCommand: 'thumbgate colab-compute-honesty --json --map-only',
   };
 }
 

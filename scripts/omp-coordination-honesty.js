@@ -373,7 +373,7 @@ function buildOmpCoordinationHonestyReport(rawOptions = {}) {
       'Share observation as view-only. Do not open a link that can prompt or interrupt the host.',
       'Do not install omp. Orchestra OMP is a different system and stays refused.',
     ],
-    exampleCommand: 'npx thumbgate omp-coordination-honesty --json --map-only',
+    exampleCommand: 'thumbgate omp-coordination-honesty --json --map-only',
     disclaimer: 'omp.sh coordination FORMAT on the ThumbGate checkout lease. Does not install omp. Not an oh-my-pi runtime.',
   };
 }

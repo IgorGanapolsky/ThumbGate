@@ -1388,7 +1388,7 @@ function satisfyCondition(conditionId, evidence, structuredReasoning, options = 
   // The break-glass condition lifts the hook-settings floor, so only breakGlassEmergency may set it (satisfy_gate and the REST routes must not).
   if (typeof conditionId !== 'string') throw new Error('conditionId must be a string');
   if (conditionId.trim().toLowerCase() === BREAK_GLASS_CONDITION && options.source !== 'break-glass') {
-    throw new Error('thumbgate_break_glass cannot be satisfied by a tool call. The person runs `npx thumbgate break-glass --reason "<why>"` in their own terminal.');
+    throw new Error('thumbgate_break_glass cannot be satisfied by a tool call. The person runs `thumbgate break-glass --reason "<why>"` in their own terminal.');
   }
   const state = loadState(options);
   const entry = {
@@ -7048,11 +7048,11 @@ function approveHint(gate) {
   const id = String(gate || '');
   if (!id) return '';
   const condition = satisfyPathOf(id);
-  if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run npx thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
+  if (condition && AGENT_SATISFIABLE.has(condition)) return `\nSatisfy: save the proof to a file, run thumbgate satisfy --gate ${condition} --evidence <absolute path of the proof file> (or the satisfy_gate tool), then resend within 5 minutes. \`thumbgate unblock\` cannot lift this gate.`;
   let refused = isNeverUnblockable(id);
   if (!refused) { try { refused = Boolean(require('./unblock').refusalFor(id)); } catch { refused = false; } }
   if (refused) return `\nNo override for ${id}: change the command. If it truly must run as written, ask the person to run it themselves in their own terminal (in Claude Code they type ! before the command), and give them the branch, the SHA you expect on the remote and why. An agent cannot approve it.`;
-  return `\nApprove: npx thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
+  return `\nApprove: thumbgate unblock ${id} --reason "<why>" --ttl 1h, then retry.`;
 }
 
 // The last line of a refusal, machine-readable (scripts/hold-record.js). Never changes the decision.

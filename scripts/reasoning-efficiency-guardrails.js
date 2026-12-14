@@ -200,7 +200,7 @@ function buildReasoningEfficiencyGuardrailsPlan(rawOptions = {}, templatesPath) 
       'Track TTFT, decode throughput, KV-cache hit rate, and prompt-token count separately for every agent runtime.',
       'Route quantized runtimes only after latency savings clear quality and verifier baselines.',
     ],
-    exampleCommand: 'npx thumbgate reasoning-efficiency-guardrails --prompt-tokens=120000 --ttft-ms=1800 --prefill-budget-ms=800 --kv-cache=false --quantized --quality-delta=-0.03 --json',
+    exampleCommand: 'thumbgate reasoning-efficiency-guardrails --prompt-tokens=120000 --ttft-ms=1800 --prefill-budget-ms=800 --kv-cache=false --quantized --quality-delta=-0.03 --json',
   };
 }
 

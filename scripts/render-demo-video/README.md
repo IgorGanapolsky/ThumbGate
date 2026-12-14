@@ -24,7 +24,7 @@ Scene boundaries (must match `index.html` + `generate-narration.js`):
 | 2 — The idea               | 15 s | 30 s | A 👎 becomes a Pre-Action Check |
 | 3 — The gate fires         | 30 s | 55 s | Gate intercepts bad call before the model round-trip |
 | 4 — Why it compounds       | 55 s | 75 s | Dashboard, token savings, quiet-gate retirement |
-| 5 — Install                | 75 s | 90 s | `npx thumbgate init` CTA |
+| 5 — Install                | 75 s | 90 s | `thumbgate init` CTA |
 
 ## One-shot re-render
 

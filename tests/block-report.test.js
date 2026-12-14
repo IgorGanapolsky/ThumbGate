@@ -124,7 +124,7 @@ test('thumbgate blocks prints a report and rejects a bad --since', () => {
     execFileSync(process.execPath, [cli, 'blocks', '--since=later'], { env, encoding: 'utf8', stdio: 'pipe' });
   } catch (err) {
     failed = true;
-    assert.match(String(err.stderr), /Usage: npx thumbgate blocks/);
+    assert.match(String(err.stderr), /Usage: thumbgate blocks/);
   }
   assert.ok(failed, 'bad --since exits non-zero');
 });

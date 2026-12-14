@@ -320,7 +320,7 @@ function buildDeeppatternDisciplineHonestyReport(rawOptions = {}) {
       failCount,
     },
     nextActions,
-    exampleCommand: 'npx thumbgate deeppattern-discipline-honesty --json --map-only',
+    exampleCommand: 'thumbgate deeppattern-discipline-honesty --json --map-only',
     disclaimer: 'FORMAT steal from DeepPattern Agent Quality Gates + Decision Engine. Not affiliated. Does not install AQG/DE or ship a cross-vendor audit SKU.',
   };
 }

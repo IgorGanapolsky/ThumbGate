@@ -121,7 +121,7 @@ function buildCodeGraphGuardrailsPlan(rawOptions, templatesPath) {
     signals,
     templates: recommendedTemplates,
     nextActions: buildNextActions(),
-    exampleCommand: 'npx thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json',
+    exampleCommand: 'thumbgate code-graph-guardrails --central-files=src/api/server.js --layers=api,data --generated-artifacts=.codegraph/index.json --json',
   };
 }
 

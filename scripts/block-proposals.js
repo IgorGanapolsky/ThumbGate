@@ -89,7 +89,7 @@ function proposeBlock({ lesson, feedbackEvent, feedbackDir, now = new Date() }) 
   } else {
     const gates = require('./auto-promote-gates');
     const pattern = gates.contextToPattern(action.context) || null;
-    const approveCommand = `npx thumbgate force-gate ${shellQuote(action.context)}`;
+    const approveCommand = `thumbgate force-gate ${shellQuote(action.context)}`;
     proposal = {
       ...base,
       status: 'proposed',

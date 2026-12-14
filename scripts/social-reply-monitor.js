@@ -164,7 +164,7 @@ async function generateReply(comment, context) {
     return gate.allowed ? reply : null;
   }
   if (mentionsSetup && isQuestion && !isReddit) {
-    return `\`npx thumbgate init\` auto-detects your agent and wires the hooks. Takes about 30 seconds. What agent are you using?`;
+    return `\`thumbgate init\` auto-detects your agent and wires the hooks. Takes about 30 seconds. What agent are you using?`;
   }
   if (mentionsSkeptical) {
     // Build a reply that mirrors the commenter's frame (memory, context docs, or general rules)

@@ -356,11 +356,11 @@ async function buildWorkspaceSearchRouteReport(rawOptions = {}) {
     },
     nextCommands: [
       route === 'rg' ? `rg -n -- '${options.query || '<pattern>'}' .` : null,
-      route === 'fts' ? 'npx thumbgate search --source=all --json "<query>"' : null,
+      route === 'fts' ? 'thumbgate search --source=all --json "<query>"' : null,
       route === 'hybrid' ? 'node -e "require(\'./scripts/pragmatic-hybrid-search\')"  # via lesson-retrieval' : null,
       route === 'graph' ? '.graphify-venv/bin/graphify query "<architecture question>"' : null,
-      route === 'vector' ? 'npx thumbgate lessons --local --json  # semantic path when LanceDB present' : null,
-      'npx thumbgate workspace-search-route --query="..." --json',
+      route === 'vector' ? 'thumbgate lessons --local --json  # semantic path when LanceDB present' : null,
+      'thumbgate workspace-search-route --query="..." --json',
     ].filter(Boolean),
   };
 

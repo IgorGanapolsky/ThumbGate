@@ -40,7 +40,7 @@ describe('postinstall banner', () => {
     const { stderr, exitCode } = runPostinstall();
     assert.equal(exitCode, 0);
     assert.ok(stderr.includes('ThumbGate'), 'should mention ThumbGate');
-    assert.ok(stderr.includes('npx thumbgate'), 'should include quick start');
+    assert.ok(stderr.includes('thumbgate'), 'should include quick start');
     assert.match(stderr, /full features for 7 days/i, 'should mention the trial without promoting a second paid offer');
     assert.match(stderr, /thumbgate\.ai\/dashboard/i, 'should include dashboard URL');
     assert.match(stderr, /unlimited rules/i, 'should list trial features');

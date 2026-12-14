@@ -45,7 +45,7 @@ function evaluateAlerts({ money = null, report = null } = {}) {
     const starts = dropped(week, 'checkoutStarts', 4);
     if (starts) add('checkout_drop', 'amber', 'Checkout starts fell from ' + starts.before + ' to ' + starts.now + ' this week.', 'Click through the pricing page to the Stripe checkout yourself.', 'money');
     const installs = dropped(week, 'activeInstalls', 4);
-    if (installs) add('installs_drop', 'amber', 'Active CLI installs fell from ' + installs.before + ' to ' + installs.now + ' this week.', 'Run npx thumbgate init on a clean machine to check install still works.', 'analytics');
+    if (installs) add('installs_drop', 'amber', 'Active CLI installs fell from ' + installs.before + ' to ' + installs.now + ' this week.', 'Run thumbgate init on a clean machine to check install still works.', 'analytics');
 
     const usage = money.usage30d;
     if (usage && usage.activeInstalls30d >= 10 && usage.activatedInstalls / usage.activeInstalls30d < 0.2) add('activation_low', 'amber', 'Only ' + usage.activatedInstalls + ' of ' + usage.activeInstalls30d + ' active installs (' + percent(usage.activatedInstalls, usage.activeInstalls30d) + '%) captured any feedback.', 'Make the first thumbs-down easier to reach in init.', 'analytics');

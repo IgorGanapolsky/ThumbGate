@@ -117,7 +117,7 @@ function generatePost(angle) {
         '',
         'Rules are generated from your thumbs-down feedback. The system learns from your corrections.',
         '',
-        `Try it: npx thumbgate init`,
+        `Try it: thumbgate init`,
         `See the numbers: ${LANDING}`,
       ].join('\n');
 

@@ -134,7 +134,7 @@ test('CLI `thumbgate agents --json` outputs register JSON and supports --owner /
   assert.equal(after.agents[0].owner, 'alice');
   assert.equal(after.agents[0].registered, true);
   const helpOut = execFileSync(process.execPath, [CLI_PATH, 'agents', '--help'], { encoding: 'utf8' });
-  assert.match(helpOut, /Usage: npx thumbgate agents/);
+  assert.match(helpOut, /Usage: thumbgate agents/);
   assert.equal(after.agents[0].status, 'registered');
 });
 

@@ -488,7 +488,7 @@ function buildOpenuiCatalogComposeHonestyReport(rawOptions = {}) {
       'Pair with gates require-catalog-compose-only and require-repair-before-compose-claim.',
     ],
     exampleCommand:
-      'npx thumbgate openui-catalog-compose-honesty --catalog=catalog.json --stream=compose.txt --repair --json',
+      'thumbgate openui-catalog-compose-honesty --catalog=catalog.json --stream=compose.txt --repair --json',
   };
 }
 

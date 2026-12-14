@@ -15,7 +15,7 @@
  *   audit-trail.jsonl   every gate decision (allow/deny/warn/override)
  *   feedback-log.jsonl  thumbs-up / thumbs-down from people
  *
- *   npx thumbgate assurance-report [--days 30] [--json] [--out report.md]
+ *   thumbgate assurance-report [--days 30] [--json] [--out report.md]
  */
 
 const fs = require('node:fs');

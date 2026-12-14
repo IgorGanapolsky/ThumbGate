@@ -31,7 +31,7 @@ const REPLY_TOPIC_PATTERNS = {
 
 const UNSOLICITED_PROMO_PATTERNS = [
   { id: 'unsolicited_link', pattern: /https?:\/\//i, reason: 'Unsolicited link in reply' },
-  { id: 'unsolicited_install', pattern: /npx thumbgate init/i, reason: 'Unsolicited install CTA in reply' },
+  { id: 'unsolicited_install', pattern: /thumbgate init/i, reason: 'Unsolicited install CTA in reply' },
   { id: 'unsolicited_stack_dump', pattern: /\b(?:sqlite\+fts5|thompson sampling|pretooluse|mcp server)\b/i, reason: 'Unsolicited architecture dump in reply' },
 ];
 

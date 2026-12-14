@@ -195,7 +195,7 @@ function formatRuntimeReport(report) {
   const fo = report.failOpen;
   if (fo && fo.total > 0) {
     const gates = Object.entries(fo.byGate).sort((a, b) => b[1] - a[1]).map(([g, n]) => `${g} ${n}`).join(', ');
-    lines.push(`  ⚠️ ${fo.total} hook checks ran out of time in the last ${fo.days} days and were allowed without the full check (${gates}). A very large ~/.thumbgate store is the usual cause: run \`npx thumbgate compact\`.`);
+    lines.push(`  ⚠️ ${fo.total} hook checks ran out of time in the last ${fo.days} days and were allowed without the full check (${gates}). A very large ~/.thumbgate store is the usual cause: run \`thumbgate compact\`.`);
   } else lines.push('  ✓ No hook check ran out of time in the last 7 days.');
   return lines.join('\n');
 }

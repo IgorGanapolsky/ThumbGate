@@ -41,7 +41,7 @@ test('down + "never" OFFERS a force-gate with a runnable command', () => {
   const s = suggestForceGate({ signal: 'down', text: 'never force-push to main' });
   assert.ok(s);
   assert.equal(s.kind, 'force-gate-offer');
-  assert.match(s.message, /npx thumbgate force-gate/);
+  assert.match(s.message, /thumbgate force-gate/);
   assert.match(s.message, /--action=block/);
   // it OFFERS, it does not claim to have blocked
   assert.ok(!/blocked|has been blocked|now blocking/i.test(s.message));
@@ -115,7 +115,7 @@ test('processInlineFeedback: down + "never" surfaces force-gate offer in result'
     assert.ok(result.feedbackResult.accepted !== false, 'feedback should be accepted');
     assert.ok(result.forceGateHint, 'forceGateHint must be present for an imperative');
     assert.equal(result.forceGateHint.kind, 'force-gate-offer');
-    assert.match(result.forceGateHint.message, /npx thumbgate force-gate/);
+    assert.match(result.forceGateHint.message, /thumbgate force-gate/);
     // Must NOT claim to have already blocked
     assert.ok(!/blocked|has been blocked|now blocking/i.test(result.forceGateHint.message));
   } finally {
@@ -169,7 +169,7 @@ test('formatCliOutput: renders the imperative offer line for the operator', () =
     });
     const output = formatCliOutput(result);
     assert.match(output, /💡/, 'offer should be rendered with the hint marker');
-    assert.match(output, /npx thumbgate force-gate/, 'output must contain the runnable command');
+    assert.match(output, /thumbgate force-gate/, 'output must contain the runnable command');
   } finally {
     delete process.env.THUMBGATE_FEEDBACK_DIR;
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });

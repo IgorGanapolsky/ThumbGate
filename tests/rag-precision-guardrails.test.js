@@ -101,7 +101,7 @@ test('formatRagPrecisionGuardrailsPlan renders operator next actions', () => {
   assert.match(text, /ThumbGate RAG Precision Guardrails/);
   assert.match(text, /Recall drop: 16\.28%/);
   assert.match(text, /Save baseline recall@k/);
-  assert.match(text, /npx thumbgate rag-precision-guardrails/);
+  assert.match(text, /thumbgate rag-precision-guardrails/);
 });
 
 test('rag-precision-guardrails CLI emits machine-readable recommendations', () => {

@@ -95,7 +95,7 @@ test('day-0 signup welcome email renders two CTA buttons, postal address, and op
     assert.match(rendered.html, /2261 Market Street #4242, San Francisco, CA 94114/);
     assert.match(rendered.html, /Unsubscribe/);
     assert.doesNotMatch(rendered.html, /checkout\.stripe\.com/i);
-    assert.match(rendered.text, /npx thumbgate init/);
+    assert.match(rendered.text, /thumbgate init/);
     assert.match(rendered.text, /https:\/\/thumbgate\.ai\/pilot/);
     assert.match(rendered.text, /Unsubscribe: igor@igorganapolsky\.com/);
     assert.match(rendered.text, /2261 Market Street #4242, San Francisco, CA 94114/);

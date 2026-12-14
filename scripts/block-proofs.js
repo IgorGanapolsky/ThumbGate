@@ -341,7 +341,7 @@ function parseCliArgs(argv) {
   return args;
 }
 
-const USAGE = 'Usage: npx thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\n'
+const USAGE = 'Usage: thumbgate prove-blocks [--days 30] [--warn] [--json] [--strict] [--file <audit-trail.jsonl>]\n\n'
   + 'Re-checks every recorded block with a small checker that does not share the gate engine\'s code: each block\n'
   + 'must be re-derivable from its rule (the pattern, recompiled, matches the recorded command at a stated span).\n'
   + 'Report only. --strict exits 1 when any pattern block cannot be re-derived.';
@@ -423,8 +423,8 @@ function verifyReceipt(receipt, options = {}) {
   return checkCertificate(cert, gate);
 }
 
-const WHY_USAGE = 'Usage: npx thumbgate why-blocked [--gate <id>] [--id <audit id>] [--file <audit-trail.jsonl>] [--json]\n'
-  + '       npx thumbgate why-blocked --verify <receipt.json>\n\n'
+const WHY_USAGE = 'Usage: thumbgate why-blocked [--gate <id>] [--id <audit id>] [--file <audit-trail.jsonl>] [--json]\n'
+  + '       thumbgate why-blocked --verify <receipt.json>\n\n'
   + 'Explains the newest recorded block as a short trace (rule, matched text and span, checker verdict, next step).\n'
   + '--json prints a receipt; --verify re-checks a saved receipt against today\'s rules without trusting the log.';
 

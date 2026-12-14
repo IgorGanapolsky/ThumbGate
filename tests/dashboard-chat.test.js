@@ -280,9 +280,9 @@ test('answerDataQuestion exposes model and privacyRoute for local vs BYO cloud a
     assert.equal(emptyOverview.totalGateBlocks, 0);
     assert.equal(emptyOverview.upNext.kind, 'finish_setup');
     assert.equal(emptyOverview.upNext.title, 'Finish setup to record your first gate block →');
-    assert.equal(emptyOverview.upNext.command, 'npx thumbgate quickstart');
+    assert.equal(emptyOverview.upNext.command, 'thumbgate quickstart');
     assert.equal(emptyOverview.upNext.actionHref, '/install#quickstart');
-    assert.match(emptyOverview.upNext.detail, /npx thumbgate quickstart/);
+    assert.match(emptyOverview.upNext.detail, /thumbgate quickstart/);
     assert.match(emptyOverview.upNext.detail, /built-in safety rule pack \+ 3 custom block rules/);
     assert.deepEqual(emptyOverview.gateStatusChips, { blockedToday: 0, warnedToday: 0, activeGates: 0 });
     assert.equal(emptyOverview.lessonStorage.lessonDbBytes, 0);

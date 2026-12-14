@@ -166,7 +166,7 @@ function rewriteInIgorVoice(rawText, options = {}) {
     if (brandKey === 'mac-yolo') {
       return `Mac YOLO Safeguards stops runaway local agent loops and swap exhaustion on macOS before your Mac freezes. See ${brandCfg.canonicalOrigin}.`;
     }
-    return `ThumbGate checks shell, git, file, and MCP tool calls locally before they run, and turns thumbs-down feedback into local rules. Install free with npx thumbgate init at ${brandCfg.canonicalOrigin}.`;
+    return `ThumbGate checks shell, git, file, and MCP tool calls locally before they run, and turns thumbs-down feedback into local rules. Install free with thumbgate init at ${brandCfg.canonicalOrigin}.`;
   }
 
   const joined = keptSentences.slice(0, 3).join(' ');

@@ -31,7 +31,7 @@ const FREE_TIER_LIMITS = {
 
 const FREE_TIER_MAX_GATES = 3; // 3 active prevention rules on free; Pro is unlimited
 
-const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
+const UPGRADE_MESSAGE = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
 const PAYWALL_MESSAGES = {
   capture_feedback: 'Free tier: 2 captures/day. Your feedback is stored locally — upgrade to capture unlimited.',
@@ -161,7 +161,7 @@ function checkLimit(action, authContext) {
   const dailyCurrent = usage.counts[action] || 0;
   const lifetimeCurrent = usage.lifetime[action] || 0;
 
-  const upgradeMessage = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: npx thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
+  const upgradeMessage = `Pro: ${PRO_PRICE_LABEL} — every learned rule active, unlimited thumbs, recall, lesson search and exports (the local dashboard is free): ${PRO_MONTHLY_PAYMENT_LINK}\n  Details: thumbgate upgrade\n  Teams: ${ENTERPRISE_PRICE_LABEL} at https://thumbgate.ai/pilot.`;
 
   // Check lifetime limit first (the hard wall)
   if (lifetimeLimit !== Infinity && lifetimeCurrent >= lifetimeLimit) {

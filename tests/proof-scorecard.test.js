@@ -187,7 +187,7 @@ test('end to end: stores, transcripts, hook timing and history give one scorecar
     assert.equal(card.measuredCeiling + card.unmeasuredPoints, 100);
     assert.equal(card.measuredCeiling, card.bars.filter((b) => b.measured).reduce((s, b) => s + b.points, 0));
     const text = sc.formatScorecard(card);
-    assert.match(text, /Next: Run `npx thumbgate doctor`/);
+    assert.match(text, /Next: Run `thumbgate doctor`/);
     assert.match(text, /Within reach: \d+\/100 on the \d+ measured bars/);
     assert.ok(text.includes(sc.SCOPE_NOTE));
     assert.equal(card.methodVersion, sc.METHOD_VERSION);

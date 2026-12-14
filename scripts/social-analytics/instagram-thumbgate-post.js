@@ -21,7 +21,7 @@ const THUMBGATE_CAPTION = `Your AI coding agent has amnesia. It forgets everythi
 
 ThumbGate gives it memory that survives restarts. Thumbs-down a mistake → it becomes a prevention rule → the agent can't repeat it.
 
-One command: npx thumbgate init
+One command: thumbgate init
 
 Works with Claude Code, Cursor, Codex, Gemini.
 

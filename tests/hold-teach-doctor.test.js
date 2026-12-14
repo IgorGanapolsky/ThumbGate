@@ -43,7 +43,7 @@ test('REQ-01: the first thumbs-down in a project explains holds once, later ones
 test('REQ-02: formatHolds names each hold and the command that clears it', () => {
   assert.match(sg.formatHolds({ holdsOff: false, holds: [] }), /none held right now/);
   const text = sg.formatHolds({ holdsOff: false, holds: [{ kind: 'action', toolName: 'Bash', signature: 'git push origin' }] });
-  assert.match(text, /held: `git push origin …`\s+clear it: npx thumbgate holds release/);
+  assert.match(text, /held: `git push origin …`\s+clear it: thumbgate holds release/);
   assert.match(sg.formatHolds({ holdsOff: true, holds: [] }), /holds: OFF/);
 });
 
@@ -54,7 +54,7 @@ test('REQ-03: `thumbgate doctor` prints the current holds, in text and in --json
   sg.placeHold({ feedbackDir: w.feedbackDir, sessionId: 's1', reason: 'no', now: t + 1000 });
   const text = run(w, ['doctor']);
   assert.match(text, /Holds \(pauses after a thumbs-down\)/);
-  assert.match(text, /clear it: npx thumbgate holds release/);
+  assert.match(text, /clear it: thumbgate holds release/);
   const json = JSON.parse(run(w, ['doctor', '--json']));
   assert.equal(json.holds.holds.length, 1);
 });

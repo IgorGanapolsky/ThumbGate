@@ -222,7 +222,7 @@ Real gate output — two representative checks:
 **Quick start:**
 \\\`\\\`\\\`bash
 cd /path/to/your/project
-npx thumbgate init
+thumbgate init
 \\\`\\\`\\\`
 
 It wires into \`PreToolUse\` (Claude Code), \`before_command\` (Cursor), and \`pre_tool_use\` (Codex).`;
@@ -236,7 +236,7 @@ It wires into \`PreToolUse\` (Claude Code), \`before_command\` (Cursor), and \`p
 **1. Live gate** — every edit, write, bash command is checked before execution:
 
 \\\`\\\`\\\`
-$ echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf ./src/"}}' | npx thumbgate gate-check
+$ echo '{"tool_name":"Bash","tool_input":{"command":"rm -rf ./src/"}}' | thumbgate gate-check
 → ${examples.warning}
 \\\`\\\`\\\`
 

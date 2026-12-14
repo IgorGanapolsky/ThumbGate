@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * cloud-setup.js — `npx thumbgate cloud-setup`
+ * cloud-setup.js — `thumbgate cloud-setup`
  *
  * Makes ThumbGate enforce in cloud agents, where nothing from the laptop install exists:
  *   - Claude Code cloud sessions (claude.ai/code, Claude project threads, `claude -p` in CI): wires the user-level
@@ -278,7 +278,7 @@ function formatReport(report) {
   if (report.gitHooks) lines.push(`  Git hooks (pre-commit, pre-push): ${report.gitHooks.error ? `not installed, ${report.gitHooks.error}` : report.gitHooks.changed ? `installed (${report.gitHooks.mode})` : 'already installed'}`);
   const why = { disabled: 'forwarding is off (THUMBGATE_FORWARD_FEEDBACK=0)', not_cloud: 'not forwarded outside a cloud session (THUMBGATE_FORWARD_FEEDBACK=1 forces it)', no_key: 'set THUMBGATE_API_KEY to also forward it to your hosted store' };
   lines.push(`  Thumbs feedback: captured in this session${report.feedbackForwarding ? ' and forwarded to the hosted store, best effort with retries' : `; ${why[report.feedbackForwardingBlocker] || 'not forwarded'}`}`);
-  lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: npx thumbgate unblock <gate-id> --reason "..." --ttl 1h');
+  lines.push('  Enforcement: catastrophic commands and secrets block; everything else warns. Escape hatch: thumbgate unblock <gate-id> --reason "..." --ttl 1h');
   return lines.join('\n');
 }
 

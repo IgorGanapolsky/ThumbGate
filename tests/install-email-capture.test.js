@@ -206,7 +206,7 @@ describe('/v1/marketing/install-email', () => {
 describe('postinstall banner contains subscribe and managed-service affordances', () => {
   it('postinstall.js renders subscribe, guide, managed-gate pricing, and trial mentions', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '..', 'bin', 'postinstall.js'), 'utf8');
-    assert.match(src, /npx thumbgate subscribe/);
+    assert.match(src, /thumbgate subscribe/);
     assert.match(src, /5-min setup guide \+ weekly tips/);
     // The $499 Setup Sprint is retired; the banner points teams at the pilot.
     assert.match(src, /14-day pilot/);

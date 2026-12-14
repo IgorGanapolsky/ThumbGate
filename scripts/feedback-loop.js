@@ -1517,7 +1517,7 @@ function repeatEnforcementFor(feedbackEvent, feedbackDir) {
       let refuses = null;
       try { refuses = require('./gates-engine').gateBlocks(auto.id); } catch { refuses = null; }
       if (refuses === null) {
-        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`npx thumbgate doctor\` to see whether it warns or refuses.` };
+        return { blocking: false, repeats, gateId: auto.id, key, note: `Saved as gate ${auto.id} on ${shown}; thumbed down ${times}. Run \`thumbgate doctor\` to see whether it warns or refuses.` };
       }
       if (!refuses) {
         return { blocking: false, repeats, gateId: auto.id, key, note: `Saved: ${shown} now gets a warning with this lesson (gate ${auto.id}); thumbed down ${times}. It is not refused. To refuse it, set THUMBGATE_THUMBS_DOWN_BLOCKS=1 or THUMBGATE_HARD_BLOCK_GATES=${auto.id}.` };

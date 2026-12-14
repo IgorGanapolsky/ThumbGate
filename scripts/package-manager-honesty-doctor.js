@@ -361,7 +361,7 @@ function buildPackageManagerHonestyReport(rawOptions = {}) {
       'If evaluating pnpm 12: use peers check (not --resolution-only) and audit workspace unknown keys — do not rewrite this public npm package casually.',
     ],
     exampleCommand:
-      'npx thumbgate package-manager-honesty-doctor --propose-switch=pnpm --json',
+      'thumbgate package-manager-honesty-doctor --propose-switch=pnpm --json',
   };
 }
 

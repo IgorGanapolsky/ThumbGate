@@ -36,7 +36,7 @@ describe('Instagram ThumbGate Post', () => {
     assert.match(THUMBGATE_CAPTION, /#AIAgents/);
     assert.match(THUMBGATE_CAPTION, /#DeveloperTools/);
     assert.match(THUMBGATE_CAPTION, /#ThumbGate/);
-    assert.match(THUMBGATE_CAPTION, /npx thumbgate init/);
+    assert.match(THUMBGATE_CAPTION, /thumbgate init/);
   });
 
   it('should post to Instagram when ZERNIO_API_KEY is set', { skip: !sharpAvailable ? 'sharp not installed' : false }, async (t) => {

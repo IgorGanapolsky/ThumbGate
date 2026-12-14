@@ -16,9 +16,9 @@
  * - Sub-millisecond CPU local evaluation beats Fiddler's 80ms by 160x and cloud LLMs by 2400x.
  *
  * Usage:
- *   npx thumbgate fiddler-control-plane-honesty --map-only --json
- *   npx thumbgate fiddler-control-plane-honesty --tco-calc --monthly-traces=1000000 --json
- *   npx thumbgate fiddler-control-plane-honesty --tool-name=Bash --command="rm -rf /" --json
+ *   thumbgate fiddler-control-plane-honesty --map-only --json
+ *   thumbgate fiddler-control-plane-honesty --tco-calc --monthly-traces=1000000 --json
+ *   thumbgate fiddler-control-plane-honesty --tool-name=Bash --command="rm -rf /" --json
  */
 
 const fs = require('node:fs');

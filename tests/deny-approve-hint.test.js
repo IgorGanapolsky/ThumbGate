@@ -11,7 +11,7 @@ function reason(gate) {
 test('a refusal names the rule and the approve command', () => {
   const r = reason('protected-branch-push');
   assert.match(r, /^\[GATE:protected-branch-push\] Known bad\./);
-  assert.match(r, /npx thumbgate unblock protected-branch-push --reason/);
+  assert.match(r, /thumbgate unblock protected-branch-push --reason/);
 });
 
 test('a never-unblockable gate says there is no override', () => {

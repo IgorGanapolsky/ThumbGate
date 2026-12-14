@@ -30,8 +30,8 @@ test('buildCaptureReceipt turns a saved thumbs signal into a paid-intent next st
   assert.match(receipt, /Value receipt/);
   assert.match(receipt, /Stored proof\s*:\s*DOWN feedback \(fb_123\)/);
   assert.match(receipt, /Local memory\s*:\s*mem_456/);
-  assert.match(receipt, /npx thumbgate stats/);
-  assert.match(receipt, /npx thumbgate cost/);
+  assert.match(receipt, /thumbgate stats/);
+  assert.match(receipt, /thumbgate cost/);
   assert.match(receipt, /utm_source=cli_capture_receipt/);
   assert.match(receipt, /utm_campaign=pro_conversion/);
   assert.match(receipt, /14-day team pilot, request only/);
@@ -57,7 +57,7 @@ test('buildStatsReceipt routes proven friction to Pro and the enterprise entry o
   assert.match(receipt, /10 gate interventions/);
   assert.match(receipt, /5 gates \(2 auto-promoted\)/);
   assert.match(receipt, /3 negative signals/);
-  assert.match(receipt, /npx thumbgate cost/);
+  assert.match(receipt, /thumbgate cost/);
   assert.match(receipt, /utm_source=cli_stats_receipt/);
   assert.match(receipt, /Team pilot\s*: https:\/\/thumbgate\.ai\/pilot/);
   assert.doesNotMatch(receipt, /workflow-sprint-intake/i);

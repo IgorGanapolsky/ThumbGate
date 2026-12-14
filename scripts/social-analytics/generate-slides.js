@@ -50,7 +50,7 @@ const TEMPLATES = {
       { holdSeconds: 4, title: ['2 hours of rollback.', 'For a file it', '"cleaned up".'], subtitle: null, lines: [], cta: null },
       { holdSeconds: 6, title: ['Gate auto-created', 'after 1 failure:'], subtitle: null, lines: ['→ Agent: rm config/prod.json', '→ PreToolUse hook fires', '→ Pattern: rm config/*.json', '✗ BLOCKED — protected path', '  Add to .thumbgate/allowlist', '  to override explicitly.'], cta: null },
       { holdSeconds: 5, title: ['Every 👎 becomes', 'a permanent gate.'], subtitle: null, lines: ['1 failure  → warn gate', '3 failures → hard block', 'No config change required.', 'Automatic.'], cta: null },
-      { holdSeconds: 6, title: ['ThumbGate', 'v1.4.1'], subtitle: 'npx thumbgate serve', lines: [], cta: { line1: 'Try the GPT →', line2: 'chatgpt.com/g/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate' } },
+      { holdSeconds: 6, title: ['ThumbGate', 'v1.4.1'], subtitle: 'thumbgate serve', lines: [], cta: { line1: 'Try the GPT →', line2: 'chatgpt.com/g/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate' } },
     ],
   },
 
@@ -83,7 +83,7 @@ const TEMPLATES = {
     name: 'install-demo',
     slides: [
       { holdSeconds: 4, title: ['Stop your AI agent', 'from making the', 'same mistakes.'], subtitle: 'Install in 30 seconds.', lines: [], cta: null },
-      { holdSeconds: 5, title: ['Step 1:'], subtitle: null, lines: ['npx thumbgate serve', '', '✓  MCP server running on :3001', '✓  SQLite lesson DB initialised', '✓  PreToolUse hook active'], cta: null },
+      { holdSeconds: 5, title: ['Step 1:'], subtitle: null, lines: ['thumbgate serve', '', '✓  MCP server running on :3001', '✓  SQLite lesson DB initialised', '✓  PreToolUse hook active'], cta: null },
       { holdSeconds: 5, title: ['Step 2:'], subtitle: null, lines: ['Give a thumbs-down:', 'thumbgate feedback --down \\', '  "agent deleted prod config"', '', '→ Lesson captured + indexed'], cta: null },
       { holdSeconds: 5, title: ['Step 3:', '(automatic)'], subtitle: null, lines: ['→ Prevention rule generated', '→ Gate created: rm config/*', '→ Next time agent tries it:', '✗ BLOCKED before execution'], cta: null },
       { holdSeconds: 6, title: ['ThumbGate', 'v1.4.1'], subtitle: 'Free. Open source. No sign-up.', lines: [], cta: { line1: 'Open the GPT first', line2: 'chatgpt.com/g/g-69dcfd1cd5f881918ae31874631d6f08-thumbgate' } },

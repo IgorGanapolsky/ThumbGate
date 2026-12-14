@@ -31,7 +31,7 @@ test('buildLatestReleasePost is accurate and within platform limits', () => {
 
   assert.equal(LATEST_RELEASE_VERSION, '1.28.0');
   assert.equal(LATEST_RELEASE_CAMPAIGN, 'thumbgate_1_28_0_release');
-  assert.match(linkedIn, /npx thumbgate quickstart/);
+  assert.match(linkedIn, /thumbgate quickstart/);
   assert.match(linkedIn, /vague feedback does not silently become a permanent block/);
   assert.match(linkedIn, /regression replay before promotion/);
   assert.match(reddit, /does not auto-block from a bare thumbs-down/);

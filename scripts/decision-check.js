@@ -1,6 +1,6 @@
 'use strict';
 
-// `npx thumbgate decision-check`: run a fixed set of sample commands through ThumbGate's pre-action decision on this
+// `thumbgate decision-check`: run a fixed set of sample commands through ThumbGate's pre-action decision on this
 // machine and print what it would allow, warn about or block. No command is executed: each one is only handed to the
 // same evaluator the PreToolUse hook uses (scripts/gate-check-core.js).
 //

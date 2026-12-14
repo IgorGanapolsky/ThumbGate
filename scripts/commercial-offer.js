@@ -77,8 +77,8 @@ function buildCaptureReceipt({ signal, feedbackId, memoryId, actionType } = {}) 
     actionType ? `  Rule pressure  : ${actionType}` : '  Rule pressure  : available for promotion',
     '  Free today     : this proof protects this local machine',
     '  Pro recall     : keep this lesson searchable, exportable, and visible',
-    '  Next proof     : npx thumbgate stats',
-    '  Cost proof     : npx thumbgate cost',
+    '  Next proof     : thumbgate stats',
+    '  Cost proof     : thumbgate cost',
     '',
     `  Solo Pro       : ${PRO_PRICE_LABEL} for every learned rule, unlimited thumbs, recall, lesson search, and exports`,
     `  Upgrade        : ${trackedProUrl('cli_capture_receipt', actionType || normalizedSignal.toLowerCase())}`,
@@ -113,7 +113,7 @@ function buildStatsReceipt(stats = {}) {
   if (negatives > 0) {
     lines.push(`  Failure pressure   : ${negatives} negative ${pluralize(negatives, 'signal')}`);
   }
-  lines.push('  Show the buyer     : npx thumbgate cost');
+  lines.push('  Show the buyer     : thumbgate cost');
   lines.push('  Pro recall value   : keep lessons/rules searchable, exportable, and visible');
   lines.push(`  Solo Pro           : ${trackedProUrl('cli_stats_receipt', 'proof_seen')}`);
   lines.push(`  Team pilot         : ${ENTERPRISE_ENTRY_URL}`);

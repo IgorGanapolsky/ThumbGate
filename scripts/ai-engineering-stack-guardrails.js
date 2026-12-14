@@ -208,7 +208,7 @@ function buildAiEngineeringStackGuardrailsPlan(rawOptions = {}, templatesPath) {
       'Require risk-tiered AI review that cites standards-as-skills before high-risk agent changes merge.',
       'Run background agents in isolated, durable environments with build/test logs and resumable session state.',
     ],
-    exampleCommand: 'npx thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --high-risk-workflows=deploy,billing --json',
+    exampleCommand: 'thumbgate ai-engineering-stack-guardrails --mcp-tool-count=182 --direct-provider-keys --llm-wiki-pages=24 --context-freshness-days=30 --background-agents --high-risk-workflows=deploy,billing --json',
   };
 }
 

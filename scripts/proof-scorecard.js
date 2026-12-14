@@ -687,43 +687,43 @@ function progressFor(key, m, verdict) {
 const NEXT_STEPS = {
   repeatRate: {
     unmeasured: 'Give a thumbs-down right after the reply that ran the bad command, so the lesson carries a command that can be matched later.',
-    failing: 'Run `npx thumbgate improve` so lessons that keep coming back are proposed as checks, and read "Mistakes that came back" below.',
+    failing: 'Run `thumbgate improve` so lessons that keep coming back are proposed as checks, and read "Mistakes that came back" below.',
   },
   lessonChecks: {
     unmeasured: 'Thumbs-down one real mistake; this bar starts counting from the first one.',
-    failing: 'Run `npx thumbgate improve` to turn each unchecked thumbs-down into a check, within 24 hours of the thumb.',
+    failing: 'Run `thumbgate improve` to turn each unchecked thumbs-down into a check, within 24 hours of the thumb.',
   },
   falseBlocks: {
     unmeasured: 'Nothing to do: no block fired in 30 days. The bar is measured once a check stops a call.',
-    failing: 'Run `npx thumbgate improve`; it proposes warn for checks people keep overriding (`--apply` applies it).',
+    failing: 'Run `thumbgate improve`; it proposes warn for checks people keep overriding (`--apply` applies it).',
   },
   golden: {
     unmeasured: 'Thumbs-up a reply you would want repeated; it is saved as a golden example.',
-    failing: 'Run `npx thumbgate improve` so the golden-example eval runs and new work is checked against the examples.',
+    failing: 'Run `thumbgate improve` so the golden-example eval runs and new work is checked against the examples.',
   },
   counter: {
-    unmeasured: 'Install the ThumbGate status line (`npx thumbgate init`) so its all-projects count can be compared.',
-    failing: 'Run `npx thumbgate doctor`; the status line and the feedback stores disagree on the all-projects count.',
+    unmeasured: 'Install the ThumbGate status line (`thumbgate init`) so its all-projects count can be compared.',
+    failing: 'Run `thumbgate doctor`; the status line and the feedback stores disagree on the all-projects count.',
   },
   approval: {
     unmeasured: 'Keep rating replies: this bar needs thumbs in both of the last two 30-day windows.',
-    failing: 'Open `npx thumbgate lessons` and turn this month\'s repeated thumbs-downs into checks.',
+    failing: 'Open `thumbgate lessons` and turn this month\'s repeated thumbs-downs into checks.',
   },
   hookTime: {
-    unmeasured: 'Run a session with the PreToolUse hook installed (`npx thumbgate init`) so hook timing is recorded.',
-    failing: 'Run `npx thumbgate doctor` to check the hook wiring; timings come from ~/.thumbgate/hook-timing.jsonl.',
+    unmeasured: 'Run a session with the PreToolUse hook installed (`thumbgate init`) so hook timing is recorded.',
+    failing: 'Run `thumbgate doctor` to check the hook wiring; timings come from ~/.thumbgate/hook-timing.jsonl.',
   },
   contradictions: {
-    unmeasured: 'Run `npx thumbgate stats` once so feedback stats exist on this machine.',
+    unmeasured: 'Run `thumbgate stats` once so feedback stats exist on this machine.',
     failing: 'Open an issue at github.com/IgorGanapolsky/ThumbGate/issues: two trend fields disagree, which is a ThumbGate bug.',
   },
   lessonRepeat: {
     unmeasured: 'Keep working with the prompt hook installed; this bar needs lessons shown in the last 30 days.',
-    failing: 'Open `npx thumbgate lessons` to see which lessons keep coming back, then retire them or turn them into checks.',
+    failing: 'Open `thumbgate lessons` to see which lessons keep coming back, then retire them or turn them into checks.',
   },
   warnNoise: {
     unmeasured: 'Run a session with the hook installed; this bar reads warnings per session from the audit trail.',
-    failing: 'Run `npx thumbgate inventory` to see which checks fire most, then retire the ones that never catch a mistake.',
+    failing: 'Run `thumbgate inventory` to see which checks fire most, then retire the ones that never catch a mistake.',
   },
 };
 

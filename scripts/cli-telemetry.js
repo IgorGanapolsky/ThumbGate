@@ -44,7 +44,7 @@ function installChannel(root = path.join(__dirname, '..')) {
 }
 
 /**
- * Where this install came from (for example "udemy"). Set once with THUMBGATE_INSTALL_SOURCE=udemy npx thumbgate init,
+ * Where this install came from (for example "udemy"). Set once with THUMBGATE_INSTALL_SOURCE=udemy thumbgate init,
  * kept in ~/.thumbgate/install-source so later runs without the variable still report it. The first value wins.
  * Only a short lowercase word is accepted, so the file can never carry anything else. With no named source it reports
  * installChannel(), and returns {} when that is unknown too.

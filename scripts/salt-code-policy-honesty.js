@@ -379,14 +379,14 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'claude': {
       cliCommand = mode === 'local'
-        ? 'claude mcp add thumbgate -- npx -y thumbgate mcp'
+        ? 'claude mcp add thumbgate -- thumbgate mcp'
         : `claude mcp add thumbgate ${serverUrl} --transport http --header "Authorization: Bearer ${token}" -s user`;
       configText = cliCommand;
       break;
     }
     case 'copilot_cli': {
       cliCommand = mode === 'local'
-        ? 'copilot mcp add thumbgate -- command npx -y thumbgate mcp'
+        ? 'copilot mcp add thumbgate -- command thumbgate mcp'
         : `copilot mcp add thumbgate ${serverUrl} --header "Authorization: Bearer ${token}"`;
       configText = cliCommand;
       break;
@@ -443,7 +443,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'opencode': {
       cliCommand = 'opencode mcp add';
-      configText = `# Run opencode mcp add and select remote (${serverUrl}) or stdio (npx -y thumbgate mcp)`;
+      configText = `# Run opencode mcp add and select remote (${serverUrl}) or stdio (thumbgate mcp)`;
       break;
     }
     case 'jetbrains': {
@@ -463,7 +463,7 @@ function generateAgentOnboardingConfig(agentId, options = {}) {
     }
     case 'grok': {
       cliCommand = mode === 'local'
-        ? 'grok mcp add thumbgate -- npx -y thumbgate mcp'
+        ? 'grok mcp add thumbgate -- thumbgate mcp'
         : `grok mcp add --transport http thumbgate ${serverUrl} --header "Authorization: Bearer ${token}"`;
       configText = cliCommand;
       break;
@@ -845,7 +845,7 @@ function buildSaltCodePolicyHonestyReport(rawOptions = {}) {
       nextActions: [
         'Run without --map-only to inspect workspace code, MCP configs, and OpenAPI contracts.',
       ],
-      exampleCommand: 'npx thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json',
+      exampleCommand: 'thumbgate salt-code-policy-honesty --inspect-code=src/api.js --json',
     };
   }
 
@@ -1029,7 +1029,7 @@ function buildSaltCodePolicyHonestyReport(rawOptions = {}) {
     deeplinks,
     vibeStats: wantVibeStats ? VIBE_CODING_VULNERABILITY_STATS : null,
     nextActions,
-    exampleCommand: 'npx thumbgate salt-code-policy-honesty --inspect-code=src/index.js --json',
+    exampleCommand: 'thumbgate salt-code-policy-honesty --inspect-code=src/index.js --json',
   };
 }
 
