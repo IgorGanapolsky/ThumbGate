@@ -10,19 +10,19 @@ Today the block patterns cover AWS access keys, live Stripe keys, private key he
 
 ## Goals and non-goals
 
-- Goal: a pull request that adds a line containing one of those credential formats is held for a person, the same as an AWS key.
+- Goal: a pull request that adds a scanned line containing one of those credential formats is held for a person, the same as an AWS key.
 - Goal: low noise: only pull requests that add a token-shaped string are affected (measured, below).
 - Non-goal: changing how patterns are applied (`scanFiles`), the runtime `secret-exfiltration` gate or `scripts/secret-scanner.js`.
 - Non-goal: a warning for interpolated shell calls (see Alternatives).
 
 ## Plan
 
-Add two entries to `riskyPatterns`, placed before the `no-verify` entry, both `severity: "block"`. Regexes are JavaScript `RegExp` source strings, tested against each added line.
+Add two entries to `riskyPatterns`, placed before the `no-verify` entry, both `severity: "block"`. Regexes are JavaScript `RegExp` source strings, tested against each added line; in `config/ship-policy.json` every backslash is doubled.
 
 1. `ai-chat-token` (covers Anthropic, OpenAI, Slack, npm and Google keys; the id is kept short): `\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35})`. Message: "Looks like an Anthropic, OpenAI, Slack, npm or Google API key." The leading `\b` stops matches where `sk-` is glued to a word character, as in `disk-image` or `risk-register`. A hyphen is a word boundary, so `task-sk-x` is not stopped by `\b`; the 32-character floor is what keeps short slugs and placeholders such as `sk-test` from matching.
-2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`. Message: "Looks like a signed JWT." Three base64url segments, each capped at 2048 characters so a hostile line cannot cause quadratic backtracking; header and payload both start with the encoding of `{"`. An unsigned token with an empty third segment is not matched.
+2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,2048}\.eyJ[A-Za-z0-9_-]{10,2048}\.[A-Za-z0-9_-]{10,2048}`. Message: "Looks like a signed JWT." Three base64url segments, each capped at 2048 characters so a hostile line cannot cause quadratic backtracking; header and payload both start with the encoding of `{"`. An unsigned token with an empty third segment is not matched.
 
-Add one test to `tests/ship-policy.test.js` asserting that each of seven sample strings (Anthropic, OpenAI project key, Slack, npm, JWT, Google, legacy 48-character OpenAI) yields verdict `human` with a reason naming an API key or JWT, and that a prose line mentioning `task-sk-learning`, `sk-short` and `disk-image` stays `auto`. Samples are built by string concatenation so GitHub secret scanning does not flag the test file; the gate itself skips that file via `scanExcludePaths`. Add `.changeset/ship-gate-token-patterns.md` (patch).
+Add one test to `tests/ship-policy.test.js` asserting that each of seven sample strings (Anthropic, OpenAI project key, Slack, npm, JWT, Google, legacy 48-character OpenAI) yields verdict `human` with a reason naming an API key or JWT, and that a prose line mentioning `task-sk-learning`, `sk-short` and `disk-image` stays `auto`. Samples are built by string concatenation so GitHub secret scanning does not flag the test file; the gate itself skips that file via `scanExcludePaths`. Add `.changeset/ship-gate-token-patterns.md` with package `thumbgate`, bump `patch`, and one sentence saying the ship gate now blocks these key types and JWTs in added lines. The test is named "AI, chat, npm and JWT secrets in added lines block like an AWS key".
 
 Measured before this design: the two patterns were run over every added line of non-merge commits since 2026-10-01 in every path the gate scans (all files except `**/*.md`, `package-lock.json` and the paths in `scanExcludePaths`), 743,654 lines, via `git log -p` piped to a regex test. `ai-chat-token` matched 14 added lines: one in `scripts/autonomous-reliability-explorer.js` and the rest in test files and one test fixture JSON (secret-handling tests that use token-shaped fixtures); `jwt` matched one line in `tests/silent-failure-cluster.test.js`. So a pull request that adds a token-shaped fixture will be held: about 15 lines across three months, and each hold costs one human look. Existing lines are never rescanned; only added lines count.
 
@@ -37,7 +37,7 @@ Measured before this design: the two patterns were run over every added line of 
 
 - A legitimate fixture that contains a real-looking token will hold its pull request, and approval does not override it. Mitigation: write fixtures by concatenation (as `tests/ship-policy.test.js` already does for AWS keys) or put the file under `scanExcludePaths`, which a person edits.
 - Patterns can drift from provider formats. The patterns are data in one file, so a miss is a one-line addition.
-- `sk-` followed by 32+ URL-safe characters could match a non-secret identifier. None was found in 391,328 lines; the cost of a false hold is one human look.
+- `sk-` followed by 32+ URL-safe characters could match a non-secret identifier. The 743,654-line measurement above found only fixtures, no production identifier; the cost of a false hold is one human look.
 
 ## Accepted trade-offs
 
