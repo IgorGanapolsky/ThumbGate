@@ -78,7 +78,7 @@ function assertSafeHtml(html, where) {
 
 function freeLimitSentence(c) {
   const total = Number.isFinite(c.freeThumbsTotal) ? ` (${c.freeThumbsTotal} in total)` : '';
-  return `Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day${total} after a ${c.trialDays}-day full Pro trial.`;
+  return `Installs on your own machine start with ${c.trialDays} days of full Pro, no card (CI runners start on Free). After that, Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day${total}.`;
 }
 
 function proPriceSentence(c) {
@@ -128,7 +128,7 @@ function renderPlans(facts, c) {
     '<tbody>',
     ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
     row('Learned rules that stay active', String(c.freeRules), 'All'),
-    row('Thumbs recorded', `${c.freeThumbsDaily} a day${Number.isFinite(c.freeThumbsTotal) ? `, ${c.freeThumbsTotal} in total` : ''}, after a ${c.trialDays}-day full Pro trial`, 'Unlimited'),
+    row('Thumbs recorded', `${c.freeThumbsDaily} a day${Number.isFinite(c.freeThumbsTotal) ? `, ${c.freeThumbsTotal} in total` : ''}, after the first ${c.trialDays} days of full Pro (automatic on your machine, no card; CI starts on Free)`, 'Unlimited'),
     ...facts.proOnly.filter((item) => !/^Unlimited/.test(item)).map((item) => row(escapeHtml(item), 'No', 'Yes')),
     '</tbody>',
     '</table>',

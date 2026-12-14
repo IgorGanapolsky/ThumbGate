@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Your coding agent shouldn't need the same correction twice.</b><br>
-  ThumbGate is a pre-execution gate for AI coding agents that checks AI coding actions before they run: allow, warn or deny. It is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check. Repeated patterns auto-promote. Measurement shows whether it stuck. You (or a restricted auto-tighten) decide what changes. The next matching action is flagged before it runs, in any session.
+  ThumbGate is a pre-execution gate for AI coding agents that checks AI coding actions before they run: allow, warn or deny. It is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check, so the next matching action is flagged before it runs, in any session.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
@@ -33,14 +33,23 @@ Real terminal output: [install and first block (30 s)](https://thumbgate.ai/how-
 
 <p align="center"><img src="docs/media/claude-code-flow.png" alt="Claude Code proposes a command, the ThumbGate PreToolUse hook checks it first, and you stay the judge" width="100%" /></p>
 
-You need [Node.js](https://nodejs.org) 18.18 or newer (check with `node -v`). Inside Claude Code, add the plugin:
+In a terminal (Claude Code 2.1.292+, [Node.js](https://nodejs.org) 18.18+):
+
+```bash
+claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate
+```
+
+Restart Claude Code, then ask it to run `git push --force --dry-run`; it answers `[GATE:force-push] Force push blocked.`
+
+Inside Claude Code, one at a time:
 
 ```
 /plugin marketplace add IgorGanapolsky/ThumbGate
 /plugin install thumbgate@thumbgate-marketplace
+/reload-plugins
 ```
 
-The plugin needs no npm. Or from a terminal, in the project where Claude Code works:
+Without the plugin, from your project:
 
 ```bash
 curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbgate-install.sh && thumbgate init --agent claude-code
