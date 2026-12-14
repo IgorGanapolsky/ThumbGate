@@ -10,8 +10,7 @@
       "allowedDomains": [
         "thumbgate.ai",
         "www.thumbgate.ai",
-        "github.com/IgorGanapolsky/ThumbGate",
-        "npmjs.com/package/thumbgate"
+        "github.com/IgorGanapolsky/ThumbGate"
       ],
       "verifiedPrices": [
         "$19/mo",

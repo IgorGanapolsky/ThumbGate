@@ -76,7 +76,7 @@ test('YouTube landing steals FORMAT not the summit product', () => {
   assert.doesNotMatch(html, /href="https:\/\/github\.com\/marketplace\/actions\/thumbgate-agent-governance/);
   assert.doesNotMatch(html, /href="https:\/\/github\.com\/IgorGanapolsky\/ThumbGate\?utm/);
   assert.match(html, /github.com\/IgorGanapolsky\/ThumbGate/);
-  assert.match(html, /npx thumbgate init/);
+  assert.match(html, /thumbgate init/);
   assert.match(html, /VERIFICATION_EVIDENCE\.md/);
 });
 

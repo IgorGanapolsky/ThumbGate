@@ -63,7 +63,7 @@
       "name": "Does ThumbGate require code changes like Rein's decorator?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Rein integrates as a Python decorator you wrap around each tool function. ThumbGate installs with npx thumbgate init, which auto-detects the agent and wires the PreToolUse hooks with zero workflow change. It runs out-of-process at the agent runtime boundary, so dangerous calls are caught before the agent's process even attempts them."
+        "text": "No. Rein integrates as a Python decorator you wrap around each tool function. ThumbGate installs with thumbgate init, which auto-detects the agent and wires the PreToolUse hooks with zero workflow change. It runs out-of-process at the agent runtime boundary, so dangerous calls are caught before the agent's process even attempts them."
       }
     },
     {
@@ -158,7 +158,7 @@
       <tr>
         <td><strong>Installation</strong></td>
         <td>Python decorator import.</td>
-        <td><code>npx thumbgate init</code> — auto-detects the agent, wires the hooks, zero workflow change.</td>
+        <td><code>thumbgate init</code> — auto-detects the agent, wires the hooks, zero workflow change.</td>
       </tr>
       <tr>
         <td><strong>Cost when the agent is wrong</strong></td>
@@ -208,7 +208,7 @@
   <h2>Adoption in two minutes (ThumbGate)</h2>
 
   <ol>
-    <li><strong>Install:</strong> <code>npx thumbgate init</code> — the CLI detects your agent and wires PreToolUse hooks. No workflow change.</li>
+    <li><strong>Install:</strong> <code>thumbgate init</code> — the CLI detects your agent and wires PreToolUse hooks. No workflow change.</li>
     <li><strong>Give feedback when the agent is wrong:</strong> a thumbs-down with context becomes a structured failure record.</li>
     <li><strong>Prevention rules generate themselves:</strong> after repeated failures in the same domain, ThumbGate auto-promotes a prevention rule that fires the next time the agent tries the same pattern.</li>
     <li><strong>Pre-action checks block the mistake:</strong> the PreToolUse hook intercepts the call. The agent gets a structured error and a path back to the spec.</li>
@@ -217,7 +217,7 @@
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Pick the layer that matches your stack</h2>
     <p>Building a Python production agent in a regulated domain? Look at Rein. Running AI coding agents and want them to catch repeating the same mistake? Start with ThumbGate.</p>
-    <div class="cta-install">$ npx thumbgate init</div>
+    <div class="cta-install">$ thumbgate init</div>
   </div>
 
   <div class="related">
@@ -231,7 +231,7 @@
 
   <div class="sticky-cta">
     <span style="color:var(--muted)">Try it now:</span>
-    <code>npx thumbgate init</code>
+    <code>thumbgate init</code>
     <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
   </div>
 </body>

@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker",
-  "description": "The method behind npx thumbgate scorecard: nine weighted bars under four risk-management dimensions, SaferAI's stepped 0-100 scale, evidence and a next step for every bar, a versioned changelog.",
+  "description": "The method behind thumbgate scorecard: nine weighted bars under four risk-management dimensions, SaferAI's stepped 0-100 scale, evidence and a next step for every bar, a versioned changelog.",
   "publisher": {"@type": "Organization", "name": "ThumbGate", "url": "https://thumbgate.ai"},
   "datePublished": "2026-12-02",
   "dateModified": "2026-12-02",
@@ -35,7 +35,7 @@
     {
       "@type": "Question",
       "name": "What does the ThumbGate proof scorecard measure?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Whether ThumbGate prevents repeat mistakes on your machine: ten bars worth 100 points, such as how often a thumbed-down mistake comes back within 30 days and how many blocks people override. Every number is read from local logs. Run npx thumbgate scorecard."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Whether ThumbGate prevents repeat mistakes on your machine: ten bars worth 100 points, such as how often a thumbed-down mistake comes back within 30 days and how many blocks people override. Every number is read from local logs. Run thumbgate scorecard."}
     },
     {
       "@type": "Question",
@@ -61,7 +61,7 @@
   <h1>How the ThumbGate proof scorecard is graded, borrowed from SaferAI's risk tracker</h1>
   <p style="color:var(--muted);">5 min read &middot; Method version 1.1.0 &middot; For developers running Claude Code and other coding agents</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> SaferAI's tracker grades how well frontier AI companies manage risk. Its best habits are not the grades themselves but how it gives them: weighted criteria, a stepped scale, a cited reason and a next step for every grade, and a plain statement of what the rating is not. We applied those habits to <code>npx thumbgate scorecard</code>, the nine-bar check of whether ThumbGate actually prevents repeat mistakes on your machine.</div>
+  <div class="tldr"><strong>TL;DR:</strong> SaferAI's tracker grades how well frontier AI companies manage risk. Its best habits are not the grades themselves but how it gives them: weighted criteria, a stepped scale, a cited reason and a next step for every grade, and a plain statement of what the rating is not. We applied those habits to <code>thumbgate scorecard</code>, the nine-bar check of whether ThumbGate actually prevents repeat mistakes on your machine.</div>
 
   <h2>What SaferAI's tracker does</h2>
   <p>SaferAI's Frontier Risk Management Tracker rates the published safety frameworks of 12 AI companies. From its homepage and methodology page (linked below):</p>
@@ -107,9 +107,9 @@
 
   <h2>Run it</h2>
   <ol>
-    <li><code>npx thumbgate scorecard</code> prints the card with progress, evidence and next steps.</li>
-    <li><code>npx thumbgate scorecard --json</code> gives the same fields for your own dashboards: <code>progress</code>, <code>dimensions</code>, <code>measuredCeiling</code>, <code>methodVersion</code>, and per bar <code>evidence</code> and <code>nextStep</code>.</li>
-    <li><code>npx thumbgate scorecard --record</code> keeps a weekly history so you can compare.</li>
+    <li><code>thumbgate scorecard</code> prints the card with progress, evidence and next steps.</li>
+    <li><code>thumbgate scorecard --json</code> gives the same fields for your own dashboards: <code>progress</code>, <code>dimensions</code>, <code>measuredCeiling</code>, <code>methodVersion</code>, and per bar <code>evidence</code> and <code>nextStep</code>.</li>
+    <li><code>thumbgate scorecard --record</code> keeps a weekly history so you can compare.</li>
   </ol>
 
   <h2>Changelog</h2>
@@ -131,7 +131,7 @@
   <div class="cta-box">
     <h2>Grade your own agent</h2>
     <p>Pre-action gates built from your own thumbs-down, and a scorecard that says whether they work.</p>
-    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-install">thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide?utm_source=saferai_method&amp;utm_medium=learn&amp;utm_campaign=proof_scorecard">Setup guide</a>
       <a class="cta-link cta-link-secondary" href="/learn/trigger-audit-learned-rules">Trigger audits for learned rules</a>
@@ -148,7 +148,7 @@
 
 <div class="sticky-cta">
   <span>Prove your gates work</span>
-  <code>npx thumbgate init</code>
+  <code>thumbgate init</code>
   <a href="/guide?utm_source=saferai_method&amp;utm_medium=learn&amp;utm_campaign=proof_scorecard">Setup guide</a>
 </div>
 

@@ -343,7 +343,7 @@
       <section class="detail-section">
         <h2>What happens after a thumbs-down in ThumbGate</h2>
 
-        <ul><li>ThumbGate saves your reason and the command as a lesson in .thumbgate/ in your repo.</li><li>It makes a learned rule that matches that command.</li><li>The next time the agent tries it, the PreToolUse hook denies it and shows your reason. npx thumbgate rules lists the rule, and npx thumbgate unblock &lt;gate-id&gt; --reason &quot;why you need it&quot; lifts it for an hour.</li><li>If the rule would also have blocked commands you let through before, it stays a Warning instead, so one thumbs-down cannot lock you out of normal work.</li></ul>
+        <ul><li>ThumbGate saves your reason and the command as a lesson in .thumbgate/ in your repo.</li><li>It makes a learned rule that matches that command.</li><li>The next time the agent tries it, the PreToolUse hook denies it and shows your reason. thumbgate rules lists the rule, and thumbgate unblock &lt;gate-id&gt; --reason &quot;why you need it&quot; lifts it for an hour.</li><li>If the rule would also have blocked commands you let through before, it stays a Warning instead, so one thumbs-down cannot lock you out of normal work.</li></ul>
       </section>
       <section class="detail-section">
         <h2>What it does not catch</h2>

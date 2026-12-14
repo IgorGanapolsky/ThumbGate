@@ -33,5 +33,4 @@ References:
 
 - PAX before-tool hook documentation: https://github.com/pydantic/pydantic-ai/blob/435f94ca8864c5d7dea257b130b10744a64bf3ab/src/pydantic_ai_pax/PLUGINS.md?plain=1
 - PAX documentation: https://pydantic.dev/docs/ai/pax/
-- ThumbGate npm package (`thumbgate`, version reported as 1.60.0): https://www.npmjs.com/package/thumbgate
 - ThumbGate: https://thumbgate.ai
