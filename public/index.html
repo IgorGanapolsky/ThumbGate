@@ -724,6 +724,11 @@
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
+    .hero-note, .hero-proof-small { margin: 0 0 8px; line-height: 1.5; }
+    @media (max-width: 420px) {
+      .hero-note, .hero-proof, .hero-proof-small { display: block; margin: 0 0 10px; line-height: 1.45; }
+    }
+
     .hero-proof strong { font-weight: 700; }
     .hero-benefit { margin: 0 0 16px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 700; color: var(--text); }
     .hero-benefit + .hero-lede { margin-top: 24px; }
@@ -866,6 +871,7 @@
               <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
             </video>
           </figure>
+          <pre class="hero-cmd" style="margin:0 0 12px;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
             <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
