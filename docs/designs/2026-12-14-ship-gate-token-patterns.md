@@ -1,17 +1,17 @@
 # Ship gate: block AI, chat, npm and JWT secrets in added lines
 
-Status: proposed, 2026-12-14. Ready to build after review.
+Status: implemented on the branch with this doc, 2026-12-14; merges only with a GO stamp.
 
 ## Problem
 
-`.github/workflows/ship-gate.yml` runs `scripts/ship-policy.js`, which scans the added lines of every changed file in a pull request against `riskyPatterns` in `config/ship-policy.json`. A pattern with `severity: "block"` makes the verdict `human`: the pull request does not auto-merge and the reason is shown in the sticky review comment. Owner approval of the head commit does not override a secret finding (covered by the existing test "secrets and --no-verify in added lines block").
+`.github/workflows/ship-gate.yml` runs `scripts/ship-policy.js`, which scans the added lines of every changed file in a pull request against `riskyPatterns` in `config/ship-policy.json`. A pattern with `severity: "block"` makes the verdict `human`: the ship gate will not auto-merge the pull request and the reason is shown in the sticky review comment (the single comment the gate edits in place on each run). `human` is not a hard hold: a person or the owning agent must act, but `ownerApprovedHead` is ignored when a block finding exists (`hardBlock` in `scripts/ship-policy.js`). Owner approval of the head commit does not override a secret finding (covered by the existing test "secrets and --no-verify in added lines block").
 
 Today the block patterns cover AWS access keys, live Stripe keys, private key headers and GitHub tokens. They do not cover the credentials an AI coding agent is most likely to paste into code or a test: Anthropic and OpenAI keys, Slack tokens, npm tokens, Google API keys and signed JWTs. A merged pull request that carries one of these cannot be fixed by reverting it, because the key is already in history and has to be rotated.
 
 ## Goals and non-goals
 
 - Goal: a pull request that adds a line containing one of those credential formats is held for a person, the same as an AWS key.
-- Goal: no new holds on the code already in the repository (measured, below).
+- Goal: low noise: only pull requests that add a token-shaped string are affected (measured, below).
 - Non-goal: changing how patterns are applied (`scanFiles`), the runtime `secret-exfiltration` gate or `scripts/secret-scanner.js`.
 - Non-goal: a warning for interpolated shell calls (see Alternatives).
 
@@ -19,12 +19,12 @@ Today the block patterns cover AWS access keys, live Stripe keys, private key he
 
 Add two entries to `riskyPatterns`, placed before the `no-verify` entry, both `severity: "block"`. Regexes are JavaScript `RegExp` source strings, tested against each added line.
 
-1. `ai-chat-token`: `\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35})`. Message: "Looks like an Anthropic, OpenAI, Slack, npm or Google API key." The leading `\b` stops matches inside words such as `task-` or `disk-`, and the length floors stop short placeholders such as `sk-test`.
-2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,2048}\.eyJ[A-Za-z0-9_-]{10,2048}\.[A-Za-z0-9_-]{10,2048}`. Message: "Looks like a signed JWT." Three base64url segments with a header and payload that both start with the encoding of `{"`.
+1. `ai-chat-token` (covers Anthropic, OpenAI, Slack, npm and Google keys; the id is kept short): `\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35})`. Message: "Looks like an Anthropic, OpenAI, Slack, npm or Google API key." The leading `\b` stops matches where `sk-` is glued to a word character, as in `disk-image` or `risk-register`. A hyphen is a word boundary, so `task-sk-x` is not stopped by `\b`; the 32-character floor is what keeps short slugs and placeholders such as `sk-test` from matching.
+2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`. Message: "Looks like a signed JWT." Three base64url segments, each capped at 2048 characters so a hostile line cannot cause quadratic backtracking; header and payload both start with the encoding of `{"`. An unsigned token with an empty third segment is not matched.
 
-Add one test to `tests/ship-policy.test.js` asserting that each of five sample strings (built by string concatenation so this repository's own scans do not see a literal token) yields verdict `human`, and that a prose line mentioning `task-sk-learning and sk-short` stays `auto`. Add `.changeset/ship-gate-token-patterns.md` (patch).
+Add one test to `tests/ship-policy.test.js` asserting that each of seven sample strings (Anthropic, OpenAI project key, Slack, npm, JWT, Google, legacy 48-character OpenAI) yields verdict `human` with a reason naming an API key or JWT, and that a prose line mentioning `task-sk-learning`, `sk-short` and `disk-image` stays `auto`. Samples are built by string concatenation so GitHub secret scanning does not flag the test file; the gate itself skips that file via `scanExcludePaths`. Add `.changeset/ship-gate-token-patterns.md` (patch).
 
-Measured before this design: the patterns were run over the added lines of non-merge commits since 2026-10-01 touching `scripts`, `bin`, `adapters`, `src`, `workers`, `config` and `.github` (391,328 lines). `ai-chat-token` matched once, a fixture string inside a hook test; `jwt` matched zero times.
+Measured before this design: the two patterns were run over every added line of non-merge commits since 2026-10-01 in every path the gate scans (all files except `**/*.md`, `package-lock.json` and the paths in `scanExcludePaths`), 743,654 lines, via `git log -p` piped to a regex test. `ai-chat-token` matched 14 added lines: one in `scripts/autonomous-reliability-explorer.js` and the rest in test files and one test fixture JSON (secret-handling tests that use token-shaped fixtures); `jwt` matched one line in `tests/silent-failure-cluster.test.js`. So a pull request that adds a token-shaped fixture will be held: about 15 lines across three months, and each hold costs one human look. Existing lines are never rescanned; only added lines count.
 
 ## Alternatives
 
@@ -41,8 +41,12 @@ Measured before this design: the patterns were run over the added lines of non-m
 
 ## Accepted trade-offs
 
-- Coverage is by prefix, so a provider that changes its prefix is missed until the pattern is updated.
-- Only added lines in non-excluded paths are scanned; secrets in markdown are not caught here (existing behaviour, `**/*.md` is in `scanExcludePaths`).
+- **Detective, not preventive.** By the time a pull request exists the key is already on the remote branch. The gate stops the merge, not the push, so a finding means the key must be rotated, not just removed from the diff. The block message says "looks like" and does not echo the matched text. The runtime `secret-exfiltration` gate remains the preventive layer.
+- **Agents.** `human` is also the verdict `needs-igor` pull requests get, which the agent may merge once green. For a pull request whose reasons include one of these two findings, the agent does not merge until the string is confirmed a fixture or the key is rotated. This is a working rule, not new code.
+- **This pull request is itself `human`** because `config/ship-policy.json` is in the policy's human-review paths; the agent merges it once the design-review check and CI are green.
+- **Existing scan gaps remain.** `scanFiles` reads `file.patch`, which GitHub omits for very large or binary diffs, and `addedLines` drops an added line that itself starts with `++`. Neither is changed here (non-goal); a follow-up should make a text file with no patch return `human`.
+- **Coverage is by prefix.** Not covered: Slack `xapp-`/`xoxe-`, GitHub `github_pat_`, Hugging Face `hf_`, Stripe `rk_`/`whsec_`, tokens glued to a word character, unsigned JWTs. Adding one is a one-line change to the same entry.
+- Secrets in markdown are not caught (existing behaviour: `**/*.md` is in `scanExcludePaths`).
 
 ## Files
 
