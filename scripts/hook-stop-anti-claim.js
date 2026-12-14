@@ -34,6 +34,7 @@ const {
   evaluateUniversalClaims,
 } = require('./universal-claim-evaluator');
 const { evaluateDeployProof } = require('./deploy-proof-gate');
+const { evaluateStarterReplyRules } = require('./starter-reply-rules');
 
 // Lie-phrase patterns. These match common "claim of completion" wording
 // the agent emits without verification. Word-boundary anchored to avoid
@@ -416,6 +417,16 @@ function main() {
   if (deployBlock) {
     logClaimDecision(deployBlock.gate, deployBlock.reason, payload);
     process.stdout.write(`${JSON.stringify(deployBlock)}\n`);
+    return;
+  }
+
+  // Starter reply rules (soft): a score reached by loosening the rubric, asking what we work on without reading, an
+  // outside action claimed without a receipt.
+  const starter = evaluateStarterReplyRules(text, calls);
+  if (starter.length) {
+    const starterReminder = ['⚠️ ThumbGate starter rules:', ...starter.map((line) => `   ${line}`)].join('\n');
+    writePendingReminder(payload.session_id, starterReminder);
+    process.stdout.write(starterReminder + '\n');
     return;
   }
 
