@@ -2,8 +2,8 @@
 review: adversarial
 reviewer: egm-design
 doc: docs/designs/2026-12-14-inert-push-text.md
-doc_sha256: c5726b22dd03025b824015af844b635df408ff20298000f0ea3004bba0d6437f
-reviewer_run: ac50b253d202f9bb1
+doc_sha256: ba1dc431ab38351cefbc3b5bfea99491482db8f6a90db6da1365e78dcf81aa00
+reviewer_run: ad688e39bce489c74
 verdict: GO
 blockers: 0
 ---
@@ -40,3 +40,13 @@ Nits: `-x.md` and `cat -a n.md` are accepted though cat/tee would reject them as
 Regression tests for every shape above are in `tests/force-push-inert-text.test.js`.
 
 Verdict: GO
+
+## Revision 6 round 8 (run ad688e39bce489c74, read the text with hash ba1dc431...; an earlier round-8 run a18382c7d4ba51874 read the first revision 6 text)
+
+Verdict GO, 0 Blockers; no way found to hide a push in the accepted shape. Majors, with outcome:
+1. Write-then-run is a new route (a document written now, run later). Doc now says so under Scope of relief. Accepted; the gap is not closed.
+2. Allowlist rationale inconsistent (`.txt`, `.log` as runnable as `.yml`). Fixed in code and doc: `.md` only; tests cover `.txt .log .rst .sh .py .yml .json .html .csv`.
+3. Goal overclaims: `protected-branch-push`, shared-tree push gates and `on-demand-careful-mode` still match. Doc now names the relieved gates. Follow-up left open.
+4. Stamp stale after revision 6. Re-reviewed; this report and the readiness report carry the final hashes.
+5. Test gaps. Added `.MD`, dash-leading path and non-document extensions; no test for `protected-branch-push`.
+Earlier round-8 run a18382c7d4ba51874 (GO) raised the exported-function, startup-file and writable-PATH gaps; the code now also checks `CLAUDE_ENV_FILE`, `ZDOTDIR`, `SHELLOPTS`, and the doc states that rc-file functions and writable absolute PATH entries are not seen. Neither reviewer ran bash experiments.

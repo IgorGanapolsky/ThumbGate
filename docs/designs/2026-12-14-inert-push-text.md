@@ -65,3 +65,17 @@ A bypass would be a real force push hidden by the cleaner. The only text removed
 Inert here means inert under an unmodified shell, not provably inert. The environment guard reads only the gate process environment, not the shell that later runs the command. It does NOT see: functions or aliases a shell snapshot replays from `~/.bashrc` or `~/.zshrc`, absolute but writable `PATH` entries (`/tmp/x`, a repository `node_modules/.bin`), or zsh startup files beyond `ZDOTDIR`. A two-step bypass exists for an actor who may write such a function or binary first (the first command carries no push text, the second is a document heredoc whose body the shell then runs), and the cleaner is what stops that second command from blocking on its text. Accepted because that actor is already outside what a command-text gate can contain (the same actor can shadow `git` itself), the allowlist is limited to `.md`, and the alternative (no relief) keeps the false positive the field report reported. When the guard declines the original false positive returns; it fails closed. Not a goal: telling the user why, which is a follow-up. Source of the finding: Codex review thread on PR 6274 (https://github.com/IgorGanapolsky/ThumbGate/pull/6274).
 
 Quoted text in `echo`, `printf`, commit messages and `gh` bodies that mentions a force push stays blocked. That keeps a hard block sound: every cleaner tried for it was bypassed, including through bash features that evaluate quoted text later (`printf -v`, `${x@P}`, `$[x]`) and through differences between JavaScript and bash in how quotes pair. Pre-existing and out of scope: `git -C x "push" --force` (a quoted `push`) already evades the raw gate regex without this change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: af3f953de09eef4650c027c8a3857778a373a1a89df725bf7eb654f2bdc4df9d
+author_run: session_01XTbxEWPGkZqm9wwv53r8m4
+stamped_at: 2026-12-14T18:39:39Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-inert-push-text/comprehension.md
+report_sha256 comprehension: ef73a5f92f35f386cd7a6cfb7b1c58190b3b014e35e42b9127709ce0cf2fde46
+review adversarial: docs/designs/reviews/2026-12-14-inert-push-text/adversarial.md
+report_sha256 adversarial: e218fd0705868a33f7a4a724630d3a66533d9056149efa8bd7634c328ccd2780
+review readiness: docs/designs/reviews/2026-12-14-inert-push-text/readiness.md
+report_sha256 readiness: 58bf75abd201da5d601e8032d86af5bec391a2211d3ee058a65764b3503d3526
+-->

@@ -2,8 +2,8 @@
 review: comprehension
 reviewer: egm-comprehension
 doc: docs/designs/2026-12-14-inert-push-text.md
-doc_sha256: 9d3bfd1702ef004f290c67ed5eed05dc41459f5ce5cdfdefe9fa9c8864c837c7
-reviewer_run: a74992ac71286ebc5
+doc_sha256: ba1dc431ab38351cefbc3b5bfea99491482db8f6a90db6da1365e78dcf81aa00
+reviewer_run: a4d9ad49e37022faf
 verdict: GO
 blockers: 0
 ---
@@ -28,3 +28,9 @@ Verdict: GO
 ## Resolution
 
 Revision 5 of the doc was rewritten after the adversarial rounds. It adds the pipeline and gate-source glossary and states which gate is a hard block (Major 1, 2), removes the quote-blanking design entirely so Majors 3 and 4 no longer apply (heredoc scope is now an exact header regex with explicit exclusions), links the field report file, drops the `gh api` sentence, and names concrete still-blocked cases in `tests/force-push-inert-text.test.js` (Major 5). The first-revision nits on quote cleaning and `gh`/git subcommands no longer apply.
+
+## Revision 6 round (run a4d9ad49e37022faf, read the text with hash ba1dc431...)
+
+Verdict GO, 0 Blockers, 9 Majors, all comprehension gaps. Findings: canonical retry and sentinel not explained (1, 2); "blocking-floor matcher" undefined (3); item 0 scope (4); the environment guard reads the gate process, not the command shell (5); malformed punctuation in Plan item 1 (6); "blank" undefined (7); no test list (8); dense history line (9).
+
+Resolution: findings 4, 5, 6 and 7 are addressed in the final text (item 0 states the heredoc must be line 1, fail-closed PATH, punctuation, closing-line rule). 1, 2, 3, 8 and 9 are accepted: the doc is a gate change reviewed by people who know the engine, and the history is kept because it explains the narrow design. They are not fixed.
