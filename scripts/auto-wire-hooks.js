@@ -310,8 +310,8 @@ function wireCursorHooks(options = {}) {
   const mcpPath = cursorMcpConfigPath();
   const dir = path.dirname(mcpPath);
   const thumbgateServer = {
-    command: 'npx',
-    args: ['--yes', '--package', 'thumbgate@latest', 'thumbgate', 'serve'],
+    command: 'thumbgate',
+    args: ['serve'],
   };
 
   let existing = { mcpServers: {} };
