@@ -20,7 +20,7 @@ const ACK_ONLY_RE = /^\s*(?:understood|got\s+it|noted|ok(?:ay)?|sure|will\s+do|t
 
 // Messages the harness or another agent slips in as a "user" turn (field report 14 Dec 2026: a subagent hand-back was
 // rated as if the person had typed it). They are part of the turn the person's real message started, not a request.
-const AGENT_PROMPT_RE = /^\s*(?:another\s+claude\s+session\s+sent\s+a\s+message|\[subagent\s+hand-?back\]|\[system\s+notification|stop\s+hook\s+feedback|<agent-message|<task-notification|<system-reminder|<relay\b|<coordinator-relay)/i;
+const AGENT_PROMPT_RE = /^\s*(?:another\s+claude\s+session\s+sent\s+a\s+message|\[subagent\s+hand-?back\]|subagent\s+report\s*:|\[system\s+notification|stop\s+hook\s+feedback|<agent-message|<task-notification|<system-reminder|<relay\b|<coordinator-relay)/i;
 // ThumbGate's own tools never earn credit for the work a thumb praises.
 const OWN_TOOL_RE = /thumbgate/i;
 
