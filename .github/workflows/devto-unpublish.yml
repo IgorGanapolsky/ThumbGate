@@ -1,0 +1,43 @@
+name: dev.to unpublish
+
+# Unpublishes one dev.to article by id (never deletes it), then checks the public URL is gone.
+# For duplicate or retired posts; cloud agents run it because the dev.to key lives only in Actions secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      article_id:
+        description: 'Numeric dev.to article id to unpublish'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devto-unpublish
+  cancel-in-progress: false
+
+jobs:
+  unpublish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Unpublish and verify
+        env:
+          DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+          ARTICLE_ID: ${{ inputs.article_id }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$ARTICLE_ID" =~ ^[0-9]+$ ]]; then echo "article_id must be numeric"; exit 1; fi
+          if [ -z "$DEVTO_API_KEY" ]; then echo "DEVTO_API_KEY secret is not set"; exit 1; fi
+          url=$(curl -sf "https://dev.to/api/articles/${ARTICLE_ID}" | jq -r '.url // empty' || true)
+          echo "Public URL before: ${url:-not public}"
+          code=$(curl -s -o /tmp/resp.json -w '%{http_code}' -X PUT "https://dev.to/api/articles/${ARTICLE_ID}" \
+            -H "api-key: ${DEVTO_API_KEY}" -H 'Content-Type: application/json' \
+            -d '{"article":{"published":false}}')
+          echo "PUT status: $code, published: $(jq -r '.published // "n/a"' /tmp/resp.json)"
+          [ "$code" = "200" ] || exit 1
+          after=$(curl -s -o /dev/null -w '%{http_code}' "https://dev.to/api/articles/${ARTICLE_ID}")
+          echo "Public API status after: $after (404 means unpublished)"
+          [ "$after" = "404" ]
