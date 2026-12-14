@@ -48,20 +48,26 @@ jobs:
           echo '{"tool_name":"Bash","tool_input":{"command":"git push --for''ce origin main"}}' \
             | node "$RUNNER_TEMP/dist/bin/cli.js" gate-check | grep -q 'GATE:force-push'
       - name: Commit the tree to claude-plugin-dist
+        env:
+          PUSH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
         run: |
           set -e
+          # A fresh repository carries none of the checkout's config, so the repository's own git hooks cannot run.
+          work="$RUNNER_TEMP/fresh"
+          rm -rf "$work"
+          git init -q "$work"
+          cd "$work"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Plumbing commands never run git hooks; the repository's own hooks are gone once the tree is replaced.
-          mkdir -p "$RUNNER_TEMP/nohooks"
-          git config core.hooksPath "$RUNNER_TEMP/nohooks"
+          cred="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$cred"
+          auth="AUTHORIZATION: basic $cred"
           parent=""
-          if git ls-remote --exit-code --heads origin claude-plugin-dist >/dev/null 2>&1; then
-            git fetch --depth=1 origin claude-plugin-dist
+          if git -c "http.extraheader=$auth" ls-remote --exit-code --heads "$REPO_URL" claude-plugin-dist >/dev/null 2>&1; then
+            git -c "http.extraheader=$auth" fetch -q --depth=1 "$REPO_URL" claude-plugin-dist
             parent="$(git rev-parse FETCH_HEAD)"
           fi
-          git rm -rq --ignore-unmatch . >/dev/null 2>&1 || true
-          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a "$RUNNER_TEMP/dist/." .
           git add -A
           tree="$(git write-tree)"
@@ -75,6 +81,4 @@ jobs:
           else
             commit="$(git commit-tree "$tree" -m "claude plugin dist ${version}")"
           fi
-          # Environment config outranks every file, so no hook can run during the push.
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$RUNNER_TEMP/nohooks" \
-            git push origin "$commit:refs/heads/claude-plugin-dist"
+          git -c "http.extraheader=$auth" push "$REPO_URL" "$commit:refs/heads/claude-plugin-dist"
