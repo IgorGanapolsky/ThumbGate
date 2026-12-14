@@ -98,7 +98,7 @@ curl -fsSL -o thumbgate-install.sh https://thumbgate.ai/install.sh && sh thumbga
 thumbgate init --agent cursor
 ```
 
-The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, or without a global install, use `npx thumbgate init --agent cursor`; npm is frozen at 1.93.0 while it reviews our publishing account, so that gives you an older release.
+The script installs the newest GitHub release after checking its SHA-256 (macOS, Linux and WSL). On native Windows, install with the same script inside WSL, then run `thumbgate init --agent cursor`.
 
 Or copy the plugin MCP config into `.cursor/mcp.json`:
 
@@ -106,8 +106,8 @@ Or copy the plugin MCP config into `.cursor/mcp.json`:
 {
   "mcpServers": {
     "thumbgate": {
-      "command": "npx",
-      "args": ["--yes", "--package", "thumbgate@latest", "thumbgate", "serve"]
+      "command": "thumbgate",
+      "args": ["serve"]
     }
   }
 }
@@ -117,7 +117,7 @@ Full setup guide: https://thumbgate.ai/guide
 
 ## Update behavior
 
-- Runtime updates: the plugin asks npm for `thumbgate@latest`, so new npm releases can flow into the Cursor runtime without editing the plugin config.
+- Runtime updates: the plugin runs the `thumbgate` you installed; update it with `thumbgate update`.
 - Metadata updates: `npm publish` does not refresh the marketplace description, screenshots, README, or directory listing copy. Republish the plugin bundle when those assets change.
 - Guaranteed rollouts: if you need deterministic behavior for a specific release, pin a version manually in local config instead of relying on `@latest`.
 
