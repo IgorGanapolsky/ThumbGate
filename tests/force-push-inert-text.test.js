@@ -56,6 +56,16 @@ test('shapes that can execute the quoted or written text keep the old match', ()
     `source /dev/stdin <<EOF\n${P}\nEOF`,
     `cat > r.sh <<EOF\n${P}\nEOF`,
     `gh alias set x '!${P}'`,
+    `cat > n.md <<EOF\n$(${P})\nEOF`,
+    `cat > n.md <<EOF\n\`${P}\`\nEOF`,
+    `echo "x\ncat > n.md <<EOF\n" ; ${P} ; echo "\nEOF`,
+    `echo hi # it's\n${P}\necho ok # don't`,
+    `echo '${P}' >&run.sh; sh run.sh`,
+    `echo '${P}' >& run.sh && bash run.sh`,
+    `echo '${P}' > x.md; sh x.md`,
+    `printf '${P}' > x.txt; . ./x.txt`,
+    `./echo '${P}'`,
+    `echo hi & ${PF} origin x`,
   ]) {
     assert.ok(pushGateFor(command), `executable shape was cleaned and slipped through: ${command}`);
   }

@@ -1,6 +1,6 @@
 # Words that mention a force push are not a force push
 
-Status: revision 2 (round 1: comprehension GO with 5 Majors, adversarial NO-GO with 3 bypass Blockers; both resolved here by replacing the quote cleaner with an allow-list, see Plan and Accepted trade-offs). Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-inert-push-text/`.
+Status: revision 3 (round 2 adversarial found five more bypasses in revision 2: unquoted heredoc body expanded by the shell, a heredoc header hidden inside an open quote, a quote inside a `#` comment, `>&file` redirects, and write-a-document-then-run-it; all closed here by declining on each. Round 1: comprehension GO with 5 Majors, adversarial NO-GO with 3 bypass Blockers; both resolved here by replacing the quote cleaner with an allow-list, see Plan and Accepted trade-offs). Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-inert-push-text/`.
 
 Terms. "Person" is the human using the agent. "Gate" is an entry in `config/gates/*.json` with an `id`, a regex `pattern` and an `action`. "Push gate" is any built-in gate whose pattern starts with `git\s+push`: `force-push`, `deploy-force-push-main`, `push-without-thread-check`. "Inert push text" is the words `git push --force` (or `-f`) appearing only as data in a command that provably cannot run them (defined exactly under Plan).
 
@@ -29,12 +29,12 @@ Non-goals: the other findings in the report (duplicate MCP registration, lesson 
 
 One predicate, `isInertGitPushText(gate, toolName, toolInput)` in `scripts/gates-engine.js`. It applies only to a built-in Bash gate whose pattern starts with `git\s+push`. It computes `textWithoutInertForcePushMentions(command)` and returns true when the gate's own regex no longer matches that text. Any error returns false (old matching).
 
-The cleaner is an allow-list (revision 2; revision 1 cleaned any quote of a text command and the adversarial review found it hid a push behind `echo "..." | sh`, behind escaped quotes, and behind a heredoc into a shell). It returns the command unchanged unless it blanked something. It cleans only when ALL of these hold:
+The cleaner is an allow-list that declines on anything unusual (revision 3). It returns the command unchanged unless it blanked something. It cleans only when ALL of these hold:
 
-1. After removing document heredocs, the whole command has no pipe, backtick, `$(`, `<(`, `>(` or backslash outside quote contents. Otherwise unchanged.
-2. A heredoc body is dropped only when its header line is exactly `cat` or `tee` writing to a document path (`.md .txt .log .json .jsonl .csv .yml .yaml .html .rst`) with a closing delimiter present. `bash <<EOF`, `source /dev/stdin <<EOF`, `cat <<EOF | bash` and `cat > r.sh <<EOF` keep their bodies.
-3. Quotes are blanked only in a segment whose command word is `echo` or `printf`, `gh pr|issue|release ...`, or `git commit|tag|notes`. Segments come from the existing quote-aware splitter. A segment with an unbalanced quote, a backslash or `$'` outside quotes, or `$`/backtick inside double quotes is not blanked and the whole command comes back unchanged. `git grep`, `git log`, `gh alias`, `gh extension` and every other command are never blanked.
-4. Every `>` or `>>` redirect target in a blanked segment is a document path, so text is never written into a script.
+1. Every segment of the command (split on `;`, `&&`, `||`, newline by the existing quote-aware splitter) is a plain text or navigation command with a bare command word: `echo`, `printf`, `cd`, `ls`, `mkdir`, `git add|status|diff|commit|tag|notes`, or `gh pr|issue|release`. A path-qualified word (`./echo`), any other command (`sh`, `bash`, `source`, `.`, `eval`, `xargs`, `git push`, `gh alias`), or any non-text segment makes the whole command unchanged. This also closes "write a document, then run it in the same command".
+2. Outside quote contents there is no pipe, backtick, `$(`, `<(`, `>(`, backslash, `$'`, `#` comment start, single `&`, or `<<`; and inside quotes no newline, and for double quotes no `$` or backtick or backslash. A quote left open, or one that straddles lines, declines.
+3. The only multi-line form is a heredoc on the first line: `cat|tee [-a] [>|>>] <document> <<TAG` with a closing line equal to TAG. The header is recognized only on line 1, so a header hidden inside a quote on a later line is just text and declines on the `<<`. The document path must end in `.md .txt .log .json .jsonl .csv .yml .yaml .html .rst`. An unquoted TAG lets the shell expand the body, so an unquoted-tag body containing `$` or a backtick declines. The body is dropped; whatever follows the closing line is judged by rules 1 and 2.
+4. Every `>` or `>>` redirect target in a segment is a document path; `>&` and `&>` decline.
 
 Calls: the pattern path in `matchGate`, the blocking-floor matcher, `sentinelToolInput` (hands the sentinel the cleaned command only for commands mentioning `git push`; unchanged commands pass through untouched) and `canonicalRetryInput` (canonicalizes the cleaned text, so the flattened retry has no heredoc body). Segment joins use `\n`.
 
@@ -47,7 +47,7 @@ Calls: the pattern path in `matchGate`, the blocking-floor matcher, `sentinelToo
 
 ## Risks
 
-A bypass would be a real force push written so that the cleaner hides it. The allow-list above refuses every shape the adversarial review found: pipes into an interpreter, escaped quotes, command and process substitution, heredocs into an interpreter or into a script file, and writing a script then running it. Tests in `tests/force-push-inert-text.test.js` name each one. `echo ok; <push>` and `echo ok && <push>` and `git commit -m x && <push>` still deny because the real push segment is not text-only and is kept. Known limit, accepted: a push stored in a document and later executed by another command (`sh notes.md`) is not caught here, as it was not before this change for any content-free command.
+A bypass would be a real force push written so that the cleaner hides it. The allow-list above refuses every shape the two adversarial rounds found: pipes into an interpreter, escaped quotes, command and process substitution, heredocs into an interpreter or into a script file, writing a script or a document and running it, unquoted heredoc expansion, a heredoc header inside a quote, quotes in comments, `>&file`, and path-qualified command words. Tests in `tests/force-push-inert-text.test.js` name each one. `echo ok; <push>` and `echo ok && <push>` and `git commit -m x && <push>` still deny because the real push segment is not text-only and is kept. Known limit, accepted: a push written to a document by one command and executed by a later, separate command is not caught by this change, as it was not caught before for content-free commands.
 
 ## Files
 

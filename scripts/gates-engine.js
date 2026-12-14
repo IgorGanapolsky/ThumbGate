@@ -4298,17 +4298,21 @@ function splitSelfProtectShellSegments(command) {
 
 // Field report 2026-12-14: the push gates denied commands that only wrote or quoted the words of a force push
 // (a heredoc into a notes file, echo/printf, a commit message, a PR body). Design: docs/designs/2026-12-14-inert-push-text.md.
-// This is an allow-list. Text is cleaned only when the whole command has no way to run it: no pipe, backtick, $(...),
-// <(...), >(...), backslash or $'..' outside quotes, and any file it writes is a document (md, txt, json...), not a script.
-// Anything else comes back unchanged, so the old matching applies and a real push still blocks.
+// This is an allow-list that declines on anything unusual. Text is cleaned only when EVERY segment of the command is a
+// plain text or navigation command (echo, printf, cd, ls, mkdir, git add/status/diff/commit/tag/notes, gh pr/issue/release)
+// written with a bare command word, no pipe, backtick, $(...), <(...), >(...), backslash, `#` comment, single `&` or
+// newline inside quotes, and every file it writes is a document (md, txt, json...), not a script. The only multi-line
+// form is `cat|tee > <document> <<'TAG'` with a quoted tag. Anything else comes back unchanged, so the old matching
+// applies and a real push still blocks.
 const TEXT_ONLY_COMMAND_WORDS = new Set(['echo', 'printf']);
-const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['commit', 'tag', 'notes']);
+const PLAIN_COMMAND_WORDS = new Set(['cd', 'ls', 'mkdir']);
+const TEXT_ONLY_GIT_SUBCOMMANDS = new Set(['add', 'status', 'diff', 'commit', 'tag', 'notes']);
 const TEXT_ONLY_GH_AREAS = new Set(['pr', 'issue', 'release']);
 const DOCUMENT_TARGET = /\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
 const HEREDOC_TEXT_HEADER = /^\s*(?:cat|tee)\s+(?:-a\s+)?>{0,2}\s*(\S+)\s*<<-?\s*(['"]?)(\w+)\2\s*$/;
 
-// Blanks quote contents. Returns null when the segment is not provably inert (unbalanced quote, expansion inside
-// double quotes, a backslash or `$'` outside quotes).
+// Blanks quote contents. Returns null when the segment is not provably inert (unbalanced quote, newline or expansion
+// inside quotes, a backslash or `$'` outside quotes).
 function blankInertQuotedText(segment) {
   let out = '';
   let i = 0;
@@ -4324,6 +4328,7 @@ function blankInertQuotedText(segment) {
       }
       if (j >= segment.length) return null;
       const body = segment.slice(i + 1, j);
+      if (/\n/.test(body)) return null;
       if (ch === '"' && /[$`]/.test(body)) return null;
       out += ch + ' '.repeat(body.length) + ch;
       i = j + 1;
@@ -4335,45 +4340,49 @@ function blankInertQuotedText(segment) {
   return out;
 }
 
-function segmentIsTextOnly(segment) {
+function segmentKind(segment) {
   const words = segment.trim().split(/\s+/);
-  const first = (words[0] || '').replace(/^.*\//, '');
-  if (TEXT_ONLY_COMMAND_WORDS.has(first)) return true;
-  if (first === 'gh') return TEXT_ONLY_GH_AREAS.has(words[1] || '');
-  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || '');
-  return false;
+  const first = words[0] || '';
+  if (TEXT_ONLY_COMMAND_WORDS.has(first)) return 'text';
+  if (PLAIN_COMMAND_WORDS.has(first)) return 'plain';
+  if (first === 'gh') return TEXT_ONLY_GH_AREAS.has(words[1] || '') ? 'text' : null;
+  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || '') ? 'text' : null;
+  return null;
 }
 
-// Every `>` or `>>` redirect target in the (quote-blanked) text must be a document.
+// Every `>` or `>>` redirect target in the (quote-blanked) text must be a document; `>&` and `&>` are refused.
 function redirectsOnlyToDocuments(blanked) {
+  if (/>&|&>/.test(blanked)) return false;
   const targets = [...blanked.matchAll(/>{1,2}\s*([^\s;&|<>]+)/g)].map((m) => m[1]);
   return targets.every((t) => DOCUMENT_TARGET.test(t));
 }
 
 function textWithoutInertForcePushMentions(command) {
   const original = String(command || '');
-  const lines = original.split(/\r?\n/);
-  const kept = [];
+  let work = original;
   let changed = false;
-  for (let n = 0; n < lines.length; n += 1) {
-    const header = HEREDOC_TEXT_HEADER.exec(lines[n]);
-    if (header && DOCUMENT_TARGET.test(header[1])) {
-      const end = lines.findIndex((l, idx) => idx > n && l.trim() === header[3]);
-      if (end === -1) return original;
-      kept.push(lines[n]);
-      n = end;
-      changed = true;
-      continue;
-    }
-    kept.push(lines[n]);
+  let headerFirst = false;
+  const lines = original.split(/\r?\n/);
+  const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
+  if (header) {
+    const end = lines.findIndex((l, idx) => idx > 0 && l.trim() === header[3]);
+    if (end === -1 || !DOCUMENT_TARGET.test(header[1])) return original;
+    // An unquoted tag lets the shell expand the body, so a body with $ or a backtick can run text.
+    if (!header[2] && /[$`]/.test(lines.slice(1, end).join('\n'))) return original;
+    work = [lines[0].replace(/\s*<<-?\s*(['"]?)\w+\1\s*$/, ''), ...lines.slice(end + 1)].join('\n');
+    changed = true;
+    headerFirst = true;
   }
-  const rest = kept.join('\n');
-  // The whole remaining command must be free of anything that can run quoted text.
-  if (/[`|]|\$\(|<\(|>\(|\\/.test(rest.replace(/(['"])(?:(?!\1).)*\1/g, (q) => q.replace(/[`|$()<>\\]/g, ' ')))) return original;
-  const segments = splitSelfProtectShellSegments(rest);
+  const neutral = work.replace(/(['"])(?:(?!\1).)*\1/g, (q) => q.replace(/[`|$()<>\\#&]/g, ' '));
+  if (/[`|]|\$\(|<\(|>\(|\\|(?:^|\s)#|(?<!&)&(?!&)|<</.test(neutral)) return original;
   const cleaned = [];
-  for (const segment of segments) {
-    if (!segmentIsTextOnly(segment)) { cleaned.push(segment); continue; }
+  let first = true;
+  for (const segment of splitSelfProtectShellSegments(work)) {
+    if (!segment.trim()) continue;
+    const word = segment.trim().split(/\s+/)[0];
+    const kind = headerFirst && first && (word === 'cat' || word === 'tee') ? 'plain' : segmentKind(segment);
+    first = false;
+    if (!kind) return original;
     const blanked = blankInertQuotedText(segment);
     if (blanked === null || !redirectsOnlyToDocuments(blanked)) return original;
     if (blanked !== segment) changed = true;
