@@ -501,7 +501,8 @@ function ranInRatedTurn(action, ratedCalls) {
   return ratedCalls.some((call) => {
     if (!call || call.name !== action.toolName) return false;
     // A rated call that only reads cannot be the action that drew the thumb (reads are never recorded as actions).
-    const shell = call.summary && /^bash|shell$/i.test(String(call.name).replace(/^.*__/, ''));
+    // (Only a complete summary can be judged: a command cut at 400 characters may hide a write after the cut.)
+    const shell = call.summary && String(call.summary).length < 400 && /^(bash|shell)$/i.test(String(call.name).replace(/^.*__/, ''));
     if (shell && isReadOnlyCall(call.name, { command: call.summary })) return false;
     if (!action.signature || !call.summary) return true;
     // The transcript keeps 400 characters of a command; a longer one cannot be compared word for word.
@@ -544,9 +545,8 @@ function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(),
   // cannot be tied to one of them, so hold none rather than the wrong one.
   // Only sends (they carry a chat key) can be ambiguous; an Edit or a signed shell command never makes them so.
   const chats = new Set(recent.filter((a) => !a.signature && a.chatKey).map((a) => a.chatKey));
-  if (Array.isArray(ratedCalls) && chats.size > 1) {
-    for (let i = recent.length - 1; i >= 0; i--) if (!recent[i].signature && recent[i].chatKey) recent.splice(i, 1);
-  }
+  // A thumb that may be about those sends must not fall through to another action the same turn also ran.
+  if (Array.isArray(ratedCalls) && chats.size > 1) return null;
   if (Array.isArray(ratedCalls) && !recent.length) return null;
   const last = recent[recent.length - 1] || null;
   const base = {

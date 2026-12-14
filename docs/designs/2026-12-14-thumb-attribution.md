@@ -1,6 +1,6 @@
 # A thumbs-down holds only an action the rated reply ran
 
-Status: revision 4 (adds read-only and per-chat handling, keeps inline hashes, states the send-hold trade-off). Process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-thumb-attribution/`.
+Status: revision 5 (read-only and per-chat handling, inline hashes kept, send-hold trade-off stated, reported case replayed in a test). The adversarial round-3 review's open items are accepted below under "Accepted trade-offs"; upstream allows one re-audit per stage, so this is the final text. Process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-thumb-attribution/`.
 
 ## Terms
 
@@ -24,7 +24,7 @@ Non-goals: what a thumbs-up releases; which tools count as read-only; the lesson
 ## Plan
 
 1. `bin/cli.js` `applyThumbHold`: on a thumbs-down read the rated turn (transcript path from the hook payload `transcript_path`, which `extractPromptEnvelope` now returns as `transcriptPath`, else `CLAUDE_TRANSCRIPT_PATH`, else `findTranscript`). `send-gate.ratedAttachment(rated)` returns `ratedCalls` (the turn's calls, only when the turn is known) and `ratedReply` (first 100 characters of the reply, already redacted by `oneLine`). Any error, or an unknown turn, leaves `ratedCalls` undefined.
-2. `scripts/send-gate.js` `placeHold({ ..., ratedCalls })`: when `ratedCalls` is an array keep only window actions that `ranInRatedTurn` accepts. Same tool name is required. For a shell action with a signature and a transcript summary the signatures must match after the inline-code hash suffix is removed from both (a shortened copy cannot reproduce it); a summary of 400 or more characters was cut, so it matches by tool name. A rated shell call that only reads is ignored, and signatures are compared with the hash suffix intact (a complete summary reproduces it; stripping it would make every inline script of one interpreter match). If none remain return null. If the remaining chat sends (signature-less actions with a `chatKey`) name more than one chat, those sends are dropped from the candidates and the others (signed commands, edits) stay. Otherwise the existing logic holds the latest remaining action. Without `ratedCalls` nothing changes.
+2. `scripts/send-gate.js` `placeHold({ ..., ratedCalls })`: when `ratedCalls` is an array keep only window actions that `ranInRatedTurn` accepts. Same tool name is required. For a shell action with a signature and a transcript summary, `sameAction(action.signature, shellSignature(summary))` must hold, with the inline-code hash suffix kept (a complete summary reproduces it; stripping it would make every inline script of one interpreter match). A summary of 400 or more characters was cut and cannot be compared or judged read-only, so it matches by tool name. A complete rated shell call that only reads is ignored. If none remain return null. If the remaining chat sends (signature-less actions with a `chatKey`) name more than one chat, return null: the thumb may be about those sends and must not fall through to another action the same turn ran. Otherwise the existing logic holds the latest remaining action. Without `ratedCalls` nothing changes.
 3. Confirmation: `Attached to the reply "<100 characters>".` on a hold. When nothing is held, a reply is known and holds are active (`sendGate.holdsActive`: thumbs-down holds not switched off), the line reads `ThumbGate: thumbs-down received. Attached to the reply "...". No recorded action matched that reply, so nothing is held; say so if the thumb was about a send.` When holds are off nothing is printed.
 4. `extractPromptEnvelope` returns `transcriptPath`.
 
@@ -53,7 +53,7 @@ Non-goals: what a thumbs-up releases; which tools count as read-only; the lesson
 - `scripts/send-gate.js` (edit: `ranInRatedTurn`, `ratedAttachment`, `holdsActive`, `placeHold`)
 - `bin/cli.js` (edit: `applyThumbHold`)
 - `scripts/feedback-sanitizer.js` (edit: `transcriptPath`)
-- `tests/thumb-attribution.test.js` (new, 10 tests)
+- `tests/thumb-attribution.test.js` (new, 12 tests)
 - `package.json` (edit: test wired into `test:field-reports`)
 - `.changeset/thumb-attribution.md` (new)
 - `docs/designs/2026-12-14-thumb-attribution.md` and `docs/designs/reviews/2026-12-14-thumb-attribution/` (new)
@@ -63,9 +63,14 @@ Non-goals: what a thumbs-up releases; which tools count as read-only; the lesson
 1. Add `ranInRatedTurn`, `ratedAttachment`, `holdsActive` and the `ratedCalls` filter and ambiguity check to `scripts/send-gate.js`; export them.
 2. In `applyThumbHold` use `ratedAttachment` and `holdsActive`, and build the confirmation text.
 3. Return `transcriptPath` from `extractPromptEnvelope`.
-4. Tests (10): (1) a thumb on a different command holds nothing; (2) on a reply with no tool holds nothing; (3) on the rated command holds it; (4) with several commands only the rated one is held; (5) with no rated calls the latest is held; (6) two chats hold neither; (7) `ratedAttachment` treats no turn as unknown and text-only or tool-only turns as known; (8) a 400-character cut of a long inline script matches by tool, and of two short inline scripts only the rated one is held; (9) a rated read-only command holds nothing; (10) `holdsActive` is false when holds are off. Run `node --test tests/thumb-attribution.test.js tests/hold-*.test.js tests/thumbs-down-loop-e2e.test.js tests/field-report-regression.test.js`.
+4. Tests (12; the list below names the first ten, the last two replay the reported case, a rated Teams send holds the send and not the mention-fix command, and pin that a rated read-only command is ignored): (1) a thumb on a different command holds nothing; (2) on a reply with no tool holds nothing; (3) on the rated command holds it; (4) with several commands only the rated one is held; (5) with no rated calls the latest is held; (6) two chats hold neither; (7) `ratedAttachment` treats no turn as unknown and text-only or tool-only turns as known; (8) a 400-character cut of a long inline script matches by tool, and of two short inline scripts only the rated one is held; (9) a rated read-only command holds nothing; (10) `holdsActive` is false when holds are off. Run `node --test tests/thumb-attribution.test.js tests/hold-*.test.js tests/thumbs-down-loop-e2e.test.js tests/field-report-regression.test.js`.
 5. The `applyThumbHold` wiring itself is thin (read path, call helpers) and is covered by `thumbs-down-loop-e2e`; the decisions live in the tested helpers.
 
 ## Accepted trade-offs
+
+- Alternatives 2 and 5 need the same additive change to the recorded action (a tool use id or a target path). It is deferred for cost, not rejected, and is the first follow-up; until then Edit, Write and MCP tools other than chat sends match by tool name. The transcript reader only understands Claude Code transcripts.
+- The confirmation quotes 100 characters of the previous assistant reply. Hook output already quotes the person's prompt and lesson text the same way; the quote passes the existing secret redaction (`oneLine` in `thumbs-up-pattern`) but no injection filter. Accepted as low risk because the text is the agent's own earlier reply.
+- Ordering: `ratedTurn` with `signal: 'down'` skips the thumb prompt itself and takes the last answered turn; if the transcript has not been flushed yet the previous turn is used, and no freshness check is made.
+- Wiring tests: `applyThumbHold` is not unit-tested; its decisions live in `ratedAttachment`, `holdsActive` and `placeHold`, which are. A CLI-level test is a follow-up.
 
 Missed holds for two-chat windows and name-only matching for Edit, Write and MCP tools (see Risks) are accepted: both only add a missed warning, while the old behaviour held and taught the wrong thing. The tool-use-id join and chat-id comparison are named follow-ups, not part of this change.

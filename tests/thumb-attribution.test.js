@@ -107,3 +107,20 @@ test('holdsActive is false when thumbs-down holds are off', () => {
     if (prev === undefined) delete process.env.THUMBGATE_THUMBS_DOWN_HOLD; else process.env.THUMBGATE_THUMBS_DOWN_HOLD = prev;
   }
 });
+
+test('the reported case: the rated reply sent one Teams message, so only the send is held, not the mention-fix command', () => {
+  const { feedbackDir, record } = setup();
+  record('fix_mentions --apply ./reply.txt');
+  sendGate.evaluate({ feedbackDir, toolName: 'mcp__teams__send_message', toolInput: { chat_id: 'geoff', text: 'on it' }, sessionId: 's' });
+  const hold = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'mcp__teams__send_message', summary: '' }] });
+  assert.ok(hold, 'a hold is placed');
+  assert.equal(hold.toolName === 'mcp__teams__send_message' || hold.kind === 'post', true, 'on the send, not on the shell command');
+  assert.notEqual(hold.toolName, 'Bash');
+});
+
+test('a rated read-only command is ignored even when an earlier write matches its words', () => {
+  const { feedbackDir, record } = setup();
+  record('git push origin feature');
+  assert.equal(sendGate.ranInRatedTurn({ toolName: 'Bash', signature: 'git push origin' }, [{ name: 'Bash', summary: 'git log --oneline' }]), false);
+  assert.equal(sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: 'git log --oneline' }] }), null);
+});
