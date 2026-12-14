@@ -99,7 +99,7 @@ const TIERS = [
       { name: 'MIT-licensed open-source CLI' },
       { name: 'Local Pre-Action Checks via PreToolUse hook' },
       { name: 'Works with Claude Code out of the box' },
-      { name: 'No account required — installs via `thumbgate`' },
+      { name: 'No account required — installs via `npx thumbgate`' },
     ],
     prices: [],
   },

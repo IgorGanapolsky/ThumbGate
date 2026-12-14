@@ -162,7 +162,7 @@ function failClosed(err) {
   return {
     exitCode: EXIT_BLOCK,
     decision: 'deny',
-    stderr: `ThumbGate could not check this tool call (${msg}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor\n`,
+    stderr: `ThumbGate could not check this tool call (${msg}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor\n`,
   };
 }
 

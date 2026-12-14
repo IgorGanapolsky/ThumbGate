@@ -158,7 +158,7 @@ function blockingFloorVerdict(stdinText, why, hook) {
 }
 
 function failClosedVerdict(message) {
-  return denyVerdict(`ThumbGate could not check this command (${message || 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`);
+  return denyVerdict(`ThumbGate could not check this command (${message || 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`);
 }
 
 function lastJsonLine(text) {
@@ -228,20 +228,20 @@ async function fallbackVerdict(stdinText, why, options, startedAt) {
     let strictInput = {};
     try { strictInput = cursorPayloadToPreToolUse(JSON.parse(stdinText || '{}')).tool_input; } catch { /* unreadable */ }
     auditFallback(strictInput, 'deny', 'cursor-gate-fallback-strict', `Cursor shell gate fallback: ${why}; strict enforcement`, hook);
-    return withFallbackMark(denyVerdict(`ThumbGate ${why}, and strict enforcement is on, so the command was blocked. Run: thumbgate doctor`));
+    return withFallbackMark(denyVerdict(`ThumbGate ${why}, and strict enforcement is on, so the command was blocked. Run: npx thumbgate doctor`));
   }
   const left = TOTAL_DEADLINE_MS - (Date.now() - startedAt);
   const deadline = Math.min(options.floorDeadlineMs || FLOOR_DEADLINE_MS, left);
   const floor = await runChild(['--floor', why, hook], stdinText, deadline, options, FLOOR_GIT_ENV);
   if (floor.answer && floor.answer.permission === 'deny') return withFallbackMark(floor.answer);
   if (floor.answer && floor.answer.thumbgate_floor === 'ok') {
-    return withFallbackMark({ permission: 'allow', user_message: `ThumbGate ${why}; command allowed. Run: thumbgate doctor` });
+    return withFallbackMark({ permission: 'allow', user_message: `ThumbGate ${why}; command allowed. Run: npx thumbgate doctor` });
   }
   // The floor could not answer either: nothing vouches for this command, so it is denied (and audited from here).
   let toolInput = {};
   try { toolInput = cursorPayloadToPreToolUse(JSON.parse(stdinText || '{}')).tool_input; } catch { /* unreadable */ }
   auditFallback(toolInput, 'deny', 'cursor-gate-fallback-floor-unavailable', `Cursor shell gate fallback: ${why}; floor ${floor.timedOut ? 'timed out' : 'unavailable'}`, hook);
-  return withFallbackMark(denyVerdict(`ThumbGate ${why} and its safety floor could not run, so the command was blocked. Retry; if it keeps failing run: thumbgate doctor`));
+  return withFallbackMark(denyVerdict(`ThumbGate ${why} and its safety floor could not run, so the command was blocked. Retry; if it keeps failing run: npx thumbgate doctor`));
 }
 
 /**
@@ -397,7 +397,7 @@ async function runCursorMcpGate(stdinText, options = {}) {
   try {
     hit = (options.evaluateBlockingFloor || require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).evaluateBlockingFloor)(input);
   } catch (err) {
-    const reason = `ThumbGate could not check this send (${why}; floor: ${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: thumbgate doctor`;
+    const reason = `ThumbGate could not check this send (${why}; floor: ${err && err.message ? err.message : 'error'}), so it was blocked. Retry; if it keeps failing run: npx thumbgate doctor`;
     logCursorLine('deny', 'cursor-mcp-fallback', input, reason);
     return denyVerdict(reason);
   }
@@ -410,7 +410,7 @@ async function runCursorMcpGate(stdinText, options = {}) {
   let mustDeny = true;
   try { mustDeny = require(path.join(PKG_ROOT, 'scripts', 'read-only-fast-path')).timeoutMustDeny(input, options.env || process.env); } catch { /* deny */ }
   if (mustDeny) {
-    const reason = `ThumbGate ${why}, and strict mode is on or this send changes the agent's own config, so it was blocked. Retry; if it keeps happening run: thumbgate doctor`;
+    const reason = `ThumbGate ${why}, and strict mode is on or this send changes the agent's own config, so it was blocked. Retry; if it keeps happening run: npx thumbgate doctor`;
     logCursorLine('deny', 'cursor-mcp-budget-strict', input, reason);
     return denyVerdict(reason);
   }

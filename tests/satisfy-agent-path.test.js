@@ -20,7 +20,7 @@ function refusal(gate) {
 
 test('a gate with a satisfy path leads with it and never says to ask the person', () => {
   const text = refusal('outbound-message-as-user');
-  assert.match(text, /Satisfy: save the proof to a file, run thumbgate satisfy --gate outbound_send_evidence --evidence/);
+  assert.match(text, /Satisfy: save the proof to a file, run npx thumbgate satisfy --gate outbound_send_evidence --evidence/);
   assert.match(text, /resend within 5 minutes/);
   assert.doesNotMatch(text, /ask the person to run|ask them to run/i);
   assert.doesNotMatch(text.split('thumbgate.hold/1')[0], /An agent cannot approve it/);
@@ -30,9 +30,9 @@ test('the machine-readable hold says an agent can clear it, with the satisfy com
   const text = refusal('outbound-message-as-user');
   const hold = JSON.parse(text.slice(text.indexOf('thumbgate-hold: ') + 'thumbgate-hold: '.length));
   assert.equal(hold.agentCanClear, true);
-  assert.match(hold.clearWith, /^thumbgate satisfy --gate outbound_send_evidence --evidence </);
+  assert.match(hold.clearWith, /^npx thumbgate satisfy --gate outbound_send_evidence --evidence </);
   assert.doesNotMatch(hold.safeNextStep, /ask them to run/);
-  assert.ok(holdRecord.holdFromDeny({ gate: 'x', message: 'm' }, 'Satisfy: run thumbgate satisfy --gate c --evidence <p>, then resend.').agentCanClear);
+  assert.ok(holdRecord.holdFromDeny({ gate: 'x', message: 'm' }, 'Satisfy: run npx thumbgate satisfy --gate c --evidence <p>, then resend.').agentCanClear);
 });
 
 test('a gate with no agent path still says to ask the person', () => {

@@ -27,12 +27,12 @@ function matchedTextOf(result) {
   return null;
 }
 
-// `approveLine` is the engine's own last line of a refusal ("Approve: thumbgate unblock …" or "No override for …").
+// `approveLine` is the engine's own last line of a refusal ("Approve: npx thumbgate unblock …" or "No override for …").
 function holdFromDeny(result, approveLine = '') {
   if (!result || !result.gate) return null;
   const line = String(approveLine || '').trim();
-  const command = /^Approve:\s*(thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
-  const satisfy = /^Satisfy:.*?(thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
+  const command = /^Approve:\s*(npx thumbgate unblock .*?),\s*then retry\.?$/.exec(line);
+  const satisfy = /^Satisfy:.*?(npx thumbgate satisfy --gate \S+ --evidence <[^>]+>)/.exec(line);
   const agentCanClear = Boolean(command || satisfy);
   const safeNextStep = satisfy
     ? 'Save the proof to a file, satisfy the gate with that file as evidence, and resend within 5 minutes. Do not ask the person: an agent can do all three.'
@@ -73,9 +73,9 @@ function holdFromSendHold(hold) {
     status: hold.waiting ? 'waiting' : 'held',
     waitingNote: hold.waiting ? hold.waiting.note || '' : undefined,
     agentCanClear: false,
-    clearWith: 'thumbgate holds release',
-    safeNextStep: 'Do not repeat the held action. Mark it waiting with `thumbgate holds wait <id>`, finish the rest of the work; the person releases it with a thumbs-up or "go ahead".',
-    humanApprove: 'thumbgate holds release',
+    clearWith: 'npx thumbgate holds release',
+    safeNextStep: 'Do not repeat the held action. Mark it waiting with `npx thumbgate holds wait <id>`, finish the rest of the work; the person releases it with a thumbs-up or "go ahead".',
+    humanApprove: 'npx thumbgate holds release',
   };
 }
 

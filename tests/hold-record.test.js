@@ -35,7 +35,7 @@ test('a deny ends with a parseable hold line that names the match and who can cl
   assert.equal(hold.matched, 'gh api repos/o/r/pulls/1 --jq .isDraft');
   assert.equal(hold.reason, 'Learned rule: do not edit PR bodies without a diagram.');
   assert.equal(hold.agentCanClear, true);
-  assert.match(hold.clearWith, /^thumbgate unblock auto-gh-api-pulls --reason/);
+  assert.match(hold.clearWith, /^npx thumbgate unblock auto-gh-api-pulls --reason/);
   assert.match(hold.safeNextStep, /mark this step waiting/);
 });
 

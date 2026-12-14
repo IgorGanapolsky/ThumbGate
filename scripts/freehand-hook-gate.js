@@ -178,8 +178,8 @@ function failClosed(err) {
   return {
     exitCode: EXIT_BLOCK,
     decision: 'deny',
-    // The model reads this. `thumbgate doctor` would go through this same gate, so it is for the person's terminal.
-    stderr: `ThumbGate could not check this command (${msg}), so it was blocked. Do not retry it in a loop: tell the person, who can run "thumbgate doctor" in a terminal.\n`,
+    // The model reads this. `npx thumbgate doctor` would go through this same gate, so it is for the person's terminal.
+    stderr: `ThumbGate could not check this command (${msg}), so it was blocked. Do not retry it in a loop: tell the person, who can run "npx thumbgate doctor" in a terminal.\n`,
   };
 }
 
