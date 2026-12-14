@@ -113,7 +113,7 @@ test('a non-trivial recovery becomes a lesson proposal', () => {
   const result = run({ feedbackDir: dir, inputs: { events: [], audit: [], gates: [], transcripts: [recoveryTranscript()] } });
   const recoveries = result.proposals.filter((p) => p.signal === 'non-trivial-recovery');
   assert.equal(recoveries.length, 1);
-  assert.match(recoveries[0].change.lesson, /npm run build/);
+  assert.match(recoveries[0].change.lesson, /the call that worked was `npm run build`\./);
   assert.equal(recoveries[0].evidence.length, 2);
 });
 

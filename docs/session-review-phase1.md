@@ -44,7 +44,7 @@ confidence and the acceptance check a later phase must pass:
    never changes a hand-made gate, so this is the one rule class nothing proposed to loosen before.
 
 A proposal is dropped when a gate already covers its subject, when a skill already contains the
-lesson, or when it is already pending. That last case refreshes the waiting entry instead.
+lesson, or when it is already pending. That last case refreshes the waiting entry instead. A pending proposal skips the gate and skill checks, so it stays pending even if a covering rule or lesson is added later; do not assume every pending proposal is still uncovered.
 
 ## The pending file
 
@@ -104,7 +104,7 @@ node scripts/session-review.js review --json
 node scripts/session-review.js rollback <proposal-id>
 ```
 
-`--days=N` widens or narrows the evidence window (default 14). `--feedback-dir=<dir>` points at
+`--days=N` widens or narrows the evidence window (default 14) for feedback and transcript signals. It does not filter the audit override count behind `high-override` proposals, so older overrides can still produce one. `--feedback-dir=<dir>` points at
 another store.
 
 Exit codes: `review` 0, or 2 when `--apply` is passed (the flag is refused); `rollback` 0 when
@@ -129,9 +129,9 @@ case 'rollback': {
 
 Until those cases are in a working `bin/cli.js`, `node scripts/session-review.js` is the command.
 
-Check `bin/cli.js` at the head you build from: on 13 Dec 2026 the file at `f647af5` is a 2,672-byte
+Only if `bin/cli.js` at the head you build from is truncated (current main already has the `review` case and its `reviewCmd` call, so look for an existing case first to avoid a duplicate `switch` label): on 13 Dec 2026 the file at `f647af5` is a 2,672-byte
 truncation of the real 7,000-line CLI (it ends with `// ... (truncated for this example ...)` and
-`console.log('CLI restored with review command');`). Restore it from the last good commit before
+`console.log('CLI restored with review command');`). If it is, restore it from the last good commit before
 adding a case:
 
 ```bash
@@ -143,8 +143,8 @@ cd "$(git rev-parse --show-toplevel)" && git checkout 78908785400e814de330741612
 
 `tests/session-review-phase1.test.js`, 13 tests, run with
 `node --test tests/session-review-phase1.test.js` on Node 24.14.0: 13 pass, 0 fail. Covered: the
-empty case; a repeated dead end; a correction from a feedback row; a correction and a recovery
-parsed from a real transcript file; a proposal that duplicates a rule in force (not written); a
+empty case; a repeated dead end; a correction and a recovery parsed from a real transcript file
+(the feedback-row `whatToChange` path has no test yet); a proposal that duplicates a rule in force (not written); a
 hand-made rule with human overrides (proposed, and not swallowed by its own gate); stable ids across
 two runs with no second write and no second journal line; nothing applied and `--apply` refused,
 with the gates file byte-identical and no skills directory created; a journal line for every written
@@ -164,6 +164,7 @@ applied change; a tampered backup refused; and the command line end to end.
 ## Limits
 
 - The window is 14 days by default and the evidence keeps at most 5 lines per proposal.
+- Transcript discovery reads only the 20 newest transcript files and stops below depth 3, so a correction inside the window can still be missed.
 - `~/.claude/projects` is read when present; a machine with no transcripts simply gets the feedback
   and audit signals.
 - A recovery is only recognised inside one transcript file: a call that fails in one session and is
