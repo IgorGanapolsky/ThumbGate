@@ -54,7 +54,7 @@
       "@type": "HowToStep",
       "position": 1,
       "name": "Install ThumbGate",
-      "text": "Run npx thumbgate init to auto-detect your agent and configure hooks."
+      "text": "Run thumbgate init to auto-detect your agent and configure hooks."
     },
     {
       "@type": "HowToStep",
@@ -243,13 +243,13 @@ Agent: git push origin feature-branch
 <h2>Install (One Command)</h2>
 <p><strong>Older npm route.</strong> npm is frozen at an older build. For the newest release, use the <a href="/#install">Claude Code plugin steps</a> or the <a href="/grok">Grok Build quick start</a>.</p>
 <pre><code># Auto-detect your agent and configure hooks
-npx thumbgate init
+thumbgate init
 
 # Or specify your agent directly
-npx thumbgate init --agent claude-code
-npx thumbgate init --agent codex
-npx thumbgate init --agent cursor
-npx thumbgate init --agent gemini</code></pre>
+thumbgate init --agent claude-code
+thumbgate init --agent codex
+thumbgate init --agent cursor
+thumbgate init --agent gemini</code></pre>
 <p><strong>First run:</strong> a thumbs-down typed right after the agent ran a command creates a rule that warns before a matching retry. By default ThumbGate denies catastrophic commands, secret leaks and attempts to switch it off; other built-in checks warn. A thumbs-down that is only a sentence, with no command attached, is saved as a lesson. To gate one command without a thumbs-down, run <code>thumbgate force-gate "&lt;command&gt;"</code>. That gate denies only when strict enforcement is on (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>); in default mode it warns. Measured 24 Nov 2026 on a throwaway directory: warn in default mode, deny in strict mode, including <code>bash -c "&lt;command&gt;"</code>.</p>
 
 <h3>Install scope: machine-wide vs per-project</h3>
@@ -260,19 +260,19 @@ npx thumbgate init --agent gemini</code></pre>
   <tbody>
     <tr>
       <td><strong>Machine-wide</strong> (default)</td>
-      <td><code>npx thumbgate init</code></td>
+      <td><code>thumbgate init</code></td>
       <td><code>~/.claude/settings.json</code>, so they run in every repo on this machine</td>
       <td><code>&lt;repo&gt;/.thumbgate/</code></td>
     </tr>
     <tr>
       <td><strong>Per-project</strong></td>
-      <td><code>npx thumbgate init --project</code> (run inside the repo)</td>
+      <td><code>thumbgate init --project</code> (run inside the repo)</td>
       <td><code>&lt;repo&gt;/.claude/settings.json</code>, so they run only in this repo</td>
       <td><code>&lt;repo&gt;/.thumbgate/</code></td>
     </tr>
   </tbody>
 </table>
-<p>Both scopes also write the MCP entry to <code>&lt;repo&gt;/.mcp.json</code>. Lessons stay per repo either way: a thumbs-down in <code>repo-A</code> does not flag anything in <code>repo-B</code>. Keep <code>.thumbgate/</code> gitignored. For an MCP-only install, <code>npx thumbgate install-mcp</code> adds the server to <code>~/.claude/settings.json</code>, and <code>npx thumbgate install-mcp --project</code> adds it to <code>&lt;repo&gt;/.claude/settings.json</code>. Neither writes hooks.</p>
+<p>Both scopes also write the MCP entry to <code>&lt;repo&gt;/.mcp.json</code>. Lessons stay per repo either way: a thumbs-down in <code>repo-A</code> does not flag anything in <code>repo-B</code>. Keep <code>.thumbgate/</code> gitignored. For an MCP-only install, <code>thumbgate install-mcp</code> adds the server to <code>~/.claude/settings.json</code>, and <code>thumbgate install-mcp --project</code> adds it to <code>&lt;repo&gt;/.claude/settings.json</code>. Neither writes hooks.</p>
 
 <h2 id="signs">Signs you need this</h2>
 <ul>
@@ -285,20 +285,20 @@ npx thumbgate init --agent gemini</code></pre>
 
 <h2 id="first-week">Your first week</h2>
 <h3>Day 1: install and pick one repeated mistake</h3>
-<pre><code>npx thumbgate init
-npx thumbgate doctor    # look for: Overall: READY</code></pre>
+<pre><code>thumbgate init
+thumbgate doctor    # look for: Overall: READY</code></pre>
 <p>Pick one command your agent has run when it should not have.</p>
 <h3>Day 2: gate it and trigger it once</h3>
 <p>Use a harmless sample in a scratch project. Give the command a thumbs-down and explain why. Open a fresh session in the same project and repeat it. A learned warning allows the command to run. Releasing a <a href="#holds">hold</a> keeps the learned rule. A warning may omit your original wording.</p>
 <h3>Days 3 to 7: count real blocks and false blocks</h3>
-<pre><code>npx thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
-npx thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>
+<pre><code>thumbgate gate-stats    # Actions blocked, Actions warned, Top blocked gate
+thumbgate gate-audit    # replays learned gates on past allowed actions: false-fire rate</code></pre>
 <p>The counts include the test you ran on day 2. ThumbGate cannot know that a block was wrong, so when one stops something you wanted, write it down. With few past actions, <code>gate-audit</code> has no rate to show yet.</p>
 <h3>Day 7: keep, tune or remove</h3>
 <ul>
   <li><strong>Keep</strong> it if it stopped the mistake and you noted no false blocks. Nothing to do.</li>
   <li><strong>Tune</strong> it if it was too broad: remove it, then give a thumbs-down right after the exact command you mean, with a clearer reason.</li>
-  <li><strong>Remove</strong> a learned gate yourself: delete its entry from <code>.thumbgate/auto-promoted-gates.json</code> in the project, using the id <code>gate-stats</code> or the block message shows. Another thumbs-down on the same command can bring it back. A hold clears with <code>npx thumbgate holds release</code>.</li>
+  <li><strong>Remove</strong> a learned gate yourself: delete its entry from <code>.thumbgate/auto-promoted-gates.json</code> in the project, using the id <code>gate-stats</code> or the block message shows. Another thumbs-down on the same command can bring it back. A hold clears with <code>thumbgate holds release</code>.</li>
 </ul>
 
 <h2>How It Works</h2>
@@ -361,7 +361,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
   <tr><td>Turns feedback into rules</td><td>Yes — thumbs up/down</td><td>Not stated in its README; it reads existing rule files</td><td>Yes — auto-capture</td></tr>
   <tr><td>Auto-generates rules</td><td>Auto-promotes a warning rule from repeated thumbs-downs</td><td>Not compared</td><td>No</td></tr>
   <tr><td>Agent support</td><td>Claude Code, Codex, Gemini, Amp, Cursor, OpenCode</td><td>Claude Code, Cursor, Windsurf, Cline</td><td>Claude, Cursor</td></tr>
-  <tr><td>Install</td><td><code>npx thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
+  <tr><td>Install</td><td><code>thumbgate init</code></td><td><code>npx speclock setup</code></td><td>Cloud signup</td></tr>
 <tr><td>Cost</td><td>Free local CLI; Pro $__PRO_PRICE_DOLLARS__/month</td><td>Free</td><td>Free tier + paid</td></tr>
 </table>
 
@@ -414,20 +414,20 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <h2 id="holds">Holds, and how to release or remove a gate</h2>
 <div class="stuck-box" role="note" style="border:2px solid #f59e0b;border-radius:8px;padding:12px 16px;margin:0 0 16px;background:rgba(245,158,11,.10)">
 <p style="margin:0 0 6px"><strong>Stuck? Do this.</strong></p>
-<p style="margin:0">1. Say "go ahead" to your agent, or give a thumbs-up.<br>2. Or run <code>npx thumbgate unblock</code> to see what refused the call and how to clear it (<a href="#unblock">details</a>).<br>3. To stop holds for good, run <code>npx thumbgate holds off</code>. Your other gates stay on.</p>
+<p style="margin:0">1. Say "go ahead" to your agent, or give a thumbs-up.<br>2. Or run <code>thumbgate unblock</code> to see what refused the call and how to clear it (<a href="#unblock">details</a>).<br>3. To stop holds for good, run <code>thumbgate holds off</code>. Your other gates stay on.</p>
 </div>
 <p>A hold is a pause. When you type a thumbs-down right after the agent ran something, ThumbGate warns the agent before that same action (the same tool; for a shell command, the same first three words) until you say to go on. In strict mode, or with <code>THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold</code>, the hold refuses it instead. A hold on inline code (<code>python3 -c</code>, a heredoc, a pipe into Python) covers that script in any form, not every later <code>python3</code> run. It stops the agent from repeating what you just marked wrong. A hold lasts up to 24 hours, and several thumbs-downs on the same action count as one hold.</p>
-<p>Three ways out: start your message with "go ahead" (or "continue", "proceed", "resume", "unblock"), or give a thumbs-up; run <code>npx thumbgate holds release</code> in the project folder to clear it now; or run <code>npx thumbgate holds off</code> to turn the hold off, even in a session that is already running (<code>npx thumbgate holds on</code> brings it back).</p>
+<p>Three ways out: start your message with "go ahead" (or "continue", "proceed", "resume", "unblock"), or give a thumbs-up; run <code>thumbgate holds release</code> in the project folder to clear it now; or run <code>thumbgate holds off</code> to turn the hold off, even in a session that is already running (<code>thumbgate holds on</code> brings it back).</p>
 <h3 id="unblock">Unblock a gate</h3>
-<p>Run <code>npx thumbgate unblock</code> to see which gate or hold refused a call and the exact command that clears it. <code>npx thumbgate unblock holds</code> releases thumbs-down holds. <code>npx thumbgate unblock &lt;gate&gt; --reason "why" --ttl 1h</code> grants a time-boxed, audited override for that one gate (24 hours at most; <code>--revoke</code> ends it early). The override turns that gate into a warning even in strict mode or under <code>THUMBGATE_HARD_BLOCK_GATES</code>. Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked: change the command instead. From 1.61.0 the money and outbound-send gates (<code>financial-control</code>, <code>outbound-email-send</code>) can't be unblocked either, if you've turned them into blocks. From 1.61.0 the local dashboard (<code>npx thumbgate dashboard --open</code>) has an Unblock panel that does the same with buttons.</p>
-<p>Turning the hold off keeps every other gate on, including the commands denied by default and the chat send rules. <code>THUMBGATE_SEND_GATE=0</code> turns off the whole chat send gate, holds included. <code>npx thumbgate break-glass</code> does not lift a hold. A hold matches the same tool or the same first three words, so reordered flags are still held but a command that starts differently (another tool, for example) is not, and ThumbGate is not a sandbox.</p>
+<p>Run <code>thumbgate unblock</code> to see which gate or hold refused a call and the exact command that clears it. <code>thumbgate unblock holds</code> releases thumbs-down holds. <code>thumbgate unblock &lt;gate&gt; --reason "why" --ttl 1h</code> grants a time-boxed, audited override for that one gate (24 hours at most; <code>--revoke</code> ends it early). The override turns that gate into a warning even in strict mode or under <code>THUMBGATE_HARD_BLOCK_GATES</code>. Catastrophic commands, secrets and attempts to switch off ThumbGate are never unblocked: change the command instead. From 1.61.0 the money and outbound-send gates (<code>financial-control</code>, <code>outbound-email-send</code>) can't be unblocked either, if you've turned them into blocks. From 1.61.0 the local dashboard (<code>thumbgate dashboard --open</code>) has an Unblock panel that does the same with buttons.</p>
+<p>Turning the hold off keeps every other gate on, including the commands denied by default and the chat send rules. <code>THUMBGATE_SEND_GATE=0</code> turns off the whole chat send gate, holds included. <code>thumbgate break-glass</code> does not lift a hold. A hold matches the same tool or the same first three words, so reordered flags are still held but a command that starts differently (another tool, for example) is not, and ThumbGate is not a sandbox.</p>
 
 <h2>When ThumbGate becomes a paid decision</h2>
 <p>Stay on the free plan while three learned rules cover the mistakes you correct. Pro starts to pay off when you correct your agent often enough to want every rule kept active, and to search what you taught it last month.</p>
 <div class="card buyer-paths">
   <h3>Three honest next steps</h3>
   <ul>
-    <li><strong>Free:</strong> use <code>npx thumbgate init</code> to prove one workflow on one machine.</li>
+    <li><strong>Free:</strong> use <code>thumbgate init</code> to prove one workflow on one machine.</li>
     <li><strong>Pro:</strong> buy it when you hit the 3-rule limit and want every learned rule kept, plus recall, lesson search and exports. The local dashboard is free on both plans.</li>
     <li><strong>Team pilot:</strong> request a 14-day pilot with the team when one workflow, one owner, and one repeated failure are already clear. No checkout is live for this.</li>
   </ul>
@@ -469,7 +469,7 @@ npx thumbgate gate-audit    # replays learned gates on past allowed actions: fal
 <!-- product-facts:faq:end -->
 
 <h2>Get Started</h2>
-<pre><code>npx thumbgate init</code></pre>
+<pre><code>thumbgate init</code></pre>
 <p>One command. Works with Claude Code, Cursor, Codex, Gemini, Amp, and OpenCode. Claude Code can also call Codex for review, adversarial review, and second-pass handoffs through the repo-local bridge plugin.</p>
 <a href="/pilot?utm_source=guide&amp;utm_medium=cta_button&amp;utm_campaign=workflow_diagnostic" class="cta">Request a team pilot</a>
 <a href="https://thumbgate.ai/#workflow-sprint-intake" class="cta cta-secondary">Send workflow first</a>

@@ -1802,7 +1802,7 @@ test('/go/github /go/npm /go/marketplace record YouTube CTA click telemetry', as
     },
     {
       slug: 'npm',
-      host: 'www.npmjs.com',
+      host: 'thumbgate.ai',
       eventType: 'cta_click',
       ctaId: 'yt_npm_hero',
     },
@@ -2006,7 +2006,7 @@ test('robots and sitemap endpoints publish crawl metadata for the canonical app 
   const howItWorksBody = await (await fetch(apiUrl('/how-it-works'))).text();
   assert.match(howItWorksBody, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/how-it-works">/);
   assert.match(howItWorksBody, /<meta name="description" content="[^"]{80,170}">/);
-  assert.match(howItWorksBody, /npx thumbgate serve/);
+  assert.match(howItWorksBody, /thumbgate serve/);
   assert.doesNotMatch(howItWorksBody, /ThumbGate Desktop|desktop app/i);
   assert.doesNotMatch(sitemapBody, /<loc>[^<]*\/(?:diagnostic|workflow-hardening-sprint)<\/loc>/);
   assert.match(sitemapBody, /<changefreq>weekly<\/changefreq>/);
@@ -2111,7 +2111,7 @@ test('success page serves hosted onboarding shell and records first-party teleme
   const body = await res.text();
   assert.match(body, /Your local Pro dashboard is ready\./);
   assert.match(body, /Launch your personal dashboard/);
-  assert.match(body, /npx thumbgate pro --activate --key=/);
+  assert.match(body, /thumbgate pro --activate --key=/);
   // Hosted API section explains value in plain English, not jargon.
   assert.match(body, /Use ThumbGate from CI, teammates, and remote agents \(optional\)/);
   assert.match(body, /CI jobs, GitHub Actions/);
@@ -2168,7 +2168,7 @@ function assertNotCompletedPage(res, body) {
   assert.match(body, /We could not confirm a payment\./);
   assert.match(body, /href="[^"]*\/pricing"/);
   assert.match(body, /href="[^"]*\/support"/);
-  for (const forbidden of [/dashboard is ready/, /Activated/, /id="key-block"/, /checkout_paid_confirmed/, /npx thumbgate pro --activate/, /'purchase'/, /\$\d/]) {
+  for (const forbidden of [/dashboard is ready/, /Activated/, /id="key-block"/, /checkout_paid_confirmed/, /thumbgate pro --activate/, /'purchase'/, /\$\d/]) {
     assert.doesNotMatch(body, forbidden);
   }
 }

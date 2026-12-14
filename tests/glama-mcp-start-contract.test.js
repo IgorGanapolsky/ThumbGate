@@ -65,7 +65,7 @@ test('npm package ships MCP registry manifests', () => {
 
 test('README documents Glama/MCP stdio start and forbids npm start for MCP', () => {
   const readme = (fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'docs', 'README-DETAILS.md'), 'utf8'));
-  assert.match(readme, /npx -y thumbgate serve/);
+  assert.match(readme, /thumbgate serve/);
   assert.match(readme, /Do \*\*not\*\* use `npm start` for MCP/);
   assert.match(readme, /ThumbGate/);
   assert.doesNotMatch(
