@@ -151,6 +151,11 @@ function summarizeBlocks({ rows, hardBlockIds = new Set(), sinceMs, now = Date.n
   const mid = Math.floor(overrideDelays.length / 2);
   const median = overrideDelays.length === 0 ? null : (overrideDelays.length % 2 ? overrideDelays[mid] : (overrideDelays[mid - 1] + overrideDelays[mid]) / 2);
   totals.medianOverrideSeconds = median == null ? null : Math.round(median / 100) / 10;
+  // Attempts per blocked action: a deny is attempt 1 and each repeat of the same call is another round.
+  // Three or more attempts means the agent kept pushing on a block instead of changing course.
+  totals.attemptsPerBlock = incidents.length ? Math.round((incidents.reduce((n, inc) => n + inc.repeats + 1, 0) / incidents.length) * 100) / 100 : null;
+  totals.retryLoops = incidents.filter((inc) => inc.repeats >= 2).length;
+  totals.heldPct = pct(totals.held, totals.blocks);
   for (const inc of incidents) { delete inc.lastAt; delete inc.firstAt; }
   return {
     since: new Date(now - sinceMs).toISOString(),
@@ -193,6 +198,7 @@ function formatBlockReport(report, { limit = 20 } = {}) {
   }
   lines.push(`  blocks: ${t.blocks}  held: ${t.held}  overridden: ${t.overridden}  re-run and allowed: ${t.rerunAllowed}`);
   lines.push(`  false blocks: ${t.falseBlocks} of ${t.blocks} (${t.falseBlockPct}%)`);
+  lines.push(`  scorecard: ${t.heldPct}% of blocks stood, ${t.falseBlockPct}% were false, ${t.attemptsPerBlock} attempts per blocked action, ${t.retryLoops} retried 3+ times`);
   if (t.overridden > 0) {
     lines.push(`  quick overrides: ${t.quickOverrides} of ${t.overridden} overridden blocks were overridden within ${QUICK_OVERRIDE_MS / 1000} seconds (median ${t.medianOverrideSeconds} s)`);
     if (t.quickOverrides > 0) lines.push('    Overrides this fast were probably not read first. The log does not say whether a person or the agent overrode; look at those gates.');

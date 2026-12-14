@@ -128,3 +128,18 @@ test('thumbgate blocks prints a report and rejects a bad --since', () => {
   }
   assert.ok(failed, 'bad --since exits non-zero');
 });
+
+test('scorecard counts attempts per blocked action and retry loops', () => {
+  const rows = [
+    row(0, 'deny', 'gate-a', 'rm build'),
+    row(1, 'deny', 'gate-a', 'rm build'),
+    row(2, 'deny', 'gate-a', 'rm build'),
+    row(30, 'deny', 'gate-b', 'npm publish'),
+  ];
+  const report = br.summarizeBlocks({ rows, sinceMs: 7 * 24 * 60 * MIN, now: T0 + 60 * MIN });
+  assert.equal(report.totals.blocks, 2);
+  assert.equal(report.totals.attemptsPerBlock, 2);
+  assert.equal(report.totals.retryLoops, 1);
+  assert.equal(report.totals.heldPct, 100);
+  assert.match(br.formatBlockReport(report), /scorecard: 100% of blocks stood, 0% were false, 2 attempts per blocked action, 1 retried 3\+ times/);
+});
