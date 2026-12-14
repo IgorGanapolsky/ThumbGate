@@ -52,23 +52,26 @@ jobs:
           set -e
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The repository's pre-commit hook lives in main's tree and is gone once the branch tree replaces it.
+          # Plumbing commands never run git hooks; the repository's own hooks are gone once the tree is replaced.
           git config core.hooksPath /dev/null
+          parent=""
           if git ls-remote --exit-code --heads origin claude-plugin-dist >/dev/null 2>&1; then
             git fetch --depth=1 origin claude-plugin-dist
-            git switch --detach FETCH_HEAD
-            git switch -c claude-plugin-dist
-          else
-            git switch --orphan claude-plugin-dist
+            parent="$(git rev-parse FETCH_HEAD)"
           fi
           git rm -rq --ignore-unmatch . >/dev/null 2>&1 || true
           find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a "$RUNNER_TEMP/dist/." .
           git add -A
-          if git diff --cached --quiet; then
+          tree="$(git write-tree)"
+          if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
             echo "claude-plugin-dist already matches main"
             exit 0
           fi
           version="$(node -p 'require("./package.json").version')"
-          git commit -q -m "claude plugin dist ${version}"
-          git push origin claude-plugin-dist
+          if [ -n "$parent" ]; then
+            commit="$(git commit-tree "$tree" -p "$parent" -m "claude plugin dist ${version}")"
+          else
+            commit="$(git commit-tree "$tree" -m "claude plugin dist ${version}")"
+          fi
+          git push origin "$commit:refs/heads/claude-plugin-dist"
