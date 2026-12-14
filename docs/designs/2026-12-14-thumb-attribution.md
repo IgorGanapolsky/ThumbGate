@@ -74,3 +74,17 @@ Non-goals: what a thumbs-up releases; which tools count as read-only; the lesson
 - Wiring tests: `applyThumbHold` is not unit-tested; its decisions live in `ratedAttachment`, `holdsActive` and `placeHold`, which are. A CLI-level test is a follow-up.
 
 Missed holds for two-chat windows and name-only matching for Edit, Write and MCP tools (see Risks) are accepted: both only add a missed warning, while the old behaviour held and taught the wrong thing. The tool-use-id join and chat-id comparison are named follow-ups, not part of this change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 25ef157624bd73d03cfd56a00916a0f0187dfc1c3111c0b25ab4c4d72de776ab
+author_run: session_01XTbxEWPGkZqm9wwv53r8m4
+stamped_at: 2026-12-14T19:25:49Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-thumb-attribution/comprehension.md
+report_sha256 comprehension: d0837afab88877c6d0747f355f2a99eda7b879d02e7adf0cdc33b83edf9e3c4f
+review adversarial: docs/designs/reviews/2026-12-14-thumb-attribution/adversarial.md
+report_sha256 adversarial: 7c8e3feb1d8f1d054ddee7c6317bc81f2828884515fe6400902c56330738ba8e
+review readiness: docs/designs/reviews/2026-12-14-thumb-attribution/readiness.md
+report_sha256 readiness: 3a2ff2d1f010e60cd7d9e1a01028c7805056417c6fe24ca1573b34c04b399b58
+-->
