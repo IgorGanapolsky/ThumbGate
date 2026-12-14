@@ -57,3 +57,17 @@ A bypass would be a real force push hidden by the cleaner. The only text removed
 ## Accepted trade-offs
 
 Quoted text in `echo`, `printf`, commit messages and `gh` bodies that mentions a force push stays blocked. That keeps a hard block sound: every cleaner tried for it was bypassed, including through bash features that evaluate quoted text later (`printf -v`, `${x@P}`, `$[x]`) and through differences between JavaScript and bash in how quotes pair. Pre-existing and out of scope: `git -C x "push" --force` (a quoted `push`) already evades the raw gate regex without this change.
+
+<!-- design-review
+verdict: GO
+doc_sha256: c5726b22dd03025b824015af844b635df408ff20298000f0ea3004bba0d6437f
+author_run: session_01XTbxEWPGkZqm9wwv53r8m4
+stamped_at: 2026-12-14T17:48:06Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-inert-push-text/comprehension.md
+report_sha256 comprehension: ec9a0cb321dd777db26a0f18ca17ea09f013d455589d26550c018040b68e79ec
+review adversarial: docs/designs/reviews/2026-12-14-inert-push-text/adversarial.md
+report_sha256 adversarial: c4ad3e16c4c69b6f6aa27688bb3fa16542898c0374f908221cc071f9f4856e54
+review readiness: docs/designs/reviews/2026-12-14-inert-push-text/readiness.md
+report_sha256 readiness: 056b714faeabfe69638d9aceaccfe1804d767f1ee2e7f847d0d3826697d3cc02
+-->
