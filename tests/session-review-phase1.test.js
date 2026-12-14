@@ -22,10 +22,10 @@ function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'thumbgate-review-'));
 }
 
-function deadEndEvents() {
+function deadEndEvents(at1 = '2026-12-10T14:00:00.000Z', at2 = '2026-12-11T09:30:00.000Z') {
   return [
-    { id: 'f1', signal: 'negative', failedCommand: 'npm publish --dry-run', context: 'published nothing', timestamp: '2026-12-10T14:00:00.000Z' },
-    { id: 'f2', signal: 'negative', failedCommand: 'npm publish --dry-run', context: 'published nothing again', timestamp: '2026-12-11T09:30:00.000Z' },
+    { id: 'f1', signal: 'negative', failedCommand: 'npm publish --dry-run', context: 'published nothing', timestamp: at1 },
+    { id: 'f2', signal: 'negative', failedCommand: 'npm publish --dry-run', context: 'published nothing again', timestamp: at2 },
   ];
 }
 
@@ -128,7 +128,7 @@ test('a proposal that duplicates a rule already in force is not written', () => 
 
 test('a hand-made rule people keep overriding is proposed for loosening, not swallowed by itself', () => {
   const dir = tempDir();
-  const gates = [{ id: 'manual-2', pattern: 'rm\\s+-rf\\s+build', action: 'block', source: 'manual', expiresAt: null }];
+  const gates = [{ id: 'manual-2', pattern: 'rm -rf build', action: 'block', source: 'manual', expiresAt: null }];
   const audit = [
     { at: '2026-12-12T10:00:00.000Z', override: { gateId: 'manual-2', source: 'cli' } },
     { at: '2026-12-12T12:00:00.000Z', override: { gateId: 'manual-2', source: 'break-glass' } },
@@ -151,7 +151,7 @@ test('ids are stable across two runs over the same evidence, and the second run 
   assert.ok(first.proposals.length >= 2);
   assert.equal(journalAfterFirst, first.writtenProposals.length);
 
-  const second = run({ feedbackDir: dir, inputs });
+  const second = run({ feedbackDir: dir, inputs, now: NOW + 60 * 60 * 1000 });
   assert.deepEqual(second.proposals.map((p) => p.id), first.proposals.map((p) => p.id));
   assert.deepEqual(second.writtenProposals, []);
   assert.equal(second.wrote, false);
@@ -256,6 +256,8 @@ test('a real transcript file is parsed and read end to end', () => {
     { type: 'user', timestamp: '2026-12-12T11:02:00.000Z', message: { role: 'user', content: 'no, that is wrong, use the cached build' } },
   ];
   fs.writeFileSync(session, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+  // The review reads file times against its own clock, so pin the fixture to the simulated NOW.
+  fs.utimesSync(session, new Date(NOW), new Date(NOW));
 
   const result = review.runReview({ feedbackDir: dir, transcriptsDir: transcripts, now: NOW, skills: [] });
   assert.equal(result.sources.transcripts, 1);
@@ -267,21 +269,24 @@ test('a real transcript file is parsed and read end to end', () => {
 test('the command line runs one review and refuses --apply', () => {
   const dir = tempDir();
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), `${deadEndEvents().map((e) => JSON.stringify(e)).join('\n')}\n`);
+  // The command line uses the real clock, so its fixture must be recent, and its transcript search must be empty.
+  const recent = (hoursAgo) => new Date(Date.now() - hoursAgo * 60 * 60 * 1000).toISOString();
+  fs.writeFileSync(path.join(dir, 'feedback-log.jsonl'), `${deadEndEvents(recent(48), recent(24)).map((e) => JSON.stringify(e)).join('\n')}\n`);
+  const env = { ...process.env, THUMBGATE_TRANSCRIPTS_DIR: tempDir() };
   const script = path.join(__dirname, '..', 'scripts', 'session-review.js');
-  const ok = require('node:child_process').spawnSync(process.execPath, [script, 'review', '--json', `--feedback-dir=${dir}`, '--days=30'], { encoding: 'utf8' });
+  const ok = require('node:child_process').spawnSync(process.execPath, [script, 'review', '--json', `--feedback-dir=${dir}`, '--days=30'], { encoding: 'utf8', env });
   assert.equal(ok.status, 0, ok.stderr);
   const parsed = JSON.parse(ok.stdout);
   assert.equal(parsed.phase, 1);
   assert.equal(parsed.proposals.length, 1);
   assert.equal(parsed.mode, 'propose');
 
-  const refused = require('node:child_process').spawnSync(process.execPath, [script, 'review', '--apply', `--feedback-dir=${dir}`], { encoding: 'utf8' });
+  const refused = require('node:child_process').spawnSync(process.execPath, [script, 'review', '--apply', `--feedback-dir=${dir}`], { encoding: 'utf8', env });
   assert.equal(refused.status, 2);
   assert.match(refused.stdout, /refused/);
 
   const id = parsed.proposals[0].id;
-  const undo = require('node:child_process').spawnSync(process.execPath, [script, 'rollback', id, `--feedback-dir=${dir}`], { encoding: 'utf8' });
+  const undo = require('node:child_process').spawnSync(process.execPath, [script, 'rollback', id, `--feedback-dir=${dir}`], { encoding: 'utf8', env });
   assert.equal(undo.status, 1);
   assert.match(undo.stdout, /nothing applied/);
 });

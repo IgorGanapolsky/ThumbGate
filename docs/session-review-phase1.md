@@ -81,7 +81,7 @@ the run time, so a later phase can adopt or reject a proposal by id across runs.
 
 ## The journal and rollback (the piece of Phase 5 that makes this safe)
 
-Every proposal written is appended to `.thumbgate/review-journal.jsonl`:
+Every proposal written is appended to `.thumbgate/review-journal.jsonl` (known limit: the pending file is saved first, so if the journal append fails afterwards that proposal stays pending without a journal entry, and an unchanged retry does not append it):
 
 ```json
 {"at":"2026-12-13T21:00:00.000Z","event":"proposed","id":"rp_4b0f1c9a2e7d5b31","kind":"rule","signal":"repeated-dead-end","confidence":0.6,"file":"pending-review.json","proposalHash":"<sha256 of the sorted-key proposal>"}
@@ -118,7 +118,7 @@ alias real.
 ```js
 case 'review':
 case 'session-review': {
-  process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'session-review')).main(process.argv.slice(3));
+  process.exitCode = require(path.join(PKG_ROOT, 'scripts', 'session-review')).reviewCmd(process.argv.slice(3));
   break;
 }
 case 'rollback': {
