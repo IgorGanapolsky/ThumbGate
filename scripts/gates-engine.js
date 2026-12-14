@@ -4305,8 +4305,18 @@ function splitSelfProtectShellSegments(command) {
 const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
 const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~-]+)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
-function textWithoutInertForcePushMentions(command) {
+// Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
+// environment can swap them: exported shell functions, startup files that run before each command, or a relative
+// or empty PATH entry that a repository file could shadow.
+function shellEnvironmentKeepsCatAndTeeReal(env = process.env) {
+  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee)(?:%%|\(\))$/.test(key))) return false;
+  if (env.BASH_ENV || env.ENV) return false;
+  return String(env.PATH || '').split(':').every((dir) => dir.startsWith('/'));
+}
+
+function textWithoutInertForcePushMentions(command, env = process.env) {
   const original = String(command || '');
+  if (!shellEnvironmentKeepsCatAndTeeReal(env)) return original;
   const lines = original.split('\n');
   const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
   // JavaScript treats NBSP, VT, FF and BOM as whitespace and `\w` as ASCII only; bash does neither, so accept printable ASCII, tab and newline only.

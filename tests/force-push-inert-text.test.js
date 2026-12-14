@@ -64,3 +64,20 @@ test('the cleaner returns the command unchanged unless it dropped a document her
   assert.equal(textWithoutInertForcePushMentions(`echo "${P}" > a.md`), `echo "${P}" > a.md`);
   assert.equal(textWithoutInertForcePushMentions(`cat > a.md <<'EOF'\n${P}\nEOF`), 'cat > a.md');
 });
+
+test('the cleaner declines when the environment can swap cat or tee', () => {
+  const heredoc = `cat > a.md <<'EOF'\n${P}\nEOF`;
+  const plain = { PATH: '/usr/bin:/bin' };
+  assert.equal(textWithoutInertForcePushMentions(heredoc, plain), 'cat > a.md');
+  for (const env of [
+    { ...plain, 'BASH_FUNC_cat%%': '() { :; }' },
+    { ...plain, 'BASH_FUNC_tee%%': '() { :; }' },
+    { ...plain, BASH_ENV: '/tmp/rc' },
+    { ...plain, ENV: '/tmp/rc' },
+    { PATH: '/usr/bin::/bin' },
+    { PATH: '.:/usr/bin' },
+    { PATH: 'bin:/usr/bin' },
+  ]) {
+    assert.equal(textWithoutInertForcePushMentions(heredoc, env), heredoc);
+  }
+});

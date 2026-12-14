@@ -1,6 +1,6 @@
 # A heredoc that only writes a notes file is not a force push
 
-Status: revision 5. Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-inert-push-text/`. History: revisions 1 to 4 tried to treat quoted text in `echo`, `printf`, `git commit` and `gh` commands as inert too. Six adversarial rounds each found a real bypass of that cleaner (pipe into `sh`, escaped quotes, heredoc into an interpreter, write-then-run, unquoted heredoc expansion, a header hidden in an open quote, quotes in a `#` comment, `>&file`, `printf -v 'a[$(..)]'`, `${x@P}`, `$[x]`, fragments joined by `printf -v`, and carriage returns that make the cleaner and bash pair quotes differently). The conclusion, recorded under Accepted trade-offs, is that no pattern cleaner for quoted text is safe on a hard block, so revision 5 keeps only the one case the shell itself makes inert.
+Status: revision 6 (adds the environment guard from Codex review on PR 6274). Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-inert-push-text/`. History: revisions 1 to 4 tried to treat quoted text in `echo`, `printf`, `git commit` and `gh` commands as inert too. Six adversarial rounds each found a real bypass of that cleaner (pipe into `sh`, escaped quotes, heredoc into an interpreter, write-then-run, unquoted heredoc expansion, a header hidden in an open quote, quotes in a `#` comment, `>&file`, `printf -v 'a[$(..)]'`, `${x@P}`, `$[x]`, fragments joined by `printf -v`, and carriage returns that make the cleaner and bash pair quotes differently). The conclusion, recorded under Accepted trade-offs, is that no pattern cleaner for quoted text is safe on a hard block, so revision 5 keeps only the one case the shell itself makes inert.
 
 Terms. "Person" is the human using the agent. "Gate" is an entry in `config/gates/*.json` with an `id`, a regex `pattern` and an `action`. "Push gate" is a built-in gate whose pattern starts with `git\s+push`: `force-push` (a catastrophic hard block), `deploy-force-push-main`, `push-without-thread-check`. Pipeline in `scripts/gates-engine.js`: `matchGate` tests each gate's regex against the command; `evaluateBlockingFloor` denies the hard-block gates first; `workflow-sentinel` scores the command text for predicted failure; `canonicalRetryInput` re-matches a canonical spelling of the command (so `/usr/bin/git push` and `"git" push` are caught) by flattening it onto one line with `; `. A gate with no `source`, or `source` of `harness`, is one shipped in `config/gates/*.json`; learned and user gates are not touched.
 
@@ -24,6 +24,7 @@ Non-goals: cleaning quoted text of `echo`, `printf`, `git commit` or `gh` (see A
 2. A later line equals TAG exactly, and every line after it is blank.
 3. The whole text is printable ASCII, tab and newline only (so no carriage return, NBSP, vertical tab, form feed, BOM or U+2028: JavaScript `\s` treats several of these as whitespace and bash does not, which let a tag such as `<<` NBSP `EOF` end the heredoc at different lines in each; round 6). Header whitespace is a space or tab, never `\s`.
 4. If TAG is unquoted (the shell expands the body), the body contains no `$`, backtick or backslash. A quoted TAG body is never expanded by the shell, so any text is data.
+5. The gate process environment cannot swap `cat` or `tee` (`shellEnvironmentKeepsCatAndTeeReal`): no `BASH_FUNC_cat%%` or `BASH_FUNC_tee%%` exported function, no `BASH_ENV` or `ENV` startup file, and every `PATH` entry is absolute and non-empty. Otherwise the cleaner returns the command unchanged. The cleaner takes the environment as a second argument for tests and defaults to `process.env`. This answers the Codex P1 finding that an exported function or PATH shadow could run a push behind a heredoc header.
 
 `isInertGitPushText(gate, toolName, toolInput)` applies it to built-in Bash gates whose pattern starts with `git\s+push`, and returns true when the gate regex no longer matches the cleaned text; any error returns false. It is called in `matchGate` and in the blocking-floor matcher. `sentinelToolInput` hands the sentinel the cleaned command only for commands mentioning `git push`. `canonicalRetryInput` canonicalizes the cleaned text, so the flattened retry has no heredoc body.
 
@@ -56,18 +57,6 @@ A bypass would be a real force push hidden by the cleaner. The only text removed
 
 ## Accepted trade-offs
 
-Quoted text in `echo`, `printf`, commit messages and `gh` bodies that mentions a force push stays blocked. That keeps a hard block sound: every cleaner tried for it was bypassed, including through bash features that evaluate quoted text later (`printf -v`, `${x@P}`, `$[x]`) and through differences between JavaScript and bash in how quotes pair. Pre-existing and out of scope: `git -C x "push" --force` (a quoted `push`) already evades the raw gate regex without this change.
+The environment guard reads the gate process environment, not the shell that later runs the command. A shell function defined earlier in the same session (not exported) or a non-absolute PATH set inside the command itself is not seen. An actor who can do that can equally shadow `git`, which no command-text gate stops; the guard closes the exported-function, startup-file and relative-PATH routes only.
 
-<!-- design-review
-verdict: GO
-doc_sha256: c5726b22dd03025b824015af844b635df408ff20298000f0ea3004bba0d6437f
-author_run: session_01XTbxEWPGkZqm9wwv53r8m4
-stamped_at: 2026-12-14T17:48:06Z
-egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
-review comprehension: docs/designs/reviews/2026-12-14-inert-push-text/comprehension.md
-report_sha256 comprehension: ec9a0cb321dd777db26a0f18ca17ea09f013d455589d26550c018040b68e79ec
-review adversarial: docs/designs/reviews/2026-12-14-inert-push-text/adversarial.md
-report_sha256 adversarial: c4ad3e16c4c69b6f6aa27688bb3fa16542898c0374f908221cc071f9f4856e54
-review readiness: docs/designs/reviews/2026-12-14-inert-push-text/readiness.md
-report_sha256 readiness: 056b714faeabfe69638d9aceaccfe1804d767f1ee2e7f847d0d3826697d3cc02
--->
+Quoted text in `echo`, `printf`, commit messages and `gh` bodies that mentions a force push stays blocked. That keeps a hard block sound: every cleaner tried for it was bypassed, including through bash features that evaluate quoted text later (`printf -v`, `${x@P}`, `$[x]`) and through differences between JavaScript and bash in how quotes pair. Pre-existing and out of scope: `git -C x "push" --force` (a quoted `push`) already evades the raw gate regex without this change.
