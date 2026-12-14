@@ -1,0 +1,73 @@
+name: npm legacy package redirect
+
+# One-off fix for the deprecated `mcp-memory-gateway` npm package (ThumbGate's
+# former name): publish 0.9.11 from the 0.9.10 tarball with only the homepage,
+# description and version changed, then re-apply the deprecation message.
+# Issue #6183 / AGENT-3865.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  redirect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PKG: mcp-memory-gateway
+      FROM: 0.9.10
+      TO: 0.9.11
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Skip if already done
+        id: check
+        run: |
+          current=$(npm view "$PKG" version)
+          echo "latest=$current"
+          if [ "$current" = "$TO" ]; then echo "done=1" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Repack with thumbgate.ai homepage
+        if: steps.check.outputs.done != '1'
+        run: |
+          mkdir work && cd work
+          npm pack "$PKG@$FROM"
+          tar xzf "$PKG-$FROM.tgz"
+          cd package
+          node -e '
+            const fs = require("fs");
+            const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            p.version = process.env.TO;
+            p.homepage = "https://thumbgate.ai";
+            p.description = "Renamed to thumbgate. Install thumbgate instead: https://thumbgate.ai";
+            delete p.scripts;
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");
+          '
+          node -p 'const p=require("./package.json");[p.name,p.version,p.homepage,p.description].join(" | ")'
+
+      - name: Publish
+        if: steps.check.outputs.done != '1'
+        working-directory: work/package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then echo "::error::NPM_TOKEN secret is empty"; exit 1; fi
+          npm publish --access public --ignore-scripts
+
+      - name: Re-apply deprecation
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          npm deprecate "$PKG@*" "This package has been renamed to 'thumbgate'. Install thumbgate instead: npm install thumbgate (https://thumbgate.ai)"
+
+      - name: Show result
+        run: |
+          sleep 20
+          npm view "$PKG" version homepage description deprecated
+          test "$(npm view "$PKG" version)" = "$TO"
+          test "$(npm view "$PKG" homepage)" = "https://thumbgate.ai"
