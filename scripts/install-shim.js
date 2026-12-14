@@ -9,7 +9,7 @@
  *
  * The shim checks for a cached runtime binary first (fast path). Without one (slow path, first-time
  * self-install) it installs the SHA-256-verified GitHub release channel tarball into the runtime dir, and
- * falls back to `npx --yes thumbgate@latest` when that fails.
+ * stops with an install hint when that fails (no npm registry route).
  */
 
 const fs = require('fs');
@@ -26,10 +26,9 @@ const RUNTIME_BIN = path.join(os.homedir(), '.thumbgate', 'runtime', 'node_modul
  * The shim script. Key design choices:
  * - Uses `exec` to replace the shell process (no zombie processes)
  * - Fast path: if cached runtime binary exists, exec it directly
- * - Slow path: verified release channel tarball, then npx --yes thumbgate@latest
- * - No default self-mutation: background upgrades are opt-in via
- *   THUMBGATE_SHIM_AUTO_UPDATE=1 so source checkouts, enterprise pins, and
- *   dogfood runtimes cannot be overwritten by a hook side effect.
+ * - Slow path: verified release channel tarball, then an install hint
+ * - No registry upgrades: the shim never runs `npm install thumbgate@latest`; the runtime updates itself from the
+ *   GitHub release channel (scripts/runtime-auto-update.js), and `thumbgate update` does the same on demand.
  */
 function shimContent() {
   const escapedRuntimeBin = JSON.stringify(RUNTIME_BIN);
@@ -51,7 +50,7 @@ RUNTIME_DIR=${escapedRuntimeDir}
 
 # Fast path: cached runtime binary exists and is executable
 if [ -x "$RUNTIME_BIN" ]; then
-  # Once a day, detached: keep the cached runtime on npm latest. Runtimes older than 1.43.1 never check
+  # Once a day, detached: keep the cached runtime current. Runtimes older than 1.43.1 never check
   # on their own, so the shim does it. Opt out with THUMBGATE_NO_AUTO_UPDATE=1; skipped in CI.
   if [ "\${THUMBGATE_NO_AUTO_UPDATE:-0}" != "1" ] && [ "\${CI:-}" != "true" ] && [ "\${CI:-}" != "1" ]; then
     STAMP=${escapedStamp}
@@ -60,15 +59,8 @@ if [ -x "$RUNTIME_BIN" ]; then
       UPDATER="$RUNTIME_DIR/node_modules/thumbgate/scripts/runtime-auto-update.js"
       if [ -f "$UPDATER" ] && grep -q -e '--check-latest' "$UPDATER" 2>/dev/null; then
         ( nohup node "$UPDATER" --check-latest "$RUNTIME_DIR" >/dev/null 2>&1 & ) 2>/dev/null || true
-      else
-        ( nohup npm install --prefix "$RUNTIME_DIR" --no-save --omit=dev --no-audit --no-fund thumbgate@latest >/dev/null 2>&1 & ) 2>/dev/null || true
       fi
     fi
-  fi
-  # Optional background upgrade. Disabled by default so hooks never mutate a
-  # source checkout, enterprise pin, or dogfood runtime behind the operator's back.
-  if [ "\${THUMBGATE_SHIM_AUTO_UPDATE:-0}" = "1" ]; then
-    ( nohup npm install --prefix "$RUNTIME_DIR" --no-save --omit=dev thumbgate@latest >/dev/null 2>&1 & ) 2>/dev/null || true
   fi
   exec "$RUNTIME_BIN" "$@"
 fi
@@ -197,11 +189,12 @@ fi
 channel_cleanup
 trap - EXIT INT TERM
 if [ "\${THUMBGATE_UPDATE_CHANNEL:-1}" != "0" ]; then
-  printf '%s\n' "thumbgate: release channel build not installed; running the npm build, which may be older than the newest release." >&2
+  printf '%s\n' "thumbgate: release channel build not installed." >&2
 fi
 
-# Fallback: npx installs and runs thumbgate@latest
-exec npx --yes --package thumbgate@latest -- thumbgate "$@"
+# No npm registry fallback: the registry is not a ThumbGate install route. Tell the person how to install instead.
+printf '%s\n' "thumbgate: could not install the release build. Run: curl -fsSL https://thumbgate.ai/install.sh | sh" >&2
+exit 1
 `;
 }
 
