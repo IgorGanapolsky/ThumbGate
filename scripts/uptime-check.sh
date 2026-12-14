@@ -57,11 +57,16 @@ issue_alert() {
   if [[ "${kind}" == "recovered" ]]; then
     code=$(gh_api GET "/issues?state=open&per_page=100")
     number=$(jq -r --arg t "${ISSUE_TITLE}" '[.[] | select(.title == $t and (.pull_request | not)) | .number][0] // empty' "${work_dir:-/tmp}/gh-api.json" 2>/dev/null)
-    if [[ "${code}" != 2* || -z "${number}" ]]; then echo "issue: no open uptime issue found (HTTP ${code:-000})"; return 1; fi
+    if [[ "${code}" != 2* ]]; then echo "issue: could not list open issues (HTTP ${code:-000})"; ISSUE_CLOSE_FAILED=1; return 1; fi
+    if [[ -z "${number}" ]]; then echo "issue: no open uptime issue to close"; return 1; fi
     code=$(gh_api POST "/issues/${number}/comments" "$(jq -cn --arg b "${body}" '{body: $b}')")
-    gh_api PATCH "/issues/${number}" '{"state":"closed","state_reason":"completed"}' >/dev/null
-    echo "issue: commented on and closed #${number} (HTTP ${code:-000})"
-    [[ "${code}" == 2* ]]
+    local closed
+    closed=$(gh_api PATCH "/issues/${number}" '{"state":"closed","state_reason":"completed"}')
+    echo "issue: commented on #${number} (HTTP ${code:-000}), closed it (HTTP ${closed:-000})"
+    # A failed close keeps the state "down" (see below), so the next run retries it instead of leaving
+    # the outage issue open and opening a second one at the next outage.
+    [[ "${closed}" == 2* ]] || ISSUE_CLOSE_FAILED=1
+    [[ "${closed}" == 2* ]]
     return
   fi
   local title="${ISSUE_TITLE}"
@@ -155,15 +160,18 @@ prev_state=""
 prev_since=""
 if [[ -r "${STATE_FILE}" ]]; then
   read -r prev_state prev_since < "${STATE_FILE}" || true
-  [[ "${prev_state}" == "up" || "${prev_state}" == "down" ]] || { prev_state=""; prev_since=""; }
+  # "closing": the site is back and the recovery alert went out, but the outage issue has not closed yet.
+  [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; }
 fi
 echo "previous state: ${prev_state:-none}${prev_since:+ since ${prev_since}}; now: ${now_state}"
 
 exit_code=0
 since="${NOW}"
 if [[ "${now_state}" == "down" ]]; then
-  if [[ "${prev_state}" == "down" ]]; then
+  if [[ "${prev_state}" == "down" || "${prev_state}" == "closing" ]]; then
+    # The outage issue is still open, so a site that drops again while closing is the same outage.
     since="${prev_since:-${NOW}}"
+    now_state=down
     echo "Still down since ${since}; already reported."
   else
     echo "Site went down: alerting."
@@ -174,7 +182,23 @@ else
   if [[ "${prev_state}" == "down" ]]; then
     minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${NOW}" 2>/dev/null || echo unknown)"
     echo "Site recovered after about ${minutes} minutes: alerting."
+    ISSUE_CLOSE_FAILED=0
     send_alert recovered "thumbgate.ai is back up" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
+    if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
+      echo "::warning::The outage issue did not close; the next run retries the close without re-sending the alert."
+      now_state=closing
+      since="${prev_since:-${NOW}}"
+    fi
+  elif [[ "${prev_state}" == "closing" ]]; then
+    ISSUE_CLOSE_FAILED=0
+    work_dir="${work}"
+    if issue_ok; then
+      issue_alert recovered "thumbgate.ai is back up (it was down from ${prev_since}). ${RUN_LINK}" || true
+    fi
+    if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
+      now_state=closing
+      since="${prev_since:-${NOW}}"
+    fi
   elif [[ "${prev_state}" == "up" ]]; then
     since="${prev_since:-${NOW}}"
   fi
