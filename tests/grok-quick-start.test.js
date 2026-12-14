@@ -82,5 +82,8 @@ test('the plugin hook runs ThumbGate from the repository it was installed from, 
     fs.rmSync(home, { recursive: true, force: true });
   }
   assert.doesNotMatch(page, /npx thumbgate doctor/, 'the page no longer sends people to doctor for a slow first check');
+  // grok clones the whole repository and sets GROK_PLUGIN_ROOT to <clone>/plugins/cursor-marketplace
+  // (xai-org/grok-build crates/codegen/xai-grok-agent/src/plugins/git_install.rs), so the hook finds bin/cli.js two levels up.
+  assert.match(page, /grok copies the whole ThumbGate repository/);
   assert.doesNotMatch(read('plugins/cursor-marketplace/scripts/gate-check.sh'), /npx thumbgate doctor/);
 });

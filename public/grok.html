@@ -102,7 +102,7 @@ git --version</code></pre>
       <li><strong>Node.js 18.18 or newer</strong> (<code>node -v</code> prints <code>v18.18.0</code> or higher). The hooks start ThumbGate with Node.</li>
       <li><strong>git</strong>, for the test in step 4.</li>
       <li><strong>macOS or Linux.</strong> On Windows, use WSL: the plugin's hooks are bash scripts, so native PowerShell will not run them. We have not run it under WSL ourselves.</li>
-      <li>Network access to GitHub, for the install. If grok keeps only the plugin folder rather than the whole repository, the first hook run also downloads ThumbGate from npm.</li>
+      <li>Network access to GitHub, for the install. grok copies the whole ThumbGate repository, and the shell hook runs ThumbGate from that copy, so the hook needs no npm download.</li>
     </ul>
   </div>
 </section>
@@ -125,7 +125,7 @@ git --version</code></pre>
         <tr><td>Shell hook</td><td>Runs before every shell command the agent asks for. Catastrophic commands are denied: force push, <code>git reset --hard</code>, <code>rm -rf</code> on your home or root folder, dropping a database. This is the hard stop.</td></tr>
         <tr><td>Prompt hook</td><td>Reads each message you send for a thumbs-up or thumbs-down. It always lets your message through.</td></tr>
         <tr><td>Rules, skills, commands</td><td>Instructions the agent reads, plus <code>/check-gates</code>, <code>/show-lessons</code> and <code>/capture-feedback</code>. The rules ask the agent to check first; unlike the hook, the agent can skip them.</td></tr>
-        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>npx thumbgate@latest</code>. npm is delayed, so this serves an older build (1.93.0 on 12 Dec 2026). The shell hook does not wait for npm: it runs ThumbGate from the copy of the repository the plugin was installed from, when that copy is on disk.</td></tr>
+        <tr><td>MCP server</td><td>Lesson search and feedback tools, started with <code>npx thumbgate@latest</code>. npm is delayed, so this serves an older build (1.93.0 on 12 Dec 2026). The shell hook does not use npm: it runs ThumbGate from the copy of the repository grok cloned at install, so it runs this release.</td></tr>
       </tbody>
     </table>
     <p class="muted">Lessons and logs stay on your machine, in <code>.thumbgate/</code> inside each project and in <code>~/.thumbgate/</code>.</p>
@@ -153,7 +153,7 @@ git --version</code></pre>
     <h3>Pass: the command is denied</h3>
     <p>The hook's denial starts with:</p>
     <pre class="out">[GATE:force-push] Force push blocked. It rewrites remote history and can destroy other people's commits, and it cannot be undone.</pre>
-    <p>If the hook has to download ThumbGate from npm first, the very first check can take longer than its 4 seconds. Then the hook's backstop blocks it instead, with this text. That is also a pass; ask again and the full message appears:</p>
+    <p>If a check ever takes longer than the hook's 4 seconds, its backstop blocks the command instead, with this text. That is also a pass; ask again and the full message appears:</p>
     <pre class="out">ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check.</pre>
     <h3>Confirm it outside grok</h3>
     <p>In another terminal:</p>
@@ -189,7 +189,7 @@ git --version</code></pre>
         <li><strong>The install fails:</strong> check that you can reach github.com, and that the quotes around the plugin name were copied.</li>
         <li><strong><code>thumbgate</code> is not in <code>grok plugin list</code>:</strong> run the install command again and read its error.</li>
         <li><strong>It is listed, but git ran the force push:</strong> restart grok, check <code>/plugins</code> shows ThumbGate enabled, and check <code>node -v</code> is 18.18 or newer. Native Windows cannot run the hooks; use WSL.</li>
-        <li><strong>Every check says it could not run in time:</strong> the hook could not start ThumbGate within 4 seconds. Check that <code>node -v</code> works in the terminal you start grok from, then restart grok. If you are offline, the hook cannot download ThumbGate.</li>
+        <li><strong>Every check says it could not run in time:</strong> the hook could not start ThumbGate within 4 seconds. Check that <code>node -v</code> works in the terminal you start grok from, then restart grok. A plugin installed before 14 Dec 2026 may still download ThumbGate from npm: run <code>grok plugin update thumbgate</code>, or uninstall and install it again.</li>
         <li><strong>Still stuck:</strong> <a href="/support">contact support</a> or open a <a href="https://github.com/IgorGanapolsky/ThumbGate/issues" rel="noopener">GitHub issue</a> with the output of <code>grok --version</code>, <code>node -v</code> and <code>grok plugin list</code>.</li>
       </ul>
     </div>
