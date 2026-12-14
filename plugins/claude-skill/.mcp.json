@@ -3,7 +3,7 @@
     "thumbgate": {
       "command": "sh",
       "args": [
-        "-lc",
+        "-c",
         "S=\"$HOME/.thumbgate/bin/thumbgate-hook\"; if [ -x \"$S\" ]; then exec \"$S\" serve; elif command -v thumbgate >/dev/null 2>&1; then exec thumbgate serve; else echo \"ThumbGate is not installed. Run: curl -fsSL https://thumbgate.ai/install.sh | sh\" >&2; exit 1; fi"
       ]
     }
