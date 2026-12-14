@@ -45,6 +45,8 @@ jobs:
             if (plugin.version !== p.version) throw new Error("plugin.json " + plugin.version + " != package.json " + p.version);
           '
           test -f "$RUNNER_TEMP/dist/package-lock.json"
+          # Run the check outside the checkout: in a ThumbGate checkout the CLI wires the repo's own git hooks.
+          cd "$RUNNER_TEMP"
           echo '{"tool_name":"Bash","tool_input":{"command":"git push --for''ce origin main"}}' \
             | node "$RUNNER_TEMP/dist/bin/cli.js" gate-check | grep -q 'GATE:force-push'
       - name: Commit the tree to claude-plugin-dist
@@ -53,7 +55,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # The repository's pre-commit hook lives in main's tree and is gone once the branch tree replaces it.
+          # Git 2.54+ also runs hooks set as hook.<name>.command, which core.hooksPath does not turn off.
           git config core.hooksPath /dev/null
+          git config --local --name-only --get-regexp '^hook\.' | sed 's/\.[^.]*$//' | sort -u \
+            | xargs -r -n1 git config --local --remove-section
           if git ls-remote --exit-code --heads origin claude-plugin-dist >/dev/null 2>&1; then
             git fetch --depth=1 origin claude-plugin-dist
             git switch --detach FETCH_HEAD
