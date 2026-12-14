@@ -33,7 +33,7 @@
     "description": "Local pre-action checks for AI coding agents: thumbs-down feedback becomes rules that run before the next matching command.",
     "alternateName": ["ThumbGate.ai", "ThumbGate pre-action firewall"],
     "disambiguatingDescription": "An open-source firewall for AI coding agents, not a YouTube thumbnail tool.",
-    "sameAs": ["https://github.com/IgorGanapolsky/ThumbGate", "https://www.npmjs.com/package/thumbgate", "https://www.linkedin.com/company/146998568", "https://claude.ai/u/thumbgate"]
+    "sameAs": ["https://github.com/IgorGanapolsky/ThumbGate", "https://www.linkedin.com/company/146998568", "https://claude.ai/u/thumbgate"]
   }
   </script>
 
@@ -817,7 +817,7 @@
 <!-- product-facts:home-faq-jsonld:start -->
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is free?","acceptedAnswer":{"@type":"Answer","text":"The MIT local CLI: every default Denied check, learned rules from your thumbs-downs, and the local dashboard. Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial."}},{"@type":"Question","name":"What does Pro add?","acceptedAnswer":{"@type":"Answer","text":"Unlimited active learned rules (free keeps 3). Unlimited thumbs-up and thumbs-down captures. Recall and lesson search across everything you have taught it. DPO and training-data exports. Pro is $__PRO_PRICE_DOLLARS__/month for one developer. Denying catastrophic commands stays free."}},{"@type":"Question","name":"What does ThumbGate not do?","acceptedAnswer":{"@type":"Answer","text":"It does not catch every rewording of a command you thumbed down: reordered flags and common rewordings get a warning, but a different tool or a path built at run time can get through. It does not contain damage like a sandbox, and it does not retrain the model. Not shipped in any plan: saml single sign-on."}},{"@type":"Question","name":"Which agents does it enforce in?","acceptedAnswer":{"@type":"Answer","text":"Claude Code: Denied and Warning, tested end to end. Cursor: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. Grok Build terminal app: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. Codex, Gemini CLI: Wired, not yet tested end to end with each agent's own payload. Pydantic AI Pax: Denied and Warning. Cline, OpenCode, Amp and other MCP-only clients: Advisory, so a stop is not guaranteed."}}]}</script>
 <!-- product-facts:home-faq-jsonld:end -->
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","downloadUrl":"https://www.npmjs.com/package/thumbgate","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"ThumbGate","applicationCategory":"DeveloperApplication","operatingSystem":"Cross-platform","url":"__APP_ORIGIN__/","description":"Turns your thumbs-downs on an AI coding agent's commands into checks that run before the next matching command. Catastrophic commands and secret leaks are denied by default. Free local PreToolUse gates; Pro adds recall and every learned rule.","license":"https://opensource.org/licenses/MIT","publisher":{"@type":"Organization","name":"ThumbGate","url":"__APP_ORIGIN__"},"offers":[{"@type":"Offer","name":"ThumbGate Free","price":"0","priceCurrency":"USD","url":"__APP_ORIGIN__/install","description":"MIT local CLI: every default Denied check, 3 active learned rules, the local dashboard. No account."},{"@type":"Offer","name":"ThumbGate Pro","price":"__PRO_PRICE_DOLLARS__","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro","description":"Monthly, one developer. Unlimited active learned rules, unlimited thumbs, recall and lesson search, DPO and training-data exports."},{"@type":"Offer","name":"ThumbGate Pro (yearly)","price":"149","priceCurrency":"USD","url":"__APP_ORIGIN__/checkout/pro?billing_cycle=annual","description":"Yearly, one developer. Same features as monthly Pro."}]}</script>
 </head>
 <body data-revenue-assist="off">
   <nav class="site-nav" aria-label="Primary navigation">
@@ -882,13 +882,13 @@
             <p class="hero-note" style="margin:10px 0 0;">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). No account. Free.</p>
           </div>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
+            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch the 30-second demo</button>
             <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
           </div>
           <figure class="hero-video">
-            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="Video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
-              <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
-              <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
+            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.jpg" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
+              <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
+              <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
             </video>
           </figure>
           <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
@@ -1104,8 +1104,6 @@
                     <pre class="cc-cmd"><code>node -v</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Need 2.1.292 or newer and Node 18.18 or newer. Too old? Run <code>claude update</code>, or get Node from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>.</p></li>
                   <li><strong>Install the plugin</strong>
-              <p class="step-note">If Claude Code prints “The packages it lists were not installed, because its package.json sets overrides…”, that is expected. The plugin does not need those packages. The gate still works: <code>claude plugin list</code> shows thumbgate enabled, and a force-push is denied.</p>
-
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Run it in a terminal. It installs for all your projects.</p></li>
                   <li><strong>Restart Claude Code</strong>
@@ -1200,7 +1198,7 @@
 <p class="hero-note">Off by default. If you turn usage pings on (thumbgate telemetry on), the CLI sends anonymous events, never the words of your rules. THUMBGATE_NO_TELEMETRY=1 keeps them off. <a href="/guide#telemetry">What is sent</a>.</p>
 <!-- product-facts:telemetry-short:end -->
         </div>
-        <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>npx thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
+        <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
       </div>
     </section>
 
