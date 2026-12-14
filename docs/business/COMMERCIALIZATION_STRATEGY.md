@@ -1,6 +1,8 @@
 # ThumbGate Commercialization Strategy
 
-**Decision date:** 2026-07-09 · **Status:** current · **Owner:** CEO/CTO
+**Decision date:** 2026-07-09 · **Status:** amended 2026-12-12 · **Owner:** CEO/CTO
+
+> **Amendment 2026-12-12 — paid means server-enforced.** The 2026-07-09 plan to gate the learned models and exporters behind local entitlement checks is withdrawn as a moat. That code is MIT and runs on the customer's machine, so any check in it can be removed. Everything local (runtime, adapters, learned models, exporters, local dashboard) is free and MIT. Paid tiers sell only hosted, server-enforced surfaces: org policy sync, fleet-shared learned rules, hosted team dashboard, append-only audit receipts, managed rule packs, and enterprise SSO/SCIM/MDM/SIEM. The boundary lives in [`docs/business/open-core-boundary.json`](open-core-boundary.json) and the reasoning, with verified competitor pricing, is in [`MOAT.md`](../../MOAT.md). Where this document conflicts with the amendment, the amendment wins. The sections below are kept as history.
 
 This document is the source of truth for how ThumbGate protects its value and makes money. It supersedes the "hosted-services moat, permissive everything" framing in earlier `MOAT.md` where the two conflict. See `MOAT.md` for history.
 

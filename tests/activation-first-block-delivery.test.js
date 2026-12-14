@@ -81,6 +81,8 @@ test('summarizeActivationFunnel counts activated -> shown -> checkout, skipping 
     activatedInstalls: 1,
     upsellCapableActivatedInstalls: 0,
     upsellShownInstalls: 1,
+    upsellSkippedInstalls: 0,
+    upsellSkippedByReason: {},
     ruleCapHitInstalls: 0,
     limitHitInstalls: 1,
     runtimeSkewInstalls: 0,

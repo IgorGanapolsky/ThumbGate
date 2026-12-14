@@ -41,3 +41,32 @@ test('handler rejects a request without a valid OIDC token', async () => {
   assert.equal(res.status, 401);
   assert.equal((await handler(new Request('https://x/hooks/entire'))).status, 405);
 });
+
+test('first-verdict dedupe posts the earliest run per commit and verdict only', () => {
+  const { shouldPost } = require('../scripts/entire-slack-first-verdict.js');
+  const runs = [
+    { id: 10, name: 'Entire Gates', status: 'completed', conclusion: 'success' },
+    { id: 11, name: 'Entire Gates', status: 'completed', conclusion: 'success' },
+    { id: 12, name: 'Entire Gates', status: 'completed', conclusion: 'neutral' },
+    { id: 9, name: 'Other', status: 'completed', conclusion: 'success' },
+  ];
+  assert.equal(shouldPost({ checkRuns: runs, id: 10, name: 'Entire Gates', conclusion: 'success' }), true);
+  assert.equal(shouldPost({ checkRuns: runs, id: 11, name: 'Entire Gates', conclusion: 'success' }), false);
+  // a changed verdict on the same commit is news
+  assert.equal(shouldPost({ checkRuns: runs, id: 13, name: 'Entire Gates', conclusion: 'failure' }), true);
+  // an unfinished earlier run does not suppress
+  const pending = [{ id: 1, name: 'Entire Gates', status: 'in_progress', conclusion: null }];
+  assert.equal(shouldPost({ checkRuns: pending, id: 2, name: 'Entire Gates', conclusion: 'success' }), true);
+  // unreadable input fails open
+  assert.equal(shouldPost({ checkRuns: null, id: 'x', name: 'Entire Gates', conclusion: 'success' }), true);
+});
+
+test('entire-to-slack workflow dedupes before posting and stays free', () => {
+  const fs = require('node:fs');
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'entire-to-slack.yml'), 'utf8');
+  assert.match(yml, /entire-slack-first-verdict\.js/);
+  assert.match(yml, /checks: read/);
+  assert.match(yml, /steps\.dedupe\.outputs\.verdict != 'skip'/);
+  assert.match(yml, /timeout-minutes: 5/);
+  for (const line of yml.split('\n').filter((l) => /uses:/.test(l))) assert.match(line, /@[0-9a-f]{40}/, 'actions must be pinned by SHA');
+});

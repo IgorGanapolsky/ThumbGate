@@ -40,9 +40,17 @@ function enabledInSettings(projectRoot, homeDir) {
   return null;
 }
 
-function runningAsPlugin(env, pkgRoot) {
+function realOrResolved(dir) {
+  try { return fs.realpathSync(dir); } catch { return path.resolve(dir); }
+}
+
+/** True when this copy of ThumbGate is the Claude Code plugin itself (its hooks and MCP server run from here). */
+function runningAsPlugin(env = process.env, pkgRoot = PKG_ROOT) {
   const root = path.resolve(pkgRoot);
-  if (env.CLAUDE_PLUGIN_ROOT && path.resolve(env.CLAUDE_PLUGIN_ROOT) === root) return true;
+  if (env.CLAUDE_PLUGIN_ROOT) {
+    const pluginRoot = path.resolve(env.CLAUDE_PLUGIN_ROOT);
+    if (pluginRoot === root || realOrResolved(pluginRoot) === realOrResolved(root)) return true;
+  }
   return root.split(path.sep).join('/').includes('/.claude/plugins/');
 }
 
@@ -82,4 +90,4 @@ function thumbgatePluginState({ projectRoot = process.cwd(), homeDir = null, env
   };
 }
 
-module.exports = { thumbgatePluginState, pluginWiring, hookCommands };
+module.exports = { thumbgatePluginState, pluginWiring, hookCommands, runningAsPlugin };

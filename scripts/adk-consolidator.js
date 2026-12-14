@@ -40,7 +40,7 @@ function saveState(state) {
   fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
 }
 
-const { createRuleProposal, createReasoningTrace } = require('./a2ui-engine');
+const { createRuleProposal } = require('./a2ui-engine');
 const { ensureDir } = require('./fs-utils');
 
 function buildFakeConsolidation(anchorLogs, newLogs) {

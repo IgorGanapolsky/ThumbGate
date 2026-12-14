@@ -3,7 +3,9 @@ name: Entire to Slack
 # Sends each finished "Entire Gates" check (entire.com) to Slack #entire through the
 # Netlify function deploy/netlify/functions/entire-to-slack.mjs. Free: GitHub-hosted
 # minutes on a public repo plus a Netlify function. No webhook secret is stored in
-# GitHub; the function checks this run's OIDC token. Only final verdicts post.
+# GitHub; the function checks this run's OIDC token. Only final verdicts post, and only
+# once per commit and verdict: Entire opens several check runs per commit, so the first
+# step drops the later copies (scripts/entire-slack-first-verdict.js).
 
 on:
   check_run:
@@ -12,6 +14,7 @@ on:
 permissions:
   id-token: write
   contents: read
+  checks: read
 
 jobs:
   post:
@@ -19,7 +22,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts/entire-slack-first-verdict.js
+          sparse-checkout-cone-mode: false
+
+      - name: Skip duplicate verdicts for the same commit
+        id: dedupe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.check_run.head_sha }}
+          CHECK_ID: ${{ github.event.check_run.id }}
+          CHECK_NAME: ${{ github.event.check_run.name }}
+          CONCLUSION: ${{ github.event.check_run.conclusion }}
+        run: |
+          verdict=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" | node scripts/entire-slack-first-verdict.js || echo post)
+          echo "verdict=${verdict:-post}" >> "$GITHUB_OUTPUT"
+          echo "first-verdict check: ${verdict:-post} (check run ${CHECK_ID}, ${CONCLUSION})"
+
       - name: Post to Slack #entire
+        if: steps.dedupe.outputs.verdict != 'skip'
         env:
           NAME: ${{ github.event.check_run.name }}
           CONCLUSION: ${{ github.event.check_run.conclusion }}
@@ -35,4 +57,9 @@ jobs:
             -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
           echo "entire hook: $code $(cat "$RUNNER_TEMP/post.txt")"
           # 404 = function not shipped yet (next Netlify production deploy); 424 = #entire missing or app not invited, which fails visibly; 202 = not a final verdict.
-          case "$code" in 200|202|404) ;; *) exit 1 ;; esac
+          case "$code" in 200|202|404) ;; *)
+            case "$(cat "$RUNNER_TEMP/post.txt")" in
+              *account_inactive*|*invalid_auth*|*token_revoked*|*not_authed*) echo "::warning title=Slack bot token is dead::SLACK_BOT_TOKEN on the thumbgate Netlify site no longer authenticates. Reinstall the ThumbGate Slack app and update that env var, then redeploy. No repo change fixes this. This job passes so the commit is not marked red for a notifier outage; Slack posts stay off until it is fixed." ; exit 0 ;;
+            esac
+            exit 1 ;;
+          esac

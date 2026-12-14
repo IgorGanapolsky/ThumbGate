@@ -194,6 +194,18 @@ function intentFor(command) {
   return null;
 }
 
+// The command-family tokens of a gate, for this tokenizer. A family stored by another tokenizer version means
+// different tokens: never compare them as-is. Re-derive it from the gate's own learned command when it has one (an
+// upgrade must not silently switch every learned reworded-variant rule off); with no learned command, null.
+function familyTokens(gate) {
+  const intent = gate && gate.intent;
+  if (!intent || intent.kind !== 'command-family') return null;
+  const cf = require('./command-family');
+  if (intent.v === cf.TOKENIZER_VERSION) return intent.tokens;
+  const command = learnedCommand(gate);
+  return command ? cf.learnedFamily(command) : null;
+}
+
 function intentMatches(gate, toolName, toolInput) {
   const intent = gate && gate.intent;
   if (!intent || !toolInput) return false;
@@ -211,8 +223,9 @@ function intentMatches(gate, toolName, toolInput) {
   }
   if (intent.kind === 'command-family') {
     const cf = require('./command-family');
-    // A family stored by another tokenizer version means different tokens: stay quiet rather than guess.
-    return Boolean(toolInput.command) && intent.v === cf.TOKENIZER_VERSION && cf.familyCovers(intent.tokens, toolText(toolInput));
+    if (!toolInput.command) return false;
+    const tokens = familyTokens(gate);
+    return Boolean(tokens) && cf.familyCovers(tokens, toolText(toolInput));
   }
   if (intent.kind === 'command-words') {
     if (!toolInput.command) return false;
@@ -359,6 +372,7 @@ module.exports = {
   learnedCommand,
   intentFor,
   intentMatches,
+  familyTokens,
   deleteTargetsOf,
   forcePushesOf,
   variantsFor,

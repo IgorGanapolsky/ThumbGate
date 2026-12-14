@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { listGateTemplates } = require('../scripts/gate-templates');
-const { loadCatalog, recommendCandidates } = require('../scripts/model-candidates');
+const { loadCatalog } = require('../scripts/model-candidates');
 const { readFileSync } = require('node:fs');
 
 const PACKAGE_VERSION = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;

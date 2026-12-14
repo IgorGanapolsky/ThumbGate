@@ -3,7 +3,7 @@
 const { tenantDataScope, assertScopedDataPath } = require('./feedback-scope');
 
 const path = require('node:path');
-const { readJSONL, getFeedbackPaths } = require('./feedback-loop');
+const { getFeedbackPaths } = require('./feedback-loop');
 const { buildMemoryLifecycleView, scoreHybridMemoryMatch } = require('./agent-memory-lifecycle');
 const { loadOptionalModule } = require('./private-core-boundary');
 const { selectRetrievalMemories } = require('./lesson-retrieval');

@@ -38,7 +38,7 @@ const {
   selectTargetWithExploration,
   pruneStructuralRedundancy,
 } = require('./rrsi-regularizer');
-const { getExperimentPaths, loadExperiments } = require('./experiment-tracker');
+const { loadExperiments } = require('./experiment-tracker');
 const { runMcKinseyAiCodingAudit } = require('../src/mckinsey-top-company-ai-coding');
 
 const RAIL_MAP = Object.freeze([

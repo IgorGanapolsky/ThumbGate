@@ -19,7 +19,7 @@
  *   POST https://oauth.reddit.com/api/comment  — submit a reply/comment
  */
 
-const { tagUrlsInText, buildUTMLink } = require('../utm');
+const { tagUrlsInText } = require('../utm');
 
 const REDDIT_UTM = { source: 'reddit', medium: 'social', campaign: 'organic' };
 

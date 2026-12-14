@@ -40,7 +40,7 @@ describe('experiment-tracker', () => {
   });
 
   it('recordResult marks experiment as completed with kept decision', () => {
-    const { createExperiment, recordResult, loadExperiments } = require('../scripts/experiment-tracker');
+    const { createExperiment, recordResult } = require('../scripts/experiment-tracker');
     const exp = createExperiment({ name: 'rec-test', hypothesis: 'improve score' });
     const result = recordResult({ experimentId: exp.id, score: 0.9, baseline: 0.5 });
     assert.strictEqual(result.status, 'completed');

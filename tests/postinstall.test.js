@@ -4,7 +4,6 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('child_process');
 const path = require('path');
-const { PRO_MONTHLY_PAYMENT_LINK } = require('../scripts/commercial-offer');
 
 const POSTINSTALL = path.join(__dirname, '..', 'bin', 'postinstall.js');
 

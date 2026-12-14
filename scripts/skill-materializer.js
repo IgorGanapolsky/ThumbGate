@@ -99,7 +99,6 @@ function generateToolCode(proposal) {
  * "${proposal.problem}"
  */
 
-const { execSync } = require('child_process');
 
 /**
  * ${suggestedSkill.toolSpec.description}

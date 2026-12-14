@@ -550,7 +550,7 @@ Full index: **[docs/INDEX.md](../docs/INDEX.md)**
 | Changeset strategy | [docs/CHANGESET_STRATEGY.md](../docs/CHANGESET_STRATEGY.md) |
 | First Dollar Playbook | [docs/business/FIRST_DOLLAR_PLAYBOOK.md](../docs/business/FIRST_DOLLAR_PLAYBOOK.md) |
 | Security policy | [SECURITY.md](../SECURITY.md) |
-| Threat model | [THREAT_MODEL.md](../THREAT_MODEL.md) |
+| Threat model | [THREAT_MODEL.md](THREAT_MODEL.md) |
 | Federal / regulated | [docs/FEDERAL.md](../docs/FEDERAL.md) |
 | Commercial Truth | [docs/COMMERCIAL_TRUTH.md](../docs/COMMERCIAL_TRUTH.md) |
 | Issues / PRs | [GitHub Issues](https://github.com/IgorGanapolsky/ThumbGate/issues) · [PR template](../.github/pull_request_template.md) |
@@ -604,4 +604,4 @@ If ThumbGate saves you from a repeated agent mistake, you can [buy me a coffee](
 
 ## License
 
-MIT — see [LICENSE](../LICENSE). Project policy: [SECURITY.md](../SECURITY.md) · [THREAT_MODEL.md](../THREAT_MODEL.md).
+MIT — see [LICENSE](../LICENSE). Project policy: [SECURITY.md](../SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md).

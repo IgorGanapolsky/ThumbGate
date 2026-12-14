@@ -12,7 +12,7 @@ Start with the root [README](../README.md): install, what a 👍 and a 👎 do, 
 | [host-compatibility.md](host-compatibility.md) | Which agents get a real block and which are advisory only |
 | [MCP_AUTONOMOUS_SETUP.md](MCP_AUTONOMOUS_SETUP.md) | MCP stdio and autonomous setup |
 | [../SECURITY.md](../SECURITY.md) | Reporting a vulnerability |
-| [../THREAT_MODEL.md](../THREAT_MODEL.md) | What ThumbGate does and does not protect against |
+| [THREAT_MODEL.md](THREAT_MODEL.md) | What ThumbGate does and does not protect against |
 | [../CHANGELOG.md](../CHANGELOG.md) | What changed in each release |
 
 What blocks by default (1.59.0 and later): catastrophic commands (`rm -rf` on home or root, force-push, `git reset --hard`, `git clean -fdx`, `DROP TABLE`, `find / -delete`, cloud and cluster wipes), secret leaks, and attempts to kill or switch off ThumbGate. Everything else, thumbs-down holds and learned rules included, warns and counts its fires. `THUMBGATE_HARD_BLOCK_GATES` or `THUMBGATE_STRICT_ENFORCEMENT=1` turns warnings back into blocks.

@@ -9,7 +9,7 @@
  * Builds on secret-scanner.js patterns + adds PII-specific detectors.
  */
 
-const { SECRET_PATTERNS, redactText: redactSecrets } = require('./secret-scanner');
+const { redactText: redactSecrets } = require('./secret-scanner');
 
 // PII patterns beyond secrets — emails, phone numbers, SSNs, card numbers, IP addresses
 const PII_PATTERNS = [
