@@ -103,7 +103,12 @@ jobs:
             -H "Authorization: Bearer $token" -H 'content-type: application/json' --data "$body")
           echo "visual-check hook: $code $(cat "$RUNNER_TEMP/post.txt")"
           # The function ships with the Netlify production deploy of main; until then 404 is expected.
-          case "$code" in 200|202|404) ;; *) exit 1 ;; esac
+          # 424/502 = Slack side failed (channel, app or token); that is a notifier outage, not a visual regression, so warn instead of failing the PR.
+          case "$code" in
+            200|202|404) ;;
+            424|502) echo "::warning::Visual-check Slack post failed (HTTP $code); card not delivered." ;;
+            *) exit 1 ;;
+          esac
           # 200 means a card was posted; remember it so later pushes to this PR do not post again.
           if [ "$code" = 200 ]; then mkdir -p "$RUNNER_TEMP/slack-seen" && date -u > "$RUNNER_TEMP/slack-seen/posted" && echo posted=true >> "$GITHUB_OUTPUT"; fi
 
