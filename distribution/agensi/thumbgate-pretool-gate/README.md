@@ -26,4 +26,4 @@ Listed on Agensi at $9 one-time. The creator keeps 70% under Agensi's published 
 
 ## Hosts
 
-`https://thumbgate.ai`, `https://www.npmjs.com/package/thumbgate`, `https://github.com/IgorGanapolsky/ThumbGate`.
+`https://thumbgate.ai`, `https://github.com/IgorGanapolsky/ThumbGate`.

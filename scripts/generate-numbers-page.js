@@ -388,7 +388,7 @@ ${JSON.stringify(datasetLd, null, 2)}
   </div>
 
   <div class="cta">
-    <a href="https://www.npmjs.com/package/thumbgate">Install ThumbGate — npx thumbgate init</a>
+    <a href="https://thumbgate.ai/install">Install ThumbGate</a>
     <div class="footer-note">Prefer the raw feed? See <a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a> or run <code>npm run gate:stats</code> locally.</div>
     <div class="footer-note">Generated at ${escapeHtml(nowIso)} UTC.</div>
   </div>

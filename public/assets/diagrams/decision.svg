@@ -8,7 +8,7 @@
     <rect x="28" y="58" width="210" height="210" rx="16" fill="#161618" stroke="#333"/>
     <text x="133" y="95" text-anchor="middle" fill="#9ca3af" font-size="12" font-weight="700">SOLO TRY</text>
     <text x="133" y="130" text-anchor="middle" fill="#f5f5f7" font-size="22" font-weight="900">Free</text>
-    <text x="133" y="160" text-anchor="middle" fill="#9ca3af" font-size="13">npx thumbgate init</text>
+    <text x="133" y="160" text-anchor="middle" fill="#9ca3af" font-size="13">thumbgate init</text>
     <text x="133" y="190" text-anchor="middle" fill="#e5e7eb" font-size="13">Catch one repeat</text>
     <text x="133" y="230" text-anchor="middle" fill="#4ade80" font-size="12" font-weight="700">prove it works</text>
     <!-- Pro -->

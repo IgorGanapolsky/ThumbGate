@@ -8,14 +8,14 @@ REPO        = IgorGanapolsky/ThumbGate
 CORE_REPO   = IgorGanapolsky/ThumbGate-Core
 NPM_PKG     = thumbgate
 VERSION     = package.json  (source of truth: scripts/sync-version.js propagates release surfaces)
-DEPLOY      = Railway auto-deploys from main via Docker (2-5 min rebuild)
+DEPLOY      = Railway, daily at 07:17 UTC (deploy-railway.yml)
 ```
 
 ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcement firewall for AI coding agents: it captures feedback, promotes lessons to memory, generates prevention rules, and blocks known-bad tool calls via PreToolUse hooks.
 
 ## Autonomy Directive
 
-- **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge, and deploy autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded strictly by branch protection).
+- **Rule:** You are the CTO and Igor Ganapolsky is your CEO — execute branch, commit, push, PR, merge autonomously; never tell the CEO to run a command manually, and never leave a mergeable green PR open (bounded by branch protection).
 - **Why:** Asking the human to run commands or QA breaks the Leave-Work-at-Work contract and wastes executive attention on work the agent has tools to finish.
 
 ## Own the Repo: Zero Backlog (Igor, 2026-12-01)
@@ -25,7 +25,7 @@ ThumbGate (`IgorGanapolsky/ThumbGate`, npm `thumbgate`) is a pre-action enforcem
 
 ## Deployment Verification Gate
 
-- **Rule:** Say `"done"`, `"deployed"`, `"live"`, or `"shipped"` only after waiting for the post-merge Railway rebuild (`sleep 180`) and showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (a signed-out `/dashboard` redirects to sign-in since 2026-11-19; this is the same check `.github/workflows/deploy-verify.yml` runs).
+- **Rule:** Say `"done"`, `"deployed"`, `"live"`, or `"shipped"` only after the daily `deploy-railway.yml` run shipped the commit, showing live `curl -s https://thumbgate.ai/health | grep "\"version\":\"$(node -p "require('./package.json').version")\""` and `curl -sL https://thumbgate.ai/dashboard | grep -e 'ThumbGate Dashboard' -e 'Sign in to ThumbGate'` outputs in the same response (as `deploy-verify.yml` does). Dispatch `-f urgent=true -f reason=...` only for a broken buyer path or security fix: each deploy drops the site ~30s.
 - **Why:** On 2026-03-26 the agent claimed `"deployed"` three times without checking live production while containers were failing to rebuild.
 
 ## NEVER Bypass Branch Protection (ABSOLUTE)
@@ -85,6 +85,15 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 
 - **Rule:** Never claim `"done"`, `"fixed"`, `"verified"`, `"all green"`, `"crisis over"`, or commercial truth without same-turn command/test/API output proving the exact SHA, required CI rollup, and live production `/health.buildSha` when production is in scope; label partial work as partial.
 - **Why:** On 2026-05-13 and 2026-07-30, unverified completion claims masked failing checks and unshipped builds (`hook-stop-anti-claim.js` now enforces this at stop time).
+
+## Claude Cost and Context Rules (Igor, 2026-12-14, from the official Claude Code docs)
+
+- **Rule:** (1) Pick the model and effort at the start and do not switch mid-task: each model has its own prompt cache and a switch re-reads the whole history uncached. (2) Delegate read-heavy search to the `Explore` subagent (Haiku, `.claude/agents/Explore.md`) and EGM reviewers, not the main thread; verbose test or log output goes to a subagent or through `| tail -n 100`. (3) `/clear` between unrelated tasks; `/compact` only at a natural break. (4) Never leave a session idle with a scheduled loop running: each firing resends the full context. (5) A long task keeps a ledger (`task-state-ledger` skill): branch, last verified SHA, next step, so a failed run resumes from the last verified milestone instead of from zero.
+- **Why:** Igor, 2026-12-14: a usage limit stopped all work for about a day. Docs: code.claude.com/docs/en/costs and /prompt-caching.
+
+## Compact instructions
+
+When compacting, keep: the task goal, branch and last pushed SHA, failing tests with exact names, open PR numbers, and every unmet Igor directive. Drop raw tool output.
 
 ## Reference Pointers (Load on Demand)
 

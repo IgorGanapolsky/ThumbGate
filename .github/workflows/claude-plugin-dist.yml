@@ -1,0 +1,84 @@
+name: Claude plugin dist
+
+# Builds the plugin tree Claude Code installs (scripts/build-claude-plugin-dist.js) and keeps it on the
+# `claude-plugin-dist` branch, one commit per release. The marketplace entry points at that branch so a plugin install
+# gets a package.json without `overrides` and installs its packages. Design: docs/designs/2026-12-12-claude-plugin-dist-branch.md
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'scripts/build-claude-plugin-dist.js'
+      - '.github/workflows/claude-plugin-dist.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-plugin-dist
+  cancel-in-progress: false
+
+jobs:
+  dist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          token: ${{ secrets.GH_PAT || github.token }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Build the plugin tree
+        run: node scripts/build-claude-plugin-dist.js "$RUNNER_TEMP/dist"
+      - name: Prove the tree before publishing it
+        run: |
+          set -e
+          node -e '
+            const p = require(process.env.RUNNER_TEMP + "/dist/package.json");
+            if (p.overrides) throw new Error("plugin package.json must not set overrides");
+            if (!Object.keys(p.dependencies || {}).length) throw new Error("plugin package.json lists no dependencies");
+            const plugin = require(process.env.RUNNER_TEMP + "/dist/.claude-plugin/plugin.json");
+            if (plugin.version !== p.version) throw new Error("plugin.json " + plugin.version + " != package.json " + p.version);
+          '
+          test -f "$RUNNER_TEMP/dist/package-lock.json"
+          echo '{"tool_name":"Bash","tool_input":{"command":"git push --for''ce origin main"}}' \
+            | node "$RUNNER_TEMP/dist/bin/cli.js" gate-check | grep -q 'GATE:force-push'
+      - name: Commit the tree to claude-plugin-dist
+        env:
+          PUSH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          set -e
+          # A fresh repository carries none of the checkout's config, so the repository's own git hooks cannot run.
+          work="$RUNNER_TEMP/fresh"
+          rm -rf "$work"
+          git init -q "$work"
+          cd "$work"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cred="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$cred"
+          auth="AUTHORIZATION: basic $cred"
+          parent=""
+          if git -c "http.extraheader=$auth" ls-remote --exit-code --heads "$REPO_URL" claude-plugin-dist >/dev/null 2>&1; then
+            git -c "http.extraheader=$auth" fetch -q --depth=1 "$REPO_URL" claude-plugin-dist
+            parent="$(git rev-parse FETCH_HEAD)"
+          fi
+          cp -a "$RUNNER_TEMP/dist/." .
+          git add -A
+          tree="$(git write-tree)"
+          if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
+            echo "claude-plugin-dist already matches main"
+            exit 0
+          fi
+          version="$(node -p 'require("./package.json").version')"
+          if [ -n "$parent" ]; then
+            commit="$(git commit-tree "$tree" -p "$parent" -m "claude plugin dist ${version}")"
+          else
+            commit="$(git commit-tree "$tree" -m "claude plugin dist ${version}")"
+          fi
+          git -c "http.extraheader=$auth" push "$REPO_URL" "$commit:refs/heads/claude-plugin-dist"

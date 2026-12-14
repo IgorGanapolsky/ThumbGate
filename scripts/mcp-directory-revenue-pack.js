@@ -300,7 +300,7 @@ function buildMcpDirectoryRevenuePack(links = buildMcpDirectoryRevenueLinks()) {
     canonicalIdentity: {
       displayName: 'ThumbGate',
       repository: 'https://github.com/IgorGanapolsky/ThumbGate',
-      npmPackage: 'https://www.npmjs.com/package/thumbgate',
+      npmPackage: 'https://thumbgate.ai/install',
       homepage: links.appOrigin,
       commercialTruth: COMMERCIAL_TRUTH_LINK,
       verificationEvidence: VERIFICATION_EVIDENCE_LINK,
