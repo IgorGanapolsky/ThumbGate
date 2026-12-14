@@ -4297,7 +4297,7 @@ function splitSelfProtectShellSegments(command) {
 
 
 // Field report 2026-12-14: the push gates denied a command that only wrote a notes file whose text mentioned a force
-// push. Design: docs/designs/2026-12-14-inert-push-text.md. Three adversarial rounds showed that no pattern cleaner for
+// push. Design: docs/designs/2026-12-14-inert-push-text.md. Six adversarial review rounds showed that no pattern cleaner for
 // quoted text (echo, printf, commit messages) is safe on a hard block, so this handles the one case the shell makes
 // provably inert: a heredoc into a document file, and nothing else in the command. The body of `<<'TAG'` is never
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
