@@ -31,7 +31,7 @@ Reviewer confirmed B1 and M1 to M5 resolved, then raised:
 1. Held dispatches still join the `deploy-railway` concurrency group, can replace a pending scheduled or urgent run, and a cancelled run gets a failure comment. Resolved: conditional concurrency group, a non-urgent dispatch gets its own group (Plan step 2).
 2. The 09:17 retry becomes a second routine deploy whenever `main` moved after 07:17. Resolved: retry slot removed (Alternatives, Accepted trade-offs).
 3. An urgent dispatch from a non-main ref deploys that branch. Resolved: `dispatch_not_main` hold (Plan step 5).
-4. 288 uptime runs a day push other workflows out of the hygiene audit's 500-run window. Resolved: `listRecentRuns` filters by date with a higher limit and drops uptime runs (Plan step 9).
+4. 288 uptime runs a day push other workflows out of the hygiene audit's 500-run window. Resolved: `listRecentRuns` fetches only failed runs with a date filter, so successful uptime runs do not use up the window (Plan step 9; first resolved by dropping uptime runs client-side, changed after the readiness review showed the 1,000-run cap).
 5. Alert path never proven; secret provenance claims inaccurate. Resolved: corrected provenance, `secrets || vars` fallback, `test_alert` dispatch switch run after merge (Plan step 8, Detailed Implementation Plan step 8).
 
 ### Nit (resolution)
