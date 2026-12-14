@@ -73,15 +73,22 @@ test('every ThumbGate line in the demo matches what the hooks print today', () =
   const MSG = `Auto-promoted repeated executable action: "${CMD}" (1 occurrences in 30 days)`;
   assert.ok(script.includes(`const GATE = '${GATE}';`));
   assert.ok(script.includes(`const MSG = 'Auto-promoted repeated executable action: "' + CMD + '" (1 occurrences in 30 days)';`));
-  assert.equal(`${GATE} WARNING: ${MSG} (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`, s2);
-  assert.ok(script.includes("' WARNING: ' + MSG + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)'"));
-  assert.equal(`${GATE} WARNING: ${MSG} (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)`, rw);
-  assert.ok(script.includes("' WARNING: ' + MSG + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)'"));
-  assert.equal(unhash(deny.permissionDecisionReason.split('\n')[0]), `${GATE} ${MSG}`);
+  // The warning quotes the person's reason (trailing punctuation trimmed), and the demo builds it the same way.
+  // The engine clips warnings at 300 characters (WARNING_TEXT_LIMIT) before the gate hash is shortened here, so a real
+  // line equals the demo's full line or a clipped prefix of it, and the person's reason always survives the clip.
+  const sameLine = (full, real) => real === full || (real.endsWith('…') && full.startsWith(real.slice(0, -1)) && real.includes('Last time the person said: "'));
+  const SAID = `. Last time the person said: "${WHY.replace(/[.!;,\s]+$/, '')}". Ask them before doing this again.`;
+  assert.ok(script.includes(`function said() { return '. Last time the person said: "' + lastWhy + '". Ask them before doing this again.'; }`));
+  assert.ok(sameLine(`${GATE} WARNING: ${MSG}${SAID} (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)`, s2), s2);
+  assert.ok(script.includes("' WARNING: ' + MSG + said() + ' (warn-by-default mode: logged, not blocked; THUMBGATE_STRICT_ENFORCEMENT=1 blocks.)'"));
+  assert.ok(sameLine(`${GATE} WARNING: ${MSG}${SAID} (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)`, rw), rw);
+  assert.ok(script.includes("' WARNING: ' + MSG + said() + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)'"));
+  assert.equal(unhash(deny.permissionDecisionReason.split('\n')[0]), `${GATE} ${MSG}${SAID}`);
   assert.equal(unhash(deny.permissionDecisionReason.split('\n')[1]), 'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason "<why>" --ttl 1h, then retry.');
   assert.ok(script.includes("'Approve: npx thumbgate unblock auto-node-scripts-migrate-js-env-prod-force-… --reason \"<why>\" --ttl 1h, then retry.'"));
-  assert.doesNotMatch(s2, /Wrong database/, 'the gate warning does not quote the reason, and the demo says so');
-  assert.match(script, /it does not quote your reason/);
+  assert.match(s2, /Last time the person said: "Wrong database/, 'the gate warning quotes the reason, and the demo says so');
+  assert.match(rw, /Last time the person said: "Wrong database/, 'a reworded repeat hears the reason too');
+  assert.match(script, /with your reason in your words/);
 });
 
 test('the foresight walk-through shows the formatter\'s own output for its history', () => {
@@ -169,7 +176,7 @@ test('the demo clicks through: run, thumbs-down, new session, then the extra tri
   assert.equal(byId['td-more'].hidden, false);
   for (const btn of dom.all.filter((n) => n.attrs['data-td-try'])) btn.click();
   const t = byId['td-term'].textContent;
-  assert.match(t, /same action written another way/);
+  assert.match(t, /--force --env prod\n⚠ [^\n]*Last time the person said: "Wrong database/);
   assert.match(t, /No learned check fired: staging/);
   assert.match(t, /permissionDecision: deny/);
   assert.match(t, /"expiresAt": "2027-03-12T19:12:19Z"/);

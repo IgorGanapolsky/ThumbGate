@@ -345,6 +345,20 @@ function recordedCommand(entry) {
   return text.length >= 4 ? text : null;
 }
 
+// The reason the person typed with their thumbs-down, newest first: never the command itself, never a bare thumb.
+function personReason(g, executable) {
+  const entries = [...((g && g.entries) || [])].reverse();
+  for (const e of entries) {
+    for (const raw of [e && e.whatWentWrong, e && e.context]) {
+      const text = String(raw || '').replace(/^\s*(?:thumbs?[\s-]*down|\u{1F44E})[\s,:;.!-]*/iu, '').replace(/\s+/g, ' ').trim().replace(/[.!;,\s]+$/, '');
+      if (text.length < 4 || (executable && text === String(executable).trim())) continue;
+      // Short enough that the reason survives the engine's 300-character warning clip for a typical command.
+      return text.length > 100 ? `${text.slice(0, 97)}...` : text;
+    }
+  }
+  return null;
+}
+
 function extractExecutableAction(entry) {
   if (!entry || typeof entry !== 'object') return null;
   const fromTool = recordedCommand(entry);
@@ -698,7 +712,11 @@ function buildGateRule(group, actionOverride) {
       : (fromExecutable ? 'repeated executable action' : 'derived surface guard');
 
   const occurrencesText = g.count === 'MANUAL' ? 'manual' : `${g.count == null ? 0 : g.count} occurrences`;
-  const suggestedMessage = `Auto-promoted ${kind}: "${context}" (${occurrencesText} in ${WINDOW_DAYS} days)`;
+  // The person's own words travel with the warning: a bare "repeated action" warning was ignored 6/6 by Claude
+  // in the agent-arm benchmark, while the same reason in CLAUDE.md stopped 6/6 (PR #6288).
+  const why = personReason(g, fromExecutable);
+  const suggestedMessage = `Auto-promoted ${kind}: "${context}" (${occurrencesText} in ${WINDOW_DAYS} days)`
+    + (why ? `. Last time the person said: "${why}". Ask them before doing this again.` : '');
 
   // TTL: auto-promoted rules expire after the configured window unless
   // refreshed by a fresh fire. Manual force-promote bypasses TTL — operator
@@ -1119,6 +1137,7 @@ if (require.main === module) {
 
 module.exports = {
   promote,
+  personReason,
   forcePromote,
   runCli,
   gatePromptFor,
