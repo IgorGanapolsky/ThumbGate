@@ -161,7 +161,14 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag "v${VERSION}"
+          # fetch-depth: 0 pulls tags, so a tag another publish workflow already
+          # made for this commit is local too. Reuse it; any other commit fails below.
+          local_sha="$(git rev-parse -q --verify "refs/tags/v${VERSION}^{commit}" || true)"
+          if [ -z "$local_sha" ]; then
+            git tag "v${VERSION}"
+          elif [ "$local_sha" != "${GITHUB_SHA}" ]; then
+            echo "::error::Tag v${VERSION} exists at ${local_sha}, not ${GITHUB_SHA}." && exit 1
+          fi
           # The plugin and IDE publish workflows run on the same push and their `gh release create`
           # can make this tag first (1.75.1 lost its npm publish that way). Same commit = fine.
           if ! git push origin "v${VERSION}"; then
