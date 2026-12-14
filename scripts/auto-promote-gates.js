@@ -265,10 +265,28 @@ function loadAutoGates(options = {}) {
     return { version: 1, gates: [], promotionLog: [] };
   }
   try {
-    return JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8'));
+    return scrubQuotedReasons(JSON.parse(fs.readFileSync(autoGatesPath, 'utf-8')), autoGatesPath);
   } catch {
     return { version: 1, gates: [], promotionLog: [] };
   }
+}
+
+// 1.101.2 appended `. Last time the person said: "...". Ask them before doing this again.` to learned-gate
+// messages; that text could be the agent's own reply and flows into rule exports and team pushes (reverted in
+// #6321). Strip it from stored gates once, and write the cleaned store back so every reader sees the old message.
+const QUOTED_REASON = /\. Last time the person said: "[\s\S]*?"\. Ask them before doing this again\./g;
+function scrubQuotedReasons(data, autoGatesPath) {
+  let changed = false;
+  for (const gate of (data && Array.isArray(data.gates) ? data.gates : [])) {
+    if (gate && typeof gate.message === 'string' && gate.message.includes('. Last time the person said: "')) {
+      gate.message = gate.message.replace(QUOTED_REASON, '');
+      changed = true;
+    }
+  }
+  if (changed && autoGatesPath) {
+    try { fs.writeFileSync(autoGatesPath, JSON.stringify(data, null, 2) + '\n'); } catch { /* read-only store: the cleaned copy is still returned */ }
+  }
+  return data;
 }
 
 function saveAutoGates(data, options = {}) {
