@@ -938,6 +938,8 @@ test('Publish to NPM tag step survives a plugin workflow creating the same tag f
     '#!/bin/bash',
     'case "$1" in',
     '  push) exit 1 ;;',
+    '  rev-parse) [ -n "$LOCAL" ] && echo "$LOCAL"; exit 0 ;;',
+    '  tag) [ -n "$LOCAL" ] && exit 128; exit 0 ;;',
     '  ls-remote) if [[ "$3" == *"^{}" ]]; then [ -n "$PEELED" ] && printf "%s\\t%s\\n" "$PEELED" "$3"; else [ -n "$DIRECT" ] && printf "%s\\t%s\\n" "$DIRECT" "$3"; fi; exit 0 ;;',
     '  *) exit 0 ;;',
     'esac',
@@ -945,7 +947,7 @@ test('Publish to NPM tag step survives a plugin workflow creating the same tag f
   const run = (extra) => {
     try {
       execFileSync('bash', ['-e', '-c', script], {
-        env: { PATH: `${dir}:${process.env.PATH}`, VERSION: '9.9.9', GITHUB_SHA: 'a'.repeat(40), PEELED: '', DIRECT: '', ...extra },
+        env: { PATH: `${dir}:${process.env.PATH}`, VERSION: '9.9.9', GITHUB_SHA: 'a'.repeat(40), PEELED: '', DIRECT: '', LOCAL: '', ...extra },
         stdio: 'pipe',
       });
       return 0;
@@ -957,6 +959,9 @@ test('Publish to NPM tag step survives a plugin workflow creating the same tag f
     assert.notEqual(run({ PEELED: 'b'.repeat(40), DIRECT: 'f'.repeat(40) }), 0, 'annotated tag on another commit');
     assert.notEqual(run({ DIRECT: 'b'.repeat(40) }), 0, 'lightweight tag on another commit');
     assert.notEqual(run({}), 0, 'push failed and no tag found');
+    // fetch-depth: 0 already fetched the tag another workflow made (1.101.1 died on `git tag` exit 128).
+    assert.equal(run({ LOCAL: 'a'.repeat(40), DIRECT: 'a'.repeat(40) }), 0, 'local tag already on this commit');
+    assert.notEqual(run({ LOCAL: 'b'.repeat(40), DIRECT: 'b'.repeat(40) }), 0, 'local tag on another commit');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
