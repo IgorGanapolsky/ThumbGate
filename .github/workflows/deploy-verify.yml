@@ -1,11 +1,11 @@
 name: Verify Production Deploy
 
 # Runs the Deployment Verification Gate from CLAUDE.md AFTER "Deploy to Railway" finishes on
-# main, against the customer host thumbgate.ai. Production deploys at most once an hour from the
-# head of main (deploy-railway.yml), so a push to main is not live until the next hourly deploy.
+# main, against the customer host thumbgate.ai. Production deploys once a day (07:17 UTC) from the
+# head of main (deploy-railway.yml), so a push to main is not live until the next daily deploy.
 # This used to run on every push and failed whenever its commit was not yet served, so it was red
 # all of 4-5 Dec 2026 (run 47440388624). It now verifies the commit the deploy built, and skips
-# quiet hourly runs that shipped nothing. Manual runs verify the dispatched commit.
+# quiet runs that shipped nothing. Manual runs verify the dispatched commit.
 
 on:
   workflow_run:
@@ -25,8 +25,8 @@ concurrency:
 
 jobs:
   scope:
-    # A quiet hourly deploy run (production already at main HEAD, or HEAD already queued by an
-    # earlier run) ships nothing; verifying it would test a build that is not new or not live yet.
+    # A quiet deploy run (production already at main HEAD, HEAD already queued by an earlier run,
+    # or a held manual run) ships nothing; verifying it would test a build that is not new or not live yet.
     # Same deploy-scope artifact verify-deploy-comment.yml reads. Missing artifact = verify.
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest

@@ -56,7 +56,7 @@
       "name": "How is ThumbGate different from NVIDIA NeMo Guardrails?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "NeMo Guardrails v0.25.0 release notes add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate also checks tool calls at the PreToolUse hook, and adds rules learned from thumbs-down feedback, installed with npx thumbgate init. The two can be compared on the same hook point; NeMo is a broader Python guardrails framework for LLM apps."
+        "text": "NeMo Guardrails v0.25.0 release notes add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate also checks tool calls at the PreToolUse hook, and adds rules learned from thumbs-down feedback, installed with thumbgate init. The two can be compared on the same hook point; NeMo is a broader Python guardrails framework for LLM apps."
       }
     },
     {
@@ -64,7 +64,7 @@
       "name": "Does ThumbGate work with Claude Code?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run npx thumbgate init --agent claude-code to auto-configure PreToolUse hooks in your .claude/settings.json."
+        "text": "Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run thumbgate init --agent claude-code to auto-configure PreToolUse hooks in your .claude/settings.json."
       }
     },
     {
@@ -196,7 +196,7 @@
   </tr>
   <tr>
     <td>Zero config setup</td>
-    <td class="yes">Yes -- <code>npx thumbgate init</code></td>
+    <td class="yes">Yes -- <code>thumbgate init</code></td>
     <td class="no">No -- requires process + people</td>
     <td class="no">No -- manual intervention each time</td>
     <td class="partial">Partial -- requires writing rules</td>
@@ -362,7 +362,7 @@
   <div class="step-card">
     <div class="step-number">1</div>
     <h3>Install</h3>
-    <p>Run <code>npx thumbgate init</code>. ThumbGate auto-detects your AI coding agent and configures PreToolUse hooks. No manual setup needed.</p>
+    <p>Run <code>thumbgate init</code>. ThumbGate auto-detects your AI coding agent and configures PreToolUse hooks. No manual setup needed.</p>
   </div>
   <div class="step-card">
     <div class="step-number">2</div>
@@ -380,10 +380,10 @@
 <p><strong>Availability boundary:</strong> hosted Enterprise capabilities are not generally available. The team pilot is request-only: no price is listed and no checkout is live.</p>
 <div class="card">
   <p>Install ThumbGate in one command:</p>
-  <pre><code>npx thumbgate init</code></pre>
+  <pre><code>thumbgate init</code></pre>
   <p>Then start giving feedback. ThumbGate handles the rest.</p>
   <p>
-    <a href="https://www.npmjs.com/package/thumbgate" class="cta">View on npm</a>
+    <a href="https://thumbgate.ai/install" class="cta">Install ThumbGate</a>
     <a href="https://github.com/IgorGanapolsky/ThumbGate" style="color:var(--cyan); margin-left:1.5rem; text-decoration:underline;">View on GitHub</a>
   </p>
 </div>
@@ -397,12 +397,12 @@
 
 <div class="card">
   <h3>How is ThumbGate different from NVIDIA NeMo Guardrails?</h3>
-  <p>The <a href="https://github.com/NVIDIA-NeMo/Guardrails/releases/tag/v0.25.0" rel="noopener">NeMo Guardrails v0.25.0 release notes</a> add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate checks at the same PreToolUse hook and adds rules learned from your thumbs-down, installed with <code>npx thumbgate init</code>. NeMo is a broader Python guardrails framework for LLM apps; ThumbGate is focused on coding agents.</p>
+  <p>The <a href="https://github.com/NVIDIA-NeMo/Guardrails/releases/tag/v0.25.0" rel="noopener">NeMo Guardrails v0.25.0 release notes</a> add a hooks server for pre-tool-use checks through Claude Code and Codex hooks, with tool policies you configure. ThumbGate checks at the same PreToolUse hook and adds rules learned from your thumbs-down, installed with <code>thumbgate init</code>. NeMo is a broader Python guardrails framework for LLM apps; ThumbGate is focused on coding agents.</p>
 </div>
 
 <div class="card">
   <h3>Does ThumbGate work with Claude Code?</h3>
-  <p>Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run <code>npx thumbgate init --agent claude-code</code> to auto-configure PreToolUse hooks.</p>
+  <p>Yes. ThumbGate works with Claude Code, Cursor, Codex, Gemini CLI, Amp, Cline, OpenCode, and any MCP-compatible agent. Run <code>thumbgate init --agent claude-code</code> to auto-configure PreToolUse hooks.</p>
 </div>
 
 <div class="card">
@@ -424,7 +424,7 @@
 
 <footer>
   <p>ThumbGate -- Pre-action checks for AI coding agents</p>
-  <p><a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a> | <a href="https://www.npmjs.com/package/thumbgate">npm</a> | <a href="/guide">Guide</a> | <a href="/dashboard">Dashboard</a></p>
+  <p><a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a> | <a href="/guide">Guide</a> | <a href="/dashboard">Dashboard</a></p>
 </footer>
 </body>
 </html>

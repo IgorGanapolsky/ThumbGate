@@ -3,7 +3,6 @@
 - **Display name** — ThumbGate
 - **Website** — https://thumbgate.ai
 - **Repository** — https://github.com/IgorGanapolsky/ThumbGate
-- **npm package** — https://www.npmjs.com/package/thumbgate
 - **MCP Registry ID** — `io.github.IgorGanapolsky/thumbgate`
 
 ## Description

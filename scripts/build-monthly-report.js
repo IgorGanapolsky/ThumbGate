@@ -276,7 +276,7 @@ ${toolRows}
     </section>
     <section>
       <h2>Run it on your own agents</h2>
-      <p><code>npx thumbgate init --agent claude</code> installs the gates; <a href="/pricing">see pricing</a> for what Pro adds.</p>
+      <p><code>thumbgate init --agent claude</code> installs the gates; <a href="/pricing">see pricing</a> for what Pro adds.</p>
     </section>
   </main>
 </body>

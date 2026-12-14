@@ -24,7 +24,6 @@
   "softwareVersion": "1.99.0",
   "description": "1-click deep links and native configs for Cursor, VS Code, Claude Code, and 16 coding agents with local PreToolUse security firewall.",
   "url": "https://thumbgate.ai/onboarding",
-  "downloadUrl": "https://www.npmjs.com/package/thumbgate",
   "offers": {
     "@type": "Offer",
     "price": "0",
@@ -327,7 +326,7 @@
       <div class="quick-actions">
         <a id="cursor-quick-btn" href="#" class="btn-deeplink">Install in Cursor</a>
         <a id="vscode-quick-btn" href="#" class="btn-primary">Install in VS Code</a>
-        <button onclick="copyQuickStdio()" class="btn-secondary">Copy <code>npx</code> Command</button>
+        <button onclick="copyQuickStdio()" class="btn-secondary">Copy <code>thumbgate</code> Command</button>
       </div>
     </div>
 
@@ -448,7 +447,7 @@
 <footer>
   <div class="container">
     <p>ThumbGate — The Infrastructure Firewall for AI Coding Agents.</p>
-    <p>Open source on <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a> · Package on <a href="https://www.npmjs.com/package/thumbgate" target="_blank" rel="noopener">npm</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+    <p>Open source on <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub</a> · Install: <a href="https://thumbgate.ai/install">thumbgate.ai/install</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
   </div>
 </footer>
 
@@ -462,9 +461,9 @@ const AGENTS = [
     eyebrow: 'Cursor AI Code Editor',
     supportsDeeplink: true,
     file: '~/.cursor/mcp.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"] } } }, null, 2),
-    cli: 'open "cursor://anysphere.cursor-deeplink/mcp/install?name=ThumbGate&config=' + btoa(JSON.stringify({ command: "npx", args: ["-y", "thumbgate", "mcp"] })) + '"',
-    deeplink: 'cursor://anysphere.cursor-deeplink/mcp/install?name=ThumbGate&config=' + btoa(JSON.stringify({ command: "npx", args: ["-y", "thumbgate", "mcp"] }))
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
+    cli: 'open "cursor://anysphere.cursor-deeplink/mcp/install?name=ThumbGate&config=' + btoa(JSON.stringify({ command: "thumbgate", args: ["mcp"] })) + '"',
+    deeplink: 'cursor://anysphere.cursor-deeplink/mcp/install?name=ThumbGate&config=' + btoa(JSON.stringify({ command: "thumbgate", args: ["mcp"] }))
   },
   {
     id: 'vscode',
@@ -473,9 +472,9 @@ const AGENTS = [
     eyebrow: 'Visual Studio Code',
     supportsDeeplink: true,
     file: '.vscode/mcp.json',
-    config: JSON.stringify({ mcp: { servers: { thumbgate: { type: "command", command: "npx", args: ["-y", "thumbgate", "mcp"] } } } }, null, 2),
-    cli: 'open "vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: "thumbgate", type: "command", command: "npx", args: ["-y", "thumbgate", "mcp"] })) + '"',
-    deeplink: 'vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: "thumbgate", type: "command", command: "npx", args: ["-y", "thumbgate", "mcp"] }))
+    config: JSON.stringify({ mcp: { servers: { thumbgate: { type: "command", command: "thumbgate", args: ["mcp"] } } } }, null, 2),
+    cli: 'open "vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: "thumbgate", type: "command", command: "thumbgate", args: ["mcp"] })) + '"',
+    deeplink: 'vscode:mcp/install?' + encodeURIComponent(JSON.stringify({ name: "thumbgate", type: "command", command: "thumbgate", args: ["mcp"] }))
   },
   {
     id: 'claude',
@@ -484,8 +483,8 @@ const AGENTS = [
     eyebrow: 'Anthropic Claude Code CLI',
     supportsDeeplink: false,
     file: '~/.claude/settings.json',
-    config: 'claude mcp add thumbgate -- npx -y thumbgate mcp',
-    cli: 'claude mcp add thumbgate -- npx -y thumbgate mcp'
+    config: 'claude mcp add thumbgate -- thumbgate mcp',
+    cli: 'claude mcp add thumbgate -- thumbgate mcp'
   },
   {
     id: 'windsurf',
@@ -494,7 +493,7 @@ const AGENTS = [
     eyebrow: 'Codeium Windsurf IDE',
     supportsDeeplink: false,
     file: '~/.codeium/windsurf/mcp_config.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"] } } }, null, 2),
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
     cli: '# Paste configuration into ~/.codeium/windsurf/mcp_config.json'
   },
   {
@@ -504,8 +503,8 @@ const AGENTS = [
     eyebrow: 'GitHub Copilot CLI',
     supportsDeeplink: false,
     file: '~/.config/github-copilot/mcp.json',
-    config: 'copilot mcp add thumbgate -- command npx -y thumbgate mcp',
-    cli: 'copilot mcp add thumbgate -- command npx -y thumbgate mcp'
+    config: 'copilot mcp add thumbgate -- command thumbgate mcp',
+    cli: 'copilot mcp add thumbgate -- command thumbgate mcp'
   },
   {
     id: 'kiro',
@@ -514,7 +513,7 @@ const AGENTS = [
     eyebrow: 'AWS Kiro Autonomous Agent',
     supportsDeeplink: false,
     file: 'kiro/mcp_settings.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"] } } }, null, 2),
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
     cli: '# Add to kiro/mcp_settings.json'
   },
   {
@@ -524,7 +523,7 @@ const AGENTS = [
     eyebrow: 'OpenAI Codex CLI',
     supportsDeeplink: false,
     file: '~/.codex/config.toml',
-    config: '[mcp_servers.thumbgate]\ncommand = "npx"\nargs = ["-y", "thumbgate", "mcp"]',
+    config: '[mcp_servers.thumbgate]\ncommand = "thumbgate"\nargs = ["mcp"]',
     cli: '# Append to ~/.codex/config.toml'
   },
   {
@@ -534,7 +533,7 @@ const AGENTS = [
     eyebrow: 'Google Gemini CLI',
     supportsDeeplink: false,
     file: '~/.gemini/settings.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"] } } }, null, 2),
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
     cli: '# Append to ~/.gemini/settings.json'
   },
   {
@@ -544,7 +543,7 @@ const AGENTS = [
     eyebrow: 'Google Antigravity CLI',
     supportsDeeplink: false,
     file: '.antigravity/workspace.yaml',
-    config: 'mcpServers:\n  thumbgate:\n    command: npx\n    args: ["-y", "thumbgate", "mcp"]',
+    config: 'mcpServers:\n  thumbgate:\n    command: thumbgate\n    args: ["mcp"]',
     cli: '# Append to .antigravity/workspace.yaml'
   },
   {
@@ -564,7 +563,7 @@ const AGENTS = [
     eyebrow: 'IntelliJ / WebStorm / PyCharm',
     supportsDeeplink: false,
     file: 'mcp-settings.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"] } } }, null, 2),
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"] } } }, null, 2),
     cli: '# Add to JetBrains AI Assistant mcp-settings.json'
   },
   {
@@ -574,8 +573,8 @@ const AGENTS = [
     eyebrow: 'xAI Grok Build CLI',
     supportsDeeplink: false,
     file: '~/.grok/config.toml',
-    config: 'grok mcp add thumbgate -- npx -y thumbgate mcp',
-    cli: 'grok mcp add thumbgate -- npx -y thumbgate mcp'
+    config: 'grok mcp add thumbgate -- thumbgate mcp',
+    cli: 'grok mcp add thumbgate -- thumbgate mcp'
   },
   {
     id: 'lovable',
@@ -594,7 +593,7 @@ const AGENTS = [
     eyebrow: 'Cline VS Code Agent',
     supportsDeeplink: false,
     file: '~/.cline/mcp.json',
-    config: JSON.stringify({ mcpServers: { thumbgate: { command: "npx", args: ["-y", "thumbgate", "mcp"], disabled: false, autoApprove: [] } } }, null, 2),
+    config: JSON.stringify({ mcpServers: { thumbgate: { command: "thumbgate", args: ["mcp"], disabled: false, autoApprove: [] } } }, null, 2),
     cli: '# Add to ~/.cline/mcp.json'
   },
   {
@@ -614,8 +613,8 @@ const AGENTS = [
     eyebrow: 'Universal Stdio Protocol',
     supportsDeeplink: false,
     file: 'mcp-config.json',
-    config: JSON.stringify({ command: "npx", args: ["-y", "thumbgate", "mcp"] }, null, 2),
-    cli: 'npx -y thumbgate mcp'
+    config: JSON.stringify({ command: "thumbgate", args: ["mcp"] }, null, 2),
+    cli: 'thumbgate mcp'
   }
 ];
 
@@ -674,8 +673,8 @@ function copyText(elemId) {
 }
 
 function copyQuickStdio() {
-  navigator.clipboard.writeText('npx -y thumbgate mcp');
-  alert('Copied "npx -y thumbgate mcp" to clipboard!');
+  navigator.clipboard.writeText('thumbgate mcp');
+  alert('Copied "thumbgate mcp" to clipboard!');
 }
 
 // Prompt Simulator Logic
