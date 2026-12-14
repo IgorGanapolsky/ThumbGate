@@ -61,6 +61,9 @@ test('the home page sends Team to the seat picker, the pricing page links to /pi
   assert.doesNotMatch(page, /\$\d/, 'the pilot page shows no dollar figure');
   assert.doesNotMatch(page, /\$500|30-day/, 'the retired $500 / 30-day offer is not on the pilot page');
   for (const field of ['name="name"', 'name="email"', 'name="teamSize"', 'name="agent"']) assert.ok(page.includes(field), field);
+  // Dec 14: /pilot had 0 form sends and 0 bookings since Dec 11 while the one human checkout start chose Team,
+  // so the page also offers the self-serve Team trial (the one Team path, the seat picker) with no dollar figure.
+  assert.match(page, /id="team-self-serve"[^>]*>[^<]*14-day free trial[^<]*<a href="\/pricing\?[^"]*#team-seats" data-cta-id="pilot_team_self_serve">choose your seats<\/a>/);
 });
 
 test('real server: page loads, bad request is 400, good request is stored', async () => {
