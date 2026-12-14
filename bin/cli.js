@@ -3981,7 +3981,8 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
         const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
         const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
-        if (rated && Array.isArray(rated.calls)) ratedCalls = rated.calls;
+        // No answered turn found means the rated reply is unknown, so keep the old behaviour.
+        if (rated && rated.reply && Array.isArray(rated.calls)) ratedCalls = rated.calls;
         if (rated && rated.reply) ratedReply = String(rated.reply).slice(0, 100);
       } catch (_) { ratedCalls = undefined; }
       // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.

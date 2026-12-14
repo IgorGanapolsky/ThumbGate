@@ -1,6 +1,6 @@
 # A thumbs-down holds only an action the rated reply ran
 
-Status: revision 1. Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-thumb-attribution/`.
+Status: revision 2 (reviews of revision 1 resolved below). In the reported case the rated reply sent no chat message and ran no shell function, so after this change the thumb holds nothing and the confirmation names the reply it attached to. "Window" is 30 minutes of recorded actions; "chat key" is the chat id a send tool call names; "acting words" are the verb and target words `shellSignature` keeps from a command. Review process: `.claude/skills/design-review/SKILL.md`. Reports: `docs/designs/reviews/2026-12-14-thumb-attribution/`.
 
 Terms. "Thumb" is a thumbs-down or thumbs-up the person gives to one assistant reply. "Hold" is a record in `send-gate-state.json` that makes the next matching tool call warn (default) or be refused (hard mode); `thumbgate holds` lists them. "Rated reply" is the assistant turn the thumb follows, read from the session transcript. "Action" is a tool call that send-gate recorded in `state.actions`, with its tool name and, for a shell command, a normalised `signature`. `scripts/send-gate.js` is the module that records actions and places holds.
 
@@ -48,6 +48,17 @@ A transcript summary is truncated to 400 characters and a shell command is compa
 2. Read the rated reply in `applyThumbHold`; build the confirmation text.
 3. Return `transcriptPath` from `extractPromptEnvelope`.
 4. Tests: a thumb on a reply that ran a different command, or no tool, holds nothing; a thumb on the rated command holds it, even when a later command exists; two chat sends in different chats hold neither; no `ratedCalls` keeps the old behaviour. Run `node --test tests/thumb-attribution.test.js tests/hold-*.test.js tests/thumbs-down-loop-e2e.test.js tests/field-report-regression.test.js`.
+
+## Review resolutions (round 1)
+
+- Unknown versus "ran nothing". `ratedCalls` is passed only when the transcript yields an answered turn (a non-empty rated reply). A missing transcript, a read error, or a transcript with no answered turn (after `/clear`, compaction, or a non-Claude-Code format) leaves `ratedCalls` undefined, so the old latest-action behaviour applies. Only an answered turn that ran no matching action holds nothing. This fixes a fail-open gap the adversarial review found.
+- Name-only matching. Only shell commands carry a signature. For Edit, Write and MCP tools `ranInRatedTurn` matches on tool name alone, so a thumb can still hold an earlier same-tool action from another reply inside the 30-minute window. The goal is therefore "holds only an action of a tool the rated reply used, and for shell commands the same acting words", and chat sends get the extra ambiguity guard. Comparing file paths and URLs is a follow-up (the transcript summary already carries them).
+- Window and tail limits. The existing 30-minute action window and the 2 MB transcript tail still apply: a rated reply older than either holds nothing new.
+- Hard mode. A hold warns by default and refuses when the person turned on hard mode for thumbs-down holds, so a wrong hold in hard mode refuses a call until released with `thumbgate holds release`.
+- Reply text in the confirmation. The first 100 characters of the reply pass through the existing one-line redaction before they are shown.
+- Alternative 2 (record the tool use id on each action). Not adopted now: the PreToolUse payload carries `transcript_path` and may carry a tool use id, but recording it changes every recorded action and every hook path. It is the better long-term join and is listed as the follow-up.
+- Tests. The six tests call `placeHold` directly. The hook glue in `applyThumbHold` is covered only by the existing `thumbs-down-loop-e2e` run and by the one-line guard above; a transcript-fixture test of the glue is a follow-up.
+- Review status. The three reports are written after this revision; the first doc version was reviewed as revision 1 and this text as revision 2.
 
 ## Accepted trade-offs
 
