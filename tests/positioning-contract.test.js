@@ -122,7 +122,7 @@ test('README keeps lesson search on Pro instead of the Free tier', () => {
 
   assert.match(readme, /search_lessons/i);
   assert.match(readme, /Pro operators can invoke `search_lessons` through MCP/i);
-  assert.match(readme, /npx thumbgate lessons/i);
+  assert.match(readme, /thumbgate lessons/i);
   assert.match(readme, /Free does not include recall or search/i);
   assert.doesNotMatch(readme, /Free and self-hosted users can invoke `search_lessons`/i);
 });

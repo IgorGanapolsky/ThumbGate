@@ -1079,7 +1079,7 @@ const TRACKED_LINK_TARGETS = Object.freeze({
     },
   },
   npm: {
-    href: 'https://www.npmjs.com/package/thumbgate',
+    href: 'https://thumbgate.ai/install',
     external: true,
     ctaId: 'go_npm',
     ctaPlacement: 'link_router',

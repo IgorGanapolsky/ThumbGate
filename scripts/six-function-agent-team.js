@@ -39,7 +39,7 @@ const UTM = {
 
 const CTAS = Object.freeze({
   github: `https://github.com/IgorGanapolsky/ThumbGate?utm_source=${UTM.utm_source}&utm_medium=${UTM.utm_medium}&utm_campaign=${UTM.utm_campaign}`,
-  npm: `https://www.npmjs.com/package/thumbgate?utm_source=${UTM.utm_source}&utm_medium=${UTM.utm_medium}&utm_campaign=${UTM.utm_campaign}`,
+  npm: `https://thumbgate.ai/install?utm_source=${UTM.utm_source}&utm_medium=${UTM.utm_medium}&utm_campaign=${UTM.utm_campaign}`,
   marketplace: `https://github.com/marketplace/actions/thumbgate-agent-governance?utm_source=${UTM.utm_source}&utm_medium=${UTM.utm_medium}&utm_campaign=${UTM.utm_campaign}`,
   install: 'npx thumbgate init',
 });

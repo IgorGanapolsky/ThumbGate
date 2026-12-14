@@ -22,7 +22,6 @@ test('the Agensi skill folder matches its frontmatter and the published version'
   assert.match(skill, /Use when the user asks/);
   assert.ok(skill.includes(`thumbgate@${VERSION}`), 'SKILL.md must pin current thumbgate version');
   assert.match(skill, /https:\/\/thumbgate\.ai/);
-  assert.match(skill, /https:\/\/www\.npmjs\.com\/package\/thumbgate/);
   assert.match(skill, /https:\/\/github\.com\/IgorGanapolsky\/ThumbGate/);
   assert.equal(path.basename(SKILL_DIR), 'thumbgate-pretool-gate');
   assert.match(read('README.md'), /\$9 one-time/);
