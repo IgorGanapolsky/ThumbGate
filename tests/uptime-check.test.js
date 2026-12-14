@@ -195,7 +195,7 @@ test('uptime-check workflow: schedule, queue, cache state and secrets only throu
   }
 });
 
-test('a failed issue close keeps the state down so the next run closes it', async (t) => {
+test('a failed issue close is retried on the next run without repeating the recovery alert', async (t) => {
   const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
   let patches = 0;
   const issues = [{ number: 1, title: 'thumbgate.ai is down (uptime check)', state: 'open' }];
@@ -214,11 +214,18 @@ test('a failed issue close keeps the state down so the next run closes it', asyn
       res.writeHead(404); res.end('{}');
     });
   });
-  t.after(() => { site.close(); api.close(); });
+  const slackMessages = [];
+  const slack = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { slackMessages.push(body); res.writeHead(200); res.end('ok'); });
+  });
+  t.after(() => { site.close(); api.close(); slack.close(); });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   const stateFile = path.join(dir, 'state');
   fs.writeFileSync(stateFile, 'down 2026-12-14T10:00:00Z\n');
   const base = {
+    SLACK_WEBHOOK: `http://127.0.0.1:${slack.address().port}/hook`,
     UPTIME_STATE_FILE: stateFile,
     UPTIME_URLS: `http://127.0.0.1:${site.address().port}/health`,
     GH_TOKEN: 'test-token',
@@ -228,9 +235,12 @@ test('a failed issue close keeps the state down so the next run closes it', asyn
   let r = await run(base);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(issues[0].state, 'open');
-  assert.equal(fs.readFileSync(stateFile, 'utf8'), 'down 2026-12-14T10:00:00Z\n');
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), 'closing 2026-12-14T10:00:00Z\n');
+  assert.equal(slackMessages.length, 1);
   r = await run(base);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(issues[0].state, 'closed');
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+  // The retry only closes the issue; the recovery alert is not sent again.
+  assert.equal(slackMessages.length, 1);
 });

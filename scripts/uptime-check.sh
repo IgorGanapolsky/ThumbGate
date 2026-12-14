@@ -160,15 +160,18 @@ prev_state=""
 prev_since=""
 if [[ -r "${STATE_FILE}" ]]; then
   read -r prev_state prev_since < "${STATE_FILE}" || true
-  [[ "${prev_state}" == "up" || "${prev_state}" == "down" ]] || { prev_state=""; prev_since=""; }
+  # "closing": the site is back and the recovery alert went out, but the outage issue has not closed yet.
+  [[ "${prev_state}" == "up" || "${prev_state}" == "down" || "${prev_state}" == "closing" ]] || { prev_state=""; prev_since=""; }
 fi
 echo "previous state: ${prev_state:-none}${prev_since:+ since ${prev_since}}; now: ${now_state}"
 
 exit_code=0
 since="${NOW}"
 if [[ "${now_state}" == "down" ]]; then
-  if [[ "${prev_state}" == "down" ]]; then
+  if [[ "${prev_state}" == "down" || "${prev_state}" == "closing" ]]; then
+    # The outage issue is still open, so a site that drops again while closing is the same outage.
     since="${prev_since:-${NOW}}"
+    now_state=down
     echo "Still down since ${since}; already reported."
   else
     echo "Site went down: alerting."
@@ -182,8 +185,18 @@ else
     ISSUE_CLOSE_FAILED=0
     send_alert recovered "thumbgate.ai is back up" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
     if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
-      echo "::warning::The outage issue did not close; keeping the state down so the next run retries."
-      now_state=down
+      echo "::warning::The outage issue did not close; the next run retries the close without re-sending the alert."
+      now_state=closing
+      since="${prev_since:-${NOW}}"
+    fi
+  elif [[ "${prev_state}" == "closing" ]]; then
+    ISSUE_CLOSE_FAILED=0
+    work_dir="${work}"
+    if issue_ok; then
+      issue_alert recovered "thumbgate.ai is back up (it was down from ${prev_since}). ${RUN_LINK}" || true
+    fi
+    if [[ "${ISSUE_CLOSE_FAILED}" == 1 ]]; then
+      now_state=closing
       since="${prev_since:-${NOW}}"
     fi
   elif [[ "${prev_state}" == "up" ]]; then
