@@ -4303,17 +4303,19 @@ function splitSelfProtectShellSegments(command) {
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
 const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
-const HEREDOC_TEXT_HEADER = /^(?:cat|tee)\s+(?:-a\s+)?(?:>{1,2}\s*)?([\w./~-]+)\s*<<\s*(['"]?)(\w+)\2$/;
+const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~-]+)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
 function textWithoutInertForcePushMentions(command) {
   const original = String(command || '');
   const lines = original.split('\n');
   const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
-  if (!header || !DOCUMENT_TARGET.test(header[1]) || /[\r\u2028\u2029]/.test(original)) return original;
+  // JavaScript treats NBSP, VT, FF and BOM as whitespace and `\w` as ASCII only; bash does neither, so accept printable ASCII, tab and newline only.
+  if (!/^[\t\n\x20-\x7e]*$/.test(original)) return original;
+  if (!header || !DOCUMENT_TARGET.test(header[1])) return original;
   const end = lines.indexOf(header[3], 1);
   if (end === -1) return original;
   // Nothing may follow the closing line except blank lines: any further command is judged as it is.
-  if (lines.slice(end + 1).some((line) => line.trim() !== '')) return original;
+  if (lines.slice(end + 1).some((line) => !/^[ \t]*$/.test(line))) return original;
   const body = lines.slice(1, end).join('\n');
   if (!header[2] && /[$`\\]/.test(body)) return original;
   return lines[0].replace(/\s*<<\s*['"]?\w+['"]?$/, '');
