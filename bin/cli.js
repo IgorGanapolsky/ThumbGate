@@ -4001,8 +4001,17 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
     if ((detected && detected.signal === 'up') || (!detected && sendGate.isReleasePrompt(prompt))) {
       const released = sendGate.releaseHolds({ feedbackDir });
       const isThumbsUp = Boolean(detected && detected.signal === 'up');
+      // The turn the thumbs-up rates, so credit goes to the work that turn did and not to the last tool call.
+      let ratedCalls;
+      if (isThumbsUp) {
+        try {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
+          ({ ratedCalls } = sendGate.ratedAttachment(transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'up' }) : null));
+        } catch (_) { ratedCalls = undefined; }
+      }
       const approval = isThumbsUp
-        ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' })
+        ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', ratedCalls })
         : null;
       const parts = [];
       const effects = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects'));

@@ -18,6 +18,31 @@ const CONFIRM_RE = /^\s*(?:yes|yep|yeah|y|ok(?:ay)?|sure|go\s+ahead|do\s+it|proc
 // An answer that only acknowledges ("Understood.", "Got it") did no work worth keeping as a pattern.
 const ACK_ONLY_RE = /^\s*(?:understood|got\s+it|noted|ok(?:ay)?|sure|will\s+do|thanks?(?:\s+you)?|you'?re\s+welcome|glad\s+(?:it|that)\s+helped)[\s!.,]*$/iu;
 
+// Messages the harness or another agent slips in as a "user" turn (field report 14 Dec 2026: a subagent hand-back was
+// rated as if the person had typed it). They are part of the turn the person's real message started, not a request.
+const AGENT_PROMPT_RE = /^\s*(?:another\s+claude\s+session\s+sent\s+a\s+message|\[subagent\s+hand-?back\]|\[system\s+notification|stop\s+hook\s+feedback|<agent-message|<task-notification|<system-reminder|<relay\b|<coordinator-relay)/i;
+// ThumbGate's own tools never earn credit for the work a thumb praises.
+const OWN_TOOL_RE = /thumbgate/i;
+
+/** Fold agent and hook messages into the typed request they arrived under; drop ThumbGate's own tool calls. */
+function personTurns(turns) {
+  const out = [];
+  for (const turn of turns) {
+    const prev = out[out.length - 1];
+    if (prev && AGENT_PROMPT_RE.test(turn.prompt || '')) {
+      prev.text.push(...turn.text);
+      prev.calls.push(...turn.calls);
+      prev.tools.push(...turn.tools);
+      prev.replyId = turn.replyId || prev.replyId;
+      prev.sessionId = prev.sessionId || turn.sessionId;
+      prev.lastTimestamp = turn.lastTimestamp || prev.lastTimestamp;
+      continue;
+    }
+    out.push({ ...turn, text: [...turn.text], calls: [...turn.calls], tools: [...turn.tools] });
+  }
+  return out.map((t) => ({ ...t, calls: t.calls.filter((c) => !OWN_TOOL_RE.test(c.name)), tools: t.tools.filter((n) => !OWN_TOOL_RE.test(n)) }));
+}
+
 function readTail(file) {
   const fd = fs.openSync(file, 'r');
   try {
@@ -41,7 +66,7 @@ const oneLine = (text, max) => {
 /** The approved turn: the last one with an answer whose request was not itself feedback (👍, thanks). */
 function approvedTurn(entries, before = null) {
   const cutoff = Number.isFinite(before) ? before : null;
-  const turns = collectTurns(entries)
+  const turns = personTurns(collectTurns(entries))
     .filter((t) => t.text.length || t.calls.length)
     .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
   for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -69,7 +94,7 @@ function readEntries(transcriptPath) {
  */
 function lastAnsweredTurn(entries, before = null) {
   const cutoff = Number.isFinite(before) ? before : null;
-  const turns = collectTurns(entries)
+  const turns = personTurns(collectTurns(entries))
     .filter((t) => t.text.length || t.calls.length)
     .filter((t) => cutoff === null || !t.timestamp || Date.parse(t.timestamp) < cutoff);
   const turn = turns[turns.length - 1];
@@ -132,4 +157,4 @@ function findTranscript({ sessionId, projectDir, home = null } = {}) {
   return null;
 }
 
-module.exports = { patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
+module.exports = { AGENT_PROMPT_RE, personTurns, patternFromTranscript, ratedTurn, commandInTurn, approvedTurn, findTranscript, THUMBS_ONLY_RE, CONFIRM_RE };
