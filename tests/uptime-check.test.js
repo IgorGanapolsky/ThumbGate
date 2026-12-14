@@ -194,3 +194,43 @@ test('uptime-check workflow: schedule, queue, cache state and secrets only throu
     assert.doesNotMatch(line, /\$\{\{\s*secrets/);
   }
 });
+
+test('a failed issue close keeps the state down so the next run closes it', async (t) => {
+  const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
+  let patches = 0;
+  const issues = [{ number: 1, title: 'thumbgate.ai is down (uptime check)', state: 'open' }];
+  const api = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'GET') { res.writeHead(200); res.end(JSON.stringify(issues.filter((i) => i.state === 'open'))); return; }
+      if (req.method === 'POST') { res.writeHead(201); res.end('{}'); return; }
+      if (req.method === 'PATCH') {
+        patches += 1;
+        if (patches === 1) { res.writeHead(500); res.end('{}'); return; }
+        issues[0].state = JSON.parse(body).state; res.writeHead(200); res.end('{}'); return;
+      }
+      res.writeHead(404); res.end('{}');
+    });
+  });
+  t.after(() => { site.close(); api.close(); });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const stateFile = path.join(dir, 'state');
+  fs.writeFileSync(stateFile, 'down 2026-12-14T10:00:00Z\n');
+  const base = {
+    UPTIME_STATE_FILE: stateFile,
+    UPTIME_URLS: `http://127.0.0.1:${site.address().port}/health`,
+    GH_TOKEN: 'test-token',
+    GITHUB_REPOSITORY: 'o/r',
+    GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
+  };
+  let r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'open');
+  assert.equal(fs.readFileSync(stateFile, 'utf8'), 'down 2026-12-14T10:00:00Z\n');
+  r = await run(base);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'closed');
+  assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
+});
