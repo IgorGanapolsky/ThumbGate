@@ -34,6 +34,7 @@ const {
   evaluateUniversalClaims,
 } = require('./universal-claim-evaluator');
 const { evaluateDeployProof } = require('./deploy-proof-gate');
+const { evaluateStarterReplyRules } = require('./starter-reply-rules');
 
 // Lie-phrase patterns. These match common "claim of completion" wording
 // the agent emits without verification. Word-boundary anchored to avoid
@@ -419,10 +420,24 @@ function main() {
     return;
   }
 
+  // Starter reply rules (soft): a score reached by loosening the rubric, asking what we work on without reading, an
+  // outside action claimed without a receipt.
+  const starter = evaluateStarterReplyRules(text, calls);
+  const starterReminder = starter.length
+    ? ['⚠️ ThumbGate starter rules:', ...starter.map((line) => `   ${line}`)].join('\n')
+    : '';
+
   // Completion claims ("fixed", "verified", "all green") only count in a turn that ran no command at all.
-  if (calls.some((call) => !NON_CHECK_TOOLS.has(call.name))) return;
-  const claim = findClaim(text);
-  if (!claim) return; // no completion claim made; silent
+  const ranCommand = calls.some((call) => !NON_CHECK_TOOLS.has(call.name));
+  const claim = ranCommand ? null : findClaim(text);
+  if (!claim) {
+    // No completion claim to check: the starter reminder, if any, is all there is to say.
+    if (starterReminder) {
+      writePendingReminder(payload.session_id, starterReminder);
+      process.stdout.write(starterReminder + '\n');
+    }
+    return;
+  }
 
   // Strict mode (THUMBGATE_STRICT_ENFORCEMENT=1): hard-block the stop. Emit a
   // Stop-hook block decision so Claude Code does NOT end the turn — the agent
@@ -444,8 +459,9 @@ function main() {
     '   If the work really is verified, re-state the claim with the proof.',
     '   If not, retract and run the verification before re-asserting.',
   ].join('\n');
-  writePendingReminder(payload.session_id, reminder);
-  process.stdout.write(reminder + '\n');
+  const combined = starterReminder ? `${reminder}\n${starterReminder}` : reminder;
+  writePendingReminder(payload.session_id, combined);
+  process.stdout.write(combined + '\n');
 }
 
 // Path-resolve check instead of `require.main === module`. SonarCloud's
