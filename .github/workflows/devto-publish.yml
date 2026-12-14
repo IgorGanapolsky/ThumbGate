@@ -1,0 +1,52 @@
+name: dev.to publish
+
+# Publishes one markdown article (dev.to front matter, passed base64-encoded so
+# drafts never land in this public tree) to dev.to,
+# refuses to post a title that is already on the account, then checks the
+# public URL answers 200. Manual dispatch only.
+
+on:
+  workflow_dispatch:
+    inputs:
+      markdown_b64:
+        description: Base64 of the article markdown, dev.to front matter included
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+      ARTICLE_B64: ${{ inputs.markdown_b64 }}
+    steps:
+      - name: Publish once and verify
+        run: |
+          node <<'JS'
+          const key = process.env.DEVTO_API_KEY;
+          if (!key) throw new Error('DEVTO_API_KEY secret is empty');
+          const body = Buffer.from(process.env.ARTICLE_B64 || '', 'base64').toString('utf8');
+          if (!body.startsWith('---')) throw new Error('markdown must start with dev.to front matter');
+          const title = (body.match(/^title:\s*(.+)$/m) || [])[1];
+          if (!title) throw new Error('front matter has no title');
+          const headers = { 'api-key': key, 'content-type': 'application/json', accept: 'application/vnd.forem.api-v1+json' };
+          (async () => {
+            const mine = await (await fetch('https://dev.to/api/articles/me/all?per_page=1000', { headers })).json();
+            const dup = Array.isArray(mine) && mine.find((a) => a.title.trim() === title.trim());
+            if (dup) { console.log(`Already on dev.to, not posting again: ${dup.url}`); return; }
+            const res = await fetch('https://dev.to/api/articles', { method: 'POST', headers, body: JSON.stringify({ article: { body_markdown: body } }) });
+            const out = await res.json();
+            if (res.status !== 201) throw new Error(`dev.to answered ${res.status}: ${JSON.stringify(out).slice(0, 300)}`);
+            console.log(`Published: ${out.url} (id ${out.id})`);
+            for (let i = 0; i < 12; i++) {
+              const r = await fetch(out.url, { redirect: 'follow' });
+              if (r.status === 200) { console.log(`Public URL answers 200: ${out.url}`); return; }
+              await new Promise((s) => setTimeout(s, 10000));
+            }
+            throw new Error(`Public URL did not answer 200: ${out.url}`);
+          })().catch((e) => { console.error(e.message); process.exit(1); });
+          JS
