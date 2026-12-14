@@ -1962,24 +1962,26 @@ function resolveJourneyState(req, parsed) {
   ) || createJourneyId('acq');
   const secure = isSecureRequest(req);
   const setCookieHeaders = [];
+  // A visitor who sends Global Privacy Control or Do Not Track gets no journey cookies (the ids still ride on links).
+  const privacySignal = String(req.headers['sec-gpc'] || '').trim() === '1' || String(req.headers.dnt || '').trim() === '1';
 
-  if (cookies[VISITOR_COOKIE_NAME] !== visitorId) {
+  if (!privacySignal && cookies[VISITOR_COOKIE_NAME] !== visitorId) {
     setCookieHeaders.push(serializeCookie(VISITOR_COOKIE_NAME, visitorId, {
       maxAge: VISITOR_COOKIE_MAX_AGE_SECONDS,
       secure,
     }));
   }
-  if (cookies[SESSION_COOKIE_NAME] !== sessionId) {
+  if (!privacySignal && cookies[SESSION_COOKIE_NAME] !== sessionId) {
     setCookieHeaders.push(serializeCookie(SESSION_COOKIE_NAME, sessionId, { secure }));
   }
-  if (cookies[ACQUISITION_COOKIE_NAME] !== acquisitionId) {
+  if (!privacySignal && cookies[ACQUISITION_COOKIE_NAME] !== acquisitionId) {
     setCookieHeaders.push(serializeCookie(ACQUISITION_COOKIE_NAME, acquisitionId, { secure }));
   }
 
   const queryUtm = readLandingUtm(params);
   const cookieUtm = parseLandingUtmCookie(cookies[UTM_COOKIE_NAME]);
   const landingUtm = queryUtm.utm_source ? queryUtm : cookieUtm;
-  if (queryUtm.utm_source && JSON.stringify(queryUtm) !== JSON.stringify(cookieUtm)) {
+  if (!privacySignal && queryUtm.utm_source && JSON.stringify(queryUtm) !== JSON.stringify(cookieUtm)) {
     setCookieHeaders.push(serializeCookie(UTM_COOKIE_NAME, JSON.stringify(queryUtm), {
       maxAge: UTM_COOKIE_MAX_AGE_SECONDS,
       secure,

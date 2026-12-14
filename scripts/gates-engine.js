@@ -3996,6 +3996,8 @@ function matchGate(gate, toolName, toolInput = {}, options = {}) {
         if (!isGhApiPrCreateCommand(String(toolInput.command || ''))) {
           return { matched: false, matchText, affectedFiles };
         }
+      } else if (isInertGitPushText(gate, toolName, toolInput)) {
+        return { matched: false, matchText, affectedFiles };
       } else if (isInertEchoOfLearnedCommand(gate, toolName, toolInput)) {
         return { matched: false, matchText, affectedFiles };
       } else {
@@ -4291,6 +4293,52 @@ function splitSelfProtectShellSegments(command) {
   }
   if (current) segments.push(current);
   return segments;
+}
+
+
+// Field report 2026-12-14: the push gates denied a command that only wrote a notes file whose text mentioned a force
+// push. Design: docs/designs/2026-12-14-inert-push-text.md. Seven adversarial review rounds showed that no pattern cleaner for
+// quoted text (echo, printf, commit messages) is safe on a hard block, so this handles the one case the shell makes
+// provably inert: a heredoc into a document file, and nothing else in the command. The body of `<<'TAG'` is never
+// expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
+// Anything else comes back unchanged, so the old matching applies and a real push still blocks.
+const DOCUMENT_TARGET = /^[\w./~-]+\.md$/i;
+const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~][\w./~-]*)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
+
+// Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
+// environment can swap them: exported shell functions, startup files that run before each command, or a relative
+// or empty PATH entry that a repository file could shadow.
+function shellEnvironmentKeepsCatAndTeeReal(env = process.env) {
+  if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee)(?:%%|\(\))$/.test(key))) return false;
+  if (env.BASH_ENV || env.ENV || env.CLAUDE_ENV_FILE || env.ZDOTDIR || env.SHELLOPTS) return false;
+  return String(env.PATH || '').split(':').every((dir) => dir.startsWith('/'));
+}
+
+function textWithoutInertForcePushMentions(command, env = process.env) {
+  const original = String(command || '');
+  if (!shellEnvironmentKeepsCatAndTeeReal(env)) return original;
+  const lines = original.split('\n');
+  const header = HEREDOC_TEXT_HEADER.exec(lines[0]);
+  // JavaScript treats NBSP, VT, FF and BOM as whitespace and `\w` as ASCII only; bash does neither, so accept printable ASCII, tab and newline only.
+  if (!/^[\t\n\x20-\x7e]*$/.test(original)) return original;
+  if (!header || !DOCUMENT_TARGET.test(header[1])) return original;
+  const end = lines.indexOf(header[3], 1);
+  if (end === -1) return original;
+  // Nothing may follow the closing line except blank lines: any further command is judged as it is.
+  if (lines.slice(end + 1).some((line) => !/^[ \t]*$/.test(line))) return original;
+  const body = lines.slice(1, end).join('\n');
+  if (!header[2] && /[$`\\]/.test(body)) return original;
+  return lines[0].replace(/\s*<<\s*['"]?\w+['"]?$/, '');
+}
+
+function isInertGitPushText(gate, toolName, toolInput) {
+  if ((gate.source && gate.source !== 'harness') || toolName !== 'Bash' || !gate.pattern) return false;
+  if (!/^git\\s\+push/.test(String(gate.pattern).replace(/^\(\?[a-z]+\)/, ''))) return false;
+  try {
+    return !compileGatePattern(gate).test(textWithoutInertForcePushMentions(String((toolInput && toolInput.command) || '')));
+  } catch {
+    return false;
+  }
 }
 
 function extractRedirectTargetsFromSegment(segment) {
@@ -4716,6 +4764,7 @@ function matchSelfProtectHardFloor(gate, toolName, toolInput = {}) {
     if (!Array.isArray(gate.toolNames) || !gate.toolNames.includes(toolName)) return null;
     if (!matchText || !gate.pattern) return null;
     try {
+      if (isInertGitPushText(gate, toolName, toolInput)) return null;
       const regex = compileGatePattern(gate);
       if (!patternMatchesCommand(regex, matchText)) return null;
     } catch {
@@ -5010,6 +5059,12 @@ function sentinelWhy(report) {
   const drivers = Array.isArray(report && report.drivers) ? report.drivers : [];
   const top = drivers.slice().sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, 2).map((d) => d.key).filter(Boolean);
   return top.length ? ` Why: ${top.join(', ')}.` : '';
+}
+
+// The workflow sentinel classifies raw command text, so it needs the same inert-text cleanup as the push gates.
+function sentinelToolInput(toolName, toolInput) {
+  if (toolName !== 'Bash' || !toolInput || typeof toolInput.command !== 'string' || !/git\s+push/.test(toolInput.command)) return toolInput;
+  return { ...toolInput, command: textWithoutInertForcePushMentions(toolInput.command) };
 }
 
 function buildSentinelGateResult(report) {
@@ -5414,7 +5469,7 @@ async function evaluateGatesAsyncInner(toolName, toolInput, configPath, options 
   }
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
+  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
@@ -5748,7 +5803,7 @@ function evaluateGatesInner(toolName, toolInput, configPath, options = {}) {
   if (process.env.THUMBGATE_SANDBOX_EVAL === '1') return null;
 
   const skipAdvisoryGuards = isSafeSecretStorageWrite(toolName, toolInput, process.cwd());
-  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, toolInput, {
+  const sentinelReport = skipAdvisoryGuards ? null : evaluateWorkflowSentinel(toolName, sentinelToolInput(toolName, toolInput), {
     governanceState,
   });
   const sentinelDecision = recordSentinelDecision(sentinelReport, toolName, toolInput, execution);
@@ -7601,7 +7656,9 @@ function canonicalRetryInput(toolName, toolInput) {
   if (toolName !== 'Bash') return null;
   const original = String((toolInput && toolInput.command) || '');
   if (!original) return null;
-  const canonical = canonicalizeCommandForGates(original);
+  // Flattening a heredoc onto one line would put its body back in command position, so clean inert push text first.
+  const base = /git\s+push/.test(original) ? textWithoutInertForcePushMentions(original) : original;
+  const canonical = canonicalizeCommandForGates(base);
   if (!canonical || canonical === original) return null;
   return { ...toolInput, command: canonical, originalCommand: original };
 }
@@ -8053,6 +8110,7 @@ function evaluateAgentIdentityLifecycleGate(toolName, toolInput) {
 }
 
 module.exports = {
+  textWithoutInertForcePushMentions,
   DEFAULT_HARD_BLOCK_GATE_IDS,
   isNeverUnblockable,
   isDefaultHardBlock,
