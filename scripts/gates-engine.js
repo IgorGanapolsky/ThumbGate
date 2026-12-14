@@ -4297,13 +4297,13 @@ function splitSelfProtectShellSegments(command) {
 
 
 // Field report 2026-12-14: the push gates denied a command that only wrote a notes file whose text mentioned a force
-// push. Design: docs/designs/2026-12-14-inert-push-text.md. Six adversarial review rounds showed that no pattern cleaner for
+// push. Design: docs/designs/2026-12-14-inert-push-text.md. Seven adversarial review rounds showed that no pattern cleaner for
 // quoted text (echo, printf, commit messages) is safe on a hard block, so this handles the one case the shell makes
 // provably inert: a heredoc into a document file, and nothing else in the command. The body of `<<'TAG'` is never
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
-const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|rst)$/i;
-const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~-]+)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
+const DOCUMENT_TARGET = /^[\w./~-]+\.md$/i;
+const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~][\w./~-]*)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
 // Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
 // environment can swap them: exported shell functions, startup files that run before each command, or a relative

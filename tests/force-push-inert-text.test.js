@@ -1,7 +1,7 @@
 'use strict';
 
 // Field report 2026-12-14 (Claude Enterprise, usefulness 35/100): the force-push gate denied a command that only wrote
-// a markdown file. A heredoc into a document file is data. Three adversarial design rounds showed quoted-text cleaning
+// a markdown file. A heredoc into a document file is data. Seven adversarial design rounds showed quoted-text cleaning
 // (echo, printf, commit messages) cannot be made safe on a hard block, so only the heredoc is cleaned.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -26,7 +26,7 @@ test('a heredoc that only writes a document file does not trip the push gates', 
     `cat > notes.md <<EOF\n${P} is bad\nEOF`,
     `cat >> docs/x.md <<'EOF'\nrun ${PF} never\nEOF`,
     `cat > docs/rules.md <<"END"\n$(${P}) is only text here\nEND\n`,
-    `tee -a log.txt <<'EOF'\n${P}\nEOF`,
+    `tee -a log.md <<'EOF'\n${P}\nEOF`,
   ]) {
     assert.equal(pushGateFor(command), null, `inert heredoc was blocked: ${command}`);
   }
@@ -93,8 +93,15 @@ test('the cleaner declines when the environment can swap cat or tee', () => {
 });
 
 test('executable-adjacent file types are not treated as documents', () => {
-  for (const file of ['ci.yml', 'package.json', 'a.html', 'x.yaml', 'data.csv']) {
+  for (const file of ['ci.yml', 'package.json', 'a.html', 'x.yaml', 'data.csv', 'a.txt', 'a.log', 'a.rst', 'a.sh', 'a.py']) {
     const command = `cat > ${file} <<'EOF'\n${P}\nEOF`;
     assert.equal(textWithoutInertForcePushMentions(command, { PATH: '/usr/bin' }), command, file);
   }
+});
+
+test('an uppercase .MD document is allowed, a path starting with a dash is not', () => {
+  const env = { PATH: '/usr/bin' };
+  assert.equal(textWithoutInertForcePushMentions(`cat > NOTES.MD <<'EOF'\n${P}\nEOF`, env), 'cat > NOTES.MD');
+  const dashed = `cat -x.md <<'EOF'\n${P}\nEOF`;
+  assert.equal(textWithoutInertForcePushMentions(dashed, env), dashed);
 });
