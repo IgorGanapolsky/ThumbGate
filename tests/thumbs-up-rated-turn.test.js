@@ -69,3 +69,13 @@ test('a real person message that merely quotes an agent phrase is not merged awa
   ]), { signal: 'up' });
   assert.equal(rated.request, 'now fix the bug');
 });
+
+test('a shell-invoked ThumbGate command is never credited or held', () => {
+  const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-tu-sh-'));
+  sendGate.evaluate({ feedbackDir, toolName: 'Bash', toolInput: { command: 'psn-alarm-triage --last' }, sessionId: 's' });
+  sendGate.evaluate({ feedbackDir, toolName: 'Bash', toolInput: { command: 'npx thumbgate capture up' }, sessionId: 's' });
+  const approval = sendGate.recordApproval({ feedbackDir, sessionId: 's' });
+  assert.ok(approval);
+  assert.doesNotMatch(approval.signature || '', /thumbgate/i);
+  assert.match(approval.signature, /psn-alarm-triage/);
+});
