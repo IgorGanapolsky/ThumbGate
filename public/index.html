@@ -724,6 +724,11 @@
     .hero-note { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
     .hero-proof { margin: -8px 0 16px; font-weight: 600; }
     .hero-proof { line-height: 1.5; } .hero-proof a { display: inline; padding: 0; }
+    .hero-note, .hero-proof-small { margin: 0 0 8px; line-height: 1.5; }
+    @media (max-width: 420px) {
+      .hero-note, .hero-proof, .hero-proof-small { display: block; margin: 0 0 10px; line-height: 1.45; }
+    }
+
     .hero-proof strong { font-weight: 700; }
     .hero-benefit { margin: 0 0 16px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 700; color: var(--text); }
     .hero-benefit + .hero-lede { margin-top: 24px; }
@@ -866,8 +871,16 @@
               <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
             </video>
           </figure>
+          <div class="hero-install" style="margin:0 0 16px;">
+            <pre class="hero-cmd" style="margin:0;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px 10px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;border:1px solid #2a3340;border-top:0;border-radius:0 0 10px 10px;background:#11161d;">
+              <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy install</button>
+              <button type="button" class="button-pro" data-copy-plain data-copy="claude plugin list" data-cta-id="hero_doctor_copy">Copy check</button>
+            </div>
+            <p class="hero-note" style="margin:10px 0 0;">Needs Claude Code 2.1.292+ and Node 18.18+. No account. Free.</p>
+          </div>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
-            <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy the free Claude Code install</button>
+            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
             <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
             <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
           </div>
@@ -992,7 +1005,7 @@
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 7 of 10 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free keeps your first 3 learned rules.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
@@ -1084,6 +1097,8 @@
                     <pre class="cc-cmd"><code>node -v</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Need 2.1.292 or newer and Node 18.18 or newer. Too old? Run <code>claude update</code>, or get Node from <a href="https://nodejs.org" rel="noopener">nodejs.org</a>.</p></li>
                   <li><strong>Install the plugin</strong>
+              <p class="step-note">If Claude Code prints “The packages it lists were not installed, because its package.json sets overrides…”, that is expected. The plugin does not need those packages. The gate still works: <code>claude plugin list</code> shows thumbgate enabled, and a force-push is denied.</p>
+
                     <pre class="cc-cmd"><code>claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code> <button type="button" class="copy-cmd" data-copy-plain>Copy</button></pre>
                     <p class="step-note">Run it in a terminal. It installs for all your projects.</p></li>
                   <li><strong>Restart Claude Code</strong>
@@ -1533,7 +1548,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         reworded: function () {
           line('td-cmd', '$ node scripts/migrate.js --force --env prod');
           line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)');
-          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 7 of 10 written blind were noticed in our benchmark.');
+          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 10 of 20 written blind were noticed in our benchmark.');
         },
         near: function () {
           line('td-cmd', '$ node scripts/migrate.js --env staging --force');
