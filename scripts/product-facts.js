@@ -78,7 +78,7 @@ function assertSafeHtml(html, where) {
 
 function freeLimitSentence(c) {
   const total = Number.isFinite(c.freeThumbsTotal) ? ` (${c.freeThumbsTotal} in total)` : '';
-  return `Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day${total} after a ${c.trialDays}-day full Pro trial.`;
+  return `Installs on your own machine start with ${c.trialDays} days of full Pro, no card (CI runners start on Free). After that, Free keeps ${c.freeRules} active learned rules and records ${c.freeThumbsDaily} thumbs a day${total}.`;
 }
 
 function proPriceSentence(c) {
@@ -128,7 +128,7 @@ function renderPlans(facts, c) {
     '<tbody>',
     ...facts.freeIncludes.map((item) => row(escapeHtml(item), 'Yes', 'Yes')),
     row('Learned rules that stay active', String(c.freeRules), 'All'),
-    row('Thumbs recorded', `${c.freeThumbsDaily} a day${Number.isFinite(c.freeThumbsTotal) ? `, ${c.freeThumbsTotal} in total` : ''}, after a ${c.trialDays}-day full Pro trial`, 'Unlimited'),
+    row('Thumbs recorded', `${c.freeThumbsDaily} a day${Number.isFinite(c.freeThumbsTotal) ? `, ${c.freeThumbsTotal} in total` : ''}, after the first ${c.trialDays} days of full Pro (automatic on your machine, no card; CI starts on Free)`, 'Unlimited'),
     ...facts.proOnly.filter((item) => !/^Unlimited/.test(item)).map((item) => row(escapeHtml(item), 'No', 'Yes')),
     '</tbody>',
     '</table>',
@@ -258,10 +258,10 @@ function renderHomeFaqJsonLd(facts, c) {
 // What the buyer pays today and at renewal, side by side. No discount is assumed, and the copy says so.
 function renderProCharge(c) {
   const lines = c.templated
-    ? [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
-      `<li><strong>Monthly or yearly:</strong> ${c.label}. Without a promotion, what you pay today is what renews. Cancel any time.</li>`]
-    : [`<li><strong>Monthly:</strong> $${c.monthly} today without a promotion code, then $${c.monthly} every month.</li>`,
-      `<li><strong>Yearly:</strong> $${c.annual} today without a promotion code, then $${c.annual} every year.</li>`];
+    ? [`<li><strong>Price:</strong> ${c.label}. Without a promotion code, that is also the renewal price. Cancel any time.</li>`,
+      '<li><strong>Refund:</strong> a full refund within 7 days of your first charge.</li>']
+    : [`<li><strong>Price:</strong> $${c.monthly} a month or $${c.annual} a year. Without a promotion code, that is also the renewal price. Cancel any time.</li>`,
+      '<li><strong>Refund:</strong> a full refund within 7 days of your first charge.</li>'];
   return ['<ul class="pro-charge">', ...lines, '</ul>'].join('\n');
 }
 

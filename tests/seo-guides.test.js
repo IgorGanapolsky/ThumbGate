@@ -187,7 +187,7 @@ describe('SEO guide and comparison pages', () => {
     );
 
     assert.ok(
-      html.includes('npx thumbgate native-messaging-audit'),
+      html.includes('thumbgate native-messaging-audit'),
       'browser automation safety guide should include the native messaging audit command'
     );
   });
@@ -198,7 +198,7 @@ describe('SEO guide and comparison pages', () => {
       'utf-8'
     );
 
-    assert.ok(html.includes('npx thumbgate background-governance --json'));
+    assert.ok(html.includes('thumbgate background-governance --json'));
     assert.ok(html.includes('pre-dispatch governance check'));
     assert.ok(html.includes('risk-tiered review'));
     assert.ok(html.includes('team pilot'));
@@ -234,7 +234,7 @@ describe('SEO guide and comparison pages', () => {
 
     assert.ok(html.includes('AI Agent Governance Sprint'));
     assert.ok(html.includes('request-only 14-day team pilot'));
-    assert.ok(html.includes('npx thumbgate background-governance --check --json'));
+    assert.ok(html.includes('thumbgate background-governance --check --json'));
     assert.ok(html.includes('workflow-sprint-intake'));
     assert.ok(html.includes('Ready to scope the sprint?'));
     const paidOfferHrefs = Array.from(
@@ -258,7 +258,7 @@ describe('SEO guide and comparison pages', () => {
     assert.ok(html.includes('AI Deployment Readiness'));
     assert.ok(html.includes('deployment companies'));
     assert.ok(html.includes('governance and proof layer'));
-    assert.ok(html.includes('npx thumbgate background-governance --check --json'));
+    assert.ok(html.includes('thumbgate background-governance --check --json'));
     assert.ok(html.includes('14-day team pilot'));
     assert.ok(html.includes('/pilot?utm_source=website'));
     assert.ok(html.includes('utm_content=diagnostic'));
@@ -275,7 +275,7 @@ describe('SEO guide and comparison pages', () => {
       'utf-8'
     );
 
-    assert.ok(html.includes('npx thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json'));
+    assert.ok(html.includes('thumbgate model-candidates --workload=dashboard-analysis --provider=openai --json'));
     assert.ok(html.includes('dashboard-analysis workload'));
     assert.ok(html.includes('chart-spec validity'));
     assert.ok(html.includes('Benchmark Before Routing Expensive Agent Work'));
@@ -292,7 +292,7 @@ describe('SEO guide and comparison pages', () => {
     assert.ok(html.includes('Checkpoint cross-layer refactors'));
     assert.ok(html.includes('Protect generated graph artifacts'));
     assert.ok(html.includes('Knowledge Graph Safety'));
-    assert.ok(html.includes('npx thumbgate code-graph-guardrails'));
+    assert.ok(html.includes('thumbgate code-graph-guardrails'));
   });
 
   it('developer machine supply chain guide routes local compromise risk into pre-action checks', () => {
@@ -342,9 +342,9 @@ describe('SEO guide and comparison pages', () => {
       'utf-8'
     );
 
-    assert.ok(proxyPointer.includes('npx thumbgate proxy-pointer-rag-guardrails'));
+    assert.ok(proxyPointer.includes('thumbgate proxy-pointer-rag-guardrails'));
     assert.ok(proxyPointer.includes('Section tree and image pointer grounding'));
-    assert.ok(precision.includes('npx thumbgate rag-precision-guardrails'));
+    assert.ok(precision.includes('thumbgate rag-precision-guardrails'));
     assert.ok(precision.includes('Retrieval baseline before tuning'));
     assert.ok(precision.includes('Two-stage verifier for structural near misses'));
   });
@@ -356,7 +356,7 @@ describe('SEO guide and comparison pages', () => {
     );
 
     assert.ok(html.includes('Internal AI Engineering Stacks Need Pre-Action Enforcement'));
-    assert.ok(html.includes('npx thumbgate ai-engineering-stack-guardrails'));
+    assert.ok(html.includes('thumbgate ai-engineering-stack-guardrails'));
     assert.ok(html.includes('AI gateway gate'));
     assert.ok(html.includes('MCP portal gate'));
     assert.ok(html.includes('AGENTS.md and LLM wiki freshness gate'));
@@ -401,9 +401,9 @@ describe('SEO guide and comparison pages', () => {
       'utf-8'
     );
 
-    assert.ok(contextGuide.includes('npx thumbgate long-running-agent-context-guardrails'));
+    assert.ok(contextGuide.includes('thumbgate long-running-agent-context-guardrails'));
     assert.ok(contextGuide.includes('Director journals'));
-    assert.ok(reasoningGuide.includes('npx thumbgate reasoning-efficiency-guardrails'));
+    assert.ok(reasoningGuide.includes('thumbgate reasoning-efficiency-guardrails'));
     assert.ok(reasoningGuide.includes('Step-Level Verifier Checks'));
   });
 
@@ -442,7 +442,7 @@ describe('SEO guide and comparison pages', () => {
     );
 
     assert.ok(html.includes('DeepSeek V4 Runtime Guardrails'));
-    assert.ok(html.includes('npx thumbgate deepseek-v4-runtime-guardrails'));
+    assert.ok(html.includes('thumbgate deepseek-v4-runtime-guardrails'));
     assert.ok(html.includes('Hybrid sparse attention'));
   });
 
@@ -456,7 +456,7 @@ describe('SEO guide and comparison pages', () => {
     assert.ok(html.includes('PagedAttention'));
     assert.ok(html.includes('continuous batching'));
     assert.ok(html.includes('prefix caching'));
-    assert.ok(html.includes('npx thumbgate model-runtime-guardrails --runtime=vllm'));
+    assert.ok(html.includes('thumbgate model-runtime-guardrails --runtime=vllm'));
     assert.ok(html.includes('cache-isolation proof'));
     assert.ok(html.includes('Free CLI, optional Pro. Teams can request a 14-day pilot.'));
   });

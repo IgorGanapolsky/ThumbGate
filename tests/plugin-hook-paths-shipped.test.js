@@ -27,6 +27,8 @@ function pluginPaths() {
 }
 
 // Local modules a script loads: require('./x') and require(path.join(pkgRoot, 'scripts', 'x')).
+const OPTIONAL_PRIVATE = new Set(['scripts/history-distiller.js']);
+
 function localRequires(file) {
   const src = fs.readFileSync(path.join(ROOT, file), 'utf8');
   const dir = path.dirname(file);
@@ -66,7 +68,8 @@ test('the scripts the plugin hooks run ship together with every local module the
     const file = queue.shift();
     if (seen.has(file)) continue;
     seen.add(file);
-    if (!packed.has(file)) missing.push(file);
+    // Private-core modules the shipped hooks load only inside a try/catch (the fallback runs without them).
+    if (!packed.has(file) && !OPTIONAL_PRIVATE.has(file)) missing.push(file);
     for (const rel of localRequires(file)) {
       const resolved = resolveModule(rel);
       if (!resolved) continue; // guarded optional require of a module that is not in the repo

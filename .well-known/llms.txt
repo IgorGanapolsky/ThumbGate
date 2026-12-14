@@ -72,12 +72,12 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - terraform destroy, kubectl delete, aws s3 rm and other cloud or cluster wipes. Default: Denied. Strict mode: Denied.
 - Sending a secret out, for example curl -d @.env. Default: Denied. Strict mode: Denied.
 - Switching ThumbGate off, for example pkill -f thumbgate or uninstalling it from inside the agent. Default: Denied. Strict mode: Denied.
-- git push origin main (a push to the default branch). Default: Denied (lift it for an hour with npx thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
+- git push origin main (a push to the default branch). Default: Denied (lift it for an hour with thumbgate unblock protected-branch-push --reason "why you need it"). Strict mode: Denied.
 - A command you gave a thumbs-down, right after and each time it runs again. Default: Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. Strict mode: Denied (a rule that would have blocked your past safe calls stays a Warning).
 - A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through). Default: Denied. Strict mode: Denied.
 - Other flagged actions, for example npm publish or git commit --no-verify. Default: Warning. Strict mode: Denied.
 - Claude Code runs a deploy (a push, a merge, kubectl apply, aws ecs update-service) and says it is deployed or live with no health or status read after it (Stop hook). Default: Reply sent back once to add proof. It checks that proof is present, not that it is true. Strict mode: Same as default.
-- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged. Strict mode: Warning for common rewordings, not caught for the rest.
+- The same action, reworded (for example python3 -c "shutil.rmtree(...)" after a thumbs-down on rm -rf). Default: Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks). Strict mode: Warning for common rewordings, not caught for the rest.
 - Damage from a command ThumbGate allows. Default: Not contained. ThumbGate is not a sandbox. Strict mode: Not contained.
 
 - Claude Code: Denied and Warning, tested end to end
@@ -87,7 +87,7 @@ ThumbGate turns your thumbs-downs on an AI coding agent's commands into checks t
 - Pydantic AI Pax: Denied and Warning
 - Cline, OpenCode, Amp and other MCP-only clients: Advisory
 
-- Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial.
+- Installs on your own machine start with 7 days of full Pro, no card (CI runners start on Free). After that, Free keeps 3 active learned rules and records 2 thumbs a day.
 - Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 - Not shipped in any plan: SAML single sign-on.
 - Team is $24 per user per month with a 14-day free trial, bought self-serve at https://thumbgate.ai/checkout/pro?plan_id=team&seat_count=2 (two seats minimum, pick your seat count at checkout, enter a card, charged on day 14, cancel anytime before day 14, no sales call): thumbgate team create, invite teammates, and share warn or deny rules that every teammate's machine pulls, with Slack or webhook alerts to the owner for secret-leak blocks and break-glass overrides and an owner-only audit history of who added, changed, removed or overrode a rule, hash-chained so an edited history is detected. Free accounts can join a team as teammates. Enterprise buyers who want a guided rollout can still request a 14-day pilot at https://thumbgate.ai/pilot.
