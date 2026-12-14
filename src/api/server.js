@@ -3398,7 +3398,7 @@ function renderCheckoutIntentPage(prefilledEmail = '', parsed = null, options = 
 *{box-sizing:border-box}
 body{margin:0;color:var(--text);background:radial-gradient(circle at 72% 4%,rgba(56,215,255,.13),transparent 32rem),linear-gradient(180deg,#080b10 0%,#0b1018 45%,#080b10 100%);font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
 main{max-width:520px;margin:6vh auto;padding:28px 24px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
-.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;font-weight:850;letter-spacing:-.02em;color:var(--text);text-decoration:none}
+.brand{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:22px;font-weight:850;letter-spacing:-.02em;color:var(--text);text-decoration:none}
 .brand img{width:31px;height:31px}
 h1{font-size:24px;margin:0 0 8px;color:var(--text)}.price{font-size:32px;font-weight:800;color:var(--text);margin:8px 0 4px}.price small{font-size:14px;color:var(--muted);font-weight:400}
 p{color:#cbd5e1;margin:8px 0}form{margin:0}
@@ -3438,7 +3438,7 @@ ${hiddenInputs}
 </form>
 <p class="gate-note" id="gate-note" role="status"${gateNoticeText ? '' : ' style="display:none"'}>${gateNoticeText}</p>
 <noscript><p class="gate-note">Turn on JavaScript to continue to Stripe.</p></noscript>
-<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. If ThumbGate does not work on your setup and we cannot fix it, we refund your first payment within 7 days of the first charge (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
+<p class="choice-note">Stripe asks for your email and card on the next page. Cancel anytime. Not for you? Ask, and we refund your first payment within 7 days of the first charge, no conditions (<a href="/terms" style="display:inline;color:#94a3b8">terms</a>).</p>
 ${planView.team
     ? `<p class="choice-note">Pro is for one developer; a hosted org dashboard is not generally available.</p>
 <p class="back"><a href="/pricing?seat_count=${planView.team.seats}#team-seats" id="team-back">← Back to pricing</a></p>`

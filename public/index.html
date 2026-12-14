@@ -803,6 +803,11 @@
     .td-reset { color: var(--muted); }
     .td-fine { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
     .foresight { margin: 22px 0 0; max-width: 860px; }
+    /* Standalone links meet the 44px target; links inside sentences keep the WCAG 2.5.8 inline exception. */
+    .nav-logo, .release-badge, .footer-links a, .offer-links a, .hero-copy .actions a, .hero-proof-small > a:only-child, [data-tools-we-use] a, [data-listed-on] a { min-height: 44px; display: inline-flex; align-items: center; }
+    .footer-links a { padding: 0 4px; }
+    #preview-app [role="tab"], #preview-app button, .nav-buy { min-height: 44px; }
+    main details > summary { min-height: 44px; padding: 11px 0; box-sizing: border-box; cursor: pointer; }
     .foresight .td-term { min-height: 0; }
     .td-btn[hidden] { display: none; }
     @media (max-width: 520px) { .hero-visual { display: none; } .teach-demo { padding: 10px; } .td-term { font-size: 12px; } .td-btn { flex: 1 1 calc(50% - 8px); } .td-reason { flex-basis: 100%; } }
@@ -1092,6 +1097,7 @@
           </div>
         </div>
 </details>
+        <details class="install-fold"><summary>Other agents, your rule files, telemetry and the local dashboard</summary>
         <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
@@ -1100,6 +1106,7 @@
 <!-- product-facts:telemetry-short:end -->
         </div>
         <p class="hero-note" id="thumbgate-dashboard-command">Local dashboard, free: <code>thumbgate dashboard --open</code>, or <code>/thumbgate-dashboard</code> inside Claude Code.</p>
+        </details>
       </div>
     </section>
 
@@ -1125,13 +1132,15 @@
 </table>
 <!-- product-facts:capability-table-home:end -->
         <p class="hero-note">The main rows. <a href="/guide#what-it-does">The full table</a> adds protected-branch pushes, backtested checks and what a hook cannot contain.</p>
+        <details class="install-fold coverage-notes"><summary>Which agents it enforces in, the four terms, the Stop hook and rule states</summary>
 <!-- product-facts:runtimes-note:start -->
 <p class="hero-note"><strong>Claude Code</strong>: Denied and Warning, tested end to end. <strong>Cursor</strong>: Shell commands: Denied and Warning, tested end to end. Other tools: Advisory. <strong>Grok Build terminal app</strong>: Shell commands: Denied by the plugin hook (checked by calling the hook directly, not yet inside grok). Other tools: Advisory. <strong>Codex, Gemini CLI</strong>: Wired, not yet tested end to end with each agent's own payload. <strong>Pydantic AI Pax</strong>: Denied and Warning. <strong>Cline, OpenCode, Amp and other MCP-only clients</strong>: Advisory. Advisory means it does not guarantee a stop.</p>
 <!-- product-facts:runtimes-note:end -->
         <p class="hero-note"><strong>Warning</strong>: the command can still run. <strong>Denied</strong>: the hook stops it. Other checks warn by default and deny in strict mode: they only warn unless you turn on strict mode (<code>THUMBGATE_STRICT_ENFORCEMENT=1</code>). <a href="/guide#what-it-does">All four terms</a>.</p>
 
         <p class="hero-note" id="proof-before-claim"><strong>Stop hook:</strong> a deploy claim with no health read after it is sent back once; it blocks once so a reply can never loop. <a href="/learn/proof-before-claim-deploy-gate">How it works</a>.</p>
-        <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>              <details class="flow-raw" id="recorded-evidence">
+        <p class="hero-note"><strong>Rule states:</strong> <strong>Saved</strong> means recorded from your thumbs-down. <strong>Active, warns</strong> means a matching command is flagged and can still run. <strong>Active, denies</strong> means the hook stops it. <strong>Inactive at plan limit</strong> means saved but not checked, because free keeps 3 active.</p>
+        </details>              <details class="flow-raw" id="recorded-evidence">
           <summary>Recorded hook output behind this page</summary>
           <div class="hero-terminal" id="hero-recorded-deny" aria-label="Recorded PreToolUse decisions: correct, warn on retry, deny catastrophic">
             <div class="terminal-chrome" aria-hidden="true">
