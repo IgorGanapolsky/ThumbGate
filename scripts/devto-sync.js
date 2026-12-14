@@ -17,13 +17,20 @@ const fs = require('node:fs');
 
 const API = 'https://dev.to/api';
 
+// YAML scalars may be quoted; Forem stores the unquoted value.
+function unquote(value) {
+  const m = /^(["'])([\s\S]*)\1$/.exec(value);
+  if (!m) return value;
+  return m[1] === '"' ? m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\') : m[2].replace(/''/g, "'");
+}
+
 function parseFrontMatter(markdown) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(markdown);
   if (!match) throw new Error('missing dev.to front matter');
   const fields = {};
   for (const line of match[1].split(/\r?\n/)) {
     const kv = /^([A-Za-z_]+):\s*(.*)$/.exec(line);
-    if (kv) fields[kv[1]] = kv[2].trim();
+    if (kv) fields[kv[1]] = unquote(kv[2].trim());
   }
   if (!fields.title) throw new Error('front matter has no title');
   return fields;
@@ -47,6 +54,8 @@ function findExisting(articles, fields) {
 async function syncFile(file, { key, fetchImpl = fetch, log = console.log, sleep } = {}) {
   const markdown = fs.readFileSync(file, 'utf8');
   const fields = parseFrontMatter(markdown);
+  // Without published: true Forem silently saves a draft; refuse instead.
+  if (fields.published !== 'true') throw new Error(`${file}: front matter must say published: true`);
   const headers = {
     'api-key': key,
     'content-type': 'application/json',

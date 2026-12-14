@@ -44,6 +44,14 @@ test('parseFrontMatter reads title and canonical_url, rejects files without fron
   assert.throws(() => parseFrontMatter('no front matter'), /front matter/);
 });
 
+test('parseFrontMatter unquotes YAML titles so an existing post is recognised', () => {
+  const quoted = ARTICLE.replace('title: Keys in agent logs', 'title: "Keys in agent logs"');
+  assert.equal(parseFrontMatter(quoted).title, 'Keys in agent logs');
+  assert.equal(parseFrontMatter(ARTICLE.replace('title: Keys in agent logs', "title: 'It''s here'")).title, "It's here");
+  const fields = parseFrontMatter(quoted.replace(/canonical_url:.*\n/, ''));
+  assert.equal(findExisting([{ id: 9, title: 'Keys in agent logs' }], fields).id, 9);
+});
+
 test('findExisting matches canonical_url ignoring query, trailing slash and case', () => {
   const fields = parseFrontMatter(ARTICLE);
   const hit = findExisting([{ id: 1, title: 'Other', canonical_url: 'https://MacYoloSafeguards.io/redact-api-keys-from-agent-logs?utm=x' }], fields);
@@ -65,4 +73,15 @@ test('syncFile updates the existing article instead of posting a duplicate', asy
   assert.equal(result.action, 'updated');
   assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
   assert.ok(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/articles/42')));
+});
+
+test('syncFile refuses a file not marked published: true, before any API call', async () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'devto-')), 'draft.md');
+  fs.writeFileSync(file, ARTICLE.replace('published: true', 'published: false'));
+  let calls = 0;
+  await assert.rejects(syncFile(file, { key: 'k', fetchImpl: async () => { calls += 1; } }), /published: true/);
+  assert.equal(calls, 0);
 });
