@@ -61,3 +61,17 @@ Measured before this design: the two patterns were run over every added line of 
 3. Add the changeset.
 4. Verify: `node --test tests/ship-policy.test.js` passes (30 tests, the new one included); ship-gate on the pull request shows `policy` green and the design-review check green.
 5. Rollback: remove the two objects; no data, schema or runtime state depends on them.
+
+<!-- design-review
+verdict: GO
+doc_sha256: 58486d42d96b82af8914afa990f45a6bddd74ec05b8eb394748a7ed937367746
+author_run: session_01XTbxEXGpMETUTwJBB9xxkE
+stamped_at: 2026-12-14T20:40:06Z
+egm_commit: d306fb1fe813115d2ee5da11abb3fc949f4962ee
+review comprehension: docs/designs/reviews/2026-12-14-ship-gate-token-patterns/comprehension.md
+report_sha256 comprehension: f4f5fec594d590432b3d61c6d11e30777aaf74336964457e7b6fe44375d55686
+review adversarial: docs/designs/reviews/2026-12-14-ship-gate-token-patterns/adversarial.md
+report_sha256 adversarial: a5c4e8d1f10a183120a8f8e363093f69444815d68daca699ef9575bdcac8b9d2
+review readiness: docs/designs/reviews/2026-12-14-ship-gate-token-patterns/readiness.md
+report_sha256 readiness: bf624ab4df3a53a6c93943813d7c694390f2cd5cf94e0ace7a3cccf516ed0bc8
+-->
