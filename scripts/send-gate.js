@@ -259,6 +259,8 @@ function shellSignature(command) {
 // `rm -rf tests/` and `rm -rf build/` stay different actions.
 const samePart = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
 const sameAction = (held, current) => Boolean(current) && normalizeSignature(held).split('\n').some((part) => current.split('\n').some((cur) => samePart(part, cur)));
+// ThumbGate's own MCP tools and shell commands (`npx thumbgate capture up`) are never the work a thumb is about.
+const isOwnAction = (a) => /thumbgate/i.test(String(a.toolName || '')) || /(?:^|[\s/])thumbgate(?:\s|$)/i.test(String(a.signature || ''));
 const shownAction = (signature) => signature.split('\n').join(' …` and `');
 
 // ---------------------------------------------------------------------------
@@ -537,7 +539,7 @@ function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(),
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
   if (!holdsEnabled(state)) return null;
-  const inWindow = state.actions.filter((a) => !a.readOnly && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  const inWindow = state.actions.filter((a) => !a.readOnly && !isOwnAction(a) && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
   // A thumb rates one reply. When the caller knows that reply's calls, only an action that reply ran can be held; a
   // thumb on words alone holds nothing (field report 14 Dec 2026: a thumbs-down landed on an unrelated command).
   const recent = Array.isArray(ratedCalls) ? inWindow.filter((a) => ranInRatedTurn(a, ratedCalls)) : inWindow;
@@ -598,10 +600,14 @@ function releaseHolds({ feedbackDir, now = Date.now(), by = 'person' }) {
  * Returns the approval, or null when there was no recent action to approve.
  * @param {{feedbackDir: string, sessionId?: string, now?: number}} opts
  */
-function recordApproval({ feedbackDir, sessionId = '', now = Date.now() }) {
+function recordApproval({ feedbackDir, sessionId = '', now = Date.now(), ratedCalls }) {
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
-  const recent = state.actions.filter((a) => now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  // A thumbs-up praises the work, never ThumbGate's own tools (14 Dec 2026: it "approved" capture_feedback); when the
+  // rated turn is known, only an action that turn ran earns the credit.
+  const recent = state.actions
+    .filter((a) => now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId) && !isOwnAction(a))
+    .filter((a) => !Array.isArray(ratedCalls) || ranInRatedTurn(a, ratedCalls));
   const last = recent[recent.length - 1];
   if (!last) return null;
   const approval = {
