@@ -66,11 +66,11 @@ describe('thumbgate.ai/udemy', () => {
 
   it('REQ-02: the free install comes first and Pro is below it, labelled optional', async () => {
     const res = await request('GET', '/udemy');
-    const install = res.body.indexOf('npx thumbgate init');
+    const install = res.body.indexOf('thumbgate init');
     const pro = res.body.indexOf('/checkout/pro');
     assert.ok(install > 0 && pro > install, 'install command appears before the Pro link');
     assert.match(res.body, /Optional: ThumbGate Pro/);
-    assert.match(res.body, /THUMBGATE_INSTALL_SOURCE=udemy npx thumbgate init/);
+    assert.match(res.body, /THUMBGATE_INSTALL_SOURCE=udemy thumbgate init/);
   });
 
   it('the page carries SoftwareApplication structured data (AGENTS.md schema integrity)', async () => {

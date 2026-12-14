@@ -122,11 +122,11 @@
   </ol>
 
   <h2>Get the number on your machine</h2>
-  <pre><code>npx thumbgate init        # wire the PreToolUse hook
+  <pre><code>thumbgate init        # wire the PreToolUse hook
 # ...let your agent run for a few hours...
-npx thumbgate cost        # see what the gates were worth</code></pre>
+thumbgate cost        # see what the gates were worth</code></pre>
   <p>Or as JSON, if you want to ship it to a dashboard:</p>
-  <pre><code>npx thumbgate cost --json | jq .savings.dollarsSaved</code></pre>
+  <pre><code>thumbgate cost --json | jq .savings.dollarsSaved</code></pre>
 
   <div class="quote">"The category isn't 'FinOps for AI' — it's 'gates that stop the spend so FinOps has less to report on.' One sits behind the other."</div>
 

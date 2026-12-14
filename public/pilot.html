@@ -67,6 +67,7 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
       <p class="lede"><strong>Request-only.</strong> A 14-day bounded evaluation, one repo and one agent to start, ending with an assurance report from your own logs. Book a 20-minute kickoff call and we plan it together; pricing is discussed on that call.</p>
       <p><a class="book" href="https://calendly.com/igorganapolsky/thumbgate-team-pilot-kickoff?utm_source=thumbgate&amp;utm_medium=pilot_page" data-cta-id="pilot_book_kickoff" rel="noopener">Book the 20-minute kickoff call</a></p>
       <p class="lede">Rather write first? Use the form and a person replies by email.</p>
+      <p class="lede" id="team-self-serve">Want to start today without a call? Team comes with a 14-day free trial that you start yourself: <a href="/pricing?utm_source=pilot&amp;utm_medium=pilot_page&amp;utm_campaign=team_trial#team-seats" data-cta-id="pilot_team_self_serve">choose your seats</a>.</p>
       <ul class="signals">
         <li><strong>Your agent:</strong> Claude Code, Cursor, Codex, Gemini or another.</li>
         <li><strong>Your team:</strong> from a handful of people to a few hundred.</li>
@@ -116,9 +117,9 @@ footer { padding:28px 0 40px; border-top:1px solid var(--line); color:var(--mute
     <h2 id="runs-title">How the pilot runs</h2>
     <p>Your agent proposes actions. Your team decides which ones it may repeat. Every decision is written down, so at the end you have a record, not an impression.</p>
     <ol class="steps">
-      <li><strong>Start with one repo.</strong>Run <code>npx thumbgate init</code> in the repository where an agent mistake would hurt most. Nothing else changes.</li>
+      <li><strong>Start with one repo.</strong>Run <code>thumbgate init</code> in the repository where an agent mistake would hurt most. Nothing else changes.</li>
       <li><strong>Your team decides.</strong>When the agent does something wrong, give it a thumbs-down. That becomes a prevention rule, and ThumbGate warns or blocks the next repeat before it runs.</li>
-      <li><strong>Evidence for every decision.</strong>Each allow, warn and block is logged on your machine. <code>npx thumbgate inventory</code> turns the log into a report: decisions per tool, the gates that blocked most, activity per day and the false-block rate.</li>
+      <li><strong>Evidence for every decision.</strong>Each allow, warn and block is logged on your machine. <code>thumbgate inventory</code> turns the log into a report: decisions per tool, the gates that blocked most, activity per day and the false-block rate.</li>
       <li><strong>Decide at day 14.</strong>Review the report with us. Add more repos, keep it on one, or stop. The rules and the log stay with you.</li>
     </ol>
   </section>

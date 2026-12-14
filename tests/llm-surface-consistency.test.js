@@ -233,17 +233,7 @@ test('the one-line category claim agrees across every surface that defines the p
 });
 
 test('the npm package name agrees with package.json wherever it is published', () => {
-  // Surfaces that link to the registry must link to THIS package.
-  const surfacesLinkingToNpm = ['README.md', 'public/llm-context.md', '.well-known/llms.txt'];
-
-  for (const file of surfacesLinkingToNpm) {
-    const text = readText(file);
-    assert.ok(
-      text.includes(CANONICAL.npmUrl),
-      `${file} does not link to the canonical npm package ${CANONICAL.npmUrl}`,
-    );
-  }
-
+  // The npm registry is retired as an install route (2026-12-14), so no surface links to it.
   // No surface may advertise a different npm package as "the" package.
   for (const { file } of PUBLISHED_SURFACES) {
     const foreign = readText(file).match(/npmjs\.com\/package\/([\w@/-]+)/g) || [];

@@ -125,7 +125,7 @@ function buildGoogleAiModeMonetizedArticle({
       'https://github.com/IgorGanapolsky/ThumbGate',
       'https://www.linkedin.com/in/igor-ganapolsky-664324431/',
       'https://x.com/IgorGanapolsky',
-      'https://www.npmjs.com/package/thumbgate',
+      'https://thumbgate.ai/install',
       'https://zyvop.com/author/igorganapolsky',
     ],
   };

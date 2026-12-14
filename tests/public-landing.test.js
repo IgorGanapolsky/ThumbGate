@@ -725,7 +725,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
-  assert.match(landingPage, /npx thumbgate dashboard --open/);
+  assert.match(landingPage, /thumbgate dashboard --open/);
   assert.match(landingPage, /<code>THUMBGATE_STRICT_ENFORCEMENT=1<\/code>/);
   assert.ok(lede.split(/\s+/).length <= 45, `hero lede is ${lede.split(/\s+/).length} words`);
 });

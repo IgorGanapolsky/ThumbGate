@@ -38,5 +38,5 @@ test('public guide and README document empty-dashboard success', () => {
   assert.match(guide, /Hidden metric/);
   assert.match(guide, /HowTo/);
   assert.match(readme, /Progressive wiring/);
-  assert.match(readme, /npx thumbgate doctor/);
+  assert.match(readme, /thumbgate doctor/);
 });
