@@ -114,7 +114,9 @@ describe('/checkout/pro confirmation gate (closes 0/50 conversion leak)', () => 
     assert.doesNotMatch(body, /bot-deflects/);
     assert.doesNotMatch(body, /buy\.stripe\.com\//);
     assert.match(body, /<form action="\/go\/pro-direct" method="POST"[^>]*data-i="pro_checkout_direct_stripe"/);
-    assert.match(body, /button\.primary,[^{]*\{[^}]*background:#22d3ee/);
+    // The checkout page uses the site's own button color (the green primary button on thumbgate.ai), not the old cyan.
+    assert.match(body, /button\.primary,[^{]*\{[^}]*background:var\(--green\)/);
+    assert.match(body, /\/assets\/brand\/thumbgate-mark-inline-v3\.svg/);
     assert.match(body, /guardForm\(directForm,/);
     assert.doesNotMatch(body, /<form action="https:\/\/buy\.stripe\.com\//);
   });
