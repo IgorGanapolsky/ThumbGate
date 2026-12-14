@@ -15,7 +15,8 @@
 
 // Bump when any table or rule below changes what a command reduces to: stored families from another version stop matching.
 // v4: ENV=value prefixes reduce to --env value; generic short-flag aliases; TRUNCATE == DELETE FROM; quoted `run "a b"`.
-const TOKENIZER_VERSION = 4;
+// v5: npm config flags before `--` in `npm run` read as npm-config:<flag>; flags after `--` go to the script.
+const TOKENIZER_VERSION = 5;
 const WRAPPERS = new Set(['sudo', 'nohup', 'time', 'command', 'exec', 'env']);
 const RUNNERS = new Set(['npm', 'yarn', 'pnpm', 'bun']);
 const RUN_WORDS = new Set(['run', 'run-script']);
