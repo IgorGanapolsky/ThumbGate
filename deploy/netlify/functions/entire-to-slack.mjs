@@ -95,7 +95,11 @@ export default async (req) => {
     await post(bot, CHANNEL_NAME, payload);
     return new Response('sent', { status: 200 });
   } catch (err) {
-    return new Response(String(err.message || err).slice(0, 200), { status: err.code === 'no_channel' ? 424 : 502 });
+    const detail = String((err && err.message) || err).slice(0, 200);
+    console.error('entire-to-slack: post failed:', detail);
+    if (err && err.code === 'no_channel') return new Response('slack channel not found', { status: 424 });
+    if (/account_inactive|invalid_auth|token_revoked|not_authed/.test(detail)) return new Response('slack_token_dead', { status: 502 });
+    return new Response('slack post failed', { status: 502 });
   }
 };
 
