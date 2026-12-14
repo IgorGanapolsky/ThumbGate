@@ -103,7 +103,7 @@
 
   <h2>What it does</h2>
   <ol>
-    <li>When the agent finishes a reply, Claude Code runs the Stop hook that <code>npx thumbgate init</code> installs (<code>thumbgate claim-stop-check</code>). The ThumbGate Claude plugin runs the same hook.</li>
+    <li>When the agent finishes a reply, Claude Code runs the Stop hook that <code>thumbgate init</code> installs (<code>thumbgate claim-stop-check</code>). The ThumbGate Claude plugin runs the same hook.</li>
     <li>The hook looks for a deploy claim: "deployed", "shipped", "now live", "is live", "in production". It skips "not deployed yet", "once it is deployed", "will be live", and questions.</li>
     <li>It looks for a result in the same reply: a <code>/health</code> JSON snapshot, a <code>buildSha</code> or an HTTP 200, next to the production host, or a CI line you name, such as "Deploy verified". A curl command with no output is not proof, and a reported failure (connection refused, HTTP 5xx, <code>"status":"error"</code>) cancels it. "Deployed to staging" is not a production claim.</li>
     <li>Claim and no proof: the reply is blocked once, and the agent is told to run the check and paste the output, or to say "not verified".</li>
@@ -129,7 +129,7 @@
   <div class="cta-box">
     <h2>Make "it's live" mean something</h2>
     <p>Install ThumbGate in a Claude Code project. The deploy-proof gate is on by default.</p>
-    <div class="cta-install">npx thumbgate init</div>
+    <div class="cta-install">thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide">Read the setup guide</a>
       <a class="cta-link cta-link-secondary" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/scripts/deploy-proof-gate.js" target="_blank" rel="noopener">Read the hook source</a>
@@ -146,7 +146,7 @@
 
 <div class="sticky-cta">
   <span>Require proof before "deployed"</span>
-  <code>npx thumbgate init</code>
+  <code>thumbgate init</code>
   <a href="/guide?utm_source=deploy_proof_gate&amp;utm_medium=learn&amp;utm_campaign=proof_before_claim">Setup guide</a>
 </div>
 

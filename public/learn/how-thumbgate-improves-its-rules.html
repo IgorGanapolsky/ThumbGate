@@ -60,7 +60,7 @@ figure.flow svg { min-width: 760px; width: 100%; height: auto; }
   <h2>1. Capture</h2>
   <ul>
     <li>In Claude Code, type <code>thumbs down: what went wrong</code> right after a bad command.</li>
-    <li>From a terminal: <code>npx thumbgate capture --feedback=down --context="Never run DROP on production tables"</code>.</li>
+    <li>From a terminal: <code>thumbgate capture --feedback=down --context="Never run DROP on production tables"</code>.</li>
     <li>The lesson is stored locally under <code>.thumbgate/</code>. A thumbs-up records what worked and can release a hold.</li>
   </ul>
 
@@ -82,27 +82,27 @@ figure.flow svg { min-width: 760px; width: 100%; height: auto; }
   <h2>4. Measure whether it stuck</h2>
   <table class="scores">
     <tr><th>Command</th><th>What it shows</th></tr>
-    <tr><td><code>npx thumbgate effect</code></td><td>Repeat mistakes after a lesson, and blocks you later overrode</td></tr>
-    <tr><td><code>npx thumbgate effect --receipts</code></td><td>Each recent correction (30-day window) and whether the same mistake came back</td></tr>
-    <tr><td><code>npx thumbgate stats</code></td><td>Approval rate and recent trend</td></tr>
-    <tr><td><code>npx thumbgate gate-audit</code></td><td>Read-only: replays each learned rule on past allowed actions and reports fires, sample size and the 95% upper bound</td></tr>
-    <tr><td><code>npx thumbgate blocks</code>, <code>recap</code></td><td>Blocks and overrides; a shareable summary</td></tr>
-    <tr><td><code>npx thumbgate why-blocked</code></td><td>Trace of the newest block</td></tr>
-    <tr><td><code>npx thumbgate rule-preview --pattern "npm publish" --days 30</code></td><td>Replays a candidate pattern over your history before you rely on it. Add <code>--check</code> to fail when the result is not verified</td></tr>
+    <tr><td><code>thumbgate effect</code></td><td>Repeat mistakes after a lesson, and blocks you later overrode</td></tr>
+    <tr><td><code>thumbgate effect --receipts</code></td><td>Each recent correction (30-day window) and whether the same mistake came back</td></tr>
+    <tr><td><code>thumbgate stats</code></td><td>Approval rate and recent trend</td></tr>
+    <tr><td><code>thumbgate gate-audit</code></td><td>Read-only: replays each learned rule on past allowed actions and reports fires, sample size and the 95% upper bound</td></tr>
+    <tr><td><code>thumbgate blocks</code>, <code>recap</code></td><td>Blocks and overrides; a shareable summary</td></tr>
+    <tr><td><code>thumbgate why-blocked</code></td><td>Trace of the newest block</td></tr>
+    <tr><td><code>thumbgate rule-preview --pattern "npm publish" --days 30</code></td><td>Replays a candidate pattern over your history before you rely on it. Add <code>--check</code> to fail when the result is not verified</td></tr>
   </table>
   <p>With little history the reports say so. On our replay install, <code>effect</code> printed "Lesson lift: not enough data yet" and we published that as is: <a href="/learn/how-we-test-whether-learned-rules-help">the benchmark page</a>.</p>
 
   <h2>5. Tune under your control</h2>
   <ul>
-    <li><code>npx thumbgate improve</code> proposes loosening checks you keep overriding and tightening ones that keep firing. Nothing changes until <code>--apply</code>.</li>
+    <li><code>thumbgate improve</code> proposes loosening checks you keep overriding and tightening ones that keep firing. Nothing changes until <code>--apply</code>.</li>
     <li><code>THUMBGATE_SELF_TUNE=apply</code> is an opt-in unattended mode that only tightens; loosening always waits for you.</li>
-    <li>By hand: edit <code>.thumbgate/auto-promoted-gates.json</code>; <code>npx thumbgate unblock &lt;gate-id&gt; --reason "why"</code> for a time-boxed, audited override (catastrophic, secret and self-protect gates cannot be lifted); <code>npx thumbgate forget &lt;id|text&gt;</code> is a dry run until <code>--apply</code> and needs an interactive confirmation.</li>
+    <li>By hand: edit <code>.thumbgate/auto-promoted-gates.json</code>; <code>thumbgate unblock &lt;gate-id&gt; --reason "why"</code> for a time-boxed, audited override (catastrophic, secret and self-protect gates cannot be lifted); <code>thumbgate forget &lt;id|text&gt;</code> is a dry run until <code>--apply</code> and needs an interactive confirmation.</li>
   </ul>
 
   <h2>Supporting surfaces</h2>
   <ul>
     <li><strong>Foresight</strong> lists mistakes that repeated across your recent Claude Code sessions at session start. It is advisory and blocks nothing. <a href="/learn/learning-replay">See real output</a>.</li>
-    <li><code>npx thumbgate dashboard --open</code> opens the local dashboard; <code>npx thumbgate brain --write</code> saves <code>.thumbgate/BRAIN.md</code>.</li>
+    <li><code>thumbgate dashboard --open</code> opens the local dashboard; <code>thumbgate brain --write</code> saves <code>.thumbgate/BRAIN.md</code>.</li>
     <li>Pro adds lesson search and recall, and DPO export of your thumbs-up and thumbs-down pairs.</li>
   </ul>
 
@@ -116,7 +116,7 @@ figure.flow svg { min-width: 760px; width: 100%; height: auto; }
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it on your own agent</h2>
     <p>Free for Claude Code. <a href="/pricing" data-cta-id="learn_improves_rules_pricing">See Free and Pro</a>.</p>
-    <div class="cta-install">$ npx thumbgate init --agent claude --ref improves-rules</div>
+    <div class="cta-install">$ thumbgate init --agent claude --ref improves-rules</div>
   </div>
   <div class="related">
     <h3>Related</h3>
