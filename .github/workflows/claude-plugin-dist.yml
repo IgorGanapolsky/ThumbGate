@@ -53,7 +53,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # Plumbing commands never run git hooks; the repository's own hooks are gone once the tree is replaced.
-          git config core.hooksPath /dev/null
+          mkdir -p "$RUNNER_TEMP/nohooks"
+          git config core.hooksPath "$RUNNER_TEMP/nohooks"
           parent=""
           if git ls-remote --exit-code --heads origin claude-plugin-dist >/dev/null 2>&1; then
             git fetch --depth=1 origin claude-plugin-dist
