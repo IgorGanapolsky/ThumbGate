@@ -116,7 +116,7 @@
   <ul>
     <li><strong>A 95% upper bound on the false-fire rate.</strong> With zero fires in <em>n</em> past actions, the bound is 1 &minus; 0.05<sup>1/<em>n</em></sup>, about 3/<em>n</em> (the "rule of three"). With some fires, it uses the Wilson score interval.</li>
     <li><strong>An evidence label</strong> for each rule: <code>none</code> (no past actions to check), <code>weak</code> (no fires, but the bound is still above 5%), <code>strong</code> (no fires and the bound is at or under 5%, which takes 59 or more clean checks), or <code>fires-on-safe-actions</code>.</li>
-    <li><strong>A command to audit every learned rule at any time:</strong> <code>thumbgate gate-audit</code> (add <code>--json</code> for scripts). It is read-only. It skips the original mistake each rule was learned from, since that action was allowed before anyone thumbs-downed it.</li>
+    <li><strong>A command to audit every learned rule at any time:</strong> <code>npx thumbgate gate-audit</code> (add <code>--json</code> for scripts). It is read-only. It skips the original mistake each rule was learned from, since that action was allowed before anyone thumbs-downed it.</li>
   </ul>
   <p>Newly promoted block rules also keep their audit, so a rule's record shows "0 of 81 past actions, strong" instead of just "0".</p>
 
@@ -130,8 +130,8 @@
 
   <h2>Try it this week</h2>
   <ol>
-    <li>Install or update: <code>thumbgate init</code>. The <code>gate-audit</code> command ships in the first npm release after 1.45.2.</li>
-    <li>Run <code>thumbgate gate-audit</code> and look for <code>weak</code> and <code>fires-on-safe-actions</code> rows.</li>
+    <li>Install or update: <code>npx thumbgate init</code>. The <code>gate-audit</code> command ships in the first npm release after 1.45.2.</li>
+    <li>Run <code>npx thumbgate gate-audit</code> and look for <code>weak</code> and <code>fires-on-safe-actions</code> rows.</li>
     <li>Treat a <code>fires-on-safe-actions</code> rule as one to narrow or remove before you turn on strict enforcement, and a <code>weak</code> rule as untested, not proven.</li>
   </ol>
 
@@ -144,7 +144,7 @@
   <div class="cta-box">
     <h2>Rules that block mistakes, and stay out of the way</h2>
     <p>See how much evidence stands behind each learned rule.</p>
-    <div class="cta-install">thumbgate gate-audit</div>
+    <div class="cta-install">npx thumbgate gate-audit</div>
     <div class="cta-actions">
       <a class="cta-link" href="/learn/deterministic-agent-workflows">Read deterministic agent workflows</a>
       <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">Read MCP pre-action checks</a>
@@ -161,7 +161,7 @@
 
 <div class="sticky-cta">
   <span>Audit your learned rules for false triggers</span>
-  <code>thumbgate init</code>
+  <code>npx thumbgate init</code>
   <a href="/guide?utm_source=trigger_audit&amp;utm_medium=learn&amp;utm_campaign=cpu_inside_llm">Setup guide</a>
 </div>
 

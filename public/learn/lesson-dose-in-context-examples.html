@@ -40,7 +40,7 @@
     {
       "@type": "Question",
       "name": "How do I measure how many lessons my agent should see?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Set THUMBGATE_LESSON_DOSE=on. Each session is shown 1, 2 or 3 matched lessons. After 20+ prompts per dose, thumbgate effect reports whether more lessons cut repeat mistakes, made no difference, or started to interfere, and the fewest lessons that work as well as the best."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Set THUMBGATE_LESSON_DOSE=on. Each session is shown 1, 2 or 3 matched lessons. After 20+ prompts per dose, npx thumbgate effect reports whether more lessons cut repeat mistakes, made no difference, or started to interfere, and the fewest lessons that work as well as the best."}
     }
   ]
 }
@@ -61,7 +61,7 @@
   <h1>How many lessons should your coding agent see?</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers running Claude Code and other coding agents</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> A new paper shows video models learn from examples in the prompt, like language models do, and that the number of examples matters: often one does most of the work, and on harder tasks more examples start to interfere. Your agent's saved lessons are in-context examples too, and nobody measures how many to show. ThumbGate now can: <code>THUMBGATE_LESSON_DOSE=on</code> shows 1, 2 or 3 lessons per session, and <code>thumbgate effect</code> tells you which dose cut repeat mistakes. Off by default.</div>
+  <div class="tldr"><strong>TL;DR:</strong> A new paper shows video models learn from examples in the prompt, like language models do, and that the number of examples matters: often one does most of the work, and on harder tasks more examples start to interfere. Your agent's saved lessons are in-context examples too, and nobody measures how many to show. ThumbGate now can: <code>THUMBGATE_LESSON_DOSE=on</code> shows 1, 2 or 3 lessons per session, and <code>npx thumbgate effect</code> tells you which dose cut repeat mistakes. Off by default.</div>
 
   <h2>What the paper found</h2>
   <p><em>Video models are in-context learners</em> (Hochlehnert, Wiedemer, Hayes, Kipf, Kim, Geirhos; arXiv 2611.40122, November 2026) tested two frontier video models, Gemini Omni 1.1 and Seedance 2.5, with no training at all:</p>
@@ -81,7 +81,7 @@
     <li>Set <code>THUMBGATE_LESSON_DOSE=on</code>, or pick doses with a list such as <code>1,3</code>. Each session is assigned one dose by a hash of its id and keeps it.</li>
     <li>Lessons are picked best-first, so the top lesson is the same at every dose. The arms differ only in how many other lessons sit beside it.</li>
     <li>ThumbGate watches whether that top lesson's mistake comes back: a later thumbs-down with the same tag, or the same words within a week.</li>
-    <li>After 20+ prompts per dose, <code>thumbgate effect</code> prints the repeat rate per dose and calls the shape only when the difference is clear beyond chance: more helps, flat, or U-shaped. It names the fewest lessons that do as well as the best, and the paper's summary number, the change per doubling.</li>
+    <li>After 20+ prompts per dose, <code>npx thumbgate effect</code> prints the repeat rate per dose and calls the shape only when the difference is clear beyond chance: more helps, flat, or U-shaped. It names the fewest lessons that do as well as the best, and the paper's summary number, the change per doubling.</li>
   </ol>
   <p>Example output:</p>
   <pre><code>Lesson dose experiment, top lesson's mistake back: 1 40/100 (40 per 100), 2 10/100 (10 per 100), 3 45/100 (45 per 100)
@@ -98,9 +98,9 @@ Lesson dose: a middle dose works best; more lessons start to interfere. Best 2; 
 
   <h2>Try it</h2>
   <ol>
-    <li>Install or update ThumbGate: <code>thumbgate init</code>.</li>
+    <li>Install or update ThumbGate: <code>npx thumbgate init</code>.</li>
     <li>Add <code>THUMBGATE_LESSON_DOSE=on</code> to your agent's environment.</li>
-    <li>Work as usual, give thumbs, and check <code>thumbgate effect</code> after a week or two.</li>
+    <li>Work as usual, give thumbs, and check <code>npx thumbgate effect</code> after a week or two.</li>
   </ol>
 
   <h2>Sources</h2>
@@ -114,7 +114,7 @@ Lesson dose: a middle dose works best; more lessons start to interfere. Best 2; 
   <div class="cta-box">
     <h2>Lessons, measured</h2>
     <p>Pre-action gates built from your own thumbs-down, and numbers that say whether the lessons work.</p>
-    <div class="cta-install">thumbgate init</div>
+    <div class="cta-install">npx thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide?utm_source=lesson_dose&amp;utm_medium=learn&amp;utm_campaign=video_icl">Setup guide</a>
       <a class="cta-link cta-link-secondary" href="/learn/goldfish-check-agent-lessons">Write lessons for a goldfish</a>
@@ -131,7 +131,7 @@ Lesson dose: a middle dose works best; more lessons start to interfere. Best 2; 
 
 <div class="sticky-cta">
   <span>How many lessons? Measure it</span>
-  <code>thumbgate init</code>
+  <code>npx thumbgate init</code>
   <a href="/guide?utm_source=lesson_dose&amp;utm_medium=learn&amp;utm_campaign=video_icl">Setup guide</a>
 </div>
 

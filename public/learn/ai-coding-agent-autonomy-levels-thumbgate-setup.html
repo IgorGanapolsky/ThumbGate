@@ -52,7 +52,7 @@ table.scores th { background: var(--bg-card); }
   <p>There is no single "autonomy level" switch in ThumbGate today. The levels above map onto two real settings, default and strict, plus Team-shared rules. A setting that picks a bundle of checks for you by level is an idea we have written down, not a shipped feature.</p>
 
   <h2>Try it</h2>
-  <pre><code>thumbgate init --agent claude
+  <pre><code>npx thumbgate init --agent claude
 # strict mode is read from the agent's own environment, so start the agent with it set
 THUMBGATE_STRICT_ENFORCEMENT=1 claude</code></pre>
   <p>Setting it only on a <code>thumbgate</code> command changes that one command. The hooks the agent runs read the variable from the agent's environment, so export it in the shell or profile that launches the agent.</p>
@@ -60,7 +60,7 @@ THUMBGATE_STRICT_ENFORCEMENT=1 claude</code></pre>
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Turn the next correction into a rule</h2>
     <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_autonomy_levels_pro">See Pro pricing</a>.</p>
-    <div class="cta-install">$ thumbgate init --agent claude --ref autonomy-levels</div>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref autonomy-levels</div>
   </div>
 
   <p>Source: The New Stack, "The 5 levels of AI coding agent autonomy end at verification" (thenewstack.io/ai-coding-agent-autonomy), by Bhawana Kumari of TestMu AI, who sponsored the post. I summarized the public page; the author did not review this, and it does not imply endorsement.</p>

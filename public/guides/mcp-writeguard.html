@@ -72,10 +72,10 @@
         <h2 class="text-xl font-semibold text-emerald-400 mb-3">3. CLI Usage & Policy Export</h2>
         <pre class="bg-gray-950 p-4 rounded-lg text-emerald-300 font-mono text-xs overflow-x-auto">
 # Test a tool against WriteGuard policy
-thumbgate writeguard --tool run_command --params '{"CommandLine":"rm -rf /"}'
+npx thumbgate writeguard --tool run_command --params '{"CommandLine":"rm -rf /"}'
 
 # Export Cloudflare WriteGuard compatible JSON policy schema
-thumbgate writeguard --export-policy --json
+npx thumbgate writeguard --export-policy --json
         </pre>
       </div>
     </section>

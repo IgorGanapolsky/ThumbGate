@@ -276,7 +276,7 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>Document structure is a control surface: section trees, source document IDs, and image paths should travel with every answer.</li><li>Visual answers need pointer grounding so one plausible chart from the wrong PDF cannot slip into a buyer-facing response.</li><li>ThumbGate now maps proxy-pointer RAG signals to Document RAG Safety templates through thumbgate proxy-pointer-rag-guardrails.</li></ul>
+          <ul><li>Document structure is a control surface: section trees, source document IDs, and image paths should travel with every answer.</li><li>Visual answers need pointer grounding so one plausible chart from the wrong PDF cannot slip into a buyer-facing response.</li><li>ThumbGate now maps proxy-pointer RAG signals to Document RAG Safety templates through npx thumbgate proxy-pointer-rag-guardrails.</li></ul>
         </div>
 
       <section class="detail-section">
@@ -287,7 +287,7 @@
       <section class="detail-section">
         <h2>High-ROI gates to enable</h2>
 
-        <ul><li>Require section tree before multimodal answers so visual claims stay attached to document hierarchy.</li><li>Require image pointer grounding for every cited chart, figure, or screenshot path.</li><li>Block cross-document image leakage when the selected visual belongs to a different source document.</li><li>Checkpoint a vision filter only when the answer makes high-impact visual claims.</li><li>CLI path: thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json.</li></ul>
+        <ul><li>Require section tree before multimodal answers so visual claims stay attached to document hierarchy.</li><li>Require image pointer grounding for every cited chart, figure, or screenshot path.</li><li>Block cross-document image leakage when the selected visual belongs to a different source document.</li><li>Checkpoint a vision filter only when the answer makes high-impact visual claims.</li><li>CLI path: npx thumbgate proxy-pointer-rag-guardrails --tree-path=.rag/tree.json --image-pointers=paper-1/figures/fig2.png --documents=paper-1 --visual-claims --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

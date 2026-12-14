@@ -51,7 +51,7 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code deleted my files</div>
   <h1>Claude Code deleted my files. Here is how to stop the next one.</h1>
-  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies <code>rm -rf</code> on your home folder or the root before the command runs. A delete inside your project warns, and after a thumbs-down the same command warns with your reason (denied in strict mode). Install it with <code>thumbgate init --agent claude</code>.</p>
+  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies <code>rm -rf</code> on your home folder or the root before the command runs. A delete inside your project warns, and after a thumbs-down the same command warns with your reason (denied in strict mode). Install it with <code>npx thumbgate init --agent claude</code>.</p>
 
   <h2>First, get it back</h2>
   <ol>
@@ -71,8 +71,8 @@
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
     <p>Adds the hook to Claude Code. No account; the checks run on your machine.</p>
-    <div class="cta-install">$ thumbgate init --agent claude --ref deleted-my-files</div>
-    <button type="button" class="copy-install" data-copy-install data-cmd="thumbgate init --agent claude --ref deleted-my-files" data-cta-id="learn_deleted_my_files_install_copy">Copy install command</button>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref deleted-my-files</div>
+    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref deleted-my-files" data-cta-id="learn_deleted_my_files_install_copy">Copy install command</button>
   </div>
 
   <h2>What it does not catch</h2>

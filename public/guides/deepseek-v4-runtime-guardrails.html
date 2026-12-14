@@ -278,7 +278,7 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>The high-ROI move is not blindly switching models; it is benchmarking DeepSeek-V4 behind cache, speculation, precision, and replay gates.</li><li>Hybrid sparse attention changes prefix-cache assumptions, so cache coherence and rollback evidence must exist before routing long traces.</li><li>ThumbGate now exposes thumbgate deepseek-v4-runtime-guardrails for self-hosted long-context model rollouts.</li></ul>
+          <ul><li>The high-ROI move is not blindly switching models; it is benchmarking DeepSeek-V4 behind cache, speculation, precision, and replay gates.</li><li>Hybrid sparse attention changes prefix-cache assumptions, so cache coherence and rollback evidence must exist before routing long traces.</li><li>ThumbGate now exposes npx thumbgate deepseek-v4-runtime-guardrails for self-hosted long-context model rollouts.</li></ul>
         </div>
 
       <section class="detail-section">
@@ -289,7 +289,7 @@
       <section class="detail-section">
         <h2>High-ROI runtime gates</h2>
 
-        <ul><li>Require hybrid prefix-cache coherence eval before enabling long-context cache reuse.</li><li>Checkpoint speculative decoding acceptance length, rollback behavior, and correctness before treating it as a speedup.</li><li>Require long-context KV capacity and offload plans before 128k+ or 1M-token routing.</li><li>Require rollout routing replay, indexer replay, and train-inference drift checks before RL or fine-tuning updates.</li><li>Checkpoint FP4/FP8 mixed-precision determinism before benchmark results update routing.</li><li>CLI path: thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json.</li></ul>
+        <ul><li>Require hybrid prefix-cache coherence eval before enabling long-context cache reuse.</li><li>Checkpoint speculative decoding acceptance length, rollback behavior, and correctness before treating it as a speedup.</li><li>Require long-context KV capacity and offload plans before 128k+ or 1M-token routing.</li><li>Require rollout routing replay, indexer replay, and train-inference drift checks before RL or fine-tuning updates.</li><li>Checkpoint FP4/FP8 mixed-precision determinism before benchmark results update routing.</li><li>CLI path: npx thumbgate deepseek-v4-runtime-guardrails --context-tokens=900000 --hybrid-attention --speculative-decoding --accept-length=1.4 --precision-mode=fp8 --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

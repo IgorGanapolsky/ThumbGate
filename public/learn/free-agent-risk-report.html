@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Free AI agent risk report: one command, a 0-100 posture score for your coding agent setup</title>
 <script defer data-domain="thumbgate.ai" src="https://plausible.io/js/script.js"></script>
-<meta name="description" content="Run thumbgate security-central for a free, local report on how well your Claude Code or Cursor setup is guarded: hooks wired, which risky actions are blocked versus only warned, MCP wiring, audit evidence. Nothing leaves your machine.">
+<meta name="description" content="Run npx thumbgate security-central for a free, local report on how well your Claude Code or Cursor setup is guarded: hooks wired, which risky actions are blocked versus only warned, MCP wiring, audit evidence. Nothing leaves your machine.">
 <meta name="keywords" content="AI agent risk report, AI coding agent security audit, Claude Code security check, agent guardrails score, security-central">
 <meta property="og:title" content="Free AI agent risk report from the command line">
 <meta property="og:description" content="A 0-100 posture score, findings and fixes for your coding agent setup. Local, free, no account.">
@@ -20,7 +20,7 @@
   "@context": "https://schema.org",
   "@type": "TechArticle",
   "headline": "Free AI agent risk report from the command line",
-  "description": "What thumbgate security-central reports, what the score means, and what it does not.",
+  "description": "What npx thumbgate security-central reports, what the score means, and what it does not.",
   "author": {
     "@type": "Person",
     "name": "Igor Ganapolsky",
@@ -46,7 +46,7 @@
       "name": "What is the free agent risk report?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "It is the output of `thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists."
+        "text": "It is the output of `npx thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists."
       }
     },
     {
@@ -95,7 +95,7 @@
   <div class="breadcrumb"><a href="/learn">Learn</a> / Free agent risk report</div>
   <h1>Free AI agent risk report</h1>
   <p style="color:var(--muted);">2 min read &middot; Updated December 10, 2026 &middot; For developers and security leads running Claude Code, Cursor or similar agents</p>
-  <div class="tldr"><strong>Run it now:</strong> <code>thumbgate init &amp;&amp; thumbgate security-central</code>. You get a 0-100 posture score for your coding agent setup, the findings behind it and the fix for each. It runs locally, needs no account and sends nothing anywhere.</div>
+  <div class="tldr"><strong>Run it now:</strong> <code>npx thumbgate init &amp;&amp; npx thumbgate security-central</code>. You get a 0-100 posture score for your coding agent setup, the findings behind it and the fix for each. It runs locally, needs no account and sends nothing anywhere.</div>
   <h2>What the report checks</h2>
   <ul>
     <li><strong>Config drift:</strong> whether the PreToolUse hooks are wired for your agent.</li>
@@ -125,7 +125,7 @@ Remediation:
   <h2>FAQ</h2>
   <details class="faq-item" open>
     <summary>What is the free agent risk report?</summary>
-    <p>It is the output of `thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists.</p>
+    <p>It is the output of `npx thumbgate security-central`, a local report that scores your coding agent setup from 0 to 100 and lists findings with fixes: whether hooks are wired, how many risky actions are blocked versus only warned, whether the MCP server is configured, and whether audit evidence exists.</p>
   </details>
   <details class="faq-item">
     <summary>Does the report send my code or commands anywhere?</summary>
@@ -142,7 +142,7 @@ Remediation:
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Get your score</h2>
     <p>Local, MIT license, no account.</p>
-    <div class="cta-install">$ thumbgate security-central</div>
+    <div class="cta-install">$ npx thumbgate security-central</div>
   </div>
   <div class="related">
     <h3>Related articles</h3>
@@ -153,7 +153,7 @@ Remediation:
 </div>
 <div class="sticky-cta">
   <span style="color:var(--muted)">Try it now:</span>
-  <code>thumbgate security-central</code>
+  <code>npx thumbgate security-central</code>
   <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
 </div>
 </body>

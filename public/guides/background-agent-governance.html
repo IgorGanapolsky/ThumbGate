@@ -297,7 +297,7 @@
       <section class="detail-section">
         <h2>What ThumbGate adds</h2>
 
-        <ul><li>A background-agent run ledger with agent ID, source, branch, PR number, gate counts, CI outcome, and changed-file count.</li><li>A pre-dispatch governance check for high-failure agents, protected branches, and large blast-radius runs.</li><li>Post-run audit that can convert CI failures into structured thumbs-down feedback and future prevention rules.</li><li>A report command for review queues: thumbgate background-governance --json.</li><li>A risk check command for dispatch systems: thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json.</li></ul>
+        <ul><li>A background-agent run ledger with agent ID, source, branch, PR number, gate counts, CI outcome, and changed-file count.</li><li>A pre-dispatch governance check for high-failure agents, protected branches, and large blast-radius runs.</li><li>Post-run audit that can convert CI failures into structured thumbs-down feedback and future prevention rules.</li><li>A report command for review queues: npx thumbgate background-governance --json.</li><li>A risk check command for dispatch systems: npx thumbgate background-governance --check --agent-id=builder --branch=main --files-changed=25 --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

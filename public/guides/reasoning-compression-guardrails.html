@@ -278,7 +278,7 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>Reasoning compression is only ROI-positive when quality survives the token savings.</li><li>Step-level confidence matters because correct final answers can still contain brittle intermediate steps.</li><li>ThumbGate now exposes thumbgate reasoning-efficiency-guardrails for verifier-backed model routing and prompt-eval workflows.</li></ul>
+          <ul><li>Reasoning compression is only ROI-positive when quality survives the token savings.</li><li>Step-level confidence matters because correct final answers can still contain brittle intermediate steps.</li><li>ThumbGate now exposes npx thumbgate reasoning-efficiency-guardrails for verifier-backed model routing and prompt-eval workflows.</li></ul>
         </div>
 
       <section class="detail-section">
@@ -289,7 +289,7 @@
       <section class="detail-section">
         <h2>High-ROI reasoning gates</h2>
 
-        <ul><li>Require verifier and pass@1 evidence before compressing reasoning traces.</li><li>Checkpoint low-confidence steps even in correct rollouts before reinforcing them.</li><li>Checkpoint high-confidence failed rollouts for truncation or verifier noise before penalizing them.</li><li>CLI path: thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json.</li></ul>
+        <ul><li>Require verifier and pass@1 evidence before compressing reasoning traces.</li><li>Checkpoint low-confidence steps even in correct rollouts before reinforcing them.</li><li>Checkpoint high-confidence failed rollouts for truncation or verifier noise before penalizing them.</li><li>CLI path: npx thumbgate reasoning-efficiency-guardrails --baseline-tokens=1200 --compressed-tokens=980 --baseline-accuracy=0.84 --compressed-accuracy=0.85 --verifier --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

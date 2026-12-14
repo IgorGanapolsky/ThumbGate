@@ -93,7 +93,7 @@
   <h2>High-ROI implementation</h2>
   <ol>
     <li><strong>Ship role-specific gate templates:</strong> sales, analytics, design, finance, legal, and customer-support templates with allowed actions and evidence labels.</li>
-    <li><strong>Make plugin install prove itself:</strong> every Codex plugin install path should end with <code>thumbgate feedback-self-test</code> and one real gate check.</li>
+    <li><strong>Make plugin install prove itself:</strong> every Codex plugin install path should end with <code>npx thumbgate feedback-self-test</code> and one real gate check.</li>
     <li><strong>Gate Sites deploys:</strong> flag public deploy or access widening until build, audience, and secret-handling proof are attached — and hard-block under strict mode.</li>
     <li><strong>Gate annotated edits:</strong> require the selected artifact region, intended edit, and document-level invariant before saving or exporting.</li>
     <li><strong>Measure the new buyer metric:</strong> role-workflow repeats caught before execution, split by role and tool surface.</li>
@@ -106,7 +106,7 @@
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Add gates to one role workflow</h2>
     <p>Start with the role, the write surface, and the evidence required before that role's agent can claim success.</p>
-    <div class="cta-install">$ thumbgate init --agent codex</div>
+    <div class="cta-install">$ npx thumbgate init --agent codex</div>
   </div>
 
   <div class="related">
@@ -120,7 +120,7 @@
 
 <div class="sticky-cta">
   <span style="color:var(--muted)">Try it now:</span>
-  <code>thumbgate init --agent codex</code>
+  <code>npx thumbgate init --agent codex</code>
   <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
 </div>
 </body>

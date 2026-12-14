@@ -39,7 +39,7 @@
       "name": "What is the difference between Stacktrace and ThumbGate?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Both block unsafe AI coding agent tool calls before they run. Stacktrace (YC Fall 2026) describes itself as real-time steering for AI agents: an endpoint sidecar that reads agent session logs and reports to a hosted fleet console, plus an inline gateway for MCP traffic, with org allow and block lists set to Off, Detect or Block per rule. ThumbGate is a local PreToolUse hook installed with thumbgate init; it turns thumbs-down feedback into prevention rules for the next session. Its CLI and hook layer are MIT licensed."
+        "text": "Both block unsafe AI coding agent tool calls before they run. Stacktrace (YC Fall 2026) describes itself as real-time steering for AI agents: an endpoint sidecar that reads agent session logs and reports to a hosted fleet console, plus an inline gateway for MCP traffic, with org allow and block lists set to Off, Detect or Block per rule. ThumbGate is a local PreToolUse hook installed with npx thumbgate init; it turns thumbs-down feedback into prevention rules for the next session. Its CLI and hook layer are MIT licensed."
       }
     },
     {
@@ -107,7 +107,7 @@
       <tr><td>Data that leaves the machine</td><td>Launch post: raw prompts, responses and tool data stay in your environment; usage counts and package lookups go out</td><td>Gate checks run locally. The CLI sends anonymous usage pings, off with <code>THUMBGATE_NO_TELEMETRY=1</code> or <code>DO_NOT_TRACK=1</code></td></tr>
       <tr><td>Open source</td><td>Not stated on the pages we read</td><td>CLI and hook layer are MIT licensed</td></tr>
       <tr><td>Price</td><td>"Team is free, with unlimited users"; paid tiers not stated on the pages we read</td><td>Free CLI; Pro is paid</td></tr>
-      <tr><td>Install</td><td>Not described on the pages we read</td><td><code>thumbgate init</code></td></tr>
+      <tr><td>Install</td><td>Not described on the pages we read</td><td><code>npx thumbgate init</code></td></tr>
       <tr><td>Company</td><td>Stacktrace AI, Inc., YC Fall 2026, San Francisco</td><td>Independent, built by Igor Ganapolsky</td></tr>
     </tbody>
   </table>
@@ -133,7 +133,7 @@
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try ThumbGate in one command</h2>
     <p>Free, local, MIT-licensed hook layer. Give a thumbs-down once and the agent hits a gate the next time it tries the same thing.</p>
-    <div class="cta-install">$ thumbgate init</div>
+    <div class="cta-install">$ npx thumbgate init</div>
   </div>
 
   <div class="related">
@@ -146,7 +146,7 @@
 
   <div class="sticky-cta">
     <span style="color:var(--muted)">Try it now:</span>
-    <code>thumbgate init</code>
+    <code>npx thumbgate init</code>
     <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
   </div>
 </body>

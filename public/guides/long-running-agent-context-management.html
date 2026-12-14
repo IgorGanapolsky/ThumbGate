@@ -278,7 +278,7 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>Long-running agents should not rely on accumulated chat logs once requests and output grow across many rounds.</li><li>Director journals keep structured working memory; critic reviews score evidence; timelines deduplicate and resolve conflicts.</li><li>ThumbGate now exposes thumbgate long-running-agent-context-guardrails to gate missing structured memory before handoff or action.</li></ul>
+          <ul><li>Long-running agents should not rely on accumulated chat logs once requests and output grow across many rounds.</li><li>Director journals keep structured working memory; critic reviews score evidence; timelines deduplicate and resolve conflicts.</li><li>ThumbGate now exposes npx thumbgate long-running-agent-context-guardrails to gate missing structured memory before handoff or action.</li></ul>
         </div>
 
       <section class="detail-section">
@@ -289,7 +289,7 @@
       <section class="detail-section">
         <h2>High-ROI context gates</h2>
 
-        <ul><li>Require a director journal for observations, decisions, questions, hypotheses, and open risks.</li><li>Require critic review with credibility scores before expert findings become shared memory.</li><li>Checkpoint the critic timeline when duplicates, stale claims, or conflicts remain unresolved.</li><li>CLI path: thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json.</li></ul>
+        <ul><li>Require a director journal for observations, decisions, questions, hypotheses, and open risks.</li><li>Require critic review with credibility scores before expert findings become shared memory.</li><li>Checkpoint the critic timeline when duplicates, stale claims, or conflicts remain unresolved.</li><li>CLI path: npx thumbgate long-running-agent-context-guardrails --request-count=80 --output-mb=3 --raw-chat-only --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

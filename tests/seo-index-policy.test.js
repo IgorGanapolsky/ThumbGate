@@ -64,7 +64,7 @@ test('the honest comparison page names each alternative, its price and what Thum
   assert.match(html, /<h2>What ThumbGate does not do<\/h2>/);
   assert.match(html, /<link rel="canonical" href="https:\/\/thumbgate\.ai\/compare\/claude-code-correction-tools" \/>/);
   // uninstall ships after npm 1.64.0, so the page must not offer it as available today
-  assert.match(html, /from the next npm release, remove it with <code>thumbgate uninstall<\/code>/);
+  assert.match(html, /from the next npm release, remove it with <code>npx thumbgate uninstall<\/code>/);
   assert.equal(isNoindexPath('/compare/claude-code-correction-tools'), false);
 });
 

@@ -63,7 +63,7 @@
       "name": "Do I need to rewrite code to integrate ThumbGate or Arcade?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ThumbGate requires zero code changes — it auto-configures PreToolUse hooks via a CLI command (thumbgate init) to run out-of-process. Arcade requires routing agent API calls through their auth proxy or utilizing their SDK in your agent application backend."
+        "text": "ThumbGate requires zero code changes — it auto-configures PreToolUse hooks via a CLI command (npx thumbgate init) to run out-of-process. Arcade requires routing agent API calls through their auth proxy or utilizing their SDK in your agent application backend."
       }
     }
   ]
@@ -145,7 +145,7 @@
       <tr>
         <td><strong>Setup Friction</strong></td>
         <td>Requires configuring OAuth providers, redirect URIs, and deploying API proxy.</td>
-        <td>Installs in 30 seconds via <code>thumbgate init</code> with zero infrastructure.</td>
+        <td>Installs in 30 seconds via <code>npx thumbgate init</code> with zero infrastructure.</td>
       </tr>
     </tbody>
   </table>
@@ -160,10 +160,10 @@
   <h2>Get Started with Local Guardrails</h2>
   <div class="card">
     <p>Install ThumbGate locally in one command:</p>
-    <pre><code>thumbgate init</code></pre>
+    <pre><code>npx thumbgate init</code></pre>
     <p>Then give thumbs-up/down feedback to let the firewall learn your boundaries. Core CLI + local hooks are MIT licensed.</p>
     <p>
-      <a href="https://thumbgate.ai/install" class="cta">Install ThumbGate</a>
+      <a href="https://www.npmjs.com/package/thumbgate" class="cta">View on npm</a>
       <a href="https://github.com/IgorGanapolsky/ThumbGate" style="color:var(--cyan); margin-left:1.5rem; text-decoration:underline;">View on GitHub</a>
     </p>
   </div>
@@ -171,7 +171,7 @@
 
 <footer>
   <p>ThumbGate -- Pre-action checks for AI coding agents</p>
-  <p><a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a> | <a href="/compare">Compare</a> | <a href="/dashboard">Dashboard</a></p>
+  <p><a href="https://github.com/IgorGanapolsky/ThumbGate">GitHub</a> | <a href="https://www.npmjs.com/package/thumbgate">npm</a> | <a href="/compare">Compare</a> | <a href="/dashboard">Dashboard</a></p>
 </footer>
 </body>
 </html>

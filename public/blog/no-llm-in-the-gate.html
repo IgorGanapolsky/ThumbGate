@@ -226,7 +226,7 @@ backtest     →  false blocks under 2% of matches, 50+ calls scanned?
 
       <section id="next">
         <h2>Try it on your own agent</h2>
-        <p>Coding agents are where the blast radius is highest and the tool-call boundary is cleanest, so that is where we started. If you run agents against anything you would be unhappy to lose, the check belongs before the tool call. When a warning is wrong for your repo, <code>thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> turns it off for an hour with an audit line. It refuses the catastrophic, secret and self-protect checks.</p>
+        <p>Coding agents are where the blast radius is highest and the tool-call boundary is cleanest, so that is where we started. If you run agents against anything you would be unhappy to lose, the check belongs before the tool call. When a warning is wrong for your repo, <code>npx thumbgate unblock &lt;gate-id&gt; --reason "…" --ttl 1h</code> turns it off for an hour with an audit line. It refuses the catastrophic, secret and self-protect checks.</p>
       </section>
 
       <section class="footnotes unnumbered" aria-labelledby="footnotes">
@@ -253,7 +253,7 @@ backtest     →  false blocks under 2% of matches, 50+ calls scanned?
 
     <div class="try">
       <p><strong>Try the local gate.</strong> MIT-licensed, and the check runs on your machine with no network call.</p>
-      <pre><code>thumbgate init</code></pre>
+      <pre><code>npx thumbgate init</code></pre>
       <p style="margin:0;font-size:14px;color:var(--muted)"><a href="/guide">Setup guide</a> · <a href="/pricing">Pricing</a></p>
     </div>
   </main>

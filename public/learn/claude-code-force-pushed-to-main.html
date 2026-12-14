@@ -51,13 +51,13 @@
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Claude Code force-pushed to main</div>
   <h1>Claude Code force-pushed to main. Here is how to stop the next one.</h1>
-  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies a forced push, <code>git reset --hard</code> and <code>git clean -fdx</code> before the command runs. Install it with <code>thumbgate init --agent claude</code>. It is a check before the command, not a sandbox, and it cannot undo a push that already happened.</p>
+  <p class="short-answer"><strong>Short answer:</strong> ThumbGate is a free, local PreToolUse hook for Claude Code. On a default install it denies a forced push, <code>git reset --hard</code> and <code>git clean -fdx</code> before the command runs. Install it with <code>npx thumbgate init --agent claude</code>. It is a check before the command, not a sandbox, and it cannot undo a push that already happened.</p>
 
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">One command, free</h2>
     <p>Adds the hook to Claude Code. No account; the checks run on your machine. After install, a forced push is denied on your next run; thumb down any other command and the same command is flagged with your reason next time.</p>
-    <div class="cta-install">$ thumbgate init --agent claude --ref force-pushed-to-main</div>
-    <button type="button" class="copy-install" data-copy-install data-cmd="thumbgate init --agent claude --ref force-pushed-to-main" data-cta-id="learn_force_pushed_to_main_install_copy" data-cta-placement="above_fold">Copy install command</button>
+    <div class="cta-install">$ npx thumbgate init --agent claude --ref force-pushed-to-main</div>
+    <button type="button" class="copy-install" data-copy-install data-cmd="npx thumbgate init --agent claude --ref force-pushed-to-main" data-cta-id="learn_force_pushed_to_main_install_copy" data-cta-placement="above_fold">Copy install command</button>
   </div>
 
   <h2>First, get it back</h2>

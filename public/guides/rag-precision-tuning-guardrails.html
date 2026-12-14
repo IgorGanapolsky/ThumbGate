@@ -276,7 +276,7 @@
       <div>
         <div class="card">
           <h2>Why this page exists</h2>
-          <ul><li>A precision win is not safe unless recall@k, precision@k, answer-with-evidence, and latency are compared against a saved baseline.</li><li>Agentic RAG raises the risk because one retrieval miss can cascade into tool calls, decisions, or workflow changes.</li><li>ThumbGate now exposes thumbgate rag-precision-guardrails for retrieval-tuning and verifier rollout checks.</li></ul>
+          <ul><li>A precision win is not safe unless recall@k, precision@k, answer-with-evidence, and latency are compared against a saved baseline.</li><li>Agentic RAG raises the risk because one retrieval miss can cascade into tool calls, decisions, or workflow changes.</li><li>ThumbGate now exposes npx thumbgate rag-precision-guardrails for retrieval-tuning and verifier rollout checks.</li></ul>
         </div>
 
       <section class="detail-section">
@@ -287,7 +287,7 @@
       <section class="detail-section">
         <h2>High-ROI gates to enable</h2>
 
-        <ul><li>Require a retrieval baseline before embedding fine-tunes, threshold changes, or top-k changes.</li><li>Block rollout when recall drops without a rollback plan, even if a narrow precision metric improves.</li><li>Require a second-stage verifier or reranker for structural near misses such as negation flips and role reversals.</li><li>Checkpoint latency and precision tradeoffs before verifier stages become production dependencies.</li><li>CLI path: thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json.</li></ul>
+        <ul><li>Require a retrieval baseline before embedding fine-tunes, threshold changes, or top-k changes.</li><li>Block rollout when recall drops without a rollback plan, even if a narrow precision metric improves.</li><li>Require a second-stage verifier or reranker for structural near misses such as negation flips and role reversals.</li><li>Checkpoint latency and precision tradeoffs before verifier stages become production dependencies.</li><li>CLI path: npx thumbgate rag-precision-guardrails --baseline-recall=0.86 --new-recall=0.72 --threshold-change --agentic --structural-near-misses --json.</li></ul>
       </section>
       <section class="detail-section">
         <h2>Where this creates revenue</h2>

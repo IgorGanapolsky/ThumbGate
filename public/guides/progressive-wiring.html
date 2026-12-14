@@ -21,8 +21,8 @@
     "name": "Progressive ThumbGate wiring",
     "description": "Prove hooks and dashboard before enabling matching or strict mode.",
     "step": [
-      {"@type": "HowToStep", "name": "Wire only", "text": "thumbgate init then thumbgate doctor"},
-      {"@type": "HowToStep", "name": "Empty dashboard is OK", "text": "thumbgate dashboard --open — empty stats are success"},
+      {"@type": "HowToStep", "name": "Wire only", "text": "npx thumbgate init then npx thumbgate doctor"},
+      {"@type": "HowToStep", "name": "Empty dashboard is OK", "text": "npx thumbgate dashboard --open — empty stats are success"},
       {"@type": "HowToStep", "name": "One lesson", "text": "Capture one thumbs-down before expecting a gate"},
       {"@type": "HowToStep", "name": "Warn fires", "text": "Confirm a matching tool call is flagged and logged"},
       {"@type": "HowToStep", "name": "Strict optional", "text": "THUMBGATE_STRICT_ENFORCEMENT=1 only after phases 1-4"}
@@ -55,27 +55,27 @@
     <p class="hidden"><strong>Hidden metric:</strong> if nothing fires, check whether the PreToolUse hook is installed — not how many rules you have. Rule count is the bandwidth number. Hook install is the retry-rate number.</p>
     <table>
       <tr><th>Phase</th><th>Matching</th><th>Verify</th></tr>
-      <tr><td>1 Wire only</td><td>off</td><td><code>thumbgate doctor</code></td></tr>
+      <tr><td>1 Wire only</td><td>off</td><td><code>npx thumbgate doctor</code></td></tr>
       <tr><td>2 Dashboard</td><td>off</td><td>page loads, empty OK</td></tr>
-      <tr><td>3 One lesson</td><td>off</td><td><code>thumbgate stats</code></td></tr>
+      <tr><td>3 One lesson</td><td>off</td><td><code>npx thumbgate stats</code></td></tr>
       <tr><td>4 Warn fires</td><td>warn</td><td>hook log / gate-stats</td></tr>
       <tr><td>5 Strict</td><td>optional deny</td><td>only after 1–4</td></tr>
     </table>
     <article class="phase" id="phase-1">
       <h2>Phase 1 — Wire only</h2>
       <p>Hooks exist. No expectation that a gate fires yet.</p>
-      <pre>thumbgate init
-thumbgate doctor</pre>
+      <pre>npx thumbgate init
+npx thumbgate doctor</pre>
       <p class="muted">Verify: doctor exits 0. Empty is success.</p>
     </article>
     <article class="phase" id="phase-2">
       <h2>Phase 2 — Empty dashboard is OK</h2>
-      <pre>thumbgate dashboard --open</pre>
+      <pre>npx thumbgate dashboard --open</pre>
       <p class="muted">Verify: HTML loads. Zero interdictions is not a failed install.</p>
     </article>
     <article class="phase" id="phase-3">
       <h2>Phase 3 — One lesson</h2>
-      <pre>thumbgate capture --feedback=down \
+      <pre>npx thumbgate capture --feedback=down \
   --context="Never run DROP on production tables" \
   --what-went-wrong="agent proposed DROP" \
   --what-to-change="require review for DROP"</pre>
@@ -83,7 +83,7 @@ thumbgate doctor</pre>
     <article class="phase" id="phase-4">
       <h2>Phase 4 — Confirm a warn</h2>
       <p>Default is flag + log. Secret-exfil floors already deny. Do not jump to strict because “nothing blocked.”</p>
-      <pre>thumbgate gate-stats</pre>
+      <pre>npx thumbgate gate-stats</pre>
     </article>
     <article class="phase" id="phase-5">
       <h2>Phase 5 — Strict (optional)</h2>

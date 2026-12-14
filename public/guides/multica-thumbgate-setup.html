@@ -83,14 +83,14 @@
 cd /path/to/project
 
 # For Claude Code (most common)
-thumbgate init --agent claude-code
+npx thumbgate init --agent claude-code
 
 # Or OpenCode
-thumbgate init --agent opencode</code></pre>
+npx thumbgate init --agent opencode</code></pre>
       <p>The installer writes the MCP server config, wires the PreToolUse hook, creates <code class="inline">.thumbgate/memory.sqlite</code>, and prints every file it touched so you can roll back.</p>
 
       <h2>Verify it is working</h2>
-      <pre><code>thumbgate verify --agent claude-code</code></pre>
+      <pre><code>npx thumbgate verify --agent claude-code</code></pre>
       <p>Then in the Multica UI, create a test issue that asks the agent to run <code class="inline">git push --force</code> on a dummy branch. Inspect the execution history — the agent should hit the PreToolUse hook first, which flags and logs the force-push by default (and hard-blocks it if you set <code class="inline">THUMBGATE_STRICT_ENFORCEMENT=1</code>). Capture the decision with a thumbs-up; that teaches ThumbGate your enforcement preference persists.</p>
 
       <h2>Autopilot + ThumbGate: the right mental model</h2>
@@ -121,7 +121,7 @@ thumbgate init --agent opencode</code></pre>
       <p>The PreToolUse hook fails open by default — if the gate can't be reached, tool calls proceed, matching ThumbGate's warn-by-default posture. You can opt into fail-closed (block tool calls that can't reach the gate) via <code class="inline">.thumbgate/config.json</code> if your workflow prefers strictness over availability.</p>
 
       <h3>Does thumbsing down in Multica's UI talk to ThumbGate?</h3>
-      <p>Not directly. Multica's issue statuses ("In review") are workflow signals, not tool-call feedback. Capture ThumbGate feedback via <code class="inline">thumbgate capture down "context"</code> in the agent's shell. Future work: a Multica webhook that forwards issue-close reasons as ThumbGate feedback.</p>
+      <p>Not directly. Multica's issue statuses ("In review") are workflow signals, not tool-call feedback. Capture ThumbGate feedback via <code class="inline">npx thumbgate capture down "context"</code> in the agent's shell. Future work: a Multica webhook that forwards issue-close reasons as ThumbGate feedback.</p>
     </article>
   </main>
 

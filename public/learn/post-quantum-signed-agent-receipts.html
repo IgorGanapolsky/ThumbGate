@@ -59,7 +59,7 @@
       "name": "How does ThumbGate use ML-DSA?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ThumbGate writes a hash-chained receipt for every action it allows or blocks. Receipts could already be signed with Ed25519. Running thumbgate receipts keygen --pq adds an ML-DSA key, and every new receipt is then signed with both. Each signature covers the same entry hash, so a receipt stays checkable if either algorithm is broken."
+        "text": "ThumbGate writes a hash-chained receipt for every action it allows or blocks. Receipts could already be signed with Ed25519. Running npx thumbgate receipts keygen --pq adds an ML-DSA key, and every new receipt is then signed with both. Each signature covers the same entry hash, so a receipt stays checkable if either algorithm is broken."
       }
     },
     {
@@ -108,9 +108,9 @@
 
   <h2>How it works</h2>
   <ul>
-    <li><strong>Hybrid, not a swap.</strong> <code>thumbgate receipts keygen --pq</code> adds an ML-DSA key (ML-DSA-65 by default, or <code>ml-dsa-44</code> / <code>ml-dsa-87</code>). Each new receipt is signed with both keys, over the same entry hash.</li>
+    <li><strong>Hybrid, not a swap.</strong> <code>npx thumbgate receipts keygen --pq</code> adds an ML-DSA key (ML-DSA-65 by default, or <code>ml-dsa-44</code> / <code>ml-dsa-87</code>). Each new receipt is signed with both keys, over the same entry hash.</li>
     <li><strong>No silent downgrade.</strong> The ML-DSA key id and parameter set are inside the hashed entry. Swapping the key or claiming a weaker parameter set breaks the chain.</li>
-    <li><strong>Strict checks.</strong> <code>thumbgate receipts verify --pq-pubkey public.pem --require-signed</code> fails on any receipt without a valid ML-DSA signature, including one whose signature was stripped.</li>
+    <li><strong>Strict checks.</strong> <code>npx thumbgate receipts verify --pq-pubkey public.pem --require-signed</code> fails on any receipt without a valid ML-DSA signature, including one whose signature was stripped.</li>
     <li><strong>No new dependency.</strong> Signing uses Node's built-in <code>node:crypto</code>. It needs Node 24.6 or newer built with OpenSSL 3.5. On older Node, ThumbGate says it can't sign instead of writing unsigned receipts quietly.</li>
   </ul>
 
@@ -119,9 +119,9 @@
 
   <h2>Try it</h2>
   <ol>
-    <li>On Node 24.6+, run <code>thumbgate receipts keygen</code> and <code>thumbgate receipts keygen --pq</code>.</li>
+    <li>On Node 24.6+, run <code>npx thumbgate receipts keygen</code> and <code>npx thumbgate receipts keygen --pq</code>.</li>
     <li>Let your agent work for a few tool calls.</li>
-    <li>Save both public keys (<code>receipts pubkey</code> and <code>receipts pubkey --pq</code>) and run <code>thumbgate receipts verify --pubkey ed.pem --pq-pubkey pq.pem --require-signed</code>.</li>
+    <li>Save both public keys (<code>receipts pubkey</code> and <code>receipts pubkey --pq</code>) and run <code>npx thumbgate receipts verify --pubkey ed.pem --pq-pubkey pq.pem --require-signed</code>.</li>
   </ol>
 
   <h2>Sources and positioning</h2>
@@ -134,7 +134,7 @@
   <div class="cta-box">
     <h2>Keep a record you can trust later</h2>
     <p>Gate your agent's next tool call and keep a signed receipt of every decision.</p>
-    <div class="cta-install">thumbgate init</div>
+    <div class="cta-install">npx thumbgate init</div>
     <div class="cta-actions">
       <a class="cta-link" href="/learn/openai-shirudo-shields-for-agent-actions">Shirudo shields and agent actions</a>
       <a class="cta-link cta-link-secondary" href="/learn/mcp-pre-action-checks-explained">Read MCP pre-action checks</a>
@@ -151,7 +151,7 @@
 
 <div class="sticky-cta">
   <span>Signed receipts for every agent action</span>
-  <code>thumbgate init</code>
+  <code>npx thumbgate init</code>
   <a href="/guide?utm_source=post_quantum_receipts&amp;utm_medium=learn&amp;utm_campaign=fortinet_ml_dsa">Setup guide</a>
 </div>
 

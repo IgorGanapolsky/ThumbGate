@@ -40,7 +40,7 @@
     {
       "@type": "Question",
       "name": "How do I use ThumbGate as the memory tool in Claude Code?",
-      "acceptedAnswer": {"@type": "Answer", "text": "Run thumbgate init --memory-tool, or set THUMBGATE_MEMORY_TOOL=1 in the env of the ThumbGate MCP server. Claude Code then has a claude_memory tool that stores notes in .thumbgate/memories. It is local only; the hosted MCP endpoint never offers it."}
+      "acceptedAnswer": {"@type": "Answer", "text": "Run npx thumbgate init --memory-tool, or set THUMBGATE_MEMORY_TOOL=1 in the env of the ThumbGate MCP server. Claude Code then has a claude_memory tool that stores notes in .thumbgate/memories. It is local only; the hosted MCP endpoint never offers it."}
     }
   ]
 }
@@ -61,7 +61,7 @@
   <h1>Back Claude's memory tool with checks on every write</h1>
   <p style="color:var(--muted);">4 min read &middot; For developers building on the Claude API, the Agent SDK or Claude Code</p>
 
-  <div class="tldr"><strong>TL;DR:</strong> Claude's memory tool (<code>memory_20250818</code>) is client-side: Claude asks to read or write files under <code>/memories</code>, and <em>your</em> code does it. That makes the handler a security boundary. ThumbGate ships one: paths cannot leave <code>/memories</code>, secrets are redacted before anything is written, sizes are capped, and your thumbs-down rules appear read-only at <code>/memories/thumbgate-rules.md</code>. Copy the loop below, or run <code>thumbgate init --memory-tool</code> for Claude Code.</div>
+  <div class="tldr"><strong>TL;DR:</strong> Claude's memory tool (<code>memory_20250818</code>) is client-side: Claude asks to read or write files under <code>/memories</code>, and <em>your</em> code does it. That makes the handler a security boundary. ThumbGate ships one: paths cannot leave <code>/memories</code>, secrets are redacted before anything is written, sizes are capped, and your thumbs-down rules appear read-only at <code>/memories/thumbgate-rules.md</code>. Copy the loop below, or run <code>npx thumbgate init --memory-tool</code> for Claude Code.</div>
 
   <h2>Why the handler matters</h2>
   <p>Anthropic's memory tool docs name the risks you own when you implement it: path traversal out of the memory folder, sensitive data written into memory, and files that grow without bound. A memory file outlives the conversation. An API key Claude read in a tool result and then wrote into a note stays on disk, and comes back into every later session that views it.</p>
@@ -100,7 +100,7 @@ main().then((res) =&gt; console.log(res.content.filter((b) =&gt; b.type === 'tex
 
   <h2>Claude Code, Cursor and other MCP clients</h2>
   <ol>
-    <li>Run <code>thumbgate init --memory-tool</code>, or answer yes when <code>thumbgate init</code> asks.</li>
+    <li>Run <code>npx thumbgate init --memory-tool</code>, or answer yes when <code>npx thumbgate init</code> asks.</li>
     <li>Restart the agent. It now has a <code>claude_memory</code> tool, stored in <code>.thumbgate/memories</code> in the project you selected.</li>
   </ol>
   <p>Or set it by hand on the ThumbGate server in <code>.mcp.json</code>: <code>"env": {"THUMBGATE_MEMORY_TOOL": "1"}</code>. ThumbGate's own repository runs with it on.</p>
@@ -125,7 +125,7 @@ main().then((res) =&gt; console.log(res.content.filter((b) =&gt; b.type === 'tex
   <div class="cta-box">
     <h2>Memory with a gate on it</h2>
     <p>Pre-action gates built from your own thumbs-down, and a memory tool that cannot leak a key into a note.</p>
-    <div class="cta-install">thumbgate init --memory-tool</div>
+    <div class="cta-install">npx thumbgate init --memory-tool</div>
     <div class="cta-actions">
       <a class="cta-link" href="/guide?utm_source=memory_tool&amp;utm_medium=learn&amp;utm_campaign=claude_memory">Setup guide</a>
       <a class="cta-link cta-link-secondary" href="https://github.com/IgorGanapolsky/ThumbGate/blob/main/adapters/claude-agent-sdk/README.md">Agent SDK adapter</a>
@@ -142,7 +142,7 @@ main().then((res) =&gt; console.log(res.content.filter((b) =&gt; b.type === 'tex
 
 <div class="sticky-cta">
   <span>Claude's memory, checked on every write</span>
-  <code>thumbgate init --memory-tool</code>
+  <code>npx thumbgate init --memory-tool</code>
   <a href="/guide?utm_source=memory_tool&amp;utm_medium=learn&amp;utm_campaign=claude_memory">Setup guide</a>
 </div>
 

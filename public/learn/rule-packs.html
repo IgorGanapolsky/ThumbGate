@@ -70,7 +70,7 @@
       "name": "What if a pack gate blocks something I need?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "The block message names the gate id. Run thumbgate unblock <gate-id> --reason \"<why>\" --ttl 1h to lift it for an hour."
+        "text": "The block message names the gate id. Run npx thumbgate unblock <gate-id> --reason \"<why>\" --ttl 1h to lift it for an hour."
       }
     }
   ]
@@ -106,7 +106,7 @@
     </tbody>
   </table>
   <h2>Load a pack</h2>
-  <p>Install ThumbGate with <code>thumbgate init --agent claude</code> (Cursor and Codex work the same way), then set <code>THUMBGATE_EXTRA_GATES</code> to the pack file path for one session. Or copy the gates into <code>~/.config/thumbgate/extra-gates.json</code> so every session reads them.</p>
+  <p>Install ThumbGate with <code>npx thumbgate init --agent claude</code> (Cursor and Codex work the same way), then set <code>THUMBGATE_EXTRA_GATES</code> to the pack file path for one session. Or copy the gates into <code>~/.config/thumbgate/extra-gates.json</code> so every session reads them.</p>
   <h2>What they do not do</h2>
   <ul>
     <li>Bash tool only, matching command text: a command hidden in a script file, an encoded string or another tool is not seen.</li>
@@ -130,12 +130,12 @@
   </details>
   <details class="faq-item">
     <summary>What if a pack gate blocks something I need?</summary>
-    <p>The block message names the gate id. Run thumbgate unblock <gate-id> --reason "<why>" --ttl 1h to lift it for an hour.</p>
+    <p>The block message names the gate id. Run npx thumbgate unblock <gate-id> --reason "<why>" --ttl 1h to lift it for an hour.</p>
   </details>
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Add a pack</h2>
     <p>Free, MIT license, no account for the CLI.</p>
-    <div class="cta-install">$ thumbgate init --agent claude</div>
+    <div class="cta-install">$ npx thumbgate init --agent claude</div>
   </div>
   <div class="related">
     <h3>Related articles</h3>
@@ -146,7 +146,7 @@
 </div>
 <div class="sticky-cta">
   <span style="color:var(--muted)">Try it now:</span>
-  <code>thumbgate init</code>
+  <code>npx thumbgate init</code>
   <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
 </div>
 </body>

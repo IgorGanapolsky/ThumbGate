@@ -90,23 +90,23 @@
       <h2>Install alongside your Google Cloud agent</h2>
       <p>The Data Agent Kit ships into Claude Code, Codex, Gemini CLI, and VS Code — every one of those is a first-class ThumbGate-supported agent. One install per agent:</p>
       <pre><code># Claude Code (most common path for BigQuery work)
-thumbgate init --agent claude-code
+npx thumbgate init --agent claude-code
 
 # Codex
-thumbgate init --agent codex
+npx thumbgate init --agent codex
 
 # Gemini CLI
-thumbgate init --agent gemini</code></pre>
+npx thumbgate init --agent gemini</code></pre>
       <p>The installer writes the MCP server config, wires the PreToolUse hook, creates <code class="inline">.thumbgate/memory.sqlite</code>, and prints every file it touched so you can roll back.</p>
 
       <h2>Zero-Friction Enterprise Vertex AI Setup</h2>
       <p>For enterprise teams, configure ThumbGate to route checks securely through Vertex AI using compliant Gemini models inside your corporate VPC with zero friction:</p>
-      <pre><code>thumbgate setup-vertex</code></pre>
+      <pre><code>npx thumbgate setup-vertex</code></pre>
       <p>This automatically detects your active gcloud session, enables the Vertex AI API in your project, and writes the secure credentials to your local <code>.env</code> file. No manual console configurations required.</p>
 
       <h2>Teach it a BigQuery lesson</h2>
       <p>The first time your agent proposes <code class="inline">DROP TABLE prod_events</code>, capture the thumbs-down with zero friction:</p>
-      <pre><code>thumbgate capture down "destructive DDL on a prod BigQuery table" "require explicit confirmation before any DROP on prod_* datasets" --tags="bigquery,ddl,prod"</code></pre>
+      <pre><code>npx thumbgate capture down "destructive DDL on a prod BigQuery table" "require explicit confirmation before any DROP on prod_* datasets" --tags="bigquery,ddl,prod"</code></pre>
       <p>Every future agent session — Claude Code, Codex, Gemini CLI, tomorrow morning's autopilot run — now checks this lesson against proposed tool calls before firing them.</p>
 
       <h2>Knowledge Catalog vs. ThumbGate memory</h2>

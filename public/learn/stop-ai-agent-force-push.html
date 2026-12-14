@@ -79,7 +79,7 @@
   <p>A pre-action check intercepts the tool call <em>before</em> it executes. It pattern-matches the command against known-bad actions. Force-push is one of the catastrophic commands ThumbGate denies by default, at the hook layer, outside the agent's reasoning chain. Most other checks warn and log first.</p>
 
   <h3>Step 1: Install ThumbGate</h3>
-  <pre><code>thumbgate init</code></pre>
+  <pre><code>npx thumbgate init</code></pre>
   <p>This auto-detects your agent (Claude Code, Cursor, etc.) and configures the PreToolUse hook.</p>
 
   <h3>Step 2: Give feedback</h3>
@@ -111,7 +111,7 @@
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it now</h2>
     <p>One command. Your agent catches repeating mistakes today.</p>
-    <div class="cta-install">$ thumbgate init</div>
+    <div class="cta-install">$ npx thumbgate init</div>
   </div>
 
   <div class="related">
@@ -125,7 +125,7 @@
 
   <div class="sticky-cta">
     <span style="color:var(--muted)">Try it now:</span>
-    <code>thumbgate init</code>
+    <code>npx thumbgate init</code>
     <a href="https://github.com/IgorGanapolsky/ThumbGate" target="_blank" rel="noopener">GitHub &rarr;</a>
   </div>
 </body>
