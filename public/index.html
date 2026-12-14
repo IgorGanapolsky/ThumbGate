@@ -1012,7 +1012,7 @@
           <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 7 of 10 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free keeps your first 3 learned rules.</p>
         <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
@@ -1555,7 +1555,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         reworded: function () {
           line('td-cmd', '$ node scripts/migrate.js --force --env prod');
           line('td-warn', '⚠ ' + GATE + ' WARNING: ' + MSG + ' (same action written another way; warning only until THUMBGATE_INTENT_GATES=enforce)');
-          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 7 of 10 written blind were noticed in our benchmark.');
+          line('td-note', '# Reordered flags are caught. Some other rewordings slip through: 10 of 20 written blind were noticed in our benchmark.');
         },
         near: function () {
           line('td-cmd', '$ node scripts/migrate.js --env staging --force');
