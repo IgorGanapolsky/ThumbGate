@@ -97,7 +97,7 @@ test('the foresight walk-through steps to the reminder and starts over', () => {
   const fsScript = html.slice(html.indexOf('(function initForesightDemo()'), html.indexOf('// "Watch it block rm -rf"'));
   const nodes = {};
   const mk = (id) => (nodes[id] = { id, hidden: false, children: [], _text: '', listeners: {},
-    set innerHTML(v) { this.children = []; this._text = String(v).replace(/<[^>]+>/g, ''); }, get innerHTML() { return this._text; },
+    set innerHTML(v) { this.children = []; this._text = String(v).replace(/<[^>]+>/g, '').replace(/[<>]/g, ''); }, get innerHTML() { return this._text; },
     get textContent() { return this._text + this.children.map((c) => c.textContent || '').join('\n'); },
     appendChild(c) { this.children.push(c); return c; }, get lastElementChild() { return this.children[this.children.length - 1]; },
     addEventListener(t, f) { this.listeners[t] = f; }, click() { this.listeners.click(); }, focus() {}, scrollIntoView() {} });
@@ -123,7 +123,7 @@ function fakeDom() {
       appendChild(c) { this.children.push(c); return c; },
       get lastElementChild() { return this.children[this.children.length - 1]; },
       set textContent(v) { this._text = v; this.children = []; }, get textContent() { return this._text + this.children.map((c) => c.textContent).join('\n'); },
-      set innerHTML(v) { this.children = []; this._text = String(v).replace(/<[^>]+>/g, ''); }, get innerHTML() { return this._text; },
+      set innerHTML(v) { this.children = []; this._text = String(v).replace(/<[^>]+>/g, '').replace(/[<>]/g, ''); }, get innerHTML() { return this._text; },
       getAttribute(n) { return this.attrs[n] ?? null; }, setAttribute(n, v) { this.attrs[n] = String(v); }, removeAttribute(n) { delete this.attrs[n]; },
       addEventListener(t, f) { this.listeners[t] = f; }, click() { if (this.listeners.click) this.listeners.click(); },
       focus() {}, scrollIntoView() {},
