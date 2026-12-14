@@ -1552,6 +1552,15 @@ test('root seeds journey cookies, injects server telemetry IDs, and records land
   assert.equal(landingEvent.source, 'website');
 });
 
+test('root sets no journey cookies for a visitor who sends a GPC or DNT signal', async () => {
+  for (const header of [{ 'Sec-GPC': '1' }, { DNT: '1' }]) {
+    const res = await fetch(apiUrl('/'), { headers: header });
+    assert.equal(res.status, 200);
+    const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    assert.equal(setCookies.filter((c) => /^thumbgate_(visitor|session|acquisition)_id=/.test(c)).length, 0, JSON.stringify(header));
+  }
+});
+
 test('root reuses journey cookies and records SEO landing telemetry from search referrers', async () => {
   const cookieHeader = [
     'thumbgate_visitor_id=visitor_seeded',

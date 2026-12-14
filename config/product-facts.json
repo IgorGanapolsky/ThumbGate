@@ -59,7 +59,7 @@
     {
       "id": "push-default-branch",
       "situation": "<code>git push origin main</code> (a push to the default branch)",
-      "default": "Denied (lift it for an hour with <code>npx thumbgate unblock protected-branch-push --reason \"why you need it\"</code>)",
+      "default": "Denied (lift it for an hour with <code>thumbgate unblock protected-branch-push --reason \"why you need it\"</code>)",
       "strict": "Denied",
       "plan": "Free",
       "status": "Shipped",
@@ -104,7 +104,7 @@
     {
       "id": "reworded",
       "situation": "The same action, reworded (for example <code>python3 -c \"shutil.rmtree(...)\"</code> after a thumbs-down on <code>rm -rf</code>)",
-      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.",
+      "default": "Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks).",
       "strict": "Warning for common rewordings, not caught for the rest",
       "plan": "Free",
       "status": "Known limit",
@@ -137,7 +137,7 @@
   "freeIncludes": [
     "Every default Denied check in the table",
     "Learned rules from your thumbs-downs",
-    "The local dashboard (npx thumbgate dashboard --open)",
+    "The local dashboard (thumbgate dashboard --open)",
     "Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed)",
     "All supported agents"
   ],
