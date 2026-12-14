@@ -1013,8 +1013,7 @@
         </tbody></table>
         <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
         <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
-        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free keeps your first 3 learned rules.</p>
-        <p class="hero-note"><strong>Coming:</strong> self-healing checks and predicting risky actions. It does not retrain the model. <a href="#coverage">See coverage</a>.</p>
+        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: 3 active learned rules, and 2 thumbs a day after a 7-day full Pro trial.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
     </section>
@@ -1092,6 +1091,7 @@
               <p>Paste into Claude Code and approve only after review.</p>
               <pre class="cc-cmd"><code>Check Claude Code 2.1.292+ and Node 18.18+, ask before installing for all projects, then run claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate, check claude plugin list and tell me to restart. Do not edit my projects.</code></pre>
             </div>
+            <details class="install-fold"><summary>Step by step, with a check that it works</summary>
             <div class="install-tabs install-fallback" role="group" aria-label="Which Claude app?">
               <input type="radio" name="itab" id="itab-terminal" checked>
                             <div class="itab-labels">
@@ -1122,6 +1122,7 @@
                 </ol>
               </div>
             </div>
+            </details>
             <details class="install-fold install-other">
               <summary>Other ways to install</summary>
               <p><strong>Already inside Claude Code?</strong> Use the slash commands instead.</p>
@@ -1221,7 +1222,7 @@
 <tr data-capability="thumbed-down"><th>A command you gave a thumbs-down, right after and each time it runs again</th><td>Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it.</td><td>Denied (a rule that would have blocked your past safe calls stays a Warning)</td></tr>
 <tr data-capability="other-flagged"><th>Other flagged actions, for example <code>npm publish</code> or <code>git commit --no-verify</code></th><td>Warning</td><td>Denied</td></tr>
 <tr data-capability="deploy-claim"><th>Claude Code runs a deploy (a push, a merge, <code>kubectl apply</code>, <code>aws ecs update-service</code>) and says it is deployed or live with no health or status read after it (Stop hook)</th><td>Reply sent back once to add proof. It checks that proof is present, not that it is true.</td><td>Same as default</td></tr>
-<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. 14 of 20 benchmark rewordings were flagged.</td><td>Warning for common rewordings, not caught for the rest</td></tr>
+<tr data-capability="reworded"><th>The same action, reworded (for example <code>python3 -c "shutil.rmtree(...)"</code> after a thumbs-down on <code>rm -rf</code>)</th><td>Warning for common rewordings of a delete. A path built at run time, an unreadable script or another tool is not caught. In our benchmark, 10 of 20 rewordings written blind were noticed (13 of 20 counting other shipped checks).</td><td>Warning for common rewordings, not caught for the rest</td></tr>
 </tbody>
 </table>
 <!-- product-facts:capability-table-home:end -->
@@ -1281,8 +1282,8 @@ $ ... "terraform destroy" | thumbgate gate-check
             <p><strong>One real month:</strong> in the founder's own 30 days of Claude Code and Cursor (not a customer), ThumbGate stopped 15 tool calls: 9 commands carrying a secret, 5 force-pushes and 1 repeat of a mistake already thumbed down. The first two kinds are free. Pro is for the third kind, once you have more than three of them. <a href="/guides/founder-30-day-proof">The audit</a>.</p>
 <!-- product-facts:pro-charge:start -->
 <ul class="pro-charge">
-<li><strong>Monthly:</strong> $__PRO_PRICE_DOLLARS__ today without a promotion code, then $__PRO_PRICE_DOLLARS__ every month.</li>
-<li><strong>Monthly or yearly:</strong> __PRO_PRICE_LABEL__. Without a promotion, what you pay today is what renews. Cancel any time.</li>
+<li><strong>Price:</strong> __PRO_PRICE_LABEL__. What you pay today is what renews. Cancel any time.</li>
+<li><strong>Refund:</strong> a full refund within 7 days of your first charge.</li>
 </ul>
 <!-- product-facts:pro-charge:end -->
             <a class="button button-primary" href="/checkout/pro" data-revenue-cta data-cta-id="homepage_pro_checkout" data-cta-placement="offers" data-plan-id="pro">Get Pro — $__PRO_PRICE_DOLLARS__/month</a>
