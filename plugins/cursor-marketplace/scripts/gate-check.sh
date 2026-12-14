@@ -43,10 +43,10 @@ fi
 
 # No answer in time (or a failure). One line on why; the floor decides.
 if [ "${THUMBGATE_HOOK_FAIL_CLOSED:-}" = "1" ]; then
-  deny "ThumbGate could not check this command in time, so it was blocked (THUMBGATE_HOOK_FAIL_CLOSED=1). Retry; if it keeps failing run: npx thumbgate doctor"
+  deny "ThumbGate could not check this command in time, so it was blocked (THUMBGATE_HOOK_FAIL_CLOSED=1). Ask again in a few seconds; the first check after an install can be slow."
 fi
 if catastrophic "$INPUT"; then
-  deny "ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Retry; run: npx thumbgate doctor"
+  deny "ThumbGate could not run its full check in time, and this command looks catastrophic, so it was blocked. Ask again in a few seconds for the full check."
 fi
-echo '{"permission":"allow","agent_message":"ThumbGate did not answer within its time budget; the catastrophic-command floor passed, so this command was allowed. Run: npx thumbgate doctor"}'
+echo '{"permission":"allow","agent_message":"ThumbGate did not answer within its time budget; the catastrophic-command floor passed, so this command was allowed. The next command gets the full check."}'
 exit 0
