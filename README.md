@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Your coding agent shouldn't need the same correction twice.</b><br>
-  ThumbGate is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check. Repeated patterns auto-promote. Measurement shows whether it stuck. You (or a restricted auto-tighten) decide what changes. The next matching action is flagged before it runs, in any session.
+  ThumbGate is a pre-execution gate for AI coding agents that checks AI coding actions before they run: allow, warn or deny. It is the guardrail <b>and</b> learning layer for Claude Code. One thumbs-down with a reason becomes a local lesson and a check. Repeated patterns auto-promote. Measurement shows whether it stuck. You (or a restricted auto-tighten) decide what changes. The next matching action is flagged before it runs, in any session.
 </p>
 
 <!-- product-facts:listing-coverage:start -->
