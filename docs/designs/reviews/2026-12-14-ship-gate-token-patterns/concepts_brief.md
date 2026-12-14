@@ -1,0 +1,5 @@
+# Concepts brief: ship-gate token patterns
+
+Idea: the ship gate's diff scan (`riskyPatterns` in `config/ship-policy.json`, applied by `scanFiles` in `scripts/ship-policy.js`) blocks AWS, Stripe live, GitHub and private-key material in added lines, but not Anthropic, OpenAI, Slack, npm or Google API keys or signed JWTs. Source of the idea: Greptile Security's launch email (Dec 14, 2026): "Guard checks every PR for ... leaked secrets".
+Assumptions (no one to ask; answered from the repo): block, not warn, because a leaked key in a merged PR is not recoverable by revert; the change is data only (no change to `scanFiles`); false-positive rate was measured against 391,328 added lines from `git log` since 2026-10-01 over scripts, bin, adapters, src, workers/src, config and .github: 1 match, an existing gate-test fixture. A warn pattern for interpolated `exec(` was measured (18 matches) and dropped as noise.
+Out of scope: runtime secret-exfiltration gate, `secret-scanner.js`, any change to severity of existing patterns.
