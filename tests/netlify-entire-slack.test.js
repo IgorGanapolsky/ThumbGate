@@ -70,3 +70,12 @@ test('entire-to-slack workflow dedupes before posting and stays free', () => {
   assert.match(yml, /timeout-minutes: 5/);
   for (const line of yml.split('\n').filter((l) => /uses:/.test(l))) assert.match(line, /@[0-9a-f]{40}/, 'actions must be pinned by SHA');
 });
+
+test('a dead Slack token is reported with a fixed code the workflow warns on, never Slack raw text', () => {
+  const fs = require('node:fs');
+  const fn = fs.readFileSync(path.join(__dirname, '..', 'deploy/netlify/functions/entire-to-slack.mjs'), 'utf8');
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github/workflows/entire-to-slack.yml'), 'utf8');
+  assert.match(fn, /new Response\('slack_token_dead'/);
+  assert.match(yml, /\*slack_token_dead\*/);
+  assert.doesNotMatch(fn, /new Response\([^)]*err\.message/);
+});
