@@ -18,7 +18,10 @@ test('hero links the demo right after the buttons, and the tester comes before t
   assert.ok(tester < install, 'the command tester is the first thing after the hero');
   assert.match(html, /class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary"/, 'the main button copies the free plugin install');
   assert.match(html, /id="hero-play" data-cta-id="hero_try_preview"/, 'the second button plays the hero video in place');
-  assert.ok(html.indexOf('<section id="see-it"') < tester, 'the demo comes right before the tester');
+  // 14 Dec 2026 re-review: the paste test sat 4,000px down, behind a 1,800px replay. It is now the first section
+  // after the hero, and the replay moved below the offers.
+  assert.ok(tester < html.indexOf('<section id="see-it"'), 'the tester comes before the teach replay');
+  assert.ok(html.indexOf('<section id="hero"') === -1 && html.indexOf('<section class="hero">') < tester);
 });
 
 test('phones get a slim consent bar with shorter wording', () => {

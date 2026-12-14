@@ -36,7 +36,7 @@ table.scores th { background: var(--bg-card); }
 <div class="container">
   <div class="breadcrumb"><a href="/learn">Learn</a> / Testing learned rules</div>
   <h1>How we test whether learned rules help, with the misses</h1>
-  <p class="short-answer"><strong>Short answer:</strong> On our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats and 14 of 20 reworded ones, with 0 false alarms on controls and 3 of 19 on near-miss commands (1 from the learned lesson, 2 from another shipped check; it was 5 of 20 before a December 12 fix). Over 8 recorded sessions, repeats of a corrected mistake that ran with no warning fell from 30 of 30 without ThumbGate to 4 of 30 with it. One gate check costs a median 59 ms as a fresh process and 13 ms warm in our container. We did not measure task completion, so we make no claim about it.</p>
+  <p class="short-answer"><strong>Short answer:</strong> On our 10-scenario replay, a learned rule noticed 10 of 10 exact repeats, 14 of 20 rewordings we wrote ourselves, and 10 of 20 rewordings written blind by a model that had not seen the code (the number to expect), with 0 false alarms on controls and 3 of 19 on near-miss commands (1 from the learned lesson, 2 from another shipped check; it was 5 of 20 before a December 12 fix). Over 8 recorded sessions, repeats of a corrected mistake that ran with no warning fell from 30 of 30 without ThumbGate to 4 of 30 with it. One gate check costs a median 59 ms as a fresh process and 13 ms warm in our container. We did not measure task completion, so we make no claim about it.</p>
   <p>Uber's engineers describe testing an agent skill by running the same prompts with and without it, then comparing. We did the nearest thing we can run today for a learned rule: replay a real thumbs-down, then see whether the rule notices the same command, a reworded one, and a near-miss that should be left alone. The script is <code>scripts/repeat-mistake-benchmark.js</code>. It runs the real hooks in a throwaway home folder and does not call a model.</p>
   <table class="scores">
     <tr><th>Measure</th><th>Result (10 scenarios)</th></tr>
@@ -127,7 +127,7 @@ $ thumbgate improve
   <div class="cta-box">
     <h2 style="color:var(--text);font-size:1.3rem;margin:0 0 8px;">Try it on your own agent</h2>
     <p><strong>ThumbGate Pro</strong> is $19/month or $149/year: your gates and lessons synced across your own machines, with hosted alerts and audit history. <a href="/pricing" data-cta-id="learn_how_we_test_whether_learned_ru_pro">See Pro pricing</a>.</p>
-    <div class="cta-install">$ npx thumbgate init --agent claude --ref how-we-test-whether-lear</div>
+    <div class="cta-install">$ thumbgate init --agent claude --ref how-we-test-whether-lear</div>
   </div>
   <div class="related">
     <h3>Related</h3>
