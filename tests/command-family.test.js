@@ -245,3 +245,12 @@ test('a family stored by an older tokenizer is re-derived from the gate\'s learn
   assert.equal(m.intentMatches({ intent: stale.intent }, 'Bash', { command: 'env=prod migrate --force' }), false);
   assert.deepEqual(m.familyTokens(stale), require('../scripts/command-family').learnedFamily('migrate --env prod --force'));
 });
+
+test('a v4 npm --dry-run lesson is re-derived under v5, so run-script rewordings still match it', () => {
+  const m = require('../scripts/rule-mutation');
+  const cf = require('../scripts/command-family');
+  assert.equal(cf.TOKENIZER_VERSION, 5);
+  const v4 = { intent: { kind: 'command-family', v: 4, tokens: ['npm', 'run', 'deploy:prod', '--dry-run'] }, pattern: 'npm run deploy:prod --dry-run', source: 'auto-promote' };
+  assert.deepEqual(m.familyTokens(v4), cf.learnedFamily('npm run deploy:prod --dry-run'));
+  assert.equal(m.intentMatches(v4, 'Bash', { command: 'npm run-script deploy:prod --dry-run' }), true);
+});
