@@ -3974,8 +3974,19 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
     const { resolveFeedbackDir } = require(path.join(PKG_ROOT, 'scripts', 'feedback-paths'));
     const feedbackDir = resolveFeedbackDir({ cwd: promptEnvelope.projectDir || CWD });
     if (detected && detected.signal === 'down') {
-      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt });
-      if (!hold) return null;
+      // The reply the thumb rates, from the transcript: only an action that reply ran can be held.
+      let ratedCalls;
+      let ratedReply = '';
+      try {
+        const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+        const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
+        const rated = transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'down' }) : null;
+        ({ ratedCalls, ratedReply } = sendGate.ratedAttachment(rated));
+      } catch (_) { ratedCalls = undefined; }
+      // The confirmation says what the thumb attached to, so a wrong attachment is visible at once.
+      const attached = ratedReply ? ` Attached to the reply "${ratedReply}".` : '';
+      const hold = sendGate.placeHold({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', reason: prompt, ratedCalls });
+      if (!hold) return ratedReply && sendGate.holdsActive(feedbackDir) ? `ThumbGate: thumbs-down received.${attached} No recorded action matched that reply, so nothing is held; say so if the thumb was about a send.` : null;
       // Since 4 Dec 2026 the hold warns unless THUMBGATE_HARD_BLOCK_GATES=thumbs-down-hold or strict mode: say which.
       let refuses = false;
       try { refuses = require(path.join(PKG_ROOT, 'scripts', 'gates-engine')).gateBlocks('thumbs-down-hold'); } catch (_) { refuses = false; }
@@ -3985,13 +3996,22 @@ function applyThumbHold(detected, prompt, promptEnvelope) {
         : `${hold.signature ? `\`${hold.signature} …\`` : hold.toolName} ${verb} until the person says "go ahead". Ask what to change.`;
       // The exits are taught once per project, in the first hold message; later ones stay short.
       const lesson = sendGate.teachOnce({ feedbackDir }) ? ` First hold in this project, so tell the person once, in plain words: a hold is a pause on the action they just marked wrong, so you do not repeat it. To continue they say "go ahead"; to stop holds they run \`thumbgate holds off\` (every other gate stays on). ${sendGate.HOLD_EXITS}` : '';
-      return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received. ${what}${lesson}`;
+      return `ThumbGate hold${hold.repeated ? ' (already held, one release clears it)' : ''}: thumbs-down received.${attached} ${what}${lesson}`;
     }
     if ((detected && detected.signal === 'up') || (!detected && sendGate.isReleasePrompt(prompt))) {
       const released = sendGate.releaseHolds({ feedbackDir });
       const isThumbsUp = Boolean(detected && detected.signal === 'up');
+      // The turn the thumbs-up rates, so credit goes to the work that turn did and not to the last tool call.
+      let ratedCalls;
+      if (isThumbsUp) {
+        try {
+          const tp = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-pattern'));
+          const transcriptPath = promptEnvelope.transcriptPath || process.env.CLAUDE_TRANSCRIPT_PATH || tp.findTranscript({ sessionId: promptEnvelope.sessionId, projectDir: promptEnvelope.projectDir || CWD });
+          ({ ratedCalls } = sendGate.ratedAttachment(transcriptPath ? tp.ratedTurn(transcriptPath, { signal: 'up' }) : null));
+        } catch (_) { ratedCalls = undefined; }
+      }
       const approval = isThumbsUp
-        ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '' })
+        ? sendGate.recordApproval({ feedbackDir, sessionId: promptEnvelope.sessionId || process.env.CLAUDE_SESSION_ID || '', ratedCalls })
         : null;
       const parts = [];
       const effects = require(path.join(PKG_ROOT, 'scripts', 'thumbs-up-effects'));

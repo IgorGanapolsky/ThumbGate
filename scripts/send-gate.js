@@ -259,6 +259,8 @@ function shellSignature(command) {
 // `rm -rf tests/` and `rm -rf build/` stay different actions.
 const samePart = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
 const sameAction = (held, current) => Boolean(current) && normalizeSignature(held).split('\n').some((part) => current.split('\n').some((cur) => samePart(part, cur)));
+// ThumbGate's own MCP tools and shell commands (`npx thumbgate capture up`) are never the work a thumb is about.
+const isOwnAction = (a) => /thumbgate/i.test(String(a.toolName || '')) || /(?:^|[\s/])thumbgate(?:\s|$)/i.test(String(a.signature || ''));
 const shownAction = (signature) => signature.split('\n').join(' …` and `');
 
 // ---------------------------------------------------------------------------
@@ -496,15 +498,58 @@ function activeHolds(state, now) {
 // Holds
 // ---------------------------------------------------------------------------
 
+/** Did the rated reply run this recorded action? Same tool, and for a shell command the same acting words. */
+function ranInRatedTurn(action, ratedCalls) {
+  return ratedCalls.some((call) => {
+    if (!call || call.name !== action.toolName) return false;
+    // A rated call that only reads cannot be the action that drew the thumb (reads are never recorded as actions).
+    // (Only a complete summary can be judged: a command cut at 400 characters may hide a write after the cut.)
+    const shell = call.summary && String(call.summary).length < 400 && /^(bash|shell)$/i.test(String(call.name).replace(/^.*__/, ''));
+    if (shell && isReadOnlyCall(call.name, { command: call.summary })) return false;
+    if (!action.signature || !call.summary) return true;
+    // The transcript keeps 400 characters of a command; a longer one cannot be compared word for word.
+    if (String(call.summary).length >= 400) return true;
+    return sameAction(action.signature, shellSignature(call.summary));
+  });
+}
+
+/**
+ * What a thumbs-down rated, from the transcript's rated turn. A turn that made calls or wrote text is known (it may have
+ * run nothing); no turn at all is unknown, so the caller keeps the old latest-action behaviour.
+ * @returns {{ratedCalls: Array|undefined, ratedReply: string}}
+ */
+function ratedAttachment(rated) {
+  const known = Boolean(rated && (rated.reply || (Array.isArray(rated.calls) && rated.calls.length)));
+  return {
+    ratedCalls: known && Array.isArray(rated.calls) ? rated.calls : undefined,
+    ratedReply: rated && rated.reply ? String(rated.reply).slice(0, 100) : '',
+  };
+}
+
+/** Are thumbs-down holds on for this project? Used to word the confirmation honestly. */
+function holdsActive(feedbackDir) {
+  return Boolean(feedbackDir) && enabled() && holdsEnabled(readState(feedbackDir));
+}
+
 /**
  * A person's thumbs-down: hold the action that drew it. Returns the hold.
- * @param {{feedbackDir: string, sessionId?: string, reason?: string, now?: number}} opts
+ * @param {{feedbackDir: string, sessionId?: string, reason?: string, now?: number, ratedCalls?: Array<{name: string, summary?: string}>}} opts
  */
-function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now() }) {
+function placeHold({ feedbackDir, sessionId = '', reason = '', now = Date.now(), ratedCalls }) {
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
   if (!holdsEnabled(state)) return null;
-  const recent = state.actions.filter((a) => !a.readOnly && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  const inWindow = state.actions.filter((a) => !a.readOnly && !isOwnAction(a) && now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  // A thumb rates one reply. When the caller knows that reply's calls, only an action that reply ran can be held; a
+  // thumb on words alone holds nothing (field report 14 Dec 2026: a thumbs-down landed on an unrelated command).
+  const recent = Array.isArray(ratedCalls) ? inWindow.filter((a) => ranInRatedTurn(a, ratedCalls)) : inWindow;
+  // Calls with no shell signature (chat sends) match on the tool name alone: when that names several chats, the thumb
+  // cannot be tied to one of them, so hold none rather than the wrong one.
+  // Only sends (they carry a chat key) can be ambiguous; an Edit or a signed shell command never makes them so.
+  const chats = new Set(recent.filter((a) => !a.signature && a.chatKey).map((a) => a.chatKey));
+  // A thumb that may be about those sends must not fall through to another action the same turn also ran.
+  if (Array.isArray(ratedCalls) && chats.size > 1) return null;
+  if (Array.isArray(ratedCalls) && !recent.length) return null;
   const last = recent[recent.length - 1] || null;
   const base = {
     id: `hold_${now.toString(36)}`,
@@ -555,10 +600,14 @@ function releaseHolds({ feedbackDir, now = Date.now(), by = 'person' }) {
  * Returns the approval, or null when there was no recent action to approve.
  * @param {{feedbackDir: string, sessionId?: string, now?: number}} opts
  */
-function recordApproval({ feedbackDir, sessionId = '', now = Date.now() }) {
+function recordApproval({ feedbackDir, sessionId = '', now = Date.now(), ratedCalls }) {
   if (!feedbackDir || !enabled()) return null;
   const state = readState(feedbackDir);
-  const recent = state.actions.filter((a) => now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId));
+  // A thumbs-up praises the work, never ThumbGate's own tools (14 Dec 2026: it "approved" capture_feedback); when the
+  // rated turn is known, only an action that turn ran earns the credit.
+  const recent = state.actions
+    .filter((a) => now - a.at <= LAST_ACTION_WINDOW_MS && (!sessionId || !a.sessionId || a.sessionId === sessionId) && !isOwnAction(a))
+    .filter((a) => !Array.isArray(ratedCalls) || ranInRatedTurn(a, ratedCalls));
   const last = recent[recent.length - 1];
   if (!last) return null;
   const approval = {
@@ -688,6 +737,9 @@ module.exports = {
   isOutboundCall,
   isReleasePrompt,
   placeHold,
+  ratedAttachment,
+  holdsActive,
+  ranInRatedTurn,
   releaseHolds,
   recordApproval,
   describeAction,

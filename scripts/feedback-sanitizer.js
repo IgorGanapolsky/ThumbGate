@@ -163,6 +163,7 @@ function extractPromptEnvelope(rawStdin) {
         // Cursor sends conversation_id and workspace_roots instead of session_id and cwd.
         sessionId: firstStringField(parsed, ['session_id', 'sessionId', 'conversation_id']),
         promptId: firstStringField(parsed, ['prompt_id', 'promptId']),
+        transcriptPath: firstStringField(parsed, ['transcript_path', 'transcriptPath']),
         projectDir: firstStringField(parsed, ['cwd', 'project', 'project_dir', 'projectDir'])
           || (Array.isArray(parsed.workspace_roots) && typeof parsed.workspace_roots[0] === 'string' ? parsed.workspace_roots[0] : undefined),
         timestamp: firstStringField(parsed, ['timestamp', 'created_at', 'createdAt']),
