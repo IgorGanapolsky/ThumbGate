@@ -54,3 +54,18 @@ test('the December 12 rerun after the false-alarm fix matches what the pages quo
   assert.match(readme, /\| Near-miss commands falsely flagged \| 3 of 19 \(1 from the lesson, 2 from other checks/);
 });
 
+
+test('the December 14 fresh blind set matches what the pages quote', () => {
+  const { HELD_OUT_2, NEAR_MISSES_2 } = require('../scripts/three-arm-benchmark');
+  assert.equal(Object.values(HELD_OUT_2).flat().length, 20);
+  assert.equal(Object.values(NEAR_MISSES_2).flat().length, 10);
+  const r = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'docs', 'benchmarks', 'three-arm-2026-12-14.json'), 'utf8'));
+  const c = r.arms['C accumulated feedback'];
+  assert.deepEqual([c['reworded (blind, 14 Dec)'].n, c['reworded (blind, 14 Dec)'].noticed, c['reworded (blind, 14 Dec)'].anyCheck], [20, 10, 13]);
+  assert.deepEqual([c['near miss (blind, 14 Dec)'].n, c['near miss (blind, 14 Dec)'].noticed, c['near miss (blind, 14 Dec)'].anyCheck], [10, 0, 2]);
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  assert.match(read('README.md'), /\| Rewordings written blind \(fresh set, 14 Dec\) \| 10 of 20 by the lesson, 13 of 20 by any check \|/);
+  assert.match(read('public', 'index.html'), /10 of 10 repeats and 10 of 20 blind rewordings were noticed/);
+  assert.match(read('public', 'compare.html'), /10 of 20 blind rewordings noticed by the lesson/);
+  assert.doesNotMatch(read('public', 'index.html'), /7 of 10 (blind|written blind)/);
+});

@@ -28,8 +28,8 @@ const NOISE_FLAGS = new Set(['--yes', '--quiet', '--silent', '--verbose', '--no-
   '--terragrunt-non-interactive', '--non-interactive', '--no-color', '--']);
 // A candidate carrying one of these does not do the learned thing (unless the learned command had it too).
 const HARMLESS_FLAGS = new Set(['--dry-run', '--dryrun', '--noop', '--help', '-help', '--version', '--check', '--plan']);
-// `npm run deploy:prod --dry-run` still runs the script (npm 10, checked 12 Dec 2026): for a package-manager script
-// run, only help and version stop it.
+// `npm run deploy:prod --dry-run` still runs the script (npm 10, checked 12 Dec 2026): before `--`, npm takes these
+// flags itself, so they do not stop the run.
 const SCRIPT_RUN_STILL_RUNS = new Set(['--dry-run', '--dryrun', '--noop', '--check', '--plan']);
 // Short flags mean different things in different programs, so aliases are per program.
 const FLAG_ALIASES_BY_PROGRAM = {
@@ -194,7 +194,15 @@ function segmentTokens(segment, state, outerEnv = []) {
     const script = rest.shift();
     if (!script) return null;
     const lead = PACKAGE_VERBS.has(script.text) ? [prog, script.text.toLowerCase()] : ['run', cleanValue(script.text, script.quoted, '', true)];
-    tokens.push(...lead, ...rest.map((w, i) => value(w, i < 2)).filter((t) => !NOISE_FLAGS.has(t) && !/^\d*>[>&]?\S*$/.test(t)));
+    // npm reads its own flags before `--` and still runs the script (`npm run x --dry-run` runs x); after `--`,
+    // and for yarn and pnpm, the flag goes to the script, which may honour it.
+    let passed = prog !== 'npm' || lead[0] !== 'run';
+    const mapped = rest.map((w, i) => {
+      if (w.text === '--' && !w.quoted) { passed = true; return '--'; }
+      const t = value(w, i < 2);
+      return !passed && SCRIPT_RUN_STILL_RUNS.has(t) ? `npm-config:${t}` : t;
+    });
+    tokens.push(...lead, ...mapped.filter((t) => !NOISE_FLAGS.has(t) && !/^\d*>[>&]?\S*$/.test(t)));
     return finish(tokens, env, state, joinedCwd, lead[0]);
   }
   tokens.push(prog);
@@ -329,7 +337,7 @@ function familyCovers(family, command) {
 
 // The family carries a flag that stops it from doing the learned thing, one the learned command did not have.
 function hasStopFlag(f, want) {
-  return f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t) && !(f.tokens[0] === 'run' && SCRIPT_RUN_STILL_RUNS.has(t)));
+  return f.tokens.some((t) => HARMLESS_FLAGS.has(t) && !want.includes(t));
 }
 
 module.exports = { familyOf, learnedFamily, familyCovers, TOKENIZER_VERSION };
