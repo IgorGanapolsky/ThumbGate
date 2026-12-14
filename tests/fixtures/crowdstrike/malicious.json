@@ -1,0 +1,22 @@
+{
+  "recorded": "2026-12-14",
+  "source": "IE: a recorded IOC entity with high malicious confidence plus one detection summary matching the command line",
+  "expect": "the receipt says checked / malicious at high severity",
+  "responses": {
+    "query_hosts": {
+      "ok": true,
+      "resources": [{ "device_id": "abc123", "hostname": "build-07", "platform_name": "Linux", "status": "normal" }],
+      "meta": { "count": 1, "sdk": "1.4.7" }
+    },
+    "query_iocs": {
+      "ok": true,
+      "resources": [{ "id": "ioc_9", "type": "sha256", "value": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "malicious_confidence": "high" }],
+      "meta": { "count": 1, "sdk": "1.4.7" }
+    },
+    "query_detects": {
+      "ok": true,
+      "resources": [{ "detection_id": "ldt:abc:1", "max_severity": 90, "max_severity_displayname": "Critical" }],
+      "meta": { "count": 1, "sdk": "1.4.7" }
+    }
+  }
+}

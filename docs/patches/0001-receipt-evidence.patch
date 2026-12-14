@@ -1,0 +1,26 @@
+diff --git a/scripts/action-receipts.js b/scripts/action-receipts.js
+--- a/scripts/action-receipts.js
++++ b/scripts/action-receipts.js
+@@ -222,6 +222,14 @@
+   // matched to the rule set that was live at the time.
+   const ruleId = safeString(params.ruleId || params.gateId || '') || null;
+   const policy = (params.policy && typeof params.policy === 'object') ? params.policy : currentPolicyVersion();
++
++  // Optional read-only context from a partner integration (for example CrowdStrike Falcon
++  // hit on the indicators in the blocked command). It is hashed with the rest of the receipt,
++  // so it cannot be added or edited afterwards. Absent unless the caller supplied it, so a
++  // receipt without evidence keeps exactly its previous shape.
++  const evidence = (params.evidence && typeof params.evidence === 'object' && !Array.isArray(params.evidence))
++    ? params.evidence
++    : null;
+ 
+   return {
+     actionId: safeString(params.actionId) || null,
+@@ -238,6 +246,7 @@
+     recordedAt,
+     ruleId,
+     policy,
++    ...(evidence ? { evidence } : {}),
+   };
+ }
+ 

@@ -1,0 +1,10 @@
+{
+  "recorded": "2026-12-14",
+  "source": "shapes of GET /devices/combined/devices/v1, GET /iocs/entities/indicators/GET/v1 and GET /detects/entities/summaries/GET/v1 with no matches",
+  "expect": "the receipt says checked / clean",
+  "responses": {
+    "query_hosts": { "ok": true, "resources": [], "meta": { "count": 0, "sdk": "1.4.7" } },
+    "query_iocs": { "ok": true, "resources": [], "meta": { "count": 0, "sdk": "1.4.7" } },
+    "query_detects": { "ok": true, "resources": [], "meta": { "count": 0, "sdk": "1.4.7" } }
+  }
+}

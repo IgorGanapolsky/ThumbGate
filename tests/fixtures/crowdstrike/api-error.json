@@ -1,0 +1,10 @@
+{
+  "recorded": "2026-12-14",
+  "source": "Falcon API 403 on a credential that lacks the read scopes (shape of /devices/combined/devices/v1, /iocs/queries/indicators/v1, /detects/queries/detects/v1)",
+  "expect": "the receipt says error / unknown and keeps the API message",
+  "responses": {
+    "query_hosts": { "ok": false, "error": "api_error: access denied, authorization failed" },
+    "query_iocs": { "ok": false, "error": "api_error: access denied, authorization failed" },
+    "query_detects": { "ok": false, "error": "api_error: access denied, authorization failed" }
+  }
+}

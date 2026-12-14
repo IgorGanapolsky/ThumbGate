@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "packId": "crowdstrike-falcon-lolbin-controls",
+  "vendor": "CrowdStrike",
+  "version": "1.0.0",
+  "title": "Falcon-published LOLBin hunting guidance, expressed as agent command gates",
+  "sources": [
+    {
+      "id": "cs-lolbins-2023",
+      "url": "https://www.crowdstrike.com/en-us/blog/8-lolbins-every-threat-hunter-should-know/",
+      "date": "2023-03-07",
+      "title": "CrowdStrike Falcon OverWatch Insights: 8 LOLBins Every Threat Hunter Should Know"
+    }
+  ],
+  "rules": [
+    {
+      "id": "certutil-ingress-transfer",
+      "match": {
+        "pattern": "\\bcertutil(?:\\.exe)?\\b[^\\n]*(?:-urlcache|-verifyctl|-split\\b|https?://)",
+        "description": "certutil invoked with download or split flags, or with a URL on the command line"
+      },
+      "action": "block",
+      "severity": "high",
+      "message": "certutil used to download or split a file is the LOLBin pattern CrowdStrike's Falcon OverWatch names for ingress tool transfer; use curl to fetch and keep certutil for certificate work",
+      "source": "cs-lolbins-2023"
+    }
+  ]
+}
