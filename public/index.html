@@ -933,109 +933,6 @@
       </div>
     </section>
 
-    <section id="see-it" class="learns">
-      <span id="learns" aria-hidden="true"></span>
-      <div class="shell">
-        <div class="section-kicker">Teach it once</div>
-        <span id="demo" aria-hidden="true"></span>
-        <h3 class="section-title">Teach it a rule yourself.</h3>
-        <p class="section-lede">Three clicks, real output.</p>
-        <div class="teach-demo" id="teach-demo" data-teach-demo>
-          <ol class="td-steps" aria-label="Demo steps">
-            <li class="is-on" data-td-step="1">1 · It runs</li>
-            <li data-td-step="2">2 · You teach it</li>
-            <li data-td-step="3">3 · New session</li>
-          </ol>
-          <div class="td-term" id="td-term" aria-live="polite">
-<p class="td-head">Session 1 · Claude Code</p>
-<p class="td-cmd">$ node scripts/migrate.js --env prod --force</p>
-<p class="td-note"># ThumbGate printed nothing: no rule matched, so the command ran.</p>
-          </div>
-          <div class="td-controls" id="td-teach">
-            <label class="td-reason-label" for="td-reason">Your reason</label>
-            <input id="td-reason" class="td-reason" type="text" maxlength="120" value="Wrong database. Never migrate production without my approval." autocomplete="off">
-            <button type="button" class="td-btn td-down" id="td-down" data-cta-id="teach_demo_thumbs_down"><span aria-hidden="true">👎</span> Thumbs down</button>
-          </div>
-          <div class="td-controls" id="td-next" hidden>
-            <button type="button" class="td-btn td-go" id="td-new-session" data-cta-id="teach_demo_new_session">Start a new session ▶</button>
-          </div>
-          <div class="td-controls" id="td-more" hidden>
-            <button type="button" class="td-btn" data-td-try="reworded">Flags reordered</button>
-            <button type="button" class="td-btn" data-td-try="near">Near miss: staging</button>
-            <button type="button" class="td-btn" data-td-try="strict">Strict mode</button>
-            <button type="button" class="td-btn" data-td-try="inspect">Inspect the rule</button>
-            <button type="button" class="td-btn td-reset" id="td-reset">Reset demo</button>
-          </div>
-          <p class="td-fine">Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Nothing runs in your browser.</p>
-        </div>
-        <div class="foresight" id="foresight-demo">
-          <p class="td-head-sm"><strong>No thumb needed: watch it spot a repeat on its own.</strong></p>
-          <div class="td-term" id="fs-term" aria-live="polite">
-<p class="td-head">Session 1</p>
-<p class="td-note"># Session start: no reminder.</p>
-<p class="td-cmd">Edit src/auth/session.js</p>
-<p class="td-cmd">$ git restore src/auth/session.js</p>
-<p class="td-note"># The edit was undone. No thumbs-down given.</p>
-          </div>
-          <div class="td-controls"><button type="button" class="td-btn td-go" id="fs-next" data-cta-id="foresight_demo_next">Next session ▶</button><button type="button" class="td-btn td-reset" id="fs-reset" hidden>Start over</button></div>
-          <p class="learn-note">Illustrative replay. The reminder is the real output of ThumbGate's formatter for this history. It appears at session start once a failure, revert, declined call or correction repeats in 2 or more sessions within 30 days. Advisory: it blocks nothing.</p>
-        </div>
-        <figure class="learn-loop">
-          <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
-            <defs><marker id="lp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker></defs>
-            <g font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#e8eef7" text-anchor="middle">
-              <rect x="6" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="71" y="64">Your 👎</text><text x="71" y="82" fill="#9ca8ba">with a reason</text>
-              <rect x="166" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="231" y="64">Saved lesson</text><text x="231" y="82" fill="#9ca8ba">in .thumbgate/</text>
-              <rect x="326" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="391" y="64">Check before</text><text x="391" y="82" fill="#9ca8ba">the next action</text>
-              <rect x="486" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="551" y="64">stats · effect</text><text x="551" y="82" fill="#9ca8ba">did it stick?</text>
-              <rect x="646" y="40" width="108" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="700" y="64">improve</text><text x="700" y="82" fill="#9ca8ba">you approve</text>
-            </g>
-            <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
-          </svg>
-          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
-        </figure>
-        <p class="hero-note">Most guardrails are static policy. ThumbGate turns your corrections into checks and shows whether they stuck. <a href="/compare">Compared honestly</a>.</p>
-        <h3>How the system improves</h3>
-        <ol class="improve-steps">
-          <li><strong>Capture.</strong> Thumbs-down a mistake with a reason; it is saved as a lesson in <code>.thumbgate/</code>.</li>
-          <li><strong>Auto-promote.</strong> Repeats of the same pattern become an active check, with no rule writing.</li>
-          <li><strong>Measure.</strong> <code>thumbgate effect --receipts</code> lists each correction and whether it came back.</li>
-          <li><strong>Tune.</strong> <code>thumbgate improve</code> proposes changes; nothing happens until <code>--apply</code>.</li>
-          <li><strong>Foresight.</strong> Session start lists mistakes that repeated across recent sessions (advisory).</li>
-        </ol>
-        <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model. <a href="/learn/how-thumbgate-improves-its-rules">How rules improve</a> · <a href="/learn/learning-replay">Replay it</a>.</p>
-        <h3>Does it get better? Measure it.</h3>
-        <table class="ladder"><tbody>
-          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
-          <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
-          <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
-          <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
-        </tbody></table>
-        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
-        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
-        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: 3 active learned rules, and 2 thumbs a day after a 7-day full Pro trial.</p>
-        <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
-      </div>
-    </section>
-
-    <section id="watch" class="watch-demo">
-      <div class="shell">
-        <div class="section-kicker">Watch it in 30 seconds</div>
-        <h3 class="section-title">A force push, blocked</h3>
-        <figure class="watch-main">
-          <video controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/hero-30s-wide-poster.jpg" aria-label="Video with voice and captions: install ThumbGate, ask Claude Code for a force push, and watch it blocked before it runs.">
-            <source src="/media/explainers/hero-30s-wide.mp4" type="video/mp4">
-            <track kind="captions" src="/media/explainers/hero-30s-wide.en.vtt" srclang="en" label="English" default>
-          </video>
-        </figure>
-        <ul class="watch-more">
-          <li><a href="/how-it-works#watch">Watch the install</a></li>
-          <li><a href="/how-it-works#watch-grok">Watch the Grok Build setup</a></li>
-          <li><a href="/pricing?utm_source=site&amp;utm_medium=video&amp;utm_campaign=watch_section">See Pro</a></li>
-        </ul>
-      </div>
-    </section>
-
     <section id="try">
       <div class="shell">
         <div class="section-kicker">Try your own commands</div>
@@ -1293,12 +1190,88 @@ $ ... "terraform destroy" | thumbgate gate-check
       </div>
     </section>
 
-    <section id="rule-builder">
+    <section id="see-it" class="learns">
+      <span id="learns" aria-hidden="true"></span>
       <div class="shell">
-        <div class="section-kicker">Try it, free</div>
-        <p class="section-title" role="heading" aria-level="3">Build a rule in your browser, then remix it on Claude.</p>
-        <p>The Gate Rule Builder is a free Claude artifact. Write a pre-action rule, test its regex on sample commands, and copy the JSON ThumbGate reads. It is public by link, and you can make your own copy in Claude.</p>
-        <p><a class="nav-buy" href="https://claude.ai/artifact/K1ejmq3g3mVHV1L9jeXEqs" target="_blank" rel="noopener" data-cta-id="rule_builder_open">Open the Gate Rule Builder</a> <a href="https://claude.ai/u/thumbgate" target="_blank" rel="noopener" data-cta-id="explore_profile_open">ThumbGate on Claude</a></p>
+        <div class="section-kicker">Teach it once</div>
+        <span id="demo" aria-hidden="true"></span>
+        <h3 class="section-title">Teach it a rule yourself.</h3>
+        <p class="section-lede">Three clicks, real output.</p>
+        <div class="teach-demo" id="teach-demo" data-teach-demo>
+          <ol class="td-steps" aria-label="Demo steps">
+            <li class="is-on" data-td-step="1">1 · It runs</li>
+            <li data-td-step="2">2 · You teach it</li>
+            <li data-td-step="3">3 · New session</li>
+          </ol>
+          <div class="td-term" id="td-term" aria-live="polite">
+<p class="td-head">Session 1 · Claude Code</p>
+<p class="td-cmd">$ node scripts/migrate.js --env prod --force</p>
+<p class="td-note"># ThumbGate printed nothing: no rule matched, so the command ran.</p>
+          </div>
+          <div class="td-controls" id="td-teach">
+            <label class="td-reason-label" for="td-reason">Your reason</label>
+            <input id="td-reason" class="td-reason" type="text" maxlength="120" value="Wrong database. Never migrate production without my approval." autocomplete="off">
+            <button type="button" class="td-btn td-down" id="td-down" data-cta-id="teach_demo_thumbs_down"><span aria-hidden="true">👎</span> Thumbs down</button>
+          </div>
+          <div class="td-controls" id="td-next" hidden>
+            <button type="button" class="td-btn td-go" id="td-new-session" data-cta-id="teach_demo_new_session">Start a new session ▶</button>
+          </div>
+          <div class="td-controls" id="td-more" hidden>
+            <button type="button" class="td-btn" data-td-try="reworded">Flags reordered</button>
+            <button type="button" class="td-btn" data-td-try="near">Near miss: staging</button>
+            <button type="button" class="td-btn" data-td-try="strict">Strict mode</button>
+            <button type="button" class="td-btn" data-td-try="inspect">Inspect the rule</button>
+            <button type="button" class="td-btn td-reset" id="td-reset">Reset demo</button>
+          </div>
+          <p class="td-fine">Illustrative replay: ThumbGate's lines are its real <code>gate-check</code> output for this command (rule id shortened); # lines are our notes. Nothing runs in your browser.</p>
+        </div>
+        <div class="foresight" id="foresight-demo">
+          <p class="td-head-sm"><strong>No thumb needed: watch it spot a repeat on its own.</strong></p>
+          <div class="td-term" id="fs-term" aria-live="polite">
+<p class="td-head">Session 1</p>
+<p class="td-note"># Session start: no reminder.</p>
+<p class="td-cmd">Edit src/auth/session.js</p>
+<p class="td-cmd">$ git restore src/auth/session.js</p>
+<p class="td-note"># The edit was undone. No thumbs-down given.</p>
+          </div>
+          <div class="td-controls"><button type="button" class="td-btn td-go" id="fs-next" data-cta-id="foresight_demo_next">Next session ▶</button><button type="button" class="td-btn td-reset" id="fs-reset" hidden>Start over</button></div>
+          <p class="learn-note">Illustrative replay. The reminder is the real output of ThumbGate's formatter for this history. It appears at session start once a failure, revert, declined call or correction repeats in 2 or more sessions within 30 days. Advisory: it blocks nothing.</p>
+        </div>
+        <figure class="learn-loop">
+          <svg viewBox="0 0 760 150" role="img" aria-label="Loop: thumbs-down becomes a saved lesson, the lesson becomes a check before the next action, stats and effect show whether it stuck, and improve proposes changes you approve.">
+            <defs><marker id="lp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#56e39f"/></marker></defs>
+            <g font-family="ui-monospace,Menlo,monospace" font-size="13" fill="#e8eef7" text-anchor="middle">
+              <rect x="6" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="71" y="64">Your 👎</text><text x="71" y="82" fill="#9ca8ba">with a reason</text>
+              <rect x="166" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="231" y="64">Saved lesson</text><text x="231" y="82" fill="#9ca8ba">in .thumbgate/</text>
+              <rect x="326" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="391" y="64">Check before</text><text x="391" y="82" fill="#9ca8ba">the next action</text>
+              <rect x="486" y="40" width="130" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="551" y="64">stats · effect</text><text x="551" y="82" fill="#9ca8ba">did it stick?</text>
+              <rect x="646" y="40" width="108" height="56" rx="10" fill="#101722" stroke="#273246"/><text x="700" y="64">improve</text><text x="700" y="82" fill="#9ca8ba">you approve</text>
+            </g>
+            <g stroke="#56e39f" stroke-width="2" fill="none" marker-end="url(#lp-arrow)"><path d="M136 68H162"/><path d="M296 68H322"/><path d="M456 68H482"/><path d="M616 68H642"/><path d="M700 100V128H231V100" stroke-dasharray="5 5"/></g>
+          </svg>
+          <figcaption><code>thumbgate improve</code> only proposes; nothing changes until <code>--apply</code>.</figcaption>
+        </figure>
+        <p class="hero-note">Most guardrails are static policy. ThumbGate turns your corrections into checks and shows whether they stuck. <a href="/compare">Compared honestly</a>.</p>
+        <h3>How the system improves</h3>
+        <ol class="improve-steps">
+          <li><strong>Capture.</strong> Thumbs-down a mistake with a reason; it is saved as a lesson in <code>.thumbgate/</code>.</li>
+          <li><strong>Auto-promote.</strong> Repeats of the same pattern become an active check, with no rule writing.</li>
+          <li><strong>Measure.</strong> <code>thumbgate effect --receipts</code> lists each correction and whether it came back.</li>
+          <li><strong>Tune.</strong> <code>thumbgate improve</code> proposes changes; nothing happens until <code>--apply</code>.</li>
+          <li><strong>Foresight.</strong> Session start lists mistakes that repeated across recent sessions (advisory).</li>
+        </ol>
+        <p class="hero-note">This improves the rule corpus on your machine; it does not retrain the model. <a href="/learn/how-thumbgate-improves-its-rules">How rules improve</a> · <a href="/learn/learning-replay">Replay it</a>.</p>
+        <h3>Does it get better? Measure it.</h3>
+        <table class="ladder"><tbody>
+          <tr><th>Learns on its own</th><td>Session-start briefing of repeated mistakes (advisory); learned rules expire after 90 days.</td></tr>
+          <tr><th>Proposes</th><td><code>thumbgate improve</code> suggests changes; <code>THUMBGATE_SELF_TUNE=apply</code> only tightens.</td></tr>
+          <tr><th>Warns</th><td>Learned rules and most checks, by default.</td></tr>
+          <tr><th>Denies</th><td>Force-push, <code>rm -rf ~</code>, secrets; learned rules in strict mode.</td></tr>
+        </tbody></table>
+        <p class="hero-note">Check yours with <code>thumbgate effect</code> (repeat mistakes per 100) and <code>thumbgate stats</code>.</p>
+        <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
+        <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: 3 active learned rules, and 2 thumbs a day after a 7-day full Pro trial.</p>
+        <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
       </div>
     </section>
 

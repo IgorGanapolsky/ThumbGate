@@ -813,7 +813,7 @@ test('homepage keeps the thumbs branding and one Pro checkout card', () => {
   assert.match(landingPage, /scroll-margin-top: 92px/);
   assert.doesNotMatch(landingPage, /0\.4ms/);
   const heroStart = landingPage.indexOf('<!-- HERO -->');
-  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="see-it"'));
+  const heroBlock = landingPage.slice(heroStart, landingPage.indexOf('<section id="try"'));
   assert.doesNotMatch(heroBlock.replace(/<pre data-recorded-deny>[\s\S]*?<\/pre>/, ''), /👍|👎/, 'hero art uses vector thumbs, not stock emoji');
 });
 
