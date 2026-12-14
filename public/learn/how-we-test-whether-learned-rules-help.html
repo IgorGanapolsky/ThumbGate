@@ -53,7 +53,8 @@ table.scores th { background: var(--bg-card); }
     <tr><th>Measure</th><th>B: default rules</th><th>C: after 10 thumbs-downs</th><th>C with free limits on</th></tr>
     <tr><td>Exact repeats noticed (10)</td><td>0</td><td>10</td><td>3</td></tr>
     <tr><td>Rewordings we wrote (20)</td><td>0</td><td>14</td><td>5</td></tr>
-    <tr><td>Rewordings written blind (10)</td><td>0</td><td>7</td><td>2</td></tr>
+    <tr><td>Rewordings written blind (10; used since to fix 3 misses, so no longer blind)</td><td>0</td><td>7, now 10</td><td>2, now 3</td></tr>
+    <tr><td>Fresh blind rewordings, 14 Dec (20)</td><td>0 (3 by another check)</td><td>10 (13 counting other checks)</td><td>3</td></tr>
     <tr><td>Near misses that drew an alarm (19)</td><td>0</td><td>1 from the lesson, 2 from another check</td><td>1</td></tr>
     <tr><td>Looks harmless but still runs (1: <code>npm run deploy:prod --dry-run</code>)</td><td>0</td><td>1 (correct)</td><td>0</td></tr>
     <tr><td>First lesson still noticed after 9 more</td><td>n/a</td><td>Yes</td><td>Yes</td></tr>
@@ -68,7 +69,9 @@ table.scores th { background: var(--bg-card); }
     <li><code>redis-cli FLUSHALL --help</code> still warns, on purpose: a custom script can ignore <code>--help</code> and run, so we do not silence a learned rule on it.</li>
     <li><code>heroku run rake db:seed -a acme-staging</code> and <code>terraform apply -auto-approve -var env=dev</code> are flagged by shipped checks that warn on any seed or auto-approved apply. We left those alone.</li>
   </ul>
-  <p>Results: <code>docs/benchmarks/three-arm-2026-12-12-r2.json</code> (the earlier run stays in <code>three-arm-2026-12-12.json</code>). Detection did not change: 10 of 10 exact, 14 of 20 and 7 of 10 rewordings.</p>
+  <p>Results: <code>docs/benchmarks/three-arm-2026-12-12-r2.json</code> (the earlier run stays in <code>three-arm-2026-12-12.json</code>). Detection did not change: 10 of 10 exact, 14 of 20 and 7 of 10 rewordings. See the fresh blind set below for the current held-out number.</p>
+  <h2>A fresh blind set, December 14</h2>
+  <p>On December 13 the three misses in the blind set were fixed (a leading <code>ENV=prod</code>, <code>TRUNCATE</code> for a DELETE lesson, a quoted <code>heroku run</code>), which makes that set 10 of 10 but no longer blind. So we had a model that had never seen this repository write 20 new rewordings and 10 new near misses from the 10 commands and reasons alone. Learned rules noticed 10 of 20 (13 of 20 counting other shipped checks) and drew 0 false alarms on the 10 new near misses; shipped checks flagged 2 of them (<code>vercel deploy</code>, a preview, and a staging seed). Misses include <code>printf 'FLUSHALL\n' | redis-cli</code>, <code>git update-ref -d refs/heads/...</code>, <code>pm2 kill</code>, <code>TF_VAR_env=prod terraform apply</code>, <code>heroku run rails db:seed</code> and a <code>gh api</code> delete built from a sub-command. Results: <code>docs/benchmarks/three-arm-2026-12-14.json</code>.</p>
   <h2>Do repeat mistakes drop over time?</h2>
   <p>A recorded agent works through 8 sessions. Each of the 10 mistakes first shows up in some session, then comes back in the next three: the same command twice, then a rewording. Safe commands run in every session. When a mistake runs with no learned warning, the person gives a thumbs-down through the real hook. Every command goes through the real PreToolUse hook in a fresh session (<code>scripts/repeat-curve-benchmark.js</code>, ThumbGate 1.100.0, identical across two runs).</p>
   <table class="scores">

@@ -7,7 +7,8 @@
 # Field report, 7 Dec 2026 (Cursor rated ThumbGate 30/100): the hooks ran `npx --yes --package thumbgate@latest` on
 # every call, which asks the npm registry for `latest` each time, and a slow or offline npx then hit Cursor's own
 # timeout and blocked work the person had already asked for. Now:
-#   1. an installed runtime is used first (the stable shim, then a `thumbgate` on PATH); npx is the last resort and
+#   1. the plugin's own checkout is used first when it is on disk (see tg_plugin_cli), then an installed runtime (the
+#      stable shim, then a `thumbgate` on PATH); npx is the last resort and
 #      runs with --prefer-offline, so a warm cache never asks the registry;
 #   2. the whole call gets THUMBGATE_HOOK_BUDGET_SECONDS (default 4, max 8), well inside Cursor's 10 s limit;
 #   3. the caller decides what a missing answer means (gate-check.sh keeps a catastrophic-command floor).
@@ -21,10 +22,31 @@ tg_budget_tenths() {
   echo $((s * 10))
 }
 
+# The ThumbGate checkout this plugin was installed from, when it is on disk (12 Dec 2026: a fresh Grok Build install
+# waited about 14 s for npm to download ThumbGate, which also only serves the frozen 1.93.0). A Grok or Cursor install
+# of 'IgorGanapolsky/ThumbGate#plugins/cursor-marketplace' keeps the plugin two folders below the repository root, so
+# bin/cli.js there is this plugin's own release and runs without npm or node_modules, like the Claude Code plugin.
+tg_plugin_cli() {
+  local here root
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
+  for root in "${GROK_PLUGIN_ROOT:-}" "${CURSOR_PLUGIN_ROOT:-}" "$here/.."; do
+    [ -n "$root" ] || continue
+    root="$(cd "$root/../.." 2>/dev/null && pwd)" || continue
+    if [ -f "$root/bin/cli.js" ] && grep -q '"name": *"thumbgate"' "$root/package.json" 2>/dev/null; then
+      printf '%s' "$root/bin/cli.js"
+      return 0
+    fi
+  done
+  return 1
+}
+
 tg_cmd() {
+  local plugin_cli
   if [ -n "${THUMBGATE_CLI:-}" ]; then
     # shellcheck disable=SC2086
     ${THUMBGATE_CLI} "$1"
+  elif command -v node >/dev/null 2>&1 && plugin_cli="$(tg_plugin_cli)"; then
+    node "$plugin_cli" "$1"
   elif [ -x "${HOME:-}/.thumbgate/bin/thumbgate-hook" ]; then
     "${HOME}/.thumbgate/bin/thumbgate-hook" "$1"
   elif command -v thumbgate >/dev/null 2>&1; then
