@@ -20,7 +20,7 @@ Today the block patterns cover AWS access keys, live Stripe keys, private key he
 Add two entries to `riskyPatterns`, placed before the `no-verify` entry, both `severity: "block"`. Regexes are JavaScript `RegExp` source strings, tested against each added line.
 
 1. `ai-chat-token`: `\b(sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{32,}|xox[abprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35})`. Message: "Looks like an Anthropic, OpenAI, Slack, npm or Google API key." The leading `\b` stops matches inside words such as `task-` or `disk-`, and the length floors stop short placeholders such as `sk-test`.
-2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`. Message: "Looks like a signed JWT." Three base64url segments with a header and payload that both start with the encoding of `{"`.
+2. `jwt`: `\beyJ[A-Za-z0-9_-]{10,2048}\.eyJ[A-Za-z0-9_-]{10,2048}\.[A-Za-z0-9_-]{10,2048}`. Message: "Looks like a signed JWT." Three base64url segments with a header and payload that both start with the encoding of `{"`.
 
 Add one test to `tests/ship-policy.test.js` asserting that each of five sample strings (built by string concatenation so this repository's own scans do not see a literal token) yields verdict `human`, and that a prose line mentioning `task-sk-learning and sk-short` stays `auto`. Add `.changeset/ship-gate-token-patterns.md` (patch).
 
@@ -55,5 +55,5 @@ Measured before this design: the patterns were run over the added lines of non-m
 1. In `config/ship-policy.json`, insert the two objects (`id`, `severity`, `regex`, `message`) immediately before the object with `"id": "no-verify"`. Backslashes in the regex strings are doubled for JSON.
 2. In `tests/ship-policy.test.js`, add the test before "drafts and do-not-merge are held", building each token from concatenated pieces and asserting `evaluatePr(routinePr, [file with the line, file('tests/x.test.js')], policy).verdict === 'human'`; assert the prose line yields `auto`.
 3. Add the changeset.
-4. Verify: `node --test tests/ship-policy.test.js` passes (30 tests); ship-gate on the pull request shows `policy` green and the design-review check green.
+4. Verify: `node --test tests/ship-policy.test.js` passes (30 tests, the new one included); ship-gate on the pull request shows `policy` green and the design-review check green.
 5. Rollback: remove the two objects; no data, schema or runtime state depends on them.

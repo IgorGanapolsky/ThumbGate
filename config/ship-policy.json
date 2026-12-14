@@ -160,7 +160,7 @@
     {
       "id": "jwt",
       "severity": "block",
-      "regex": "\\beyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}",
+      "regex": "\\beyJ[A-Za-z0-9_-]{10,2048}\\.eyJ[A-Za-z0-9_-]{10,2048}\\.[A-Za-z0-9_-]{10,2048}",
       "message": "Looks like a signed JWT."
     },
     {
