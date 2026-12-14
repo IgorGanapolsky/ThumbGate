@@ -182,7 +182,7 @@ test('doctor names the plugin as the hook source and gives the plugin update com
     const summary = summarizeHookRuntime(home, PLUGIN_TEST_VERSION, { plugin: { active: true, source: 'plugin-copy' } });
     assert.equal(summary.stale, false);
     assert.equal(summary.drifted, false);
-    assert.match(summary.recommendation, new RegExp(`Hooks run from the ThumbGate Claude Code plugin \\(${PLUGIN_TEST_VERSION.replace(/\./g, '\\.')}\\)`));
+    assert.match(summary.recommendation, new RegExp(`Hooks run from the ThumbGate Claude Code plugin \\(${PLUGIN_TEST_VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`));
     assert.match(summary.recommendation, /claude plugin update thumbgate@thumbgate-marketplace/);
     assert.doesNotMatch(summary.recommendation, /npx|self-update/);
     assert.match(summary.recommendation, /the plugin's hooks do not use it/);

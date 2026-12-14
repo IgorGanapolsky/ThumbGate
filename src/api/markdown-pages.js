@@ -61,12 +61,24 @@ function decodeEntities(text) {
   });
 }
 
+// Repeat a removal until nothing changes, so nested input such as `<scr<script></script>ipt>` cannot rebuild a tag
+// from the pieces left behind (CodeQL js/incomplete-multi-character-sanitization).
+function sweep(text, pattern) {
+  let previous;
+  let current = text;
+  do {
+    previous = current;
+    current = current.replace(pattern, '');
+  } while (current !== previous);
+  return current;
+}
+
 function stripTags(html) {
-  return decodeEntities(html.replace(/<[^>]*>/g, ''));
+  return decodeEntities(sweep(html, /<[^>]*>/g));
 }
 
 function stripRaw(html) {
-  return html.replace(/<[^>]*>/g, '');
+  return sweep(html, /<[^>]*>/g);
 }
 
 // Entities stay encoded until the very end, so `&lt;gate-id&gt;` in prose or code is never mistaken for a tag.
@@ -90,10 +102,9 @@ function htmlToMarkdown(html, { canonical } = {}) {
   const title = decodeEntities((html.match(/<title>([\s\S]*?)<\/title>/i) || [, ''])[1]).trim();
   const description = decodeEntities((html.match(/<meta\s+name="description"\s+content="([^"]*)"/i) || [, ''])[1]).trim();
   let body = (html.match(/<body\b[^>]*>([\s\S]*)<\/body>/i) || [, html])[1];
-  body = body
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|svg|noscript|template|iframe|form|button|select|textarea)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(nav|footer|header)\b[\s\S]*?<\/\1>/gi, '');
+  body = sweep(body, /<!--[\s\S]*?-->/g);
+  body = sweep(body, /<(script|style|svg|noscript|template|iframe|form|button|select|textarea)\b[\s\S]*?<\/\1>/gi);
+  body = sweep(body, /<(nav|footer|header)\b[\s\S]*?<\/\1>/gi);
   const blocks = [];
   body = body.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (m, inner) => {
     blocks.push(`\`\`\`\n${stripTags(inner).replace(/\n+$/, '')}\n\`\`\``);
@@ -113,7 +124,7 @@ function htmlToMarkdown(html, { canonical } = {}) {
     return cells.length ? `\n| ${cells.join(' | ')} |` : '';
   });
   body = body.replace(/<\/(p|div|section|article|main|figure|figcaption|ul|ol|table|details|summary|blockquote)>/gi, '\n\n');
-  body = decodeEntities(inline(body).replace(/<[^>]*>/g, ''));
+  body = decodeEntities(sweep(inline(body), /<[^>]*>/g));
   let text = body.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   text = text.replace(/@@PRE(\d+)@@/g, (m, i) => blocks[Number(i)]);
   // Table rows come out as bare lines; give each run a Markdown header separator after its first row.
