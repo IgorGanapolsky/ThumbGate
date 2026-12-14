@@ -4302,7 +4302,7 @@ function splitSelfProtectShellSegments(command) {
 // provably inert: a heredoc into a document file, and nothing else in the command. The body of `<<'TAG'` is never
 // expanded; an unquoted TAG expands `$`, backticks and backslashes, so a body with any of those declines.
 // Anything else comes back unchanged, so the old matching applies and a real push still blocks.
-const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|json|jsonl|csv|yml|yaml|html|rst)$/i;
+const DOCUMENT_TARGET = /^[\w./~-]+\.(?:md|txt|log|rst)$/i;
 const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\w./~-]+)[ \t]*<<[ \t]*(['"]?)(\w+)\2$/;
 
 // Review finding (Codex P1, PR 6274): `cat`/`tee` are only inert if they are the real programs. Decline when the
@@ -4310,7 +4310,7 @@ const HEREDOC_TEXT_HEADER = /^(?:cat|tee)[ \t]+(?:-a[ \t]+)?(?:>{1,2}[ \t]*)?([\
 // or empty PATH entry that a repository file could shadow.
 function shellEnvironmentKeepsCatAndTeeReal(env = process.env) {
   if (Object.keys(env).some((key) => /^BASH_FUNC_(?:cat|tee)(?:%%|\(\))$/.test(key))) return false;
-  if (env.BASH_ENV || env.ENV) return false;
+  if (env.BASH_ENV || env.ENV || env.CLAUDE_ENV_FILE || env.ZDOTDIR || env.SHELLOPTS) return false;
   return String(env.PATH || '').split(':').every((dir) => dir.startsWith('/'));
 }
 

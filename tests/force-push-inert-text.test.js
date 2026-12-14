@@ -7,6 +7,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { evaluateGates, textWithoutInertForcePushMentions } = require('../scripts/gates-engine');
 
+// The cleaner declines in an environment that could swap cat or tee, so the end-to-end tests pin a plain one.
+for (const key of ['BASH_ENV', 'ENV', 'CLAUDE_ENV_FILE', 'ZDOTDIR', 'SHELLOPTS']) delete process.env[key];
+for (const key of Object.keys(process.env)) if (/^BASH_FUNC_/.test(key)) delete process.env[key];
+process.env.PATH = '/usr/local/bin:/usr/bin:/bin';
+
 const PUSH_GATES = new Set(['force-push', 'deploy-force-push-main', 'push-without-thread-check', 'workflow-sentinel']);
 const P = ['git', 'push', '--force'].join(' ');
 const PF = ['git', 'push', '-f'].join(' ');
@@ -74,10 +79,22 @@ test('the cleaner declines when the environment can swap cat or tee', () => {
     { ...plain, 'BASH_FUNC_tee%%': '() { :; }' },
     { ...plain, BASH_ENV: '/tmp/rc' },
     { ...plain, ENV: '/tmp/rc' },
+    { ...plain, CLAUDE_ENV_FILE: '/tmp/rc' },
+    { ...plain, ZDOTDIR: '/tmp/z' },
+    { ...plain, 'BASH_FUNC_cat()': '() { :; }' },
+    { PATH: '' },
+    {},
     { PATH: '/usr/bin::/bin' },
     { PATH: '.:/usr/bin' },
     { PATH: 'bin:/usr/bin' },
   ]) {
     assert.equal(textWithoutInertForcePushMentions(heredoc, env), heredoc);
+  }
+});
+
+test('executable-adjacent file types are not treated as documents', () => {
+  for (const file of ['ci.yml', 'package.json', 'a.html', 'x.yaml', 'data.csv']) {
+    const command = `cat > ${file} <<'EOF'\n${P}\nEOF`;
+    assert.equal(textWithoutInertForcePushMentions(command, { PATH: '/usr/bin' }), command, file);
   }
 });
