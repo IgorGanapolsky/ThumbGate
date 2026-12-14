@@ -96,7 +96,7 @@ test('uptime check alerts once on down and once on recovery, and keeps the down 
   assert.match(fs.readFileSync(stateFile, 'utf8'), /^up /);
 });
 
-test('uptime test alert fails when a channel is missing and never touches the state', async () => {
+test('uptime test alert fails only when no channel is configured, and never touches the state', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
   const stateFile = path.join(dir, 'state');
   const output = path.join(dir, 'out');
@@ -104,8 +104,65 @@ test('uptime test alert fails when a channel is missing and never touches the st
   assert.equal(r.code, 1);
   assert.match(r.stdout, /slack: skipped/);
   assert.match(r.stdout, /email: skipped/);
+  assert.match(r.stdout, /issue: skipped/);
   assert.equal(fs.existsSync(stateFile), false);
   assert.equal(fs.existsSync(output), false);
+});
+
+test('uptime check opens a GitHub issue on down and comments on and closes it on recovery', async (t) => {
+  const site = await listen((req, res) => { res.writeHead(200); res.end('ok'); });
+  const calls = [];
+  const issues = [];
+  const api = await listen((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      calls.push(`${req.method} ${req.url}`);
+      assert.equal(req.headers.authorization, 'Bearer test-token');
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && req.url === '/repos/o/r/issues') {
+        const issue = { number: issues.length + 1, state: 'open', ...JSON.parse(body) };
+        issues.push(issue);
+        res.writeHead(201); res.end(JSON.stringify(issue)); return;
+      }
+      if (req.method === 'GET' && req.url.startsWith('/repos/o/r/issues?state=open')) {
+        res.writeHead(200); res.end(JSON.stringify(issues.filter((i) => i.state === 'open'))); return;
+      }
+      const m = req.url.match(/^\/repos\/o\/r\/issues\/(\d+)(\/comments)?$/);
+      if (m) {
+        if (req.method === 'PATCH') issues[Number(m[1]) - 1].state = JSON.parse(body).state;
+        res.writeHead(m[2] ? 201 : 200); res.end('{}'); return;
+      }
+      res.writeHead(404); res.end('{}');
+    });
+  });
+  t.after(() => { site.close(); api.close(); });
+  const up = `http://127.0.0.1:${site.address().port}/health`;
+  const down = await closedPortUrl();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uptime-'));
+  const base = {
+    UPTIME_STATE_FILE: path.join(dir, 'state'),
+    GH_TOKEN: 'test-token',
+    GITHUB_REPOSITORY: 'o/r',
+    GITHUB_API_URL: `http://127.0.0.1:${api.address().port}`,
+  };
+
+  let r = await run({ ...base, UPTIME_URLS: down });
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].title, 'thumbgate.ai is down (uptime check)');
+  assert.equal(issues[0].state, 'open');
+
+  r = await run({ ...base, UPTIME_URLS: up });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(issues[0].state, 'closed');
+  assert.ok(calls.includes('POST /repos/o/r/issues/1/comments'), calls.join('\n'));
+
+  // A test alert opens and closes a TEST issue and succeeds with only this channel.
+  r = await run({ ...base, UPTIME_TEST_ALERT: 'true' });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(issues[1].title, /^TEST: uptime alert check/);
+  assert.equal(issues[1].state, 'closed');
 });
 
 test('uptime check accepts only hooks.slack.com webhooks outside tests', async () => {
@@ -131,6 +188,8 @@ test('uptime-check workflow: schedule, queue, cache state and secrets only throu
   assert.match(wf, /if: \$\{\{ !cancelled\(\) && steps\.check\.outputs\.state != '' \}\}/);
   assert.match(wf, /id: check/);
   assert.match(wf, /run: bash scripts\/uptime-check\.sh/);
+  assert.match(wf, /permissions:\n  contents: read\n  issues: write\n/);
+  assert.match(wf, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   for (const line of wf.split('\n').filter((l) => /^\s*run:/.test(l))) {
     assert.doesNotMatch(line, /\$\{\{\s*secrets/);
   }

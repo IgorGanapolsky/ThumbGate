@@ -14,6 +14,9 @@
 #   UPTIME_ALLOW_ANY_WEBHOOK "1" only in tests: accept a Slack URL that is not hooks.slack.com
 #   SLACK_WEBHOOK            Slack incoming webhook
 #   RESEND_API_KEY, ALERT_TO (comma-separated, first used), ALERT_FROM   email through Resend
+#   GH_TOKEN                 token with issues:write: also opens a GitHub issue on down and closes it on
+#                            recovery (GitHub emails the repository owner about new issues); needs no extra secret
+#   GITHUB_API_URL           API base (default https://api.github.com; a local server in tests)
 #   GITHUB_OUTPUT, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID   set by GitHub Actions
 set -uo pipefail
 
@@ -37,43 +40,81 @@ slack_ok() {
 email_ok() {
   [[ -n "${RESEND_API_KEY:-}" && -n "${ALERT_FROM:-}" && -n "$(first_recipient)" ]]
 }
+ISSUE_TITLE="thumbgate.ai is down (uptime check)"
+API="${GITHUB_API_URL:-https://api.github.com}"
+issue_ok() {
+  [[ -n "${GH_TOKEN:-}" && -n "${GITHUB_REPOSITORY:-}" ]]
+}
+gh_api() { # method path [json]; prints the HTTP status, body in $work_dir/gh-api.json
+  local args=(-sS --max-time 10 -o "${work_dir:-/tmp}/gh-api.json" -w '%{http_code}' -X "$1"
+    -H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+  [[ -n "${3:-}" ]] && args+=(-H 'Content-Type: application/json' --data "$3")
+  curl "${args[@]}" "${API}/repos/${GITHUB_REPOSITORY}$2" 2>/dev/null || true
+}
+# Opens (down), comments and closes (recovered), or opens and closes (test) the uptime issue.
+issue_alert() {
+  local kind="$1" body="$2" code number
+  if [[ "${kind}" == "recovered" ]]; then
+    code=$(gh_api GET "/issues?state=open&per_page=100")
+    number=$(jq -r --arg t "${ISSUE_TITLE}" '[.[] | select(.title == $t and (.pull_request | not)) | .number][0] // empty' "${work_dir:-/tmp}/gh-api.json" 2>/dev/null)
+    if [[ "${code}" != 2* || -z "${number}" ]]; then echo "issue: no open uptime issue found (HTTP ${code:-000})"; return 1; fi
+    code=$(gh_api POST "/issues/${number}/comments" "$(jq -cn --arg b "${body}" '{body: $b}')")
+    gh_api PATCH "/issues/${number}" '{"state":"closed","state_reason":"completed"}' >/dev/null
+    echo "issue: commented on and closed #${number} (HTTP ${code:-000})"
+    [[ "${code}" == 2* ]]
+    return
+  fi
+  local title="${ISSUE_TITLE}"
+  [[ "${kind}" == "test" ]] && title="TEST: uptime alert check (the site is fine)"
+  code=$(gh_api POST "/issues" "$(jq -cn --arg t "${title}" --arg b "${body}" '{title: $t, body: $b}')")
+  number=$(jq -r '.number // empty' "${work_dir:-/tmp}/gh-api.json" 2>/dev/null)
+  echo "issue: opened #${number:-?} (HTTP ${code:-000})"
+  if [[ "${kind}" == "test" && -n "${number}" ]]; then
+    gh_api PATCH "/issues/${number}" '{"state":"closed","state_reason":"completed"}' >/dev/null
+  fi
+  [[ "${code}" == 2* ]]
+}
 first_recipient() {
   printf '%s' "${ALERT_TO:-}" | cut -d, -f1 | tr -d '[:space:]'
 }
 
 # Sends one message through each configured channel. Prints one line per channel.
-# Returns 0 when every channel that was asked for answered 2xx and none was missing.
+# Returns 0 when at least one channel answered 2xx.
 send_alert() {
-  local subject="$1" body="$2" failed=0 code payload to
+  local kind="$1" subject="$2" body="$3" delivered=0 code payload to
   if slack_ok; then
     payload=$(jq -cn --arg t "${subject}: ${body}" '{text: ($t | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;"))}')
     code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "${payload}" "${SLACK_WEBHOOK}" 2>/dev/null || true)
     echo "slack: HTTP ${code:-000}"
-    [[ "${code}" == 2* ]] || failed=1
+    [[ "${code}" == 2* ]] && delivered=1
   else
-    echo "slack: skipped (SLACK_ALERTS_WEBHOOK_URL missing or not a hooks.slack.com URL)"
-    failed=1
+    echo "::warning::slack: skipped (SLACK_ALERTS_WEBHOOK_URL missing or not a hooks.slack.com URL)"
   fi
   if email_ok; then
     to="$(first_recipient)"
     payload=$(jq -cn --arg from "${ALERT_FROM}" --arg to "${to}" --arg s "${subject}" --arg t "${body}" '{from: $from, to: [$to], subject: $s, text: $t}')
     code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer ${RESEND_API_KEY}" -H 'Content-Type: application/json' --data "${payload}" https://api.resend.com/emails 2>/dev/null || true)
     echo "email: HTTP ${code:-000}"
-    [[ "${code}" == 2* ]] || failed=1
+    [[ "${code}" == 2* ]] && delivered=1
   else
-    echo "email: skipped (RESEND_API_KEY, THUMBGATE_TRIAL_EMAIL_FROM or THUMBGATE_OWNER_EMAILS missing)"
-    failed=1
+    echo "::warning::email: skipped (RESEND_API_KEY, THUMBGATE_TRIAL_EMAIL_FROM or THUMBGATE_OWNER_EMAILS missing)"
   fi
-  return "${failed}"
+  if issue_ok; then
+    issue_alert "${kind}" "${subject}: ${body}" && delivered=1
+  else
+    echo "::warning::issue: skipped (no GH_TOKEN)"
+  fi
+  [[ "${delivered}" == 1 ]]
 }
 
 if [[ "${UPTIME_TEST_ALERT:-}" == "true" ]]; then
-  echo "Test alert: sending one labelled message through both channels; state is not read or written."
-  if send_alert "TEST, thumbgate.ai uptime alerts" "TEST, the site is fine. This checks that uptime alerts reach you. ${RUN_LINK}"; then
-    echo "Test alert delivered through both channels."
+  echo "Test alert: sending one labelled message through every configured channel; state is not read or written."
+  work_dir="$(mktemp -d)"
+  if send_alert test "TEST, thumbgate.ai uptime alerts" "TEST, the site is fine. This checks that uptime alerts reach you. ${RUN_LINK}"; then
+    echo "Test alert delivered (see each channel above)."
     exit 0
   fi
-  echo "::error::Test alert did not reach every channel (see the lines above)."
+  echo "::error::Test alert reached no channel (see the lines above)."
   exit 1
 fi
 
@@ -90,6 +131,7 @@ probe_url() {
 }
 
 work="$(mktemp -d)"
+work_dir="${work}"
 trap 'rm -rf "${work}"' EXIT
 i=0
 for url in ${URLS}; do
@@ -125,14 +167,14 @@ if [[ "${now_state}" == "down" ]]; then
     echo "Still down since ${since}; already reported."
   else
     echo "Site went down: alerting."
-    send_alert "thumbgate.ai is DOWN" "Failing: ${down_urls}first seen down ${NOW}. ${RUN_LINK}" || true
+    send_alert down "thumbgate.ai is DOWN" "Failing: ${down_urls}first seen down ${NOW}. ${RUN_LINK}" || true
     exit_code=1
   fi
 else
   if [[ "${prev_state}" == "down" ]]; then
     minutes="$(node -e 'const s=Date.parse(process.argv[1]);const n=Date.parse(process.argv[2]);process.stdout.write(Number.isFinite(s)&&Number.isFinite(n)?String(Math.max(0,Math.round((n-s)/60000))):"unknown")' "${prev_since}" "${NOW}" 2>/dev/null || echo unknown)"
     echo "Site recovered after about ${minutes} minutes: alerting."
-    send_alert "thumbgate.ai is back up" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
+    send_alert recovered "thumbgate.ai is back up" "It was down from ${prev_since} for about ${minutes} minutes. ${RUN_LINK}" || true
   elif [[ "${prev_state}" == "up" ]]; then
     since="${prev_since:-${NOW}}"
   fi
