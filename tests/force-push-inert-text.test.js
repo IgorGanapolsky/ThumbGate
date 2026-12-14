@@ -65,6 +65,9 @@ test('shapes that can execute the quoted or written text keep the old match', ()
     `echo '${P}' > x.md; sh x.md`,
     `printf '${P}' > x.txt; . ./x.txt`,
     `./echo '${P}'`,
+    `printf -v 'a[$(${P})]' 1`,
+    `printf -v x '%s' '$(${P})'; echo \${x@P}`,
+    `printf -v x '%s' 'a[$(${P})]'; echo $[x]`,
     `echo hi & ${PF} origin x`,
   ]) {
     assert.ok(pushGateFor(command), `executable shape was cleaned and slipped through: ${command}`);

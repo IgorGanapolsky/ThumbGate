@@ -4346,7 +4346,8 @@ function segmentKind(segment) {
   if (TEXT_ONLY_COMMAND_WORDS.has(first)) return 'text';
   if (PLAIN_COMMAND_WORDS.has(first)) return 'plain';
   if (first === 'gh') return TEXT_ONLY_GH_AREAS.has(words[1] || '') ? 'text' : null;
-  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words.find((w, idx) => idx > 0 && !w.startsWith('-')) || '') ? 'text' : null;
+  // The subcommand is the word right after `git`: an option such as -C or --namespace can take a value that merely looks like one.
+  if (first === 'git') return TEXT_ONLY_GIT_SUBCOMMANDS.has(words[1] || '') ? 'text' : null;
   return null;
 }
 
@@ -4373,6 +4374,8 @@ function textWithoutInertForcePushMentions(command) {
     changed = true;
     headerFirst = true;
   }
+  // Bash can run text it expands later (`printf -v 'a[$(..)]'`, `${x@P}`, `$[x]`), so any expansion marker anywhere declines.
+  if (/\$[({\[]|`/.test(work)) return original;
   const neutral = work.replace(/(['"])(?:(?!\1).)*\1/g, (q) => q.replace(/[`|$()<>\\#&]/g, ' '));
   if (/[`|]|\$\(|<\(|>\(|\\|(?:^|\s)#|(?<!&)&(?!&)|<</.test(neutral)) return original;
   const cleaned = [];
