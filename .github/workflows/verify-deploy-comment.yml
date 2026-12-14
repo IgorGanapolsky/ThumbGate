@@ -1,7 +1,7 @@
 name: Verify Deploy and Comment on Merged PR
 
-# Runs AFTER deploy-railway.yml finishes on main (hourly schedule or manual dispatch).
-# One hourly deploy can ship several merges, so the receipt goes on every PR merged since
+# Runs AFTER deploy-railway.yml finishes on main (daily schedule or urgent manual dispatch).
+# One daily deploy can ship many merges, so the receipt goes on every PR merged since
 # the build production served before the run (previousDeployedSha in the deploy-scope artifact).
 # Re-asserts CLAUDE.md's deployment-verification gate (buildSha, health, dashboard,
 # any new /learn or /guides routes added in the merge) and posts the result back
@@ -134,13 +134,23 @@ jobs:
             echo "range_base=${MERGE_SHA}~1" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # A manual run that deploy-railway.yml held (not urgent, not main, or production already at HEAD)
+          # shipped nothing: no receipt, so no PR reads "not required" before the daily deploy ships it.
+          case "${SCOPE_REASON}" in
+            dispatch_not_urgent|dispatch_not_main|dispatch_prod_at_head)
+              echo "Manual run held (${SCOPE_REASON}): nothing shipped; no PR comment."
+              echo "pr=" >> "$GITHUB_OUTPUT"
+              echo "prs=" >> "$GITHUB_OUTPUT"
+              echo "range_base=${MERGE_SHA}~1" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
           RANGE_BASE="${MERGE_SHA}~1"
           COMMITS="${MERGE_SHA}"
           if [ -n "${PREVIOUS_SHA}" ] && [ "${PREVIOUS_SHA}" != "${MERGE_SHA}" ] \
             && git cat-file -e "${PREVIOUS_SHA}^{commit}" 2>/dev/null \
             && git merge-base --is-ancestor "${PREVIOUS_SHA}" "${MERGE_SHA}"; then
             RANGE_BASE="${PREVIOUS_SHA}"
-            COMMITS="$(git rev-list --first-parent "${PREVIOUS_SHA}..${MERGE_SHA}" | head -n 50)"
+            COMMITS="$(git rev-list --first-parent "${PREVIOUS_SHA}..${MERGE_SHA}" | head -n 300)"
           fi
           echo "Deployed range: ${RANGE_BASE}..${MERGE_SHA}"
           PRS=""
