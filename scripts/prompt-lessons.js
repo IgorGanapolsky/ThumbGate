@@ -72,7 +72,7 @@ function lessonTags(lesson) {
 // names a topic counts: "verify" or "deploy" tags sit on lessons about everything.
 // `weights` (term -> 0.25..1) lowers a word that a large share of the stored lessons contain, since a word in most
 // lessons says little about which of them fits this task. Absent on a small store, where every word is rare enough.
-function scorePromptLesson(lesson, terms, weights = null) {
+function scorePromptLesson(lesson, terms, weights = null, promptWords = terms.length) {
   const { specificTags } = require('./lesson-effect');
   const text = lessonText(lesson).toLowerCase();
   const tags = specificTags(lesson.tags);
@@ -88,8 +88,8 @@ function scorePromptLesson(lesson, terms, weights = null) {
   }
   // 14 Dec 2026 field report: real-estate, tax and notebook lessons were shown during PR work because one tag word
   // ("price", "score") also appears in code talk. A lone tag hit now needs a distinctive word (7+ letters, like
-  // "dotloop"); a short one needs a second shared word, unless the prompt itself has only one or two words.
-  if (tagHit && matched < 2 && !longTagHit && terms.length > 2) return score >= 3 ? score : 0;
+  // "dotloop"); a short one needs a second shared word, unless the prompt itself has only one or two words (counted before stop words are dropped).
+  if (tagHit && matched < 2 && !longTagHit && promptWords > 2) return score >= 3 ? score : 0;
   // 9 Dec 2026 field report: a Jira lesson and a file lesson were pasted into unrelated work because each shared two
   // ordinary words ("review", "ready") with the prompt. Without a tag hit, a match now needs three words' worth:
   // three ordinary shared words, or one long identifier plus one more.
@@ -176,12 +176,13 @@ function selectPromptLessons(lessons, prompt, { limit = MAX_PROMPT_LESSONS } = {
   const terms = promptTerms(taskText(prompt));
   if (terms.length === 0) return [];
   const weights = termWeights(lessons, terms);
+  const promptWords = taskText(prompt).split(/\s+/).filter(Boolean).length;
   const kept = [];
   const ranked = (Array.isArray(lessons) ? lessons : [])
     .filter((lesson) => lesson && !lesson.pruned && !lesson.demoted)
     .map((lesson, index) => ({ lesson, index, text: lessonText(lesson).replace(/\s+/g, ' '), score: 0 }))
     .filter((row) => row.text && !isRawTranscriptFragment(row.text))
-    .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms, weights) }))
+    .map((row) => ({ ...row, score: scorePromptLesson(row.lesson, terms, weights, promptWords) }))
     .filter((row) => row.score > 0)
     .map((row) => ({ ...row, seen: Math.max(1, Number(row.lesson.occurrences) || 1), signal: lessonSignal(row.lesson), command: lessonCommand(row.lesson), words: wordSet(row.text) }))
     .sort((a, b) => b.score - a.score || b.seen - a.seen || b.index - a.index);

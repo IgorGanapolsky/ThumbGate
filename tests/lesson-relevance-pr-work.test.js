@@ -19,6 +19,7 @@ test('PR work does not pull in real-estate, tax, notebook or emulator lessons', 
   for (const prompt of [
     'review the PR and make the price check test pass',
     'open a pull request for the score change and make sure the tests are ready',
+    'fix the price in this PR',
     'fix the failing review check on the pull request and push the branch',
   ]) {
     assert.deepEqual(selectPromptLessons(LESSONS, prompt).map((l) => l.id), [], prompt);
