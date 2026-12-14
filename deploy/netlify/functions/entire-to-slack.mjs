@@ -95,7 +95,9 @@ export default async (req) => {
     await post(bot, CHANNEL_NAME, payload);
     return new Response('sent', { status: 200 });
   } catch (err) {
-    return new Response(String(err.message || err).slice(0, 200), { status: err.code === 'no_channel' ? 424 : 502 });
+    // The caller gets a fixed phrase; the Slack error text stays in the function log (CodeQL js/stack-trace-exposure).
+    console.error('entire-to-slack: post failed:', String((err && err.message) || err).slice(0, 200));
+    return err && err.code === 'no_channel' ? new Response('slack channel not found', { status: 424 }) : new Response('slack post failed', { status: 502 });
   }
 };
 
