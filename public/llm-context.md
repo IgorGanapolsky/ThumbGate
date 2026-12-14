@@ -268,7 +268,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | `terraform destroy`, `kubectl delete`, `aws s3 rm` and other cloud or cluster wipes | Denied | Denied | Free | Shipped (1.59.0) |
 | Sending a secret out, for example `curl -d @.env` | Denied | Denied | Free | Shipped (1.59.0) |
 | Switching ThumbGate off, for example `pkill -f thumbgate` or uninstalling it from inside the agent | Denied | Denied | Free | Shipped (1.63.0) |
-| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `npx thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
+| `git push origin main` (a push to the default branch) | Denied (lift it for an hour with `thumbgate unblock protected-branch-push --reason "why you need it"`) | Denied | Free | Shipped (1.64.0) |
 | A command you gave a thumbs-down, right after and each time it runs again | Warning. A matching retry is flagged before execution. The command can still run. Set THUMBGATE_THUMBS_DOWN_BLOCKS=1 to deny it. | Denied (a rule that would have blocked your past safe calls stays a Warning) | Free (3 active learned rules), Pro (unlimited) | Shipped (1.64.0) |
 | A learned check that passed its 30-day replay (under 2% of 50+ matching calls were ones you let through) | Denied | Denied | Free (3 active learned rules), Pro (unlimited) | Shipped (1.62.0) |
 | Other flagged actions, for example `npm publish` or `git commit --no-verify` | Warning | Denied | Free | Shipped (1.59.0) |
@@ -285,7 +285,7 @@ Generated from `config/product-facts.json` by `scripts/product-facts.js`. ThumbG
 | Pydantic AI Pax | before_tool hook | Denied and Warning |
 | Cline, OpenCode, Amp and other MCP-only clients | MCP tools the agent may call | Advisory |
 
-**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (npx thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
+**Free:** Free keeps 3 active learned rules and records 2 thumbs a day after a 7-day full Pro trial. Includes: Every default Denied check in the table; Learned rules from your thumbs-downs; The local dashboard (thumbgate dashboard --open); Foresight at session start: mistakes that repeated across your recent Claude Code sessions (advisory, no thumb needed); All supported agents.
 
 **Pro:** Pro is $19/month or $149/year for one developer. Adds: Unlimited active learned rules (free keeps 3); Unlimited thumbs-up and thumbs-down captures; Recall and lesson search across everything you have taught it; DPO and training-data exports.
 
