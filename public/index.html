@@ -759,6 +759,14 @@
     /* Phones: get both hero buttons above the fold (daily grade, 28 Nov 2026). */
     @media (max-width: 520px) { .hero { padding-top: 20px; } h1 { font-size: 32px; margin: 8px 0 12px; } .hero-thumbs { display: none; } .hero-lede { font-size: 17px; margin-bottom: 16px; } }
     @media (max-width: 360px) { .nav-links { gap: 6px; } #navPaidLoginBtn { padding: 8px !important; font-size: 12px !important; } .nav-buy { padding: 0 8px; } }
+    /* Phones, signed in: the nav wraps onto a second line instead of pushing Get Pro off the right
+       edge (browser review, 14 Dec 2026: Get Pro was cut off at 390px once Dashboard appeared). */
+    @media (max-width: 560px) {
+      .nav-inner { flex-wrap: wrap; gap: 8px 10px; padding: 8px 0; }
+      .nav-links { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+      #navPaidLoginBtn, #navPaidDashboardLink, .nav-buy { flex: 0 0 auto; }
+      #navPaidDashboardLink { max-width: 100%; }
+    }
       .learns { padding: 56px 0; }
     .learn-sessions { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
     .learn-card { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #0c111a; min-width: 0; }
@@ -865,27 +873,26 @@
           <h1>Your coding agent shouldn't need the same correction twice.</h1>
           <p class="hero-proof hero-benefit"><strong>Teach it once. Keep the lesson across sessions.</strong></p>
           <p class="hero-lede">Thumbs-down a command once and its next match is warned before it runs, in any session. <a href="#coverage">See coverage</a>.</p>
-          <figure class="hero-video">
-            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="Video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
-              <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
-              <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
-            </video>
-          </figure>
           <div class="hero-install" style="margin:0 0 16px;">
             <pre class="hero-cmd" style="margin:0;padding:12px 14px;background:#0d1117;border:1px solid #2a3340;border-radius:10px 10px 0 0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;"><code>$ claude plugin install thumbgate --marketplace IgorGanapolsky/ThumbGate</code></pre>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 12px;border:1px solid #2a3340;border-top:0;border-radius:0 0 10px 10px;background:#11161d;">
               <button type="button" class="button-primary" data-copy-plugin data-cta-id="hero_install_copy_primary">Copy install</button>
               <button type="button" class="button-pro" data-copy-plain data-copy="claude plugin list" data-cta-id="hero_doctor_copy">Copy check</button>
             </div>
-            <p class="hero-note" style="margin:10px 0 0;">Needs Claude Code 2.1.292+ and Node 18.18+. No account. Free.</p>
+            <p class="hero-note" style="margin:10px 0 0;">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). No account. Free.</p>
           </div>
           <div class="actions" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px;">
             <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
-            <button type="button" class="button-pro" id="hero-play" data-cta-id="hero_try_preview">Watch it learn</button>
             <a href="/learn/learning-replay" data-cta-id="hero_replay_link">Replay real hook results</a>
           </div>
+          <figure class="hero-video">
+            <video id="hero-video" controls preload="none" playsinline width="1920" height="1080" poster="/media/explainers/learns-across-sessions-wide-poster.jpg" aria-label="Video: an AI deploys without running tests, you give a thumbs-down and a reason, and in the next session ThumbGate warns it before it repeats the command.">
+              <source src="/media/explainers/learns-across-sessions-wide.mp4" type="video/mp4">
+              <track kind="captions" src="/media/explainers/learns-across-sessions-wide.en.vtt" srclang="en" label="English" default>
+            </video>
+          </figure>
           <p class="hero-note">Force-push and rm -rf ~ are denied.</p>
-          <p class="hero-proof hero-proof-small">Needs Claude Code 2.1.292+ and Node 18.18+ (<a href="#install">check yours</a>). <a href="/grok">Using Grok Build instead?</a></p>
+          <p class="hero-proof hero-proof-small"><a href="/grok">Using Grok Build instead?</a></p>
           <p class="hero-proof hero-proof-small"><a href="#why-pro" data-cta-id="hero_pro_link">Pro is $__PRO_PRICE_DOLLARS__/month</a>, less than one hour of a developer's time. No sign-up for free: <a href="/demo" data-cta-id="hero_demo_link">see the 2-minute demo</a>. For your engineers: <a href="/how-it-works" data-cta-id="hero_how_it_works_top">how it works and where it runs</a>.</p>
         </div>
         <figure class="hero-visual hero-flow-wrap">
@@ -1670,7 +1677,15 @@ $ ... "terraform destroy" | thumbgate gate-check
     document.querySelectorAll('[data-copy-install], [data-copy-code], [data-copy-plugin], [data-copy-plain]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var shownCode = btn.closest('pre.cc-cmd') && btn.closest('pre.cc-cmd').querySelector('code');
-        var text = btn.hasAttribute('data-copy-install') ? CMD : btn.hasAttribute('data-copy-plugin') ? PLUGIN_CMD : (shownCode ? shownCode.textContent : '');
+        // The copied text is the button's own data-copy first, then the install command,
+        // the plugin install line, and the code shown beside the button.
+        var own = btn.getAttribute('data-copy');
+        var text = '';
+        if (own && own.trim()) text = own;
+        else if (btn.hasAttribute('data-copy-install')) text = CMD;
+        else if (btn.hasAttribute('data-copy-plugin')) text = PLUGIN_CMD;
+        else if (shownCode) text = shownCode.textContent;
+        text = String(text || '').trim();
         if (btn.dataset.copyBusy) return;
         btn.dataset.copyBusy = '1';
         var prev = btn.textContent;
@@ -1683,6 +1698,12 @@ $ ... "terraform destroy" | thumbgate gate-check
           btn.textContent = msg;
           setTimeout(function () { btn.textContent = prev; delete btn.dataset.copyBusy; }, 2600);
         };
+        // A button with nothing to copy never reports a copy: the hero "Copy check" used to
+        // hand the clipboard an empty string and still say it had copied (14 Dec 2026 review).
+        if (!text) {
+          flash('Nothing to copy');
+          return;
+        }
         var fallback = function () {
           if (done) return;
           if (legacyCopy(text)) return flash(copiedMsg(text));
