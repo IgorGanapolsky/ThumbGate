@@ -974,7 +974,8 @@
         <div class="section-kicker">Install</div>
         <h2 class="section-title">Install ThumbGate. Check it in one line.</h2>
         <p class="install-lede">Choose your app. Review the setup before you approve.</p>
-        <div class="app-tabs" role="group" aria-label="Choose your coding app">
+        <details class="install-fold install-all"><summary>Setup for each app, and a check that it works</summary>
+<div class="app-tabs" role="group" aria-label="Choose your coding app">
           <input type="radio" name="app" id="app-claude" checked>
           <input type="radio" name="app" id="app-grok">
           <div class="app-pick">
@@ -1091,6 +1092,7 @@
             </details>
           </div>
         </div>
+</details>
         <p class="hero-note"><strong>Also works with Cursor, Codex, Gemini CLI and others:</strong> <a href="/install" aria-label="Install ThumbGate for other agents">install for other agents</a>.</p>
 <div id="you-own-the-rules">
         <p class="hero-note"><strong>You own the rules.</strong> Learned rules and logs are files in <code>.thumbgate/</code> that you can read, version or delete. <a href="/learn/ai-infrastructure-report-control-for-agent-guardrails">Why control matters</a>.</p>
@@ -1197,6 +1199,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <span id="demo" aria-hidden="true"></span>
         <h3 class="section-title">Teach it a rule yourself.</h3>
         <p class="section-lede">Three clicks, real output.</p>
+        <details class="install-fold teach-fold"><summary>Replay a teach session, then see how the system improves</summary>
         <div class="teach-demo" id="teach-demo" data-teach-demo>
           <ol class="td-steps" aria-label="Demo steps">
             <li class="is-on" data-td-step="1">1 · It runs</li>
@@ -1272,6 +1275,7 @@ $ ... "terraform destroy" | thumbgate gate-check
         <p class="hero-note"><strong>Measured:</strong> after 10 thumbs-downs, 10 of 10 repeats and 10 of 20 blind rewordings were noticed, with 3 of 19 near misses falsely flagged; free limits kept 3 of 10 lessons. Over 8 recorded sessions, repeats that ran unwarned fell from 30 of 30 to 4 of 30. Check yours with <code>thumbgate effect</code>. <a href="/learn/how-we-test-whether-learned-rules-help">Every miss</a>.</p>
         <p class="hero-note">Mistakes that recur across sessions come back as advisory reminders. Free: 3 active learned rules, and 2 thumbs a day after a 7-day full Pro trial.</p>
         <p class="actions" style="display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0"><button type="button" class="button-primary" data-copy-plugin data-cta-id="learns_install_copy">Copy the free Claude Code install</button><a class="button-pro" href="#try" data-cta-id="learns_try_commands">Try it on your own commands</a></p>
+      </details>
       </div>
     </section>
 
