@@ -100,6 +100,27 @@ test("Igor's igor-review label always needs Igor; the gate's own needs-igor labe
   assert.equal(evaluatePr({ ...routinePr, labels: ['needs-igor'] }, [file('docs/a.md')], policy).verdict, 'auto');
 });
 
+test('AI, chat, npm and JWT secrets in added lines block like an AWS key', () => {
+  const body = 'A'.repeat(40);
+  const lines = [
+    'sk-' + 'ant-' + body,
+    'sk-' + 'proj-' + body,
+    'xox' + 'b-' + '1234567890-' + 'abcdefghij',
+    'npm' + '_' + body.slice(0, 36),
+    'eyJ' + 'hbGciOiJIUzI1NiJ9.eyJ' + 'zdWIiOiIxMjM0.abcdefghijkl',
+    'AIza' + 'Sy' + 'A'.repeat(33),
+    'sk-' + 'B'.repeat(48),
+  ];
+  for (const line of lines) {
+    const f = file('scripts/x.js', { patch: '@@ -1,0 +1,1 @@\n+const k = "' + line + '";' });
+    const r = evaluatePr(routinePr, [f, file('tests/x.test.js')], policy);
+    assert.equal(r.verdict, 'human', line.slice(0, 8));
+    assert.match(r.reasons.join(' '), /API key|JWT/);
+  }
+  const prose = file('scripts/x.js', { patch: '@@ -1,0 +1,1 @@\n+// task-sk-learning, sk-short and disk-image are fine' });
+  assert.equal(evaluatePr(routinePr, [prose, file('tests/x.test.js')], policy).verdict, 'auto');
+});
+
 test('drafts and do-not-merge are held', () => {
   assert.equal(evaluatePr({ ...routinePr, isDraft: true }, [file('docs/a.md')], policy).verdict, 'hold');
   assert.equal(evaluatePr({ ...routinePr, labels: ['do-not-merge'] }, [file('docs/a.md')], policy).verdict, 'hold');
