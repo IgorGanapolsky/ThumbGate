@@ -662,8 +662,8 @@ test('homepage stays human-scannable instead of becoming a product monorepo', ()
   // 2030: the compact "What stays under your control" table (what runs locally, what is sent, free and Pro, what is not protected); main was already at 1854 after the "You own the rules" line (27 Nov 2026).
   // 2170: the coverage table, agent note and the thumbs-down row is generated from config/product-facts.json; the next PR halves the page (1 Dec 2026).
   // 2500 (limits shown above each install action, 11 Dec 2026); 2450 (open-in-app install buttons for Claude and Grok Build, 11 Dec 2026); 2400 (Grok Build tab added 11 Dec 2026); 2340: three install tabs repeat their steps by design, and the fixes sit in a collapsed block (11 Dec 2026); 2340 adds the scope step and an honest desktop tab.
-  // 2700: version checks and exact block-test commands (2600, 12 Dec 2026), then the three-session learning demo replaces the rm -rf demo (12 Dec 2026). 2800: the 45-second learning video block joined the three-session demo (12 Dec 2026); 2850: one measured-results line linking the benchmark (12 Dec 2026). 2950: five-step "How the system improves" list (12 Dec 2026). 2980: replay and rules-page links (12 Dec 2026). 3040: the static three-session cards became a clickable teach-it demo with its buttons, plus the real foresight output (12 Dec 2026).
-  assert.ok(words.length <= 3040,`visible homepage is ${words.length} words`);
+  // 2700: version checks and exact block-test commands (2600, 12 Dec 2026), then the three-session learning demo replaces the rm -rf demo (12 Dec 2026). 2800: the 45-second learning video block joined the three-session demo (12 Dec 2026); 2850: one measured-results line linking the benchmark (12 Dec 2026). 2950: five-step "How the system improves" list (12 Dec 2026). 2980: replay and rules-page links (12 Dec 2026). 3040: the static three-session cards became a clickable teach-it demo with its buttons, plus the real foresight output (12 Dec 2026). 3070: the hero install box (command, Copy install, Copy check, requirements line) sits above the video (14 Dec 2026).
+  assert.ok(words.length <= 3070,`visible homepage is ${words.length} words`);
   // Versions on the page must be the released one, so a hand-typed one cannot go stale. "New in X" says when a
   // feature arrived, so it is history, not the current version.
   const { version } = require('../package.json');
@@ -720,7 +720,7 @@ test('hero makes one promise, shows the default warning on a matching retry, and
   assert.match(hero, /Pro is \$__PRO_PRICE_DOLLARS__\/month/);
   assert.match(landingPage, /Recorded PreToolUse decisions/i);
   assert.match(landingPage, /Advisory means it does not guarantee a stop/i, 'the advisory caveat lives under the coverage table');
-  assert.match(hero, /data-copy-plugin[^>]*>Copy the free Claude Code install/);
+  assert.match(hero, /data-copy-plugin[^>]*>Copy install</);
   assert.match(landingPage, /var PLUGIN_CMD = 'claude plugin install thumbgate --marketplace IgorGanapolsky\/ThumbGate';/, 'the hero copies the plugin install, not npm or curl');
   assert.doesNotMatch(hero, /id="offers"|Start Pro/);
   assert.match(landingPage, /id="thumbgate-dashboard-command"/);
