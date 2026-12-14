@@ -86,6 +86,15 @@ Since 2026-11-18 (see Direct-Push Policy below) `main` takes direct pushes under
 - **Rule:** Never claim `"done"`, `"fixed"`, `"verified"`, `"all green"`, `"crisis over"`, or commercial truth without same-turn command/test/API output proving the exact SHA, required CI rollup, and live production `/health.buildSha` when production is in scope; label partial work as partial.
 - **Why:** On 2026-05-13 and 2026-07-30, unverified completion claims masked failing checks and unshipped builds (`hook-stop-anti-claim.js` now enforces this at stop time).
 
+## Claude Cost and Context Rules (Igor, 2026-12-14, from the official Claude Code docs)
+
+- **Rule:** (1) Pick the model and effort at the start and do not switch mid-task: each model has its own prompt cache and a switch re-reads the whole history uncached. (2) Delegate read-heavy search to the `Explore` subagent (Haiku, `.claude/agents/Explore.md`) and EGM reviewers (Sonnet), not the main thread; verbose test or log output goes to a subagent or through `| tail -n 100`. (3) `/clear` between unrelated tasks; `/compact` only at a natural break. (4) Never leave a session idle with a scheduled loop running: each firing resends the full context. (5) A long task keeps a ledger (`task-state-ledger` skill): branch, last verified SHA, next step, so a failed run resumes from the last verified milestone instead of from zero.
+- **Why:** Igor, 2026-12-14: a usage limit stopped all work for about a day. Docs: code.claude.com/docs/en/costs and /prompt-caching.
+
+## Compact instructions
+
+When compacting, keep: the task goal, branch and last pushed SHA, failing tests with exact names, open PR numbers, and every unmet Igor directive. Drop raw tool output.
+
 ## Reference Pointers (Load on Demand)
 
 - **Everything else** (Claw, distribution, moat, Graphify, lessons and more): the index at the top of `docs/agents/claude-reference-pack.md`. **Session protocol:** `docs/agents/session-protocol.md`.

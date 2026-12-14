@@ -3,7 +3,7 @@ name: egm-zoom-out
 description: Simplicity and scope reviewer.
 license: Apache-2.0
 tools: [Read, Grep, Glob]
-model: inherit
+model: sonnet
 color: yellow
 omitClaudeMd: true
 ---
