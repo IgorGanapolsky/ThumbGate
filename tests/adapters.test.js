@@ -237,8 +237,8 @@ test('ensure-repo-bootstrap writes canonical ThumbGate runtime surfaces', () => 
 
     assert.equal(result.createdThumbgateDir, true);
     assert.equal(fs.existsSync(path.join(tmpRepo, '.thumbgate')), true);
-    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'npx');
-    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['-y', 'thumbgate@latest', 'serve']);
+    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'thumbgate');
+    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['serve']);
     assert.equal(Object.prototype.hasOwnProperty.call(mcpConfig.mcpServers, 'rlhf'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(claudeSettings.mcpServers, 'thumbgate'), true);
     assert.equal(Object.prototype.hasOwnProperty.call(claudeSettings.mcpServers, 'rlhf'), false);
@@ -270,8 +270,8 @@ test('ensure-repo-bootstrap supports worktree-style .git files', () => {
 
     assert.equal(result.updatedMcpJson, true);
     assert.equal(result.updatedInfoExclude, true);
-    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'npx');
-    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['-y', 'thumbgate@latest', 'serve']);
+    assert.equal(mcpConfig.mcpServers.thumbgate.command, 'thumbgate');
+    assert.deepEqual(mcpConfig.mcpServers.thumbgate.args, ['serve']);
     assert.equal(infoExclude.includes('.thumbgate/'), true);
     assert.equal(infoExclude.includes('.mcp.json'), true);
   } finally {
@@ -288,7 +288,7 @@ test('ensure-repo-bootstrap is idempotent for an already bootstrapped repo', () 
   fs.mkdirSync(gitInfoDir, { recursive: true });
   fs.writeFileSync(path.join(tmpRepo, '.mcp.json'), JSON.stringify({
     mcpServers: {
-      thumbgate: { command: 'npx', args: ['-y', 'thumbgate@latest', 'serve'] },
+      thumbgate: { command: 'thumbgate', args: ['serve'] },
     },
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(claudeDir, 'settings.json'), JSON.stringify({ mcpServers: {} }, null, 2));
