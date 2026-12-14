@@ -614,9 +614,14 @@ function collectLocalRows(root, kind, options = {}) {
 
 function openInBrowser(url) {
   try {
+    // Only an http(s) address is ever handed to the OS, and never through a shell (no `cmd /c start`), so a crafted
+    // value cannot add a command (CodeQL js/command-line-injection).
+    const parsed = new URL(String(url));
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
     const { spawn } = require('node:child_process');
-    const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
-    const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+    const [cmd, args] = process.platform === 'darwin' ? ['open', [parsed.href]]
+      : process.platform === 'win32' ? ['rundll32', ['url.dll,FileProtocolHandler', parsed.href]]
+        : ['xdg-open', [parsed.href]];
     spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
     return true;
   } catch { return false; }
