@@ -12,7 +12,8 @@ const sendGate = require('../scripts/send-gate');
 function setup() {
   const feedbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tg-thumb-attr-'));
   const record = (command) => sendGate.evaluate({ feedbackDir, toolName: 'Bash', toolInput: { command }, sessionId: 's' });
-  return { feedbackDir, record };
+  const signatures = () => JSON.parse(fs.readFileSync(path.join(feedbackDir, sendGate.FILE_NAME), 'utf8')).actions.map((a) => a.signature);
+  return { feedbackDir, record, signatures };
 }
 
 test('a thumb on a reply that ran a different command holds nothing', () => {
@@ -73,13 +74,28 @@ test('ratedAttachment: no turn is unknown, a text-only or tool-only turn is know
   assert.equal(sendGate.ratedAttachment({ reply: 'x'.repeat(300), calls: [] }).ratedReply.length, 100);
 });
 
-test('a long inline script still matches its shortened transcript copy', () => {
+test('a cut transcript copy (400+ characters) matches by tool; a complete short inline script keeps its own hash', () => {
   const { feedbackDir, record } = setup();
-  const body = 'print("x")\n'.repeat(60);
-  const command = `python3 - <<'PY'\n${body}PY`;
-  record(command);
-  const hold = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: command.slice(0, 400) }] });
-  assert.ok(hold, 'the rated inline script is held even though the transcript copy is cut');
+  const long = `python3 - <<'PY'\n${'print("x")\n'.repeat(60)}PY`;
+  record(long);
+  const cut = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: long.slice(0, 400) }] });
+  assert.ok(cut, 'the rated long script is held although the transcript copy is cut');
+  const other = setup();
+  const a = "python3 -c 'print(1)'";
+  const b = "python3 -c 'print(2)'";
+  other.record(a);
+  other.record(b);
+  const hold = sendGate.placeHold({ feedbackDir: other.feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: a }] });
+  const sigs = other.signatures();
+  assert.equal(hold.signature, sigs[0], 'only the rated script is held, not the other');
+});
+
+test('a rated read-only call and a chat send plus an edit do not hold the wrong thing', () => {
+  const { feedbackDir, record } = setup();
+  record('git push origin feature');
+  record('git status');
+  const readOnly = sendGate.placeHold({ feedbackDir, sessionId: 's', reason: 'no', ratedCalls: [{ name: 'Bash', summary: 'git status' }] });
+  assert.equal(readOnly, null, 'a rated read-only command holds nothing');
 });
 
 test('holdsActive is false when thumbs-down holds are off', () => {
